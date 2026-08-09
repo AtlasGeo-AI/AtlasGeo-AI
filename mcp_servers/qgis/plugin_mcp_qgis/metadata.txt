@@ -1,0 +1,36 @@
+[general]
+name=QGIS MCP Server
+qgisMinimumVersion=3.22
+qgisMaximumVersion=4.99
+description=Conecta QGIS con LLMs (Claude, Antigravity) usando Model Context Protocol (MCP).
+about=Plugin que expone la arquitectura y operaciones de QGIS a la IA a traves de un
+    socket asincrono integrado con FastMCP. Permite la ejecucion de codigo al vuelo,
+    lectura de recursos dinamicos, aplicacion de geoprocesamientos y flujos
+    autonomos tipo 'Agentic' sin bloquear el hilo principal de la UI.
+
+    Instrucciones y documentacion: https://github.com/LeoDev2p/mcp_qgis
+
+    Caracteristicas clave:
+    - Autonomia estructurada para LLMs sobre QGIS.
+    - Modo Evaluacion 'Execute Code' global.
+    - Interfaz nativa TCP en puerto 9876 con ping de vida.
+    
+version=0.1.0
+author=Isaias Cesar Quintana Errazabal
+email=whoamy0608@gmail.com
+tags=mcp,ai,claude,antigravity,llm,automation,socket,remote,gis
+homepage=https://github.com/LeoDev2p/mcp_qgis
+tracker=https://github.com/LeoDev2p/mcp_qgis/issues
+repository=https://github.com/LeoDev2p/mcp_qgis
+license=MIT
+category=Plugins
+icon=assets/icons/icon.ico
+experimental=False
+deprecated=False
+changelog=0.1.0 : Version de Lanzamiento (v0.1.0)
+    - Implemtacion del motor base Async TCP (puerto 9876).
+    - Integracion nativa de FastMCP cliente/servidor.
+    - Tools añadidas (ping, get_project_context, run_processing, execute_code, etc).
+    - Resources dinamicos habilitados (qgis://project, qgis://selection).
+    - Inyeccion programatica de alertas al banner nativo de QGIS UI (show_message).
+    - Descubrimiento de Habilidades locales tipo Prompts (Carpeta Skills).

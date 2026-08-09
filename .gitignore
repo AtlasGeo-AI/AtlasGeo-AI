@@ -1,0 +1,8 @@
+.opencode
+.env
+.venv
+
+Arquitectura.txt
+
+qgis/log/
+graphify-out/
