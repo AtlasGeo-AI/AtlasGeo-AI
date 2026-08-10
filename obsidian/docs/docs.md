@@ -1,0 +1,1 @@
+### Docuementos o skill que te proporcione  aqui guardas y luego lo pasa al cerebro en obsidian

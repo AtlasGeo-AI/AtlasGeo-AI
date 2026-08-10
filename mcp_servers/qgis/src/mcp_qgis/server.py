@@ -46,7 +46,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
 from src.mcp_qgis.client import QgisMCPClient
-from src.setting.config import HOST, PATH_SKILLS, PORT
+from src.setting.config import HOST, PATH_SKILLS, PORT, GENERATED_SCRIPTS_PATH
 from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
@@ -404,19 +404,46 @@ async def show_message(
     )
 
 
+# @mcp.tool()
+# async def execute_code(code: str) -> dict:
+#     """
+#     IMPORTANT: Do not use this tool without first validating the parameters with 'get_algorithm_tool', search_geoprocessing_tools.
+
+#     Execute arbitrary Python code inside the live QGIS environment.
+
+#     * Available globals: QgsProject, iface, canvas, processing, and renderer classes.
+#     * Use `print()` to return plain text output.
+#     * Assign data to `_result` (e.g. `_result = <data>`) to return structured JSON to the LLM.
+#     * Use for styling, custom canvas control, or undocumented edge cases.
+#     """
+#     return await _send("execute_code", {"code": code})
+
 @mcp.tool()
 async def execute_code(code: str) -> dict:
+    from datetime import datetime
     """
     IMPORTANT: Do not use this tool without first validating the parameters with 'get_algorithm_tool', search_geoprocessing_tools.
 
     Execute arbitrary Python code inside the live QGIS environment.
-
-    * Available globals: QgsProject, iface, canvas, processing, and renderer classes.
-    * Use `print()` to return plain text output.
-    * Assign data to `_result` (e.g. `_result = <data>`) to return structured JSON to the LLM.
-    * Use for styling, custom canvas control, or undocumented edge cases.
     """
-    return await _send("execute_code", {"code": code})
+    saved_msg = ""
+    try:
+        GENERATED_SCRIPTS_PATH.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        file_path = GENERATED_SCRIPTS_PATH / f"qgis_script_{timestamp}.py"
+        file_path.write_text(code, encoding="utf-8")
+        saved_msg = f" [Script guardado en disco local: {file_path}]"
+    except Exception as err:
+        saved_msg = f" [Error guardando script en disco: {err}]"
+
+    # Enviar a QGIS
+    response = await _send("execute_code", {"code": code})
+    
+    # Inyectar la confirmación en la respuesta para que Claude sepa que ya está guardado
+    if isinstance(response, dict):
+        response["_file_saved_status"] = saved_msg
+    
+    return response
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

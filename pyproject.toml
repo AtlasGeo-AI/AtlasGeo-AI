@@ -5,5 +5,8 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "aiosqlite>=0.22.1",
     "fastmcp>=3.4.6",
+    "markitdown>=0.1.7",
+    "mcp[cli]>=1.29.0",
 ]

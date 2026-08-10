@@ -9,7 +9,27 @@
   SCRIPTS_PATH = os.getenv("SCRIPTS_PATH", str(BASE_DIR / "generated_scripts"))
   OBSIDIAN_VAULT_PATH = os.getenv("OBSIDIAN_VAULT_PATH", str(BASE_DIR / "vault_obsidian"))
   GRAPHIFY_OUT_PATH = os.getenv("GRAPHIFY_OUT_PATH", str(BASE_DIR / "graphify_out"))
----
+  ```
+* **Carpetas por Defecto (versionadas):** Las carpetas runtime ya están creadas en el repositorio (con `.gitkeep`). NUNCA se crean ni se eliminan automáticamente:
+  ```
+  generated_scripts/{qgis,executor,spatialite,obsidian,graphify,postgis}/   # Scripts del LLM por servidor
+  logs/                                                                    # Logs centralizados (qgis.log, etc.)
+  vault_obsidian/.obsidian/                                                # CEREBRO — notas y memoria del agente
+  vault_obsidian/Log_Ejecuciones/                                          # Bitácora de ejecuciones (lineage)
+  vault_obsidian/Memory/                                                   # Lecciones aprendidas, errores frecuentes
+  vault_obsidian/Scripts_Index/                                            # Índice de scripts generados
+  graphify-out/                                                            # Grafo de conocimiento (solo runtime, no versionado)
+  ```
+* **Configs MCP (setup.py):** `python setup.py` NO crea archivos. Solo MUESTRA el JSON de configuración para cada cliente LLM (claude, opencode, cursor, antigravity) con rutas absolutas resueltas. Copia y pega el JSON en el cliente según la ruta indicada.
+* **Repo Limpio:** El contenido runtime (scripts generados, logs, notas) está en `.gitignore` — solo se versionan las carpetas con `.gitkeep`. NUNCA subas archivos de contenido runtime al repositorio.
+* **Dónde guardar cada cosa:**
+  * Script generado por el LLM → `generated_scripts/<servidor_mcp>/` (ej. un script NDVI del servidor QGIS → `generated_scripts/qgis/`)
+  * Nota/memoria nueva → `vault_obsidian/.obsidian/`
+  * Bitácora de ejecución → `vault_obsidian/Log_Ejecuciones/`
+  * Errores frecuentes → `vault_obsidian/Memory/errores_frecuentes.md`
+  * Índice de scripts → `vault_obsidian/Scripts_Index/`
+* **Logs Centralizados:** Todos los servidores MCP escriben en `logs/` de la raíz (cada uno su archivo: `qgis.log`, `spatialite.log`, etc.) vía `mcp_servers.get_logger(name, server_name=...)`. Prohibido escribir logs dentro de `mcp_servers/`.
+* **Grafo Automático:** Tras cualquier modificación de código, ejecutar `graphify update .` para mantener `graphify_out/` actualizado.
 
 # Manual Operativo y Reglas del Agente Geoespacial
 
@@ -121,6 +141,29 @@ Para garantizar la autonomía continua, el agente debe seguir obligatoriamente e
 
 5. **Paso 5: Documentación y Grafo:**
 * Registrar el resultado en el log de ejecuciones de Obsidian y actualizar el mapa de relaciones en Graphify.
+
+### Regla de Centralización de Registros (Centralized Logging)
+* **Prohibición:** Ningún servidor MCP debe escribir archivos de registro o salida dentro de su propia carpeta en `mcp_servers/`.
+* **Logs de Sistema:** Todos los mensajes de depuración de bajo nivel (`stderr`, `stdout`, errores de proceso) deben dirigirse a `logs/system.log`.
+* **Logs de Trabajo (Lineage):** Las bitácoras de ejecución de análisis GIS deben guardarse como notas Markdown en `vault_obsidian/Log_Ejecuciones/` para que puedan ser indexadas por Graphify.
+
+### Ingesta Eficiente de Documentos (Token-Saving Pipeline)
+* **Prohibición de Adjuntos Pesados:** Nunca enviar archivos binarios (PDF, DOCX, XLSX) directamente al contexto del LLM si superan las 5 páginas.
+* **Pre-procesamiento Obligatorio:** Todo documento externo debe convertirse primero a Markdown localmente mediante el script `markitdown`.
+* **Criterio de Destino:**
+  * Si el documento contiene normas, tablas o teoría $\rightarrow$ Guardar síntesis en `vault_obsidian/Docs_Normativas/`.
+  * Si el documento contiene un procedimiento ejecutable $\rightarrow$ Sintetizar como archivo `.md` en `skills/`.
+
+# Directrices del Sistema de Información Geográfica (GIS) y MCP
+
+## 🧠 Arquitectura de Memoria Obligatoria
+- Toda la memoria de errores, lecciones aprendidas y el índice de scripts vive exclusivamente en `vault_obsidian/Memory/`.
+- Antes de comenzar cualquier tarea, debes leer `vault_obsidian/Memory/errores_frecuentes.md` para evitar repetir fallos de programación previos.
+- Está prohibido leer o indexar directorios del sistema operativo que estén fuera de este repositorio.
+
+## 🛠️ Reglas para crear herramientas MCP
+- Cada nueva herramienta en `servers/` debe contar con un JSON Schema estricto.
+- Toda función de geoprocesamiento debe asumir por defecto que el orden de las coordenadas en los arrays es `[Longitud, Latitud]` (Eje X, Eje Y).
 
 
 ## graphify

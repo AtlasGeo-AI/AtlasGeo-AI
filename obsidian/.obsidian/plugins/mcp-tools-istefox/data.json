@@ -1,0 +1,30 @@
+{
+  "mcpTransport": {
+    "bearerToken": "9nAMg7VB6XS3JjXWUSyWQ8j3Z0b9wHf8ojoM9cjNqmQ"
+  },
+  "semanticSearch": {
+    "provider": "auto",
+    "indexingMode": "live",
+    "unloadModelWhenIdle": false
+  },
+  "mcpClientConfig": {
+    "autoWriteClaudeDesktopConfig": true
+  },
+  "toolLoading": {
+    "profile": "all",
+    "counters": {
+      "list_vault_files": 6,
+      "get_vault_file": 22,
+      "get_note_property": 1,
+      "rename_vault_file": 2,
+      "search_vault_simple": 16,
+      "create_vault_file": 24,
+      "delete_vault_file": 3,
+      "get_recent_files": 1,
+      "search_and_replace": 42,
+      "get_server_info": 1,
+      "append_to_vault_file": 4
+    },
+    "promoted": []
+  }
+}
