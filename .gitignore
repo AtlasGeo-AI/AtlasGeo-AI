@@ -1,8 +1,29 @@
-.opencode
 .env
 .venv
+.opencode
 
 Arquitectura.txt
 
 qgis/log/
+log/
 graphify-out/
+
+# Python runtime
+__pycache__/
+*.pyc
+
+# Runtime — carpetas por defecto versionadas con .gitkeep (contenido ignorado)
+generated_scripts/*
+!generated_scripts/.gitkeep
+!generated_scripts/*/
+generated_scripts/*/*
+!generated_scripts/*/.gitkeep
+
+logs/*
+!logs/.gitkeep
+
+vault_obsidian/*
+!vault_obsidian/.gitkeep
+!vault_obsidian/*/
+vault_obsidian/*/*
+!vault_obsidian/*/.gitkeep
