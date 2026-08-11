@@ -1,0 +1,12 @@
+# Ignora los siguientes archivos
+obsidian/
+skills/
+**/__pycache__/
+
+# Ignore .github
+**/.github/
+graphify-out/
+
+# Ignora agentes
+.opencode/
+.claude/

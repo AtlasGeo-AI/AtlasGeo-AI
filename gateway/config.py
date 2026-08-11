@@ -1,0 +1,140 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_config
+# DESCRIPTION: Registro central de servidores MCP gestionados por el gateway.
+#   Resuelve rutas desde .env (o fallbacks relativos al repo) y expone una
+#   especificacion por servidor (comando, argumentos, cwd, env).
+# INPUTS: {"env": "OBSIDIAN_MCP_URL, OBSIDIAN_BEARER_TOKEN, ... (opcionales)"}
+# OUTPUTS: {"list[ServerSpec]": "Servidores MCP registrados"}
+# DEPENDENCIES: [python-dotenv]
+# ==============================================================================
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+except ImportError:  # pragma: no cover
+    pass
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _resolve(env_name: str, default_rel: str) -> str:
+    """Ruta absoluta desde .env o fallback relativo al repo (norma AGENTS.md)."""
+    return str(Path(os.getenv(env_name, str(BASE_DIR / default_rel))).resolve())
+
+
+# ---------------------------------------------------------------------------
+# Especificación de un servidor MCP backend
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ServerSpec:
+    name: str
+    command: str
+    args: tuple[str, ...]
+    cwd: Path
+    env: dict[str, str] = field(default_factory=dict)
+    description: str = ""
+    # Habilita el servidor solo si el binario de entrada existe.
+    entry_check: Path | None = None
+    # Se omite del registro si es True (p. ej. falta credencial necesaria).
+    requires_token: bool = False
+
+    @property
+    def ready(self) -> bool:
+        if self.requires_token:
+            return False
+        if self.entry_check is None:
+            return True
+        return self.entry_check.exists()
+
+
+# ---------------------------------------------------------------------------
+# Rutas base compartidas (mismas que usa setup.py / mcp_servers)
+# ---------------------------------------------------------------------------
+
+SKILLS_PATH = _resolve("SKILLS_PATH", "skills")
+SCRIPTS_PATH = _resolve("SCRIPTS_PATH", "generated_scripts")
+OBSIDIAN_VAULT_PATH = _resolve("OBSIDIAN_VAULT_PATH", "vault_obsidian")
+GRAPHIFY_OUT_PATH = _resolve("GRAPHIFY_OUT_PATH", "graphify_out")
+LOGS_PATH = _resolve("LOGS_PATH", "logs")
+
+
+def _base_env() -> dict[str, str]:
+    return {
+        "SKILLS_PATH": SKILLS_PATH,
+        "SCRIPTS_PATH": SCRIPTS_PATH,
+        "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
+        "GRAPHIFY_OUT_PATH": GRAPHIFY_OUT_PATH,
+        "LOGS_PATH": LOGS_PATH,
+        "PYTHONPATH": str(BASE_DIR),
+    }
+
+
+def _python() -> str:
+    return sys.executable or "python"
+
+
+def _server_dir(*parts: str) -> Path:
+    return BASE_DIR.joinpath("mcp_servers", *parts)
+
+
+# ---------------------------------------------------------------------------
+# Registro maestro de servidores MCP
+# ---------------------------------------------------------------------------
+
+
+def get_server_registry() -> list[ServerSpec]:
+    """Devuelve la tabla de servidores MCP disponibles (según rutas resueltas).
+
+    Ampliar aquí cuando se instalen nuevos MCPs (postgis, graphify, executor, ...).
+    """
+    python = _python()
+    base_env = _base_env()
+
+    qgis_src = _server_dir("qgis", "src", "mcp_qgis", "server.py")
+    spatialite_src = _server_dir("spatialite", "src", "sqlite_mcp", "server.py")
+    obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
+    obsidian_token = os.getenv("OBSIDIAN_BEARER_TOKEN", "")
+
+    servers = [
+        ServerSpec(
+            name="qgis",
+            command=python,
+            args=(str(qgis_src),),
+            cwd=_server_dir("qgis"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("qgis"))},
+            description="QGIS Desktop integration (PyQGIS + Processing)",
+            entry_check=qgis_src,
+        ),
+        ServerSpec(
+            name="spatialite",
+            command=python,
+            args=(str(spatialite_src),),
+            cwd=_server_dir("spatialite"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("spatialite"))},
+            description="SpatiaLite / GeoPackage / SQLite espacial",
+            entry_check=spatialite_src,
+        ),
+        ServerSpec(
+            name="obsidian",
+            command=python,
+            args=(str(obsidian_bridge), os.getenv("OBSIDIAN_MCP_URL", "http://127.0.0.1:27200/mcp")),
+            cwd=_server_dir("mcp-obsidian"),
+            env={**base_env, "OBSIDIAN_BEARER_TOKEN": obsidian_token},
+            description="Obsidian vault read/write (puente stdio -> plugin)",
+            entry_check=obsidian_bridge,
+            # Sin token el bridge sale al instante; no lo registramos.
+            requires_token=not obsidian_token,
+        ),
+    ]
+
+    return [s for s in servers if s.ready and not s.requires_token]
