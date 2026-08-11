@@ -87,6 +87,21 @@ def _server_dir(*parts: str) -> Path:
     return BASE_DIR.joinpath("mcp_servers", *parts)
 
 
+def _obsidian_creds() -> tuple[str, str]:
+    """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
+    try:
+        from cli.config_store import AtlasConfig
+
+        cfg = AtlasConfig().get_obsidian()
+    except Exception:  # noqa: BLE001
+        cfg = {}
+    if cfg.get("token"):
+        return (cfg.get("url") or "http://127.0.0.1:27200/mcp"), cfg["token"]
+    url = os.getenv("OBSIDIAN_MCP_URL", "")
+    token = os.getenv("OBSIDIAN_BEARER_TOKEN", "")
+    return (url or "http://127.0.0.1:27200/mcp"), token
+
+
 # ---------------------------------------------------------------------------
 # Registro maestro de servidores MCP
 # ---------------------------------------------------------------------------
@@ -103,7 +118,7 @@ def get_server_registry() -> list[ServerSpec]:
     qgis_src = _server_dir("qgis", "src", "mcp_qgis", "server.py")
     spatialite_src = _server_dir("spatialite", "src", "sqlite_mcp", "server.py")
     obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
-    obsidian_token = os.getenv("OBSIDIAN_BEARER_TOKEN", "")
+    obsidian_url, obsidian_token = _obsidian_creds()
 
     servers = [
         ServerSpec(
@@ -127,7 +142,7 @@ def get_server_registry() -> list[ServerSpec]:
         ServerSpec(
             name="obsidian",
             command=python,
-            args=(str(obsidian_bridge), os.getenv("OBSIDIAN_MCP_URL", "http://127.0.0.1:27200/mcp")),
+            args=(str(obsidian_bridge), obsidian_url),
             cwd=_server_dir("mcp-obsidian"),
             env={**base_env, "OBSIDIAN_BEARER_TOKEN": obsidian_token},
             description="Obsidian vault read/write (puente stdio -> plugin)",
