@@ -1,0 +1,307 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_vault
+# DESCRIPTION: Gestión de la bóveda de Obsidian (Fase 3 - Memoria del agente).
+#   VaultManager: crea automáticamente la estructura AtlasAI/{Logs,Scripts,
+#   Memoria} y Atlas/docs/, registra ejecuciones (lineage), fichas de scripts y
+#   documentos ingeridos (MarkItDown -> markdown -> notas pequeñas por sección).
+# INPUTS: {"logger": "Logger", "vault_path": "str ruta_vault (opcional)"}
+# OUTPUTS: {"VaultManager": "métodos ensure_structure/log_execution/log_script/ingest_document"}
+# DEPENDENCIES: [markitdown, gateway.config]
+# EPSG_TARGET: dynamic
+# ==============================================================================
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from gateway.config import OBSIDIAN_VAULT_PATH
+
+# Estructura de carpetas creada automáticamente dentro del vault.
+STRUCTURE: dict[str, tuple[str, ...]] = {
+    "logs": ("AtlasAI", "Logs"),
+    "scripts": ("AtlasAI", "Scripts"),
+    "memoria": ("AtlasAI", "Memoria"),
+    "docs": ("Atlas", "docs"),
+}
+
+# Notas índice creadas junto a cada carpeta (persisten en git).
+INDEX_NOTES: dict[str, tuple[str, str]] = {
+    "logs": ("_indice_logs.md", "Índice de ejecuciones (lineage)"),
+    "scripts": ("_indice_scripts.md", "Índice de fichas de scripts"),
+    "memoria": ("_indice_memoria.md", "Índice de lecciones y memoria"),
+    "docs": ("_indice_docs.md", "Índice de documentos ingeridos"),
+}
+
+_MD_MIN_SECTION = 40  # longitud mínima de una sección para crear nota propia
+
+
+def _slugify(text: str) -> str:
+    text = re.sub(r"[^a-z0-9_\- ]+", "", text.lower())
+    text = re.sub(r"[\s\-]+", "_", text.strip())
+    return text or "sin_titulo"
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M")
+
+
+class VaultManager:
+    """Acceso local a la bóveda: estructura, lineage, fichas e ingesta."""
+
+    def __init__(self, logger: Any, vault_path: str | None = None) -> None:
+        self.logger = logger
+        self.vault = Path(vault_path or OBSIDIAN_VAULT_PATH)
+
+    # ------------------------------------------------------------- Rutas
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.vault.joinpath(*STRUCTURE["logs"])
+
+    @property
+    def scripts_dir(self) -> Path:
+        return self.vault.joinpath(*STRUCTURE["scripts"])
+
+    @property
+    def memoria_dir(self) -> Path:
+        return self.vault.joinpath(*STRUCTURE["memoria"])
+
+    @property
+    def docs_dir(self) -> Path:
+        return self.vault.joinpath(*STRUCTURE["docs"])
+
+    def _key_dir(self, key: str) -> Path:
+        return self.vault.joinpath(*STRUCTURE[key])
+
+    def _index_path(self, key: str) -> Path:
+        fname, _ = INDEX_NOTES[key]
+        return self._key_dir(key) / fname
+
+    # ---------------------------------------------------- Estructura
+
+    def ensure_structure(self) -> dict[str, Any]:
+        """Crea carpetas e índices faltantes (idempotente). Devuelve reporte."""
+        created_dirs: list[str] = []
+        created_notes: list[str] = []
+        for key, (fname, title) in INDEX_NOTES.items():
+            d = self._key_dir(key)
+            if not d.exists():
+                d.mkdir(parents=True, exist_ok=True)
+                created_dirs.append(str(d))
+            index = self._index_path(key)
+            if not index.exists():
+                index.write_text(f"# {title}\n\n", encoding="utf-8")
+                created_notes.append(str(index))
+        if created_dirs or created_notes:
+            self.logger.info(
+                f"[vault] estructura asegurada en {self.vault} "
+                f"(dirs: {len(created_dirs)}, índices: {len(created_notes)})"
+            )
+        return {
+            "vault": str(self.vault),
+            "created_dirs": created_dirs,
+            "created_index_notes": created_notes,
+            "structure": {k: "/".join(v) for k, v in STRUCTURE.items()},
+        }
+
+    def _append_index(self, key: str, line: str) -> None:
+        index = self._index_path(key)
+        index.parent.mkdir(parents=True, exist_ok=True)
+        if not index.exists():
+            _, title = INDEX_NOTES[key]
+            index.write_text(f"# {title}\n\n", encoding="utf-8")
+        with index.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+
+    # ---------------------------------------------------- Lineage (REGLA 3.1)
+
+    def log_execution(
+        self,
+        *,
+        task: str,
+        status: str,
+        summary: str,
+        sources: list[str] | None = None,
+        params: dict[str, Any] | None = None,
+        script: str | None = None,
+        duration_seconds: float | None = None,
+        tags: list[str] | None = None,
+        memory_note: str | None = None,
+    ) -> str:
+        """Escribe una nota de ejecución en AtlasAI/Logs/ y la indexa.
+
+        Cumple REGLA 3.1: fuentes, parámetros, script exacto, métricas.
+        Si memory_note se da, también se guarda en AtlasAI/Memoria/.
+        """
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        stem = f"{stamp}_{_slugify(task)[:48]}"
+        note_path = self.logs_dir / f"{stem}.md"
+        note_path.parent.mkdir(parents=True, exist_ok=True)
+
+        lines = [
+            f"---",
+            f"fecha: {_now()}",
+            f"tarea: {task}",
+            f"estado: {status}",
+            f"tags: [{', '.join(tags or [])}]",
+            f"---",
+            f"",
+            f"# {task}",
+            f"",
+            f"## Resumen",
+            f"{summary}",
+            f"",
+        ]
+        if sources:
+            lines += ["## Fuentes", ""] + [f"- {s}" for s in sources] + [""]
+        if params:
+            lines += ["## Parámetros", "", "| clave | valor |", "| --- | --- |"]
+            lines += [f"| {k} | {json.dumps(v, ensure_ascii=False)} |" for k, v in params.items()]
+            lines += [""]
+        if script:
+            lines += ["## Script / Consulta exacta", "", "```", script.rstrip(), "```", ""]
+        if duration_seconds is not None:
+            lines += ["## Métricas", "", f"- Duración: {duration_seconds:.2f} s", ""]
+        if memory_note:
+            lines += ["## Contexto para próximas sesiones", "", memory_note, ""]
+
+        note_path.write_text("\n".join(lines), encoding="utf-8")
+        self._append_index(
+            "logs",
+            f"- [[{stem}]] — {task} ({status}) · {_now()}",
+        )
+        self.logger.info(f"[vault] ejecución registrada en {note_path}")
+
+        if memory_note:
+            self._append_memory(task, memory_note, tags)
+
+        return str(note_path)
+
+    def _append_memory(self, topic: str, note: str, tags: list[str] | None) -> str:
+        stem = _slugify(topic)[:48]
+        mem_path = self.memoria_dir / f"{stem}.md"
+        mem_path.parent.mkdir(parents=True, exist_ok=True)
+        block = (
+            f"\n## {_now()} — {topic}\n\n{note}\n"
+        )
+        if mem_path.exists():
+            with mem_path.open("a", encoding="utf-8") as fh:
+                fh.write(block)
+        else:
+            mem_path.write_text(f"# {topic}\n\n> {', '.join(tags or [])}\n\n{note}\n", encoding="utf-8")
+        self._append_index("memoria", f"- [[{stem}]] — {topic}")
+        return str(mem_path)
+
+    # ------------------------------------------------ Fichas de scripts (REGLA 4.2)
+
+    def log_script(
+        self,
+        *,
+        script_id: str,
+        server: str,
+        script_path: str,
+        description: str,
+        dependencies: list[str] | None = None,
+        code: str | None = None,
+    ) -> str:
+        """Crea la ficha de un script persistido en AtlasAI/Scripts/<server>/."""
+        ficha_dir = self.scripts_dir / server
+        ficha_dir.mkdir(parents=True, exist_ok=True)
+        ficha = ficha_dir / f"{script_id}.md"
+
+        lines = [
+            f"# {script_id}",
+            f"",
+            f"- servidor: `{server}`",
+            f"- fecha: {_now()}",
+            f"- ruta: `{script_path}`",
+            f"- descripción: {description}",
+            f"- dependencias: {', '.join(dependencies or [])}",
+            f"",
+        ]
+        if code:
+            lines += ["## Código", "", "```python", code.rstrip(), "```", ""]
+        ficha.write_text("\n".join(lines), encoding="utf-8")
+        self._append_index(
+            "scripts", f"- [[{server}/{script_id}]] — {script_id} ({server})"
+        )
+        self.logger.info(f"[vault] ficha de script '{script_id}' en {ficha}")
+        return str(ficha)
+
+    # ------------------------------------------------- Ingesta de documentos
+
+    def ingest_document(self, file_path: str, doc_name: str | None = None) -> dict[str, Any]:
+        """Convierte un documento a Markdown y lo parte en notas pequeñas.
+
+        Salida en Atlas/docs/<stem>/: el documento completo (<stem>.md) y una
+        nota por sección importante (NN_<slug>.md), más un índice local.
+        """
+        src = Path(file_path)
+        if not src.is_file():
+            raise FileNotFoundError(f"archivo no encontrado: {src}")
+
+        from markitdown import MarkItDown
+
+        md = MarkItDown()
+        content = md.convert(str(src)).text_content
+
+        stem = _slugify(doc_name or src.stem)
+        doc_dir = self.docs_dir / stem
+        doc_dir.mkdir(parents=True, exist_ok=True)
+
+        full_note = doc_dir / f"{stem}.md"
+        full_note.write_text(content, encoding="utf-8")
+
+        sections = self._split_markdown(content)
+        created: list[str] = []
+        for i, (title, body) in enumerate(sections, start=1):
+            note = doc_dir / f"{i:02d}_{_slugify(title)[:48]}.md"
+            note.write_text(f"# {title}\n\n{body}", encoding="utf-8")
+            created.append(str(note))
+
+        index = doc_dir / "_indice.md"
+        idx_lines = [
+            f"# {stem} — notas",
+            f"",
+            f"- [[{stem}]] — documento completo",
+        ] + [f"- [[{i:02d}_{_slugify(t)[:48]}]] — {t}" for i, (t, _) in enumerate(sections, start=1)]
+        index.write_text("\n".join(idx_lines) + "\n", encoding="utf-8")
+
+        self._append_index("docs", f"- [[{stem}/_indice]] — {stem} ({len(sections)} notas)")
+        self.logger.info(f"[vault] documento '{stem}' ingerido ({len(sections)} secciones) en {doc_dir}")
+        return {
+            "doc_name": stem,
+            "source": str(src),
+            "full_doc": str(full_note),
+            "section_notes": created,
+            "index": str(index),
+            "section_count": len(sections),
+        }
+
+    @staticmethod
+    def _split_markdown(content: str) -> list[tuple[str, str]]:
+        """Divide el markdown por cabeceras H2+ en secciones con contenido útil."""
+        lines = content.splitlines()
+        sections: list[tuple[str, list[str]]] = []
+        current: tuple[str, list[str]] | None = None
+        for line in lines:
+            m = re.match(r"^(#{1,6})\s+(.*)$", line)
+            if m and int(len(m.group(1))) > 1:
+                if current:
+                    sections.append(current)
+                current = (m.group(2).strip() or "Sección", [])
+            elif current is not None:
+                current[1].append(line)
+        if current:
+            sections.append(current)
+
+        kept: list[tuple[str, str]] = []
+        for title, body in sections:
+            text = "\n".join(body).strip()
+            if len(text) >= _MD_MIN_SECTION:
+                kept.append((title, text))
+        return kept

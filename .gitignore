@@ -27,3 +27,13 @@ vault_obsidian/*
 !vault_obsidian/*/
 vault_obsidian/*/*
 !vault_obsidian/*/.gitkeep
+
+# Bóveda Obsidian (obsidian/) — estructura versionada, contenido runtime ignorado
+obsidian/AtlasAI/Logs/*
+!obsidian/AtlasAI/Logs/_indice_logs.md
+obsidian/AtlasAI/Scripts/*
+!obsidian/AtlasAI/Scripts/_indice_scripts.md
+obsidian/AtlasAI/Memoria/*
+!obsidian/AtlasAI/Memoria/_indice_memoria.md
+obsidian/Atlas/docs/*
+!obsidian/Atlas/docs/_indice_docs.md

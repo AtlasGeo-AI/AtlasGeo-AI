@@ -47,7 +47,19 @@ INSTRUCTIONS = (
     "7) Solo guarda el script usando validate_script con save=true cuando exit_code == 0.\n"
     "8) Revisa contract_warnings: incluye en la cabecera del script SCRIPT_ID, DESCRIPTION, "
     "INPUTS, OUTPUTS, DEPENDENCIES y EPSG_TARGET.\n"
-    "9) Para código PyQGIS usa server='qgis' (se valida contra el entorno QGIS vivo)."
+    "9) Para código PyQGIS usa server='qgis' (se valida contra el entorno QGIS vivo).\n"
+    "\n"
+    "PROTOCOLO DE MEMORIA ENTRE SESIONES (Obsidian, Fase 3):\n"
+    "10) Al INICIAR un requerimiento, llama read_memory para recuperar contexto previo "
+    "(lecciones de AtlasAI/Memoria/ y ejecuciones de AtlasAI/Logs/).\n"
+    "11) Tras COMPLETAR cualquier tarea, registra un resumen indexado con log_execution "
+    "(lineage REGLA 3.1): fuentes, parámetros, script exacto y duración. Incluye memory_note "
+    "cuando dejes una lección o contexto útil para el futuro.\n"
+    "12) Para documentos externos (normas, PDFs, reportes) usa ingest_document: los convierte "
+    "a Markdown local y los parte en notas pequeñas en Atlas/docs/. NUNCA envíes binarios "
+    "pesados al contexto del LLM.\n"
+    "13) La estructura del vault (AtlasAI/{Logs,Scripts,Memoria} y Atlas/docs/) se asegura "
+    "automáticamente al arrancar; ensure_vault_structure solo se usa para verificarla."
 )
 
 
