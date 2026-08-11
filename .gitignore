@@ -1,6 +1,7 @@
 .env
 .venv
 .opencode
+atlas_config.json
 
 Arquitectura.txt
 

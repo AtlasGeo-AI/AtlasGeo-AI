@@ -137,4 +137,56 @@ def get_server_registry() -> list[ServerSpec]:
         ),
     ]
 
-    return [s for s in servers if s.ready and not s.requires_token]
+    base_servers = [s for s in servers if s.ready and not s.requires_token]
+    return base_servers + _dynamic_servers()
+
+
+# ---------------------------------------------------------------------------
+# MCPs dinámicos registrados vía "atlas-ai add-mcp" (Fase 5, atlas_config.json)
+# ---------------------------------------------------------------------------
+
+
+def _dynamic_servers() -> list[ServerSpec]:
+    """Convierte los MCPs de atlas_config.json en ServerSpec para el gateway.
+
+    'use mcp' filtra cuáles cargar: "*" carga todos los activos; una lista
+    concreta solo los nombrados. Los MCPs de fábrica (qgis, spatialite, obsidian)
+    siempre se cargan.
+    """
+    try:
+        from cli.config_store import AtlasConfig
+    except ImportError:  # pragma: no cover
+        return []
+
+    cfg = AtlasConfig()
+    data = cfg.load()
+    mcps = data.get("mcps", {})
+    use = data.get("use_mcps", [])
+    if not mcps:
+        return []
+    allow_all = "*" in use
+
+    python = _python()
+    base_env = _base_env()
+    specs: list[ServerSpec] = []
+    for name, entry in mcps.items():
+        if not entry.get("active", True):
+            continue
+        if use and not allow_all and name not in use:
+            continue
+        path = Path(entry.get("path", ""))
+        entry_path = path / entry.get("entry", "main.py")
+        if not entry_path.is_file():
+            continue
+        specs.append(
+            ServerSpec(
+                name=name,
+                command=python,
+                args=(str(entry_path),),
+                cwd=path,
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(path)},
+                description=f"MCP externo registrado con atlas-ai add-mcp ({name})",
+                entry_check=entry_path,
+            )
+        )
+    return specs

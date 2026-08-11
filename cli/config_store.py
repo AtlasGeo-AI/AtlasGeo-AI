@@ -1,0 +1,193 @@
+# ==============================================================================
+# SCRIPT_ID: cli_config_store
+# DESCRIPTION: Configuracion central de AtlasAI (Fases 4 y 5). Lee/escribe
+#   atlas_config.json en la raiz del repo: providers (api keys), MCPs instalados,
+#   skills, agentes y la lista de MCPs activos para el gateway. Todo determinista,
+#   SIN llamadas al LLM (no consume tokens).
+# INPUTS: {"logger": "Logger opcional"}
+# OUTPUTS: {"AtlasConfig": "load/save/registry de providers, mcps, skills, agents"}
+# DEPENDENCIES: [python-dotenv, pathlib]
+# EPSG_TARGET: dynamic
+# ==============================================================================
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+# Renombrado para evitar colision con gateway.config
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if load_dotenv is not None:
+    load_dotenv(REPO_ROOT / ".env")
+
+CONFIG_PATH = REPO_ROOT / "atlas_config.json"
+DEFAULT_CONFIG: dict[str, Any] = {
+    "version": 1,
+    "providers": {},
+    "mcps": {},
+    "skills": {},
+    "agents": {},
+    "use_mcps": [],
+}
+
+
+class AtlasConfig:
+    """Gestor del atlas_config.json (persistencia + helpers por dominio)."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = Path(path) if path else CONFIG_PATH
+
+    # ------------------------------------------------------- Persistencia
+
+    def load(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return dict(DEFAULT_CONFIG)
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return dict(DEFAULT_CONFIG)
+        merged = dict(DEFAULT_CONFIG)
+        merged.update(data)
+        for key in ("providers", "mcps", "skills", "agents"):
+            merged.setdefault(key, {})
+        merged.setdefault("use_mcps", [])
+        return merged
+
+    def save(self, data: dict[str, Any]) -> Path:
+        data["version"] = int(data.get("version", 1))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return self.path
+
+    def reset(self) -> None:
+        if self.path.exists():
+            self.path.unlink()
+
+    # ------------------------------------------------------ Providers
+
+    def list_providers(self) -> dict[str, dict[str, Any]]:
+        return self.load()["providers"]
+
+    def set_provider(self, name: str, *, api_key: str = "", base_url: str = "") -> Path:
+        data = self.load()
+        entry = data["providers"].setdefault(name, {})
+        if api_key:
+            entry["api_key"] = api_key
+        if base_url:
+            entry["base_url"] = base_url
+        return self.save(data)
+
+    def remove_provider(self, name: str) -> bool:
+        data = self.load()
+        if name in data["providers"]:
+            del data["providers"][name]
+            self.save(data)
+            return True
+        return False
+
+    # ---------------------------------------------------------- MCPs
+
+    def list_mcps(self) -> dict[str, dict[str, Any]]:
+        return self.load()["mcps"]
+
+    def register_mcp(
+        self,
+        name: str,
+        *,
+        source: str,
+        path: str,
+        entry: str = "main.py",
+        active: bool = True,
+    ) -> Path:
+        data = self.load()
+        data["mcps"][name] = {
+            "source": source,
+            "path": str(path),
+            "entry": entry,
+            "active": bool(active),
+        }
+        return self.save(data)
+
+    def unregister_mcp(self, name: str) -> bool:
+        data = self.load()
+        if name in data["mcps"]:
+            del data["mcps"][name]
+            data["use_mcps"] = [m for m in data["use_mcps"] if m != name]
+            self.save(data)
+            return True
+        return False
+
+    def set_mcp_active(self, name: str, active: bool) -> bool:
+        data = self.load()
+        if name not in data["mcps"]:
+            return False
+        data["mcps"][name]["active"] = bool(active)
+        self.save(data)
+        return True
+
+    # --------------------------------------------------------- Skills
+
+    def list_skills(self) -> dict[str, dict[str, Any]]:
+        return self.load()["skills"]
+
+    def register_skill(self, name: str, *, path: str, active: bool = True) -> Path:
+        data = self.load()
+        data["skills"][name] = {"path": str(path), "active": bool(active)}
+        return self.save(data)
+
+    def unregister_skill(self, name: str) -> bool:
+        data = self.load()
+        if name in data["skills"]:
+            del data["skills"][name]
+            self.save(data)
+            return True
+        return False
+
+    # --------------------------------------------------------- Agents
+
+    def list_agents(self) -> dict[str, dict[str, Any]]:
+        return self.load()["agents"]
+
+    def register_agent(self, name: str, *, path: str, model: str = "", active: bool = True) -> Path:
+        data = self.load()
+        data["agents"][name] = {"path": str(path), "model": model, "active": bool(active)}
+        return self.save(data)
+
+    def unregister_agent(self, name: str) -> bool:
+        data = self.load()
+        if name in data["agents"]:
+            del data["agents"][name]
+            self.save(data)
+            return True
+        return False
+
+    # ------------------------------------------------------- use_mcps
+
+    def get_use_mcps(self) -> list[str]:
+        return self.load()["use_mcps"]
+
+    def set_use_mcps(self, names: list[str]) -> Path:
+        data = self.load()
+        data["use_mcps"] = names
+        return self.save(data)
+
+
+def sanitize_name(name: str) -> str:
+    """Nombre de paquete/carpeta seguro (snake_case)."""
+    import re
+
+    return re.sub(r"[^a-z0-9_]+", "_", name.strip().lower()).strip("_") or "paquete"
+
+
+def has_bin(name: str) -> bool:
+    return shutil.which(name) is not None
