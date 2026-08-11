@@ -28,6 +28,8 @@ from mcp.types import Tool
 
 from gateway.config import SCRIPTS_PATH
 from gateway.sandbox import Sandbox, check_contract_header
+from gateway import spatial
+from gateway import workspace
 from gateway.vault import VaultManager
 
 ALLOWED_SERVERS = ("qgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
@@ -171,6 +173,98 @@ READ_MEMORY_SCHEMA = {
             "description": "Número máximo de entradas a devolver por índice.",
         },
     },
+}
+
+SPATIAL_DB_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "detail": {
+            "type": "boolean",
+            "default": True,
+            "description": "Si true, incluye tablas y capas vectoriales por BD.",
+        },
+    },
+}
+
+SPATIAL_DB_SCHEMA_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado (atlas-cli add-spatial-db) o ruta a la BD.",
+        },
+        "table": {
+            "type": "string",
+            "description": "Tabla a inspeccionar. Si se omite, devuelve tablas y capas.",
+        },
+    },
+    "required": ["db"],
+}
+
+SPATIAL_DB_QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado o ruta a la BD.",
+        },
+        "sql": {
+            "type": "string",
+            "description": (
+                "Consulta de LECTURA (SELECT/WITH/PRAGMA). Para geometrias usa "
+                "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
+            ),
+        },
+        "params": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Parámetros posicionales de la consulta (todas como texto).",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20,
+            "description": "Número máximo de filas devueltas.",
+        },
+    },
+    "required": ["db", "sql"],
+}
+
+WORKSPACE_LIST_SCHEMA = {"type": "object"}
+
+WORKSPACE_CATALOG_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "description": "Nombre del workspace cargado (atlas-ai add-workspace).",
+        },
+        "category": {
+            "type": "string",
+            "enum": list(workspace.CATEGORY_ORDER),
+            "description": "Filtrar por categoría (default: todas).",
+        },
+        "max_files": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 2000,
+            "default": 200,
+            "description": "Máximo de archivos por categoría en la respuesta.",
+        },
+    },
+    "required": ["workspace"],
+}
+
+WORKSPACE_REFRESH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "description": "Nombre del workspace a re-escanear (catálogo en disco se actualiza).",
+        },
+    },
+    "required": ["workspace"],
 }
 
 
@@ -371,6 +465,146 @@ async def _handle_read_memory(vault: VaultManager, args: dict[str, Any]) -> dict
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
 
 
+def _rows_to_serializable(res: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "columns": res.get("columns", []),
+        "rows": [[str(c) if not isinstance(c, (str, int, float, bool, type(None))) else c
+                  for c in row] for row in res.get("rows", [])],
+        "truncated": res.get("truncated", False),
+    }
+
+
+async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
+    detail = bool(args.get("detail", True))
+    dbs = spatial.registered_dbs()
+    payload: dict[str, Any] = {
+        "spatialite_dll": spatial.spatialite_enabled(),
+        "bases_de_datos": {},
+    }
+    for name, entry in sorted(dbs.items()):
+        p = Path(entry["path"])
+        info: dict[str, Any] = {"path": str(p), "existe": p.is_file()}
+        if detail and p.is_file():
+            with contextlib.suppress(Exception):
+                info["tablas"] = await spatial.list_tables(str(p))
+            with contextlib.suppress(Exception):
+                info["capas"] = await spatial.list_layers(str(p))
+        payload["bases_de_datos"][name] = info
+
+    for ws_name, ws in sorted(workspace.list_workspaces().items()):
+        try:
+            catalog = workspace.get_catalog(ws_name)
+        except Exception:  # noqa: BLE001
+            continue
+        for f in catalog["catalog"].get("bases_datos_espaciales", []):
+            full = str(Path(ws["path"]) / f["path"])
+            name = f"{ws_name}:{Path(f['path']).stem}"
+            payload["bases_de_datos"][name] = {
+                "path": full,
+                "existe": Path(full).is_file(),
+                "workspace": ws_name,
+            }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_schema(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        table = args.get("table")
+        if table:
+            payload = {
+                "db": args["db"],
+                "tabla": table,
+                "esquema": await spatial.table_schema(db_path, table),
+            }
+        else:
+            payload = {
+                "db": args["db"],
+                "tablas": await spatial.list_tables(db_path),
+                "capas_vectoriales": await spatial.list_layers(db_path),
+            }
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_schema fallo: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        res = await spatial.query(
+            db_path,
+            args["sql"].replace("\n", " ").strip(),
+            tuple(args.get("params") or []),
+            is_select=True,
+            limit=args.get("limit", 20),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_query fallo: {exc}")
+    payload = _rows_to_serializable(res)
+    payload["db"] = args["db"]
+    payload["spatialite_disponible"] = spatial.spatialite_enabled()
+    if not spatial.spatialite_enabled() and (
+        "ST_" in args["sql"].upper()
+    ):
+        payload["aviso"] = "mod_spatialite no encontrado; instala la extension en C:/OSGeo4W/bin o define MOD_SPATIALITE."
+    return {
+        "isError": False,
+        "content": [
+            {"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}
+        ],
+    }
+
+
+async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
+    workspaces = workspace.list_workspaces()
+    payload: dict[str, Any] = {"workspaces": {}}
+    for name, ws in sorted(workspaces.items()):
+        counts = {k: v for k, v in ws.get("counts", {}).items() if v}
+        payload["workspaces"][name] = {
+            "path": ws["path"],
+            "scanned_at": ws.get("scanned_at", ""),
+            "catalogo": counts,
+        }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
+    name = args["workspace"]
+    try:
+        data = workspace.get_catalog(name)
+    except (KeyError, FileNotFoundError) as exc:
+        return _error(f"[gateway] {exc}")
+    category = args.get("category")
+    max_files = args.get("max_files", 200)
+    root = Path(data["path"])
+    catalog: dict[str, Any] = {}
+    for cat in workspace.CATEGORY_ORDER:
+        files = data["catalog"].get(cat, [])
+        if category and cat != category:
+            continue
+        total = len(files)
+        shown = [
+            {"ruta": str(root / f["path"]), "rel": f["path"], "size": f["size"]}
+            for f in files[:max_files]
+        ]
+        catalog[cat] = {"total": total, "archivos": shown}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps({"workspace": name, "path": str(root), "catalogo": catalog}, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_refresh(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        rep = workspace.refresh_workspace(args["workspace"])
+    except KeyError as exc:
+        return _error(f"[gateway] {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(rep, indent=2, ensure_ascii=False)}]}
+
+
 # ---------------------------------------------------------------------------
 # Registro
 # ---------------------------------------------------------------------------
@@ -449,5 +683,80 @@ def build_local_tools(
                 inputSchema=READ_MEMORY_SCHEMA,
             ),
             lambda args: _handle_read_memory(vault, args),
+        ),
+        (
+            Tool(
+                name="spatial_db_list",
+                description=(
+                    "Lista las bases de datos espaciales registradas (atlas_config.json -> spatial_dbs) "
+                    "con su ruta, existencia, tablas y capas vectoriales (columna geom + SRID). "
+                    "Paso 1 para analizar una o varias BDs espaciales."
+                ),
+                inputSchema=SPATIAL_DB_LIST_SCHEMA,
+            ),
+            lambda args: _handle_spatial_dbs(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_schema",
+                description=(
+                    "Inspecciona una BD espacial por NOMBRE registrado o RUTA directa: con 'table' "
+                    "devuelve las columnas y tipos (PRAGMA table_info); sin 'table' devuelve todas "
+                    "las tablas y sus capas vectoriales con SRID."
+                ),
+                inputSchema=SPATIAL_DB_SCHEMA_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_schema(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_query",
+                description=(
+                    "Ejecuta una consulta de LECTURA sobre una BD espacial (SpatiaLite/GeoPackage)"
+                    " por NOMBRE registrado o RUTA directa. Habilita funciones ST_* si "
+                    "mod_spatialite está disponible. Para geometrías usa ST_AsGeoJSON(geom) o "
+                    "ST_AsText(geom). Solo SELECT/WITH/PRAGMA (nunca escribe)."
+                ),
+                inputSchema=SPATIAL_DB_QUERY_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_query(args),
+        ),
+        (
+            Tool(
+                name="workspace_list",
+                description=(
+                    "Lista los workspaces (carpetas de proyecto) cargados con atlas-ai "
+                    "add-workspace: ruta, fecha de escaneo y conteo por categoría "
+                    "(BDs espaciales, vectores, rasters, proyectos QGIS, scripts, documentos). "
+                    "PRIMER PASO para saber qué proyectos tienes disponibles."
+                ),
+                inputSchema=WORKSPACE_LIST_SCHEMA,
+            ),
+            lambda args: _handle_workspace_list(args),
+        ),
+        (
+            Tool(
+                name="workspace_catalog",
+                description=(
+                    "Devuelve el catálogo completo de un workspace (desde memoria en disco, sin "
+                    "re-escanear): rutas ABSOLUTAS de cada archivo por categoría. Usa estas rutas "
+                    "directamente en spatial_db_query, run_processing (QGIS) o validate_script. "
+                    "Filtra con 'category' y acota con 'max_files' para no saturar el contexto."
+                ),
+                inputSchema=WORKSPACE_CATALOG_SCHEMA,
+            ),
+            lambda args: _handle_workspace_catalog(args),
+        ),
+        (
+            Tool(
+                name="workspace_refresh",
+                description=(
+                    "Re-escanea un workspace en disco y actualiza su catálogo (determinista, sin "
+                    "LLM). Útil cuando se añaden o quitan archivos. El conteo también se refleja "
+                    "en workspace_list y spatial_db_list."
+                ),
+                inputSchema=WORKSPACE_REFRESH_SCHEMA,
+            ),
+            lambda args: _handle_workspace_refresh(args),
         ),
     ]

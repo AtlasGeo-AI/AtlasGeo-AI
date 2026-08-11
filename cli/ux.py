@@ -84,10 +84,17 @@ def warn(text: str) -> str:
 
 
 BANNER = r"""
-  _     _   _     ___        ___   ___   ___
- / \   | |_| |   / __|      / _ \ / __| |_ _|
-| | |  | ' \ |__| (_|      | (_) | (_|   | |
-|_| |_||_||_|   \___|       \___/ \___|  |_|
+               ▄▄        ▄▄       
+               ▀███▄    ▄███▀            ATLAS AI - MCP Core Orchestrator
+                 ▀███▄▄▄███▀       
+              ▄▄██████████████▄▄         Version:  v0.1.0
+            ▄████████████████████▄       Creator:  LeoDev2p
+           █████  ▀████████▀  █████ 
+          ███████▄▄  ▀▀▀▀  ▄▄███████     Capabilities:
+         ▄██████████████████████████▄      • Hot-Reloading MCP Discovery
+         ███████████▀  ▀█████████████      • Automatic Security Manifests
+         ██████████      ████████████      • Isolated GitHub Repository Venv
+          ▀██████▀        ▀████████▀ 
 """
 
 

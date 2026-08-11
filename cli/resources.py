@@ -138,3 +138,57 @@ def remove_provider(name: str) -> dict[str, Any]:
     if not config.remove_provider(name):
         return {"provider": name, "estado": "no_registrado"}
     return {"provider": name, "estado": "eliminado"}
+
+
+def add_spatial_db(name: str, path: str) -> dict[str, Any]:
+    target = Path(path)
+    if not target.is_absolute():
+        target = (REPO_ROOT / target).resolve()
+    if not target.is_file():
+        return {"db": name, "estado": "no_encontrado", "path": str(target)}
+    config = AtlasConfig()
+    config.add_spatial_db(sanitize_name(name), path=str(target))
+    return {"db": name, "estado": "registrada", "path": str(target)}
+
+
+def list_spatial_dbs(config: AtlasConfig) -> dict[str, Any]:
+    return config.list_spatial_dbs()
+
+
+def remove_spatial_db(name: str) -> dict[str, Any]:
+    config = AtlasConfig()
+    if not config.remove_spatial_db(name):
+        return {"db": name, "estado": "no_registrada"}
+    return {"db": name, "estado": "eliminada"}
+
+
+def add_workspace(name: str, path: str) -> dict[str, Any]:
+    from gateway.workspace import add_workspace as _add
+
+    try:
+        return _add(name, path)
+    except FileNotFoundError as exc:
+        return {"workspace": name, "estado": "no_encontrado", "ruta": str(exc)}
+    except ValueError as exc:
+        return {"workspace": name, "estado": "sin_nombre", "detalle": str(exc)}
+
+
+def rescan_workspace(name: str) -> dict[str, Any]:
+    from gateway.workspace import refresh_workspace
+
+    try:
+        return refresh_workspace(name)
+    except KeyError as exc:
+        return {"workspace": name, "estado": "no_registrado", "detalle": str(exc)}
+
+
+def list_workspaces(config: AtlasConfig) -> dict[str, Any]:
+    return config.list_workspaces()
+
+
+def remove_workspace(name: str) -> dict[str, Any]:
+    from gateway.workspace import remove_workspace as _remove
+
+    if not _remove(name):
+        return {"workspace": name, "estado": "no_registrado"}
+    return {"workspace": name, "estado": "eliminado"}

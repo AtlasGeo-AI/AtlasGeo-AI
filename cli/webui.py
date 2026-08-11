@@ -25,6 +25,21 @@ from cli.installer import install_deps
 HOST = "127.0.0.1"
 
 
+def _workspace_catalog(name: str) -> dict[str, Any]:
+    """Devuelve el catálogo de un workspace (conteos y primeras rutas) para la UI."""
+    from gateway import workspace
+
+    try:
+        data = workspace.get_catalog(name)
+    except (KeyError, FileNotFoundError) as exc:
+        return {"workspace": name, "error": str(exc)}
+    catalog = {}
+    for cat in workspace.CATEGORY_ORDER:
+        files = data["catalog"].get(cat, [])
+        catalog[cat] = {"total": len(files), "files": files[:25]}
+    return {"workspace": name, "path": data["path"], "catalog": catalog}
+
+
 def _state(config: AtlasConfig) -> dict[str, Any]:
     return {
         "providers": [
@@ -40,6 +55,11 @@ def _state(config: AtlasConfig) -> dict[str, Any]:
         "obsidian": {"url": config.get_obsidian().get("url", ""),
                      "token_set": bool(config.get_obsidian().get("token", ""))},
         "use_mcps": config.get_use_mcps(),
+        "workspaces": [
+            {"name": k, "path": v.get("path", ""), "counts": v.get("counts", {}),
+             "scanned_at": v.get("scanned_at", "")}
+            for k, v in resources.list_workspaces(config).items()
+        ],
     }
 
 
@@ -80,6 +100,11 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/set-obsidian": lambda: self.config.set_obsidian(
                 url=data.get("url", ""), token=data.get("token", "")),
             "/api/install": lambda: install_deps(ask=False, yes=True),
+            "/api/add-workspace": lambda: resources.add_workspace(
+                data.get("name", ""), data.get("path", "")),
+            "/api/rm-workspace": lambda: resources.remove_workspace(data.get("name", "")),
+            "/api/rescan-workspace": lambda: resources.rescan_workspace(data.get("name", "")),
+            "/api/ws-catalog": lambda: _workspace_catalog(data.get("name", "")),
         }.get(url.path)
         if route is None:
             self._json({"error": "not found"}, 404)
@@ -185,7 +210,13 @@ _HTML_TEMPLATE = """<!doctype html>
       <button class="primary">Guardar conexión</button></form>
     <div id="obsidian" class="empty">Cargando...</div></div>
 
-  <div class="card"><h2>Sistema</h2>
+  <div class="card" style="grid-column:1/-1"><h2>Workspaces (carpetas de proyecto)</h2>
+    <form data-ep="/api/add-workspace"><input name="name" placeholder="nombre (ej. mi_proyecto)">
+      <input name="path" placeholder="ruta de la carpeta de trabajo (absoluta)">
+      <button class="primary">Cargar y escanear</button></form>
+    <div id="workspaces" class="empty">Cargando...</div></div>
+
+  <div class="card" style="grid-column:1/-1"><h2>Sistema</h2>
     <p class="empty">MCPs activos: <code id="use_mcps">-</code></p>
     <button class="danger" id="btn-install">Instalar dependencias (uv sync)</button></div>
 </div>
@@ -209,6 +240,16 @@ function render(){
     state.mcps.map(m=>row(m.name,`<td>${badge(m.active)}</td><td><code>${m.entry||'-'}</code></td>`,'/api/rm-mcp','name')).join('')+'</table>':'<div class="empty">Sin MCPs instalados</div>';
   $('#obsidian').innerHTML = `<p class="empty">URL: <code>${state.obsidian.url||'-'}</code><br>Token: ${badge(state.obsidian.token_set)}</p>`;
   $('#use_mcps').textContent = state.use_mcps.join(', ') || '-';
+  $('#workspaces').innerHTML = state.workspaces.length
+    ? `<table><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th><th>Escaneado</th><th></th><th></th></tr>`+
+      state.workspaces.map(w=>{
+        const counts=Object.entries(w.counts).filter(([,v])=>v).map(([k,v])=>`${k}:${v}`).join(', ')||'-';
+        return `<tr data-ws="${w.name}"><td><b>${w.name}</b></td><td><code>${w.path}</code></td>
+          <td class="ws-cat mono">${counts}</td><td>${w.scanned_at||'-'}</td>
+          <td><button class="ghost" data-ep="/api/rescan-workspace">Rescanear</button></td>
+          <td><button class="danger" data-ep="/api/rm-workspace">Eliminar</button></td></tr>`;
+      }).join('')+'</table>'
+    : '<div class="empty">Sin workspaces cargados. Registra tu carpeta de trabajo aquí y Atlas la escaneará automáticamente (sin LLM).</div>';
 }
 document.querySelectorAll('form[data-ep]').forEach(f=>f.addEventListener('submit',async e=>{
   e.preventDefault();const data=Object.fromEntries(new FormData(f));const res=await api(f.dataset.ep,data);
@@ -217,8 +258,8 @@ document.querySelectorAll('form[data-ep]').forEach(f=>f.addEventListener('submit
 document.body.addEventListener('click',async e=>{
   const b=e.target.closest('button[data-ep]');
   if(!b)return;const ep=b.dataset.ep,key=b.dataset.key,name=key?b.parentElement.parentElement.cells[0].innerText:null;
-  if(name&&!confirm('¿Eliminar '+name+'?'))return;
-  const res=await api(ep,key?{[key]:name}:{});toast(res.error||'Eliminado');await refresh();
+  if(name&&ep.startsWith('/api/rm-')&&!confirm('¿Eliminar '+name+'?'))return;
+  const res=await api(ep,key?{[key]:name}:{name:name||''});toast(res.error||'Listo');await refresh();
 });
 $('#btn-install').addEventListener('click',async()=>{if(!confirm('¿Ejecutar uv sync?'))return;const res=await api('/api/install');toast(res.error||'Instalación completada')});
 async function refresh(){state=await(await fetch('/api/state')).json();render()}

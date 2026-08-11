@@ -87,6 +87,17 @@ def _server_dir(*parts: str) -> Path:
     return BASE_DIR.joinpath("mcp_servers", *parts)
 
 
+def _spatialite_default_db() -> str:
+    """BD por defecto del MCP de SpatiaLite: SOLO si el usuario la define en .env.
+
+    No se elige ninguna BD automáticamente (ni la primera registrada ni las de
+    los workspaces): esas se consultan con las tools locales del gateway
+    (spatial_db_* / workspace_catalog). Si SQLITE_DB_PATH está definido, el
+    MCP del tercero trabaja sobre esa BD única; si no, se omite del registro.
+    """
+    return os.getenv("SQLITE_DB_PATH", "")
+
+
 def _obsidian_creds() -> tuple[str, str]:
     """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
     try:
@@ -119,6 +130,7 @@ def get_server_registry() -> list[ServerSpec]:
     spatialite_src = _server_dir("spatialite", "src", "sqlite_mcp", "server.py")
     obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
     obsidian_url, obsidian_token = _obsidian_creds()
+    spatialite_db = _spatialite_default_db()
 
     servers = [
         ServerSpec(
@@ -129,15 +141,6 @@ def get_server_registry() -> list[ServerSpec]:
             env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("qgis"))},
             description="QGIS Desktop integration (PyQGIS + Processing)",
             entry_check=qgis_src,
-        ),
-        ServerSpec(
-            name="spatialite",
-            command=python,
-            args=(str(spatialite_src),),
-            cwd=_server_dir("spatialite"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("spatialite"))},
-            description="SpatiaLite / GeoPackage / SQLite espacial",
-            entry_check=spatialite_src,
         ),
         ServerSpec(
             name="obsidian",
@@ -151,6 +154,26 @@ def get_server_registry() -> list[ServerSpec]:
             requires_token=not obsidian_token,
         ),
     ]
+    # MCP de SpatiaLite (una sola BD por proceso): solo se registra si hay una
+    # SQLITE_DB_PATH explícita en .env. Sin ella, la funcionalidad espacial se
+    # cubre con las tools locales del gateway (spatial_db_* / workspace_catalog),
+    # que leen las BDs del proyecto directamente.
+    if spatialite_db:
+        servers.append(
+            ServerSpec(
+                name="spatialite",
+                command=python,
+                args=(str(spatialite_src),),
+                cwd=_server_dir("spatialite"),
+                env={
+                    **base_env,
+                    "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("spatialite")),
+                    "SQLITE_DB_PATH": spatialite_db,
+                },
+                description="SpatiaLite / GeoPackage / SQLite espacial (BD única de .env)",
+                entry_check=spatialite_src,
+            )
+        )
 
     base_servers = [s for s in servers if s.ready and not s.requires_token]
     return base_servers + _dynamic_servers()
