@@ -23,6 +23,7 @@ from gateway.process import ManagedProcess
 from gateway.router import Router
 from gateway.sandbox import Sandbox
 from gateway.server import GatewayFastMCP
+from gateway.vault import VaultManager
 from mcp_servers import get_logger
 
 logger = get_logger("atlas.supervisor", server_name="gateway")
@@ -35,6 +36,7 @@ class Gateway:
         self.logger = logger
         self.router = Router(logger)
         self.sandbox = Sandbox(logger=logger)
+        self.vault = VaultManager(logger=logger)
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
@@ -71,7 +73,8 @@ class Gateway:
                 f"({len(client.tools)} herramientas)"
             )
 
-        for tool, handler in build_local_tools(self.router, self.sandbox, self.logger):
+        self.vault.ensure_structure()
+        for tool, handler in build_local_tools(self.router, self.sandbox, self.vault, self.logger):
             self.router.register_local(tool, handler)
 
     async def _supervise(self, name: str, client: BackendClient) -> None:

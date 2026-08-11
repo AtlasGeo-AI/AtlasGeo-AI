@@ -1,17 +1,25 @@
 # ==============================================================================
 # SCRIPT_ID: gateway_local_tools
-# DESCRIPTION: Herramientas locales del gateway (Fase 2 - Sandbox de Validación):
+# DESCRIPTION: Herramientas locales del gateway:
+#   Fase 2 (Sandbox de Validación):
 #   - validate_script: ejecuta código Python en el sandbox aislado, devuelve el
 #     feedback (exit_code/stdout/stderr/error) para el bucle de autocorrección y,
 #     si save=True y exit_code==0, persiste el script en generated_scripts/<server>/.
 #   - list_generated_scripts: lista los scripts persistidos por servidor.
-# INPUTS: {"router": "Router", "sandbox": "Sandbox", "logger": "Logger"}
+#   Fase 3 (Memoria en Obsidian):
+#   - ensure_vault_structure: crea la estructura AtlasAI/{Logs,Scripts,Memoria} y Atlas/docs/.
+#   - log_execution: registra el resumen de una tarea (lineage) + nota de memoria.
+#   - ingest_document: convierte un archivo a markdown y lo parte en notas pequeñas.
+#   - read_memory: devuelve memoria/lecciones y ejecuciones recientes del vault.
+#   validate_script con save=True también crea la ficha del script en el vault.
+# INPUTS: {"router": "Router", "sandbox": "Sandbox", "vault": "VaultManager", "logger": "Logger"}
 # OUTPUTS: {"list[(Tool, handler)]": "tools locales para router.register_local"}
-# DEPENDENCIES: [mcp, gateway.sandbox, gateway.config]
+# DEPENDENCIES: [mcp, gateway.sandbox, gateway.vault, gateway.config]
 # ==============================================================================
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from typing import Any
@@ -20,6 +28,7 @@ from mcp.types import Tool
 
 from gateway.config import SCRIPTS_PATH
 from gateway.sandbox import Sandbox, check_contract_header
+from gateway.vault import VaultManager
 
 ALLOWED_SERVERS = ("qgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
 
@@ -86,6 +95,84 @@ LIST_SCRIPTS_SCHEMA = {
     },
 }
 
+LOG_EXECUTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "task": {
+            "type": "string",
+            "description": "Nombre corto de la tarea ejecutada (ej. ndvi_landsat).",
+        },
+        "status": {
+            "type": "string",
+            "enum": ["ok", "error", "en_progreso"],
+            "default": "ok",
+            "description": "Estado final de la ejecución.",
+        },
+        "summary": {
+            "type": "string",
+            "description": "Resumen de lo realizado: entradas, procesamiento y resultado.",
+        },
+        "sources": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Archivos y fuentes de origen utilizados (lineage).",
+        },
+        "params": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Parámetros aplicados (buffers, umbrales, bandas, EPSG, ...).",
+        },
+        "script": {
+            "type": "string",
+            "description": "Script o consulta SQL exacta ejecutada.",
+        },
+        "duration_seconds": {
+            "type": "number",
+            "description": "Tiempo total de procesamiento en segundos.",
+        },
+        "tags": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Etiquetas para categorizar la ejecución.",
+        },
+        "memory_note": {
+            "type": "string",
+            "description": "Lección/contexto a recordar entre sesiones (se guarda en AtlasAI/Memoria/).",
+        },
+    },
+    "required": ["task", "summary"],
+}
+
+INGEST_DOCUMENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "file_path": {
+            "type": "string",
+            "description": "Ruta absoluta (o relativa al repo) del documento a ingerir.",
+        },
+        "doc_name": {
+            "type": "string",
+            "description": "Nombre opcional del documento (default: nombre del archivo).",
+        },
+    },
+    "required": ["file_path"],
+}
+
+ENSURE_VAULT_SCHEMA = {"type": "object"}
+
+READ_MEMORY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Número máximo de entradas a devolver por índice.",
+        },
+    },
+}
+
 
 # ---------------------------------------------------------------------------
 # Handlers
@@ -101,8 +188,9 @@ def _persist_script(
     server: str,
     result,
     logger: Any,
+    vault: VaultManager | None = None,
 ) -> dict[str, Any]:
-    """Guarda el script validado y sus salidas en generated_scripts/<server>/."""
+    """Guarda el script validado, sus salidas y la ficha en el vault."""
     dest_dir = Path(SCRIPTS_PATH) / server
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{script_id}.py"
@@ -122,10 +210,24 @@ def _persist_script(
 
     saved = {"path": str(dest), "outputs": outputs, "server": server}
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
+
+    if vault is not None:
+        with contextlib.suppress(Exception):
+            saved["ficha"] = vault.log_script(
+                script_id=script_id,
+                server=server,
+                script_path=str(dest),
+                description=f"Script '{script_id}' validado en el sandbox ({server}).",
+                dependencies=check_contract_header(code),
+                code=code,
+            )
+
     return saved
 
 
-async def _handle_validate_script(router, sandbox: Sandbox, args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_validate_script(
+    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any]
+) -> dict[str, Any]:
     script = args.get("script")
     script_id = args.get("script_id")
     if not script or not script_id:
@@ -169,7 +271,24 @@ async def _handle_validate_script(router, sandbox: Sandbox, args: dict[str, Any]
 
     if result.success and save:
         payload["contract_warnings"] = check_contract_header(script)
-        payload["saved"] = _persist_script(script, script_id, server, result, sandbox.logger)
+        payload["saved"] = _persist_script(
+            script, script_id, server, result, sandbox.logger, vault=vault
+        )
+
+    if vault is not None:
+        with contextlib.suppress(Exception):
+            payload["memory"] = vault.log_execution(
+                task=f"validar_script:{script_id}",
+                status="ok" if result.success else "error",
+                summary=(
+                    f"Validación de '{script_id}' en sandbox ({server}). "
+                    f"exit_code={result.exit_code}. "
+                    + ("Script persistido." if (result.success and save) else "Sin persistir.")
+                ),
+                params={"server": server, "timeout": timeout, "save": save},
+                duration_seconds=getattr(result, "duration", None),
+                tags=["validacion", server],
+            )
 
     if not keep_sandbox and result.workdir:
         sandbox.clean_session_dir(Path(result.workdir))
@@ -192,11 +311,73 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(listing, indent=2, ensure_ascii=False)}]}
 
 
+async def _handle_ensure_vault(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    report = vault.ensure_structure()
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        note = vault.log_execution(
+            task=args["task"],
+            status=args.get("status", "ok"),
+            summary=args["summary"],
+            sources=args.get("sources"),
+            params=args.get("params"),
+            script=args.get("script"),
+            duration_seconds=args.get("duration_seconds"),
+            tags=args.get("tags"),
+            memory_note=args.get("memory_note"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] log_execution falló: {exc}")
+    return {
+        "isError": False,
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Ejecución registrada (REGLA 3.1 - lineage).\n"
+                    f"Nota: {note}\n"
+                    "Memoria persistida para próximas sesiones."
+                    if args.get("memory_note")
+                    else f"Nota: {note}"
+                ),
+            }
+        ],
+    }
+
+
+async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        report = vault.ingest_document(args["file_path"], doc_name=args.get("doc_name"))
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] ingest_document falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_read_memory(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    limit = args.get("limit", 10)
+    result: dict[str, Any] = {}
+    for key in ("memoria", "logs", "scripts"):
+        index = vault._index_path(key)
+        lines = []
+        if index.exists():
+            lines = [ln for ln in index.read_text(encoding="utf-8").splitlines() if ln.startswith("- [[")]
+        result[key] = lines[-limit:]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
+
+
 # ---------------------------------------------------------------------------
 # Registro
 # ---------------------------------------------------------------------------
 
-def build_local_tools(router, sandbox: Sandbox, logger: Any) -> list[tuple[Tool, Any]]:
+def build_local_tools(
+    router, sandbox: Sandbox, vault: VaultManager, logger: Any
+) -> list[tuple[Tool, Any]]:
     """Devuelve las herramientas locales listas para router.register_local()."""
     return [
         (
@@ -206,11 +387,12 @@ def build_local_tools(router, sandbox: Sandbox, logger: Any) -> list[tuple[Tool,
                     "Valida código Python en un sandbox aislado (Fase 2). Captura stdout/stderr, "
                     "aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
                     "autocorrección. Con save=true y exit_code==0, persiste el script en "
-                    "generated_scripts/<server>/ y sus salidas en outputs/."
+                    "generated_scripts/<server>/, crea su ficha en AtlasAI/Scripts/ y registra "
+                    "la ejecución en AtlasAI/Logs/."
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,
             ),
-            lambda args: _handle_validate_script(router, sandbox, args),
+            lambda args: _handle_validate_script(router, sandbox, vault, args),
         ),
         (
             Tool(
@@ -219,5 +401,53 @@ def build_local_tools(router, sandbox: Sandbox, logger: Any) -> list[tuple[Tool,
                 inputSchema=LIST_SCRIPTS_SCHEMA,
             ),
             lambda args: _handle_list_scripts(args),
+        ),
+        (
+            Tool(
+                name="ensure_vault_structure",
+                description=(
+                    "Crea automáticamente la estructura de la bóveda de Obsidian si no existe: "
+                    "AtlasAI/Logs/, AtlasAI/Scripts/, AtlasAI/Memoria/ y Atlas/docs/, con sus "
+                    "notas índice. Idempotente (Fase 3)."
+                ),
+                inputSchema=ENSURE_VAULT_SCHEMA,
+            ),
+            lambda args: _handle_ensure_vault(vault, args),
+        ),
+        (
+            Tool(
+                name="log_execution",
+                description=(
+                    "Registra un resumen indexado de una tarea completada en AtlasAI/Logs/ "
+                    "(lineage REGLA 3.1): fuentes, parámetros, script exacto y métricas. "
+                    "Con memory_note, guarda la lección en AtlasAI/Memoria/ para recordar "
+                    "contexto entre sesiones. LLÁMALA SIEMPRE tras completar una tarea."
+                ),
+                inputSchema=LOG_EXECUTION_SCHEMA,
+            ),
+            lambda args: _handle_log_execution(vault, args),
+        ),
+        (
+            Tool(
+                name="ingest_document",
+                description=(
+                    "Ingiere un documento (PDF, DOCX, XLSX, ...) en la bóveda: lo convierte a "
+                    "Markdown localmente (MarkItDown, sin tokens de LLM) y lo parte en notas "
+                    "pequeñas por sección dentro de Atlas/docs/<doc>/ con su índice."
+                ),
+                inputSchema=INGEST_DOCUMENT_SCHEMA,
+            ),
+            lambda args: _handle_ingest_document(vault, args),
+        ),
+        (
+            Tool(
+                name="read_memory",
+                description=(
+                    "Devuelve la memoria del agente entre sesiones: últimas entradas de "
+                    "AtlasAI/Memoria/, AtlasAI/Logs/ y fichas de AtlasAI/Scripts/."
+                ),
+                inputSchema=READ_MEMORY_SCHEMA,
+            ),
+            lambda args: _handle_read_memory(vault, args),
         ),
     ]

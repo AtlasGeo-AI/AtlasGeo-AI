@@ -63,7 +63,7 @@ class ServerSpec:
 
 SKILLS_PATH = _resolve("SKILLS_PATH", "skills")
 SCRIPTS_PATH = _resolve("SCRIPTS_PATH", "generated_scripts")
-OBSIDIAN_VAULT_PATH = _resolve("OBSIDIAN_VAULT_PATH", "vault_obsidian")
+OBSIDIAN_VAULT_PATH = _resolve("OBSIDIAN_VAULT_PATH", "obsidian")
 GRAPHIFY_OUT_PATH = _resolve("GRAPHIFY_OUT_PATH", "graphify_out")
 LOGS_PATH = _resolve("LOGS_PATH", "logs")
 
