@@ -1,2 +1,2 @@
-﻿# Índice de fichas de scripts
+# Índice de fichas de scripts
 

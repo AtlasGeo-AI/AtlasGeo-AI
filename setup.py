@@ -1,11 +1,11 @@
-# ==============================================================================
+﻿# ==============================================================================
 # SCRIPT_ID: setup
 # DESCRIPTION: Muestra la configuracion JSON MCP para cada cliente LLM (no crea archivos)
 # INPUTS: {"cli_args": "--client (claude|opencode|cursor|antigravity|all) [--mode (gateway|direct)] [--runner (venv|uv)]"}
 # OUTPUTS: {"stdout": "JSON configurable listo para pegar en el cliente"}
 # DEPENDENCIES: [python-dotenv]
 # NOTA: Este script NO crea archivos ni carpetas. Solo imprime el JSON.
-#       Las carpetas runtime (generated_scripts/, logs/, vault_obsidian/)
+#       Las carpetas runtime (generated_scripts/, logs/, obsidian/)
 #       ya existen versionadas en el repositorio.
 # MODO gateway (default): UN solo MCP -> main.py (orquestador que lanza los backends).
 # MODO direct: los servidores individuales (qgis, spatialite, ...) por separado.
@@ -31,7 +31,7 @@ except ImportError:
 
 SKILLS_PATH = str(Path(os.getenv("SKILLS_PATH", str(REPO_ROOT / "skills"))).resolve())
 SCRIPTS_PATH = str(Path(os.getenv("SCRIPTS_PATH", str(REPO_ROOT / "generated_scripts"))).resolve())
-OBSIDIAN_VAULT_PATH = str(Path(os.getenv("OBSIDIAN_VAULT_PATH", str(REPO_ROOT / "vault_obsidian"))).resolve())
+OBSIDIAN_VAULT_PATH = str(Path(os.getenv("OBSIDIAN_VAULT_PATH", str(REPO_ROOT / "obsidian"))).resolve())
 GRAPHIFY_OUT_PATH = str(Path(os.getenv("GRAPHIFY_OUT_PATH", str(REPO_ROOT / "graphify_out"))).resolve())
 LOGS_PATH = str(Path(os.getenv("LOGS_PATH", str(REPO_ROOT / "logs"))).resolve())
 
@@ -48,7 +48,7 @@ GATEWAY_PATH = REPO_ROOT / "main.py"
 
 
 # ==============================================================================
-# 1. CONSTRUCCIÓN DEL JSON MCP
+# 1. CONSTRUCCIÃ“N DEL JSON MCP
 # ==============================================================================
 
 def _mcp_server_entry(server_name, server_info):
@@ -74,11 +74,11 @@ def _available_servers():
 
 
 def _gateway_launch(runner):
-    """Devuelve (command, args) para lanzar main.py según el runner elegido."""
+    """Devuelve (command, args) para lanzar main.py segÃºn el runner elegido."""
     if runner == "uv":
         uv_path = shutil.which("uv")
         if uv_path is None:
-            raise SystemExit("uv no está en el PATH. Instálalo con: powershell -c 'irm https://astral.sh/uv/install.ps1 | iex'")
+            raise SystemExit("uv no estÃ¡ en el PATH. InstÃ¡lalo con: powershell -c 'irm https://astral.sh/uv/install.ps1 | iex'")
         return uv_path, ["run", "--quiet", str(GATEWAY_PATH)]
     return sys.executable or "python", [str(GATEWAY_PATH)]
 
@@ -144,7 +144,7 @@ CLIENTS = {
 
 
 # ==============================================================================
-# 3. MAIN — SOLO IMPRIME, NO CREA
+# 3. MAIN â€” SOLO IMPRIME, NO CREA
 # ==============================================================================
 
 def main():

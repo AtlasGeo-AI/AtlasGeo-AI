@@ -1,9 +1,9 @@
-# 1. Bloquear el directorio inmediatamente superior (la carpeta que contiene este proyecto)
+﻿# 1. Bloquear el directorio inmediatamente superior (la carpeta que contiene este proyecto)
 ../
 
 # 2. Bloquear dos niveles arriba (evita que suba a Documentos, Escritorio o Usuario)
 ../../
 
-# 3. Evitar que el indexador de IA intente buscar cualquier carpeta oculta de Obsidian fuera de aquí
+# 3. Evitar que el indexador de IA intente buscar cualquier carpeta oculta de Obsidian fuera de aquÃ­
 **/.obsidian/
-!vault_obsidian/.obsidian/
+!obsidian/.obsidian/

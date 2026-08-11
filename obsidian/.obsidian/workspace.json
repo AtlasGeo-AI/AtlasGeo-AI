@@ -4,22 +4,6 @@
     "type": "split",
     "children": [
       {
-        "id": "aa74694d382aca24",
-        "type": "tabs",
-        "children": [
-          {
-            "id": "0b8cf7bbae818d01",
-            "type": "leaf",
-            "state": {
-              "type": "empty",
-              "state": {},
-              "icon": "lucide-file",
-              "title": "Nueva pestaña"
-            }
-          }
-        ]
-      },
-      {
         "id": "a78fb8e23274fca9",
         "type": "tabs",
         "children": [
@@ -92,7 +76,8 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300
+    "width": 300,
+    "collapsed": true
   },
   "right": {
     "id": "7cb0d8445f261086",
@@ -198,8 +183,28 @@
       "markitdown:Convert to Markdown": false
     }
   },
-  "active": "dff2da07a7c606ef",
+  "active": "d10bc8bd26ca92cb",
   "lastOpenFiles": [
+    "AtlasAI/Bienvenida.md",
+    "AtlasAI/Scripts/_indice_scripts.md",
+    "index.md",
+    "AtlasAI/Logs/20260810_221009_prueba_gateway_phase3.md",
+    "Atlas/docs/doc_prueba/_indice.md",
+    "Atlas/docs/doc_prueba/doc_prueba.md",
+    "Atlas/docs/doc_prueba/03_resultados.md",
+    "Atlas/docs/doc_prueba/02_metodologa.md",
+    "Atlas/docs/doc_prueba/01_introduccin.md",
+    "Atlas/docs/doc_prueba",
+    "Atlas/docs/_indice_docs.md",
+    "Atlas/docs",
+    "Atlas",
+    "AtlasAI/Memoria/_indice_memoria.md",
+    "AtlasAI/Memoria/prueba_phase3.md",
+    "AtlasAI/Memoria",
+    "AtlasAI/Scripts",
+    "AtlasAI/Logs/_indice_logs.md",
+    "AtlasAI/Logs/20260810_220728_prueba_phase3.md",
+    "AtlasAI/Logs",
     "log_ejecuciones/log_ejecuciones.md",
     "AtlasAI/memory.md",
     "AtlasAI/buffer_est_ntrip.md",
@@ -214,7 +219,6 @@
     "AtlasAI/scripts/buffer_Est_NTRIP_resumen.md",
     "memory.md",
     "Bienvenido.md",
-    "generated_scripts/buffer_Est_NTRIP.py",
-    "generated_scripts"
+    "generated_scripts/buffer_Est_NTRIP.py"
   ]
 }

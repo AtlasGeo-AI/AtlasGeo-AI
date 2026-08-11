@@ -36,6 +36,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "agents": {},
     "obsidian": {"url": "", "token": ""},
     "use_mcps": [],
+    "spatial_dbs": {},
+    "workspaces": {},
 }
 
 
@@ -60,6 +62,8 @@ class AtlasConfig:
             merged.setdefault(key, {})
         merged.setdefault("obsidian", {"url": "", "token": ""})
         merged.setdefault("use_mcps", [])
+        merged.setdefault("spatial_dbs", {})
+        merged.setdefault("workspaces", {})
         return merged
 
     def save(self, data: dict[str, Any]) -> str:
@@ -196,6 +200,56 @@ class AtlasConfig:
         if token:
             data["obsidian"]["token"] = token
         return self.save(data)
+
+    # ------------------------------------------------------ Spatial DBs
+
+    def list_spatial_dbs(self) -> dict[str, dict[str, Any]]:
+        return self.load()["spatial_dbs"]
+
+    def add_spatial_db(self, name: str, *, path: str) -> str:
+        data = self.load()
+        data["spatial_dbs"][name] = {"path": str(Path(path).resolve())}
+        return self.save(data)
+
+    def remove_spatial_db(self, name: str) -> bool:
+        data = self.load()
+        if name in data["spatial_dbs"]:
+            del data["spatial_dbs"][name]
+            self.save(data)
+            return True
+        return False
+
+    # ------------------------------------------------------ Workspaces
+
+    def list_workspaces(self) -> dict[str, dict[str, Any]]:
+        return self.load()["workspaces"]
+
+    def register_workspace(self, name: str, *, path: str, slug: str, counts: dict[str, int], scanned_at: str = "") -> str:
+        data = self.load()
+        data["workspaces"][name] = {
+            "path": str(path),
+            "slug": slug,
+            "counts": counts,
+            "scanned_at": scanned_at,
+        }
+        return self.save(data)
+
+    def update_workspace_counts(self, name: str, counts: dict[str, int], scanned_at: str) -> bool:
+        data = self.load()
+        if name not in data["workspaces"]:
+            return False
+        data["workspaces"][name]["counts"] = counts
+        data["workspaces"][name]["scanned_at"] = scanned_at
+        self.save(data)
+        return True
+
+    def unregister_workspace(self, name: str) -> bool:
+        data = self.load()
+        if name in data["workspaces"]:
+            del data["workspaces"][name]
+            self.save(data)
+            return True
+        return False
 
 
 def sanitize_name(name: str) -> str:

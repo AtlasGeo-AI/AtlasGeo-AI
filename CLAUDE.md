@@ -1,17 +1,17 @@
-# Adaptador de Reglas
-Lee y aplica de manera estricta todas las instrucciones, límites y protocolos definidos en el archivo maestro de este proyecto:
+﻿# Adaptador de Reglas
+Lee y aplica de manera estricta todas las instrucciones, lÃ­mites y protocolos definidos en el archivo maestro de este proyecto:
 
 @AGENTS.md
 
 # Instrucciones para Claude (Monorepo GIS)
 
 ## Contexto de Memoria
-- Tienes acceso a un cerebro de notas en `vault_obsidian/`.
-- Al finalizar tareas complejas de geoprocesamiento o corrección de bugs, debes documentar el aprendizaje en `vault_obsidian/Memory/errores_frecuentes.md` de forma autónoma.
+- Tienes acceso a un cerebro de notas en `obsidian/`.
+- Al finalizar tareas complejas de geoprocesamiento o correcciÃ³n de bugs, debes documentar el aprendizaje en `obsidian/Memory/errores_frecuentes.md` de forma autÃ³noma.
 
-## Prácticas GIS Requeridas
-- Valida la integridad de las geometrías (`is_valid`) antes de ejecutar operaciones espaciales pesadas de intersección o unión.
-- Si requieres realizar cálculos métricos (distancias, áreas), transforma las capas geográficas (EPSG:4326) a un sistema proyectado local (UTM) correspondiente.
+## PrÃ¡cticas GIS Requeridas
+- Valida la integridad de las geometrÃ­as (`is_valid`) antes de ejecutar operaciones espaciales pesadas de intersecciÃ³n o uniÃ³n.
+- Si requieres realizar cÃ¡lculos mÃ©tricos (distancias, Ã¡reas), transforma las capas geogrÃ¡ficas (EPSG:4326) a un sistema proyectado local (UTM) correspondiente.
 
 
 ## graphify

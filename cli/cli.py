@@ -159,6 +159,61 @@ def _cmd_ui(args) -> None:
     run_server(port=args.port)
 
 
+def _cmd_add_spatial_db(args) -> None:
+    rep = resources.add_spatial_db(args.name, args.path)
+    if rep.get("estado") == "no_encontrado":
+        print(ux.err(f"BD no encontrada: {rep['path']}"))
+        return
+    print(ux.ok(f"BD espacial '{rep['db']}' registrada -> {rep['path']}"))
+    print()
+
+
+def _cmd_list_spatial_dbs(_args) -> None:
+    _print(resources.list_spatial_dbs(AtlasConfig()))
+
+
+def _cmd_rm_spatial_db(args) -> None:
+    rep = resources.remove_spatial_db(args.name)
+    if rep.get("estado") == "no_registrada":
+        print(ux.warn(f"BD '{args.name}': no registrada"))
+        return
+    print(ux.ok(f"BD espacial '{args.name}': {rep['estado']}"))
+    print()
+
+
+def _cmd_add_workspace(args) -> None:
+    rep = resources.add_workspace(args.name, args.path)
+    if rep.get("estado") == "no_encontrado":
+        print(ux.err(f"Carpeta no encontrada: {rep['ruta']}"))
+        return
+    print(ux.ok(f"Workspace '{rep['workspace']}' cargado -> {rep['path']}"))
+    print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
+    print()
+
+
+def _cmd_rescan_workspace(args) -> None:
+    rep = resources.rescan_workspace(args.name)
+    if rep.get("estado") == "no_registrado":
+        print(ux.err(f"Workspace '{args.name}': no registrado"))
+        return
+    print(ux.ok(f"Workspace '{rep['workspace']}' re-escaneado"))
+    print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
+    print()
+
+
+def _cmd_list_workspaces(_args) -> None:
+    _print(resources.list_workspaces(AtlasConfig()))
+
+
+def _cmd_rm_workspace(args) -> None:
+    rep = resources.remove_workspace(args.name)
+    if rep.get("estado") == "no_registrado":
+        print(ux.warn(f"Workspace '{args.name}': no registrado"))
+        return
+    print(ux.ok(f"Workspace '{args.name}': {rep['estado']}"))
+    print()
+
+
 # ---------------------------------------------------------------------------
 # Argumentos de línea de comandos
 # ---------------------------------------------------------------------------
@@ -195,6 +250,27 @@ def build_parser() -> argparse.ArgumentParser:
     um.add_argument("name")
 
     sub.add_parser("list-mcps", help="Lista MCPs instalados")
+
+    sdb = sub.add_parser("add-spatial-db", help="Registra una BD espacial (SpatiaLite/GeoPackage) para el LLM")
+    sdb.add_argument("name", help="Nombre corto (lo verá el LLM)")
+    sdb.add_argument("path", help="Ruta al archivo .sqlite/.db/.gpkg (absoluta o relativa al repo)")
+
+    sub.add_parser("list-spatial-dbs", help="Lista las BDs espaciales registradas")
+
+    rmsdb = sub.add_parser("rm-spatial-db", help="Des-registra una BD espacial")
+    rmsdb.add_argument("name")
+
+    ws = sub.add_parser("add-workspace", help="Carga una carpeta de proyecto: escanea y cataloga BDs/vectores/rasters")
+    ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")
+    ws.add_argument("path", help="Ruta de la carpeta de trabajo (absoluta o relativa al repo)")
+
+    sub.add_parser("list-workspaces", help="Lista los workspaces cargados con su catálogo resumido")
+
+    rws = sub.add_parser("rescan-workspace", help="Re-escanea una carpeta de proyecto (actualiza el catálogo)")
+    rws.add_argument("name")
+
+    rmws = sub.add_parser("rm-workspace", help="Des-registra un workspace")
+    rmws.add_argument("name")
 
     use = sub.add_parser("use", help="Activa MCPs en el gateway: use mcp <nombres...|all>")
     use.add_argument("resource", choices=["mcp"])
@@ -243,6 +319,13 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "add-skill": _cmd_add_skill,
         "add-agent": _cmd_add_agent,
         "add-provider": _cmd_add_provider,
+        "add-spatial-db": _cmd_add_spatial_db,
+        "list-spatial-dbs": _cmd_list_spatial_dbs,
+        "rm-spatial-db": _cmd_rm_spatial_db,
+        "add-workspace": _cmd_add_workspace,
+        "list-workspaces": _cmd_list_workspaces,
+        "rescan-workspace": _cmd_rescan_workspace,
+        "rm-workspace": _cmd_rm_workspace,
         "list": _cmd_list,
         "rm": _cmd_rm,
         "ui": _cmd_ui,
@@ -262,8 +345,9 @@ MENU: list[tuple[str, str, str]] = [
     ("5", "Activar MCPs en el gateway (use)", "use"),
     ("6", "Registrar proveedor + API key", "add-provider"),
     ("7", "Registrar skill / agente", "resource"),
-    ("8", "Listar skills / agentes / proveedores / MCPs", "list"),
-    ("9", "Eliminar skill / agent / provider / MCP", "rm"),
+    ("8", "Workspaces / BDs espaciales", "spatial"),
+    ("9", "Listar skills / agentes / proveedores / MCPs", "list"),
+    ("10", "Eliminar skill / agent / provider / MCP / BD", "rm"),
     ("0", "Abrir página de administración (ui)", "ui"),
 ]
 
@@ -273,7 +357,7 @@ def interactive_menu() -> None:
     print(ux.banner())
     print(ux.rule("Menú principal"))
     for key, title, _ in MENU:
-        print(f"  {ux.c(bold(key))}  {title}")
+        print(f"  {ux.c(ux.bold(key))}  {title}")
     print(ux.rule())
 
     while True:
@@ -329,11 +413,31 @@ def _menu_run(kind: str) -> None:
             _cmd_list(_ns(what=what, reveal=False))
         else:
             print(ux.err("Tipo inválido."))
+    elif kind == "spatial":
+        what = input(ux.c("¿add-workspace, list-workspaces, add-spatial-db o list-spatial-dbs? ")).strip().lower()
+        if what in ("list", "list-workspaces"):
+            _cmd_list_workspaces(_ns())
+        elif what in ("add", "add-workspace"):
+            name = input(ux.c("Nombre del workspace (ej. mi_proyecto): ")).strip()
+            path = input(ux.c("Ruta de la carpeta de trabajo: ")).strip()
+            _cmd_add_workspace(_ns(name=name, path=path))
+        elif what in ("sdbs", "list-spatial-dbs"):
+            _cmd_list_spatial_dbs(_ns())
+        elif what in ("sdb", "add-spatial-db"):
+            name = input(ux.c("Nombre corto de la BD (ej. catastro): ")).strip()
+            path = input(ux.c("Ruta al archivo .sqlite/.db/.gpkg: ")).strip()
+            _cmd_add_spatial_db(_ns(name=name, path=path))
+        else:
+            print(ux.err("Opción inválida."))
     elif kind == "rm":
-        what = input(ux.c("¿skill, agent, provider o mcp? ")).strip().lower()
+        what = input(ux.c("¿skill, agent, provider, mcp, spatial-db o workspace? ")).strip().lower()
         name = input(ux.c("Nombre: ")).strip()
         if what == "mcp":
             _cmd_rm_mcp(_ns(name=name, yes=True, delete=True))
+        elif what in ("spatial", "spatial-db"):
+            _cmd_rm_spatial_db(_ns(name=name))
+        elif what in ("workspace", "ws"):
+            _cmd_rm_workspace(_ns(name=name))
         elif what in ("skill", "agent", "provider"):
             _cmd_rm(_ns(what=what, name=name, yes=True))
         else:

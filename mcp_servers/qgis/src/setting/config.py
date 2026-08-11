@@ -1,25 +1,25 @@
-import os
+﻿import os
 import struct
 from pathlib import Path
 
-# Cargar .env del proyecto raíz para rutas centralizadas
+# Cargar .env del proyecto raÃ­z para rutas centralizadas
 try:
     from dotenv import load_dotenv
-    # mcp_servers/qgis/src/setting/ -> proyecto raíz (5 niveles arriba)
+    # mcp_servers/qgis/src/setting/ -> proyecto raÃ­z (5 niveles arriba)
     _repo_root = Path(__file__).resolve().parent.parent.parent.parent.parent
     load_dotenv(_repo_root / ".env")
 except ImportError:
     _repo_root = Path(__file__).resolve().parent.parent.parent.parent.parent
 
-# Logs centralizados en la raíz del proyecto
+# Logs centralizados en la raÃ­z del proyecto
 DIR_LOG = Path(os.getenv("LOGS_PATH", str(_repo_root / "logs")))
-# Scripts generados por el LLM a través de este servidor
+# Scripts generados por el LLM a travÃ©s de este servidor
 GENERATED_SCRIPTS_PATH = Path(os.getenv("SCRIPTS_PATH", str(_repo_root / "generated_scripts"))) / "qgis"
 # Skills (propio del plugin QGIS)
 PATH_SKILLS = os.getenv("SKILLS_PATH", str(_repo_root / "skills"))
 
-# Rutas de conexión a Memoria y Conocimiento
-OBSIDIAN_VAULT_PATH = os.getenv("OBSIDIAN_VAULT_PATH", str(_repo_root / "vault_obsidian"))
+# Rutas de conexiÃ³n a Memoria y Conocimiento
+OBSIDIAN_VAULT_PATH = os.getenv("OBSIDIAN_VAULT_PATH", str(_repo_root / "obsidian"))
 
 # Static constants
 RECV_CHUNK_SIZE = 65536
