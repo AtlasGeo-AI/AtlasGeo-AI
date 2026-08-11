@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import getpass
 import os
 import platform
 import shutil
@@ -24,6 +25,16 @@ from cli.config_store import REPO_ROOT
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
+    """Confirmacion por consola '[s/N]'. En modo no interactivo devuelve default."""
+    if not sys.stdin.isatty():
+        return default
+    suffix = "[s/N]" if not default else "[S/n]"
+    answer = input(f"{prompt} {suffix} ").strip().lower()
+    if answer in ("s", "si", "sí", "y", "yes"):
+        return True
+    if answer in ("n", "no", ""):
+        return False
+    return default
     """Confirmacion por consola '[s/N]'. En modo no interactivo devuelve default."""
     if not sys.stdin.isatty():
         return default
@@ -71,8 +82,13 @@ def _install_uv() -> tuple[bool, str]:
     return code == 0, out or ""
 
 
-def install_deps(ask: bool = True, yes: bool = False, include_graphify: bool = True) -> dict[str, Any]:
-    """Instala uv, dependencias del repo y (si falta) avisa de graphify."""
+def install_deps(
+    ask: bool = True,
+    yes: bool = False,
+    include_graphify: bool = True,
+    setup_obsidian: bool = True,
+) -> dict[str, Any]:
+    """Instala uv, dependencias, configura Obsidian y verifica graphify."""
     report: dict[str, Any] = {"steps": [], "graphify": "no_instalado"}
     st = status()
 
@@ -98,6 +114,9 @@ def install_deps(ask: bool = True, yes: bool = False, include_graphify: bool = T
             {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
         )
 
+    if setup_obsidian:
+        report["obsidian"] = _setup_obsidian(ask=ask, yes=yes)
+
     if not shutil.which("graphify"):
         report["graphify"] = "no_instalado"
         report["steps"].append(
@@ -112,3 +131,24 @@ def install_deps(ask: bool = True, yes: bool = False, include_graphify: bool = T
     else:
         report["graphify"] = "ok"
     return report
+
+
+def _setup_obsidian(ask: bool = True, yes: bool = False) -> dict[str, Any]:
+    """Pide URL y token del plugin Obsidian y los guarda en atlas_config.json."""
+    from cli.config_store import AtlasConfig
+
+    config = AtlasConfig()
+    current = config.get_obsidian()
+    if current.get("token"):
+        return {"url": current["url"], "token": "ya_configurado"}
+
+    ok = yes or (not ask) or ask_yes("¿Configurar Obsidian (URL del plugin y API key)? [s/N]", default=False)
+    if not ok:
+        return {"estado": "omitido"}
+
+    url = input(f"URL del plugin MCP Obsidian [http://127.0.0.1:27200/mcp]: ").strip() or "http://127.0.0.1:27200/mcp"
+    token = getpass.getpass("API key del plugin Obsidian (no se muestra): ").strip()
+    if not token:
+        return {"estado": "sin_token"}
+    config.set_obsidian(url=url, token=token)
+    return {"url": url, "token": "configurado"}

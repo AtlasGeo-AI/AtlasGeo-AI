@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # SCRIPT_ID: cli_config_store
 # DESCRIPTION: Configuracion central de AtlasAI (Fases 4 y 5). Lee/escribe
 #   atlas_config.json en la raiz del repo: providers (api keys), MCPs instalados,
@@ -34,6 +34,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "mcps": {},
     "skills": {},
     "agents": {},
+    "obsidian": {"url": "", "token": ""},
     "use_mcps": [],
 }
 
@@ -57,17 +58,18 @@ class AtlasConfig:
         merged.update(data)
         for key in ("providers", "mcps", "skills", "agents"):
             merged.setdefault(key, {})
+        merged.setdefault("obsidian", {"url": "", "token": ""})
         merged.setdefault("use_mcps", [])
         return merged
 
-    def save(self, data: dict[str, Any]) -> Path:
+    def save(self, data: dict[str, Any]) -> str:
         data["version"] = int(data.get("version", 1))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        return self.path
+        return str(self.path)
 
     def reset(self) -> None:
         if self.path.exists():
@@ -78,7 +80,7 @@ class AtlasConfig:
     def list_providers(self) -> dict[str, dict[str, Any]]:
         return self.load()["providers"]
 
-    def set_provider(self, name: str, *, api_key: str = "", base_url: str = "") -> Path:
+    def set_provider(self, name: str, *, api_key: str = "", base_url: str = "") -> str:
         data = self.load()
         entry = data["providers"].setdefault(name, {})
         if api_key:
@@ -108,7 +110,7 @@ class AtlasConfig:
         path: str,
         entry: str = "main.py",
         active: bool = True,
-    ) -> Path:
+    ) -> str:
         data = self.load()
         data["mcps"][name] = {
             "source": source,
@@ -140,7 +142,7 @@ class AtlasConfig:
     def list_skills(self) -> dict[str, dict[str, Any]]:
         return self.load()["skills"]
 
-    def register_skill(self, name: str, *, path: str, active: bool = True) -> Path:
+    def register_skill(self, name: str, *, path: str, active: bool = True) -> str:
         data = self.load()
         data["skills"][name] = {"path": str(path), "active": bool(active)}
         return self.save(data)
@@ -158,7 +160,7 @@ class AtlasConfig:
     def list_agents(self) -> dict[str, dict[str, Any]]:
         return self.load()["agents"]
 
-    def register_agent(self, name: str, *, path: str, model: str = "", active: bool = True) -> Path:
+    def register_agent(self, name: str, *, path: str, model: str = "", active: bool = True) -> str:
         data = self.load()
         data["agents"][name] = {"path": str(path), "model": model, "active": bool(active)}
         return self.save(data)
@@ -176,9 +178,23 @@ class AtlasConfig:
     def get_use_mcps(self) -> list[str]:
         return self.load()["use_mcps"]
 
-    def set_use_mcps(self, names: list[str]) -> Path:
+    def set_use_mcps(self, names: list[str]) -> str:
         data = self.load()
         data["use_mcps"] = names
+        return self.save(data)
+
+    # -------------------------------------------------------- Obsidian
+
+    def get_obsidian(self) -> dict[str, str]:
+        data = self.load()
+        return {"url": data["obsidian"].get("url", ""), "token": data["obsidian"].get("token", "")}
+
+    def set_obsidian(self, url: str = "", token: str = "") -> str:
+        data = self.load()
+        if url:
+            data["obsidian"]["url"] = url
+        if token:
+            data["obsidian"]["token"] = token
         return self.save(data)
 
 
