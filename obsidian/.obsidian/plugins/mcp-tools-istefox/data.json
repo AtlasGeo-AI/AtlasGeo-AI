@@ -13,8 +13,8 @@
   "toolLoading": {
     "profile": "all",
     "counters": {
-      "list_vault_files": 6,
-      "get_vault_file": 22,
+      "list_vault_files": 8,
+      "get_vault_file": 29,
       "get_note_property": 1,
       "rename_vault_file": 2,
       "search_vault_simple": 16,
@@ -22,7 +22,7 @@
       "delete_vault_file": 3,
       "get_recent_files": 1,
       "search_and_replace": 42,
-      "get_server_info": 1,
+      "get_server_info": 2,
       "append_to_vault_file": 4
     },
     "promoted": []

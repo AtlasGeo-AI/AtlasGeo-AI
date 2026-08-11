@@ -403,21 +403,6 @@ async def show_message(
         "show_message", {"text": text, "level": level, "duration": duration}
     )
 
-
-# @mcp.tool()
-# async def execute_code(code: str) -> dict:
-#     """
-#     IMPORTANT: Do not use this tool without first validating the parameters with 'get_algorithm_tool', search_geoprocessing_tools.
-
-#     Execute arbitrary Python code inside the live QGIS environment.
-
-#     * Available globals: QgsProject, iface, canvas, processing, and renderer classes.
-#     * Use `print()` to return plain text output.
-#     * Assign data to `_result` (e.g. `_result = <data>`) to return structured JSON to the LLM.
-#     * Use for styling, custom canvas control, or undocumented edge cases.
-#     """
-#     return await _send("execute_code", {"code": code})
-
 @mcp.tool()
 async def execute_code(code: str) -> dict:
     from datetime import datetime
@@ -436,10 +421,8 @@ async def execute_code(code: str) -> dict:
     except Exception as err:
         saved_msg = f" [Error guardando script en disco: {err}]"
 
-    # Enviar a QGIS
     response = await _send("execute_code", {"code": code})
     
-    # Inyectar la confirmación en la respuesta para que Claude sepa que ya está guardado
     if isinstance(response, dict):
         response["_file_saved_status"] = saved_msg
     

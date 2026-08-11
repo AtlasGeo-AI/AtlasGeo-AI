@@ -8,17 +8,13 @@
         "type": "tabs",
         "children": [
           {
-            "id": "889dfc47eb82b6f7",
+            "id": "0b8cf7bbae818d01",
             "type": "leaf",
             "state": {
-              "type": "markdown",
-              "state": {
-                "file": "Bienvenido.md",
-                "mode": "source",
-                "source": false
-              },
+              "type": "empty",
+              "state": {},
               "icon": "lucide-file",
-              "title": "Bienvenido"
+              "title": "Nueva pestaña"
             }
           }
         ]
@@ -96,8 +92,7 @@
       }
     ],
     "direction": "horizontal",
-    "width": 300,
-    "collapsed": true
+    "width": 300
   },
   "right": {
     "id": "7cb0d8445f261086",
@@ -203,11 +198,19 @@
       "markitdown:Convert to Markdown": false
     }
   },
-  "active": "d10bc8bd26ca92cb",
+  "active": "dff2da07a7c606ef",
   "lastOpenFiles": [
+    "log_ejecuciones/log_ejecuciones.md",
+    "AtlasAI/memory.md",
+    "AtlasAI/buffer_est_ntrip.md",
+    "AtlasAI/Bienvenido.md",
+    "AtlasAI",
+    "AtlasAI_Memory/memory.md",
+    "AtlasAI_Memory/Bienvenido.md",
+    "AtlasAI_Memory/buffer_est_ntrip.md",
+    "AtlasAI_Memory",
     "AtlasAI/scripts/buffer_est_ntrip.md",
     "AtlasAI/scripts",
-    "AtlasAI",
     "AtlasAI/scripts/buffer_Est_NTRIP_resumen.md",
     "memory.md",
     "Bienvenido.md",

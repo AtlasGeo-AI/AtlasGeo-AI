@@ -131,8 +131,9 @@ Para garantizar la autonomía continua, el agente debe seguir obligatoriamente e
 
 
 3. **Paso 3: Decisión de Ejecución:**
-* **Si la herramienta existe:** Invocar el script de `generated_scripts/` pasándole los parámetros correspondientes.
-* **Si NO existe:** Diseñar la solución, escribir el script con su cabecera de contrato y ejecutarlo en el entorno de validación.
+* **PRIMERO reutilizar, CREAR es último recurso:** Antes de crear cualquier cosa, listar las herramientas disponibles del gateway (`list_tools`, `list_generated_scripts`) y las de cada MCP (QGIS: `search_geoprocessing_tools`/`get_algorithm_details` + `run_processing`; spatialite: `list_tables`/`get_table_schema`; obsidian: `search_vault`/`list_vault_files`). Aplica a TODOS los MCPs, no solo QGIS.
+* **Si la herramienta/flujo ya existe:** Invocarla pasándole los parámetros correspondientes (no duplicar con un script nuevo).
+* **Si NO existe:** Diseñar la solución, escribir el script con su cabecera de contrato y ejecutarlo en el entorno de validación (`validate_script`) antes de persistirlo.
 
 
 4. **Paso 4: Auto-Corrección o Finalización:**
