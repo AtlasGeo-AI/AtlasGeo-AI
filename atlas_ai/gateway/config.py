@@ -1,0 +1,293 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_config
+# DESCRIPTION: Registro central de servidores MCP gestionados por el gateway.
+#   Resuelve rutas desde .env (o fallbacks relativos al repo) y expone una
+#   especificacion por servidor (comando, argumentos, cwd, env).
+# INPUTS: {"env": "OBSIDIAN_MCP_URL, OBSIDIAN_BEARER_TOKEN, ... (opcionales)"}
+# OUTPUTS: {"list[ServerSpec]": "Servidores MCP registrados"}
+# DEPENDENCIES: [python-dotenv]
+# ==============================================================================
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from atlas_ai.paths import (
+    generated_scripts_dir,
+    graphify_data_dir,
+    logs_dir,
+    repo_root,
+)
+
+from atlas_ai.gateway.discovery import ORIGEN_USUARIO, discover_mcps
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(repo_root() / ".env")
+except ImportError:  # pragma: no cover
+    pass
+
+BASE_DIR = repo_root()
+
+
+# ---------------------------------------------------------------------------
+# Especificación de un servidor MCP backend
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ServerSpec:
+    name: str
+    command: str
+    args: tuple[str, ...]
+    cwd: Path
+    env: dict[str, str] = field(default_factory=dict)
+    description: str = ""
+    # Habilita el servidor solo si el binario de entrada existe.
+    entry_check: Path | None = None
+    # Se omite del registro si es True (p. ej. falta credencial necesaria).
+    requires_token: bool = False
+
+    @property
+    def ready(self) -> bool:
+        if self.requires_token:
+            return False
+        if self.entry_check is None:
+            return True
+        return self.entry_check.exists()
+
+
+# ---------------------------------------------------------------------------
+# Rutas base compartidas (fuente inmutable en el paquete, datos en ~/.atlasai)
+# ---------------------------------------------------------------------------
+
+def _obsidian_vault_path() -> str:
+    """Vault de Obsidian: prioridad atlas_config.json (vault_path) -> repo."""
+    try:
+        from atlas_ai.cli.config_store import AtlasConfig
+
+        vp = AtlasConfig().get_obsidian().get("vault_path")
+        if vp:
+            return str(Path(vp).expanduser().resolve())
+    except Exception:  # noqa: BLE001
+        pass
+    return str(repo_root() / "obsidian")
+
+
+SKILLS_PATH = str(repo_root() / "atlas_ai" / "builtin_skills")
+SCRIPTS_PATH = str(generated_scripts_dir())
+OBSIDIAN_VAULT_PATH = _obsidian_vault_path()
+GRAPHIFY_OUT_PATH = str(graphify_data_dir())
+LOGS_PATH = str(logs_dir())
+
+
+def _base_env() -> dict[str, str]:
+    return {
+        "SKILLS_PATH": SKILLS_PATH,
+        "SCRIPTS_PATH": SCRIPTS_PATH,
+        "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
+        "GRAPHIFY_OUT_PATH": GRAPHIFY_OUT_PATH,
+        "LOGS_PATH": LOGS_PATH,
+        "PYTHONPATH": str(BASE_DIR),
+    }
+
+
+def _python() -> str:
+    return sys.executable or "python"
+
+
+def _server_dir(*parts: str) -> Path:
+    return BASE_DIR.joinpath("atlas_ai", "builtin_mcps", *parts)
+
+
+def _spatialite_default_db() -> str:
+    """BD por defecto del MCP de SpatiaLite: SOLO si el usuario la define en .env.
+
+    No se elige ninguna BD automáticamente (ni la primera registrada ni las de
+    los workspaces): esas se consultan con las tools locales del gateway
+    (spatial_db_* / workspace_catalog). Si SQLITE_DB_PATH está definido, el
+    MCP del tercero trabaja sobre esa BD única; si no, se omite del registro.
+    """
+    return os.getenv("SQLITE_DB_PATH", "")
+
+
+def _postgis_configured() -> bool:
+    """¿Hay credenciales PostGIS explícitas en .env?
+
+    Solo se registra el MCP de PostGIS cuando el usuario define al menos
+    POSTGRES_DB (o POSTGRES_HOST) en .env. Sin ellas se omite, evitando
+    arrancar un proceso que intentaría conectarse a localhost/5432 sin saber
+    qué base usar.
+    """
+    return bool(os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"))
+
+
+def _obsidian_creds() -> tuple[str, str]:
+    """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
+    try:
+        from atlas_ai.cli.config_store import AtlasConfig
+
+        cfg = AtlasConfig().get_obsidian()
+    except Exception:  # noqa: BLE001
+        cfg = {}
+    if cfg.get("token"):
+        return (cfg.get("url") or "http://127.0.0.1:27200/mcp"), cfg["token"]
+    url = os.getenv("OBSIDIAN_MCP_URL", "")
+    token = os.getenv("OBSIDIAN_BEARER_TOKEN", "")
+    return (url or "http://127.0.0.1:27200/mcp"), token
+
+
+# ---------------------------------------------------------------------------
+# Registro maestro de servidores MCP
+# ---------------------------------------------------------------------------
+
+
+def get_server_registry() -> list[ServerSpec]:
+    """Devuelve la tabla de servidores MCP disponibles (según rutas resueltas).
+
+    Ampliar aquí cuando se instalen nuevos MCPs (postgis, graphify, executor, ...).
+    """
+    python = _python()
+    base_env = _base_env()
+
+    qgis_src = _server_dir("qgis", "src", "mcp_qgis", "server.py")
+    spatialite_src = _server_dir("spatialite", "src", "spatialite_mcp", "server.py")
+    postgis_src = _server_dir("postgis", "src", "postgis", "server.py")
+    obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
+    obsidian_url, obsidian_token = _obsidian_creds()
+    spatialite_db = _spatialite_default_db()
+    postgis_ready = _postgis_configured()
+
+    servers = [
+        ServerSpec(
+            name="qgis",
+            command=python,
+            args=(str(qgis_src),),
+            cwd=_server_dir("qgis"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("qgis"))},
+            description="QGIS Desktop integration (PyQGIS + Processing)",
+            entry_check=qgis_src,
+        ),
+        ServerSpec(
+            name="obsidian",
+            command=python,
+            args=(str(obsidian_bridge), obsidian_url),
+            cwd=_server_dir("mcp-obsidian"),
+            env={**base_env, "OBSIDIAN_BEARER_TOKEN": obsidian_token},
+            description="Obsidian vault read/write (puente stdio -> plugin)",
+            entry_check=obsidian_bridge,
+            # Sin token el bridge sale al instante; no lo registramos.
+            requires_token=not obsidian_token,
+        ),
+    ]
+    # MCP de SpatiaLite (una sola BD por proceso): solo se registra si hay una
+    # SQLITE_DB_PATH explícita en .env. Sin ella, la funcionalidad espacial se
+    # cubre con las tools locales del gateway (spatial_db_* / workspace_catalog),
+    # que leen las BDs del proyecto directamente.
+    if spatialite_db:
+        servers.append(
+            ServerSpec(
+                name="spatialite",
+                command=python,
+                args=(str(spatialite_src),),
+                cwd=_server_dir("spatialite"),
+                env={
+                    **base_env,
+                    "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("spatialite")),
+                    "SQLITE_DB_PATH": spatialite_db,
+                },
+                description="SpatiaLite / GeoPackage / SQLite espacial (BD única de .env)",
+                entry_check=spatialite_src,
+            )
+        )
+
+    # MCP de PostGIS: solo si el usuario define credenciales en .env.
+    if postgis_ready:
+        servers.append(
+            ServerSpec(
+                name="postgis",
+                command=python,
+                args=(str(postgis_src),),
+                cwd=_server_dir("postgis"),
+                env={
+                    **base_env,
+                    "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("postgis")),
+                },
+                description="PostGIS async (PostgreSQL + extensión espacial)",
+                entry_check=postgis_src,
+            )
+        )
+
+    base_servers = [s for s in servers if s.ready and not s.requires_token]
+    return base_servers + _dynamic_servers()
+
+
+# ---------------------------------------------------------------------------
+# MCPs dinámicos (Fase 4: descubrimiento híbrido).
+#   Origen config  : registrados vía "atlas-ai add-mcp" (atlas_config.json).
+#   Origen directorio: carpetas presentes en ~/.atlasai/mcps/ (manuales o
+#   registradas). Se fusionan: la metadata del config tiene prioridad y el
+#   filtro 'use mcp' solo aplica a los MCPs de terceros.
+# ---------------------------------------------------------------------------
+
+
+def _dynamic_servers() -> list[ServerSpec]:
+    """Convierte MCPs de terceros (config + escaneo de ~/.atlasai/mcps/) en
+    ServerSpec para el gateway.
+
+    'use mcp' filtra cuáles cargar: "*" carga todos los activos; una lista
+    concreta solo los nombrados. Los MCPs de fábrica (qgis, spatialite, obsidian)
+    siempre se cargan.
+    """
+    try:
+        from atlas_ai.cli.config_store import AtlasConfig
+
+        data = AtlasConfig().load()
+        config_mcps = data.get("mcps", {})
+        use = data.get("use_mcps", [])
+    except ImportError:  # pragma: no cover
+        config_mcps = {}
+        use = []
+
+    allow_all = "*" in use
+
+    # Inventario por directorio: MCPs de terceros presentes en ~/.atlasai/mcps/.
+    scanned = {
+        name: meta
+        for name, meta in discover_mcps().items()
+        if meta.get("origen") == ORIGEN_USUARIO
+    }
+
+    # Fusión: prioridad a la metadata registrada en config (path/entry/active).
+    names = sorted(set(config_mcps) | set(scanned))
+    python = _python()
+    base_env = _base_env()
+    specs: list[ServerSpec] = []
+    for name in names:
+        meta = dict(config_mcps.get(name, {}))
+        if not meta.get("active", True):
+            continue
+        if use and not allow_all and name not in use:
+            continue
+        scan = scanned.get(name, {})
+        path = Path(meta.get("path") or scan.get("path", ""))
+        entry = meta.get("entry") or scan.get("entry", "main.py")
+        entry_path = path / entry
+        if not entry_path.is_file():
+            continue
+        specs.append(
+            ServerSpec(
+                name=name,
+                command=python,
+                args=(str(entry_path),),
+                cwd=path,
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(path)},
+                description=f"MCP externo (descubierto en {path})",
+                entry_check=entry_path,
+            )
+        )
+    return specs

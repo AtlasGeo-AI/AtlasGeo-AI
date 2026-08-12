@@ -1,0 +1,142 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_process_manager
+# DESCRIPTION: Lanza, monitorea y reinicia los subprocesos MCP backend mediante
+#   asyncio.create_subprocess_exec. Aplica Pilar 1 (máx 3 reintentos) y
+#   cierre ordenado (EOF stdin -> SIGTERM -> SIGKILL).
+# INPUTS: {"specs": "list[ServerSpec]"}
+# OUTPUTS: {"dict[str, ManagedProcess]": "Procesos vivos por nombre"}
+# DEPENDENCIES: [mcp]
+# ==============================================================================
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import subprocess
+from typing import Any
+
+from atlas_ai.gateway.config import ServerSpec
+
+
+class ManagedProcess:
+    """Envuelve un subproceso MCP backend con monitorización y auto-reinicio."""
+
+    MAX_RESTARTS = 3
+    TERMINATION_TIMEOUT = 5.0
+
+    def __init__(self, spec: ServerSpec, logger: Any) -> None:
+        self.spec = spec
+        self.logger = logger
+        self.process: asyncio.subprocess.Process | None = None
+        self.restart_count = 0
+        self._stopped = False
+
+    # ------------------------------------------------------------------ API
+
+    @property
+    def pid(self) -> int | None:
+        return self.process.pid if self.process else None
+
+    @property
+    def running(self) -> bool:
+        return bool(self.process) and self.process.returncode is None
+
+    async def start(self) -> None:
+        """Lanza el subproceso del MCP backend."""
+        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        env = {**os.environ.copy(), **self.spec.env}
+
+        self.logger.info(
+            f"[gateway] starting '{self.spec.name}' -> {self.spec.command} {' '.join(self.spec.args)}"
+        )
+        self.process = await asyncio.create_subprocess_exec(
+            self.spec.command,
+            *self.spec.args,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(self.spec.cwd),
+            env=env,
+            creationflags=creationflags,
+        )
+        self.logger.info(f"[gateway] '{self.spec.name}' up (pid={self.pid})")
+
+    async def wait(self) -> int:
+        """Espera a que el proceso termine; devuelve el código de salida."""
+        if self.process is None:
+            return -1
+        return await self.process.wait()
+    async def stop(self) -> None:
+        """Cierre ordenado del subproceso (Pilar 2: sin dejar temporales vivos)."""
+        self._stopped = True
+        proc = self.process
+        if proc is None or proc.returncode is not None:
+            return
+
+        self.logger.info(f"[gateway] stopping '{self.spec.name}' (pid={self.pid})")
+        with contextlib.suppress(Exception):
+            proc.stdin.close()
+        await asyncio.sleep(0.05)  # deja que el child procese el EOF de stdin
+
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=self.TERMINATION_TIMEOUT)
+        except (asyncio.TimeoutError, ProcessLookupError, ConnectionResetError):
+            self.logger.warning(f"[gateway] '{self.spec.name}' no salió a tiempo; enviando SIGTERM")
+            with contextlib.suppress(ProcessLookupError, OSError):
+                proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=self.TERMINATION_TIMEOUT)
+            except (asyncio.TimeoutError, ProcessLookupError, ConnectionResetError):
+                self.logger.error(f"[gateway] '{self.spec.name}' colgado; enviando SIGKILL")
+                with contextlib.suppress(ProcessLookupError, OSError):
+                    proc.kill()
+                with contextlib.suppress(Exception):
+                    await proc.wait()
+        self.logger.info(f"[gateway] '{self.spec.name}' detenido (rc={proc.returncode})")
+
+    # ------------------------------------------------------- Monitorización
+
+    async def supervise(self, on_exit) -> None:
+        """Bucle de supervisión: reinicia el subproceso si muere (máx 3).
+
+        Args:
+            on_exit: corrutina llamada con el código de salida si el proceso
+                termina (para que el cliente pueda reconectar el session).
+        """
+        while not self._stopped:
+            if self.process is None:
+                await asyncio.sleep(0.5)
+                continue
+
+            rc = await self.wait()
+            if self._stopped:
+                return
+
+            self.logger.warning(
+                f"[gateway] '{self.spec.name}' terminó (rc={rc}, reinicios={self.restart_count})"
+            )
+            if on_exit is not None:
+                await on_exit(rc)
+
+            if self.restart_count >= self.MAX_RESTARTS:
+                self.logger.error(
+                    f"[gateway] '{self.spec.name}' excedió {self.MAX_RESTARTS} reinicios. Se detiene."
+                )
+                self._stopped = True
+                return
+
+            self.restart_count += 1
+            await self.start()
+
+    # ------------------------------------------------------------- Extras
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "name": self.spec.name,
+            "pid": self.pid,
+            "running": self.running,
+            "restarts": self.restart_count,
+            "command": [self.spec.command, *self.spec.args],
+            "cwd": str(self.spec.cwd),
+        }
