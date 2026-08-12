@@ -1,0 +1,978 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_local_tools
+# DESCRIPTION: Herramientas locales del gateway:
+#   Fase 2 (Sandbox de Validación):
+#   - validate_script: ejecuta código Python en el sandbox aislado, devuelve el
+#     feedback (exit_code/stdout/stderr/error) para el bucle de autocorrección y,
+#     si save=True y exit_code==0, persiste el script en generated_scripts/<server>/.
+#   - list_generated_scripts: lista los scripts persistidos por servidor.
+#   Fase 3 (Memoria en Obsidian):
+#   - ensure_vault_structure: crea la estructura AtlasAI/{Logs,Scripts,Memoria,Docs}.
+#   - log_execution: registra el resumen de una tarea (lineage) + nota de memoria.
+#   - ingest_document: convierte un archivo a markdown y lo parte en notas pequeñas.
+#   - read_memory: devuelve memoria/lecciones y ejecuciones recientes del vault.
+#   validate_script con save=True también crea la ficha del script en el vault.
+# INPUTS: {"router": "Router", "sandbox": "Sandbox", "vault": "VaultManager", "logger": "Logger"}
+# OUTPUTS: {"list[(Tool, handler)]": "tools locales para router.register_local"}
+# DEPENDENCIES: [mcp, gateway.sandbox, gateway.vault, gateway.config]
+# ==============================================================================
+
+from __future__ import annotations
+
+import contextlib
+import json
+from pathlib import Path
+from typing import Any
+
+from mcp.types import Tool
+
+from atlas_ai.gateway.config import SCRIPTS_PATH
+from atlas_ai.executor.sandbox import Sandbox, check_contract_header
+from atlas_ai.gateway import postgis
+from atlas_ai.gateway import spatial
+from atlas_ai.gateway import workspace
+from atlas_ai.gateway.vault import VaultManager
+
+ALLOWED_SERVERS = ("qgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
+
+# ---------------------------------------------------------------------------
+# Schemas JSON de las herramientas locales
+# ---------------------------------------------------------------------------
+
+VALIDATE_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "script": {
+            "type": "string",
+            "description": "Código Python completo a validar en el sandbox.",
+        },
+        "script_id": {
+            "type": "string",
+            "description": "Identificador snake_case del script (ej. ndvi_landsat).",
+        },
+        "server": {
+            "type": "string",
+            "enum": list(ALLOWED_SERVERS),
+            "default": "executor",
+            "description": "Servidor destino. 'qgis' valida contra el entorno QGIS vivo (execute_code).",
+        },
+        "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 60,
+            "description": "Tiempo máximo de ejecución en segundos.",
+        },
+        "args": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Argumentos de línea de comandos para sys.argv.",
+        },
+        "env": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": "Variables de entorno extra para el subproceso (no acepta secrets).",
+        },
+        "save": {
+            "type": "boolean",
+            "default": False,
+            "description": "Si exit_code == 0, persiste el script en generated_scripts/<server>/ y sus salidas en outputs/.",
+        },
+        "keep_sandbox": {
+            "type": "boolean",
+            "default": False,
+            "description": "Conserva el directorio temporal del sandbox para inspección (default: se limpia).",
+        },
+    },
+    "required": ["script", "script_id"],
+}
+
+LIST_SCRIPTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "server": {
+            "type": "string",
+            "enum": list(ALLOWED_SERVERS),
+            "description": "Filtrar por servidor. Si se omite, lista todos.",
+        },
+    },
+}
+
+LIST_COMPONENTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tipo": {
+            "type": "string",
+            "enum": ["mcps", "skills", "todos"],
+            "default": "todos",
+            "description": "Tipo de componente a listar. 'todos' devuelve ambos.",
+        },
+        "origen": {
+            "type": "string",
+            "enum": ["builtin", "user", "todos"],
+            "default": "todos",
+            "description": "Filtrar por origen: fábrica (builtin) o usuario (user).",
+        },
+    },
+}
+
+LOG_EXECUTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "task": {
+            "type": "string",
+            "description": "Nombre corto de la tarea ejecutada (ej. ndvi_landsat).",
+        },
+        "status": {
+            "type": "string",
+            "enum": ["ok", "error", "en_progreso"],
+            "default": "ok",
+            "description": "Estado final de la ejecución.",
+        },
+        "summary": {
+            "type": "string",
+            "description": "Resumen de lo realizado: entradas, procesamiento y resultado.",
+        },
+        "sources": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Archivos y fuentes de origen utilizados (lineage).",
+        },
+        "params": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Parámetros aplicados (buffers, umbrales, bandas, EPSG, ...).",
+        },
+        "script": {
+            "type": "string",
+            "description": "Script o consulta SQL exacta ejecutada.",
+        },
+        "duration_seconds": {
+            "type": "number",
+            "description": "Tiempo total de procesamiento en segundos.",
+        },
+        "tags": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Etiquetas para categorizar la ejecución.",
+        },
+        "memory_note": {
+            "type": "string",
+            "description": "Lección/contexto a recordar entre sesiones (se guarda en AtlasAI/Memoria/).",
+        },
+    },
+    "required": ["task", "summary"],
+}
+
+INGEST_DOCUMENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "file_path": {
+            "type": "string",
+            "description": "Ruta absoluta (o relativa al repo) del documento a ingerir.",
+        },
+        "doc_name": {
+            "type": "string",
+            "description": "Nombre opcional del documento (default: nombre del archivo).",
+        },
+    },
+    "required": ["file_path"],
+}
+
+ENSURE_VAULT_SCHEMA = {"type": "object"}
+
+READ_MEMORY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Número máximo de entradas a devolver por índice.",
+        },
+    },
+}
+
+SPATIAL_DB_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "detail": {
+            "type": "boolean",
+            "default": True,
+            "description": "Si true, incluye tablas y capas vectoriales por BD.",
+        },
+    },
+}
+
+SPATIAL_DB_SCHEMA_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado (atlas-cli add-spatial-db) o ruta a la BD.",
+        },
+        "table": {
+            "type": "string",
+            "description": "Tabla a inspeccionar. Si se omite, devuelve tablas y capas.",
+        },
+    },
+    "required": ["db"],
+}
+
+SPATIAL_DB_QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado o ruta a la BD.",
+        },
+        "sql": {
+            "type": "string",
+            "description": (
+                "Consulta de LECTURA (SELECT/WITH/PRAGMA). Para geometrias usa "
+                "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
+            ),
+        },
+        "params": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Parámetros posicionales de la consulta (todas como texto).",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20,
+            "description": "Número máximo de filas devueltas.",
+        },
+    },
+    "required": ["db", "sql"],
+}
+
+POSTGIS_LIST_SCHEMA = {"type": "object"}
+
+POSTGIS_SCHEMA_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conn": {
+            "type": "string",
+            "description": "Nombre de la conexión PostGIS registrada (atlas-ai add-postgis).",
+        },
+        "schema": {
+            "type": "string",
+            "default": "public",
+            "description": "Esquema de Postgres (default public).",
+        },
+        "table": {
+            "type": "string",
+            "description": "Tabla a inspeccionar. Si se omite, devuelve tablas y capas vectoriales.",
+        },
+    },
+    "required": ["conn"],
+}
+
+POSTGIS_QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conn": {
+            "type": "string",
+            "description": "Nombre de la conexión PostGIS registrada (atlas-ai add-postgis).",
+        },
+        "sql": {
+            "type": "string",
+            "description": (
+                "Consulta de LECTURA (SELECT/WITH). Para geometrias usa "
+                "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
+            ),
+        },
+        "params": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Parámetros posicionales de la consulta (todas como texto).",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20,
+            "description": "Número máximo de filas devueltas.",
+        },
+    },
+    "required": ["conn", "sql"],
+}
+
+WORKSPACE_LIST_SCHEMA = {"type": "object"}
+
+WORKSPACE_CATALOG_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "description": "Nombre del workspace cargado (atlas-ai add-workspace).",
+        },
+        "category": {
+            "type": "string",
+            "enum": list(workspace.CATEGORY_ORDER),
+            "description": "Filtrar por categoría (default: todas).",
+        },
+        "max_files": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 2000,
+            "default": 200,
+            "description": "Máximo de archivos por categoría en la respuesta.",
+        },
+    },
+    "required": ["workspace"],
+}
+
+WORKSPACE_REFRESH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "description": "Nombre del workspace a re-escanear (catálogo en disco se actualiza).",
+        },
+    },
+    "required": ["workspace"],
+}
+
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+
+def _error(message: str) -> dict[str, Any]:
+    return {"isError": True, "content": [{"type": "text", "text": message}]}
+
+
+def _persist_script(
+    code: str,
+    script_id: str,
+    server: str,
+    result,
+    logger: Any,
+    vault: VaultManager | None = None,
+) -> dict[str, Any]:
+    """Guarda el script validado, sus salidas y la ficha en el vault."""
+    dest_dir = Path(SCRIPTS_PATH) / server
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{script_id}.py"
+    dest.write_text(code, encoding="utf-8")
+
+    outputs = []
+    if result.produced_files and result.workdir:
+        out_dir = dest_dir / "outputs"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        workdir = Path(result.workdir)
+        for item in result.produced_files:
+            src = workdir / item["path"]
+            if src.is_file():
+                target = out_dir / Path(item["path"]).name
+                target.write_bytes(src.read_bytes())
+                outputs.append(str(target))
+
+    saved = {"path": str(dest), "outputs": outputs, "server": server}
+    logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
+
+    if vault is not None:
+        with contextlib.suppress(Exception):
+            saved["ficha"] = vault.log_script(
+                script_id=script_id,
+                server=server,
+                script_path=str(dest),
+                description=f"Script '{script_id}' validado en el sandbox ({server}).",
+                dependencies=check_contract_header(code),
+                code=code,
+            )
+
+    return saved
+
+
+async def _handle_validate_script(
+    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any]
+) -> dict[str, Any]:
+    script = args.get("script")
+    script_id = args.get("script_id")
+    if not script or not script_id:
+        return _error("[gateway] validate_script requiere 'script' y 'script_id'")
+
+    server = args.get("server") or "executor"
+    if server not in ALLOWED_SERVERS:
+        server = "executor"
+    timeout = args.get("timeout") or sandbox.default_timeout
+    save = bool(args.get("save", False))
+    keep_sandbox = bool(args.get("keep_sandbox", False))
+
+    # PyQGIS: se valida en el entorno QGIS vivo vía el backend (execute_code).
+    if server == "qgis":
+        qgis_result = await router.call_tool("execute_code", {"code": script})
+        is_error = bool(getattr(qgis_result, "isError", False))
+        text = ""
+        if hasattr(qgis_result, "content"):
+            text = "\n".join(
+                c.text for c in qgis_result.content if getattr(c, "type", "") == "text"
+            )
+        return {
+            "isError": is_error,
+            "content": [{"type": "text", "text": text or str(qgis_result)}],
+            "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
+        }
+
+    result = await sandbox.run_python(
+        script,
+        script_id=script_id,
+        args=args.get("args") or [],
+        timeout=timeout,
+        env_extra=args.get("env"),
+    )
+
+    payload = result.to_dict()
+    payload["feedback"] = (
+        "PILAR 1 (autocorrección): si success=false, corrige el script según stderr/error y "
+        "vuelve a llamar validate_script. No se persiste hasta que exit_code == 0."
+    )
+
+    if result.success and save:
+        payload["contract_warnings"] = check_contract_header(script)
+        payload["saved"] = _persist_script(
+            script, script_id, server, result, sandbox.logger, vault=vault
+        )
+
+    if vault is not None:
+        with contextlib.suppress(Exception):
+            payload["memory"] = vault.log_execution(
+                task=f"validar_script:{script_id}",
+                status="ok" if result.success else "error",
+                summary=(
+                    f"Validación de '{script_id}' en sandbox ({server}). "
+                    f"exit_code={result.exit_code}. "
+                    + ("Script persistido." if (result.success and save) else "Sin persistir.")
+                ),
+                params={"server": server, "timeout": timeout, "save": save},
+                duration_seconds=getattr(result, "duration", None),
+                tags=["validacion", server],
+            )
+
+    if not keep_sandbox and result.workdir:
+        sandbox.clean_session_dir(Path(result.workdir))
+        payload["workdir"] = "(sandbox limpio)"
+
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
+    server = args.get("server")
+    base = Path(SCRIPTS_PATH)
+    listing: dict[str, list[str]] = {}
+    if not base.exists():
+        return {"isError": False, "content": [{"type": "text", "text": "{}"}]}
+    for sub in sorted(p for p in base.iterdir() if p.is_dir()):
+        if server and sub.name != server:
+            continue
+        files = sorted(p.name for p in sub.iterdir() if p.is_file())
+        listing[sub.name] = files
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(listing, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_list_components(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.gateway.discovery import discover_components
+
+    tipo = args.get("tipo") or "todos"
+    origen = args.get("origen") or "todos"
+    inventario = discover_components()
+
+    def _filtrar(componentes: dict) -> dict:
+        if origen == "todos":
+            return componentes
+        return {
+            name: meta
+            for name, meta in componentes.items()
+            if meta.get("origen") == origen
+        }
+
+    payload = {}
+    if tipo in ("mcps", "todos"):
+        payload["mcps"] = _filtrar(inventario.get("mcps", {}))
+    if tipo in ("skills", "todos"):
+        payload["skills"] = _filtrar(inventario.get("skills", {}))
+    payload["_nota"] = (
+        "origen 'builtin' = de fábrica (atlas_ai/builtin_mcps|builtin_skills); "
+        "origen 'user' = perfil del usuario (~/.atlasai/mcps|skills). "
+        "Protocolo check-first: reutiliza lo existente antes de crear."
+    )
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_ensure_vault(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    report = vault.ensure_structure()
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        note = vault.log_execution(
+            task=args["task"],
+            status=args.get("status", "ok"),
+            summary=args["summary"],
+            sources=args.get("sources"),
+            params=args.get("params"),
+            script=args.get("script"),
+            duration_seconds=args.get("duration_seconds"),
+            tags=args.get("tags"),
+            memory_note=args.get("memory_note"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] log_execution falló: {exc}")
+    return {
+        "isError": False,
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Ejecución registrada (REGLA 3.1 - lineage).\n"
+                    f"Nota: {note}\n"
+                    "Memoria persistida para próximas sesiones."
+                    if args.get("memory_note")
+                    else f"Nota: {note}"
+                ),
+            }
+        ],
+    }
+
+
+async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        report = vault.ingest_document(args["file_path"], doc_name=args.get("doc_name"))
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] ingest_document falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_read_memory(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    limit = args.get("limit", 10)
+    result: dict[str, Any] = {}
+    for key in ("memoria", "logs", "scripts"):
+        index = vault._index_path(key)
+        lines = []
+        if index.exists():
+            lines = [ln for ln in index.read_text(encoding="utf-8").splitlines() if ln.startswith("- [[")]
+        result[key] = lines[-limit:]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
+
+
+def _rows_to_serializable(res: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "columns": res.get("columns", []),
+        "rows": [[str(c) if not isinstance(c, (str, int, float, bool, type(None))) else c
+                  for c in row] for row in res.get("rows", [])],
+        "truncated": res.get("truncated", False),
+    }
+
+
+async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
+    detail = bool(args.get("detail", True))
+    dbs = spatial.registered_dbs()
+    payload: dict[str, Any] = {
+        "spatialite_dll": spatial.spatialite_enabled(),
+        "bases_de_datos": {},
+    }
+    for name, entry in sorted(dbs.items()):
+        p = Path(entry["path"])
+        info: dict[str, Any] = {"path": str(p), "existe": p.is_file()}
+        if detail and p.is_file():
+            with contextlib.suppress(Exception):
+                info["tablas"] = await spatial.list_tables(str(p))
+            with contextlib.suppress(Exception):
+                info["capas"] = await spatial.list_layers(str(p))
+        payload["bases_de_datos"][name] = info
+
+    for ws_name, ws in sorted(workspace.list_workspaces().items()):
+        try:
+            catalog = workspace.get_catalog(ws_name)
+        except Exception:  # noqa: BLE001
+            continue
+        for f in catalog["catalog"].get("bases_datos_espaciales", []):
+            full = str(Path(ws["path"]) / f["path"])
+            name = f"{ws_name}:{Path(f['path']).stem}"
+            payload["bases_de_datos"][name] = {
+                "path": full,
+                "existe": Path(full).is_file(),
+                "workspace": ws_name,
+            }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_schema(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        table = args.get("table")
+        if table:
+            payload = {
+                "db": args["db"],
+                "tabla": table,
+                "esquema": await spatial.table_schema(db_path, table),
+            }
+        else:
+            payload = {
+                "db": args["db"],
+                "tablas": await spatial.list_tables(db_path),
+                "capas_vectoriales": await spatial.list_layers(db_path),
+            }
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_schema fallo: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        res = await spatial.query(
+            db_path,
+            args["sql"].replace("\n", " ").strip(),
+            tuple(args.get("params") or []),
+            is_select=True,
+            limit=args.get("limit", 20),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_query fallo: {exc}")
+    payload = _rows_to_serializable(res)
+    payload["db"] = args["db"]
+    payload["spatialite_disponible"] = spatial.spatialite_enabled()
+    if not spatial.spatialite_enabled() and (
+        "ST_" in args["sql"].upper()
+    ):
+        payload["aviso"] = "mod_spatialite no encontrado; instala la extension en C:/OSGeo4W/bin o define MOD_SPATIALITE."
+    return {
+        "isError": False,
+        "content": [
+            {"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}
+        ],
+    }
+
+
+async def _handle_postgis_list(args: dict[str, Any]) -> dict[str, Any]:
+    conns = postgis.registered_conns()
+    if not conns:
+        return {
+            "isError": False,
+            "content": [{
+                "type": "text",
+                "text": (
+                    "No hay conexiones PostGIS registradas. Configúralas con "
+                    "'atlas-ai add-postgis <nombre> --host ... --user ... --password ... --db ...' "
+                    "o en la Web UI ('atlas-ai ui')."
+                ),
+            }],
+        }
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": postgis.conns_to_json(conns)}],
+    }
+
+
+async def _handle_postgis_schema(args: dict[str, Any]) -> dict[str, Any]:
+    conn = args["conn"]
+    schema = args.get("schema", "public")
+    try:
+        table = args.get("table")
+        if table:
+            payload = {
+                "conn": conn,
+                "schema": schema,
+                "tabla": table,
+                "esquema": await postgis.table_schema(conn, table, schema),
+            }
+        else:
+            payload = {
+                "conn": conn,
+                "schema": schema,
+                "tablas": await postgis.list_tables(conn, schema),
+                "capas_vectoriales": await postgis.list_layers(conn, schema),
+            }
+    except (KeyError, ValueError) as exc:
+        return _error(f"[gateway] {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] postgis_conn_schema fallo: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_postgis_query(args: dict[str, Any]) -> dict[str, Any]:
+    conn = args["conn"]
+    try:
+        res = await postgis.query(
+            conn,
+            args["sql"].replace("\n", " ").strip(),
+            tuple(args.get("params") or []),
+            limit=args.get("limit", 20),
+        )
+    except (KeyError, ValueError) as exc:
+        return _error(f"[gateway] {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] postgis_conn_query fallo: {exc}")
+    payload = _rows_to_serializable(res)
+    payload["conn"] = conn
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
+    workspaces = workspace.list_workspaces()
+    payload: dict[str, Any] = {"workspaces": {}}
+    for name, ws in sorted(workspaces.items()):
+        counts = {k: v for k, v in ws.get("counts", {}).items() if v}
+        payload["workspaces"][name] = {
+            "path": ws["path"],
+            "scanned_at": ws.get("scanned_at", ""),
+            "catalogo": counts,
+        }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
+    name = args["workspace"]
+    try:
+        data = workspace.get_catalog(name)
+    except (KeyError, FileNotFoundError) as exc:
+        return _error(f"[gateway] {exc}")
+    category = args.get("category")
+    max_files = args.get("max_files", 200)
+    root = Path(data["path"])
+    catalog: dict[str, Any] = {}
+    for cat in workspace.CATEGORY_ORDER:
+        files = data["catalog"].get(cat, [])
+        if category and cat != category:
+            continue
+        total = len(files)
+        shown = [
+            {"ruta": str(root / f["path"]), "rel": f["path"], "size": f["size"]}
+            for f in files[:max_files]
+        ]
+        catalog[cat] = {"total": total, "archivos": shown}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps({"workspace": name, "path": str(root), "catalogo": catalog}, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_refresh(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        rep = workspace.refresh_workspace(args["workspace"])
+    except KeyError as exc:
+        return _error(f"[gateway] {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(rep, indent=2, ensure_ascii=False)}]}
+
+
+# ---------------------------------------------------------------------------
+# Registro
+# ---------------------------------------------------------------------------
+
+def build_local_tools(
+    router, sandbox: Sandbox, vault: VaultManager, logger: Any
+) -> list[tuple[Tool, Any]]:
+    """Devuelve las herramientas locales listas para router.register_local()."""
+    return [
+        (
+            Tool(
+                name="validate_script",
+                description=(
+                    "Valida código Python en un sandbox aislado (Fase 2). Captura stdout/stderr, "
+                    "aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
+                    "autocorrección. Con save=true y exit_code==0, persiste el script en "
+                    "generated_scripts/<server>/, crea su ficha en AtlasAI/Scripts/ y registra "
+                    "la ejecución en AtlasAI/Logs/."
+                ),
+                inputSchema=VALIDATE_SCRIPT_SCHEMA,
+            ),
+            lambda args: _handle_validate_script(router, sandbox, vault, args),
+        ),
+        (
+            Tool(
+                name="list_generated_scripts",
+                description="Lista los scripts ya persistidos en generated_scripts/ por servidor.",
+                inputSchema=LIST_SCRIPTS_SCHEMA,
+            ),
+            lambda args: _handle_list_scripts(args),
+        ),
+        (
+            Tool(
+                name="list_components",
+                description=(
+                    "Descubrimiento híbrido (Fase 4): lista los MCPs y skills disponibles con "
+                    "su origen ('builtin' de fábrica o 'user' del perfil ~/.atlasai). PRIMER PASO "
+                    "del protocolo check-first: antes de crear algo, mira aquí qué tools/skills "
+                    "ya existen para reutilizar."
+                ),
+                inputSchema=LIST_COMPONENTS_SCHEMA,
+            ),
+            lambda args: _handle_list_components(args),
+        ),
+        (
+            Tool(
+                name="ensure_vault_structure",
+                description=(
+                    "Crea automáticamente la estructura de la bóveda de Obsidian si no existe: "
+                    "AtlasAI/Logs/, AtlasAI/Scripts/, AtlasAI/Memoria/ y AtlasAI/Docs/, con sus "
+                    "notas índice. Idempotente (Fase 3)."
+                ),
+                inputSchema=ENSURE_VAULT_SCHEMA,
+            ),
+            lambda args: _handle_ensure_vault(vault, args),
+        ),
+        (
+            Tool(
+                name="log_execution",
+                description=(
+                    "Registra un resumen indexado de una tarea completada en AtlasAI/Logs/ "
+                    "(lineage REGLA 3.1): fuentes, parámetros, script exacto y métricas. "
+                    "Con memory_note, guarda la lección en AtlasAI/Memoria/ para recordar "
+                    "contexto entre sesiones. LLÁMALA SIEMPRE tras completar una tarea."
+                ),
+                inputSchema=LOG_EXECUTION_SCHEMA,
+            ),
+            lambda args: _handle_log_execution(vault, args),
+        ),
+        (
+            Tool(
+                name="ingest_document",
+                description=(
+                    "Ingiere un documento (PDF, DOCX, XLSX, ...) en la bóveda: lo convierte a "
+                    "Markdown localmente (MarkItDown, sin tokens de LLM) y lo parte en notas "
+                    "pequeñas por sección dentro de AtlasAI/Docs/<doc>/ con su índice."
+                ),
+                inputSchema=INGEST_DOCUMENT_SCHEMA,
+            ),
+            lambda args: _handle_ingest_document(vault, args),
+        ),
+        (
+            Tool(
+                name="read_memory",
+                description=(
+                    "Devuelve la memoria del agente entre sesiones: últimas entradas de "
+                    "AtlasAI/Memoria/, AtlasAI/Logs/ y fichas de AtlasAI/Scripts/."
+                ),
+                inputSchema=READ_MEMORY_SCHEMA,
+            ),
+            lambda args: _handle_read_memory(vault, args),
+        ),
+        (
+            Tool(
+                name="spatial_db_list",
+                description=(
+                    "Lista las bases de datos espaciales registradas (atlas_config.json -> spatial_dbs) "
+                    "con su ruta, existencia, tablas y capas vectoriales (columna geom + SRID). "
+                    "Paso 1 para analizar una o varias BDs espaciales."
+                ),
+                inputSchema=SPATIAL_DB_LIST_SCHEMA,
+            ),
+            lambda args: _handle_spatial_dbs(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_schema",
+                description=(
+                    "Inspecciona una BD espacial por NOMBRE registrado o RUTA directa: con 'table' "
+                    "devuelve las columnas y tipos (PRAGMA table_info); sin 'table' devuelve todas "
+                    "las tablas y sus capas vectoriales con SRID."
+                ),
+                inputSchema=SPATIAL_DB_SCHEMA_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_schema(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_query",
+                description=(
+                    "Ejecuta una consulta de LECTURA sobre una BD espacial (SpatiaLite/GeoPackage)"
+                    " por NOMBRE registrado o RUTA directa. Habilita funciones ST_* si "
+                    "mod_spatialite está disponible. Para geometrías usa ST_AsGeoJSON(geom) o "
+                    "ST_AsText(geom). Solo SELECT/WITH/PRAGMA (nunca escribe)."
+                ),
+                inputSchema=SPATIAL_DB_QUERY_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_query(args),
+        ),
+        (
+            Tool(
+                name="postgis_conn_list",
+                description=(
+                    "Lista las conexiones PostGIS registradas (atlas_config.json -> postgis_conns) "
+                    "con host, puerto, usuario y base de datos (sin contraseñas). Si no hay ninguna, "
+                    "indica cómo configurarlas: atlas-ai add-postgis o la Web UI."
+                ),
+                inputSchema=POSTGIS_LIST_SCHEMA,
+            ),
+            lambda args: _handle_postgis_list(args),
+        ),
+        (
+            Tool(
+                name="postgis_conn_schema",
+                description=(
+                    "Inspecciona una conexión PostGIS por NOMBRE registrado: con 'table' devuelve "
+                    "las columnas y tipos; sin 'table' devuelve todas las tablas y las capas "
+                    "vectoriales con SRID (geometry_columns)."
+                ),
+                inputSchema=POSTGIS_SCHEMA_SCHEMA,
+            ),
+            lambda args: _handle_postgis_schema(args),
+        ),
+        (
+            Tool(
+                name="postgis_conn_query",
+                description=(
+                    "Ejecuta una consulta de LECTURA (SELECT/WITH) sobre una conexión PostGIS "
+                    "registrada por NOMBRE. Habilita funciones ST_* (ST_Intersects, ST_Buffer, "
+                    "ST_AsGeoJSON). Solo SELECT/WITH (nunca escribe)."
+                ),
+                inputSchema=POSTGIS_QUERY_SCHEMA,
+            ),
+            lambda args: _handle_postgis_query(args),
+        ),
+        (
+            Tool(
+                name="workspace_list",
+                description=(
+                    "Lista los workspaces (carpetas de proyecto) cargados con atlas-ai "
+                    "add-workspace: ruta, fecha de escaneo y conteo por categoría "
+                    "(BDs espaciales, vectores, rasters, proyectos QGIS, scripts, documentos). "
+                    "PRIMER PASO para saber qué proyectos tienes disponibles."
+                ),
+                inputSchema=WORKSPACE_LIST_SCHEMA,
+            ),
+            lambda args: _handle_workspace_list(args),
+        ),
+        (
+            Tool(
+                name="workspace_catalog",
+                description=(
+                    "Devuelve el catálogo completo de un workspace (desde memoria en disco, sin "
+                    "re-escanear): rutas ABSOLUTAS de cada archivo por categoría. Usa estas rutas "
+                    "directamente en spatial_db_query, run_processing (QGIS) o validate_script. "
+                    "Filtra con 'category' y acota con 'max_files' para no saturar el contexto."
+                ),
+                inputSchema=WORKSPACE_CATALOG_SCHEMA,
+            ),
+            lambda args: _handle_workspace_catalog(args),
+        ),
+        (
+            Tool(
+                name="workspace_refresh",
+                description=(
+                    "Re-escanea un workspace en disco y actualiza su catálogo (determinista, sin "
+                    "LLM). Útil cuando se añaden o quitan archivos. El conteo también se refleja "
+                    "en workspace_list y spatial_db_list."
+                ),
+                inputSchema=WORKSPACE_REFRESH_SCHEMA,
+            ),
+            lambda args: _handle_workspace_refresh(args),
+        ),
+    ]

@@ -5,12 +5,10 @@
 # OUTPUTS: {"stdout": "JSON configurable listo para pegar en el cliente"}
 # DEPENDENCIES: [python-dotenv]
 # NOTA: Este script NO crea archivos ni carpetas. Solo imprime el JSON.
-#       Las carpetas runtime (generated_scripts/, logs/, obsidian/)
-#       ya existen versionadas en el repositorio.
-# MODO gateway (default): UN solo MCP -> main.py (orquestador que lanza los backends).
-# MODO direct: los servidores individuales (qgis, spatialite, ...) por separado.
+#       MODO gateway (default): UN solo MCP -> atlas_ai/main.py (orquesta backends).
+#       MODO direct: los servidores individuales (qgis, spatialite, ...) por separado.
 # RUNNER venv (default): command = python del venv actual.
-# RUNNER uv: command = uv (run main.py), resuelve el entorno del proyecto.
+# RUNNER uv: command = uv (run atlas_ai/main.py), resuelve el entorno del proyecto.
 # ==============================================================================
 
 import os
@@ -20,31 +18,39 @@ import shutil
 import argparse
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent
+from atlas_ai.paths import (
+    generated_scripts_dir,
+    graphify_data_dir,
+    logs_dir,
+    repo_root,
+)
 
-# ---- Rutas base (desde .env o fallback relativo) ----
+REPO_ROOT = repo_root()
+
+# ---- Rutas base (datos dinamicos en ~/.atlasai, fuente en el paquete) ----
 try:
     from dotenv import load_dotenv
+
     load_dotenv(REPO_ROOT / ".env")
 except ImportError:
     pass
 
-SKILLS_PATH = str(Path(os.getenv("SKILLS_PATH", str(REPO_ROOT / "skills"))).resolve())
-SCRIPTS_PATH = str(Path(os.getenv("SCRIPTS_PATH", str(REPO_ROOT / "generated_scripts"))).resolve())
-OBSIDIAN_VAULT_PATH = str(Path(os.getenv("OBSIDIAN_VAULT_PATH", str(REPO_ROOT / "obsidian"))).resolve())
-GRAPHIFY_OUT_PATH = str(Path(os.getenv("GRAPHIFY_OUT_PATH", str(REPO_ROOT / "graphify_out"))).resolve())
-LOGS_PATH = str(Path(os.getenv("LOGS_PATH", str(REPO_ROOT / "logs"))).resolve())
+SKILLS_PATH = str(REPO_ROOT / "atlas_ai" / "builtin_skills")
+SCRIPTS_PATH = str(generated_scripts_dir())
+OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
+GRAPHIFY_OUT_PATH = str(graphify_data_dir())
+LOGS_PATH = str(logs_dir())
+
+BUILTIN = REPO_ROOT / "atlas_ai" / "builtin_mcps"
 
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
-    "qgis": {"path": REPO_ROOT / "mcp_servers" / "qgis" / "main.py", "desc": "QGIS Desktop integration"},
-    "spatialite": {"path": REPO_ROOT / "mcp_servers" / "spatialite" / "main.py", "desc": "SpatiaLite / GeoPackage"},
-    "obsidian": {"path": REPO_ROOT / "mcp_servers" / "obsidian" / "main.py", "desc": "Obsidian vault read/write"},
-    "graphify": {"path": REPO_ROOT / "mcp_servers" / "graphify" / "main.py", "desc": "Knowledge graph queries"},
-    "executor": {"path": REPO_ROOT / "mcp_servers" / "executor" / "main.py", "desc": "Sandbox script executor"},
+    "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
+    "spatialite": {"path": BUILTIN / "spatialite" / "src" / "sqlite_mcp" / "server.py", "desc": "SpatiaLite / GeoPackage"},
+    "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault read/write"},
 }
 
-GATEWAY_PATH = REPO_ROOT / "main.py"
+GATEWAY_PATH = REPO_ROOT / "atlas_ai" / "main.py"
 
 
 # ==============================================================================

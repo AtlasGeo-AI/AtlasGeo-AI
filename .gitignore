@@ -8,19 +8,12 @@ vault_obsidian/
 Arquitectura.txt
 
 qgis/log/
-log/
+logs/
 graphify-out/
 
 # Python runtime
 __pycache__/
 *.pyc
-
-# Runtime — carpetas por defecto versionadas con .gitkeep (contenido ignorado)
-generated_scripts/*
-!generated_scripts/.gitkeep
-!generated_scripts/*/
-generated_scripts/*/*
-!generated_scripts/*/.gitkeep
 
 logs/*
 !logs/.gitkeep
@@ -32,8 +25,8 @@ obsidian/AtlasAI/Scripts/*
 !obsidian/AtlasAI/Scripts/_indice_scripts.md
 obsidian/AtlasAI/Memoria/*
 !obsidian/AtlasAI/Memoria/_indice_memoria.md
-obsidian/Atlas/docs/*
-!obsidian/Atlas/docs/_indice_docs.md
+obsidian/AtlasAI/Docs/*
+!obsidian/AtlasAI/Docs/_indice_docs.md
 
 # Memoria temporal de workspaces (catálogos escaneados, runtime)
 workspace_index/*
