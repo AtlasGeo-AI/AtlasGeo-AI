@@ -10,6 +10,15 @@ CLI determinista del agente (sin LLM, no consume tokens). Ejecutar desde la raí
 python atlas-ai.py <comando> [parámetros]
 ```
 
+> **IMPORTANTE (PATH):** El binario `atlas-ai` se instala según el caso de uso (este proyecto NO usa `pip`):
+> - **Desarrollo** (editar el código del repo): `uv sync` → instala el paquete editable en `.venv` y el binario
+>   queda en `.venv\Scripts\atlas-ai.exe` (actívelo con `.venv\Scripts\Activate.ps1` o use esa ruta explícita).
+> - **Usuarios normales** (sin el repo, uso global): `uv tool install atlas-ai` → instala el paquete en un
+>   entorno aislado y expone `atlas-ai`/`atlas-gateway` (entry points de `pyproject.toml`) en el PATH.
+>
+> Si `atlas-ai` da «no se reconoce el término», use la ruta explícita `.\.venv\Scripts\atlas-ai <comando>`
+> desde la raíz del repo.
+
 > Sin argumentos abre el **menú interactivo** (todas las opciones de abajo, guiado).
 
 ---
@@ -92,15 +101,6 @@ atlas-ai update-mcp qgis
 
 - **`name`** (posicional): nombre del MCP.
 
-### `list-mcps`
-Lista los MCPs instalados y registrados.
-
-```bash
-atlas-ai list-mcps
-```
-
-- **Parámetros:** ninguno.
-
 ### `use`
 Activa MCPs en el gateway (determina a qué backends se conecta el LLM).
 
@@ -114,20 +114,7 @@ atlas-ai use mcp qgis obsidian                # activa solo qgis y obsidian
 
 ---
 
-## 3. Proveedores, skills y agentes
-
-### `add-provider`
-Registra un proveedor LLM y su API key (modo seguro si no se pasa la key).
-
-```bash
-atlas-ai add-provider deepseek
-atlas-ai add-provider groq --api-key "sk-..."
-atlas-ai add-provider openai --api-key "sk-..." --base-url "https://api.openai.com/v1"
-```
-
-- **`name`** (posicional): nombre del proveedor.
-- **`--api-key`**: clave (si se omite, se pide por consola segura).
-- **`--base-url`**: URL base opcional.
+## 3. Skills y agentes
 
 ### `add-skill`
 Registra/copia un skill en el catálogo.
@@ -155,29 +142,25 @@ atlas-ai add-agent mi_agente --ruta "C:\carpeta\agente" --model gpt-4o
 - **`--yes`**: auto-confirmar.
 
 ### `list`
-Lista skills, agents, providers o mcps.
+Lista skills, agents o mcps.
 
 ```bash
 atlas-ai list skills
 atlas-ai list agents
-atlas-ai list providers
 atlas-ai list mcps
-atlas-ai list providers --reveal     # muestra las API keys (¡cuidado!)
 ```
 
-- **`what`** (posicional): `skills | agents | providers | mcps`.
-- **`--reveal`**: mostrar claves de proveedores (no recomendado).
+- **`what`** (posicional): `skills | agents | mcps`.
 
 ### `rm`
-Elimina skill, agent o provider.
+Elimina skill o agent.
 
 ```bash
 atlas-ai rm skill mi_skill --yes
 atlas-ai rm agent mi_agente --yes
-atlas-ai rm provider deepseek --yes
 ```
 
-- **`what`** (posicional): `skill | agent | provider`.
+- **`what`** (posicional): `skill | agent`.
 - **`name`** (posicional): nombre del recurso.
 - **`--yes`**: auto-confirmar.
 
@@ -213,6 +196,39 @@ atlas-ai rm-spatial-db catastro
 ```
 
 - **`name`** (posicional): nombre de la BD.
+
+### `add-postgis`
+Registra una conexión PostGIS (host + credenciales) para que el LLM la use.
+
+```bash
+atlas-ai add-postgis prod
+atlas-ai add-postgis prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
+```
+
+- **`name`** (posicional): nombre corto de la conexión (lo verá el LLM).
+- **`--host`**: host del servidor PostgreSQL (default `localhost`).
+- **`--port`**: puerto (default `5432`).
+- **`--user`**: usuario (default `postgres`).
+- **`--password`**: contraseña (si se omite, se registra sin ella).
+- **`--dbname`**: base de datos (default `postgis_db`).
+
+### `list-postgis`
+Lista las conexiones PostGIS registradas.
+
+```bash
+atlas-ai list-postgis
+```
+
+- **Parámetros:** ninguno.
+
+### `rm-postgis`
+Des-registra una conexión PostGIS.
+
+```bash
+atlas-ai rm-postgis prod
+```
+
+- **`name`** (posicional): nombre de la conexión.
 
 ---
 
@@ -289,9 +305,12 @@ Para ver las herramientas disponibles del gateway, pásale un cliente LLM (ej. o
 ## Flujo de prueba recomendado
 
 ```bash
+# 0. Si atlas-ai no está en el PATH, usa la ruta del venv:
+.\.venv\Scripts\atlas-ai --help      # ver todos los comandos
+
 # 1. Ver qué hay instalado
 atlas-ai detect
-atlas-ai list-mcps
+atlas-ai list mcps
 atlas-ai list skills
 
 # 2. Activar backends
@@ -300,6 +319,8 @@ atlas-ai use mcp all
 # 3. Registrar datos espaciales
 atlas-ai add-spatial-db atlas atlas_spatial.sqlite
 atlas-ai list-spatial-dbs
+atlas-ai add-postgis prod --host localhost --user postgres --password "clave"
+atlas-ai list-postgis
 
 # 4. Cargar un proyecto
 atlas-ai add-workspace demo "C:\mis\datos"

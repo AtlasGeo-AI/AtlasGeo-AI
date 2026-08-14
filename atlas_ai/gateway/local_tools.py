@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -309,7 +310,7 @@ WORKSPACE_CATALOG_SCHEMA = {
     "properties": {
         "workspace": {
             "type": "string",
-            "description": "Nombre del workspace cargado (atlas-ai add-workspace).",
+            "description": "Nombre del workspace cargado (atlas-ai add-workspace). OPcional: si se omite usa el workspace ACTIVO.",
         },
         "category": {
             "type": "string",
@@ -324,7 +325,6 @@ WORKSPACE_CATALOG_SCHEMA = {
             "description": "Máximo de archivos por categoría en la respuesta.",
         },
     },
-    "required": ["workspace"],
 }
 
 WORKSPACE_REFRESH_SCHEMA = {
@@ -730,19 +730,37 @@ async def _handle_postgis_query(args: dict[str, Any]) -> dict[str, Any]:
 
 async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
     workspaces = workspace.list_workspaces()
-    payload: dict[str, Any] = {"workspaces": {}}
-    for name, ws in sorted(workspaces.items()):
+    actives = workspace.active_workspaces()
+    focus = workspace.focus_workspace()
+    # Aislamiento por cliente: si este proceso define ATLAS_WORKSPACE, el LLM
+    # SOLO ve ese workspace (no puede tocar los demás ni gastar tokens).
+    isolated = bool((os.environ.get("ATLAS_WORKSPACE") or "").strip())
+    shown = {k: v for k, v in workspaces.items() if (k == focus if isolated else True)}
+    payload: dict[str, Any] = {
+        "workspaces_activos": actives,
+        "foco": focus,
+        "aislamiento": isolated,
+        "workspaces": {},
+    }
+    for name, ws in sorted(shown.items()):
         counts = {k: v for k, v in ws.get("counts", {}).items() if v}
         payload["workspaces"][name] = {
             "path": ws["path"],
             "scanned_at": ws.get("scanned_at", ""),
             "catalogo": counts,
+            "activo": bool(ws.get("active", False)) or name in actives,
         }
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
-    name = args["workspace"]
+    # Sin 'workspace' explícito se usa el FOCO de este proceso (ATLAS_WORKSPACE
+    # o el primer workspace activo): el LLM no gasta tokens en otros proyectos.
+    name = (args.get("workspace") or "").strip() or workspace.focus_workspace()
+    if not name:
+        actives = workspace.active_workspaces()
+        hint = ", ".join(actives) if actives else "(activa uno en la UI Workspaces o define ATLAS_WORKSPACE)"
+        return _error(f"[gateway] sin workspace: indica 'workspace' o usa un activo: {hint}")
     try:
         data = workspace.get_catalog(name)
     except (KeyError, FileNotFoundError) as exc:
@@ -942,9 +960,11 @@ def build_local_tools(
                 name="workspace_list",
                 description=(
                     "Lista los workspaces (carpetas de proyecto) cargados con atlas-ai "
-                    "add-workspace: ruta, fecha de escaneo y conteo por categoría "
-                    "(BDs espaciales, vectores, rasters, proyectos QGIS, scripts, documentos). "
-                    "PRIMER PASO para saber qué proyectos tienes disponibles."
+                    "add-workspace: ruta, fecha de escaneo, conteo por categoría "
+                    "(BDs espaciales, vectores, rasters, proyectos QGIS, scripts, documentos) "
+                    "y cuáles están ACTIVOS. Si este proceso define ATLAS_WORKSPACE "
+                    "(aislamiento por cliente) SOLO verás ese workspace ('foco'). "
+                    "PRIMER PASO para saber qué proyecto es TU foco."
                 ),
                 inputSchema=WORKSPACE_LIST_SCHEMA,
             ),
@@ -957,6 +977,7 @@ def build_local_tools(
                     "Devuelve el catálogo completo de un workspace (desde memoria en disco, sin "
                     "re-escanear): rutas ABSOLUTAS de cada archivo por categoría. Usa estas rutas "
                     "directamente en spatial_db_query, run_processing (QGIS) o validate_script. "
+                    "Si omites 'workspace' usa TU FOCO (ATLAS_WORKSPACE o el primer activo). "
                     "Filtra con 'category' y acota con 'max_files' para no saturar el contexto."
                 ),
                 inputSchema=WORKSPACE_CATALOG_SCHEMA,

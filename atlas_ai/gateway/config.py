@@ -35,7 +35,7 @@ BASE_DIR = repo_root()
 
 
 # ---------------------------------------------------------------------------
-# Especificación de un servidor MCP backend
+# EspecificaciÃ³n de un servidor MCP backend
 # ---------------------------------------------------------------------------
 
 
@@ -68,7 +68,7 @@ class ServerSpec:
 def _obsidian_vault_path() -> str:
     """Vault de Obsidian: prioridad atlas_config.json (vault_path) -> repo."""
     try:
-        from atlas_ai.cli.config_store import AtlasConfig
+        from atlas_ai.tools.config_store import AtlasConfig
 
         vp = AtlasConfig().get_obsidian().get("vault_path")
         if vp:
@@ -107,21 +107,21 @@ def _server_dir(*parts: str) -> Path:
 def _spatialite_default_db() -> str:
     """BD por defecto del MCP de SpatiaLite: SOLO si el usuario la define en .env.
 
-    No se elige ninguna BD automáticamente (ni la primera registrada ni las de
+    No se elige ninguna BD automÃ¡ticamente (ni la primera registrada ni las de
     los workspaces): esas se consultan con las tools locales del gateway
-    (spatial_db_* / workspace_catalog). Si SQLITE_DB_PATH está definido, el
-    MCP del tercero trabaja sobre esa BD única; si no, se omite del registro.
+    (spatial_db_* / workspace_catalog). Si SQLITE_DB_PATH estÃ¡ definido, el
+    MCP del tercero trabaja sobre esa BD Ãºnica; si no, se omite del registro.
     """
     return os.getenv("SQLITE_DB_PATH", "")
 
 
 def _postgis_configured() -> bool:
-    """¿Hay credenciales PostGIS explícitas en .env?
+    """Â¿Hay credenciales PostGIS explÃ­citas en .env?
 
     Solo se registra el MCP de PostGIS cuando el usuario define al menos
     POSTGRES_DB (o POSTGRES_HOST) en .env. Sin ellas se omite, evitando
-    arrancar un proceso que intentaría conectarse a localhost/5432 sin saber
-    qué base usar.
+    arrancar un proceso que intentarÃ­a conectarse a localhost/5432 sin saber
+    quÃ© base usar.
     """
     return bool(os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"))
 
@@ -129,7 +129,7 @@ def _postgis_configured() -> bool:
 def _obsidian_creds() -> tuple[str, str]:
     """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
     try:
-        from atlas_ai.cli.config_store import AtlasConfig
+        from atlas_ai.tools.config_store import AtlasConfig
 
         cfg = AtlasConfig().get_obsidian()
     except Exception:  # noqa: BLE001
@@ -147,9 +147,9 @@ def _obsidian_creds() -> tuple[str, str]:
 
 
 def get_server_registry() -> list[ServerSpec]:
-    """Devuelve la tabla de servidores MCP disponibles (según rutas resueltas).
+    """Devuelve la tabla de servidores MCP disponibles (segÃºn rutas resueltas).
 
-    Ampliar aquí cuando se instalen nuevos MCPs (postgis, graphify, executor, ...).
+    Ampliar aquÃ­ cuando se instalen nuevos MCPs (postgis, graphify, executor, ...).
     """
     python = _python()
     base_env = _base_env()
@@ -185,7 +185,7 @@ def get_server_registry() -> list[ServerSpec]:
         ),
     ]
     # MCP de SpatiaLite (una sola BD por proceso): solo se registra si hay una
-    # SQLITE_DB_PATH explícita en .env. Sin ella, la funcionalidad espacial se
+    # SQLITE_DB_PATH explÃ­cita en .env. Sin ella, la funcionalidad espacial se
     # cubre con las tools locales del gateway (spatial_db_* / workspace_catalog),
     # que leen las BDs del proyecto directamente.
     if spatialite_db:
@@ -200,7 +200,7 @@ def get_server_registry() -> list[ServerSpec]:
                     "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("spatialite")),
                     "SQLITE_DB_PATH": spatialite_db,
                 },
-                description="SpatiaLite / GeoPackage / SQLite espacial (BD única de .env)",
+                description="SpatiaLite / GeoPackage / SQLite espacial (BD Ãºnica de .env)",
                 entry_check=spatialite_src,
             )
         )
@@ -217,7 +217,7 @@ def get_server_registry() -> list[ServerSpec]:
                     **base_env,
                     "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("postgis")),
                 },
-                description="PostGIS async (PostgreSQL + extensión espacial)",
+                description="PostGIS async (PostgreSQL + extensiÃ³n espacial)",
                 entry_check=postgis_src,
             )
         )
@@ -227,8 +227,8 @@ def get_server_registry() -> list[ServerSpec]:
 
 
 # ---------------------------------------------------------------------------
-# MCPs dinámicos (Fase 4: descubrimiento híbrido).
-#   Origen config  : registrados vía "atlas-ai add-mcp" (atlas_config.json).
+# MCPs dinÃ¡micos (Fase 4: descubrimiento hÃ­brido).
+#   Origen config  : registrados vÃ­a "atlas-ai add-mcp" (atlas_config.json).
 #   Origen directorio: carpetas presentes en ~/.atlasai/mcps/ (manuales o
 #   registradas). Se fusionan: la metadata del config tiene prioridad y el
 #   filtro 'use mcp' solo aplica a los MCPs de terceros.
@@ -239,12 +239,12 @@ def _dynamic_servers() -> list[ServerSpec]:
     """Convierte MCPs de terceros (config + escaneo de ~/.atlasai/mcps/) en
     ServerSpec para el gateway.
 
-    'use mcp' filtra cuáles cargar: "*" carga todos los activos; una lista
-    concreta solo los nombrados. Los MCPs de fábrica (qgis, spatialite, obsidian)
+    'use mcp' filtra cuÃ¡les cargar: "*" carga todos los activos; una lista
+    concreta solo los nombrados. Los MCPs de fÃ¡brica (qgis, spatialite, obsidian)
     siempre se cargan.
     """
     try:
-        from atlas_ai.cli.config_store import AtlasConfig
+        from atlas_ai.tools.config_store import AtlasConfig
 
         data = AtlasConfig().load()
         config_mcps = data.get("mcps", {})
@@ -262,7 +262,7 @@ def _dynamic_servers() -> list[ServerSpec]:
         if meta.get("origen") == ORIGEN_USUARIO
     }
 
-    # Fusión: prioridad a la metadata registrada en config (path/entry/active).
+    # FusiÃ³n: prioridad a la metadata registrada en config (path/entry/active).
     names = sorted(set(config_mcps) | set(scanned))
     python = _python()
     base_env = _base_env()

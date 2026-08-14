@@ -5,7 +5,9 @@ atlas_config.json
 vault_obsidian/
 *.sqlite
 
+# Arcvhivos de arquitectura y documentación
 Arquitectura.txt
+COMANDOS.md
 
 qgis/log/
 logs/
@@ -30,3 +32,7 @@ obsidian/AtlasAI/Docs/*
 
 # Memoria temporal de workspaces (catálogos escaneados, runtime)
 workspace_index/*
+
+# Registro de workspaces del perfil del usuario (runtime, ~/.atlasai/workspace/)
+# El mapeo vive en .atlas/ dentro de cada workspace; el registro ligero del perfil no se versiona.
+.atlasai/

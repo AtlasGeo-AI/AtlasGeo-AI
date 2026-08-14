@@ -1,9 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: atlas_ai_entry
-# DESCRIPTION: Entry point del CLI de AtlasAI (Fases 4 y 5). Delega en cli.cli.
+# DESCRIPTION: Entry point del CLI de AtlasAI (Fases 4 y 5). Delega en
+#   views.cli.main.
 # INPUTS: {"argv": "subcomandos (detect|install|setup|add-*|rm-*|list|use|ui)"}
 # OUTPUTS: {"stdout": "reportes"}
-# DEPENDENCIES: [cli.cli]
+# DEPENDENCIES: [views.cli.main]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 
@@ -12,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from atlas_ai.cli.cli import main  # noqa: E402
+from atlas_ai.views.cli.main import main  # noqa: E402
 
 if __name__ == "__main__":
     main()

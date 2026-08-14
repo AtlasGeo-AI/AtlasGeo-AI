@@ -1,0 +1,55 @@
+# ==============================================================================
+# SCRIPT_ID: views_webui_mcps
+# DESCRIPTION: Vista MCPs de la WebUI: instalar (descarga + deps + registro),
+#   listar, activar en el gateway. Todo vía consola en vivo (SSE). Sin LLM.
+# INPUTS: {"state": "dict"}
+# OUTPUTS: {"str": "html del fragmento"}
+# DEPENDENCIES: [views.webui.helpers, registry]
+# EPSG_TARGET: dynamic
+# ==============================================================================
+
+from __future__ import annotations
+
+from typing import Any
+
+from atlas_ai.views.webui.helpers import badge, code, empty, esc
+from atlas_ai.views.webui.registry import view
+
+
+@view("mcps", "Servidores MCP", "mcps", "Servidores MCP",
+      "MCPs instalados en ~/.atlasai/mcps y activos en el gateway", order=30)
+def render(state: dict[str, Any]) -> str:
+    mcps = state.get("mcps") or []
+
+    def rows() -> str:
+        if not mcps:
+            return empty("Sin MCPs instalados. Descarga uno desde GitHub o añade una carpeta local.")
+        trs = "".join(
+            f"""<tr><td><b>{esc(m['name'])}</b></td><td>{badge(m.get('active', True))}</td>
+            <td>{code(m.get('entry'))}</td>
+            <td><div class="row-actions">
+              <button class="ghost sm" data-job="update-mcp" data-name="{esc(m['name'])}">Actualizar</button>
+              <button class="danger sm" data-job="remove-mcp" data-name="{esc(m['name'])}">Eliminar</button>
+            </div></td></tr>"""
+            for m in mcps
+        )
+        return f'<table><tr><th>MCP</th><th>Estado</th><th>Entry</th><th>Acciones</th></tr>{trs}</table>'
+
+    return f"""
+<div class="grid">
+  <div class="card"><h3>Instalar MCP</h3>
+    <p class="sub">Se descargará (~/.atlasai/mcps), se limpiará y se activará en el gateway.</p>
+    <form data-kind="install-mcp">
+      <input name="source" placeholder="https://github.com/usuario/repo o C:/ruta/mcp" required>
+      <input name="name" placeholder="nombre (opcional, default: del origen)">
+      <button class="primary">Descargar e instalar</button>
+    </form></div>
+  <div class="card"><h3>MCPs instalados</h3><div class="wrap-gap">{rows()}</div></div>
+</div>
+<div class="card" style="margin-top:16px"><h3>Activar MCPs en el gateway</h3>
+  <p class="sub">Escribe <b>all</b> para usar todos, o nombres separados por coma.</p>
+  <form data-kind="use-mcps" class="frow">
+    <input name="names" placeholder="all o qgis, obsidian, mi-mcp">
+    <button class="primary">Aplicar selección</button>
+  </form></div>
+"""

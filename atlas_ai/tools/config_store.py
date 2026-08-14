@@ -1,0 +1,353 @@
+﻿# ==============================================================================
+# SCRIPT_ID: cli_config_store
+# DESCRIPTION: Configuracion central de AtlasAI (Fases 4 y 5). Lee/escribe
+#   atlas_config.json en la raiz del repo: MCPs instalados, skills y la
+#   lista de MCPs activos para el gateway. Todo determinista, SIN llamadas al LLM.
+# INPUTS: {"logger": "Logger opcional"}
+# OUTPUTS: {"AtlasConfig": "load/save/registry de mcps, skills"}
+# DEPENDENCIES: [python-dotenv, pathlib]
+# EPSG_TARGET: dynamic
+# ==============================================================================
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+# Renombrado para evitar colision con gateway.config
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
+
+from atlas_ai.paths import atlas_config_path, repo_root, workspace_dir
+
+REPO_ROOT = repo_root()
+if load_dotenv is not None:
+    load_dotenv(REPO_ROOT / ".env")
+
+CONFIG_PATH = atlas_config_path()
+DEFAULT_CONFIG: dict[str, Any] = {
+    "version": 1,
+    "mcps": {},
+    "skills": {},
+    "obsidian": {"url": "", "token": "", "vault_path": ""},
+    "use_mcps": [],
+    "spatial_dbs": {},
+    "postgis_conns": {},
+}
+
+
+# Registro de workspaces: vive en ~/.atlasai/workspace/workspaces.json (NO en
+# atlas_config.json). atlas_config.json guarda SOLO configuración del sistema.
+WORKSPACES_PATH = workspace_dir() / "workspaces.json"
+
+
+def _workspaces_file() -> dict[str, Any]:
+    if WORKSPACES_PATH.exists():
+        try:
+            data = json.loads(WORKSPACES_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "workspaces" in data:
+                data["workspaces"] = dict(data["workspaces"])
+                return data
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {"workspaces": {}}
+
+
+def _save_workspaces_file(data: dict[str, Any]) -> str:
+    data["workspaces"] = dict(data.get("workspaces", {}))
+    WORKSPACES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    WORKSPACES_PATH.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return str(WORKSPACES_PATH)
+
+
+def _migrate_workspaces_from_config() -> dict[str, Any]:
+    """Migra worspaces que aún vivan en atlas_config.json al registro nuevo."""
+    cfg_path = atlas_config_path()
+    if not cfg_path.exists():
+        return {}
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    legacy = data.get("workspaces") if isinstance(data, dict) else None
+    if not isinstance(legacy, dict) or not legacy:
+        return {}
+    reg = _workspaces_file()
+    for name, entry in legacy.items():
+        reg["workspaces"][name] = entry
+    _save_workspaces_file(reg)
+    data.pop("workspaces", None)
+    try:
+        cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return reg["workspaces"]
+
+
+class AtlasConfig:
+    """Gestor del atlas_config.json (persistencia + helpers por dominio)."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = Path(path) if path else CONFIG_PATH
+
+    # ------------------------------------------------------- Persistencia
+
+    def load(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return dict(DEFAULT_CONFIG)
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return dict(DEFAULT_CONFIG)
+        merged = dict(DEFAULT_CONFIG)
+        merged.update(data)
+        for key in ("mcps", "skills"):
+            merged.setdefault(key, {})
+        merged.setdefault("obsidian", {"url": "", "token": "", "vault_path": ""})
+        merged.setdefault("use_mcps", [])
+        merged.setdefault("spatial_dbs", {})
+        merged.setdefault("postgis_conns", {})
+        return merged
+
+    def save(self, data: dict[str, Any]) -> str:
+        data["version"] = int(data.get("version", 1))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return str(self.path)
+
+    def reset(self) -> None:
+        if self.path.exists():
+            self.path.unlink()
+
+    # ---------------------------------------------------------- MCPs
+
+    def list_mcps(self) -> dict[str, dict[str, Any]]:
+        return self.load()["mcps"]
+
+    def register_mcp(
+        self,
+        name: str,
+        *,
+        source: str,
+        path: str,
+        entry: str = "main.py",
+        active: bool = True,
+    ) -> str:
+        data = self.load()
+        data["mcps"][name] = {
+            "source": source,
+            "path": str(path),
+            "entry": entry,
+            "active": bool(active),
+        }
+        return self.save(data)
+
+    def unregister_mcp(self, name: str) -> bool:
+        data = self.load()
+        if name in data["mcps"]:
+            del data["mcps"][name]
+            data["use_mcps"] = [m for m in data["use_mcps"] if m != name]
+            self.save(data)
+            return True
+        return False
+
+    def set_mcp_active(self, name: str, active: bool) -> bool:
+        data = self.load()
+        if name not in data["mcps"]:
+            return False
+        data["mcps"][name]["active"] = bool(active)
+        self.save(data)
+        return True
+
+    # --------------------------------------------------------- Skills
+
+    def list_skills(self) -> dict[str, dict[str, Any]]:
+        return self.load()["skills"]
+
+    def register_skill(self, name: str, *, path: str, active: bool = True) -> str:
+        data = self.load()
+        data["skills"][name] = {"path": str(path), "active": bool(active)}
+        return self.save(data)
+
+    def unregister_skill(self, name: str) -> bool:
+        data = self.load()
+        if name in data["skills"]:
+            del data["skills"][name]
+            self.save(data)
+            return True
+        return False
+
+    # ------------------------------------------------------- use_mcps
+
+    def get_use_mcps(self) -> list[str]:
+        return self.load()["use_mcps"]
+
+    def set_use_mcps(self, names: list[str]) -> str:
+        data = self.load()
+        data["use_mcps"] = names
+        return self.save(data)
+
+    # -------------------------------------------------------- Obsidian
+
+    def get_obsidian(self) -> dict[str, str]:
+        data = self.load()
+        return {
+            "url": data["obsidian"].get("url", ""),
+            "token": data["obsidian"].get("token", ""),
+            "vault_path": data["obsidian"].get("vault_path", ""),
+        }
+
+    def set_obsidian(self, url: str = "", token: str = "", vault_path: str = "") -> str:
+        data = self.load()
+        if url:
+            data["obsidian"]["url"] = url
+        if token:
+            data["obsidian"]["token"] = token
+        if vault_path:
+            data["obsidian"]["vault_path"] = vault_path
+        return self.save(data)
+
+    # ------------------------------------------------------ Spatial DBs
+
+    def list_spatial_dbs(self) -> dict[str, dict[str, Any]]:
+        return self.load()["spatial_dbs"]
+
+    def add_spatial_db(self, name: str, *, path: str) -> str:
+        data = self.load()
+        data["spatial_dbs"][name] = {"path": str(Path(path).resolve())}
+        return self.save(data)
+
+    def remove_spatial_db(self, name: str) -> bool:
+        data = self.load()
+        if name in data["spatial_dbs"]:
+            del data["spatial_dbs"][name]
+            self.save(data)
+            return True
+        return False
+
+    # --------------------------------------------------- PostGIS conns
+
+    def list_postgis_conns(self) -> dict[str, dict[str, Any]]:
+        return self.load()["postgis_conns"]
+
+    def add_postgis_conn(
+        self,
+        name: str,
+        *,
+        host: str = "localhost",
+        port: int = 5432,
+        user: str = "postgres",
+        password: str = "",
+        dbname: str = "postgis_db",
+    ) -> str:
+        data = self.load()
+        data["postgis_conns"][name] = {
+            "host": host or "localhost",
+            "port": int(port or 5432),
+            "user": user or "postgres",
+            "password": password or "",
+            "dbname": dbname or "postgis_db",
+        }
+        return self.save(data)
+
+    def remove_postgis_conn(self, name: str) -> bool:
+        data = self.load()
+        if name in data["postgis_conns"]:
+            del data["postgis_conns"][name]
+            self.save(data)
+            return True
+        return False
+
+    # ------------------------------------------------------ Workspaces
+
+    def list_workspaces(self) -> dict[str, dict[str, Any]]:
+        # Siempre migra legacy (merge) para que atlas_config.json quede limpio.
+        _migrate_workspaces_from_config()
+        data = _workspaces_file()
+        active_raw = data.get("active", [])
+        if isinstance(active_raw, str):  # migración de la versión single
+            active_raw = [active_raw] if active_raw else []
+        active = set(active_raw)
+        ws = dict(data["workspaces"])
+        for name in ws:
+            ws[name]["active"] = (name in active)
+        return ws
+
+    def register_workspace(self, name: str, *, path: str, slug: str, counts: dict[str, int], scanned_at: str = "") -> str:
+        reg = _workspaces_file()
+        reg["workspaces"][name] = {
+            "path": str(path),
+            "slug": slug,
+            "counts": counts,
+            "scanned_at": scanned_at,
+        }
+        path_saved = _save_workspaces_file(reg)
+        # atlas_config.json ya no guarda workspaces: la config se mantiene limpia.
+        return path_saved
+
+    def update_workspace_counts(self, name: str, counts: dict[str, int], scanned_at: str) -> bool:
+        reg = _workspaces_file()
+        if name not in reg["workspaces"]:
+            return False
+        reg["workspaces"][name]["counts"] = counts
+        reg["workspaces"][name]["scanned_at"] = scanned_at
+        _save_workspaces_file(reg)
+        return True
+
+    def unregister_workspace(self, name: str) -> bool:
+        reg = _workspaces_file()
+        if name in reg["workspaces"]:
+            del reg["workspaces"][name]
+            active = [a for a in reg.get("active", []) if a != name]
+            if active != reg.get("active", []):
+                reg["active"] = active
+            _save_workspaces_file(reg)
+            return True
+        return False
+
+    def get_active_workspaces(self) -> list[str]:
+        """Workspaces ACTIVOS (varios): foco de trabajo global para el LLM."""
+        reg = _workspaces_file()
+        active = reg.get("active", [])
+        if isinstance(active, str):  # migración de la versión single
+            active = [active] if active else []
+        return [a for a in active if a in reg.get("workspaces", {})]
+
+    def set_active_workspaces(self, names: list[str]) -> dict[str, Any]:
+        """Define la lista de workspaces activos. Devuelve los que no existen."""
+        reg = _workspaces_file()
+        names = list(dict.fromkeys(str(n) for n in names))  # únicos, en orden
+        missing = [n for n in names if n not in reg.get("workspaces", {})]
+        if missing:
+            return {"ok": False, "missing": missing}
+        reg["active"] = names
+        _save_workspaces_file(reg)
+        return {"ok": True, "active": names}
+
+    def get_active_workspace(self) -> str:
+        """Compat: primer workspace activo ('' si no hay ninguno)."""
+        return self.get_active_workspaces()[:1][0] if self.get_active_workspaces() else ""
+
+    def set_active_workspace(self, name: str) -> bool:
+        """Compat (modo single): activa solo `name` (vacío desactiva todos)."""
+        return bool(self.set_active_workspaces([name] if name else [])["ok"])
+
+
+def sanitize_name(name: str) -> str:
+    """Nombre de paquete/carpeta seguro (snake_case)."""
+    import re
+
+    return re.sub(r"[^a-z0-9_]+", "_", name.strip().lower()).strip("_") or "paquete"
+
+
+def has_bin(name: str) -> bool:
+    return shutil.which(name) is not None
