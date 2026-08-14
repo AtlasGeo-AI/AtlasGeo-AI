@@ -2,11 +2,11 @@
 # SCRIPT_ID: gateway_postgis
 # DESCRIPTION: Acceso multi-base a servidores PostGIS para el gateway. Registra
 #   conexiones en atlas_config.json (postgis_conns) con sus credenciales y ofrece
-#   pool asyncpg por conexión. Mismo principio que spatial_db_* para SpatiaLite:
+#   pool asyncpg por conexiÃ³n. Mismo principio que spatial_db_* para SpatiaLite:
 #   el usuario registra UNA o VARIAS conexiones por proyecto (CLI o Web UI) y el
 #   LLM consulta cualquiera por su NOMBRE registrado. El orden de coordenadas
-#   asumido en geometrías es [Longitud, Latitud].
-# INPUTS: {"name": "nombre de la conexión registrada", "sql": "consulta"}
+#   asumido en geometrÃ­as es [Longitud, Latitud].
+# INPUTS: {"name": "nombre de la conexiÃ³n registrada", "sql": "consulta"}
 # OUTPUTS: {"dict list|str": "filas textuales o mensaje de error"}
 # DEPENDENCIES: [asyncpg, cli.config_store]
 # EPSG_TARGET: dynamic
@@ -19,13 +19,13 @@ from typing import Any, Literal
 
 import asyncpg
 
-# Cache de pools por nombre de conexión (se reutilizan entre consultas).
+# Cache de pools por nombre de conexiÃ³n (se reutilizan entre consultas).
 _POOLS: dict[str, asyncpg.Pool] = {}
 
 
 def _config() -> dict[str, Any]:
     try:
-        from atlas_ai.cli.config_store import AtlasConfig
+        from atlas_ai.tools.config_store import AtlasConfig
 
         return AtlasConfig().load()
     except Exception:  # noqa: BLE001
@@ -44,11 +44,11 @@ def _dsn(name: str, entry: dict[str, Any]) -> str:
 
 
 async def _pool(name: str) -> asyncpg.Pool:
-    """Pool asyncpg cacheado por conexión registrada."""
+    """Pool asyncpg cacheado por conexiÃ³n registrada."""
     conns = registered_conns()
     if name not in conns:
         raise KeyError(
-            f"conexión PostGIS '{name}' no registrada. Configúrala con: "
+            f"conexiÃ³n PostGIS '{name}' no registrada. ConfigÃºrala con: "
             f"atlas-ai add-postgis {name} --host ... --user ... --password ... --db ... "
             f"o en la Web UI (atlas-ai ui). Registradas: "
             f"{', '.join(sorted(conns)) or '(ninguna)'}"
@@ -74,7 +74,7 @@ async def execute(
     params: tuple = (),
     fetch_mode: Literal["all", "val", "status"] = "all",
 ) -> Any:
-    """Ejecuta una consulta sobre la conexión registrada (pool asyncpg)."""
+    """Ejecuta una consulta sobre la conexiÃ³n registrada (pool asyncpg)."""
     pool = await _pool(name)
     async with pool.acquire() as conn:
         try:
@@ -89,7 +89,7 @@ async def execute(
 
 
 async def query(name: str, sql: str, params: tuple = (), limit: int = 20) -> Any:
-    """Consulta de lectura (SELECT/WITH) sobre una conexión registrada."""
+    """Consulta de lectura (SELECT/WITH) sobre una conexiÃ³n registrada."""
     _sel = sql.strip().upper().startswith(("SELECT", "WITH"))
     if not _sel:
         raise ValueError("Esta herramienta solo admite consultas de lectura (SELECT/WITH).")
@@ -144,7 +144,7 @@ async def table_schema(name: str, table: str, schema: str = "public") -> list[di
 
 
 def conns_to_json(conns: dict[str, dict[str, Any]], *, reveal: bool = False) -> str:
-    """Lista de conexiones SIN exponer contraseñas (por defecto)."""
+    """Lista de conexiones SIN exponer contraseÃ±as (por defecto)."""
     safe: dict[str, dict[str, Any]] = {}
     for name, c in conns.items():
         entry = {"host": c["host"], "port": c["port"], "user": c["user"], "dbname": c["dbname"]}

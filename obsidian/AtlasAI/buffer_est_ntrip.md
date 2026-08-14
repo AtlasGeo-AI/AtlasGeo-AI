@@ -1,2 +1,2 @@
 
-> **Estado:** Script guardado directamente en `generated_scripts/buffer_est_ntrip.py` vía geo-qgis el 2026-08-09.
+> **Estado:** Script guardado directamente en `~/.atlasai/generated_scripts/qgis/buffer_est_ntrip.py` via geo-qgis el 2026-08-09.

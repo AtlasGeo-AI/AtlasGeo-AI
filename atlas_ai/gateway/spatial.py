@@ -2,10 +2,10 @@
 # SCRIPT_ID: gateway_spatial
 # DESCRIPTION: Acceso multi-base a bases de datos espaciales (SpatiaLite,
 #   GeoPackage, SQLite) para el gateway. Registra rutas en atlas_config.json
-#   (spatial_dbs) y ofrece conexión aiosqlite con carga opcional de la
-#   extensión mod_spatialite (la ext habilita funciones ST_*). Todas las tools
+#   (spatial_dbs) y ofrece conexiÃ³n aiosqlite con carga opcional de la
+#   extensiÃ³n mod_spatialite (la ext habilita funciones ST_*). Todas las tools
 #   aceptan como destino un NOMBRE registrado o una RUTA directa al archivo.
-#   El orden de coordenadas asumido en geometrías es [Longitud, Latitud].
+#   El orden de coordenadas asumido en geometrÃ­as es [Longitud, Latitud].
 # INPUTS: {"name|path": "nombre registrado o ruta a la BD", "sql": "consulta"}
 # OUTPUTS: {"dict list|str": "filas textuales o mensaje de error"}
 # DEPENDENCIES: [aiosqlite, cli.config_store]
@@ -31,7 +31,7 @@ SUPPORTED_EXTS = (".sqlite", ".sqlite3", ".db", ".gpkg", ".gdb", ".spatialite")
 
 def _config() -> dict[str, Any]:
     try:
-        from atlas_ai.cli.config_store import AtlasConfig
+        from atlas_ai.tools.config_store import AtlasConfig
 
         return AtlasConfig().load()
     except Exception:  # noqa: BLE001
@@ -46,7 +46,7 @@ def resolve_db_path(target: str) -> str:
     """Resuelve un destino (nombre registrado o ruta) a la ruta absoluta de la BD."""
     target = (target or "").strip()
     if not target:
-        raise ValueError("destino vacío: usa un nombre registrado o una ruta.")
+        raise ValueError("destino vacÃ­o: usa un nombre registrado o una ruta.")
 
     dbs = registered_dbs()
     if target in dbs:
@@ -81,7 +81,7 @@ def _ext_path() -> str | None:
 
 
 async def connect(db_path: str) -> aiosqlite.Connection:
-    """Abre conexión a la BD y carga la extensión SpatiaLite si está disponible."""
+    """Abre conexiÃ³n a la BD y carga la extensiÃ³n SpatiaLite si estÃ¡ disponible."""
     conn = await aiosqlite.connect(db_path)
     await conn.enable_load_extension(True)
     ext = _ext_path()
@@ -103,7 +103,7 @@ def spatialite_enabled() -> bool:
 
 
 def _safe_identifier(name: str) -> str:
-    """Blinda un nombre de tabla/columna ante inyección SQL."""
+    """Blinda un nombre de tabla/columna ante inyecciÃ³n SQL."""
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name or ""):
         raise ValueError(f"identificador SQL no valido: {name!r}")
     return name

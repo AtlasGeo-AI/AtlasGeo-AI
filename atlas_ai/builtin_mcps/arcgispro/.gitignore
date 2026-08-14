@@ -1,0 +1,75 @@
+# Python Core & Caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+ENV/
+.venv/
+env/
+venv/
+bin/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Static Analysis & Testing Tools Caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.pytest_tmp/
+.smoke/
+.coverage
+htmlcov/
+
+# Environment Variables & Secrets
+.env
+.venv
+pip-log.txt
+pip-delete-this-directory.txt
+
+# IDEs, Editors & Workspaces (Cursor, VS Code, vb.)
+# Lokal patikalar ve kişisel editör yapılandırmalarının repoya sızmasını engeller
+.vscode/
+.idea/
+.cursor/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+
+# Windows System Files
+Thumbs.db
+Ehthumbs.db
+Desktop.ini
+
+# ArcGIS Pro & Esri Specific Artifacts
+# Buralarda üretilecek geçici çalışma klasörleri ana repoya sızmamalı
+**/scratch/
+**/ArcGISDefault.gdb/
+*.lock
+*.gdb.lock
+*.aprx
+*.aprx.bak
+# Analiz aşamalarında lokalde üretilen geçici çıktı veritabanları (isteğe bağlı)
+# **/outputs/*.gdb/
+# uv lock file must be tracked (overrides *.lock rule)
+!uv.lock
+LAUNCH_KIT.md
+# Local MCP Registry / publisher files
+.mcpregistry_*_token
+mcp-publisher.exe
+*.mcpb

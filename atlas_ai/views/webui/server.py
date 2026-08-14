@@ -1,0 +1,746 @@
+# ==============================================================================
+# SCRIPT_ID: views_webui_server
+# DESCRIPTION: Servidor FastAPI de la WebUI de AtlasAI. Sirve los estaticos
+#   (index.html + css + js) y expone endpoints JSON: estado, vistas modulares
+#   (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
+#   busqueda de archivos, subida por drag&drop y apertura local. La logica de
+#   trabajo vive en atlas_ai/tools/console.py. Sin LLM.
+# INPUTS: {"port": "int", "host": "str"}
+# OUTPUTS: {"HTTP": "index.html + /static/* + /api/*"}
+# DEPENDENCIES: [fastapi, sse-starlette, tools.console, views.webui.registry]
+# EPSG_TARGET: dynamic
+# ==============================================================================
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import sys
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sse_starlette.sse import EventSourceResponse
+
+from atlas_ai.paths import logs_dir
+from atlas_ai.tools import console, projects
+from atlas_ai.views.webui import registry
+from atlas_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
+from atlas_ai.views.webui.helpers import icons_svg
+
+HOST = "127.0.0.1"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(title="AtlasAI Console", version="0.1.0")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+runner = console.JobRunner()
+
+
+def _abs(path: str) -> Path:
+    p = Path(path)
+    return p if p.is_absolute() else (Path.cwd() / p)
+
+
+def _within(path: Path) -> bool:
+    """El path debe vivir dentro de un workspace registrado o del repo."""
+    base = _abs(os.getcwd())
+    try:
+        path.resolve().relative_to(base)
+        return True
+    except ValueError:
+        pass
+    config = console.AtlasConfig()
+    for w in config.list_workspaces().values():
+        wp = _abs(w["path"])
+        try:
+            path.resolve().relative_to(wp)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+@app.get("/", response_class=FileResponse)
+async def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/state")
+async def api_state() -> JSONResponse:
+    return JSONResponse(console.state())
+
+
+@app.get("/api/views")
+async def api_views() -> JSONResponse:
+    return JSONResponse([
+        {"key": v["key"], "label": v["label"], "icon": icons_svg(v["icon"]),
+         "title": v["title"], "crumb": v["crumb"]}
+        for v in registry.all_views()
+    ])
+
+
+@app.get("/api/view/{key}")
+async def api_view(key: str) -> JSONResponse:
+    if key not in registry.VIEWS:
+        return JSONResponse({"error": f"vista no registrada: {key}"}, status_code=404)
+    return JSONResponse({"key": key, "html": registry.render(key, console.state())})
+
+
+@app.post("/api/action")
+async def api_action(payload: dict[str, Any]) -> JSONResponse:
+    kind = payload.get("kind")
+    params = dict(payload)
+    params.pop("kind", None)
+    if kind not in console.HANDLERS:
+        return JSONResponse({"error": f"accion desconocida: {kind}"}, status_code=400)
+    job_id = runner.start(kind, params)
+    return JSONResponse({"job_id": job_id, "title": console.TITLES.get(kind, kind)})
+
+
+@app.get("/api/jobs")
+async def api_jobs() -> JSONResponse:
+    return JSONResponse(runner.list())
+
+
+@app.get("/api/jobs/{job_id}")
+async def api_job_meta(job_id: str) -> JSONResponse:
+    job = runner.get(job_id)
+    if job is None:
+        return JSONResponse({"error": "job no encontrado"}, status_code=404)
+    return JSONResponse(job.snapshot())
+
+
+@app.get("/api/jobs/{job_id}/stream")
+async def api_job_stream(job_id: str):
+    return EventSourceResponse(runner.stream(job_id))
+
+
+# ---------------------------------------------------------------------------
+# Log centralizado en vivo (~/.atlasai/logs/system.log) para el panel Consola
+# ---------------------------------------------------------------------------
+
+_LOGLINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\] \[([^\]]*)\] (.*)$")
+
+
+def _log_rows(path: Path, lines: int) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    if not path.exists():
+        return rows
+    try:
+        data = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return rows
+    for line in data.splitlines()[-lines:]:
+        m = _LOGLINE.match(line)
+        if m:
+            rows.append({"ts": m.group(1), "stream": m.group(2) or "out", "text": m.group(3)})
+        elif line.strip():
+            rows.append({"ts": "", "stream": "out", "text": line})
+    return rows
+
+
+@app.get("/api/logs")
+async def api_logs(lines: int = 120) -> JSONResponse:
+    path = logs_dir() / "system.log"
+    return JSONResponse({"lines": _log_rows(path, lines), "path": str(path)})
+
+
+@app.get("/api/logs/stream")
+async def api_logs_stream(lines: int = 30):
+    """SSE: cola del log centralizado. Manda las últimas `lines` y luego las
+    nuevas que se vayan escribiendo (poll interno cada ~0.8 s)."""
+    return EventSourceResponse(_log_stream(lines))
+
+
+async def _log_stream(lines: int):
+    path = logs_dir() / "system.log"
+    for row in _log_rows(path, lines):
+        yield {"event": "line", "data": json.dumps(row)}
+    size = path.stat().st_size if path.exists() else 0
+    while True:
+        await asyncio.sleep(0.8)
+        if not path.exists():
+            size = 0
+            continue
+        cur = path.stat().st_size
+        if cur < size:  # rotado/truncado
+            size = 0
+            continue
+        if cur > size:
+            try:
+                with path.open("r", encoding="utf-8", errors="replace") as fh:
+                    fh.seek(size)
+                    data = fh.read()
+            except OSError:
+                size = cur
+                continue
+            size = cur
+            for line in data.splitlines():
+                m = _LOGLINE.match(line)
+                if m:
+                    yield {"event": "line", "data": json.dumps(
+                        {"ts": m.group(1), "stream": m.group(2) or "out", "text": m.group(3)})}
+                elif line.strip():
+                    yield {"event": "line", "data": json.dumps({"ts": "", "stream": "out", "text": line})}
+
+
+@app.get("/api/workspace/{name}/catalog")
+async def api_workspace_catalog(name: str) -> JSONResponse:
+    return JSONResponse(console.workspace_catalog(name))
+
+
+@app.get("/api/project/{name}/resume")
+async def api_project_resume(name: str) -> JSONResponse:
+    rep = projects.resume(name)
+    if rep.get("estado") == "no_registrado":
+        return JSONResponse({"name": name, "error": "proyecto no registrado"}, status_code=404)
+    return JSONResponse({"name": name, "path": rep.get("path"), "markdown": rep.get("markdown")})
+
+
+# ---------------------------------------------------------------------------
+# Navegador de carpetas del lado servidor (el navegador no expone rutas reales)
+# ---------------------------------------------------------------------------
+
+@app.get("/api/dirs")
+async def api_dirs(path: str = "") -> JSONResponse:
+    """Devuelve subdirectorios para elegir una carpeta real del sistema.
+
+    El navegador (input type=file) solo permite archivos y nunca entrega la
+    ruta absoluta; por eso Atlas sirve este navegador. `path` vacío muestra la
+    vista "Acceso rápido / Este equipo": Documentos, Descargas, Escritorio,
+    Imágenes y las unidades, para guardar en SU computador — nunca ~/.atlasai.
+    Navegar a una carpeta devuelve sus subdirectorios y su padre.
+    """
+    import string  # noqa: PLC0415
+
+    raw = (path or "").strip().strip('"')
+
+    if not raw:
+        # Vista "Este equipo": carpetas personales + unidades.
+        home = Path.home()
+        quick: list[dict[str, str]] = []
+        for name in ("Documents", "Documentos", "Downloads", "Descargas",
+                     "Desktop", "Escritorio", "Pictures", "Imágenes", "Music", "Videos"):
+            p = home / name
+            if p.is_dir() and p.resolve() not in {Path(x["path"]) for x in quick}:
+                quick.append({"name": name, "path": str(p.resolve()).replace("\\", "/")})
+        if os.name == "nt":
+            for ch in string.ascii_uppercase:
+                drive = Path(f"{ch}:\\")
+                if drive.exists() and str(drive).replace("\\", "/") not in {x["path"] for x in quick}:
+                    quick.append({"name": f"{ch}:\\", "path": f"{ch}:/"})
+        return JSONResponse({
+            "path": str(home).replace("\\", "/"),
+            "parent": "",
+            "is_root": True,
+            "quick": True,
+            "dirs": quick,
+        })
+
+    start = Path(raw) if Path(raw).is_absolute() else (Path.cwd() / raw)
+    root = start.resolve() if start.exists() else start
+    if not root.exists() or not root.is_dir():
+        return JSONResponse({"error": f"carpeta no existe: {root}"}, status_code=404)
+
+    dirs: list[dict[str, str]] = []
+    if os.name == "nt" and root.parent == root:
+        dirs = [{"name": f"{ch}:\\", "path": f"{ch}:/"}
+                for ch in string.ascii_uppercase if Path(f"{ch}:\\").exists()]
+    else:
+        try:
+            for child in sorted(root.iterdir(), key=lambda c: c.name.lower()):
+                try:
+                    if child.is_dir() and not child.name.startswith("$"):
+                        dirs.append({"name": child.name, "path": str(child).replace("\\", "/")})
+                except OSError:
+                    continue
+        except OSError:
+            pass
+
+    parent = (str(root.parent).replace("\\", "/") if root.parent != root else "")
+    return JSONResponse({
+        "path": str(root).replace("\\", "/"),
+        "parent": parent,
+        "is_root": root.parent == root,
+        "dirs": dirs,
+    })
+
+
+@app.post("/api/dirs/mkdir")
+async def api_dirs_mkdir(payload: dict[str, Any]) -> JSONResponse:
+    """Crea una subcarpeta dentro de `path` (para el navegador de carpetas)."""
+    raw = (payload.get("path") or "").strip().strip('"')
+    base = Path(raw) if Path(raw).is_absolute() else (Path.cwd() / raw)
+    if not base.is_dir():
+        return JSONResponse({"error": f"carpeta base no existe: {base}"}, status_code=400)
+    name = (payload.get("name") or "").strip()
+    if not name or any(c in name for c in '/\\:*?"<>|'):
+        return JSONResponse({"error": "nombre de carpeta no válido"}, status_code=400)
+    target = (base / name).resolve()
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return JSONResponse({"error": f"no se pudo crear la carpeta: {exc}"}, status_code=400)
+    return JSONResponse({"path": str(target).replace("\\", "/"), "created": True})
+
+
+@app.post("/api/pick-dir")
+async def api_pick_dir(payload: dict[str, Any]) -> JSONResponse:
+    """Abre el diálogo NATIVO de selección de carpeta de Windows (el mismo que
+    el navegador usa en el dropzone de Archivos) desde el backend y devuelve la
+    ruta absoluta elegida. El navegador (input file) nunca entrega rutas reales,
+    por eso el diálogo corre en el servidor, que vive en la máquina del usuario.
+
+    Devuelve {"path": null, "cancelled": true} si el usuario cancela, y 501
+    "unsupported" en SOs sin diálogo nativo (el cliente usa el navegador web).
+    """
+    if os.name != "nt":
+        return JSONResponse({"error": "unsupported"}, status_code=501)
+    title = (payload.get("title") or "Elegir carpeta").strip()
+    try:
+        path = await asyncio.get_running_loop().run_in_executor(
+            None, _windows_folder_pick, title
+        )
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
+                            status_code=500)
+    if not path:
+        return JSONResponse({"path": None, "cancelled": True})
+    return JSONResponse({"path": str(Path(path)).replace("\\", "/")})
+
+
+def _windows_folder_pick(title: str) -> str | None:
+    """Abre el diálogo NATIVO de explorador de Windows (IFileDialog con
+    FOS_PICKFOLDERS) exactamente igual al que el navegador usa en el dropzone
+    de Archivos: explorador completo con barra de dirección, Acceso rápido y
+    botón "Nueva carpeta". Devuelve la ruta absoluta (None si cancela).
+
+    Se compila en caliente con Add-Type (csc del .NET Framework). Requiere
+    STA, por eso powershell se lanza con -STA.
+    """
+    import subprocess
+
+    title_json = json.dumps(title)
+    csharp = r"""
+using System;
+using System.Runtime.InteropServices;
+
+namespace AtlasPick
+{
+    [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+    public class FileOpenDialogRCW { }
+
+    [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IFileDialog
+    {
+        [PreserveSig] uint Show(IntPtr hwndOwner);
+        [PreserveSig] uint SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);
+        [PreserveSig] uint SetFileTypeIndex(uint iFileType);
+        [PreserveSig] uint GetFileTypeIndex(out uint piFileType);
+        [PreserveSig] uint Advise(IntPtr pfde, out uint pdwCookie);
+        [PreserveSig] uint Unadvise(uint dwCookie);
+        [PreserveSig] uint SetOptions(uint fos);
+        [PreserveSig] uint GetOptions(out uint pfos);
+        [PreserveSig] uint SetDefaultFolder(IntPtr psi);
+        [PreserveSig] uint SetFolder(IntPtr psi);
+        [PreserveSig] uint GetFolder(out IntPtr ppsi);
+        [PreserveSig] uint GetCurrentSelection(out IntPtr ppsi);
+        [PreserveSig] uint SetFileName([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        [PreserveSig] uint GetFileName(out IntPtr pszName);
+        [PreserveSig] uint SetTitle([MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+        [PreserveSig] uint SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);
+        [PreserveSig] uint SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+        [PreserveSig] uint GetResult(out IntPtr ppsi);
+        [PreserveSig] uint AddPlace(IntPtr psi, int fdap);
+        [PreserveSig] uint SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string pszExt);
+        [PreserveSig] uint Close(uint hr);
+        [PreserveSig] uint SetClientGuid(ref Guid guid);
+        [PreserveSig] uint ClearClientData();
+        [PreserveSig] uint SetFilter(IntPtr pFilter);
+    }
+
+    [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IShellItem
+    {
+        [PreserveSig] uint BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        [PreserveSig] uint GetParent(out IntPtr ppsi);
+        [PreserveSig] uint GetDisplayName(uint sigdnName, out IntPtr ppszName);
+        [PreserveSig] uint GetAttributes(uint sfgaoMask, out uint psfgaoAttribs);
+        [PreserveSig] uint Compare(IntPtr psi, uint hint, out int piOrder);
+    }
+
+    public static class Pick
+    {
+        public static string ShowFolder(string title)
+        {
+            const uint FOS_PICKFOLDERS = 0x00000020;
+            const uint FOS_FORCEFILESYSTEM = 0x00000040;
+            const uint FOS_PATHMUSTEXIST = 0x00000800;
+            const uint FOS_CREATEPROMPT = 0x00002000;
+            const uint SIGDN_FILESYSPATH = 0x80058000;
+
+            var dlg = (IFileDialog)new FileOpenDialogRCW();
+            dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_CREATEPROMPT);
+            dlg.SetTitle(title);
+
+            uint hr = dlg.Show(IntPtr.Zero);
+            if (hr != 0) return null;
+
+            IntPtr item;
+            hr = dlg.GetResult(out item);
+            if (hr != 0) return null;
+
+            var si = (IShellItem)Marshal.GetObjectForIUnknown(item);
+            IntPtr namePtr;
+            si.GetDisplayName(SIGDN_FILESYSPATH, out namePtr);
+            string path = namePtr == IntPtr.Zero ? null : Marshal.PtrToStringUni(namePtr);
+            if (namePtr != IntPtr.Zero) Marshal.FreeCoTaskMem(namePtr);
+            if (item != IntPtr.Zero) Marshal.Release(item);
+            return path;
+        }
+    }
+}
+"""
+    script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
+        "Add-Type -TypeDefinition @'\n"
+        + csharp
+        + "'@\n"
+        + "$p = [AtlasPick.Pick]::ShowFolder(" + title_json + ");"
+        + "[Console]::Write($p);"
+        + "Exit"
+    )
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-STA", "-Command", script],
+        capture_output=True,
+        timeout=300,
+    )
+    out = proc.stdout.decode("utf-8", errors="replace").strip()
+    return out or None
+
+
+# ---------------------------------------------------------------------------
+# Selector NATIVO de archivos (multiselección) + parser de archivos de conexión
+# ---------------------------------------------------------------------------
+
+@app.post("/api/pick-files")
+async def api_pick_files(payload: dict[str, Any]) -> JSONResponse:
+    """Abre el diálogo NATIVO de selección de archivos de Windows (OpenFileDialog)
+    con multiselección y filtro de extensiones, y devuelve las rutas absolutas.
+    El navegador (input file) nunca entrega rutas reales; el diálogo corre en el
+    backend que vive en la máquina del usuario. Devuelve {"paths": [], cancelled:true}
+    si cancela y 501 en SOs sin diálogo nativo."""
+    if os.name != "nt":
+        return JSONResponse({"error": "unsupported"}, status_code=501)
+    title = (payload.get("title") or "Elegir archivos").strip()
+    filter_spec = (payload.get("filter") or "Todos los archivos|*.*").strip()
+    multiselect = bool(payload.get("multiselect", True))
+    try:
+        paths = await asyncio.get_running_loop().run_in_executor(
+            None, _windows_files_pick, title, filter_spec, multiselect
+        )
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
+                            status_code=500)
+    if not paths:
+        return JSONResponse({"paths": [], "cancelled": True})
+    return JSONResponse({"paths": [str(Path(x)).replace("\\", "/") for x in paths],
+                         "cancelled": False})
+
+
+def _windows_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
+    """Abre el diálogo NATIVO OpenFileDialog de Windows con multiselección.
+    `filter_spec` en formato OpenFileDialog: 'Bases de datos|*.sqlite;*.gpkg|Todos|*.*'."""
+    import subprocess
+
+    title_json = json.dumps(title)
+    filter_json = json.dumps(filter_spec)
+    ms = "$true" if multiselect else "$false"
+    script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
+        "Add-Type -AssemblyName System.Windows.Forms;"
+        "$d = New-Object System.Windows.Forms.OpenFileDialog;"
+        f"$d.Title = {title_json};"
+        f"$d.Filter = {filter_json};"
+        f"$d.Multiselect = {ms};"
+        "$d.CheckFileExists = $true;"
+        "$d.RestoreDirectory = $true;"
+        "if ($d.ShowDialog() -eq 'OK') { [Console]::Write(($d.FileNames -join [char]10)) } else { [Console]::Write('') };"
+        "Exit"
+    )
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-STA", "-Command", script],
+        capture_output=True,
+        timeout=300,
+    )
+    out = proc.stdout.decode("utf-8", errors="replace")
+    return [p for p in out.splitlines() if p.strip()]
+
+
+@app.post("/api/parse-conn")
+async def api_parse_conn(payload: dict[str, Any]) -> JSONResponse:
+    """Lee un archivo de conexión (.pgpass o .ini/.conf/cfg) del computador del
+    usuario y devuelve host/port/dbname/user/password para rellenar el formulario
+    PostGIS. Solo lectura local, nunca escribe credenciales."""
+    raw = (payload.get("path") or "").strip().strip('"')
+    path = _abs(raw)
+    if not path.is_file():
+        return JSONResponse({"error": f"archivo no encontrado: {path}"}, status_code=404)
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        return JSONResponse({"error": f"{exc}"}, status_code=500)
+    lower = path.name.lower()
+    if lower.endswith(".pgpass") or "pgpass" in path.stem.lower():
+        fields, kind = _parse_pgpass(text), "pgpass"
+    elif lower.endswith((".ini", ".conf", ".cfg", ".txt", ".cnf")):
+        fields, kind = _parse_ini_conn(text), "ini"
+    else:
+        return JSONResponse({"error": "tipo de archivo no soportado para una conexión"},
+                            status_code=400)
+    if not fields:
+        return JSONResponse({"error": "no se encontraron datos de conexión en el archivo"},
+                            status_code=400)
+    return JSONResponse({"kind": kind, "fields": fields, "path": str(path)})
+
+
+def _or_def(value: str, default: str) -> str:
+    return default if value in ("", "*") else value
+
+
+def _parse_pgpass(text: str) -> dict[str, str]:
+    """Formato pgpass/pgpass.conf: host:puerto:bd:usuario:contraseña por línea."""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) < 5:
+            continue
+        host, port, dbname, user, password = parts[0], parts[1], parts[2], parts[3], ":".join(parts[4:])
+        return {
+            "host": _or_def(host.replace("\\:", ":").strip(), "localhost"),
+            "port": _or_def(port.strip(), "5432"),
+            "dbname": _or_def(dbname.strip(), "postgres"),
+            "user": _or_def(user.strip(), "postgres"),
+            "password": password.strip(),
+        }
+    return {}
+
+
+def _parse_ini_conn(text: str) -> dict[str, str]:
+    """INI con secciones o clave=valor sueltos (host/server, port, dbname/db, user)."""
+    import configparser
+
+    cp = configparser.ConfigParser()
+    try:
+        cp.read_string(text)
+    except configparser.Error:
+        return _parse_kv_conn(text)
+    for section in cp.sections():
+        d = {k.lower(): v.strip().strip('"').strip("'") for k, v in cp.items(section)}
+        if not any(k in d for k in ("host", "server", "dbname", "database", "db", "user", "username")):
+            continue
+        return {
+            "host": _or_def(d.get("host", d.get("server", "")), "localhost"),
+            "port": _or_def(d.get("port", ""), "5432"),
+            "dbname": _or_def(d.get("dbname", d.get("database", d.get("db", ""))), "postgres"),
+            "user": _or_def(d.get("user", d.get("username", "")), "postgres"),
+            "password": d.get("password", d.get("pass", "")),
+        }
+    return _parse_kv_conn(text)
+
+
+def _parse_kv_conn(text: str) -> dict[str, str]:
+    d: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "[")) or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        d[k.strip().lower()] = v.strip().strip('"').strip("'")
+    if not any(k in d for k in ("host", "server", "dbname", "database", "db", "user", "username")):
+        return {}
+    return {
+        "host": _or_def(d.get("host", d.get("server", "")), "localhost"),
+        "port": _or_def(d.get("port", ""), "5432"),
+        "dbname": _or_def(d.get("dbname", d.get("database", d.get("db", ""))), "postgres"),
+        "user": _or_def(d.get("user", d.get("username", "")), "postgres"),
+        "password": d.get("password", d.get("pass", "")),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Búsqueda y apertura de archivos
+# ---------------------------------------------------------------------------
+
+@app.get("/api/search")
+async def api_search(q: str = "", workspace: str = "") -> JSONResponse:
+    from atlas_ai.tools import resources
+
+    config = console.AtlasConfig()
+    workspaces = resources.list_workspaces(config)
+    ql = q.strip().lower()
+    results: list[dict[str, Any]] = []
+    for name, w in workspaces.items():
+        if workspace and name != workspace:
+            continue
+        root = _abs(w["path"])
+        if not root.is_dir():
+            continue
+        for p in root.rglob("*"):
+            if p.is_dir() or p.name.startswith("."):
+                continue
+            rel = str(p.relative_to(root)).replace("\\", "/")
+            if ql and ql not in rel.lower():
+                continue
+            try:
+                size = p.stat().st_size
+            except OSError:
+                size = 0
+            results.append({
+                "path": rel, "abs_path": str(p), "size": size, "workspace": name,
+            })
+            if len(results) >= 500:
+                break
+        if len(results) >= 500:
+            break
+    results.sort(key=lambda f: f["path"].lower())
+    return JSONResponse({"q": q, "count": len(results), "files": results})
+
+
+@app.post("/api/open")
+async def api_open(payload: dict[str, Any]) -> JSONResponse:
+    path = _abs(payload.get("path", ""))
+    if not path.exists():
+        return JSONResponse({"error": "archivo no encontrado"}, status_code=404)
+    if not _within(path):
+        return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
+    mode = payload.get("mode", "open")
+    try:
+        if os.name == "nt":
+            if mode == "explorer":
+                os.startfile(str(path.parent))
+            else:
+                os.startfile(str(path))
+        elif sys.platform == "darwin":
+            _shell(["open"] + (["-R"] if mode == "explorer" else []) + [str(path)])
+        else:
+            _shell(["xdg-open", str(path)])
+        return JSONResponse({"ok": True, "message": f"abierto: {path}"})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
+
+
+def _shell(cmd: list[str]) -> None:
+    import subprocess
+
+    subprocess.Popen(cmd, shell=False)
+
+
+@app.post("/api/upload")
+async def api_upload(
+    files: list[UploadFile] = File(...),
+    project: str = Form(""),
+    workspace: str = Form(""),
+    target_path: str = Form(""),
+    rels: str = Form(""),
+) -> JSONResponse:
+    """Sube archivos/carpetas a un proyecto de Atlas (sin duplicar).
+
+    - `workspace` existente: se copian DENTRO de la carpeta ya registrada y se
+      re-escanea el catálogo. No se crea nada nuevo.
+    - `project` + `target_path`: crea el proyecto en la ruta que el USUARIO
+      elige (plantilla), copia los archivos allí y registra workspace +
+      .atlas/ + la ficha en el registro de workspaces. NUNCA copia a ~/.atlasai.
+    - `rels` es un JSON array con la ruta relativa de cada archivo.
+    """
+    from atlas_ai.tools import resources
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    config = console.AtlasConfig()
+    workspaces = resources.list_workspaces(config)
+
+    # Lee rutas relativas (para respetar subcarpetas).
+    try:
+        rel_list = json.loads(rels) if rels else []
+    except json.JSONDecodeError:
+        rel_list = []
+    if not isinstance(rel_list, list):
+        rel_list = []
+
+    # Destino: workspace existente (copiar dentro de su carpeta).
+    if workspace in workspaces:
+        target = _abs(workspaces[workspace]["path"])
+        target_name = workspace
+        create_new = False
+    # Destino: proyecto nuevo en la ruta que elige el usuario.
+    elif project:
+        if not target_path:
+            return JSONResponse({"error": "para crear un proyecto indica la carpeta destino"}, status_code=400)
+        target = _abs(target_path)
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return JSONResponse({"error": f"no se pudo crear la carpeta: {exc}"}, status_code=400)
+        target_name = project
+        create_new = True
+    else:
+        return JSONResponse({"error": "indica un workspace existente o un proyecto nuevo con su carpeta"},
+                            status_code=400)
+
+    saved = 0
+    names: list[str] = []
+    for i, f in enumerate(files):
+        rel = rel_list[i] if i < len(rel_list) and rel_list[i] else (f.filename or "")
+        safe = Path(rel.replace("\\", "/"))
+        dest = (target / safe).resolve()
+        # Evita traversal fuera de la carpeta del proyecto.
+        try:
+            dest.relative_to(target)
+        except ValueError:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with dest.open("wb") as out:
+            shutil.copyfileobj(f.file, out)
+        names.append(rel)
+        saved += 1
+
+    # Proyecto nuevo: registra el workspace + genera .atlas/ (catálogo + ATLAS.md).
+    if create_new:
+        try:
+            resources.add_workspace(target_name, str(target))
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({
+                "ok": True, "saved": saved, "workspace": target_name,
+                "error": f"{type(exc).__name__}: {exc}", "files": names,
+            })
+        return JSONResponse({"ok": True, "saved": saved, "workspace": target_name,
+                            "created": True, "files": names})
+    try:
+        resources.rescan_workspace(workspace)
+    except Exception:  # noqa: BLE001
+        pass
+    return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
+                        "created": False, "files": names})
+
+
+def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:
+    import uvicorn
+
+    url = f"http://{host}:{port}/"
+    print(f"AtlasAI UI en {url}  (Ctrl+C para salir)")
+    if open_browser:
+        try:
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001
+            pass
+    uvicorn.run(app, host=host, port=port, log_level="warning")

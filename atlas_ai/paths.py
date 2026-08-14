@@ -52,6 +52,11 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def graphify_out_dir() -> Path:
+    """Carpeta de salida del grafo de conocimiento en el repo (graphify-out/)."""
+    return repo_root() / "graphify-out"
+
+
 def profile_path() -> Path:
     r"""Raíz del perfil de usuario (~/.atlasai o %USERPROFILE%\.atlasai)."""
     return user_home()

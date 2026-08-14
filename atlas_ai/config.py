@@ -2,12 +2,12 @@
 # SCRIPT_ID: atlas_ai_config
 # DESCRIPTION: Gestor de configuracion privada del usuario (Fase 2). Lee y
 #   escribe ~/.atlasai/atlas_config.json (o %USERPROFILE%\.atlasai\...). Guarda
-#   credenciales (API keys en blanco por defecto), proveedores activos y la ruta
-#   absoluta al vault de Obsidian del usuario. NUNCA se busca ni se crea dentro
-#   del repositorio del proyecto: la ruta SIEMPRE la resuelve atlas_ai.paths
+#   la ruta absoluta al vault de Obsidian del usuario y los registros dinamicos
+#   (mcps, skills, workspaces). NUNCA se busca ni se crea dentro del
+#   repositorio del proyecto: la ruta SIEMPRE la resuelve atlas_ai.paths
 #   (Path.home()/.atlasai).
 # INPUTS: {"atlas_ai.paths.atlas_config_path": "ruta del perfil de usuario"}
-# OUTPUTS: {"AtlasUserConfig": "load/save de providers, obsidian, default"}
+# OUTPUTS: {"AtlasUserConfig": "load/save de obsidian, mcps, skills, workspaces"}
 # DEPENDENCIES: [json, pathlib, atlas_ai.paths]
 # EPSG_TARGET: dynamic
 # ==============================================================================
@@ -21,17 +21,8 @@ from typing import Any
 
 from atlas_ai.paths import atlas_config_path, ensure_user_environment
 
-# Proveedores con credenciales vacias por defecto (template inicial).
-DEFAULT_PROVIDERS: dict[str, dict[str, str]] = {
-    "anthropic": {"api_key": "", "base_url": ""},
-    "openai": {"api_key": "", "base_url": ""},
-    "deepseek": {"api_key": "", "base_url": ""},
-}
-
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 2,
-    "providers": dict(DEFAULT_PROVIDERS),
-    "default_provider": "",
     # Ruta ABSOLUTA al vault de Obsidian del usuario (la rellena el usuario).
     "obsidian": {
         "vault_path": "",
@@ -41,7 +32,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Registros dinamicos del usuario (se rellenan en fases posteriores).
     "mcps": {},
     "skills": {},
-    "agents": {},
     "use_mcps": [],
     "spatial_dbs": {},
     "workspaces": {},
@@ -86,45 +76,8 @@ class AtlasUserConfig:
         return str(self.path)
 
     def reset(self) -> None:
-        """Restaura el archivo a la plantilla por defecto (credenciales vacias)."""
+        """Restaura el archivo a la plantilla por defecto."""
         self.save(json.loads(json.dumps(DEFAULT_CONFIG)))
-
-    # ----------------------------------------------------------- Proveedores
-
-    def list_providers(self) -> dict[str, dict[str, str]]:
-        return self.load()["providers"]
-
-    def get_provider(self, name: str) -> dict[str, str]:
-        return self.load()["providers"].get(name, {})
-
-    def set_provider(self, name: str, *, api_key: str = "", base_url: str = "") -> str:
-        data = self.load()
-        entry = data["providers"].setdefault(name, {"api_key": "", "base_url": ""})
-        if api_key:
-            entry["api_key"] = api_key
-        if base_url:
-            entry["base_url"] = base_url
-        return self.save(data)
-
-    def set_default_provider(self, name: str) -> str:
-        data = self.load()
-        if name and name not in data["providers"]:
-            raise KeyError(f"proveedor no registrado: {name}")
-        data["default_provider"] = name
-        return self.save(data)
-
-    def get_default_provider(self) -> str:
-        return self.load().get("default_provider", "")
-
-    def remove_provider(self, name: str) -> bool:
-        data = self.load()
-        if name in data["providers"]:
-            del data["providers"][name]
-            if data.get("default_provider") == name:
-                data["default_provider"] = ""
-            self.save(data)
-            return True
-        return False
 
     # ------------------------------------------------------------- Obsidian
 

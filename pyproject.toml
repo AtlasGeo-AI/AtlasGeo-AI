@@ -2,10 +2,10 @@
 # SCRIPT_ID: pyproject
 # DESCRIPTION: Empaquetado del paquete AtlasAI (Fase 5). Define los datos del
 #   paquete (metadatos, dependencias) y el script ejecutable instalable:
-#       atlas-ai = "atlas_ai.cli:app"
-#   El entry point apunta al paquete atlas_ai.cli (función app en __init__.py)
-#   que delega en cli.cli.main. Así, tras `pip install -e .` o `uv sync`,
-#   `atlas-ai` queda disponible en el PATH del entorno.
+#       atlas-ai = "atlas_ai.views.cli:app"
+#   El entry point apunta al paquete atlas_ai.views.cli (función app en
+#   __init__.py) que delega en main.main. Así, tras `pip install -e .` o
+#   `uv sync`, `atlas-ai` queda disponible en el PATH del entorno.
 # INPUTS: {"pip/uv": "instalador del paquete"}
 # OUTPUTS: {"wheel": "atlasai-0.1.0-py3-none-any.whl + entry point atlas-ai"}
 # DEPENDENCIES: [hatchling]
@@ -29,14 +29,17 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "anyio>=4.14.2",
     "asyncpg>=0.31.0",
+    "fastapi>=0.115.0",
     "fastmcp>=3.4.6",
+    "sse-starlette>=2.1.0",
     "markitdown>=0.1.7",
     "mcp[cli]>=1.29.0",
     "python-dotenv>=1.0.0",
+    "uvicorn[standard]>=0.52.1",
 ]
 
 [project.scripts]
-atlas-ai = "atlas_ai.cli:app"
+atlas-ai = "atlas_ai.views.cli:app"
 atlas-gateway = "atlas_ai.main:main"
 
 [build-system]
