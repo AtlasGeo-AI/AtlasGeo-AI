@@ -31,6 +31,7 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("graphify_data", "Índices del grafo de conocimiento (cerebro de usuario)"),
     ("mcps", "Servidores MCP de terceros descargados por el usuario"),
     ("skills", "Habilidades y prompts personalizados del usuario"),
+    ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
 )
 
 # Archivos de perfil que no son carpetas.
@@ -97,6 +98,11 @@ def user_skills_dir() -> Path:
     return user_home() / "skills"
 
 
+def brain_learning_dir() -> Path:
+    """Cerebro de aprendizaje del usuario (~/.atlasai/brain_learning/)."""
+    return user_home() / "brain_learning"
+
+
 def builtin_mcps_dir() -> Path:
     """MCPs de fábrica incluidos en el paquete (código inmutable)."""
     return repo_root() / "atlas_ai" / "builtin_mcps"
@@ -105,6 +111,11 @@ def builtin_mcps_dir() -> Path:
 def builtin_skills_dir() -> Path:
     """Skills de fábrica incluidos en el paquete (código inmutable)."""
     return repo_root() / "atlas_ai" / "builtin_skills"
+
+
+def builtin_knowledge_dir() -> Path:
+    """Cerebro BASE: conocimiento del desarrollador (código inmutable)."""
+    return repo_root() / "atlas_ai" / "builtin_knowledge"
 
 
 def ensure_user_environment() -> dict[str, Any]:
@@ -129,6 +140,14 @@ def ensure_user_environment() -> dict[str, Any]:
             path.mkdir(parents=True, exist_ok=True)
             created_dirs.append(str(path))
         ensured[name] = str(path)
+
+    # Subcarpetas del cerebro de aprendizaje (scripts validados, memoria, docs).
+    for sub in ("scripts", "memoria", "docs"):
+        path = root / "brain_learning" / sub
+        if not path.exists():
+            path.mkdir(parents=True, exist_ok=True)
+            created_dirs.append(str(path))
+        ensured[f"brain_learning/{sub}"] = str(path)
 
     for fname in PROFILE_FILES:
         path = root / fname

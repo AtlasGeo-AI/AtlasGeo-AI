@@ -277,6 +277,19 @@ def _dynamic_servers() -> list[ServerSpec]:
         path = Path(meta.get("path") or scan.get("path", ""))
         entry = meta.get("entry") or scan.get("entry", "main.py")
         entry_path = path / entry
+        # Auto-reparacion: si el entry configurado no existe, usar el entry real
+        # detectado por discovery (p. ej. repos anidados en .<name>_download) y
+        # persistirlo en atlas_config.json para que el registro quede correcto.
+        if not entry_path.is_file() and scan.get("entry"):
+            entry_path = path / scan["entry"]
+            if entry_path.is_file():
+                entry = scan["entry"]
+                try:
+                    data = AtlasConfig().load()
+                    data.setdefault("mcps", {}).setdefault(name, {})["entry"] = entry
+                    AtlasConfig().save(data)
+                except Exception:  # noqa: BLE001
+                    pass
         if not entry_path.is_file():
             continue
         specs.append(

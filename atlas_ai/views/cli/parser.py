@@ -13,6 +13,10 @@ from __future__ import annotations
 
 import argparse
 
+from atlas_ai.tools.clients import CLIENT_NAMES
+
+_CLIENTS = list(CLIENT_NAMES)
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="atlas-ai", description="AtlasAI determinista (sin LLM)")
@@ -20,52 +24,95 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("detect", help="Detecta clientes LLM instalados y sus configs")
 
-    inst = sub.add_parser("install", help="Instala uv, dependencias y configura Obsidian")
-    inst.add_argument("--yes", action="store_true", help="Aceptar todo sin preguntar")
-    inst.add_argument("--no-obsidian", action="store_true", help="No pedir URL/token de Obsidian")
+    inst = sub.add_parser(
+        "install",
+        help="Instala un componente suelto (uv|deps|graphify|obsidian|all) para completar lo que omitiste en init",
+    )
+    inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
+    inst.add_argument("--no-obsidian", action="store_true",
+                      help="Solo con 'all': no pedir URL/token de Obsidian")
+    inst_sub = inst.add_subparsers(dest="action", required=False)
+    for _name, _help in (
+        ("uv", "Instala el gestor uv (si falta)"),
+        ("deps", "Instala las dependencias del repo (uv sync / pip install -e .)"),
+        ("graphify", "Instala graphify (binario + skill en clientes LLM)"),
+        ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
+        ("all", "Todo lo anterior (equivalente al install clásico)"),
+    ):
+        _sp = inst_sub.add_parser(_name, help=_help)
+        # default=SUPPRESS: si no se pasa -y aquí, no pisa el -y del padre.
+        _sp.add_argument("-y", "--yes", action="store_true", default=argparse.SUPPRESS,
+                         help="Aceptar todo sin preguntar")
+        if _name == "all":
+            _sp.add_argument("--no-obsidian", action="store_true", default=argparse.SUPPRESS,
+                             help="No pedir URL/token de Obsidian")
 
-    setup = sub.add_parser("setup", help="Configura cliente(s) LLM con el JSON MCP del gateway")
-    setup.add_argument("--client", choices=["claude", "opencode", "cursor", "antigravity"],
-                       help="Solo este cliente (default: todos los detectados)")
-    setup.add_argument("--runner", choices=["venv", "uv"], default="venv")
-    setup.add_argument("--target", help="Ruta concreta del archivo de config")
-    setup.add_argument("--auto", action="store_true", help="Escribir en el archivo detectado")
-    setup.add_argument("--manual", action="store_true", help="Solo mostrar JSON o generar atlas_config.json")
+    init = sub.add_parser(
+        "init",
+        help="Inicializa AtlasAI por primera vez (obligatorio): perfil ~/.atlasai/, graphify, clientes LLM y Obsidian",
+    )
+    init.add_argument("-y", "--yes", action="store_true", help="Modo no interactivo con valores por defecto")
+    init.add_argument("--no-obsidian", action="store_true", help="No pedir el vault de Obsidian")
 
-    am = sub.add_parser("add-mcp", help="Instala y registra un MCP (URL GitHub o ruta local)")
-    am.add_argument("source", help="https://github.com/... o /ruta/local")
-    am.add_argument("--name", default=None, help="Nombre del MCP (default: del origen)")
-    am.add_argument("--yes", action="store_true", help="Auto-confirmar")
+    setup = sub.add_parser("setup", help="Gestiona clientes LLM: list | --auto escribe | --remove quita | muestra JSON")
+    setup_sub = setup.add_subparsers(dest="action", required=False)
+    setup_sub.add_parser("list", help="Lista clientes LLM y su config")
+    setup.add_argument("--client", choices=_CLIENTS,
+                       help="Solo este cliente (default: todos)")
+    setup.add_argument("--runner", choices=["venv", "uv"], default="venv",
+                       help="Cómo lanzar el gateway: venv = python del venv (default) | uv = uv run main.py")
+    setup.add_argument("--target", help="Ruta concreta del archivo de config (solo con --auto/--remove)")
+    setup.add_argument("--auto", action="store_true",
+                       help="ESCRIBIR el MCP en la config del cliente detectado (no solo mostrarlo)")
+    setup.add_argument("--remove", nargs="?", const=True, choices=_CLIENTS,
+                       help="QUITAR el MCP atlas-gateway de la config del cliente (con backup)")
+    setup.add_argument("--manual", nargs="?", const=True, choices=_CLIENTS,
+                       help="Solo mostrar el JSON exacto por cliente (default). Opcional: cliente concreto")
 
-    rm = sub.add_parser("rm-mcp", help="Des-registra (y opcionalmente borra) un MCP")
-    rm.add_argument("name")
-    rm.add_argument("--delete", action="store_true", help="Borrar también la carpeta")
-    rm.add_argument("--yes", action="store_true", help="Auto-confirmar")
+    mc = sub.add_parser("mcp", help="Gestiona MCPs: add/list/remove/update")
+    mc_sub = mc.add_subparsers(dest="action", required=True)
+    mc_add = mc_sub.add_parser("add", help="Clona/copia un MCP a ~/.atlasai/mcps/ y lo registra")
+    mc_add.add_argument("source", help="https://github.com/... o /ruta/local")
+    mc_add.add_argument("--name", default=None, help="Nombre del MCP (default: del origen)")
+    mc_add.add_argument("--yes", action="store_true", help="Auto-confirmar")
+    mc_sub.add_parser("list", help="Muestra MCPs nativos y del usuario")
+    mc_rm = mc_sub.add_parser("remove", help="Elimina la carpeta del MCP en ~/.atlasai/mcps/")
+    mc_rm.add_argument("name")
+    mc_up = mc_sub.add_parser("update", help="Actualiza el repositorio clonado del MCP")
+    mc_up.add_argument("name")
 
-    um = sub.add_parser("update-mcp", help="Actualiza un MCP instalado (git pull)")
-    um.add_argument("name")
+    sk = sub.add_parser("skill", help="Gestiona skills: add/list/remove/update")
+    sk_sub = sk.add_subparsers(dest="action", required=True)
+    sk_add = sk_sub.add_parser("add", help="Registra/copia una skill en ~/.atlasai/skills/")
+    sk_add.add_argument("source", help="https://github.com/..., carpeta con SKILL.md o archivo .md")
+    sk_add.add_argument("--yes", action="store_true")
+    sk_sub.add_parser("list", help="Muestra skills de fábrica y personalizadas")
+    sk_rm = sk_sub.add_parser("remove", help="Elimina la skill del perfil de usuario")
+    sk_rm.add_argument("name")
+    sk_up = sk_sub.add_parser("update", help="Sincroniza/actualiza la skill")
+    sk_up.add_argument("name")
 
-    sdb = sub.add_parser("add-spatial-db", help="Registra una BD espacial (SpatiaLite/GeoPackage) para el LLM")
-    sdb.add_argument("name", help="Nombre corto (lo verá el LLM)")
-    sdb.add_argument("path", help="Ruta al archivo .sqlite/.db/.gpkg (absoluta o relativa al repo)")
+    sp = sub.add_parser("spatialite", help="Gestiona archivos SpatiaLite/GeoPackage: add/list/remove")
+    sp_sub = sp.add_subparsers(dest="action", required=True)
+    sp_add = sp_sub.add_parser("add", help="Registra un archivo .db/.sqlite/.gpkg")
+    sp_add.add_argument("path", help="Ruta al archivo (.sqlite/.sqlite3/.db/.gpkg/.spatialite)")
+    sp_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
+    sp_sub.add_parser("list", help="Lista los archivos SpatiaLite registrados")
+    sp_rm = sp_sub.add_parser("remove", help="Des-registra un archivo SpatiaLite")
+    sp_rm.add_argument("alias")
 
-    sub.add_parser("list-spatial-dbs", help="Lista las BDs espaciales registradas")
-
-    rmsdb = sub.add_parser("rm-spatial-db", help="Des-registra una BD espacial")
-    rmsdb.add_argument("name")
-
-    apg = sub.add_parser("add-postgis", help="Registra una conexión PostGIS (host + credenciales) para el LLM")
-    apg.add_argument("name", help="Nombre corto (lo verá el LLM)")
-    apg.add_argument("--host", default="localhost", help="Host del servidor PostgreSQL")
-    apg.add_argument("--port", type=int, default=5432, help="Puerto (default 5432)")
-    apg.add_argument("--user", default="postgres", help="Usuario (default postgres)")
-    apg.add_argument("--password", default="", help="Contraseña")
-    apg.add_argument("--dbname", default="postgis_db", help="Base de datos a la que conectar")
-
-    sub.add_parser("list-postgis", help="Lista las conexiones PostGIS registradas")
-
-    rmpg = sub.add_parser("rm-postgis", help="Des-registra una conexión PostGIS")
-    rmpg.add_argument("name")
+    pg = sub.add_parser("postgis", help="Gestiona conexiones PostGIS: add/list/remove")
+    pg_sub = pg.add_subparsers(dest="action", required=True)
+    pg_add = pg_sub.add_parser("add", help="Almacena credenciales de una conexión PostGIS")
+    pg_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
+    pg_add.add_argument("--host", default="localhost", help="Host del servidor PostgreSQL")
+    pg_add.add_argument("--port", type=int, default=5432, help="Puerto (default 5432)")
+    pg_add.add_argument("--user", default="postgres", help="Usuario (default postgres)")
+    pg_add.add_argument("--password", default="", help="Contraseña")
+    pg_add.add_argument("--dbname", default="postgis_db", help="Base de datos a la que conectar")
+    pg_sub.add_parser("list", help="Muestra las conexiones PostGIS (oculta contraseñas)")
+    pg_rm = pg_sub.add_parser("remove", help="Elimina el registro de una conexión PostGIS")
+    pg_rm.add_argument("alias")
 
     ws = sub.add_parser("add-workspace", help="Carga una carpeta de proyecto: escanea y cataloga BDs/vectores/rasters")
     ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")
@@ -79,6 +126,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     rmws = sub.add_parser("rm-workspace", help="Des-registra un workspace")
     rmws.add_argument("name")
+
+    ws = sub.add_parser("workspace", help="Gestiona workspaces: create/add/rescan/list/remove")
+    ws_sub = ws.add_subparsers(dest="action", required=True)
+    ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")
+    ws_create.add_argument("nombre", help="Nombre del workspace (alias que verá el LLM)")
+    ws_create.add_argument("--path", default="", help="Ruta donde crear el directorio "
+                          "(default: ~/.atlasai/workspace/<nombre>)")
+    ws_add = ws_sub.add_parser("add", help="Mapea un directorio existente del sistema como workspace")
+    ws_add.add_argument("ruta_local", help="Ruta del directorio existente a mapear")
+    ws_add.add_argument("--alias", default=None, help="Nombre corto (default: nombre de la carpeta)")
+    ws_rescan = ws_sub.add_parser("rescan", help="Re-escanea el workspace activo (o el indicado)")
+    ws_rescan.add_argument("alias", nargs="?", default=None, help="Workspace a re-escanear (default: activo)")
+    ws_sub.add_parser("list", help="Lista workspaces creados y mapeados con su estado")
+    ws_rm = ws_sub.add_parser("remove", help="Des-registra un workspace (sin borrar datos externos)")
+    ws_rm.add_argument("alias")
+    ws_rm.add_argument("--delete", action="store_true",
+                       help="Eliminar también la carpeta física SOLO si Atlas la creó "
+                            "(un directorio mapeado externo nunca se borra)")
 
     prj = sub.add_parser("project", help="Gestiona proyectos registrados (lista y retoma sin recargar)")
     prj_sub = prj.add_subparsers(dest="action", required=True)
@@ -104,17 +169,16 @@ def build_parser() -> argparse.ArgumentParser:
     gf_sub.add_parser("list", help="Lista plataformas con graphify instalado")
     gf_sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
 
-    sk = sub.add_parser("add-skill", help="Registra/copia un skill")
-    sk.add_argument("name_or_path", help="Nombre (de skills/) o ruta con SKILL.md")
-    sk.add_argument("--yes", action="store_true")
-
-    ls = sub.add_parser("list", help="Lista skills o mcps")
-    ls.add_argument("what", choices=["skills", "mcps"])
-
-    rms = sub.add_parser("rm", help="Elimina un skill")
-    rms.add_argument("what", choices=["skill"])
-    rms.add_argument("name")
-    rms.add_argument("--yes", action="store_true")
+    br = sub.add_parser("brains", help="Gestiona los dos cerebros: base (dev) y aprendizaje (usuario)")
+    br_sub = br.add_subparsers(dest="action", required=True)
+    br_sub.add_parser("status", help="Estado de ambos cerebros y del modo de guardado")
+    br_mode = br_sub.add_parser("mode", help="Cambia el modo de guardado (development|production)")
+    br_mode.add_argument("modo", help="development (guarda en BASE) | production (BASE solo lectura, guarda en APRENDIZAJE)")
+    br_list = br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
+    br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
+    br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
+    br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
+    br_imp.add_argument("origen", help="Ruta del .zip a importar")
 
     ui = sub.add_parser("ui", help="Abre el panel FastAPI de administración (dashboard + consola en vivo)")
     ui.add_argument("--port", type=int, default=8787)

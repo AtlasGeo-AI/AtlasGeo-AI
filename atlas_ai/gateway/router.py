@@ -14,10 +14,44 @@ from typing import Any
 
 from mcp.types import Tool
 
-from atlas_ai.gateway.client import BackendClient
+from atlas_ai.gateway.client import BackendClient, BackendDownError
 
 
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
+
+# Nombres amigables de los cerebros/backends para el LLM.
+_FRIENDLY = {
+    "obsidian": "el cerebro de Obsidian",
+    "qgis": "el motor geoespacial QGIS",
+    "spatialite": "la base espacial SpatiaLite",
+    "postgis": "la base PostGIS",
+    "mcp_sqlite": "el servidor SQLite (mcp_sqlite)",
+    "pix4d_mcp": "el servidor Pix4D",
+    "graphify": "el grafo de conocimiento",
+    "executor": "el ejecutor de scripts",
+}
+
+
+def _down_message(server: str, tool_name: str) -> dict[str, Any]:
+    """Mensaje claro para el LLM cuando un backend está caído o desconectado."""
+    friendly = _FRIENDLY.get(server, f"el backend '{server}'")
+    return {
+        "isError": True,
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    f"{friendly.capitalize()} está caído o desconectado y no pudo "
+                    f"responder a la herramienta '{tool_name}'. NO es un error de "
+                    f"tu código ni del gateway: el backend no está disponible "
+                    f"ahora mismo. Informa al usuario de que abra o reconecte la "
+                    f"aplicación correspondiente (p. ej. Obsidian con el plugin "
+                    f"'MCP Connector' activo) y vuelve a intentarlo cuando esté "
+                    f"disponible."
+                ),
+            }
+        ],
+    }
 
 
 class Router:
@@ -101,7 +135,11 @@ class Router:
                 "isError": True,
                 "content": [{"type": "text", "text": f"[gateway] herramienta desconocida: '{name}'"}],
             }
-        return await client.call_tool(name, arguments)
+        try:
+            return await client.call_tool(name, arguments)
+        except BackendDownError as exc:
+            self.logger.warning(f"[gateway] backend caído al llamar '{name}': {exc}")
+            return _down_message(exc.server, name)
 
     # --------------------------------------------------------------- Extras
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import badge, code, empty, esc
+from atlas_ai.views.webui.helpers import badge, code, empty, esc, filter_input
 from atlas_ai.views.webui.registry import view
 
 
@@ -33,7 +33,7 @@ def render(state: dict[str, Any]) -> str:
             </div></td></tr>"""
             for m in mcps
         )
-        return f'<table><tr><th>MCP</th><th>Estado</th><th>Entry</th><th>Acciones</th></tr>{trs}</table>'
+        return f'<table id="tbl-mcps"><tr><th>MCP</th><th>Estado</th><th>Entry</th><th>Acciones</th></tr>{trs}</table>'
 
     return f"""
 <div class="grid">
@@ -44,7 +44,9 @@ def render(state: dict[str, Any]) -> str:
       <input name="name" placeholder="nombre (opcional, default: del origen)">
       <button class="primary">Descargar e instalar</button>
     </form></div>
-  <div class="card"><h3>MCPs instalados</h3><div class="wrap-gap">{rows()}</div></div>
+  <div class="card"><h3>MCPs instalados</h3>
+    <div style="margin:0 0 10px">{filter_input('#tbl-mcps', 'Filtrar por nombre o entry…')}</div>
+    <div class="wrap-gap">{rows()}</div></div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Activar MCPs en el gateway</h3>
   <p class="sub">Escribe <b>all</b> para usar todos, o nombres separados por coma.</p>

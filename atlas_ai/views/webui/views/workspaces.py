@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import code, counts_str, empty, esc
+from atlas_ai.views.webui.helpers import code, counts_str, edit_btn, edit_tpl, empty, esc, filter_input
 from atlas_ai.views.webui.registry import view
 
 
@@ -43,11 +43,12 @@ def render(state: dict[str, Any]) -> str:
             <td><div class="row-actions">
               <button class="ghost sm" data-job="rescan-workspace" data-name="{esc(w['name'])}">Rescanear</button>
               <button class="ghost sm" data-catalog="{esc(w['name'])}">Catálogo</button>
+              {edit_btn('edit-workspace', w['name'])}
               <button class="danger sm" data-job="remove-workspace" data-name="{esc(w['name'])}">Eliminar</button>
             </div></td></tr>"""
             for w in wss
         )
-        return (f'<table><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th>'
+        return (f'<table id="tbl-workspaces"><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th>'
                 f'<th>Escaneado</th><th>Estado</th><th>Acciones</th></tr>{trs}</table>')
 
     actives = state.get("active_workspaces") or []
@@ -102,5 +103,9 @@ def render(state: dict[str, Any]) -> str:
 </div>
 <div class="card" style="margin-top:16px"><h3>Mis espacios de trabajo</h3>
   {banner}
-  <div class="wrap-gap" style="margin-top:14px">{rows()}</div></div>
+  <div style="margin:14px 0 10px">{filter_input('#tbl-workspaces', 'Filtrar por nombre o ruta…')}</div>
+  <div class="wrap-gap">{rows()}</div></div>
+{edit_tpl('edit-workspace', 'Guardar cambios', [
+    {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre del workspace"},
+], note="Renombra el workspace en el registro. La ruta y el catálogo se mantienen.")}
 """

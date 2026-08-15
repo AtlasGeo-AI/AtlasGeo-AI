@@ -48,6 +48,58 @@ def empty(text: str) -> str:
     return f'<div class="empty">{esc(text)}</div>'
 
 
+def filter_input(target: str, placeholder: str) -> str:
+    """Input de filtro en vivo para una tabla (`data-filter` -> selector de la
+    tabla). app.js oculta las filas que no contengan el término."""
+    return (f'<input class="filter-input" data-filter="{esc(target)}" '
+            f'placeholder="{esc(placeholder)}">')
+
+
+def edit_btn(kind: str, name: str, label: str = "Editar") -> str:
+    """Botón que abre el modal de edición de `name` (usa la plantilla
+    `<template data-edit-tpl="kind">` de la misma vista)."""
+    return (f'<button class="ghost sm" data-edit="{esc(kind)}" '
+            f'data-edit-name="{esc(name)}">{esc(label)}</button>')
+
+
+def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = "") -> str:
+    """Plantilla `<template>` de edición. `fields`: lista de dicts con
+    {name, label, type('text'|'select'|'password'), placeholder, options}."""
+    inputs = []
+    for f in fields:
+        fname = f["name"]
+        label = f.get("label", fname)
+        if f["type"] == "select":
+            opts = "".join(
+                f'<option value="{o[0]}">{esc(o[1])}</option>' for o in f["options"]
+            )
+            inputs.append(
+                f'<label class="edit-field"><span>{esc(label)}</span>'
+                f'<select name="{fname}">{opts}</select></label>'
+            )
+        elif f["type"] == "password":
+            inputs.append(
+                f'<label class="edit-field"><span>{esc(label)}</span>'
+                f'<input type="password" name="{fname}" '
+                f'placeholder="{esc(f.get("placeholder", ""))}" autocomplete="off"></label>'
+            )
+        else:
+            inputs.append(
+                f'<label class="edit-field"><span>{esc(label)}</span>'
+                f'<input name="{fname}" data-edit-field="{fname}" '
+                f'placeholder="{esc(f.get("placeholder", ""))}"></label>'
+            )
+    note_html = f'<p class="sub">{note}</p>' if note else ""
+    return (
+        f'<template data-edit-tpl="{esc(kind)}">'
+        f'<form data-kind="{esc(kind)}" class="edit-form">{note_html}'
+        f'<input type="hidden" name="name">'
+        f'{"".join(inputs)}'
+        f'<button class="primary" style="margin-top:4px">{esc(title)}</button>'
+        f'</form></template>'
+    )
+
+
 def icons_svg(name: str) -> str:
     from atlas_ai.views.webui.icons import SVG_BODY
 

@@ -27,6 +27,14 @@ _ENCODING = "utf-8"
 _STOP = object()  # centinela de cola de requests
 
 
+class BackendDownError(RuntimeError):
+    """Un backend MCP está caído o desconectado (app externa cerrada, etc.)."""
+
+    def __init__(self, server: str, reason: str) -> None:
+        super().__init__(f"el backend '{server}' está caído o desconectado: {reason}")
+        self.server = server
+
+
 class BackendClient:
     """Cliente MCP para un único servidor backend (session + catálogo de tools).
 
@@ -110,7 +118,11 @@ class BackendClient:
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Any:
         """Reenvía una llamada de herramienta al servidor backend."""
         if not self._connected or self._session_task is None:
-            raise RuntimeError(f"[gateway] session de '{self.name}' no inicializado")
+            raise BackendDownError(
+                self.name,
+                "el backend no tiene una sesión MCP inicializada (p. ej. la "
+                "app externa está cerrada o el bridge no arrancó)",
+            )
 
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         await self._requests.put((name, arguments, fut))

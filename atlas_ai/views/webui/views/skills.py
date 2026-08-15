@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import badge, code, empty, esc
+from atlas_ai.views.webui.helpers import badge, code, empty, esc, filter_input
 from atlas_ai.views.webui.registry import view
 
 
@@ -32,7 +32,7 @@ def render(state: dict[str, Any]) -> str:
             </div></td></tr>"""
             for s in skills
         )
-        return f'<table><tr><th>Skill</th><th>Estado</th><th>Ruta</th><th></th></tr>{trs}</table>'
+        return f'<table id="tbl-skills"><tr><th>Skill</th><th>Estado</th><th>Ruta</th><th>Acciones</th></tr>{trs}</table>'
 
     return f"""
 <div class="grid">
@@ -42,6 +42,8 @@ def render(state: dict[str, Any]) -> str:
       <input name="name_or_path" placeholder="ej. spatial_machine_learning o C:/ruta/mi-skill" required>
       <button class="primary">Registrar skill</button>
     </form></div>
-  <div class="card"><h3>Skills registrados</h3><div class="wrap-gap">{rows()}</div></div>
+  <div class="card"><h3>Skills registrados</h3>
+    <div style="margin:0 0 10px">{filter_input('#tbl-skills', 'Filtrar skills…')}</div>
+    <div class="wrap-gap">{rows()}</div></div>
 </div>
 """

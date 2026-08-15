@@ -1,4 +1,4 @@
-﻿import os
+import os
 import struct
 from pathlib import Path
 
@@ -6,9 +6,10 @@ from atlas_ai.paths import (
     generated_scripts_dir,
     logs_dir,
     repo_root,
+    user_skills_dir,
 )
 
-# Cargar .env del proyecto raÃ­z para rutas centralizadas
+# Cargar .env del proyecto raíz para rutas centralizadas
 try:
     from dotenv import load_dotenv
 
@@ -19,10 +20,11 @@ except ImportError:
 
 # Logs centralizados en el perfil del usuario (~/.atlasai/logs)
 DIR_LOG = Path(os.getenv("LOGS_PATH", str(logs_dir())))
-# Scripts generados por el LLM a travÃ©s de este servidor
+# Scripts generados por el LLM a través de este servidor
 GENERATED_SCRIPTS_PATH = Path(os.getenv("SCRIPTS_PATH", str(generated_scripts_dir()))) / "qgis"
 # Skills base (inmutables, dentro del paquete atlas_ai/builtin_skills)
 PATH_SKILLS = os.getenv("SKILLS_PATH", str(_repo_root / "atlas_ai" / "builtin_skills"))
+USER_SKILLS_PATH = str(user_skills_dir())
 
 # Rutas de conexiÃ³n a Memoria y Conocimiento
 OBSIDIAN_VAULT_PATH = os.getenv("OBSIDIAN_VAULT_PATH", str(_repo_root / "obsidian"))

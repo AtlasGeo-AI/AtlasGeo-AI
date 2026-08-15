@@ -180,6 +180,7 @@ def register(name: str, path: str, catalog: dict[str, list[dict[str, Any]]],
         slug=prev.get("slug") or _slugify(name),
         counts=counts,
         scanned_at=scanned_at or prev.get("scanned_at") or _now(),
+        origen=prev.get("origen", ""),
     )
     return _meta(name, cfg.list_workspaces()[name])
 

@@ -28,6 +28,7 @@ the env var keeps it out of the process list.
 """
 import json
 import os
+import socket
 import sys
 import urllib.error
 import urllib.request
@@ -44,6 +45,33 @@ def emit_error(req_id, code, msg):
     error = {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": msg}}
     sys.stdout.write(json.dumps(error) + "\n")
     sys.stdout.flush()
+
+
+def friendly_post_error(err, url):
+    """Traduce un error de conexión del bridge a un aviso legible para el LLM.
+
+    En vez de devolver un WinError/URLError crudo, el bridge comunica al LLM
+    que el cerebro de Obsidian está caído o desconectado y cómo reconectarlo.
+    """
+    reason = getattr(err, "reason", None)
+    if isinstance(reason, (TimeoutError, socket.timeout)):
+        return (
+            f"Cerebro Obsidian NO RESPONDE a tiempo ({url}). Obsidian puede "
+            f"estar congelado. Pide al usuario que verifique la app."
+        )
+    if isinstance(reason, (ConnectionRefusedError, OSError)) or isinstance(err, ConnectionRefusedError):
+        return (
+            f"Cerebro Obsidian DESCONECTADO: no responde en {url} (conexión "
+            f"rechazada, WinError 10061). Obsidian está cerrado o el plugin "
+            f"'MCP Connector' no está activo. Avísale al usuario que abra "
+            f"Obsidian y verifique el plugin para reconectar este backend."
+        )
+    if isinstance(err, urllib.error.HTTPError):
+        return (
+            f"Obsidian respondió HTTP {err.code} ({url}). El token Bearer del "
+            f"plugin 'MCP Connector' puede ser incorrecto o estar vencido."
+        )
+    return f"Cerebro Obsidian con problemas de conexión ({url}): {err}"
 
 
 def main():
@@ -106,7 +134,7 @@ def main():
         except urllib.error.URLError as err:
             log(f"POST failed: {err}")
             if is_request:
-                emit_error(message["id"], -32000, f"bridge POST failed: {err}")
+                emit_error(message["id"], -32000, friendly_post_error(err, url))
             continue
 
         if not is_request:

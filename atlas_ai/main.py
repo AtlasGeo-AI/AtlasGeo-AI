@@ -16,6 +16,8 @@ import asyncio
 import contextlib
 import signal
 
+from pathlib import Path
+
 from atlas_ai.gateway.client import BackendClient
 from atlas_ai.gateway.config import get_server_registry
 from atlas_ai.gateway.local_tools import build_local_tools
@@ -74,8 +76,105 @@ class Gateway:
             )
 
         self.vault.ensure_structure()
-        for tool, handler in build_local_tools(self.router, self.sandbox, self.vault, self.logger):
+        self._ensure_self_describing_config()
+        for tool, handler in build_local_tools(self.router, self.sandbox, self.vault, self.logger, reload=self.reload):
             self.router.register_local(tool, handler)
+
+    def _ensure_self_describing_config(self) -> None:
+        """Persiste en atlas_config.json la ruta física de la bóveda y de los
+        cerebros (idempotente). Así cualquier cliente que lea el archivo (p. ej.
+        un LLM inspeccionando la config) sabe DÓNDE está la bóveda en disco y
+        dónde se guarda el conocimiento, no solo la URL de red de Obsidian."""
+        from atlas_ai.gateway.config import OBSIDIAN_VAULT_PATH
+        from atlas_ai.tools.config_store import AtlasConfig
+        from atlas_ai.tools.knowledge import config_brains
+
+        with contextlib.suppress(Exception):
+            cfg = AtlasConfig()
+            data = cfg.load()
+            obs = data.setdefault("obsidian", {})
+            if not obs.get("vault_path"):
+                obs["vault_path"] = str(Path(OBSIDIAN_VAULT_PATH))
+                cfg.save(data)
+            config_brains()
+
+    # ----------------------------------------------------- Recarga en caliente
+
+    async def reload(self) -> dict[str, Any]:
+        """Re-sincroniza los backends MCP con el registro actual SIN reiniciar.
+
+        Re-evalúa get_server_registry() (lee de nuevo .env y atlas_config.json,
+        incluidos los MCPs dinámicos de ~/.atlasai/mcps/), arranca los backends
+        nuevos, detiene los que ya no están y mantiene los que no cambiaron.
+        Las tools de config (BDs espaciales, PostGIS, workspaces, skills) ya se
+        releen en cada llamada, así que esto cubre el único hueco que exigía
+        reiniciar el proceso.
+        """
+        from atlas_ai.gateway.config import get_server_registry
+
+        specs = get_server_registry()
+        by_name = {s.name: s for s in specs}
+        started: list[str] = []
+        stopped: list[str] = []
+        kept: list[str] = []
+        errors: list[dict[str, str]] = []
+
+        # 1) Backends nuevos (registro sí, gateway no) -> arrancar y conectar.
+        for spec in specs:
+            if spec.name in self.managed:
+                kept.append(spec.name)
+                continue
+            mp = ManagedProcess(spec, self.logger)
+            try:
+                await mp.start()
+                client = BackendClient(mp, self.logger)
+                await client.connect()
+                self.managed[spec.name] = mp
+                self.clients[spec.name] = client
+                self.router.register(client)
+                self._super_tasks[spec.name] = asyncio.create_task(
+                    self._supervise(spec.name, client), name=f"supervise-{spec.name}"
+                )
+                started.append(spec.name)
+            except Exception as exc:  # noqa: BLE001
+                errors.append({spec.name: str(exc)})
+                with contextlib.suppress(Exception):
+                    await mp.stop()
+                self.managed.pop(spec.name, None)
+
+        # 2) Backends que ya no están en el registro -> detener y desregistrar.
+        for name in [n for n in list(self.managed) if n not in by_name]:
+            await self._stop_backend(name)
+            stopped.append(name)
+
+        self.logger.info(
+            f"[gateway] reload: iniciados={started} detenidos={stopped} "
+            f"mantenidos={kept} errores={len(errors)}"
+        )
+        return {
+            "estado": "ok",
+            "iniciados": started,
+            "detenidos": stopped,
+            "mantenidos": kept,
+            "errores": errors,
+        }
+
+    async def _stop_backend(self, name: str) -> None:
+        """Detiene y desregistra un backend de forma ordenada."""
+        task = self._super_tasks.pop(name, None)
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+        client = self.clients.pop(name, None)
+        if client is not None:
+            with contextlib.suppress(Exception):
+                await client.disconnect()
+        self.router.unregister(name)
+        mp = self.managed.pop(name, None)
+        if mp is not None:
+            with contextlib.suppress(Exception):
+                await mp.stop()
 
     async def _supervise(self, name: str, client: BackendClient) -> None:
         """Monitoriza el proceso; si muere, lo reinicia y reconecta el session."""

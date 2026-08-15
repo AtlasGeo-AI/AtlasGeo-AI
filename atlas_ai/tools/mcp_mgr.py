@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +26,7 @@ from atlas_ai.tools.installer import ask_yes
 from atlas_ai.paths import user_mcps_dir
 
 MCP_DEST = user_mcps_dir()
-CLEAN_DIRS = (".git", ".venv", "venv", "node_modules", ".tox", "__pycache__",
+CLEAN_DIRS = (".venv", "venv", "node_modules", ".tox", "__pycache__",
               ".pytest_cache", ".mypy_cache", ".ruff_cache", ".idea")
 CLEAN_GLOBS = ("*.pyc", "*.egg-info", "*.pyo")
 
@@ -49,13 +50,24 @@ def _clean_copies(src: Path) -> None:
     """Copia recursiva omitiendo carpetas/archivos de conflicto."""
     dest = Path(str(src) + ".atlas_tmp")
     if dest.exists():
-        shutil.rmtree(dest, ignore_errors=True)
+        _rmtree_robust(dest, attempts=3)
     dest.mkdir(parents=True)
     for item in src.iterdir():
         if item.name in CLEAN_DIRS or any(item.match(g) for g in CLEAN_GLOBS):
             continue
         shutil.copytree(item, dest / item.name) if item.is_dir() else shutil.copy2(item, dest / item.name)
     return dest  # type: ignore[return-value]
+
+
+def _flatten_nested_clone(root: Path) -> None:
+    """Aplana clones anidados ('<name>/.X_download/...') en su raiz.
+
+    Delega en la misma logica del gateway (gateway/discovery.py) para que la
+    auto-reparacion sea identica en instalacion y en descubrimiento.
+    """
+    from atlas_ai.gateway.discovery import _flatten_nested_clone as _impl
+
+    _impl(root)
 
 
 def _prepare(source: str, name: str | None) -> dict[str, Any]:
@@ -86,13 +98,17 @@ def _clean_tree(root: Path) -> None:
     """Elimina carpetas de conflicto dentro del clon (.git, .venv, etc.)."""
     for item in list(root.iterdir()):
         if item.name in CLEAN_DIRS:
-            shutil.rmtree(item, ignore_errors=True)
+            _rmtree_robust(item, attempts=3)
     for pattern in CLEAN_GLOBS:
         for p in root.rglob(pattern):
             if p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
+                _rmtree_robust(p, attempts=3)
             else:
-                p.unlink(missing_ok=True)
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    time.sleep(0.2)
+                    p.unlink(missing_ok=True)
 
 
 def _guess_from_url(url: str) -> str:
@@ -152,14 +168,17 @@ def add_mcp(source: str, name: str | None = None, yes: bool = False) -> dict[str
 
     ok = yes or ask_yes(f"Registrar el MCP '{prep['name']}' en el gateway? [s/N]", default=False)
     if not ok:
-        shutil.rmtree(prepared, ignore_errors=True)
+        _rmtree_robust(prepared, attempts=3)
         return {"mcp": prep["name"], "estado": "cancelado"}
 
     final = MCP_DEST / prep["name"]
     if final.exists():
-        shutil.rmtree(final, ignore_errors=True)
+        _rmtree_robust(final, attempts=3)
     shutil.move(str(prepared), str(final))
     report["path"] = str(final)
+
+    # Auto-reparacion: si el clon quedo anidado en .<name>_download, aplanarlo.
+    _flatten_nested_clone(final)
 
     report["install"] = _install_repo_deps(final, yes)
 
@@ -185,10 +204,78 @@ def remove_mcp(name: str, yes: bool = False, delete_folder: bool = False) -> dic
     if not config.unregister_mcp(name):
         return {"mcp": name, "estado": "no_registrado"}
     path = MCP_DEST / name
-    if path.exists() and (delete_folder is True or ask_yes(f"¿Eliminar la carpeta {path}? [s/N]", default=False)):
-        shutil.rmtree(path, ignore_errors=True)
-        return {"mcp": name, "estado": "eliminado"}
-    return {"mcp": name, "estado": "desregistrado", "carpeta": str(path)}
+    if not (path.exists() and (delete_folder is True or ask_yes(f"¿Eliminar la carpeta {path}? [s/N]", default=False))):
+        return {"mcp": name, "estado": "desregistrado", "carpeta": str(path)}
+    # Windows no borra un directorio que es el cwd de un proceso en marcha, y el
+    # gateway respawnea el proceso del MCP (bucle supervise, máx 3) tras cada
+    # kill. Truco fiable: renombrar la carpeta a un "tumba" (.atlas_removing)
+    # que libera la ruta original -> el gateway ya no puede respawnear con cwd
+    # dentro -> se borra la tumba con reintentos. Así no quedan remanentes
+    # (.git, logs) como pasaba con rmtree(ignore_errors=True).
+    renamed = path.with_name(path.name + ".atlas_removing")
+    for _attempt in range(6):
+        _kill_mcp_processes(path)
+        if path.exists() and not renamed.exists():
+            try:
+                path.rename(renamed)
+            except OSError:
+                pass
+        if renamed.exists():
+            if _rmtree_robust(renamed, attempts=4):
+                return {"mcp": name, "estado": "eliminado"}
+        elif not path.exists():
+            return {"mcp": name, "estado": "eliminado"}
+    return {"mcp": name, "estado": "desregistrado", "carpeta": str(path),
+            "error": "carpeta en uso; reinicia el gateway y vuelve a intentarlo"}
+
+
+def _rmtree_robust(path: Path, attempts: int = 3) -> bool:
+    """Borra la carpeta reintentando y forzando read-only; True si ya no existe.
+
+    NO usa ignore_errors (que traga en silencio los archivos bloqueados): con
+    onerror se limpia el atributo read-only y se reintenta cada archivo, para
+    que remanentes como .git/objects/pack no queden huérfanos.
+    """
+    import os
+    import stat
+
+    def _onerror(func, p, exc_info):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except OSError:
+            pass
+
+    for _ in range(attempts):
+        if not path.exists():
+            return True
+        shutil.rmtree(path, onerror=_onerror)
+        if not path.exists():
+            return True
+        time.sleep(0.3)
+    return not path.exists()
+
+
+def _kill_mcp_processes(path: Path) -> None:
+    """Mata los procesos cuyo command line referencia la carpeta del MCP.
+
+    Solo afecta a procesos cuyo cmdline contenga la ruta del MCP (p. ej. los
+    subprocesos lanzados por el gateway con cwd dentro de la carpeta). Nunca
+    toca procesos de otros proyectos. Una sola invocación de PowerShell mata
+    todos los procesos coincidentes de una vez (rápido; antes se lanzaba un
+    PowerShell por PID y se hacía polling, por eso el comando se congelaba).
+    """
+    root = str(path).lower()
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root}*' }} | "
+             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+    time.sleep(0.4)
 
 
 def update_mcp(name: str) -> dict[str, Any]:
@@ -203,6 +290,7 @@ def update_mcp(name: str) -> dict[str, Any]:
         proc = subprocess.run(
             ["git", "-C", str(path), "pull"], capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
+        _flatten_nested_clone(path)
         return {"mcp": name, "estado": "pull_ok" if proc.returncode == 0 else "pull_fallo",
                 "salida": (proc.stdout + proc.stderr)[:400]}
     return {"mcp": name, "estado": "sin_origen_git_remoto"}

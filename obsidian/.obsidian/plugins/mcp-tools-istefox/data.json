@@ -18,11 +18,11 @@
       "get_note_property": 1,
       "rename_vault_file": 2,
       "search_vault_simple": 17,
-      "create_vault_file": 26,
+      "create_vault_file": 27,
       "delete_vault_file": 3,
       "get_recent_files": 1,
       "search_and_replace": 42,
-      "get_server_info": 5,
+      "get_server_info": 7,
       "append_to_vault_file": 4,
       "execute_dataview_query": 1
     },

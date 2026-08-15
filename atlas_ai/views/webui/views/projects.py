@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import code, counts_str, empty, esc
+from atlas_ai.views.webui.helpers import code, counts_str, edit_btn, edit_tpl, empty, esc, filter_input
 from atlas_ai.views.webui.registry import view
 
 
@@ -35,11 +35,12 @@ def render(state: dict[str, Any]) -> str:
             <td>{esc(p.get('scanned_at') or '-')}</td>
             <td><div class="row-actions">
               <button class="primary sm" data-resume="{esc(p['name'])}">Retomar</button>
+              {edit_btn('edit-project', p['name'])}
               <button class="danger sm" data-job="project-remove" data-name="{esc(p['name'])}">Quitar</button>
             </div></td></tr>"""
             for p in plist
         )
-        return (f'<table><tr><th>Proyecto</th><th>Ruta</th><th>Carpeta .atlas</th>'
+        return (f'<table id="tbl-projects"><tr><th>Proyecto</th><th>Ruta</th><th>Carpeta .atlas</th>'
                 f'<th>Catálogo</th><th>Escaneado</th><th>Acciones</th></tr>{trs}</table>')
 
     return f"""
@@ -48,5 +49,9 @@ def render(state: dict[str, Any]) -> str:
   proyecto y guarda la ficha en el registro único <code>{esc('~/.atlasai/workspace/workspaces.json')}</code>
   (el mismo de Workspaces). No se genera <code>projects.json</code> ni <code>atlas.json</code>.
   Desde aquí se retoman sin re-escaneo.</p>
+  <div style="margin:14px 0 10px">{filter_input('#tbl-projects', 'Filtrar por nombre o ruta…')}</div>
   <div class="wrap-gap">{rows()}</div></div>
+{edit_tpl('edit-project', 'Guardar cambios', [
+    {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre del proyecto"},
+], note="Renombra el proyecto (comparte registro con Workspaces).")}
 """

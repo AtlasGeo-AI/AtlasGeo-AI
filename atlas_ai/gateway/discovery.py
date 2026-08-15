@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from atlas_ai.paths import (
@@ -24,6 +25,53 @@ from atlas_ai.paths import (
 
 ORIGEN_FABRICA = "builtin"
 ORIGEN_USUARIO = "user"
+
+# Carpetas que nunca son el repo real de un MCP (runtime o de terceros).
+_NON_REPO_DIRS = {"logs", "log", "node_modules", ".venv", "venv", "__pycache__",
+                  ".git", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".idea"}
+
+
+def _looks_like_repo(folder: Path) -> bool:
+    """True si la carpeta parece el repo real de un MCP (entry o manifest)."""
+    if (folder / "main.py").is_file() or (folder / "server.py").is_file():
+        return True
+    if (folder / "pyproject.toml").is_file() or (folder / "requirements.txt").is_file():
+        return True
+    if (folder / "src").is_dir():
+        return any((folder / "src").glob("*/server.py"))
+    return False
+
+
+def _find_nested_repo(folder: Path) -> Path | None:
+    """Busca un subdirectorio que sea el repo real (p. ej. .X_download)."""
+    for sub in sorted(folder.iterdir()):
+        if not sub.is_dir() or sub.name in _NON_REPO_DIRS:
+            continue
+        if _looks_like_repo(sub):
+            return sub
+    return None
+
+
+def _flatten_nested_clone(root: Path) -> None:
+    """Aplana clones anidados ('.X_download' o similar) dentro de root.
+
+    Si root ya es el repo, no toca nada. Si root solo contiene un subdirectorio
+    que es el repo, sube su contenido a la raiz. Idempotente.
+    """
+    if not root.is_dir() or _looks_like_repo(root):
+        return
+    repo = _find_nested_repo(root)
+    if repo is None:
+        return
+    for item in list(repo.iterdir()):
+        dest = root / item.name
+        if dest.exists():
+            if dest.is_dir():
+                shutil.rmtree(dest, ignore_errors=True)
+            else:
+                dest.unlink(missing_ok=True)
+        shutil.move(str(item), str(dest))
+    shutil.rmtree(repo, ignore_errors=True)
 
 
 def _scan_dir(root: Path) -> list[Path]:
@@ -45,6 +93,10 @@ def discover_mcps() -> dict[str, dict]:
         (user_mcps_dir(), ORIGEN_USUARIO),
     ):
         for folder in _scan_dir(root):
+            # Auto-reparacion: si un MCP de usuario llega con el repo anidado
+            # en un subdirectorio (.X_download o similar), aplanarlo.
+            if origen == ORIGEN_USUARIO:
+                _flatten_nested_clone(folder)
             entry = _detect_entry(folder)
             if entry is None:
                 continue
@@ -94,8 +146,26 @@ def _detect_entry(folder: Path) -> str | None:
     """Detecta el entry point real de un MCP (relativo a la carpeta) o None.
 
     Prioriza la estructura de paquete real (src/<algo>/server.py) sobre los
-    stubs main.py de ejemplo que a veces acompañan a los repos.
+    stubs main.py de ejemplo que a veces acompañan a los repos. Si la raiz no
+    tiene entry directo, busca recursivamente hasta dos niveles de profundidad
+    (por si el repo quedo anidado en una subcarpeta tipo .<name>_download).
     """
+    direct = _find_entry_direct(folder)
+    if direct is not None:
+        return direct
+    # Búsqueda tolerante: repo anidado (p. ej. <name>/.<name>_download).
+    skip = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
+            ".mypy_cache", ".ruff_cache", ".tox", ".idea"}
+    for sub in sorted(folder.iterdir()):
+        if not sub.is_dir() or sub.name in skip:
+            continue
+        found = _find_entry_direct(sub)
+        if found is not None:
+            return (sub.name + "/" + found)
+    return None
+
+
+def _find_entry_direct(folder: Path) -> str | None:
     for sub in sorted((folder / "src").glob("*/server.py")) if (folder / "src").is_dir() else []:
         if sub.is_file():
             return sub.relative_to(folder).as_posix()

@@ -127,13 +127,16 @@ def _counts(catalog: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
     return {cat: len(files) for cat, files in catalog.items()}
 
 
-def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = False) -> dict[str, Any]:
+def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = False,
+                  origen: str = "") -> dict[str, Any]:
     """Registra un workspace y (por defecto) lo escanea de inmediato.
 
     El catálogo (mapeo de archivos) se escribe DENTRO de la carpeta del usuario
     en `.atlas/catalog.json`; el perfil ~/.atlasai solo guarda el registro ligero
     (nombre, ruta, conteos, fecha). Si `create=True` y la carpeta no existe,
     Atlas la crea (incluyendo la estructura interna prevista para un proyecto).
+    `origen` etiqueta el registro: "creado" (Atlas lo creó) o "mapeado"
+    (directorio externo del usuario).
     """
     from atlas_ai.tools.config_store import AtlasConfig
 
@@ -143,7 +146,9 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
     root = Path(path)
     if not root.is_absolute():
         root = (BASE_DIR / root).resolve()
-    if create and not root.exists():
+    if create:
+        if root.exists() and root.is_dir() and root.name.lower() != name.lower():
+            root = root / name
         root.mkdir(parents=True, exist_ok=True)
     if not root.is_dir():
         raise FileNotFoundError(f"carpeta no encontrada: {root}")
@@ -155,7 +160,8 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
         _write_catalog(name, root, data)
 
     AtlasConfig().register_workspace(
-        name, path=str(root), slug=slug, counts=_counts(data), scanned_at=_now() if refresh else ""
+        name, path=str(root), slug=slug, counts=_counts(data),
+        scanned_at=_now() if refresh else "", origen=origen,
     )
     return {"workspace": name, "path": str(root), "counts": _counts(data)}
 

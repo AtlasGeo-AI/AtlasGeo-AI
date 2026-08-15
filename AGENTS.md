@@ -156,6 +156,16 @@ Para garantizar la autonomia continua, el agente debe seguir obligatoriamente es
   * Si el documento contiene normas, tablas o teoria -> Guardar sintesis en `obsidian/AtlasAI/Docs/`.
   * Si el documento contiene un procedimiento ejecutable -> Sintetizar como archivo `.md` en `~/.atlasai/skills/`.
 
+# Arquitectura de los Dos Cerebros (obligatoria)
+- AtlasAI tiene DOS cerebros: el **BASE** (`atlas_ai/builtin_knowledge/`, conocimiento del desarrollador, versionado) y el de **APRENDIZAJE** (`~/.atlasai/brain_learning/`, conocimiento del usuario, no versionado).
+- Guia completa: `atlas_ai/builtin_knowledge/cerebros.md` (LEERLA antes de persistir conocimiento).
+- **MODO DE GUARDADO (obligatorio):**
+  - **development** (default tras `init`): los scripts que el LLM valida en el sandbox se guardan en el cerebro **BASE** (`atlas_ai/builtin_knowledge/scripts/`). Así se entrena el conocimiento que se sube a producción.
+  - **production**: el cerebro BASE es SOLO LECTURA (no guarda nada). Todo lo aprendido se guarda en el cerebro de **APRENDIZAJE** (`~/.atlasai/brain_learning/scripts/`).
+- El gateway registra cada script persistido en el `_indice_scripts.json` del cerebro de escritura (según modo). Cambiar modo con `atlas-ai brains mode development|production` (o env `ATLAS_AI_MODE=dev|prod`).
+- Para subir el cerebro entrenado a producción: `atlas-ai brains export <destino.zip>` (empaqueta el BASE) → `atlas-ai brains import <origen.zip>` en el entorno destino.
+- El cerebro BASE solo lo modifica el desarrollador.
+
 # Directrices del Sistema de Informacion Geografica (GIS) y MCP
 
 ## Arquitectura de Memoria Obligatoria
