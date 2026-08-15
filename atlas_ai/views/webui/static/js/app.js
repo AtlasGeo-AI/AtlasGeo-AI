@@ -95,6 +95,7 @@ async function startJob(kind, params = {}) {
 function openConsole(jobId) {
   if (liveEs) { liveEs.close(); liveEs = null; }
   $('#console').classList.add('open');
+  document.body.classList.add('console-open');
   $('#console-title').textContent = 'Ejecutando...';
   $('#console-status').textContent = 'job ' + jobId;
   const dot = $('#console-dot');
@@ -124,6 +125,7 @@ function openLiveLog() {
   if (es) { es.close(); es = null; }
   if (liveEs) { liveEs.close(); liveEs = null; }
   $('#console').classList.add('open');
+  document.body.classList.add('console-open');
   $('#console-title').textContent = 'Registro en vivo';
   $('#console-status').textContent = 'logs/*.log';
   const dot = $('#console-dot');
@@ -148,7 +150,11 @@ function addLine(level, ts, text, src) {
   body.appendChild(div);
   body.scrollTop = body.scrollHeight;
 }
-function toggleConsole() { $('#console').classList.toggle('open'); }
+function toggleConsole() {
+  const c = $('#console');
+  c.classList.toggle('open');
+  document.body.classList.toggle('console-open', c.classList.contains('open'));
+}
 
 /* ----------------------------- Bind de la vista --------------------------- */
 function bindView() {
@@ -642,6 +648,7 @@ $('#refresh').addEventListener('click', async () => { await refresh(); toast('Es
 $('#log-btn').addEventListener('click', () => openLiveLog());
 $('#console-close').addEventListener('click', () => {
   $('#console').classList.remove('open');
+  document.body.classList.remove('console-open');
   if (liveEs) { liveEs.close(); liveEs = null; }
 });
 $('#modal-close').addEventListener('click', () => $('#modal').classList.remove('open'));
