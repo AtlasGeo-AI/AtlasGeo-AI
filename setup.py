@@ -127,8 +127,23 @@ def _claude(mode, runner):
 
 
 def _opencode(mode, runner):
-    """OpenCode: .opencode/opencode.json (key mcpServers)"""
-    return _gateway_config(runner) if mode == "gateway" else _server_config()
+    """OpenCode: .opencode/opencode.json (clave mcp). Esquema PROPIO de opencode:
+    type local + command (array) + environment + enabled (no mcpServers)."""
+    if mode == "direct":
+        servers = _server_config()["mcpServers"]
+    else:
+        servers = _gateway_config(runner)["mcpServers"]
+    mcp = {}
+    for name, info in servers.items():
+        entry = {
+            "type": "local",
+            "command": [info["command"]] + list(info.get("args") or []),
+            "enabled": True,
+        }
+        if info.get("env"):
+            entry["environment"] = {k: str(v) for k, v in info["env"].items()}
+        mcp[name] = entry
+    return {"mcp": mcp}
 
 
 def _cursor(mode, runner):
@@ -137,15 +152,17 @@ def _cursor(mode, runner):
 
 
 def _antigravity(mode, runner):
-    """Antigravity CLI: flat JSON MCP"""
+    """Antigravity / Gemini (Google unificó el ecosistema): ~/.gemini/config/mcp_config.json
+    con clave mcpServers (mismo formato que Claude Desktop)."""
     return _gateway_config(runner) if mode == "gateway" else _server_config()
 
 
 CLIENTS = {
     "claude": (_claude, ".claude/settings.json o claude_desktop_config.json (AppData\\Claude\\claude_desktop_config.json)"),
-    "opencode": (_opencode, ".opencode/opencode.json -> clave \"mcpServers\""),
+    "opencode": (_opencode, ".opencode/opencode.json o ~/.config/opencode/opencode.json -> clave \"mcp\" (type local)" ),
     "cursor": (_cursor, ".cursor/mcp.json -> clave \"mcpServers\""),
-    "antigravity": (_antigravity, "antigravity.config.json -> clave \"mcpServers\""),
+    "antigravity": (_antigravity, "~/.gemini/config/mcp_config.json (antigravity-cli/-ide + gemini comparten archivo) -> clave \"mcpServers\""),
+    "gemini": (_antigravity, "~/.gemini/config/mcp_config.json -> clave \"mcpServers\""),
 }
 
 
@@ -159,7 +176,7 @@ def main():
     )
     parser.add_argument(
         "--client",
-        choices=["claude", "opencode", "cursor", "antigravity", "all"],
+        choices=["claude", "opencode", "cursor", "antigravity", "gemini", "all"],
         default="all",
         help="Cliente LLM a mostrar (default: all)",
     )
@@ -177,7 +194,7 @@ def main():
     )
     args = parser.parse_args()
 
-    clients = ["claude", "opencode", "cursor", "antigravity"] if args.client == "all" else [args.client]
+    clients = ["claude", "opencode", "cursor", "antigravity", "gemini"] if args.client == "all" else [args.client]
 
     print("=" * 70)
     print("  ATLAS AI - Configuracion MCP por cliente LLM (solo vista, no crea .json)")

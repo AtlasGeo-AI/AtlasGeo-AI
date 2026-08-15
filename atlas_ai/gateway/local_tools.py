@@ -33,6 +33,7 @@ from atlas_ai.gateway import postgis
 from atlas_ai.gateway import spatial
 from atlas_ai.gateway import workspace
 from atlas_ai.gateway.vault import VaultManager
+from atlas_ai.tools.knowledge import register_validated
 
 ALLOWED_SERVERS = ("qgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
 
@@ -303,6 +304,10 @@ POSTGIS_QUERY_SCHEMA = {
     "required": ["conn", "sql"],
 }
 
+ATLAS_PATHS_SCHEMA = {"type": "object"}
+
+RELOAD_SCHEMA = {"type": "object"}
+
 WORKSPACE_LIST_SCHEMA = {"type": "object"}
 
 WORKSPACE_CATALOG_SCHEMA = {
@@ -375,6 +380,20 @@ def _persist_script(
 
     saved = {"path": str(dest), "outputs": outputs, "server": server}
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
+
+    # Cerebro de escritura según el modo: en development se guarda en el BASE
+    # (atlas_ai/builtin_knowledge/scripts/), en production en el APRENDIZAJE
+    # (~/.atlasai/brain_learning/scripts/). El gateway registra cada script
+    # validado en el índice del cerebro correspondiente.
+    with contextlib.suppress(Exception):
+        saved["learning"] = register_validated(
+            script_id,
+            dest,
+            metadata={
+                "server": server,
+                "descripcion": "Script validado en el sandbox (executor/generator).",
+            },
+        )
 
     if vault is not None:
         with contextlib.suppress(Exception):
@@ -790,14 +809,84 @@ async def _handle_workspace_refresh(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(rep, indent=2, ensure_ascii=False)}]}
 
 
+async def _handle_atlas_reload(reload) -> dict[str, Any]:
+    if reload is None:
+        return _error("[gateway] atlas_reload no disponible en este contexto")
+    try:
+        report = await reload()
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] atlas_reload falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.paths import (
+        atlas_config_path,
+        brain_learning_dir,
+        generated_scripts_dir,
+        logs_dir,
+        repo_root,
+        user_home,
+        user_skills_dir,
+        workspace_dir,
+    )
+    from atlas_ai.gateway.config import GRAPHIFY_OUT_PATH, OBSIDIAN_VAULT_PATH
+    from atlas_ai.gateway.vault import STRUCTURE
+    from atlas_ai.tools.knowledge import brain_base_dir, get_mode, writable_brain
+
+    profile = user_home()
+    vault = Path(OBSIDIAN_VAULT_PATH)
+    base = brain_base_dir()
+    learning = brain_learning_dir()
+    payload = {
+        "modo": get_mode(),
+        "cerebro_escritura": writable_brain(),
+        "paths": {
+            "repo": str(repo_root()),
+            "perfil": str(profile),
+            "config": str(atlas_config_path()),
+            "vault": str(vault),
+            "vault_logs": str(vault.joinpath(*STRUCTURE["logs"])),
+            "vault_scripts": str(vault.joinpath(*STRUCTURE["scripts"])),
+            "vault_memoria": str(vault.joinpath(*STRUCTURE["memoria"])),
+            "vault_docs": str(vault.joinpath(*STRUCTURE["docs"])),
+            "generated_scripts": str(generated_scripts_dir()),
+            "logs": str(logs_dir()),
+            "workspace": str(workspace_dir()),
+            "skills": str(user_skills_dir()),
+            "brain_base": str(base),
+            "brain_base_scripts": str(base / "scripts"),
+            "brain_learning": str(learning),
+            "brain_learning_scripts": str(learning / "scripts"),
+            "brain_learning_memoria": str(learning / "memoria"),
+            "brain_learning_docs": str(learning / "docs"),
+            "graphify_out": str(GRAPHIFY_OUT_PATH),
+        },
+        "_nota": (
+            "GUARDAR EN EL CEREBRO DE ATLAS (opciones recomendadas): "
+            "(1) Para registrar una ejecucion/leccion usa la tool 'log_execution' "
+            "(persiste automaticamente en vault_logs y vault_memoria). "
+            "(2) Para persistir un script validado usa 'validate_script' con save=true "
+            "(guarda en generated_scripts y lo registra en el cerebro_escritura). "
+            "(3) Para escribir una nota directamente, usa las rutas fisicas de arriba "
+            "(vault_memoria, brain_learning_memoria, brain_learning_docs, ...)."
+        ),
+    }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
 # ---------------------------------------------------------------------------
 # Registro
 # ---------------------------------------------------------------------------
 
 def build_local_tools(
-    router, sandbox: Sandbox, vault: VaultManager, logger: Any
+    router, sandbox: Sandbox, vault: VaultManager, logger: Any, reload=None
 ) -> list[tuple[Tool, Any]]:
-    """Devuelve las herramientas locales listas para router.register_local()."""
+    """Devuelve las herramientas locales listas para router.register_local().
+
+    ``reload`` es una corrutina opcional (gateway.reload) que re-sincroniza los
+    backends MCP en caliente para la tool ``atlas_reload``.
+    """
     return [
         (
             Tool(
@@ -954,6 +1043,35 @@ def build_local_tools(
                 inputSchema=POSTGIS_QUERY_SCHEMA,
             ),
             lambda args: _handle_postgis_query(args),
+        ),
+        (
+            Tool(
+                name="atlas_reload",
+                description=(
+                    "Re-sincroniza los backends MCP del gateway SIN reiniciar Atlas: arranca "
+                    "los MCPs nuevos (atlas-ai mcp add o carpetas en ~/.atlasai/mcps/), detiene "
+                    "los deshabilitados y reconecta los que cambiaron de config/.env. ÚSALA tras "
+                    "agregar un skill o MCP, o al editar atlas_config.json. Las skills y las BDs "
+                    "espaciales/PostGIS/workspaces ya se releen en cada llamada (no requieren esto)."
+                ),
+                inputSchema=RELOAD_SCHEMA,
+            ),
+            lambda args: _handle_atlas_reload(reload),
+        ),
+        (
+            Tool(
+                name="atlas_get_paths",
+                description=(
+                    "Devuelve las rutas FISICAS en disco de AtlasAI: bóveda de Obsidian "
+                    "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
+                    "(~/.atlasai), cerebros (BASE y APRENDIZAJE), generated_scripts, logs y "
+                    "graphify_out. Incluye el modo y el cerebro de escritura según el modo "
+                    "(development->base, production->learning). ÚSALA cuando necesites saber "
+                    "DÓNDE guardar una nota, script o memoria en el cerebro de Atlas."
+                ),
+                inputSchema=ATLAS_PATHS_SCHEMA,
+            ),
+            lambda args: _handle_atlas_paths(args),
         ),
         (
             Tool(

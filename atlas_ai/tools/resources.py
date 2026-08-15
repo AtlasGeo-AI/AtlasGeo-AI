@@ -25,26 +25,123 @@ SKILLS_PATH = user_skills_dir()
 def add_skill(name_or_path: str, yes: bool = False) -> dict[str, Any]:
     src = Path(name_or_path)
     config = AtlasConfig()
+    source = str(src)
+
     if src.is_dir() and (src / "SKILL.md").exists():
         safe = sanitize_name(src.name)
         dest = SKILLS_PATH / safe
         if dest.exists():
             shutil.rmtree(dest, ignore_errors=True)
         shutil.copytree(src, dest)
-        config.register_skill(safe, path=str(dest))
+        config.register_skill(safe, path=str(dest), source=source)
         return {"skill": safe, "origen": str(src), "path": str(dest), "estado": "copiado"}
     if src.is_file() and src.name in ("SKILL.md",):
         safe = sanitize_name(src.parent.name)
         dest = SKILLS_PATH / safe / "SKILL.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest)
-        config.register_skill(safe, path=str(dest.parent))
+        config.register_skill(safe, path=str(dest.parent), source=source)
         return {"skill": safe, "origen": str(src), "path": str(dest), "estado": "copiado"}
     existing = SKILLS_PATH / sanitize_name(name_or_path) / "SKILL.md"
     if existing.exists():
-        config.register_skill(sanitize_name(name_or_path), path=str(existing.parent))
+        config.register_skill(sanitize_name(name_or_path), path=str(existing.parent), source=source)
         return {"skill": sanitize_name(name_or_path), "path": str(existing.parent), "estado": "registrado"}
     return {"error": "ruta o skill no encontrado", "sugerencia": f"busca en {SKILLS_PATH}"}
+
+
+def _rmtree_robust(path: Path, attempts: int = 3) -> bool:
+    import os
+    import stat
+    import time
+
+    def _onerror(func, p, exc_info):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            func(p)
+        except OSError:
+            pass
+
+    for _ in range(attempts):
+        if not path.exists():
+            return True
+        shutil.rmtree(path, onerror=_onerror)
+        if not path.exists():
+            return True
+        time.sleep(0.3)
+    return not path.exists()
+
+
+def add_skill_git(url: str, yes: bool = False) -> dict[str, Any]:
+    """Clona una skill desde GitHub hacia ~/.atlasai/skills/<nombre>."""
+    import re
+    import subprocess
+
+    name = re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1])
+    safe = sanitize_name(name)
+    tmp = SKILLS_PATH / f".{safe}_download"
+    if tmp.exists():
+        _rmtree_robust(tmp)
+    proc = subprocess.run(
+        ["git", "clone", "--depth", "1", url, str(tmp)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if proc.returncode != 0:
+        _rmtree_robust(tmp)
+        return {"skill": safe, "estado": "clone_fallo", "salida": (proc.stdout + proc.stderr)[:400]}
+
+    dest = SKILLS_PATH / safe
+    if dest.exists():
+        _rmtree_robust(dest)
+    shutil.move(str(tmp), str(dest))
+    config = AtlasConfig()
+    config.register_skill(safe, path=str(dest), source=url)
+    return {"skill": safe, "origen": url, "path": str(dest), "estado": "clonado"}
+
+
+def update_skill(name: str, yes: bool = False) -> dict[str, Any]:
+    """Sincroniza/actualiza una skill del perfil de usuario.
+
+    Si tiene repositorio Git (.git o source URL), ejecuta `git pull` o re-clona de forma segura.
+    Si se registró desde una carpeta local, la copia de nuevo.
+    """
+    import subprocess
+
+    config = AtlasConfig()
+    entry = config.list_skills().get(name)
+    if entry is None:
+        return {"skill": name, "estado": "no_registrado"}
+    source = entry.get("source", "")
+    dest = Path(entry.get("path", SKILLS_PATH / name))
+
+    if dest.exists() and (dest / ".git").exists():
+        proc = subprocess.run(
+            ["git", "-C", str(dest), "pull"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        if proc.returncode == 0:
+            return {"skill": name, "estado": "actualizada", "origen": source, "path": str(dest), "salida": proc.stdout.strip()}
+
+    if source.startswith(("http://", "https://")):
+        tmp = SKILLS_PATH / f".{name}_download"
+        if tmp.exists():
+            _rmtree_robust(tmp)
+        proc = subprocess.run(
+            ["git", "clone", "--depth", "1", source, str(tmp)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        if proc.returncode != 0:
+            _rmtree_robust(tmp)
+            return {"skill": name, "estado": "clone_fallo", "salida": (proc.stdout + proc.stderr)[:400]}
+        if dest.exists():
+            _rmtree_robust(dest)
+        shutil.move(str(tmp), str(dest))
+        return {"skill": name, "estado": "actualizada", "origen": source, "path": str(dest)}
+    if source and Path(source).is_dir():
+        if dest.exists():
+            _rmtree_robust(dest)
+        shutil.copytree(Path(source), dest)
+        return {"skill": name, "estado": "actualizada", "origen": source, "path": str(dest)}
+    return {"skill": name, "estado": "sin_origen", "path": str(dest)}
 
 
 def list_skills(config: AtlasConfig) -> dict[str, Any]:
@@ -121,12 +218,15 @@ def remove_postgis_conn(name: str) -> dict[str, Any]:
     return {"conn": name, "estado": "eliminada"}
 
 
-def add_workspace(name: str, path: str, *, create: bool = False) -> dict[str, Any]:
+def add_workspace(name: str, path: str, *, create: bool = False,
+                  origen: str | None = None) -> dict[str, Any]:
     from atlas_ai.tools import projects
     from atlas_ai.gateway.workspace import add_workspace as _add, get_catalog
 
+    if origen is None:
+        origen = "creado" if create else "mapeado"
     try:
-        rep = _add(name, path, create=create)
+        rep = _add(name, path, create=create, origen=origen)
     except FileNotFoundError as exc:
         return {"workspace": name, "estado": "no_encontrado", "ruta": str(exc)}
     except ValueError as exc:
@@ -160,6 +260,30 @@ def rescan_workspace(name: str) -> dict[str, Any]:
 
 def list_workspaces(config: AtlasConfig) -> dict[str, Any]:
     return config.list_workspaces()
+
+
+def rename_workspace(old: str, new: str) -> dict[str, Any]:
+    """Renombra un workspace en el registro único y actualiza el encabezado de
+    .atlas/ATLAS.md si existe (mantiene el catálogo)."""
+    from atlas_ai.tools import projects
+
+    config = AtlasConfig()
+    if not config.rename_workspace(old, new):
+        return {"workspace": old, "estado": "no_registrado"}
+    entry = config.list_workspaces().get(new) or {}
+    path = entry.get("path", "")
+    if path:
+        md = Path(path).resolve() / projects.ATLAS_DIR / projects.ATLAS_MD
+        if md.exists():
+            try:
+                text = md.read_text(encoding="utf-8")
+                lines = text.splitlines()
+                if lines and lines[0].startswith("# Proyecto:"):
+                    lines[0] = f"# Proyecto: {new}"
+                    md.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+    return {"workspace": old, "estado": "renombrado", "nuevo": new, "path": path}
 
 
 def remove_workspace(name: str) -> dict[str, Any]:

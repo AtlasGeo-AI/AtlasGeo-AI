@@ -122,72 +122,121 @@ async def api_job_stream(job_id: str):
 
 
 # ---------------------------------------------------------------------------
-# Log centralizado en vivo (~/.atlasai/logs/system.log) para el panel Consola
+# Log centralizado en vivo para el panel Consola. La consola muestra TODO lo
+# que ocurre en Atlas: los jobs del console (system.log), el gateway y las
+# conexiones MCP (gateway.log) y los logs propios de cada MCP (qgis.log,
+# postgis.log, spatialite.log, ...). Cada línea se etiqueta con su nivel y su
+# origen (qué servidor la produjo).
 # ---------------------------------------------------------------------------
 
-_LOGLINE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\] \[([^\]]*)\] (.*)$")
+_PYLOG = re.compile(
+    r"^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) - (?P<name>.+?) - "
+    r"(?P<lvl>DEBUG|INFO|WARNING|ERROR|CRITICAL) - (?P<text>.*)$"
+)
+_SYSLOG = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\] \[([^\]]*)\] (.*)$")
+_STREAM_MAP = {
+    "sys": "info", "ok": "ok", "warn": "warn", "err": "err",
+    "cmd": "cmd", "out": "out", "info": "info", "debug": "debug",
+    "mcp": "mcp",
+}
+# Detección de eventos relevantes de MCP/gateway para pintarlos destacados.
+_MCP_RE = re.compile(r"call_tool|run_processing|'([a-z_0-9-]+)' (up|conectado)|herramientas registradas")
 
 
-def _log_rows(path: Path, lines: int) -> list[dict[str, str]]:
+def _parse_log_line(source: str, line: str) -> dict[str, str] | None:
+    """Parses one line of any log file into {ts, level, src, text}."""
+    line = line.rstrip("\n")
+    if not line.strip():
+        return None
+    m = _PYLOG.match(line)
+    if m:
+        ts = m.group("ts")[11:]  # solo HH:MM:SS
+        lvl = m.group("lvl").lower()
+        if lvl == "warning":
+            lvl = "warn"
+        elif lvl in ("error", "critical"):
+            lvl = "err"
+        text = m.group("text").strip()
+        if _MCP_RE.search(text):
+            lvl = "mcp"
+        return {"ts": ts, "level": lvl, "src": source, "text": text}
+    m = _SYSLOG.match(line)
+    if m:
+        stream = (m.group(2) or "out").strip().lower()
+        return {
+            "ts": m.group(1),
+            "level": _STREAM_MAP.get(stream, "out"),
+            "src": source,
+            "text": m.group(3).strip(),
+        }
+    return {"ts": "", "level": "out", "src": source, "text": line.strip()}
+
+
+def _all_log_rows(lines: int) -> list[dict[str, str]]:
+    """Últimas `lines` líneas de TODOS los .log del perfil (system + gateway +
+    cada MCP), ordenadas por timestamp."""
     rows: list[dict[str, str]] = []
-    if not path.exists():
+    d = logs_dir()
+    if not d.exists():
         return rows
-    try:
-        data = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return rows
-    for line in data.splitlines()[-lines:]:
-        m = _LOGLINE.match(line)
-        if m:
-            rows.append({"ts": m.group(1), "stream": m.group(2) or "out", "text": m.group(3)})
-        elif line.strip():
-            rows.append({"ts": "", "stream": "out", "text": line})
-    return rows
+    for path in sorted(d.glob("*.log")):
+        try:
+            data = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for line in data.splitlines()[-lines:]:
+            row = _parse_log_line(path.stem, line)
+            if row:
+                rows.append(row)
+    rows.sort(key=lambda r: (r.get("ts") or "", r.get("src") or "", r.get("text") or ""))
+    return rows[-lines:]
 
 
 @app.get("/api/logs")
-async def api_logs(lines: int = 120) -> JSONResponse:
-    path = logs_dir() / "system.log"
-    return JSONResponse({"lines": _log_rows(path, lines), "path": str(path)})
+async def api_logs(lines: int = 200) -> JSONResponse:
+    return JSONResponse({"lines": _all_log_rows(lines), "path": str(logs_dir())})
 
 
 @app.get("/api/logs/stream")
-async def api_logs_stream(lines: int = 30):
-    """SSE: cola del log centralizado. Manda las últimas `lines` y luego las
-    nuevas que se vayan escribiendo (poll interno cada ~0.8 s)."""
+async def api_logs_stream(lines: int = 60):
+    """SSE: cola de logs centralizada (system.log + gateway.log + logs de cada
+    MCP). Manda las últimas `lines` de cada archivo y luego las nuevas que se
+    vayan escribiendo (poll interno ~0.8 s)."""
     return EventSourceResponse(_log_stream(lines))
 
 
 async def _log_stream(lines: int):
-    path = logs_dir() / "system.log"
-    for row in _log_rows(path, lines):
+    d = logs_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    for row in _all_log_rows(lines):
         yield {"event": "line", "data": json.dumps(row)}
-    size = path.stat().st_size if path.exists() else 0
+    sizes: dict[str, int] = {}
+    for path in d.glob("*.log"):
+        sizes[path.name] = path.stat().st_size if path.exists() else 0
     while True:
         await asyncio.sleep(0.8)
-        if not path.exists():
-            size = 0
-            continue
-        cur = path.stat().st_size
-        if cur < size:  # rotado/truncado
-            size = 0
-            continue
-        if cur > size:
+        for path in sorted(d.glob("*.log")):
             try:
-                with path.open("r", encoding="utf-8", errors="replace") as fh:
-                    fh.seek(size)
-                    data = fh.read()
+                cur = path.stat().st_size
             except OSError:
-                size = cur
                 continue
-            size = cur
-            for line in data.splitlines():
-                m = _LOGLINE.match(line)
-                if m:
-                    yield {"event": "line", "data": json.dumps(
-                        {"ts": m.group(1), "stream": m.group(2) or "out", "text": m.group(3)})}
-                elif line.strip():
-                    yield {"event": "line", "data": json.dumps({"ts": "", "stream": "out", "text": line})}
+            prev = sizes.get(path.name, 0)
+            if cur < prev:  # rotado/truncado
+                prev = 0
+                sizes[path.name] = cur
+                continue
+            if cur > prev:
+                try:
+                    with path.open("r", encoding="utf-8", errors="replace") as fh:
+                        fh.seek(prev)
+                        data = fh.read()
+                except OSError:
+                    continue
+                sizes[path.name] = cur
+                for line in data.splitlines():
+                    row = _parse_log_line(path.stem, line)
+                    if row:
+                        yield {"event": "line", "data": json.dumps(row)}
 
 
 @app.get("/api/workspace/{name}/catalog")

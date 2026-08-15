@@ -5,14 +5,13 @@
 #     common.py   : helpers compartidos (_print, _ns, _interactive)
 #     ux.py       : estilo ANSI, banner y reglas
 #     parser.py   : construccion de argparse (build_parser)
-#     handlers.py : comandos (_cmd_*) que orquestan atlas_ai/tools/
-#     menu.py     : menu interactivo (MENU, interactive_menu)
+#     handlers.py : comandos (_cmd_*) que orquestan atlas_ai/commands/ y tools/
 #     main.py     : entry, dispatch y banner
-#   La logica de dominio vive en atlas_ai/tools/. Expone `app` como entry point
-#   del script instalable `atlas-ai` (pyproject.toml).
+#   La logica de dominio vive en atlas_ai/commands/ y atlas_ai/tools/. Expone
+#   `app` como entry point del script instalable `atlas-ai` (pyproject.toml).
 # INPUTS: {"main.main": "entry point"}
-# OUTPUTS: {"modulos": "common, ux, parser, handlers, menu, main"}
-# DEPENDENCIES: [atlas_ai.tools]
+# OUTPUTS: {"modulos": "common, ux, parser, handlers, main"}
+# DEPENDENCIES: [atlas_ai.commands, atlas_ai.tools]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 

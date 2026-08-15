@@ -37,6 +37,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "use_mcps": [],
     "spatial_dbs": {},
     "postgis_conns": {},
+    "brains": {"base": "", "learning": "", "mode": "development"},
 }
 
 
@@ -113,6 +114,7 @@ class AtlasConfig:
         merged.setdefault("use_mcps", [])
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
+        merged.setdefault("brains", {"base": "", "learning": "", "mode": "development"})
         return merged
 
     def save(self, data: dict[str, Any]) -> str:
@@ -173,9 +175,9 @@ class AtlasConfig:
     def list_skills(self) -> dict[str, dict[str, Any]]:
         return self.load()["skills"]
 
-    def register_skill(self, name: str, *, path: str, active: bool = True) -> str:
+    def register_skill(self, name: str, *, path: str, active: bool = True, source: str = "") -> str:
         data = self.load()
-        data["skills"][name] = {"path": str(path), "active": bool(active)}
+        data["skills"][name] = {"path": str(path), "active": bool(active), "source": str(source)}
         return self.save(data)
 
     def unregister_skill(self, name: str) -> bool:
@@ -282,13 +284,15 @@ class AtlasConfig:
             ws[name]["active"] = (name in active)
         return ws
 
-    def register_workspace(self, name: str, *, path: str, slug: str, counts: dict[str, int], scanned_at: str = "") -> str:
+    def register_workspace(self, name: str, *, path: str, slug: str, counts: dict[str, int],
+                           scanned_at: str = "", origen: str = "") -> str:
         reg = _workspaces_file()
         reg["workspaces"][name] = {
             "path": str(path),
             "slug": slug,
             "counts": counts,
             "scanned_at": scanned_at,
+            "origen": origen,
         }
         path_saved = _save_workspaces_file(reg)
         # atlas_config.json ya no guarda workspaces: la config se mantiene limpia.
@@ -340,6 +344,117 @@ class AtlasConfig:
     def set_active_workspace(self, name: str) -> bool:
         """Compat (modo single): activa solo `name` (vacío desactiva todos)."""
         return bool(self.set_active_workspaces([name] if name else [])["ok"])
+
+    def rename_workspace(self, old: str, new: str) -> bool:
+        """Renombra un workspace en el registro único (actualiza la clave y la
+        lista de activos). Devuelve False si no existe o el nuevo ya está en uso."""
+        reg = _workspaces_file()
+        if old not in reg["workspaces"]:
+            return False
+        if new != old and new in reg["workspaces"]:
+            return False
+        reg["workspaces"][new] = reg["workspaces"].pop(old)
+        active = reg.get("active", [])
+        if isinstance(active, str):
+            active = [active] if active else []
+        if old in active:
+            reg["active"] = [new if a == old else a for a in active]
+        _save_workspaces_file(reg)
+        return True
+
+    # ------------------------------------------------- Renombrar / editar
+
+    def rename_mcp(self, old: str, new: str) -> bool:
+        data = self.load()
+        if old not in data["mcps"]:
+            return False
+        if new != old and new in data["mcps"]:
+            return False
+        data["mcps"][new] = data["mcps"].pop(old)
+        data["use_mcps"] = [new if m == old else m for m in data["use_mcps"]]
+        self.save(data)
+        return True
+
+    def set_mcp_entry(self, name: str, entry: str) -> bool:
+        data = self.load()
+        if name not in data["mcps"]:
+            return False
+        data["mcps"][name]["entry"] = entry
+        self.save(data)
+        return True
+
+    def rename_skill(self, old: str, new: str) -> bool:
+        data = self.load()
+        if old not in data["skills"]:
+            return False
+        if new != old and new in data["skills"]:
+            return False
+        data["skills"][new] = data["skills"].pop(old)
+        self.save(data)
+        return True
+
+    def set_skill_active(self, name: str, active: bool) -> bool:
+        data = self.load()
+        if name not in data["skills"]:
+            return False
+        data["skills"][name]["active"] = bool(active)
+        self.save(data)
+        return True
+
+    def rename_spatial_db(self, old: str, new: str) -> bool:
+        data = self.load()
+        if old not in data["spatial_dbs"]:
+            return False
+        if new != old and new in data["spatial_dbs"]:
+            return False
+        data["spatial_dbs"][new] = data["spatial_dbs"].pop(old)
+        self.save(data)
+        return True
+
+    def set_spatial_db_path(self, name: str, path: str) -> bool:
+        data = self.load()
+        if name not in data["spatial_dbs"]:
+            return False
+        data["spatial_dbs"][name]["path"] = str(Path(path).resolve())
+        self.save(data)
+        return True
+
+    def rename_postgis_conn(self, old: str, new: str) -> bool:
+        data = self.load()
+        if old not in data["postgis_conns"]:
+            return False
+        if new != old and new in data["postgis_conns"]:
+            return False
+        data["postgis_conns"][new] = data["postgis_conns"].pop(old)
+        self.save(data)
+        return True
+
+    def update_postgis_conn(
+        self,
+        name: str,
+        *,
+        host: str | None = None,
+        port: int | None = None,
+        user: str | None = None,
+        password: str | None = None,
+        dbname: str | None = None,
+    ) -> bool:
+        data = self.load()
+        if name not in data["postgis_conns"]:
+            return False
+        cur = data["postgis_conns"][name]
+        if host is not None:
+            cur["host"] = host or "localhost"
+        if port is not None:
+            cur["port"] = int(port or 5432)
+        if user is not None:
+            cur["user"] = user or "postgres"
+        if password is not None:
+            cur["password"] = password or ""
+        if dbname is not None:
+            cur["dbname"] = dbname or "postgis_db"
+        self.save(data)
+        return True
 
 
 def sanitize_name(name: str) -> str:

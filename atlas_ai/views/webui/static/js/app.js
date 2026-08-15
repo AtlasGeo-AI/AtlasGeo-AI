@@ -104,7 +104,7 @@ function openConsole(jobId) {
   if (es) es.close();
   activeJob = jobId;
   es = new EventSource('/api/jobs/' + jobId + '/stream');
-  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); addLine(d.stream, d.ts, d.text); });
+  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); addLine(d.stream, d.ts, d.text, 'job'); });
   es.addEventListener('done', ev => {
     const d = JSON.parse(ev.data);
     es.close(); es = null;
@@ -118,30 +118,33 @@ function openConsole(jobId) {
 }
 
 function openLiveLog() {
-  // Registro CENTRALIZADO en vivo (~/.atlasai/logs/system.log): la consola queda
-  // abierta mostrando lo que pasa en TODO momento (jobs, MCPs, cargas, errores).
+  // Registro CENTRALIZADO en vivo (~/.atlasai/logs/*.log): la consola queda
+  // abierta mostrando TODO lo que ocurre en Atlas (jobs, gateway, conexiones
+  // MCP, errores, advertencias, procesos que ejecuta cada MCP).
   if (es) { es.close(); es = null; }
   if (liveEs) { liveEs.close(); liveEs = null; }
   $('#console').classList.add('open');
   $('#console-title').textContent = 'Registro en vivo';
-  $('#console-status').textContent = 'system.log';
+  $('#console-status').textContent = 'logs/*.log';
   const dot = $('#console-dot');
   dot.style.background = 'var(--brand)';
   dot.classList.remove('running');
   $('#console-body').innerHTML = '';
-  liveEs = new EventSource('/api/logs/stream?lines=40');
+  liveEs = new EventSource('/api/logs/stream?lines=60');
   liveEs.addEventListener('line', ev => {
     const d = JSON.parse(ev.data);
-    addLine(d.stream || 'out', d.ts, d.text);
+    addLine(d.level || 'out', d.ts, d.text, d.src || '');
   });
   liveEs.onerror = () => { if (liveEs) liveEs.close(); liveEs = null; };
 }
-function addLine(stream, ts, text) {
+function addLine(level, ts, text, src) {
   const body = $('#console-body');
-  const cls = ['sys','ok','warn','err','cmd','out'].includes(stream) ? stream : 'out';
+  const cls = ['sys','ok','warn','err','cmd','out','info','debug','mcp'].includes(level) ? level : 'out';
   const div = document.createElement('div');
   div.className = 'ln ' + cls;
-  div.innerHTML = '<span class="ts">' + esc(ts || '') + '</span>' + esc(text || '');
+  const lvl = (cls === 'out' || cls === 'cmd') ? '' : `<span class="lvl ${esc(cls)}">${esc(cls)}</span>`;
+  const source = src ? `<span class="src">[${esc(src)}]</span>` : '';
+  div.innerHTML = `<span class="ts">${esc(ts || '')}</span>${source}${lvl}${esc(text || '')}`;
   body.appendChild(div);
   body.scrollTop = body.scrollHeight;
 }
@@ -149,6 +152,14 @@ function toggleConsole() { $('#console').classList.toggle('open'); }
 
 /* ----------------------------- Bind de la vista --------------------------- */
 function bindView() {
+  // Filtros en vivo por tabla (input[data-filter] -> selector de la tabla)
+  $('#view').querySelectorAll('input[data-filter]').forEach(inp => {
+    inp.addEventListener('input', debounce(() => applyFilter(inp), 150));
+  });
+  // Botones de edición: abren el modal con la plantilla data-edit-tpl de la vista
+  $('#view').querySelectorAll('button[data-edit]').forEach(b => b.addEventListener('click', async () => {
+    openEditModal(b.dataset.edit, b.dataset.editName);
+  }));
   $('#view').querySelectorAll('form[data-kind]').forEach(f => f.addEventListener('submit', async e => {
     e.preventDefault();
     const kind = f.dataset.kind;
@@ -253,9 +264,70 @@ function bindView() {
     const wsel = $('#view').querySelector('#files-workspace');
     if (wsel) wsel.addEventListener('change', () => searchFiles());
   }
+  bindFileActions();
 }
 
 /* ----------------------------- Búsqueda / apertura ------------------------ */
+function applyFilter(inp) {
+  const table = $('#view').querySelector(inp.dataset.filter);
+  if (!table) return;
+  const q = inp.value.trim().toLowerCase();
+  table.querySelectorAll('tr').forEach((tr, i) => {
+    if (i === 0) return; // cabecera
+    tr.style.display = (!q || tr.textContent.toLowerCase().includes(q)) ? '' : 'none';
+  });
+}
+
+/* ----------------------------- Edición (modal) ---------------------------- */
+function openEditModal(kind, name) {
+  const tpl = $('#view').querySelector('template[data-edit-tpl="' + kind + '"]');
+  if (!tpl) return toast('Sin plantilla de edición para ' + kind, true);
+  const node = tpl.content.cloneNode(true);
+  const form = node.querySelector('form');
+  if (form) form.dataset.name = name || '';
+  // Pre-rellena el nombre actual
+  form.querySelectorAll('[data-edit-field="new_name"]').forEach(el => { el.value = name || ''; });
+  // Pre-rellena el resto de campos según el item en state
+  const item = findEditItem(kind, name);
+  if (item) {
+    form.querySelectorAll('[data-edit-field]').forEach(el => {
+      const key = el.dataset.editField;
+      if (key === 'new_name') return;
+      const v = item[key];
+      if (v != null) {
+        if (el.tagName === 'SELECT') {
+          const opt = el.querySelector('option[value="' + String(v) + '"]');
+          if (opt) el.value = String(v);
+        } else {
+          el.value = String(v);
+        }
+      }
+    });
+  }
+  const html = '<h3>Editar ' + esc(name) + '</h3>' + node.firstElementChild.outerHTML;
+  openModal(html);
+  $('#modal').querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const kind = e.target.dataset.kind;
+    const data = Object.fromEntries(new FormData(e.target));
+    await startJob(kind, data);
+    closeModal();
+  });
+}
+
+function findEditItem(kind, name) {
+  const map = {
+    'edit-workspace': 'workspaces',
+    'edit-mcp': 'mcps',
+    'edit-skill': 'skills',
+    'edit-spatial-db': 'spatial_dbs',
+    'edit-postgis': 'postgis_conns',
+    'edit-project': 'projects',
+  };
+  const arr = state[map[kind]] || [];
+  return arr.find(x => String(x.name) === String(name));
+}
+
 async function searchFiles() {
   const q = $('#files-search').value.trim();
   const ws = ($('#files-workspace') || {}).value || '';
@@ -271,8 +343,47 @@ async function searchFiles() {
       <td><div class="row-actions">
         <button class="ghost sm" data-open="${esc(f.abs_path)}">Abrir</button>
         <button class="ghost sm" data-reveal="${esc(f.abs_path)}">En Explorador</button>
+        <button class="ghost sm" data-rename-file="${esc(f.abs_path)}">Renombrar</button>
+        <button class="danger sm" data-delete-file="${esc(f.abs_path)}">Eliminar</button>
       </div></td></tr>`).join('') + '</table>';
   bindView();
+}
+
+/* ----------------------------- Acciones de archivos ----------------------- */
+function bindFileActions() {
+  $('#view').querySelectorAll('button[data-rename-file]').forEach(b => b.addEventListener('click', () => {
+    const path = b.dataset.renameFile;
+    const base = basename(path);
+    openModal(
+      '<h3>Renombrar archivo</h3>' +
+      '<form id="file-rename-form">' +
+      '<input type="hidden" name="path" value="' + esc(path) + '">' +
+      '<input name="new_name" value="' + esc(base) + '" placeholder="nuevo nombre" required>' +
+      '<button class="primary">Renombrar</button></form>'
+    );
+    $('#file-rename-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      closeModal();
+      await startJob('rename-file', data);
+    });
+  }));
+  $('#view').querySelectorAll('button[data-delete-file]').forEach(b => b.addEventListener('click', () => {
+    const path = b.dataset.deleteFile;
+    openModal(
+      '<h3>Eliminar archivo</h3>' +
+      '<p class="sub">Se moverá a la papelera de Atlas (~/.atlasai/trash).</p>' +
+      '<form id="file-delete-form">' +
+      '<input type="hidden" name="path" value="' + esc(path) + '">' +
+      '<button class="danger">Mover a la papelera</button></form>'
+    );
+    $('#file-delete-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      closeModal();
+      await startJob('delete-file', data);
+    });
+  }));
 }
 
 async function openFile(path, mode) {

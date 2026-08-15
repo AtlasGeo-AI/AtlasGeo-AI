@@ -35,68 +35,95 @@ atlas-ai detect
 - **Parámetros:** ninguno.
 
 ### `install`
-Instala `uv`, dependencias del proyecto y configura Obsidian (pide URL/token).
+Instala un **componente suelto** para completar lo que omitiste en `init` (sin repetir el asistente completo).
 
 ```bash
-atlas-ai install --yes            # acepta todo sin preguntar
-atlas-ai install --no-obsidian    # omite la configuración de Obsidian
+atlas-ai install                     # = install all (todo)
+atlas-ai install uv                  # instala uv (si falta)
+atlas-ai install deps                # dependencias del repo (uv sync / pip install -e .)
+atlas-ai install graphify            # graphify (binario + skill en clientes LLM)
+atlas-ai install obsidian            # configura Obsidian (URL del plugin + API key)
+atlas-ai install all --yes           # todo, sin preguntar
+atlas-ai install all --no-obsidian   # todo excepto Obsidian
 ```
 
+- **`uv | deps | graphify | obsidian | all`**: componente a instalar (default `all`).
 - **`--yes`**: auto-aceptar confirmaciones.
-- **`--no-obsidian`**: no pedir URL/token del plugin Obsidian.
+- **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
+
+### `init`
+Asistente de inicialización por primera vez (obligatorio): perfil `~/.atlasai/`, graphify, clientes LLM, cerebros de conocimiento y Obsidian. Si omites algo, complétalo luego con `atlas-ai install <componente>`.
+
+```bash
+atlas-ai init                  # asistente guiado
+atlas-ai init --yes            # valores por defecto (no interactivo)
+atlas-ai init --no-obsidian    # sin preguntar por el vault de Obsidian
+```
+
+- **`--yes`**: modo no interactivo con valores por defecto.
+- **`--no-obsidian`**: no pedir el vault de Obsidian.
 
 ### `setup`
-Configura el cliente(s) LLM con el JSON MCP del gateway (escribe en el archivo de config del cliente o muestra el JSON para copiar/pegar).
+Gestiona el cliente(s) LLM con el JSON MCP del gateway: muestra el JSON exacto por cliente (default), lista, escribe con `--auto` o lo quita con `--remove`.
 
 ```bash
-atlas-ai setup                               # escribe en todos los clientes detectados (pide confirmación)
-atlas-ai setup --auto                        # escribe sin preguntar
-atlas-ai setup --manual                      # solo muestra el JSON (nada se escribe)
-atlas-ai setup --client opencode             # solo este cliente
-atlas-ai setup --client claude --runner uv   # runner uv en vez de venv
-atlas-ai setup --target "C:\ruta\config.json"  # archivo concreto
+atlas-ai setup                                  # muestra el JSON exacto de todos los clientes (no escribe)
+atlas-ai setup --client opencode                # solo este cliente
+atlas-ai setup --manual claude                  # igual que default, pero explícito y con cliente concreto
+atlas-ai setup list                             # lista los clientes LLM configurados con atlas-gateway
+atlas-ai setup --auto                           # ESCRIBE el MCP en la config de todos los clientes detectados
+atlas-ai setup --auto --client gemini           # escribe solo en gemini
+atlas-ai setup --client claude --runner uv      # muestra el JSON usando runner uv (venv por defecto)
+atlas-ai setup --remove claude                  # QUITA atlas-gateway de la config de claude (con backup)
+atlas-ai setup --auto --target "C:\ruta\config.json"  # escribe en un archivo concreto
 ```
 
-- **`--client`**: `claude | opencode | cursor | antigravity` (default: todos los detectados).
-- **`--runner`**: `venv | uv` (default `venv`).
-- **`--target`**: ruta concreta del archivo de configuración del cliente.
-- **`--auto`**: escribir en el archivo detectado sin confirmar.
-- **`--manual`**: solo mostrar el JSON (o generar `atlas_config.json`).
+- **`list`**: subcomando que lista los clientes LLM configurados (antes `llm list`).
+- **`--client`**: `claude | opencode | cursor | antigravity | gemini | qwen | codex | cline | copilot | aider | hermes` (default: todos).
+- **`--manual [cliente]`**: solo mostrar el JSON exacto por cliente (default); acepta un cliente concreto.
+- **`--auto`**: escribir el MCP en el archivo detectado (sin pedir confirmación).
+- **`--remove [cliente]`**: QUITAR el MCP atlas-gateway de la config del cliente (con backup). Antes `llm rm`.
+- **`--runner`**: `venv | uv` (default `venv`). Cómo se lanza el gateway: `venv` = python del venv, `uv` = `uv run main.py`. Solo aplica si no hay entry point `atlas-gateway` instalado.
+- **`--target`**: ruta concreta del archivo de configuración del cliente (solo con `--auto`/`--remove`).
 
 ---
 
-## 2. Gestión de MCPs
+## 2. Gestión de MCPs (`mcp`)
 
-### `add-mcp`
+### `mcp add`
 Instala y registra un MCP desde GitHub o desde una ruta local.
 
 ```bash
-atlas-ai add-mcp https://github.com/usuario/repo
-atlas-ai add-mcp https://github.com/usuario/repo --name miproceso --yes
-atlas-ai add-mcp "C:\ruta\local\mcp"
+atlas-ai mcp add https://github.com/usuario/repo
+atlas-ai mcp add https://github.com/usuario/repo --name miproceso --yes
+atlas-ai mcp add "C:\ruta\local\mcp"
 ```
 
 - **`source`** (posicional): URL `https://github.com/...` o `/ruta/local`.
 - **`--name`**: nombre del MCP (default: derivado del origen).
 - **`--yes`**: auto-confirmar (instala dependencias, activa).
 
-### `rm-mcp`
+### `mcp list`
+Muestra los MCPs de fábrica y los del usuario.
+
+```bash
+atlas-ai mcp list
+```
+
+### `mcp remove`
 Des-registra un MCP y opcionalmente borra su carpeta.
 
 ```bash
-atlas-ai rm-mcp qgis --yes
-atlas-ai rm-mcp qgis --delete --yes
+atlas-ai mcp remove qgis
 ```
 
 - **`name`** (posicional): nombre del MCP.
-- **`--delete`**: borrar también la carpeta en `mcp_servers/`.
-- **`--yes`**: auto-confirmar.
 
-### `update-mcp`
-Actualiza un MCP instalado (`git pull`).
+### `mcp update`
+Actualiza el repositorio clonado del MCP (`git pull`).
 
 ```bash
-atlas-ai update-mcp qgis
+atlas-ai mcp update qgis
 ```
 
 - **`name`** (posicional): nombre del MCP.
@@ -114,169 +141,179 @@ atlas-ai use mcp qgis obsidian                # activa solo qgis y obsidian
 
 ---
 
-## 3. Skills y agentes
+## 3. Skills (`skill`)
 
-### `add-skill`
-Registra/copia un skill en el catálogo.
+### `skill add`
+Registra/copia un skill en `~/.atlasai/skills/`.
 
 ```bash
-atlas-ai add-skill mi_skill --yes
-atlas-ai add-skill "C:\ruta\con\SKILL.md" --yes
+atlas-ai skill add mi_skill
+atlas-ai skill add "C:\ruta\con\SKILL.md" --yes
+atlas-ai skill add https://github.com/usuario/repo --yes
 ```
 
-- **`name_or_path`** (posicional): nombre (de `skills/`) o ruta con `SKILL.md`.
+- **`source`** (posicional): URL `https://github.com/...`, carpeta con `SKILL.md` o archivo `.md`.
 - **`--yes`**: auto-confirmar.
 
-### `add-agent`
-Registra un agente (opcional con modelo local Ollama o proveedor LLM).
+### `skill list`
+Muestra las skills de fábrica y las personalizadas.
 
 ```bash
-atlas-ai add-agent mi_agente
-atlas-ai add-agent mi_agente --model llama3.2 --yes
-atlas-ai add-agent mi_agente --ruta "C:\carpeta\agente" --model gpt-4o
+atlas-ai skill list
 ```
 
-- **`name`** (posicional): nombre del agente.
-- **`--ruta`**: carpeta origen del agente.
-- **`--model`**: modelo (local Ollama o proveedor LLM).
-- **`--yes`**: auto-confirmar.
-
-### `list`
-Lista skills, agents o mcps.
+### `skill remove`
+Elimina la skill del perfil de usuario.
 
 ```bash
-atlas-ai list skills
-atlas-ai list agents
-atlas-ai list mcps
+atlas-ai skill remove mi_skill
 ```
 
-- **`what`** (posicional): `skills | agents | mcps`.
+- **`name`** (posicional): nombre de la skill.
 
-### `rm`
-Elimina skill o agent.
+### `skill update`
+Sincroniza/actualiza la skill (re-clona o recopia desde su origen).
 
 ```bash
-atlas-ai rm skill mi_skill --yes
-atlas-ai rm agent mi_agente --yes
+atlas-ai skill update mi_skill
 ```
 
-- **`what`** (posicional): `skill | agent`.
-- **`name`** (posicional): nombre del recurso.
-- **`--yes`**: auto-confirmar.
+- **`name`** (posicional): nombre de la skill.
 
 ---
 
 ## 4. Bases de datos espaciales
 
-### `add-spatial-db`
-Registra una BD espacial (SpatiaLite/GeoPackage) para que el LLM la use.
+### `spatialite`
+Gestiona archivos SpatiaLite/GeoPackage.
 
 ```bash
-atlas-ai add-spatial-db catastro "C:\datos\catastro.sqlite"
-atlas-ai add-spatial-db atlas atlas_spatial.sqlite
+atlas-ai spatialite add "C:\datos\catastro.sqlite" --alias catastro
+atlas-ai spatialite list
+atlas-ai spatialite remove catastro
 ```
 
-- **`name`** (posicional): nombre corto (el que verá el LLM).
-- **`path`** (posicional): ruta al archivo `.sqlite/.db/.gpkg` (absoluta o relativa al repo).
+- **`add <path> --alias <nombre>`**: valida el archivo `.sqlite/.sqlite3/.db/.gpkg/.spatialite` y lo registra.
+- **`list`**: lista las BDs espaciales registradas.
+- **`remove <alias>`**: des-registra un archivo.
 
-### `list-spatial-dbs`
-Lista las BDs espaciales registradas.
+### `postgis`
+Gestiona conexiones PostGIS (host + credenciales).
 
 ```bash
-atlas-ai list-spatial-dbs
+atlas-ai postgis add --alias prod
+atlas-ai postgis add --alias prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
+atlas-ai postgis list
+atlas-ai postgis remove prod
 ```
 
-- **Parámetros:** ninguno.
-
-### `rm-spatial-db`
-Des-registra una BD espacial.
-
-```bash
-atlas-ai rm-spatial-db catastro
-```
-
-- **`name`** (posicional): nombre de la BD.
-
-### `add-postgis`
-Registra una conexión PostGIS (host + credenciales) para que el LLM la use.
-
-```bash
-atlas-ai add-postgis prod
-atlas-ai add-postgis prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
-```
-
-- **`name`** (posicional): nombre corto de la conexión (lo verá el LLM).
-- **`--host`**: host del servidor PostgreSQL (default `localhost`).
-- **`--port`**: puerto (default `5432`).
-- **`--user`**: usuario (default `postgres`).
-- **`--password`**: contraseña (si se omite, se registra sin ella).
-- **`--dbname`**: base de datos (default `postgis_db`).
-
-### `list-postgis`
-Lista las conexiones PostGIS registradas.
-
-```bash
-atlas-ai list-postgis
-```
-
-- **Parámetros:** ninguno.
-
-### `rm-postgis`
-Des-registra una conexión PostGIS.
-
-```bash
-atlas-ai rm-postgis prod
-```
-
-- **`name`** (posicional): nombre de la conexión.
+- **`add`**: almacena credenciales de una conexión.
+  - **`--alias`** (obligatorio): nombre corto (lo verá el LLM).
+  - **`--host`**: host del servidor PostgreSQL (default `localhost`).
+  - **`--port`**: puerto (default `5432`).
+  - **`--user`**: usuario (default `postgres`).
+  - **`--password`**: contraseña (si se omite, se registra sin ella).
+  - **`--dbname`**: base de datos (default `postgis_db`).
+- **`list`**: muestra las conexiones (oculta contraseñas).
+- **`remove <alias>`**: elimina el registro de una conexión.
 
 ---
 
-## 5. Workspaces
+## 5. Workspaces y Proyectos (`workspace` / `project`)
 
-### `add-workspace`
-Carga una carpeta de proyecto: escanea y cataloga BDs, vectores y rasters.
+Gestión unificada de carpetas de proyecto: crear, mapear, re-escanear, listar y des-registrar. Cada workspace guarda su catálogo DENTRO de la propia carpeta en `.atlas/catalog.json` + el mapa `.atlas/ATLAS.md` (rastreo portable). El registro maestro vive en `~/.atlasai/workspace/workspaces.json`.
 
-```bash
-atlas-ai add-workspace mi_proyecto "C:\proyectos\gis"
-```
-
-- **`name`** (posicional): nombre del workspace (lo verá el LLM).
-- **`path`** (posicional): ruta de la carpeta de trabajo.
-
-### `list-workspaces`
-Lista los workspaces cargados con su catálogo resumido.
+Existen alias cortos globales para comodidad (`add-workspace`, `list-workspaces`, `rescan-workspace`, `rm-workspace`) y el comando estructurado `atlas-ai workspace <acción>`.
 
 ```bash
-atlas-ai list-workspaces
+# Crear o mapear
+atlas-ai workspace create mi_proyecto                                  # crea carpeta en ~/.atlasai/workspace/<nombre>
+atlas-ai workspace create mi_proyecto --path "D:\"                     # crea carpeta D:\mi_proyecto
+atlas-ai workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
+atlas-ai workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
+atlas-ai add-workspace mi_area "C:\proyectos\gis"                      # alias corto de 'workspace add'
+
+# Re-escanear y listar
+atlas-ai workspace rescan mi_proyecto                                  # re-escanea el indicado
+atlas-ai rescan-workspace mi_proyecto                                  # alias corto de 'workspace rescan'
+atlas-ai workspace list                                                # creados y mapeados con estado (* = activo)
+atlas-ai list-workspaces                                               # alias corto de 'workspace list'
+
+# Des-registrar o eliminar
+atlas-ai workspace remove mi_proyecto                                  # des-registra del sistema (NO borra carpetas/archivos)
+atlas-ai rm-workspace mi_proyecto                                      # alias corto de 'workspace remove'
+atlas-ai workspace remove mi_proyecto --delete                         # des-registra Y elimina la carpeta física SOLO si Atlas la creó
+atlas-ai project rm mi_proyecto                                        # alias exacto de 'workspace remove'
 ```
 
-- **Parámetros:** ninguno.
+### Diferencias clave entre los comandos de eliminación:
 
-### `rescan-workspace`
-Re-escanea una carpeta de proyecto (actualiza el catálogo).
-
-```bash
-atlas-ai rescan-workspace mi_proyecto
-```
-
-- **`name`** (posicional): nombre del workspace.
-
-### `rm-workspace`
-Des-registra un workspace.
-
-```bash
-atlas-ai rm-workspace mi_proyecto
-```
-
-- **`name`** (posicional): nombre del workspace.
+| Comando | Acción en el Registro (`workspaces.json`) | Acción en Disco (Física) | Seguridad / Restricciones |
+| :--- | :--- | :--- | :--- |
+| **`atlas-ai workspace remove <alias>`** | Quita el registro del workspace. | **No borra nada.** Conserva la carpeta física y los archivos `.atlas/`. | 100% Seguro. Vuelve a importar con `workspace add`. |
+| **`atlas-ai rm-workspace <alias>`** | Quita el registro del workspace. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
+| **`atlas-ai project rm <alias>`** | Quita el registro del proyecto. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
+| **`atlas-ai workspace remove <alias> --delete`** | Quita el registro del workspace. | **Borra la carpeta física**, pero **SOLO si fue creada por Atlas** (`origen: "creado"`). | Si la carpeta fue mapeada externamente (`origen: "mapeado"`), **RECHAZA borrarla** para evitar pérdida de datos del usuario. |
 
 ---
 
-## 6. Interfaz web
+### `project`
+Proyectos registrados (= workspaces con ficha `.atlas/ATLAS.md`) para retomar sin recargar.
 
-### `ui`
-Abre la página local de administración.
+```bash
+atlas-ai project list
+atlas-ai project resume mi_proyecto
+atlas-ai project rm mi_proyecto
+```
+
+- **`list`**: lista los proyectos registrados.
+- **`resume <name>`**: muestra la ficha y el mapa `.atlas/ATLAS.md` del proyecto.
+- **`rm <name>`**: des-registra el proyecto (alias de `workspace remove`, sin borrar archivos físicos).
+
+---
+
+## 6. Cerebros de conocimiento (`brains`)
+
+Gestiona los dos cerebros: BASE (conocimiento del desarrollador, versionado) y APRENDIZAJE (perfil del usuario, no versionado).
+
+```bash
+atlas-ai brains status
+atlas-ai brains mode production                 # BASE solo lectura, guarda en APRENDIZAJE
+atlas-ai brains list
+atlas-ai brains export brain_base.zip           # empaqueta el cerebro BASE
+atlas-ai brains import brain_base.zip           # importa un cerebro BASE entrenado
+```
+
+- **`status`**: estado de ambos cerebros y del modo de guardado.
+- **`mode <modo>`**: `development` (guarda en BASE) | `production` (BASE solo lectura, guarda en APRENDIZAJE).
+- **`list`**: scripts guardados en el cerebro de escritura.
+- **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
+- **`import <origen.zip>`**: importa un cerebro BASE entrenado.
+
+---
+
+## 7. Graphify (`graphify`)
+
+Gestiona el frontend de conocimiento graphify (instala el skill en clientes LLM y actualiza el grafo).
+
+```bash
+atlas-ai graphify install                     # instala el skill en todos los clientes
+atlas-ai graphify install claude opencode     # solo estas plataformas
+atlas-ai graphify rm opencode                 # desinstala de una plataforma
+atlas-ai graphify list                        # plataformas con graphify instalado
+atlas-ai graphify update                      # actualiza el grafo (graphify update .)
+```
+
+- **`install [platforms...]`**: instala el skill de graphify (default: todos).
+- **`rm [platforms...]`**: desinstala el skill.
+- **`list`**: lista plataformas con graphify instalado.
+- **`update`**: actualiza el grafo de conocimiento en `graphify-out/`.
+
+---
+
+## 8. Interfaz web (`ui`)
+
+Abre el panel FastAPI de administración (dashboard + consola en vivo).
 
 ```bash
 atlas-ai ui
@@ -287,7 +324,7 @@ atlas-ai ui --port 9000
 
 ---
 
-## 7. Gateway (servidor MCP)
+## 9. Gateway (servidor MCP)
 
 El gateway es el servidor MCP unificado que expone TODAS las herramientas de los backends (qgis, spatialite, obsidian, postgis) a los clientes LLM a través de un solo punto.
 
@@ -308,27 +345,29 @@ Para ver las herramientas disponibles del gateway, pásale un cliente LLM (ej. o
 # 0. Si atlas-ai no está en el PATH, usa la ruta del venv:
 .\.venv\Scripts\atlas-ai --help      # ver todos los comandos
 
-# 1. Ver qué hay instalado
+# 1. Inicializar y ver qué hay
+atlas-ai init --yes
 atlas-ai detect
-atlas-ai list mcps
-atlas-ai list skills
+atlas-ai mcp list
+atlas-ai skill list
 
 # 2. Activar backends
 atlas-ai use mcp all
 
 # 3. Registrar datos espaciales
-atlas-ai add-spatial-db atlas atlas_spatial.sqlite
-atlas-ai list-spatial-dbs
-atlas-ai add-postgis prod --host localhost --user postgres --password "clave"
-atlas-ai list-postgis
+atlas-ai spatialite add atlas_spatial.sqlite --alias atlas
+atlas-ai spatialite list
+atlas-ai postgis add --alias prod --host localhost --user postgres --password "clave"
+atlas-ai postgis list
 
-# 4. Cargar un proyecto
-atlas-ai add-workspace demo "C:\mis\datos"
-atlas-ai list-workspaces
+# 4. Cargar un proyecto (workspace)
+atlas-ai workspace create demo --path "C:\mis\datos"
+atlas-ai workspace list
+atlas-ai workspace rescan demo
 
 # 5. Configurar el cliente LLM (ej. opencode)
-atlas-ai setup --client opencode --manual   # primero ver el JSON
-atlas-ai setup --client opencode --auto     # luego escribirlo
+atlas-ai setup --client opencode          # primero ver el JSON exacto de opencode
+atlas-ai setup --auto --client opencode   # luego escribirlo
 
 # 6. Panel web
 atlas-ai ui

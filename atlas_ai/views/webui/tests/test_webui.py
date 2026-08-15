@@ -279,7 +279,10 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
     """Registra VARIAS BDs espaciales en un solo job (nombre = stem del archivo)."""
     import asyncio
 
-    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
+    from atlas_ai.tools import config_store
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlas_config.json")
     dbs = tmp_path / "dbs"
     dbs.mkdir()
     (dbs / "catastro.gpkg").write_text("x", encoding="utf-8")
@@ -289,8 +292,6 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
     asyncio.run(console.h_add_spatial_dbs(job, {"files": [
         str(dbs / "catastro.gpkg"), str(dbs / "predios.sqlite"), str(dbs / "noexiste.db"),
     ]}))
-
-    from atlas_ai.tools.config_store import AtlasConfig
 
     names = set(AtlasConfig().list_spatial_dbs())
     assert {"catastro", "predios"} <= names
@@ -358,5 +359,153 @@ def test_logs_endpoint_tail(tmp_path):
     logp.write_text("[12:00:00] [ok] linea uno\n[12:00:01] [err] linea dos\n", encoding="utf-8")
     client = TestClient(server.app)
     body = client.get("/api/logs?lines=5").json()
-    assert [x["text"] for x in body["lines"]] == ["linea uno", "linea dos"]
-    assert body["lines"][0]["stream"] == "ok"
+    texts = [x["text"] for x in body["lines"]]
+    assert "linea uno" in texts and "linea dos" in texts
+    one = next(x for x in body["lines"] if x["text"] == "linea uno")
+    assert one["level"] == "ok" and one["src"] == "system"
+
+
+def test_logs_parse_python_and_mcp_levels(tmp_path):
+    """La consola unifica los logs python (gateway/MCPs) y los de jobs (system),
+    etiquetando el nivel y el origen de cada línea."""
+    from atlas_ai.views.webui import server
+
+    row = server._parse_log_line(
+        "gateway", "2026-08-14 01:54:16 - atlas.supervisor - INFO - [gateway] 'qgis' up (pid=123)")
+    assert row["level"] == "mcp" and row["src"] == "gateway"
+    assert "'qgis' up" in row["text"]
+
+    row = server._parse_log_line(
+        "qgis", "2026-08-14 02:00:00 - QgisMCPServer - ERROR - fallo al procesar")
+    assert row["level"] == "err" and row["src"] == "qgis"
+
+    row = server._parse_log_line(
+        "postgis", "2026-08-14 02:00:01 - postgis-mcp - WARNING - consulta lenta")
+    assert row["level"] == "warn"
+
+    row = server._parse_log_line("system", "[12:00:00] [sys] mensaje de info")
+    assert row["level"] == "info" and row["src"] == "system"
+
+
+def test_views_include_filters_and_edit_buttons():
+    """Las vistas CRUD exponen input[data-filter] y template[data-edit-tpl]."""
+    from atlas_ai.tools import console
+
+    state = console.state()
+    for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills"),
+                       ("mcps", "tbl-mcps"), ("databases", "tbl-sdbs"),
+                       ("projects", "tbl-projects")):
+        html = registry.render(key, state)
+        assert f'data-filter="#{table}"' in html
+    # Databases también tiene el filtro de PostGIS
+    assert 'data-filter="#tbl-pgs"' in registry.render("databases", state)
+    for key, tpl in (("workspaces", "edit-workspace"), ("databases", "edit-spatial-db"),
+                     ("databases", "edit-postgis"), ("projects", "edit-project")):
+        html = registry.render(key, state)
+        assert f'data-edit-tpl="{tpl}"' in html
+    # Skills y MCPs NO exponen botón/plantilla de edición
+    for key in ("skills", "mcps"):
+        html = registry.render(key, state)
+        assert "data-edit-tpl=" not in html
+        assert 'data-edit="' not in html
+
+
+def test_rename_workspace_config_store(monkeypatch, tmp_path):
+    from atlas_ai.tools import config_store
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
+    ws_reg.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(config_store, "WORKSPACES_PATH", ws_reg)
+    cfg = AtlasConfig()
+    cfg.register_workspace("alpha", path=str(tmp_path), slug="alpha", counts={})
+    cfg.set_active_workspaces(["alpha"])
+
+    assert cfg.rename_workspace("alpha", "beta") is True
+    ws = cfg.list_workspaces()
+    assert "alpha" not in ws and "beta" in ws
+    assert cfg.get_active_workspaces() == ["beta"]
+    # Renombrar a un nombre en uso falla
+    cfg.register_workspace("gamma", path=str(tmp_path), slug="gamma", counts={})
+    assert cfg.rename_workspace("beta", "gamma") is False
+
+
+def test_edit_mcp_and_skill_handlers(monkeypatch, tmp_path):
+    import asyncio
+
+    from atlas_ai.tools import config_store
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    cfg_path = tmp_path / "perfil" / "atlas_config.json"
+    monkeypatch.setattr(config_store, "CONFIG_PATH", cfg_path)
+    cfg = AtlasConfig()
+    cfg.register_mcp("qgis", source="local", path=str(tmp_path), entry="main.py", active=True)
+    cfg.register_skill("gis_ml", path=str(tmp_path), active=True)
+
+    job = console.Job("edit-mcp", "Editar MCP")
+    asyncio.run(console.h_edit_mcp(job, {"name": "qgis", "new_name": "qgis2", "entry": "server.py"}))
+    mcps = cfg.list_mcps()
+    assert "qgis2" in mcps and mcps["qgis2"]["entry"] == "server.py"
+
+    job = console.Job("edit-skill", "Editar skill")
+    asyncio.run(console.h_edit_skill(job, {"name": "gis_ml", "active": "0"}))
+    assert cfg.list_skills()["gis_ml"]["active"] is False
+
+
+def test_edit_spatial_db_and_postgis_handlers(monkeypatch, tmp_path):
+    import asyncio
+
+    db = tmp_path / "catastro.gpkg"
+    db.write_text("x", encoding="utf-8")
+    from atlas_ai.tools import config_store
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlas_config.json")
+    cfg = AtlasConfig()
+    cfg.add_spatial_db("catastro", path=str(db))
+    cfg.add_postgis_conn("geo", host="192.168.1.5", port=5432,
+                         user="admin", password="x", dbname="sig")
+
+    job = console.Job("edit-spatial-db", "Editar BD")
+    asyncio.run(console.h_edit_spatial_db(job, {"name": "catastro", "path": str(db)}))
+    job = console.Job("edit-postgis", "Editar PostGIS")
+    asyncio.run(console.h_edit_postgis(job, {
+        "name": "geo", "new_name": "geo_prod", "host": "10.0.0.1", "port": "5433",
+    }))
+    conns = cfg.list_postgis_conns()
+    assert "geo_prod" in conns
+    assert conns["geo_prod"]["host"] == "10.0.0.1"
+    assert conns["geo_prod"]["port"] == 5433
+
+
+def test_rename_delete_file_handlers(monkeypatch, tmp_path):
+    import asyncio
+
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
+    from atlas_ai.gateway import workspace as gw_ws
+
+    proj = tmp_path / "ws_archivos"
+    proj.mkdir()
+    (proj / "ndvi.tif").write_text("x", encoding="utf-8")
+    gw_ws.add_workspace("ws_archivos", str(proj))
+
+    src = proj / "ndvi.tif"
+    job = console.Job("rename-file", "Renombrar")
+    asyncio.run(console.h_rename_file(job, {"path": str(src), "new_name": "ndvi2.tif"}))
+    assert (proj / "ndvi2.tif").exists()
+
+    job = console.Job("delete-file", "Eliminar")
+    asyncio.run(console.h_delete_file(job, {"path": str(proj / "ndvi2.tif")}))
+    assert not (proj / "ndvi2.tif").exists()
+    from atlas_ai.paths import user_home
+    assert (user_home() / "trash" / "ndvi2.tif").exists()
+
+    # Fuera de workspaces -> error
+    out = tmp_path / "fuera.txt"
+    out.write_text("x", encoding="utf-8")
+    job = console.Job("rename-file", "Renombrar")
+    try:
+        asyncio.run(console.h_rename_file(job, {"path": str(out), "new_name": "x.txt"}))
+        assert False, "debió fallar (fuera de workspace)"
+    except SystemExit:
+        pass

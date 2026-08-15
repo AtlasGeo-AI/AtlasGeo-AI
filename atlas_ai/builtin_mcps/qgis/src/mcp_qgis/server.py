@@ -46,7 +46,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
 from src.mcp_qgis.client import QgisMCPClient
-from src.setting.config import HOST, PATH_SKILLS, PORT, GENERATED_SCRIPTS_PATH
+from src.setting.config import HOST, PATH_SKILLS, USER_SKILLS_PATH, PORT, GENERATED_SCRIPTS_PATH
 from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
@@ -492,21 +492,25 @@ async def resource_selection(layer_id: str) -> str:
 
 
 def _get_all_skills():
-    """Helper to recursively find all .md files in PATH_SKILLS."""
+    """Helper to recursively find all .md files in PATH_SKILLS and USER_SKILLS_PATH."""
     all_skills = []
-    if not os.path.exists(PATH_SKILLS):
-        return all_skills
-
-    for root, _, files in os.walk(PATH_SKILLS):
-        for file in files:
-            if file.endswith(".md"):
-                full_path = os.path.join(root, file)
-                rel_path = os.path.relpath(full_path, PATH_SKILLS)
-                all_skills.append({
-                    "name": file[:-3],
-                    "rel_path": rel_path.replace("\\", "/"),
-                    "full_path": full_path
-                })
+    seen = set()
+    for base_path, origen in ((PATH_SKILLS, "builtin"), (USER_SKILLS_PATH, "user")):
+        if not os.path.exists(base_path):
+            continue
+        for root, _, files in os.walk(base_path):
+            for file in files:
+                if file.endswith(".md"):
+                    full_path = os.path.join(root, file)
+                    rel_path = os.path.relpath(full_path, base_path).replace("\\", "/")
+                    if rel_path not in seen:
+                        seen.add(rel_path)
+                        all_skills.append({
+                            "name": file[:-3],
+                            "rel_path": rel_path,
+                            "full_path": full_path,
+                            "origen": origen
+                        })
     return all_skills
 
 
@@ -519,12 +523,11 @@ async def list_skills() -> dict:
     """
     skills = _get_all_skills()
     if not skills:
-        return {"skills": [], "message": f"No skills directory found at {PATH_SKILLS}."}
+        return {"skills": [], "message": "No skills found."}
 
     return {
-        "skills_root": str(PATH_SKILLS),
         "skills": [
-            {"name": s["name"], "path": s["rel_path"]} for s in skills
+            {"name": s["name"], "path": s["rel_path"], "origen": s["origen"]} for s in skills
         ]
     }
 
@@ -537,14 +540,15 @@ async def read_skill(skill_path: str) -> dict:
     * Requires a `skill_path` (relative path) obtained from `list_skills`.
     * Invoke this BEFORE attempting complex geoprocessing if a matching skill exists.
     """
-    filepath = os.path.join(PATH_SKILLS, skill_path)
-    if not os.path.exists(filepath):
-        return {"error": f"Skill at '{skill_path}' no encontrado."}
+    # Intentar primero en la ruta del usuario, luego en builtin
+    for base in (USER_SKILLS_PATH, PATH_SKILLS):
+        candidate = os.path.join(base, skill_path)
+        if os.path.exists(candidate):
+            with open(candidate, encoding="utf-8") as f:
+                content = f.read()
+            return {"skill_path": skill_path, "instructions": content}
 
-    with open(filepath, encoding="utf-8") as f:
-        content = f.read()
-
-    return {"skill_path": skill_path, "instructions": content}
+    return {"error": f"Skill at '{skill_path}' no encontrado."}
 
 
 # * --------- MCP Prompts — Dynamic loading of workflows from the skills directory -------

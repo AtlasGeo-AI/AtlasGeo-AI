@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import code, empty, esc, pw_badge
+from atlas_ai.views.webui.helpers import code, edit_btn, edit_tpl, empty, esc, filter_input, pw_badge
 from atlas_ai.views.webui.registry import view
 
 
@@ -27,10 +27,11 @@ def render(state: dict[str, Any]) -> str:
             return empty("Sin BDs espaciales registradas (.sqlite, .gpkg, ...).")
         trs = "".join(
             f"""<tr><td><b>{esc(d['name'])}</b></td><td>{code(d.get('path'))}</td>
-            <td><button class="danger sm" data-job="remove-spatial-db" data-name="{esc(d['name'])}">Quitar</button></td></tr>"""
+            <td><div class="row-actions">{edit_btn('edit-spatial-db', d['name'])}
+            <button class="danger sm" data-job="remove-spatial-db" data-name="{esc(d['name'])}">Quitar</button></div></td></tr>"""
             for d in sdbs
         )
-        return f'<table><tr><th>Nombre</th><th>Ruta</th><th></th></tr>{trs}</table>'
+        return f'<table id="tbl-sdbs"><tr><th>Nombre</th><th>Ruta</th><th>Acciones</th></tr>{trs}</table>'
 
     def pg_rows() -> str:
         if not pgs:
@@ -39,11 +40,12 @@ def render(state: dict[str, Any]) -> str:
             f"""<tr><td><b>{esc(p['name'])}</b></td><td>{code(p.get('host'))}</td>
             <td>{p.get('port') or '-'}</td><td>{esc(p.get('user'))}</td>
             <td>{code(p.get('dbname'))}</td><td>{pw_badge(p.get('password_set'))}</td>
-            <td><button class="danger sm" data-job="remove-postgis" data-name="{esc(p['name'])}">Quitar</button></td></tr>"""
+            <td><div class="row-actions">{edit_btn('edit-postgis', p['name'])}
+            <button class="danger sm" data-job="remove-postgis" data-name="{esc(p['name'])}">Quitar</button></div></td></tr>"""
             for p in pgs
         )
-        return (f'<table><tr><th>Nombre</th><th>Host</th><th>Puerto</th><th>Usuario</th>'
-                f'<th>BD</th><th>Pass</th><th></th></tr>{trs}</table>')
+        return (f'<table id="tbl-pgs"><tr><th>Nombre</th><th>Host</th><th>Puerto</th><th>Usuario</th>'
+                f'<th>BD</th><th>Pass</th><th>Acciones</th></tr>{trs}</table>')
 
     return f"""
 <div class="grid">
@@ -55,7 +57,8 @@ def render(state: dict[str, Any]) -> str:
     </button>
     <small class="sub" style="display:block;margin-top:6px">haz clic y busca en Windows
       (puedes elegir varios a la vez)</small>
-    <div class="wrap-gap" style="margin-top:14px">{sdb_rows()}</div></div>
+    <div style="margin:12px 0 8px">{filter_input('#tbl-sdbs', 'Filtrar BDs locales…')}</div>
+    <div class="wrap-gap">{sdb_rows()}</div></div>
 
   <div class="card"><h3>Conexión PostGIS</h3>
     <p class="sub">Servidor <b>remoto</b>: rellena los campos. Si tienes un archivo
@@ -79,6 +82,19 @@ def render(state: dict[str, Any]) -> str:
         </button>
       </div>
     </form>
-    <div class="wrap-gap" style="margin-top:14px">{pg_rows()}</div></div>
+    <div style="margin:14px 0 8px">{filter_input('#tbl-pgs', 'Filtrar conexiones PostGIS…')}</div>
+    <div class="wrap-gap">{pg_rows()}</div></div>
 </div>
+{edit_tpl('edit-spatial-db', 'Guardar cambios', [
+    {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre de la BD"},
+    {"name": "path", "label": "Ruta al archivo", "type": "text", "placeholder": "C:/ruta/bd.gpkg"},
+], note="Cambia el nombre o la ruta de la BD espacial registrada.")}
+{edit_tpl('edit-postgis', 'Guardar cambios', [
+    {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre de la conexión"},
+    {"name": "host", "label": "Host", "type": "text", "placeholder": "localhost"},
+    {"name": "port", "label": "Puerto", "type": "text", "placeholder": "5432"},
+    {"name": "user", "label": "Usuario", "type": "text", "placeholder": "postgres"},
+    {"name": "dbname", "label": "Base de datos", "type": "text", "placeholder": "postgis_db"},
+    {"name": "password", "label": "Contraseña (dejar vacío = no cambiar)", "type": "password"},
+], note="Edita los parámetros de conexión PostGIS.")}
 """

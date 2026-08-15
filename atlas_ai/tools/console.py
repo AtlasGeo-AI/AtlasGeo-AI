@@ -366,6 +366,157 @@ async def h_project_remove(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"Proyecto '{p['name']}' eliminado del registro maestro")
 
 
+async def h_edit_workspace(job: "Job", p: dict[str, Any]) -> None:
+    """Renombra un workspace (mantiene ruta y catálogo)."""
+    name = p["name"]
+    new_name = (p.get("new_name") or "").strip() or name
+    rep = await asyncio.to_thread(resources.rename_workspace, name, new_name)
+    if rep.get("estado") == "no_registrado":
+        raise SystemExit(f"workspace '{name}': no registrado")
+    job.emit("ok", f"Workspace '{name}' renombrado a '{rep['nuevo']}'")
+
+
+async def h_edit_mcp(job: "Job", p: dict[str, Any]) -> None:
+    config = AtlasConfig()
+    name = p["name"]
+    entry = config.list_mcps().get(name)
+    if entry is None:
+        raise SystemExit(f"MCP '{name}': no registrado")
+    new_name = (p.get("new_name") or "").strip() or name
+    if new_name != name:
+        if not config.rename_mcp(name, new_name):
+            raise SystemExit(f"MCP '{new_name}': ya existe")
+    entry_new = (p.get("entry") or "").strip()
+    if entry_new:
+        config.set_mcp_entry(new_name, entry_new)
+    active = (p.get("active") or "").strip()
+    if active in ("1", "0"):
+        config.set_mcp_active(new_name, active == "1")
+    job.emit("ok", f"MCP '{name}' editado")
+
+
+async def h_edit_skill(job: "Job", p: dict[str, Any]) -> None:
+    config = AtlasConfig()
+    name = p["name"]
+    entry = config.list_skills().get(name)
+    if entry is None:
+        raise SystemExit(f"skill '{name}': no registrado")
+    new_name = (p.get("new_name") or "").strip() or name
+    if new_name != name:
+        if not config.rename_skill(name, new_name):
+            raise SystemExit(f"skill '{new_name}': ya existe")
+    active = (p.get("active") or "").strip()
+    if active in ("1", "0"):
+        config.set_skill_active(new_name, active == "1")
+    job.emit("ok", f"Skill '{name}' editado")
+
+
+async def h_edit_spatial_db(job: "Job", p: dict[str, Any]) -> None:
+    config = AtlasConfig()
+    name = p["name"]
+    entry = config.list_spatial_dbs().get(name)
+    if entry is None:
+        raise SystemExit(f"BD '{name}': no registrada")
+    new_name = (p.get("new_name") or "").strip() or name
+    if new_name != name:
+        if not config.rename_spatial_db(name, new_name):
+            raise SystemExit(f"BD '{new_name}': ya existe")
+    new_path = (p.get("path") or "").strip()
+    if new_path:
+        if not Path(new_path).is_file():
+            raise SystemExit(f"BD no encontrada: {new_path}")
+        config.set_spatial_db_path(new_name, new_path)
+    job.emit("ok", f"BD espacial '{name}' editada")
+
+
+async def h_edit_postgis(job: "Job", p: dict[str, Any]) -> None:
+    config = AtlasConfig()
+    name = p["name"]
+    entry = config.list_postgis_conns().get(name)
+    if entry is None:
+        raise SystemExit(f"Conexión '{name}': no registrada")
+    new_name = (p.get("new_name") or "").strip() or name
+    updated = config.update_postgis_conn(
+        name,
+        host=p.get("host") or None,
+        port=int(p.get("port") or 0) or None,
+        user=p.get("user") or None,
+        password=p.get("password") or None,
+        dbname=p.get("dbname") or None,
+    )
+    if not updated:
+        raise SystemExit(f"Conexión '{name}': no registrada")
+    if new_name != name:
+        if not config.rename_postgis_conn(name, new_name):
+            raise SystemExit(f"Conexión '{new_name}': ya existe")
+    job.emit("ok", f"Conexión PostGIS '{name}' editada")
+
+
+async def h_edit_project(job: "Job", p: dict[str, Any]) -> None:
+    name = p["name"]
+    new_name = (p.get("new_name") or "").strip() or name
+    rep = await asyncio.to_thread(resources.rename_workspace, name, new_name)
+    if rep.get("estado") == "no_registrado":
+        raise SystemExit(f"proyecto '{name}': no registrado")
+    job.emit("ok", f"Proyecto '{name}' renombrado a '{rep['nuevo']}'")
+
+
+async def h_rename_file(job: "Job", p: dict[str, Any]) -> None:
+    raw = (p.get("path") or "").strip().strip('"')
+    new_name = (p.get("new_name") or "").strip()
+    if not raw or not new_name:
+        raise SystemExit("path y new_name requeridos")
+    src = Path(raw)
+    if not src.exists():
+        raise SystemExit(f"archivo no encontrado: {raw}")
+    if not _within_workspace(src):
+        raise SystemExit("ruta fuera de workspaces registrados")
+    if any(c in new_name for c in '/\\:*?"<>|'):
+        raise SystemExit("nombre de archivo no válido")
+    dest = src.parent / new_name
+    if dest.exists():
+        raise SystemExit(f"ya existe: {dest}")
+    await asyncio.to_thread(src.rename, dest)
+    job.emit("ok", f"Archivo renombrado: {src.name} -> {new_name}")
+
+
+async def h_delete_file(job: "Job", p: dict[str, Any]) -> None:
+    raw = (p.get("path") or "").strip().strip('"')
+    if not raw:
+        raise SystemExit("path requerido")
+    target = Path(raw)
+    if not target.exists():
+        raise SystemExit(f"archivo no encontrado: {raw}")
+    if not _within_workspace(target):
+        raise SystemExit("ruta fuera de workspaces registrados")
+    await asyncio.to_thread(_move_to_trash, target)
+    job.emit("ok", f"Archivo movido a la papelera de Atlas: {raw}")
+
+
+def _within_workspace(path: Path) -> bool:
+    """True si `path` vive dentro de un workspace registrado (seguridad)."""
+    config = AtlasConfig()
+    root = Path(path).resolve()
+    for w in config.list_workspaces().values():
+        try:
+            root.relative_to(Path(w["path"]).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _move_to_trash(target: Path) -> None:
+    from atlas_ai.paths import user_home
+
+    trash = user_home() / "trash"
+    trash.mkdir(parents=True, exist_ok=True)
+    dest = trash / target.name
+    if dest.exists():
+        dest = trash / f"{target.stem}_{target.name}"
+    shutil.move(str(target), str(dest))
+
+
 async def h_set_active_workspace(job: "Job", p: dict[str, Any]) -> None:
     """Activa/desactiva un workspace en la lista de ACTIVOS (varios a la vez).
     active='0' lo quita; cualquier otro valor (o ausencia) lo agrega."""
@@ -401,6 +552,14 @@ HANDLERS: dict[str, Any] = {
     "rescan-workspace": h_rescan_workspace,
     "remove-workspace": h_remove_workspace,
     "set-active-workspace": h_set_active_workspace,
+    "edit-workspace": h_edit_workspace,
+    "edit-mcp": h_edit_mcp,
+    "edit-skill": h_edit_skill,
+    "edit-spatial-db": h_edit_spatial_db,
+    "edit-postgis": h_edit_postgis,
+    "edit-project": h_edit_project,
+    "rename-file": h_rename_file,
+    "delete-file": h_delete_file,
     "add-spatial-db": h_add_spatial_db,
     "add-spatial-dbs": h_add_spatial_dbs,
     "remove-spatial-db": h_remove_spatial_db,
@@ -425,6 +584,15 @@ TITLES: dict[str, str] = {
     "add-workspace": "Cargar workspace",
     "rescan-workspace": "Rescanear workspace",
     "remove-workspace": "Eliminar workspace",
+    "set-active-workspace": "Activar workspace",
+    "edit-workspace": "Editar workspace",
+    "edit-mcp": "Editar MCP",
+    "edit-skill": "Editar skill",
+    "edit-spatial-db": "Editar BD espacial",
+    "edit-postgis": "Editar PostGIS",
+    "edit-project": "Editar proyecto",
+    "rename-file": "Renombrar archivo",
+    "delete-file": "Eliminar archivo",
     "add-spatial-db": "Registrar BD espacial",
     "add-spatial-dbs": "Cargar BDs espaciales",
     "remove-spatial-db": "Eliminar BD espacial",
