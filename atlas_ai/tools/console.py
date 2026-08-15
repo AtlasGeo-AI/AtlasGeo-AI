@@ -171,12 +171,23 @@ async def h_use_mcps(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_install_skill(job: "Job", p: dict[str, Any]) -> None:
+    import re
     name = p["name_or_path"]
     job.emit("sys", f"Registrando skill: {name}")
-    rep = resources.add_skill(name, yes=True)
-    if "error" in rep:
-        raise SystemExit(rep.get("error") + " · " + rep.get("sugerencia", ""))
-    job.emit("ok", f"Skill '{rep['skill']}' {rep['estado']} -> {rep['path']}")
+    if re.match(r"^https?://", name.strip()):
+        # Instalar desde GitHub / URL git
+        if not shutil.which("git"):
+            raise SystemExit("git no está instalado. Instálalo para descargar skills desde GitHub.")
+        job.emit("sys", f"Descargando skill desde {name} (git clone --depth 1)...")
+        rep = await asyncio.to_thread(resources.add_skill_git, name, True)
+        if rep.get("estado") == "clone_fallo":
+            raise SystemExit("git clone falló: " + rep.get("salida", ""))
+        job.emit("ok", f"Skill '{rep['skill']}' clonada -> {rep['path']}")
+    else:
+        rep = resources.add_skill(name, yes=True)
+        if "error" in rep:
+            raise SystemExit(rep.get("error") + " · " + rep.get("sugerencia", ""))
+        job.emit("ok", f"Skill '{rep['skill']}' {rep['estado']} -> {rep['path']}")
 
 
 async def h_remove_skill(job: "Job", p: dict[str, Any]) -> None:
@@ -185,6 +196,20 @@ async def h_remove_skill(job: "Job", p: dict[str, Any]) -> None:
     if rep.get("estado") == "no_registrado":
         raise SystemExit(f"Skill '{name}': no registrado")
     job.emit("ok", f"Skill '{name}': {rep['estado']}")
+
+
+async def h_update_skill(job: "Job", p: dict[str, Any]) -> None:
+    name = p["name"]
+    job.emit("sys", f"Actualizando skill '{name}'...")
+    rep = await asyncio.to_thread(resources.update_skill, name, True)
+    estado = rep.get("estado", "")
+    if estado == "no_registrado":
+        raise SystemExit(f"Skill '{name}': no registrado")
+    if estado == "clone_fallo":
+        raise SystemExit("git clone falló: " + rep.get("salida", ""))
+    if estado == "sin_origen":
+        raise SystemExit(f"Skill '{name}' no tiene origen definido para actualizar")
+    job.emit("ok", f"Skill '{name}' {estado} -> {rep.get('path', '')}")
 
 
 async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
@@ -543,6 +568,7 @@ HANDLERS: dict[str, Any] = {
     "remove-mcp": h_remove_mcp,
     "use-mcps": h_use_mcps,
     "install-skill": h_install_skill,
+    "update-skill": h_update_skill,
     "remove-skill": h_remove_skill,
     "install-deps": h_install_deps,
     "graphify-install": h_graphify_install,
@@ -575,7 +601,8 @@ TITLES: dict[str, str] = {
     "update-mcp": "Actualizar MCP",
     "remove-mcp": "Eliminar MCP",
     "use-mcps": "Activar MCPs",
-    "install-skill": "Registrar skill",
+    "install-skill": "Instalar skill",
+    "update-skill": "Actualizar skill",
     "remove-skill": "Eliminar skill",
     "install-deps": "Instalar dependencias",
     "graphify-install": "Instalar graphify",
