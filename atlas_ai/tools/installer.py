@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from atlas_ai.paths import ensure_user_environment
+from atlas_ai.paths import ensure_user_environment, user_home
 from atlas_ai.tools.config_store import REPO_ROOT
 
 
@@ -70,19 +70,29 @@ def status() -> dict[str, Any]:
 def _install_uv() -> tuple[bool, str]:
     if _is_win():
         cmd = ["powershell", "-NoProfile", "-Command", "irm https://astral.sh/uv/install.ps1 | iex"]
+        code, out = _run(cmd)
     else:
-        cmd = ["curl", "-LsSf", "https://astral.sh/uv/install.sh", "|", "sh"]
-    code, out = _run(cmd)
+        # Unix: el pipe requiere shell (sh -c); no se puede pasar '|' como arg suelto.
+        proc = subprocess.run(
+            ["sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"],
+            capture_output=True, text=True,
+        )
+        code, out = proc.returncode, (proc.stdout + proc.stderr).strip()
     return code == 0, out or ""
 
 
 def _install_graphify_tool(uv: str | None) -> tuple[bool, str]:
-    """Instala el binario de graphify via uv tool install (o pipx como fallback)."""
+    """Instala el binario de graphify via uv tool install (o pipx como fallback).
+
+    El paquete en PyPI se llama `graphifyy` (doble y); `graphify` devuelve 404.
+    """
     if uv:
-        return _run([uv, "tool", "install", "graphify"])
+        code, out = _run([uv, "tool", "install", "graphifyy"])
+        return code == 0, out
     pipx = shutil.which("pipx")
     if pipx:
-        return _run([pipx, "install", "graphify"])
+        code, out = _run([pipx, "install", "graphifyy"])
+        return code == 0, out
     return False, "sin uv ni pipx para instalar graphify"
 
 
@@ -199,6 +209,281 @@ def install_deps(
     return report
 
 
+def _find_spatialite_lib() -> str | None:
+    """Busca mod_spatialite en las rutas típicas del SO (sin descargar nada)."""
+    if _is_win():
+        candidates = [
+            Path("C:/OSGeo4W/bin/mod_spatialite.dll"),
+            Path("C:/Program Files/OSGeo4W/bin/mod_spatialite.dll"),
+        ]
+        lib_exts = (".dll",)
+    elif sys.platform == "darwin":
+        candidates = [
+            Path("/opt/homebrew/lib/mod_spatialite.dylib"),
+            Path("/usr/local/lib/mod_spatialite.dylib"),
+            Path("/opt/homebrew/opt/libspatialite/lib/mod_spatialite.dylib"),
+        ]
+        lib_exts = (".dylib", ".so")
+    else:  # Linux / *BSD
+        candidates = [
+            Path("/usr/lib/mod_spatialite.so"),
+            Path("/usr/lib/x86_64-linux-gnu/mod_spatialite.so"),
+            Path("/usr/lib/aarch64-linux-gnu/mod_spatialite.so"),
+            Path("/usr/local/lib/mod_spatialite.so"),
+            Path("/usr/lib64/mod_spatialite.so"),
+        ]
+        lib_exts = (".so",)
+    for p in candidates:
+        if p.is_file():
+            return str(p)
+    # Búsqueda amplia por nombre en librerías del sistema (evita hardcodear distro).
+    root = Path("/usr/lib") if not _is_win() and sys.platform != "darwin" else None
+    if root and root.exists():
+        for p in root.glob("**/mod_spatialite.*"):
+            if p.is_file() and p.suffix.lower() in lib_exts:
+                return str(p)
+    return None
+
+
+def _install_spatialite_ext(yes: bool = False) -> dict[str, Any]:
+    """Instala la extensión mod_spatialite (SpatiaLite para SQLite) en el perfil.
+
+    Multiplataforma:
+      - Windows : descarga el binario oficial de Gaia-SINS (win-amd64) a
+                  ~/.atlasai/binarios/ y lo extrae con py7zr.
+      - Linux   : instala el paquete del sistema (libsqlite3-mod-spatialite en
+                  Debian/Ubuntu, libspatialite en RedHat, mod-spatialite en
+                  Arch, sqlite-spatialite en Alpine) vía sudo.
+      - macOS   : instala con Homebrew (libspatialite) vía brew.
+    Si el binario ya está en rutas del sistema o en atlas_config.json, no hace
+    nada y reporta 'ya_instalado'.
+    """
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    # 1) Ya registrado en config -> no hacer nada.
+    if AtlasConfig().get_mod_spatialite():
+        return {"estado": "ya_instalado", "ruta": AtlasConfig().get_mod_spatialite()}
+
+    # 2) Binario ya presente en rutas típicas del SO -> registrar sin descargar.
+    found = _find_spatialite_lib()
+    if found:
+        saved = AtlasConfig().set_mod_spatialite(found)
+        return {"estado": "detectado", "ruta": found, "config": saved}
+
+    if _is_win():
+        return _download_spatialite_windows()
+
+    # 3) Linux / macOS: instalar con el gestor de paquetes (pide confirmación).
+    manager = _package_manager()
+    if not manager:
+        return {
+            "estado": "sin_gestor",
+            "detalle": "No se reconoció un gestor de paquetes. Instala "
+            "libspatialite manualmente y define MOD_SPATIALITE o ejecuta de nuevo.",
+        }
+    if not (yes or ask_yes(f"  ¿Instalar {manager['paquete']} con {manager['cmd']}? "
+                            "(requiere permisos)", default=False)):
+        return {"estado": "omitido", "detalle": f"paquete {manager['paquete']} no instalado"}
+    code, out = _run([manager["cmd"], *manager["args"]])
+    if code != 0:
+        return {
+            "estado": "fallo_instalacion",
+            "detalle": out[:400],
+            "gestor": manager["cmd"],
+        }
+    found = _find_spatialite_lib()
+    if not found:
+        return {
+            "estado": "no_encontrado",
+            "detalle": "El paquete se instaló pero no se localizó mod_spatialite. "
+            "Define MOD_SPATIALITE en .env con la ruta exacta.",
+        }
+    saved = AtlasConfig().set_mod_spatialite(found)
+    return {"estado": "instalado", "ruta": found, "config": saved, "gestor": manager["cmd"]}
+
+
+def _package_manager() -> dict[str, str] | None:
+    """Devuelve el gestor de paquetes del sistema (Linux/macOS)."""
+    if sys.platform == "darwin":
+        if shutil.which("brew"):
+            return {"cmd": "brew", "args": ["install", "libspatialite"], "paquete": "libspatialite"}
+        return None
+    # Linux: detectar gestor y paquete de mod_spatialite por distro.
+    managers = [
+        ("apt-get", ["install", "-y", "libsqlite3-mod-spatialite"], "libsqlite3-mod-spatialite"),
+        ("dnf", ["install", "-y", "libspatialite"], "libspatialite"),
+        ("yum", ["install", "-y", "libspatialite"], "libspatialite"),
+        ("zypper", ["install", "-y", "libspatialite"], "libspatialite"),
+        ("pacman", ["-S", "--noconfirm", "mod-spatialite"], "mod-spatialite"),
+        ("apk", ["add", "--no-cache", "sqlite-spatialite"], "sqlite-spatialite"),
+    ]
+    for cmd, args, pkg in managers:
+        if shutil.which(cmd):
+            return {"cmd": cmd, "args": args, "paquete": pkg}
+    return None
+
+
+def _download_spatialite_windows() -> dict[str, Any]:
+    """Descarga el binario oficial de Gaia-SINS (solo Windows) a ~/.atlasai/binarios/."""
+    import urllib.request
+
+    from atlas_ai.paths import binarios_dir
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    url = (
+        "https://www.gaia-gis.it/gaia-sins/windows-bin-amd64/"
+        "mod_spatialite-5.1.0-win-amd64.7z"
+    )
+    dest_dir = binarios_dir()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    zip_path = dest_dir / "mod_spatialite.7z"
+    try:
+        urllib.request.urlretrieve(url, zip_path)  # noqa: S310
+    except Exception as exc:  # noqa: BLE001
+        return {"estado": "fallo_descarga", "detalle": str(exc), "url": url}
+
+    try:
+        import py7zr
+
+        with py7zr.SevenZipFile(str(zip_path), mode="r") as z:
+            z.extractall(path=str(dest_dir))
+    except Exception as exc:  # noqa: BLE001
+        zip_path.unlink(missing_ok=True)
+        return {"estado": "fallo_extraccion", "detalle": str(exc), "url": url}
+    finally:
+        zip_path.unlink(missing_ok=True)  # ahorrar espacio
+
+    # Localizar el binario (mod_spatialite.dll en Windows).
+    dll = next(
+        (p for p in dest_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".dll"
+         and p.name.lower().startswith("mod_spatialite")),
+        None,
+    )
+    if dll is None:
+        return {"estado": "sin_binario", "dir": str(dest_dir)}
+
+    saved = AtlasConfig().set_mod_spatialite(str(dll))
+    return {"estado": "instalado", "ruta": str(dll), "config": saved}
+
+
+def _detect_postgres() -> dict[str, Any]:
+    """Detecta una instalación local de PostgreSQL (binario psql).
+
+    Multiplataforma: primero psql en el PATH, luego las rutas típicas de cada SO
+    (Windows: C:/Program Files/PostgreSQL/*; Linux: /usr/lib/postgresql/*/bin,
+    /usr/pgsql-*; macOS: /Library/PostgreSQL/*/bin y Homebrew).
+    """
+    psql = shutil.which("psql")
+    if psql:
+        return {"instalado": True, "psql": str(psql), "origen": "PATH"}
+
+    bases: list[Path] = []
+    if _is_win():
+        pf = os.environ.get("ProgramFiles", "C:/Program Files")
+        pfx = os.environ.get("ProgramW6432", "")
+        for base in (pf, pfx, "C:/PostgreSQL"):
+            if base:
+                bases.append(Path(base) / "PostgreSQL")
+    elif sys.platform == "darwin":
+        bases = [
+            Path("/Library/PostgreSQL"),
+            Path("/opt/homebrew/opt/postgresql@15/bin"),
+            Path("/opt/homebrew/opt/postgresql@16/bin"),
+            Path("/opt/homebrew/opt/postgresql@17/bin"),
+            Path("/usr/local/opt/postgresql/bin"),
+        ]
+    else:  # Linux / *BSD
+        bases = [
+            Path("/usr/lib/postgresql"),
+            Path("/usr/pgsql"),
+        ]
+
+    for base in bases:
+        if not base.exists():
+            continue
+        # /usr/lib/postgresql/15/bin/psql  |  /Library/PostgreSQL/17/bin/psql
+        for p in base.glob("*/bin/psql*"):
+            if p.is_file():
+                return {"instalado": True, "psql": str(p), "origen": str(base)}
+        # /usr/lib/postgresql/bin/psql (sin versión) o base/bin/psql directo
+        directo = base / "bin" / "psql"
+        if directo.is_file():
+            return {"instalado": True, "psql": str(directo), "origen": str(base)}
+    return {"instalado": False, "psql": None}
+
+
+def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
+    """Activa PostGIS en un PostgreSQL local: detecta el servidor, pide
+    credenciales y ejecuta la activación con autocommit=True:
+
+        CREATE EXTENSION IF NOT EXISTS postgis;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+
+    Si la conexión es exitosa, registra la conexión en atlas_config.json
+    (postgis_conns) para que el LLM pueda consultarla por nombre.
+    """
+    import asyncio
+    import getpass
+
+    det = _detect_postgres()
+    if not det["instalado"]:
+        return {
+            "estado": "sin_postgres",
+            "detalle": (
+                "PostgreSQL no está instalado en este equipo. Descárgalo desde "
+                "https://www.postgresql.org/download/ e instálalo; luego repite "
+                "este paso o registra la conexión con 'atlas-ai postgis add'."
+            ),
+        }
+
+    print(f"  PostgreSQL detectado: {det['psql']} ({det['origen']})")
+    host = input("  Host [localhost]: ").strip() or "localhost"
+    port = input("  Puerto [5432]: ").strip() or "5432"
+    user = input("  Usuario [postgres]: ").strip() or "postgres"
+    dbname = input("  Base de datos [postgres]: ").strip() or "postgres"
+    password = getpass.getpass("  Contraseña (no se muestra): ").strip()
+
+    async def _activar() -> str:
+        import asyncpg
+
+        dsn = f"postgresql://{user}:{password}@{host}:{port}/{dbname}"
+        conn = await asyncpg.connect(dsn, timeout=20)
+        try:
+            # asyncpg ejecuta fuera de transacción (autocommit por defecto);
+            # CREATE EXTENSION exige autocommit en la sesión.
+            await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
+            await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis_topology;")
+            return await conn.fetchval("SELECT postgis_version();") or ""
+        finally:
+            await conn.close()
+
+    try:
+        version = asyncio.run(_activar())
+    except Exception as exc:  # noqa: BLE001
+        return {"estado": "fallo_conexion", "detalle": str(exc)}
+
+    alias = "postgis_local"
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    AtlasConfig().add_postgis_conn(
+        alias,
+        host=host,
+        port=int(port or 5432),
+        user=user,
+        password=password,
+        dbname=dbname,
+    )
+    return {
+        "estado": "activado",
+        "conn": alias,
+        "version": version,
+        "host": host,
+        "port": int(port or 5432),
+        "dbname": dbname,
+    }
+
+
 def install_component(
     component: str,
     yes: bool = False,
@@ -254,8 +539,16 @@ def install_component(
         report["obsidian"] = _setup_obsidian(ask=True, yes=yes)
         return report
 
+    if component == "spatialite":
+        report["spatialite"] = _install_spatialite_ext(yes=yes)
+        return report
+
+    if component == "postgis":
+        report["postgis"] = _setup_postgis_local(yes=yes)
+        return report
+
     report["steps"].append(
-        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | all)"}
+        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | spatialite | postgis | all)"}
     )
     return report
 
@@ -273,9 +566,97 @@ def _setup_obsidian(ask: bool = True, yes: bool = False) -> dict[str, Any]:
     if not ok:
         return {"estado": "omitido"}
 
-    url = input(f"URL del plugin MCP Obsidian [http://127.0.0.1:27200/mcp]: ").strip() or "http://127.0.0.1:27200/mcp"
+    url = input("URL del plugin MCP Obsidian [http://127.0.0.1:27200/mcp]: ").strip() or "http://127.0.0.1:27200/mcp"
     token = getpass.getpass("API key del plugin Obsidian (no se muestra): ").strip()
     if not token:
         return {"estado": "sin_token"}
     config.set_obsidian(url=url, token=token)
     return {"url": url, "token": "configurado"}
+
+
+def install_obsidian_app() -> dict[str, Any]:
+    """Descarga e inicia el instalador de Obsidian Desktop desde GitHub releases.
+
+    Multiplataforma: baja el asset adecuado de la última release de
+    obsidianmd/obsidian-releases (`.exe` Windows, `.dmg` macOS, `.AppImage`
+    Linux) y lo lanza con el comando del SO (os.startfile / open / xdg-open).
+    Devuelve un reporte con estado: instalador_lanzado | descargado |
+    no_soportado | fallo_api | sin_instalador | fallo_descarga.
+    """
+    import json
+    import urllib.request
+
+    if _is_win():
+        ext, launcher = ".exe", "startfile"
+    elif sys.platform == "darwin":
+        ext, launcher = ".dmg", "open"
+    elif sys.platform.startswith("linux"):
+        ext, launcher = ".AppImage", "xdg-open"
+    else:
+        return {"estado": "no_soportado", "detalle": f"SO no soportado: {sys.platform}"}
+
+    api = "https://api.github.com/repos/obsidianmd/obsidian-releases/releases/latest"
+    try:
+        with urllib.request.urlopen(api, timeout=30) as resp:
+            release = json.load(resp)
+    except Exception as exc:  # noqa: BLE001
+        return {"estado": "fallo_api", "detalle": str(exc)}
+
+    tag = release.get("tag_name", "")
+    assets = release.get("assets", [])
+    instalador = next((a for a in assets if a["name"].lower().endswith(ext)), None)
+    if not instalador:
+        return {"estado": "sin_instalador", "release": tag, "ext": ext}
+
+    url = instalador.get("browser_download_url", "")
+    dest = user_home() / "cache" / instalador["name"]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        urllib.request.urlretrieve(url, dest)  # noqa: S310
+    except Exception as exc:  # noqa: BLE001
+        return {"estado": "fallo_descarga", "detalle": str(exc), "url": url}
+
+    if launcher == "startfile":
+        try:
+            os.startfile(str(dest))  # type: ignore[attr-defined]  # Windows only
+        except OSError:
+            return {"estado": "descargado", "archivo": str(dest), "release": tag}
+        return {"estado": "instalador_lanzado", "archivo": str(dest), "release": tag}
+
+    # Unix: abrir con el launcher del SO (open / xdg-open). En headless solo se descarga.
+    if not shutil.which(launcher):
+        return {"estado": "descargado", "archivo": str(dest), "release": tag}
+    code, _ = _run([launcher, str(dest)])
+    if code != 0:
+        return {"estado": "descargado", "archivo": str(dest), "release": tag}
+    return {"estado": "instalador_lanzado", "archivo": str(dest), "release": tag}
+
+
+def save_obsidian_note(estado: str, release: str = "", exe: str = "") -> dict[str, Any]:
+    """Guarda una nota de instalación de Obsidian en el cerebro BASE y de APRENDIZAJE.
+
+    Escribe `obsidian_instalado.md` en `memoria/` de ambos cerebros
+    (atlas_ai/builtin_knowledge/memoria y ~/.atlasai/brain_learning/memoria).
+    """
+    from datetime import datetime
+
+    from atlas_ai.paths import brain_learning_dir, builtin_knowledge_dir
+    from atlas_ai.tools import knowledge
+
+    knowledge.ensure_brains()
+    note = (
+        "# Obsidian instalado\n\n"
+        f"- Fecha: {datetime.now().isoformat(timespec='seconds')}\n"
+        f"- Estado: {estado}\n"
+        f"- Release: {release or 'n/a'}\n"
+        f"- Instalador: {exe or 'n/a'}\n\n"
+        "Los plugins de Obsidian (markitdown y MCP Connector) deben instalarse "
+        "manualmente desde Community Plugins dentro de Obsidian.\n"
+    )
+    guardados: list[str] = []
+    for memoria in (builtin_knowledge_dir() / "memoria", brain_learning_dir() / "memoria"):
+        memoria.mkdir(parents=True, exist_ok=True)
+        destino = memoria / "obsidian_instalado.md"
+        destino.write_text(note, encoding="utf-8")
+        guardados.append(str(destino))
+    return {"estado": "nota_guardada", "archivos": guardados}

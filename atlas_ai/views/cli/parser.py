@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (uv|deps|graphify|obsidian|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (uv|deps|graphify|obsidian|spatialite|postgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
     inst.add_argument("--no-obsidian", action="store_true",
@@ -37,6 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("deps", "Instala las dependencias del repo (uv sync / pip install -e .)"),
         ("graphify", "Instala graphify (binario + skill en clientes LLM)"),
         ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
+        ("spatialite", "Instala/activa mod_spatialite (SpatiaLite) para SQLite"),
+        ("postgis", "Activa PostGIS en un PostgreSQL local (pide credenciales)"),
         ("all", "Todo lo anterior (equivalente al install clásico)"),
     ):
         _sp = inst_sub.add_parser(_name, help=_help)
@@ -49,10 +51,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     init = sub.add_parser(
         "init",
-        help="Inicializa AtlasAI por primera vez (obligatorio): perfil ~/.atlasai/, graphify, clientes LLM y Obsidian",
+        help="Inicializa AtlasAI por primera vez (obligatorio): perfil ~/.atlasai/, graphify, clientes LLM y PostGIS",
     )
-    init.add_argument("-y", "--yes", action="store_true", help="Modo no interactivo con valores por defecto")
-    init.add_argument("--no-obsidian", action="store_true", help="No pedir el vault de Obsidian")
+    init.add_argument("--default", action="store_true", dest="default_flag",
+                      help="Modo automático con valores por defecto: sin preguntar "
+                           "-> Paso1 carpetas, Paso2 todos los LLM detectados, Paso3 cerebros, "
+                           "Paso4 graphify, Paso5 spatialite, Paso6 postgis")
 
     setup = sub.add_parser("setup", help="Gestiona clientes LLM: list | --auto escribe | --remove quita | muestra JSON")
     setup_sub = setup.add_subparsers(dest="action", required=False)
@@ -182,6 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     ui = sub.add_parser("ui", help="Abre el panel FastAPI de administración (dashboard + consola en vivo)")
     ui.add_argument("--port", type=int, default=8787)
+
+    upd = sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
+    upd.add_argument("path", nargs="?", default=".", help="Carpeta a indexar (default: repo raíz)")
 
     return p
 

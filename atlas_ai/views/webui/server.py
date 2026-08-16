@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from atlas_ai.paths import logs_dir
+from atlas_ai.paths import graphify_out_dir, logs_dir
 from atlas_ai.tools import console, projects
 from atlas_ai.views.webui import registry
 from atlas_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
@@ -83,6 +83,22 @@ async def api_views() -> JSONResponse:
          "title": v["title"], "crumb": v["crumb"]}
         for v in registry.all_views()
     ])
+
+
+@app.get("/api/graph")
+async def api_graph() -> FileResponse:
+    """Sirve el HTML del grafo de conocimiento (graphify-out/graph.html)."""
+    p = graphify_out_dir() / "graph.html"
+    if not p.exists():
+        return JSONResponse({"error": "grafo no generado"}, status_code=404)
+    return FileResponse(str(p), media_type="text/html")
+
+
+@app.get("/api/telemetry")
+async def api_telemetry() -> JSONResponse:
+    """Telemetría ligera del sistema (CPU, memoria, nodos) para el topbar.
+    Sin dependencias externas: usa stdlib (os/ctypes) si psutil no está."""
+    return JSONResponse(_telemetry())
 
 
 @app.get("/api/view/{key}")
@@ -780,6 +796,70 @@ async def api_upload(
         pass
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
                         "created": False, "files": names})
+
+
+_TEL_LAST: dict[str, float] = {"t": 0.0, "c": 0.0, "lat": 0.0}
+
+
+def _cpu_percent() -> float:
+    """% de CPU del proceso (user+system) desde la última llamada. Sin psutil."""
+    import time
+
+    now = time.monotonic()
+    u, s = os.times()[:2]
+    cur = u + s
+    dt = now - _TEL_LAST["t"]
+    dc = cur - _TEL_LAST["c"]
+    _TEL_LAST["t"], _TEL_LAST["c"] = now, cur
+    if dt <= 0 or dc < 0:
+        return 0.0
+    return round(min(100.0, dc / dt * 100.0), 1)
+
+
+def _mem_info() -> dict[str, Any]:
+    """Memoria del sistema {used_gb, total_gb} con stdlib (ctypes en Windows)."""
+    if os.name == "nt":
+        import ctypes
+
+        try:
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                total = stat.ullTotalPhys / 1024 ** 3
+                used = (stat.ullTotalPhys - stat.ullAvailPhys) / 1024 ** 3
+                return {"used_gb": round(used, 1), "total_gb": round(total, 1)}
+        except Exception:  # noqa: BLE001
+            pass
+    return {"used_gb": None, "total_gb": None}
+
+
+def _telemetry() -> dict[str, Any]:
+    """CPU %, memoria usada/total y conteo de nodos vivos del sistema."""
+    try:
+        import psutil  # noqa: PLC0415
+
+        mem = psutil.virtual_memory()
+        return {
+            "cpu": round(psutil.cpu_percent(interval=0.2), 1),
+            "mem_used": round(mem.used / 1024 ** 3, 1),
+            "mem_total": round(mem.total / 1024 ** 3, 1),
+        }
+    except ImportError:
+        mem = _mem_info()
+        return {"cpu": _cpu_percent(), "mem_used": mem["used_gb"], "mem_total": mem["total_gb"]}
 
 
 def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:

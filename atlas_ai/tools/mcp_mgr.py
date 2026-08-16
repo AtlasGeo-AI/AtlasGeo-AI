@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -261,18 +262,26 @@ def _kill_mcp_processes(path: Path) -> None:
 
     Solo afecta a procesos cuyo cmdline contenga la ruta del MCP (p. ej. los
     subprocesos lanzados por el gateway con cwd dentro de la carpeta). Nunca
-    toca procesos de otros proyectos. Una sola invocación de PowerShell mata
-    todos los procesos coincidentes de una vez (rápido; antes se lanzaba un
-    PowerShell por PID y se hacía polling, por eso el comando se congelaba).
+    toca procesos de otros proyectos. Multiplataforma: usa PowerShell en
+    Windows y pgrep/pkill en Unix.
     """
-    root = str(path).lower()
+    root = str(path)
     try:
-        subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root}*' }} | "
-             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-        )
+        if os.name == "nt":
+            subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root.lower()}*' }} | "
+                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            )
+        else:
+            if not shutil.which("pkill"):
+                return
+            # pgrep -f lista pids por cmdline; pkill -f mata por cmdline.
+            subprocess.run(
+                ["pkill", "-f", str(root)],
+                capture_output=True, text=True, errors="replace", timeout=30,
+            )
     except (OSError, subprocess.SubprocessError):
         pass
     time.sleep(0.4)

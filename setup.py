@@ -20,7 +20,7 @@ from pathlib import Path
 
 from atlas_ai.paths import (
     generated_scripts_dir,
-    graphify_data_dir,
+    graphify_out_dir,
     logs_dir,
     repo_root,
 )
@@ -38,7 +38,7 @@ except ImportError:
 SKILLS_PATH = str(REPO_ROOT / "atlas_ai" / "builtin_skills")
 SCRIPTS_PATH = str(generated_scripts_dir())
 OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
-GRAPHIFY_OUT_PATH = str(graphify_data_dir())
+GRAPHIFY_OUT_PATH = str(graphify_out_dir())
 LOGS_PATH = str(logs_dir())
 
 BUILTIN = REPO_ROOT / "atlas_ai" / "builtin_mcps"

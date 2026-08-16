@@ -148,9 +148,9 @@ def find_conda() -> Path:
             return candidate
 
     raise SetupError(
-        "conda.exe not found. Set ARCGIS_CONDA_EXE to the full path of "
+        "conda not found. Set ARCGIS_CONDA_EXE to the full path of "
         r"ArcGIS Pro's conda (e.g. C:\Program Files\ArcGIS\Pro\bin\Python"
-        r"\Scripts\conda.exe)."
+        r"\Scripts\conda.exe or the conda binary of the arcgispro-py3 env)."
     )
 
 

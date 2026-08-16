@@ -99,8 +99,7 @@ function openConsole(jobId) {
   $('#console-title').textContent = 'Ejecutando...';
   $('#console-status').textContent = 'job ' + jobId;
   const dot = $('#console-dot');
-  dot.style.background = 'var(--brand)';
-  dot.classList.add('running');
+  if (dot) { dot.style.background = 'var(--brand)'; dot.classList.add('running'); }
   $('#console-body').innerHTML = '';
   if (es) es.close();
   activeJob = jobId;
@@ -109,10 +108,10 @@ function openConsole(jobId) {
   es.addEventListener('done', ev => {
     const d = JSON.parse(ev.data);
     es.close(); es = null;
-    dot.classList.remove('running');
+    if (dot) dot.classList.remove('running');
     $('#console-title').textContent = d.status === 'success' ? 'Completado' : 'Error';
     $('#console-status').textContent = d.status;
-    dot.style.background = d.status === 'error' ? 'var(--err)' : 'var(--brand)';
+    if (dot) dot.style.background = d.status === 'error' ? 'var(--err)' : 'var(--brand)';
     setTimeout(refresh, 350);
     setTimeout(openLiveLog, 900); // vuelve al registro en vivo
   });
@@ -129,8 +128,8 @@ function openLiveLog() {
   $('#console-title').textContent = 'Registro en vivo';
   $('#console-status').textContent = 'logs/*.log';
   const dot = $('#console-dot');
-  dot.style.background = 'var(--brand)';
-  dot.classList.remove('running');
+  if (dot) dot.style.background = 'var(--brand)';
+  if (dot) dot.classList.remove('running');
   $('#console-body').innerHTML = '';
   liveEs = new EventSource('/api/logs/stream?lines=60');
   liveEs.addEventListener('line', ev => {
@@ -216,10 +215,10 @@ function bindView() {
     if (!paths || !paths.length) return;
     await startJob('add-spatial-dbs', { files: paths });
   }));
-  // PostGIS: Explorar de Windows — detecta tipo (BD local / .pgpass / .ini)
+  // PostGIS: Explorar carpeta — detecta tipo (BD local / .pgpass / .ini)
   $('#view').querySelectorAll('button[data-pick-conn]').forEach(b => b.addEventListener('click', async () => {
     const paths = await openFilePicker({
-      title: b.dataset.pickLabel || 'Explorar de Windows',
+      title: b.dataset.pickLabel || 'Explorar carpeta',
       filter: 'Archivos de conexión y BDs|*.pgpass;*.ini;*.conf;*.cfg;*.txt;*.sqlite;*.sqlite3;*.db;*.gpkg;*.gdb;*.spatialite|Todos los archivos|*.*',
       multiselect: true,
     });
@@ -260,6 +259,9 @@ function bindView() {
   }));
   $('#view').querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path, 'explorer');
+  }));
+  $('#view').querySelectorAll('button[data-graph-open]').forEach(b => b.addEventListener('click', () => {
+    window.open('/api/graph', '_blank');
   }));
   // Drag & drop zone de la vista Archivos (subida real de archivos/carpetas)
   const dz = $('#view').querySelector('#dropzone');
@@ -642,7 +644,68 @@ document.addEventListener('DOMContentLoaded', async () => {
   state = await api('/api/state');
   bindChips();
   openLiveLog(); // consola abierta con el registro en vivo desde el inicio
+  initGlobalSearch();
+  startTelemetry();
 });
+
+/* ----------------------------- Telemetría -------------------------------- */
+async function startTelemetry() {
+  // Refresco del topbar: CPU / MEM desde /api/telemetry (sin psutil: stdlib).
+  // Los pills de telemetría tienen la estructura <i class="dot"></i><span class="txt">…</span>;
+  // el setter actualiza solo el .txt para no borrar el dot "live".
+  const set = (id, v) => { const el = $(id); if (!el) return; const t = el.querySelector('.txt'); (t || el).textContent = v; };
+  const tick = async () => {
+    const t0 = performance.now();
+    let d = {};
+    try { d = await api('/api/telemetry'); } catch (e) { /* topbar opcional */ }
+    const lat = Math.round(performance.now() - t0);
+    set('#tel-cpu', 'CPU: ' + (d.cpu != null ? d.cpu + '%' : '--'));
+    set('#tel-mem', 'MEM: ' + (d.mem_used != null ? (d.mem_total != null
+      ? d.mem_used + ' / ' + d.mem_total + ' GB' : d.mem_used + ' GB') : '--'));
+    const latEl = $('#tel-lat');
+    set('#tel-lat', 'LAT: ' + lat + ' ms');
+    if (latEl) latEl.className = 'tel ' + (lat < 120 ? 'ok' : lat < 400 ? 'warn' : 'err');
+  };
+  tick();
+  setInterval(tick, 5000);
+}
+
+/* ----------------------------- Búsqueda global --------------------------- */
+function initGlobalSearch() {
+  const input = $('#global-search');
+  const drop = $('#search-drop');
+  if (!input || !drop) return;
+
+  const search = debounce(async () => {
+    const q = input.value.trim();
+    if (!q) { drop.hidden = true; drop.innerHTML = ''; return; }
+    let html = '<div class="s-empty">Buscando…</div>';
+    drop.innerHTML = html; drop.hidden = false;
+    try {
+      const d = await api('/api/search?q=' + encodeURIComponent(q));
+      const files = (d.files || []).slice(0, 12);
+      if (!files.length) { html = '<div class="s-empty">Sin resultados.</div>'; }
+      else {
+        html = files.map(f =>
+          `<button class="s-item" data-open="${esc(f.abs_path)}"><span class="i">${fmtBytes(f.size)}</span>${esc(f.path)}</button>`
+        ).join('');
+      }
+    } catch (e) { html = '<div class="s-empty">' + esc(e.message) + '</div>'; }
+    drop.innerHTML = html; drop.hidden = false;
+    drop.querySelectorAll('.s-item').forEach(b => b.addEventListener('click', async () => {
+      await openFile(b.dataset.open);
+      drop.hidden = true; input.value = '';
+    }));
+  }, 250);
+
+  input.addEventListener('input', search);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { loadView('files'); drop.hidden = true; }
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.search-wrap')) { drop.hidden = true; }
+  });
+}
 
 $('#refresh').addEventListener('click', async () => { await refresh(); toast('Estado actualizado'); });
 $('#log-btn').addEventListener('click', () => openLiveLog());

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from atlas_ai.paths import (
     generated_scripts_dir,
-    graphify_data_dir,
+    graphify_out_dir,
     logs_dir,
     repo_root,
 )
@@ -81,7 +81,7 @@ def _obsidian_vault_path() -> str:
 SKILLS_PATH = str(repo_root() / "atlas_ai" / "builtin_skills")
 SCRIPTS_PATH = str(generated_scripts_dir())
 OBSIDIAN_VAULT_PATH = _obsidian_vault_path()
-GRAPHIFY_OUT_PATH = str(graphify_data_dir())
+GRAPHIFY_OUT_PATH = str(graphify_out_dir())
 LOGS_PATH = str(logs_dir())
 
 

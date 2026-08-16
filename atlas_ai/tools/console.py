@@ -241,7 +241,7 @@ async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
         raise SystemExit(f"plataformas no soportadas: {unknown}")
     bin_path = shutil.which("graphify")
     if not bin_path:
-        raise SystemExit("graphify no está en el PATH (uv tool install graphify)")
+        raise SystemExit("graphify no está en el PATH (uv tool install graphifyy)")
     for pl in plats:
         job.emit("sys", f"Instalando skill graphify en {pl}...")
         code = await _exec([bin_path, "install", "--platform", pl], REPO_ROOT, job)

@@ -28,10 +28,11 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("logs", "Historial de ejecuciones y errores del sistema"),
     ("workspace", "Área de trabajo del usuario (proyectos y catálogos)"),
     ("generated_scripts", "Scripts autogenerados y validados por el agente"),
-    ("graphify_data", "Índices del grafo de conocimiento (cerebro de usuario)"),
     ("mcps", "Servidores MCP de terceros descargados por el usuario"),
     ("skills", "Habilidades y prompts personalizados del usuario"),
     ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
+    ("graphify-out", "Grafo de conocimiento del usuario (runtime, externo al repo)"),
+    ("binarios", "Binarios descargados del sistema (mod_spatialite, etc.)"),
 )
 
 # Archivos de perfil que no son carpetas.
@@ -54,8 +55,13 @@ def repo_root() -> Path:
 
 
 def graphify_out_dir() -> Path:
-    """Carpeta de salida del grafo de conocimiento en el repo (graphify-out/)."""
-    return repo_root() / "graphify-out"
+    """Carpeta de salida del grafo de conocimiento del usuario (~/.atlasai/graphify-out).
+
+    Vive en el perfil (runtime, externo al repo) porque con `uv tool install`
+    Atlas queda como un solo .exe y no hay repo que indexar. El repo tiene un
+    graphify-out/ de desarrollo; el grafo real del usuario se genera aquí.
+    """
+    return user_home() / "graphify-out"
 
 
 def profile_path() -> Path:
@@ -86,10 +92,6 @@ def generated_scripts_dir() -> Path:
     return user_home() / "generated_scripts"
 
 
-def graphify_data_dir() -> Path:
-    return user_home() / "graphify_data"
-
-
 def user_mcps_dir() -> Path:
     return user_home() / "mcps"
 
@@ -101,6 +103,15 @@ def user_skills_dir() -> Path:
 def brain_learning_dir() -> Path:
     """Cerebro de aprendizaje del usuario (~/.atlasai/brain_learning/)."""
     return user_home() / "brain_learning"
+
+
+def binarios_dir() -> Path:
+    """Carpeta de binarios descargados del sistema (~/.atlasai/binarios/).
+
+    Aquí se guarda mod_spatialite (extensión SpatiaLite para SQLite) que el
+    motor de persistencia carga con conn.load_extension() de forma transparente.
+    """
+    return user_home() / "binarios"
 
 
 def builtin_mcps_dir() -> Path:

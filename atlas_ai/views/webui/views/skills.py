@@ -40,7 +40,7 @@ def render(state: dict[str, Any]) -> str:
   <div class="card"><h3>Instalar skill</h3>
     <p class="sub">Nombre (de skills/), ruta a carpeta con SKILL.md, <b>o URL de GitHub</b>.</p>
     <form data-kind="install-skill">
-      <input name="name_or_path" placeholder="spatial_ml · C:/mi-skill · https://github.com/user/skill" required>
+      <input name="name_or_path" placeholder="spatial_ml · /ruta/a/mi-skill · https://github.com/user/skill" required>
       <button class="primary">Instalar skill</button>
     </form></div>
   <div class="card"><h3>Skills registrados</h3>

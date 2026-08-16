@@ -674,7 +674,7 @@ async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
     if not spatial.spatialite_enabled() and (
         "ST_" in args["sql"].upper()
     ):
-        payload["aviso"] = "mod_spatialite no encontrado; instala la extension en C:/OSGeo4W/bin o define MOD_SPATIALITE."
+        payload["aviso"] = "mod_spatialite no encontrado; ejecuta 'atlas-ai install spatialite' o define MOD_SPATIALITE."
     return {
         "isError": False,
         "content": [
@@ -861,6 +861,8 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
             "brain_learning_memoria": str(learning / "memoria"),
             "brain_learning_docs": str(learning / "docs"),
             "graphify_out": str(GRAPHIFY_OUT_PATH),
+            "binarios": str(spatial.binarios_dir()),
+            "mod_spatialite": spatial._ext_path() or "",
         },
         "_nota": (
             "GUARDAR EN EL CEREBRO DE ATLAS (opciones recomendadas): "

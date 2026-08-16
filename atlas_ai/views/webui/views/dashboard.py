@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import code, empty, esc
+from atlas_ai.views.webui.helpers import code, empty, esc, icons_svg
 from atlas_ai.views.webui.registry import view
 
 
@@ -30,15 +30,16 @@ def render(state: dict[str, Any]) -> str:
                   else empty("sin skill instalado en clientes"))
 
     kpis = [
-        ("Skills", len(state.get("skills") or []), "ok"),
-        ("MCPs", len(state.get("mcps") or []), ""),
-        ("BDs", len(state.get("spatial_dbs") or []) + len(state.get("postgis_conns") or []), ""),
-        ("Workspaces", len(state.get("workspaces") or []), ""),
-        ("Proyectos", len(state.get("projects") or []), ""),
+        ("Skills", len(state.get("skills") or []), "ok", "auto_stories"),
+        ("MCPs", len(state.get("mcps") or []), "", "dns"),
+        ("BDs", len(state.get("spatial_dbs") or []) + len(state.get("postgis_conns") or []), "", "database"),
+        ("Workspaces", len(state.get("workspaces") or []), "", "workspaces"),
+        ("Proyectos", len(state.get("projects") or []), "", "account_tree"),
     ]
     kpi_html = "".join(
-        f'<div class="kpi"><div class="n {cls}">{n}</div><div class="l">{label}</div></div>'
-        for label, n, cls in kpis
+        f'<div class="kpi"><div class="kpi-head"><span class="l">{esc(label)}</span>'
+        f'{icons_svg(icon)}</div><div class="n {cls}">{n}</div></div>'
+        for label, n, cls, icon in kpis
     )
 
     return f"""
