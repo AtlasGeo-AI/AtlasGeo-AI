@@ -60,7 +60,9 @@ def _launch(runner: str) -> tuple[str, list[str]]:
         uv = shutil.which("uv")
         if uv is None:
             raise SystemExit(
-                "uv no está en el PATH. Instálalo con: powershell -c 'irm https://astral.sh/uv/install.ps1 | iex'"
+                "uv no está en el PATH. Instálalo con 'atlas-ai install uv' "
+                "(Windows: irm https://astral.sh/uv/install.ps1 | iex; "
+                "Linux/macOS: curl -LsSf https://astral.sh/uv/install.sh | sh)"
             )
         return uv, ["run", "--quiet", str(GATEWAY_PATH)]
     return sys.executable or "python", [str(GATEWAY_PATH)]
@@ -971,17 +973,34 @@ def autoconfigure(
     runner: str = "venv",
     target: str | None = None,
 ) -> dict[str, Any]:
-    """Modo automatico: escribe el JSON MCP del gateway en el archivo detectado."""
+    """Modo automatico: escribe el JSON MCP del gateway en el archivo detectado.
+
+    Solo escribe en clientes realmente instalados (binario en el PATH, perfil de
+    la app, o config existente). Nunca crea carpetas de clientes inexistentes.
+    """
     payload = build_gateway_mcp(runner)
     report: dict[str, Any] = {"payload": payload, "written": [], "skipped": []}
 
     names = [client] if client else list(CLIENTS)
+    detected = detect()
     for name in names:
         spec = CLIENTS[name]
         candidates = spec["targets"]()
-        path = Path(target) if target and name == client else next(
-            (p for p in candidates if p.exists()), candidates[0]
+        info = detected.get(name, {})
+        exists = bool(
+            info.get("bin_detected")
+            or info.get("installed")
+            or info.get("config_existing")
         )
+        if target and name == client:
+            path = Path(target)
+        elif not exists:
+            reason = ("sin binario, perfil o config detectados; no se crea "
+                      "una carpeta de un cliente no instalado")
+            report["skipped"].append({name: reason})
+            continue
+        else:
+            path = next((p for p in candidates if p.exists()), candidates[0])
         try:
             res = write_client_config(name, payload, path)
             report["written"].append({name: res})

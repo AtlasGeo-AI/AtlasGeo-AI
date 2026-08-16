@@ -101,8 +101,11 @@ def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = ""
 
 
 def icons_svg(name: str) -> str:
-    from atlas_ai.views.webui.icons import SVG_BODY
+    """Ícono del nav: glifo Material Symbols (diseño Stitch) con fallback SVG."""
+    from atlas_ai.views.webui.icons import GLYPHS, SVG_BODY
 
+    if name in GLYPHS:
+        return f'<span class="material-symbols-outlined">{GLYPHS[name]}</span>'
     body = SVG_BODY.get(name, SVG_BODY.get("system", ""))
     return ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
             'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'

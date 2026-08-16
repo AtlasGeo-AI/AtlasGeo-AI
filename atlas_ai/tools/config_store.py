@@ -38,6 +38,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "spatial_dbs": {},
     "postgis_conns": {},
     "brains": {"base": "", "learning": "", "mode": "development"},
+    "mod_spatialite": "",
 }
 
 
@@ -115,6 +116,7 @@ class AtlasConfig:
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
         merged.setdefault("brains", {"base": "", "learning": "", "mode": "development"})
+        merged.setdefault("mod_spatialite", "")
         return merged
 
     def save(self, data: dict[str, Any]) -> str:
@@ -268,6 +270,16 @@ class AtlasConfig:
             self.save(data)
             return True
         return False
+
+    # ---------------------------------------------------- mod_spatialite
+
+    def get_mod_spatialite(self) -> str:
+        return str(self.load().get("mod_spatialite", "") or "")
+
+    def set_mod_spatialite(self, path: str) -> str:
+        data = self.load()
+        data["mod_spatialite"] = str(Path(path).resolve()) if path else ""
+        return self.save(data)
 
     # ------------------------------------------------------ Workspaces
 

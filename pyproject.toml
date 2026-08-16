@@ -36,6 +36,7 @@ dependencies = [
     "mcp[cli]>=1.29.0",
     "python-dotenv>=1.0.0",
     "uvicorn[standard]>=0.52.1",
+    "py7zr>=0.21.0",
 ]
 
 [project.scripts]
@@ -48,7 +49,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["atlas_ai"]
+artifacts = [
+    "atlas_ai/builtin_skills/**/*",
+    "atlas_ai/builtin_knowledge/**/*"
+]
 
-[tool.hatch.build.force-include]
-"atlas_ai/builtin_skills" = "atlas_ai/builtin_skills"
-"atlas_ai/builtin_knowledge" = "atlas_ai/builtin_knowledge"

@@ -40,7 +40,7 @@ def render(state: dict[str, Any]) -> str:
   <div class="card"><h3>Instalar MCP</h3>
     <p class="sub">Se descargará (~/.atlasai/mcps), se limpiará y se activará en el gateway.</p>
     <form data-kind="install-mcp">
-      <input name="source" placeholder="https://github.com/usuario/repo o C:/ruta/mcp" required>
+      <input name="source" placeholder="https://github.com/usuario/repo o /ruta/al/mcp" required>
       <input name="name" placeholder="nombre (opcional, default: del origen)">
       <button class="primary">Descargar e instalar</button>
     </form></div>

@@ -35,6 +35,7 @@ from atlas_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_skill,
     _cmd_spatialite,
     _cmd_ui,
+    _cmd_update,
     _cmd_use,
     _cmd_workspace,
 )
@@ -60,6 +61,7 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "rm-workspace": _cmd_rm_workspace,
         "project": _cmd_project,
         "workspace": _cmd_workspace,
+        "update": _cmd_update,
         "ui": _cmd_ui,
     }
     dispatch[name](args)
@@ -70,8 +72,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    print(ux.banner())
     if args.command is None:
-        print(ux.banner())
         return
     _run_command(args.command, args)
 

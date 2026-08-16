@@ -21,6 +21,15 @@ python atlas-ai.py <comando> [parámetros]
 
 > Sin argumentos abre el **menú interactivo** (todas las opciones de abajo, guiado).
 
+> **MULTIPLATAFORMA:** AtlasAI funciona igual en **Windows, Linux y macOS**. Todo lo que
+> depende del SO se resuelve automáticamente: rutas del perfil (`~/.atlasai` vía
+> `Path.home()`), instalación de uv (PowerShell en Windows, `curl | sh` en Unix),
+> SpatiaLite (descarga de Gaia-SINS en Windows, gestor de paquetes del sistema en
+> Linux/macOS), detección de PostgreSQL (PATH o rutas típicas de cada SO), instalador
+> de Obsidian (`.exe`/`.dmg`/`.AppImage`) y apertura de archivos en la Web UI
+> (`os.startfile`/`open`/`xdg-open`). Los binarios de ArcGIS Pro (MCP de fábrica) solo
+> existen en Windows por ser producto ESRI.
+
 ---
 
 ## 1. Entorno y detección
@@ -43,25 +52,34 @@ atlas-ai install uv                  # instala uv (si falta)
 atlas-ai install deps                # dependencias del repo (uv sync / pip install -e .)
 atlas-ai install graphify            # graphify (binario + skill en clientes LLM)
 atlas-ai install obsidian            # configura Obsidian (URL del plugin + API key)
+atlas-ai install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasai/binarios/
+atlas-ai install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
 atlas-ai install all --yes           # todo, sin preguntar
 atlas-ai install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`uv | deps | graphify | obsidian | all`**: componente a instalar (default `all`).
+- **`uv | deps | graphify | obsidian | spatialite | postgis | all`**: componente a instalar (default `all`).
 - **`--yes`**: auto-aceptar confirmaciones.
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
 ### `init`
-Asistente de inicialización por primera vez (obligatorio): perfil `~/.atlasai/`, graphify, clientes LLM, cerebros de conocimiento y Obsidian. Si omites algo, complétalo luego con `atlas-ai install <componente>`.
+Asistente de inicialización por primera vez (obligatorio), en 6 pasos:
+
+1. **1/6 Perfil** — crea `~/.atlasai/` y sus carpetas (generated_scripts, logs, brain_learning, ...).
+2. **2/6 Clientes LLM** — detecta e inyecta el MCP `atlas-gateway` en cada cliente LLM **instalado** (no crea carpetas de clientes inexistentes).
+3. **3/6 Cerebros** — crea los dos cerebros (BASE + APRENDIZAJE) y fija el modo de aprendizaje (development|production).
+4. **4/6 Graphify** — instala el skill de graphify en los clientes LLM del Paso 2 y genera el grafo del perfil (`~/.atlasai/graphify-out`).
+5. **5/6 SpatiaLite** — instala `mod_spatialite`: en Windows lo descarga a `~/.atlasai/binarios/`; en Linux/macOS lo detecta en rutas del sistema o lo instala con el gestor de paquetes (`apt-get`/`dnf`/`pacman`/`brew`...).
+6. **6/6 PostGIS** — detecta PostgreSQL local (PATH o rutas típicas de cada SO) y activa PostGIS (pide credenciales); si no hay, avisa.
+
+Al final guarda la configuración en `~/.atlasai/atlas_config.json` y deja un **mensaje recomendando instalar Obsidian** (https://obsidian.md) para la mejor memoria de Atlas (configúralo luego con `atlas-ai install obsidian`). Si omites algo, complétalo con `atlas-ai install <componente>`.
 
 ```bash
 atlas-ai init                  # asistente guiado
-atlas-ai init --yes            # valores por defecto (no interactivo)
-atlas-ai init --no-obsidian    # sin preguntar por el vault de Obsidian
+atlas-ai init --default        # mismo orden, SIN preguntar (valores por defecto)
 ```
 
-- **`--yes`**: modo no interactivo con valores por defecto.
-- **`--no-obsidian`**: no pedir el vault de Obsidian.
+- **`--default`**: modo no interactivo con valores por defecto; configura TODOS los clientes LLM detectados y, al final, muestra el resumen de configuración manual pendiente (credenciales PostGIS si faltan) y la recomendación de instalar Obsidian.
 
 ### `setup`
 Gestiona el cliente(s) LLM con el JSON MCP del gateway: muestra el JSON exacto por cliente (default), lista, escribe con `--auto` o lo quita con `--remove`.
@@ -296,18 +314,30 @@ atlas-ai brains import brain_base.zip           # importa un cerebro BASE entren
 
 Gestiona el frontend de conocimiento graphify (instala el skill en clientes LLM y actualiza el grafo).
 
+El grafo de conocimiento del perfil vive en `~/.atlasai/graphify-out/` (runtime, no versionado); el del repo (`graphify-out/`) es solo para desarrollo.
+
 ```bash
 atlas-ai graphify install                     # instala el skill en todos los clientes
 atlas-ai graphify install claude opencode     # solo estas plataformas
 atlas-ai graphify rm opencode                 # desinstala de una plataforma
 atlas-ai graphify list                        # plataformas con graphify instalado
-atlas-ai graphify update                      # actualiza el grafo (graphify update .)
+atlas-ai graphify update                      # actualiza el grafo del perfil (~/.atlasai/graphify-out)
 ```
 
 - **`install [platforms...]`**: instala el skill de graphify (default: todos).
 - **`rm [platforms...]`**: desinstala el skill.
 - **`list`**: lista plataformas con graphify instalado.
-- **`update`**: actualiza el grafo de conocimiento en `graphify-out/`.
+- **`update`**: actualiza el grafo de conocimiento en `~/.atlasai/graphify-out/` (indexa el perfil `~/.atlasai`).
+
+### `update`
+Actualiza el grafo de conocimiento de graphify para la ruta indicada (o el perfil `~/.atlasai` por defecto).
+
+```bash
+atlas-ai update                 # grafo del perfil (~/.atlasai/graphify-out) — default, también '.'
+atlas-ai update C:\ruta         # grafo para una ruta/proyecto concreto
+```
+
+- **`path`** (opcional): ruta a indexar (default: `.`/sin path = perfil `~/.atlasai`).
 
 ---
 
@@ -346,7 +376,7 @@ Para ver las herramientas disponibles del gateway, pásale un cliente LLM (ej. o
 .\.venv\Scripts\atlas-ai --help      # ver todos los comandos
 
 # 1. Inicializar y ver qué hay
-atlas-ai init --yes
+atlas-ai init --default          # todo con valores por defecto (o 'atlas-ai init' guiado)
 atlas-ai detect
 atlas-ai mcp list
 atlas-ai skill list

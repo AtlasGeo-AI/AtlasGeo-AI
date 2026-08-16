@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -66,15 +67,51 @@ def resolve_db_path(target: str) -> str:
     )
 
 
+def binarios_dir() -> Path:
+    """Carpeta de binarios descargados del sistema (~/.atlasai/binarios/)."""
+    from atlas_ai.paths import binarios_dir as _binarios_dir
+
+    return _binarios_dir()
+
+
 def _ext_path() -> str | None:
-    """Ruta de mod_spatialite (env MOD_SPATIALITE o fallbacks comunes)."""
+    """Ruta de mod_spatialite (env MOD_SPATIALITE -> config -> fallbacks comunes).
+
+    Multiplataforma: rutas típicas de Windows (OSGeo4W), macOS (Homebrew) y
+    Linux (/usr/lib con arquitectura). La extensión se carga con
+    conn.load_extension() de forma transparente.
+    """
     env = os.getenv("MOD_SPATIALITE", "").strip()
     if env and Path(env).is_file():
         return env
-    for candidate in (
-        Path("C:/OSGeo4W/bin/mod_spatialite.dll"),
-        Path("C:/OSGeo4W/bin/mod_spatialite"),
-    ):
+    try:
+        from atlas_ai.tools.config_store import AtlasConfig
+
+        cfg = AtlasConfig().get_mod_spatialite()
+        if cfg and Path(cfg).is_file():
+            return cfg
+    except Exception:  # noqa: BLE001
+        pass
+    if sys.platform == "win32":
+        candidates = (
+            Path("C:/OSGeo4W/bin/mod_spatialite.dll"),
+            Path("C:/OSGeo4W/bin/mod_spatialite"),
+        )
+    elif sys.platform == "darwin":
+        candidates = (
+            Path("/opt/homebrew/lib/mod_spatialite.dylib"),
+            Path("/usr/local/lib/mod_spatialite.dylib"),
+            Path("/opt/homebrew/opt/libspatialite/lib/mod_spatialite.dylib"),
+        )
+    else:  # Linux / *BSD
+        candidates = (
+            Path("/usr/lib/mod_spatialite.so"),
+            Path("/usr/lib/x86_64-linux-gnu/mod_spatialite.so"),
+            Path("/usr/lib/aarch64-linux-gnu/mod_spatialite.so"),
+            Path("/usr/local/lib/mod_spatialite.so"),
+            Path("/usr/lib64/mod_spatialite.so"),
+        )
+    for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
     return None

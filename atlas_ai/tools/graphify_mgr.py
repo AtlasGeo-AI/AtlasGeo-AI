@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from atlas_ai.tools.config_store import REPO_ROOT
-from atlas_ai.paths import graphify_out_dir
+from atlas_ai.paths import graphify_out_dir, user_home
 
 # Plataformas soportadas por `graphify install` (--platform).
 VALID_PLATFORMS = [
@@ -64,13 +64,19 @@ def _graphify_bin() -> str | None:
     return shutil.which("graphify")
 
 
-def _run(args: list[str]) -> tuple[int, str]:
+def _run(args: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> tuple[int, str]:
     bin_path = _graphify_bin()
     if bin_path is None:
         return -1, "graphify no está en el PATH"
+    run_env = None
+    if env:
+        import os
+
+        run_env = {**os.environ, **env}
     proc = subprocess.run(
         [bin_path, *args],
-        cwd=str(REPO_ROOT),
+        cwd=str(cwd or REPO_ROOT),
+        env=run_env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -110,11 +116,20 @@ def status() -> dict[str, Any]:
     }
 
 
+def register() -> dict[str, Any]:
+    """Registra el skill de graphify con el asistente LLM detectado (`graphify install`)."""
+    bin_path = _graphify_bin()
+    if bin_path is None:
+        return {"error": "graphify no está en el PATH."}
+    code, out = _run(["install"])
+    return {"code": code, "salida": out[:2000]}
+
+
 def install(platforms: list[str] | None = None) -> dict[str, Any]:
     """Instala el skill de graphify en los clientes LLM indicados."""
     bin_path = _graphify_bin()
     if bin_path is None:
-        return {"error": "graphify no está en el PATH. Instálalo con `uv tool install graphify`."}
+        return {"error": "graphify no está en el PATH. Instálalo con `uv tool install graphifyy`."}
     try:
         selected = _validate(_normalize(platforms))
     except ValueError as exc:
@@ -142,12 +157,22 @@ def uninstall(platforms: list[str] | None = None) -> dict[str, Any]:
     return report
 
 
-def update() -> dict[str, Any]:
-    """Actualiza el grafo de conocimiento (AST, sin LLM)."""
+def update(target: str | Path | None = None) -> dict[str, Any]:
+    """Actualiza el grafo de conocimiento del perfil de usuario (sin LLM).
+
+    Indexa la carpeta indicada (default: ~/.atlasai) y escribe el grafo en
+    ~/.atlasai/graphify-out via GRAPHIFY_OUT. Vive en el perfil porque con
+    `uv tool install` Atlas es un solo .exe: el contexto del LLM se genera
+    aquí, externo al repo, y se registra en el proyecto (GRAPHIFY_OUT_PATH).
+    """
     bin_path = _graphify_bin()
     if bin_path is None:
         return {"error": "graphify no está en el PATH."}
-    code, out = _run(["update", "."])
+    dest = str(target or user_home())
+    code, out = _run(
+        ["update", dest],
+        env={"GRAPHIFY_OUT": str(graphify_out_dir())},
+    )
     return {"code": code, "salida": out[:2000]}
 
 

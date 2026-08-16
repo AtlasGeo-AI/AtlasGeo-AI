@@ -23,7 +23,7 @@ def render(state: dict[str, Any]) -> str:
 
     status = (f'<p class="sub">Binary detectado en <code>{esc(g.get("bin"))}</code></p>'
               if g.get("available")
-              else '<p class="sub">Binary no detectado (instálalo con <code>uv tool install graphify</code>).</p>')
+              else '<p class="sub">Binary no detectado (instálalo con <code>uv tool install graphifyy</code>).</p>')
 
     def plats() -> str:
         installed = g.get("installed") or []

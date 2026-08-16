@@ -34,9 +34,9 @@ OUT_BUNDLE = REPO_ROOT / "arcgis-mcp-bridge.mcpb"
 
 
 def _pack(raw: Path) -> None:
-    cmd = f'npx -y @anthropic-ai/mcpb pack . "{raw}"'
-    print(f"$ {cmd}")
-    res = subprocess.run(cmd, cwd=REPO_ROOT, shell=True)
+    cmd = ["npx", "-y", "@anthropic-ai/mcpb", "pack", ".", str(raw)]
+    print("$ " + " ".join(cmd))
+    res = subprocess.run(cmd, cwd=REPO_ROOT)
     if res.returncode != 0 or not raw.exists():
         sys.exit("mcpb pack failed — is Node/npx installed and manifest valid?")
 

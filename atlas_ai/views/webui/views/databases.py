@@ -62,7 +62,7 @@ def render(state: dict[str, Any]) -> str:
 
   <div class="card"><h3>Conexión PostGIS</h3>
     <p class="sub">Servidor <b>remoto</b>: rellena los campos. Si tienes un archivo
-      <code>.pgpass</code>/<code>.ini</code> o una BD local, usa <b>Explorar de Windows</b>:
+      <code>.pgpass</code>/<code>.ini</code> o una BD local, usa <b>Explorar carpeta</b>:
       se rellenará solo o se registrará como BD espacial.</p>
     <form data-kind="add-postgis">
       <div class="half-grid">
@@ -77,8 +77,8 @@ def render(state: dict[str, Any]) -> str:
       <input name="password" type="password" placeholder="contraseña (opcional)">
       <div class="frow">
         <button class="primary">Registrar conexión</button>
-        <button type="button" class="ghost" data-pick-conn data-pick-label="Explorar de Windows">
-          Explorar de Windows…
+        <button type="button" class="ghost" data-pick-conn data-pick-label="Explorar carpeta">
+          Explorar carpeta…
         </button>
       </div>
     </form>
@@ -87,7 +87,7 @@ def render(state: dict[str, Any]) -> str:
 </div>
 {edit_tpl('edit-spatial-db', 'Guardar cambios', [
     {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre de la BD"},
-    {"name": "path", "label": "Ruta al archivo", "type": "text", "placeholder": "C:/ruta/bd.gpkg"},
+    {"name": "path", "label": "Ruta al archivo", "type": "text", "placeholder": "/ruta/a/bd.gpkg"},
 ], note="Cambia el nombre o la ruta de la BD espacial registrada.")}
 {edit_tpl('edit-postgis', 'Guardar cambios', [
     {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre de la conexión"},
