@@ -16,7 +16,6 @@ import asyncio
 import json
 import platform
 import shutil
-import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -30,12 +29,18 @@ from atlas_ai.paths import logs_dir, user_mcps_dir
 CREATE_NO_WINDOW = 0x08000000 if platform.system() == "Windows" else 0
 
 
-async def _exec(cmd: list[str], cwd: Path | None, job: "Job") -> int:
+async def _exec(cmd: list[str], cwd: Path | None, job: "Job", env: dict[str, str] | None = None) -> int:
     """Ejecuta un subproceso volcando su stdout/stderr al job, línea a línea."""
     job.emit("cmd", "> " + " ".join(cmd))
+    run_env = None
+    if env:
+        import os
+
+        run_env = {**os.environ, **env}
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         cwd=str(cwd) if cwd else None,
+        env=run_env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         creationflags=CREATE_NO_WINDOW,
@@ -73,7 +78,7 @@ async def h_install_mcp(job: "Job", p: dict[str, Any]) -> None:
 
     if re.match(r"^https?://", source):
         if not mcp_mgr._git_available():
-            raise SystemExit("git no está instalado. Instálalo para descargar MCPs desde GitHub.")
+            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
         tmp = MCP_DEST / f".{safe}_download"
         if tmp.exists():
             shutil.rmtree(tmp, ignore_errors=True)
@@ -138,6 +143,8 @@ async def h_update_mcp(job: "Job", p: dict[str, Any]) -> None:
     if not path.exists():
         raise SystemExit("carpeta faltante")
     if entry.get("source", "").startswith(("http://", "https://")):
+        if not mcp_mgr._git_available():
+            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
         job.emit("sys", f"git pull en {path}")
         code = await _exec(["git", "-C", str(path), "pull"], None, job)
         if code != 0:
@@ -177,9 +184,11 @@ async def h_install_skill(job: "Job", p: dict[str, Any]) -> None:
     if re.match(r"^https?://", name.strip()):
         # Instalar desde GitHub / URL git
         if not shutil.which("git"):
-            raise SystemExit("git no está instalado. Instálalo para descargar skills desde GitHub.")
+            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
         job.emit("sys", f"Descargando skill desde {name} (git clone --depth 1)...")
         rep = await asyncio.to_thread(resources.add_skill_git, name, True)
+        if rep.get("estado") == "sin_git":
+            raise SystemExit(rep.get("salida", "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop)."))
         if rep.get("estado") == "clone_fallo":
             raise SystemExit("git clone falló: " + rep.get("salida", ""))
         job.emit("ok", f"Skill '{rep['skill']}' clonada -> {rep['path']}")
@@ -205,6 +214,8 @@ async def h_update_skill(job: "Job", p: dict[str, Any]) -> None:
     estado = rep.get("estado", "")
     if estado == "no_registrado":
         raise SystemExit(f"Skill '{name}': no registrado")
+    if estado == "sin_git":
+        raise SystemExit(rep.get("salida", "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop)."))
     if estado == "clone_fallo":
         raise SystemExit("git clone falló: " + rep.get("salida", ""))
     if estado == "sin_origen":
@@ -230,7 +241,7 @@ async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
-    from atlas_ai.tools.config_store import REPO_ROOT
+    from atlas_ai.paths import graphify_dir
 
     raw = p.get("platforms", "")
     plats = [x.strip() for x in (raw.split(",") if isinstance(raw, str) else raw) if x.strip()]
@@ -243,15 +254,15 @@ async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
     if not bin_path:
         raise SystemExit("graphify no está en el PATH (uv tool install graphifyy)")
     for pl in plats:
-        job.emit("sys", f"Instalando skill graphify en {pl}...")
-        code = await _exec([bin_path, "install", "--platform", pl], REPO_ROOT, job)
+        job.emit("sys", f"Instalando skill graphify en {pl} (perfil)...")
+        code = await _exec([bin_path, "install", "--project", "--platform", pl], graphify_dir(), job)
         if code != 0:
             raise SystemExit(f"graphify install {pl} falló")
         job.emit("ok", f"graphify instalado en {pl}")
 
 
 async def h_graphify_uninstall(job: "Job", p: dict[str, Any]) -> None:
-    from atlas_ai.tools.config_store import REPO_ROOT
+    from atlas_ai.paths import graphify_dir
 
     pl = (p.get("platform") or p.get("platforms") or "").strip()
     if not pl:
@@ -259,24 +270,29 @@ async def h_graphify_uninstall(job: "Job", p: dict[str, Any]) -> None:
     bin_path = shutil.which("graphify")
     if not bin_path:
         raise SystemExit("graphify no está en el PATH")
-    job.emit("sys", f"Desinstalando graphify de {pl}...")
-    code = await _exec([bin_path, "uninstall", pl], REPO_ROOT, job)
+    job.emit("sys", f"Desinstalando graphify de {pl} (perfil)...")
+    code = await _exec([bin_path, "uninstall", "--project", "--platform", pl], graphify_dir(), job)
     if code != 0:
         raise SystemExit(f"graphify rm {pl} falló")
     job.emit("ok", f"graphify quitado de {pl}")
 
 
 async def h_graphify_update(job: "Job", p: dict[str, Any]) -> None:
-    from atlas_ai.tools.config_store import REPO_ROOT
+    from atlas_ai.paths import graphify_out_dir, user_home
 
     bin_path = shutil.which("graphify")
     if not bin_path:
         raise SystemExit("graphify no está en el PATH")
     job.emit("sys", "Actualizando grafo de conocimiento (AST)...")
-    code = await _exec([bin_path, "update", "."], REPO_ROOT, job)
+    code = await _exec(
+        [bin_path, "update", str(user_home())],
+        None,
+        job,
+        env={"GRAPHIFY_OUT": str(graphify_out_dir())},
+    )
     if code != 0:
         raise SystemExit("graphify update falló")
-    job.emit("ok", "Grafo actualizado en graphify-out/")
+    job.emit("ok", f"Grafo actualizado en {graphify_out_dir()}/")
 
 
 async def h_add_workspace(job: "Job", p: dict[str, Any]) -> None:
@@ -562,7 +578,115 @@ async def h_set_active_workspace(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"Workspace '{name}' " + ("ACTIVADO" if add else "desactivado"))
 
 
+async def h_atlas_init(job: "Job", p: dict[str, Any]) -> None:
+    """Ejecuta el proceso completo de inicialización de AtlasAI (equivalente a atlas-ai init)."""
+    from atlas_ai.paths import ensure_user_environment
+    from atlas_ai.tools import knowledge
+    from atlas_ai.tools.clients import autoconfigure, detect
+    from atlas_ai.tools.installer import (
+        _detect_obsidian,
+        _detect_postgres,
+        _install_graphify_tool,
+        _install_spatialite_ext_async,
+    )
+
+    job.emit("sys", "Iniciando asistente de inicialización de AtlasAI...")
+
+    # Paso 1: Perfil y entorno
+    job.emit("sys", "Paso 1/7 · Perfil de usuario y entorno")
+    env = ensure_user_environment()
+    job.emit("ok", f"Perfil verificado en {env['profile_dir']}")
+    if env["created_dirs"] or env["created_files"]:
+        job.emit("ok", f"Creado: {len(env['created_dirs'])} carpetas, {len(env['created_files'])} archivos")
+
+    # Paso 2: Clientes LLM
+    job.emit("sys", "Paso 2/7 · Clientes LLM (inyección de atlas-gateway)")
+    detected = detect()
+    clients_to_inject = p.get("clients")
+    if not clients_to_inject:
+        clients_to_inject = [n for n, info in detected.items() if info.get("bin_detected") or info.get("configured")]
+    if clients_to_inject:
+        for name in clients_to_inject:
+            rep = autoconfigure(name, runner="venv")
+            for w in rep.get("written", []):
+                for n, info in w.items():
+                    job.emit("ok", f"{n}: config escrito en {info['path']}")
+            for s in rep.get("skipped", []):
+                for n, why in s.items():
+                    job.emit("warn", f"{n}: {why}")
+    else:
+        job.emit("out", "Sin clientes detectados o seleccionados.")
+
+    # Paso 3: Cerebros
+    job.emit("sys", "Paso 3/7 · Cerebros de conocimiento y modo")
+    brains = knowledge.ensure_brains()
+    modo = str(p.get("mode") or knowledge.get_mode())
+    knowledge.set_mode(modo)
+    job.emit("ok", f"Modo configurado: {modo.upper()}")
+    job.emit("ok", f"Cerebro BASE: {brains['base']['dir']}")
+    job.emit("ok", f"Cerebro APRENDIZAJE: {brains['learning']['dir']}")
+
+    # Paso 4: Graphify
+    if p.get("install_graphify", True):
+        job.emit("sys", "Paso 4/7 · Graphify (grafo de conocimiento)")
+        if not shutil.which("graphify"):
+            uv = shutil.which("uv")
+            ok_bool, out = _install_graphify_tool(uv)
+            if ok_bool:
+                job.emit("ok", "graphify CLI instalado")
+            else:
+                job.emit("warn", f"No se pudo instalar graphify: {out[:150]}")
+        else:
+            job.emit("ok", "graphify ya instalado")
+        if shutil.which("graphify"):
+            from atlas_ai.builtin_skills.graphify import manager as graphify_mgr
+            graphify_mgr.register()
+            targets = [c for c in clients_to_inject if c in graphify_mgr.VALID_PLATFORMS] or list(graphify_mgr.DEFAULT_PLATFORMS)
+            graphify_mgr.install(targets)
+            upd = graphify_mgr.update()
+            if upd.get("code") == 0:
+                job.emit("ok", "Grafo generado en ~/.atlasai/graphify/graphify-out/")
+
+    # Paso 5: Obsidian
+    job.emit("sys", "Paso 5/7 · Obsidian (memoria a largo plazo)")
+    det_obs = _detect_obsidian()
+    if det_obs["instalado"]:
+        job.emit("ok", f"Obsidian detectado en {det_obs.get('ruta')}")
+    else:
+        job.emit("out", "Obsidian no detectado (opcional).")
+
+    # Paso 6: SpatiaLite
+    if p.get("install_spatialite", True):
+        job.emit("sys", "Paso 6/7 · SpatiaLite (extensión SQLite espacial)")
+        res_sp = await _install_spatialite_ext_async(yes=True)
+        job.emit("ok", f"mod_spatialite: {res_sp.get('estado')} -> {res_sp.get('ruta') or res_sp.get('dir')}")
+
+    # Paso 7: PostGIS
+    job.emit("sys", "Paso 7/7 · PostGIS local")
+    det_pg = _detect_postgres()
+    if det_pg["instalado"]:
+        job.emit("ok", f"PostgreSQL detectado: {det_pg.get('psql')}")
+    else:
+        job.emit("out", "PostgreSQL no detectado.")
+
+    # Guardar config
+    knowledge.config_brains()
+    AtlasConfig().save(AtlasConfig().load())
+    job.emit("ok", "¡Inicialización de AtlasAI completada con éxito!")
+
+
+async def h_atlas_init_default(job: "Job", p: dict[str, Any]) -> None:
+    """Ejecuta atlas-ai init con valores por defecto (--default)."""
+    p_def = dict(p)
+    p_def["default"] = True
+    p_def["install_graphify"] = True
+    p_def["install_spatialite"] = True
+    await h_atlas_init(job, p_def)
+
+
 HANDLERS: dict[str, Any] = {
+    "atlas-init": h_atlas_init,
+    "atlas-init-default": h_atlas_init_default,
     "install-mcp": h_install_mcp,
     "update-mcp": h_update_mcp,
     "remove-mcp": h_remove_mcp,
@@ -597,6 +721,8 @@ HANDLERS: dict[str, Any] = {
 }
 
 TITLES: dict[str, str] = {
+    "atlas-init": "Inicializar AtlasAI",
+    "atlas-init-default": "Inicialización Rápida (Default)",
     "install-mcp": "Instalar MCP",
     "update-mcp": "Actualizar MCP",
     "remove-mcp": "Eliminar MCP",

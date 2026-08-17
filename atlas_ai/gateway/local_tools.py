@@ -196,6 +196,59 @@ READ_MEMORY_SCHEMA = {
     },
 }
 
+BRAIN_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "Palabras clave de la consulta (ej. 'errores frecuentes spatialite').",
+        },
+        "brain": {
+            "type": "string",
+            "enum": ["base", "learning", "ambos"],
+            "default": "ambos",
+            "description": "Cerebro donde buscar: 'base' (conocimiento del desarrollador, incrustado en producción), 'learning' (aprendizaje del usuario) o 'ambos'.",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 10,
+            "description": "Número máximo de resultados.",
+        },
+    },
+    "required": ["query"],
+}
+
+BRAIN_READ_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "nota": {
+            "type": "string",
+            "description": "Nombre/ruta relativa de la nota (ej. 'Memoria/errores_frecuentes').",
+        },
+        "brain": {
+            "type": "string",
+            "enum": ["base", "learning", "ambos"],
+            "default": "ambos",
+            "description": "Cerebro donde buscar la nota.",
+        },
+    },
+    "required": ["nota"],
+}
+
+BRAIN_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "brain": {
+            "type": "string",
+            "enum": ["base", "learning", "ambos"],
+            "default": "ambos",
+            "description": "Cerebro cuyas notas listar.",
+        },
+    },
+}
+
 SPATIAL_DB_LIST_SCHEMA = {
     "type": "object",
     "properties": {
@@ -382,7 +435,7 @@ def _persist_script(
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
 
     # Cerebro de escritura según el modo: en development se guarda en el BASE
-    # (atlas_ai/builtin_knowledge/scripts/), en production en el APRENDIZAJE
+    # (obsidian/AtlasAI/Scripts/), en production en el APRENDIZAJE
     # (~/.atlasai/brain_learning/scripts/). El gateway registra cada script
     # validado en el índice del cerebro correspondiente.
     with contextlib.suppress(Exception):
@@ -585,6 +638,44 @@ async def _handle_read_memory(vault: VaultManager, args: dict[str, Any]) -> dict
             lines = [ln for ln in index.read_text(encoding="utf-8").splitlines() if ln.startswith("- [[")]
         result[key] = lines[-limit:]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.knowledge import search_brain
+
+    try:
+        payload = search_brain(
+            args["query"],
+            brain=args.get("brain", "ambos"),
+            limit=args.get("limit", 10),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
+    payload["_nota"] = (
+        "EFICIENCIA DE CONTEXTO: esto devuelve solo títulos y extractos. "
+        "Usa leer_nota_cerebro SOLO para la(s) nota(s) estrictamente relevante(s)."
+    )
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.knowledge import read_note
+
+    try:
+        payload = read_note(args["nota"], brain=args.get("brain", "ambos"))
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] leer_nota_cerebro falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_brain_list(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.knowledge import list_brain_notes
+
+    try:
+        payload = list_brain_notes(brain=args.get("brain", "ambos"))
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] listar_notas_cerebro falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 def _rows_to_serializable(res: dict[str, Any]) -> dict[str, Any]:
@@ -846,10 +937,10 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
             "perfil": str(profile),
             "config": str(atlas_config_path()),
             "vault": str(vault),
-            "vault_logs": str(vault.joinpath(*STRUCTURE["logs"])),
-            "vault_scripts": str(vault.joinpath(*STRUCTURE["scripts"])),
-            "vault_memoria": str(vault.joinpath(*STRUCTURE["memoria"])),
-            "vault_docs": str(vault.joinpath(*STRUCTURE["docs"])),
+            "vault_logs": str(VaultManager(None, str(vault)).logs_dir),
+            "vault_scripts": str(VaultManager(None, str(vault)).scripts_dir),
+            "vault_memoria": str(VaultManager(None, str(vault)).memoria_dir),
+            "vault_docs": str(VaultManager(None, str(vault)).docs_dir),
             "generated_scripts": str(generated_scripts_dir()),
             "logs": str(logs_dir()),
             "workspace": str(workspace_dir()),
@@ -972,6 +1063,43 @@ def build_local_tools(
                 inputSchema=READ_MEMORY_SCHEMA,
             ),
             lambda args: _handle_read_memory(vault, args),
+        ),
+        (
+            Tool(
+                name="buscar_en_cerebro",
+                description=(
+                    "Busca notas por palabras clave en el cerebro de Atlas (base = conocimiento "
+                    "del desarrollador, incrustado en el paquete en producción; learning = "
+                    "aprendizaje del usuario). PRIMER PASO ante cualquier pregunta técnica: "
+                    "devuelve SOLO títulos y extractos (eficiencia de contexto), no el contenido "
+                    "completo. Luego usa leer_nota_cerebro solo para la(s) nota(s) relevante(s)."
+                ),
+                inputSchema=BRAIN_SEARCH_SCHEMA,
+            ),
+            lambda args: _handle_brain_search(args),
+        ),
+        (
+            Tool(
+                name="leer_nota_cerebro",
+                description=(
+                    "Lee el contenido COMPLETO de una nota concreta del cerebro (base o learning). "
+                    "ÚSALA SOLO después de buscar_en_cerebro y solo para la(s) nota(s) "
+                    "estrictamente relevante(s): no cargues todo el conocimiento de golpe."
+                ),
+                inputSchema=BRAIN_READ_SCHEMA,
+            ),
+            lambda args: _handle_brain_read(args),
+        ),
+        (
+            Tool(
+                name="listar_notas_cerebro",
+                description=(
+                    "Lista los títulos de las notas disponibles en cada cerebro (base y learning) "
+                    "sin contenido. Útil para orientarse cuando no se sabe qué nota buscar."
+                ),
+                inputSchema=BRAIN_LIST_SCHEMA,
+            ),
+            lambda args: _handle_brain_list(args),
         ),
         (
             Tool(

@@ -26,14 +26,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (uv|deps|graphify|obsidian|spatialite|postgis|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (deps|graphify|obsidian|spatialite|postgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
     inst.add_argument("--no-obsidian", action="store_true",
                       help="Solo con 'all': no pedir URL/token de Obsidian")
     inst_sub = inst.add_subparsers(dest="action", required=False)
     for _name, _help in (
-        ("uv", "Instala el gestor uv (si falta)"),
         ("deps", "Instala las dependencias del repo (uv sync / pip install -e .)"),
         ("graphify", "Instala graphify (binario + skill en clientes LLM)"),
         ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
@@ -69,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--auto", action="store_true",
                        help="ESCRIBIR el MCP en la config del cliente detectado (no solo mostrarlo)")
     setup.add_argument("--remove", nargs="?", const=True, choices=_CLIENTS,
-                       help="QUITAR el MCP atlas-gateway de la config del cliente (con backup)")
+                       help="QUITAR el MCP atlas-gateway de la config del cliente")
     setup.add_argument("--manual", nargs="?", const=True, choices=_CLIENTS,
                        help="Solo mostrar el JSON exacto por cliente (default). Opcional: cliente concreto")
 

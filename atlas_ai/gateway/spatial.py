@@ -74,6 +74,22 @@ def binarios_dir() -> Path:
     return _binarios_dir()
 
 
+def _resolve_mod_spatialite(value: str) -> str | None:
+    """Resuelve un valor de mod_spatialite a la ruta del binario real.
+
+    Acepta tanto el archivo directo (mod_spatialite.dll/.so/.dylib) como la
+    CARPETA que lo contiene (estilo de instalación registrada en el config).
+    """
+    p = Path(value)
+    if p.is_file():
+        return str(p)
+    if p.is_dir():
+        for candidate in p.iterdir():
+            if candidate.is_file() and candidate.name.lower().startswith("mod_spatialite"):
+                return str(candidate)
+    return None
+
+
 def _ext_path() -> str | None:
     """Ruta de mod_spatialite (env MOD_SPATIALITE -> config -> fallbacks comunes).
 
@@ -82,14 +98,18 @@ def _ext_path() -> str | None:
     conn.load_extension() de forma transparente.
     """
     env = os.getenv("MOD_SPATIALITE", "").strip()
-    if env and Path(env).is_file():
-        return env
+    if env:
+        resolved = _resolve_mod_spatialite(env)
+        if resolved:
+            return resolved
     try:
         from atlas_ai.tools.config_store import AtlasConfig
 
         cfg = AtlasConfig().get_mod_spatialite()
-        if cfg and Path(cfg).is_file():
-            return cfg
+        if cfg:
+            resolved = _resolve_mod_spatialite(cfg)
+            if resolved:
+                return resolved
     except Exception:  # noqa: BLE001
         pass
     if sys.platform == "win32":

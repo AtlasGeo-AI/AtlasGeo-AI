@@ -76,6 +76,13 @@ def add_skill_git(url: str, yes: bool = False) -> dict[str, Any]:
     import re
     import subprocess
 
+    if not shutil.which("git"):
+        return {
+            "skill": re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1]),
+            "estado": "sin_git",
+            "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
+        }
+
     name = re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1])
     safe = sanitize_name(name)
     tmp = SKILLS_PATH / f".{safe}_download"
@@ -114,6 +121,12 @@ def update_skill(name: str, yes: bool = False) -> dict[str, Any]:
     dest = Path(entry.get("path", SKILLS_PATH / name))
 
     if dest.exists() and (dest / ".git").exists():
+        if not shutil.which("git"):
+            return {
+                "skill": name,
+                "estado": "sin_git",
+                "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
+            }
         proc = subprocess.run(
             ["git", "-C", str(dest), "pull"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -122,6 +135,12 @@ def update_skill(name: str, yes: bool = False) -> dict[str, Any]:
             return {"skill": name, "estado": "actualizada", "origen": source, "path": str(dest), "salida": proc.stdout.strip()}
 
     if source.startswith(("http://", "https://")):
+        if not shutil.which("git"):
+            return {
+                "skill": name,
+                "estado": "sin_git",
+                "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
+            }
         tmp = SKILLS_PATH / f".{name}_download"
         if tmp.exists():
             _rmtree_robust(tmp)

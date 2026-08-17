@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import badge, code, empty, esc, pw_badge
+from atlas_ai.views.webui.helpers import badge, code, empty, esc, pw_badge, render_pending_alerts
 from atlas_ai.views.webui.registry import view
 
 
@@ -21,6 +21,7 @@ from atlas_ai.views.webui.registry import view
 def render(state: dict[str, Any]) -> str:
     s = state.get("system") or {}
     ob = state.get("obsidian") or {}
+    alerts_html = render_pending_alerts(state)
 
     env_rows = "".join(
         f"<tr><td>Python</td><td>{code(s.get('python'))}</td></tr>"
@@ -38,6 +39,16 @@ def render(state: dict[str, Any]) -> str:
     )
 
     return f"""
+{alerts_html}
+<div class="card" style="margin-bottom:16px">
+  <h3>Inicialización de AtlasAI (Asistente Init)</h3>
+  <p class="sub">Configura el perfil de usuario (~/.atlasai), inyecta el gateway en los clientes LLM detectados, asegura los dos cerebros de conocimiento, instala SpatiaLite y compila el grafo de Graphify.</p>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
+    <button class="primary" data-job="atlas-init-default">Inicialización Rápida (atlas-ai init --default)</button>
+    <button class="ghost" data-job="atlas-init">Inicialización Completa (atlas-ai init)</button>
+  </div>
+</div>
+
 <div class="grid">
   <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
   <div class="card"><h3>Obsidian</h3>
@@ -52,6 +63,6 @@ def render(state: dict[str, Any]) -> str:
 <div class="card" style="margin-top:16px"><h3>Mantenimiento</h3>
   <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
     <button class="primary" data-job="install-deps">Instalar dependencias (uv sync)</button>
-    <button class="ghost" data-job="graphify-update">Actualizar grafo</button>
+    <button class="ghost" data-job="graphify-update">Actualizar grafo (graphify)</button>
   </div></div>
 """

@@ -292,6 +292,26 @@ body.console-open main{padding-bottom:340px}
 .toast.show{opacity:1;transform:none}
 .toast.err{border-color:rgba(255,180,171,.5)}
 
+/* ---- Alertas y avisos de configuración pendiente ---- */
+.alert-box{background:rgba(255,186,97,.06);border:1px solid rgba(255,186,97,.25);border-left:4px solid var(--warn);
+  border-radius:8px;padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.alert-box.info{background:rgba(137,206,255,.06);border-color:rgba(137,206,255,.25);border-left-color:var(--brand2)}
+.alert-box.err{background:rgba(255,180,171,.06);border-color:rgba(255,180,171,.25);border-left-color:var(--err)}
+.alert-box .alert-title{font-size:14px;font-weight:700;color:var(--warn);display:flex;align-items:center;gap:8px;margin:0}
+.alert-box.info .alert-title{color:var(--brand2)}
+.alert-box.err .alert-title{color:var(--err)}
+.alert-box .alert-title .material-symbols-outlined{font-size:20px}
+.alert-list{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+.alert-item{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5;color:var(--ink)}
+.alert-item .material-symbols-outlined{font-size:18px;color:var(--warn);flex:0 0 auto;margin-top:2px}
+.alert-item.info .material-symbols-outlined{color:var(--brand2)}
+.alert-item.err .material-symbols-outlined{color:var(--err)}
+.alert-item strong{color:var(--ink);font-weight:600}
+.alert-item span.desc{color:var(--muted)}
+.alert-item code{background:var(--card-high);padding:2px 6px;border-radius:4px;font-size:12px;font-family:var(--mono)}
+.alert-link{color:var(--brand);text-decoration:underline;text-underline-offset:2px}
+.alert-link:hover{color:var(--ink)}
+
 /* Vista Mapa · grafo de conocimiento */
 .map-frame-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg-lowest)}
 .map-frame{width:100%;height:calc(100vh - 340px);min-height:480px;border:none;display:block}

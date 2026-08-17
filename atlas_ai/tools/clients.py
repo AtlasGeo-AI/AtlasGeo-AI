@@ -24,7 +24,6 @@ import json
 import os
 import shutil
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +59,7 @@ def _launch(runner: str) -> tuple[str, list[str]]:
         uv = shutil.which("uv")
         if uv is None:
             raise SystemExit(
-                "uv no está en el PATH. Instálalo con 'atlas-ai install uv' "
+                "uv no está en el PATH. Instálalo con 'uv tool install <proyecto>' "
                 "(Windows: irm https://astral.sh/uv/install.ps1 | iex; "
                 "Linux/macOS: curl -LsSf https://astral.sh/uv/install.sh | sh)"
             )
@@ -270,30 +269,26 @@ CLIENT_NAMES: tuple[str, ...] = tuple(CLIENTS)
 
 
 def detect() -> dict[str, dict[str, Any]]:
-    """Devuelve por cliente: detección de binario y ruta de config existente."""
+    """Devuelve por cliente: detección de binario y ruta de config existente.
+
+    Solo cuenta como instalado si el binario está en el PATH (o ya está
+    configurado con atlas-gateway). Un carpeta de perfil suelta (creada por un
+    run anterior) NO es señal de instalación.
+    """
     result: dict[str, dict[str, Any]] = {}
     for name, spec in CLIENTS.items():
         bin_found = any(shutil.which(b) is not None for b in spec["bin_hint"])
-        targets = [p for p in spec["targets"]() if _has_any_profile(p.parent)]
         config_path = next((p for p in spec["targets"]() if p.exists()), None)
         result[name] = {
             "label": spec["label"],
             "format": spec.get("format", "json"),
             "bin_detected": bin_found,
-            "installed": bool(targets),
+            "installed": bin_found,
             "configured": _gateway_configured(name),
             "config_existing": str(config_path) if config_path else None,
-            "candidates": [str(p) for p in targets],
+            "candidates": [str(p) for p in spec["targets"]()],
         }
     return result
-
-
-def _has_any_profile(parent: Path) -> bool:
-    """Considera detectado si el directorio de la app existe (perfil instalado)."""
-    for level in (parent, parent.parent):
-        if level.exists() and any(level.iterdir()):
-            return True
-    return False
 
 
 def _json_has_gateway(path: Path, key: str = "mcpServers") -> bool:
@@ -330,25 +325,12 @@ def _gateway_configured(name: str) -> bool:
     return _json_has_gateway(path, spec.get("mcp_key", "mcpServers"))
 
 
-_EARLIEST = None
-
-
-def backup(path: Path) -> str | None:
-    """Copia de seguridad antes de sobrescribir. Devuelve la ruta del backup."""
-    if not path.exists():
-        return None
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    dest = path.with_name(f"{path.stem}.backup-{stamp}{path.suffix}")
-    shutil.copy2(path, dest)
-    return str(dest)
-
-
 # ---------------------------------------------------------------------------
 # Escritores por formato (JSON / TOML / YAML)
 # ---------------------------------------------------------------------------
 
-def _report(path: Path, backup_path: str | None, servers: list[str]) -> dict[str, Any]:
-    return {"path": str(path), "backup": backup_path, "merged_servers": servers}
+def _report(path: Path, servers: list[str]) -> dict[str, Any]:
+    return {"path": str(path), "merged_servers": servers}
 
 
 def _json_payload_server(payload: dict[str, Any]) -> dict[str, Any]:
@@ -661,28 +643,25 @@ def write_client_config(client: str, payload: dict[str, Any], path: Path) -> dic
 def _write_json(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """JSON con mcpServers top-level (claude, gemini, qwen, cline, copilot...).
     Solo inserta/actualiza atlas-gateway; el resto queda byte a byte intacto."""
-    backup_path = backup(path)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     server = _json_payload_server(payload)
     new_text = _json_upsert(text, "mcpServers", server)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new_text, encoding="utf-8")
-    merged = sorted({GATEWAY_NAME, *_json_server_names(text, "mcpServers")})
-    return _report(path, backup_path, merged)
+    return _report(path, [GATEWAY_NAME])
 
 
 def _write_opencode(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """JSON con clave mcp: (esquema propio de opencode: type local + command array +
     environment + enabled). Solo agrega atlas-gateway; no reformatea ni modifica
     las demás entradas (graphify, supabase, ...)."""
-    backup_path = backup(path)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     server = _json_payload_server(payload)
     new_text = _json_upsert(text, "mcp", server, render=_render_opencode_block)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(new_text, encoding="utf-8")
     merged = sorted({GATEWAY_NAME, *_json_server_names(text, "mcp")})
-    return _report(path, backup_path, merged)
+    return _report(path, merged)
 
 
 def _toml_str(value: str) -> str:
@@ -694,7 +673,6 @@ def _write_toml(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     por líneas que conserva el resto del config.toml."""
     import tomllib
 
-    backup_path = backup(path)
     server = _json_payload_server(payload)
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     lines = _drop_toml_server(lines, GATEWAY_NAME)
@@ -719,8 +697,8 @@ def _write_toml(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         tomllib.loads(text)
     except Exception:  # noqa: BLE001
-        raise ValueError(f"config TOML inválido tras escribir {path} (backup: {backup_path})") from None
-    return _report(path, backup_path, [GATEWAY_NAME])
+        raise ValueError(f"config TOML inválido tras escribir {path}") from None
+    return _report(path, [GATEWAY_NAME])
 
 
 def _drop_toml_server(lines: list[str], name: str) -> list[str]:
@@ -771,7 +749,6 @@ def _yaml_server_lines(name: str, server: dict[str, Any]) -> list[str]:
 
 def _write_hermes(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """YAML con clave mcp_servers: en ~/.hermes/config.yaml."""
-    backup_path = backup(path)
     server = _json_payload_server(payload)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     lines = text.splitlines() if text else []
@@ -817,7 +794,7 @@ def _write_hermes(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
         lines = lines[:top_idx + 1] + kept + lines[end:]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    return _report(path, backup_path, [GATEWAY_NAME])
+    return _report(path, [GATEWAY_NAME])
 
 
 def _aider_mcp_json() -> Path:
@@ -837,7 +814,6 @@ def _write_aider(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _upsert_yaml_scalar(path: Path, key: str, value: str) -> None:
-    backup(path)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     lines = text.splitlines() if text else []
     found = False
@@ -887,9 +863,8 @@ def _remove_json(client: str, path: Path) -> dict[str, Any]:
     new_text = _json_remove(text, "mcpServers")
     if new_text is None:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    backup_path = backup(path)
     path.write_text(new_text, encoding="utf-8")
-    return {"estado": "eliminado", "client": client, "path": str(path), "backup": backup_path}
+    return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_toml(client: str, path: Path) -> dict[str, Any]:
@@ -897,9 +872,8 @@ def _remove_toml(client: str, path: Path) -> dict[str, Any]:
     cleaned = _drop_toml_server(lines, GATEWAY_NAME)
     if cleaned == lines:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    backup_path = backup(path)
     path.write_text("\n".join(cleaned).rstrip() + "\n", encoding="utf-8")
-    return {"estado": "eliminado", "client": client, "path": str(path), "backup": backup_path}
+    return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_hermes(client: str, path: Path) -> dict[str, Any]:
@@ -940,12 +914,11 @@ def _remove_hermes(client: str, path: Path) -> dict[str, Any]:
         kept.append(e)
     if not found:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    backup_path = backup(path)
     new_lines = lines[:top_idx + 1] + kept + lines[end:]
     if not kept:
         new_lines = lines[:top_idx] + lines[end:]
     path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
-    return {"estado": "eliminado", "client": client, "path": str(path), "backup": backup_path}
+    return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_opencode(client: str, path: Path) -> dict[str, Any]:
@@ -956,9 +929,8 @@ def _remove_opencode(client: str, path: Path) -> dict[str, Any]:
     new_text = _json_remove(text, "mcp")
     if new_text is None:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    backup_path = backup(path)
     path.write_text(new_text, encoding="utf-8")
-    return {"estado": "eliminado", "client": client, "path": str(path), "backup": backup_path}
+    return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_aider(client: str) -> dict[str, Any]:
@@ -975,8 +947,9 @@ def autoconfigure(
 ) -> dict[str, Any]:
     """Modo automatico: escribe el JSON MCP del gateway en el archivo detectado.
 
-    Solo escribe en clientes realmente instalados (binario en el PATH, perfil de
-    la app, o config existente). Nunca crea carpetas de clientes inexistentes.
+    Solo escribe en clientes REALMENTE instalados (binario en el PATH) o que ya
+    tienen atlas-gateway en su config. Nunca crea carpetas de clientes no
+    instalados (un perfil suelto creado por un run anterior no cuenta).
     """
     payload = build_gateway_mcp(runner)
     report: dict[str, Any] = {"payload": payload, "written": [], "skipped": []}
@@ -987,16 +960,12 @@ def autoconfigure(
         spec = CLIENTS[name]
         candidates = spec["targets"]()
         info = detected.get(name, {})
-        exists = bool(
-            info.get("bin_detected")
-            or info.get("installed")
-            or info.get("config_existing")
-        )
+        exists = bool(info.get("bin_detected") or info.get("configured"))
         if target and name == client:
             path = Path(target)
         elif not exists:
-            reason = ("sin binario, perfil o config detectados; no se crea "
-                      "una carpeta de un cliente no instalado")
+            reason = ("sin binario instalado ni atlas-gateway configurado; "
+                      "no se crea config de un cliente no instalado")
             report["skipped"].append({name: reason})
             continue
         else:

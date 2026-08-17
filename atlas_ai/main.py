@@ -90,12 +90,6 @@ class Gateway:
         from atlas_ai.tools.knowledge import config_brains
 
         with contextlib.suppress(Exception):
-            cfg = AtlasConfig()
-            data = cfg.load()
-            obs = data.setdefault("obsidian", {})
-            if not obs.get("vault_path"):
-                obs["vault_path"] = str(Path(OBSIDIAN_VAULT_PATH))
-                cfg.save(data)
             config_brains()
 
     # ----------------------------------------------------- Recarga en caliente

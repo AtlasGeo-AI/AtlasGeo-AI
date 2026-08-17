@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("mcps", "Servidores MCP de terceros descargados por el usuario"),
     ("skills", "Habilidades y prompts personalizados del usuario"),
     ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
-    ("graphify-out", "Grafo de conocimiento del usuario (runtime, externo al repo)"),
+    ("graphify", "Grafo de conocimiento y skills de graphify (runtime, externo al repo)"),
     ("binarios", "Binarios descargados del sistema (mod_spatialite, etc.)"),
 )
 
@@ -54,14 +55,25 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def graphify_out_dir() -> Path:
-    """Carpeta de salida del grafo de conocimiento del usuario (~/.atlasai/graphify-out).
+def graphify_dir() -> Path:
+    """Raíz de graphify en el perfil (~/.atlasai/graphify).
 
+    Contiene el grafo (graphify-out/), los skills por cliente LLM instalados con
+    `graphify install --project` (.claude/, .opencode/, .agents/, ...) y los
+    archivos siempre-activos (CLAUDE.md, AGENTS.md) al mismo nivel.
     Vive en el perfil (runtime, externo al repo) porque con `uv tool install`
-    Atlas queda como un solo .exe y no hay repo que indexar. El repo tiene un
-    graphify-out/ de desarrollo; el grafo real del usuario se genera aquí.
+    Atlas queda como un solo .exe y no hay repo que indexar.
     """
-    return user_home() / "graphify-out"
+    return user_home() / "graphify"
+
+
+def graphify_out_dir() -> Path:
+    """Carpeta de salida del grafo de conocimiento del usuario
+    (~/.atlasai/graphify/graphify-out).
+
+    Vive dentro de graphify_dir() junto a los installs de cada cliente LLM.
+    """
+    return graphify_dir() / "graphify-out"
 
 
 def profile_path() -> Path:
@@ -124,9 +136,60 @@ def builtin_skills_dir() -> Path:
     return repo_root() / "atlas_ai" / "builtin_skills"
 
 
+def is_development_repo() -> bool:
+    """True si Atlas corre desde un repo de desarrollo (con .git / pyproject.toml).
+
+    Con `uv tool install` el paquete queda en site-packages y repo_root() apunta
+    a esa carpeta (sin .git ni pyproject.toml): no hay repo que versionar, por lo
+    que la bóveda y el cerebro BASE no deben escribirse dentro del paquete.
+    """
+    root = repo_root()
+    return (root / ".git").is_dir() or (root / "pyproject.toml").is_file()
+
+
+def obsidian_vault_dir() -> Path:
+    """Bóveda de Obsidian: prioridad atlas_config.json (vault_path) ->
+    repo/obsidian (desarrollo) o ~/.atlasai/obsidian (distribuido)."""
+    try:
+        from atlas_ai.tools.config_store import AtlasConfig
+
+        vp = AtlasConfig().get_obsidian().get("vault_path")
+        if vp:
+            return Path(vp).expanduser().resolve()
+    except Exception:  # noqa: BLE001
+        pass
+    if is_development_repo():
+        return repo_root() / "obsidian"
+    return brain_learning_dir()
+
+
+def embedded_brain_dir() -> Path:
+    """Cerebro BASE incrustado en el wheel (producción, SOLO LECTURA).
+
+    Con `uv build` el conocimiento de obsidian/AtlasAI se empaqueta dentro del
+    paquete (atlas_ai/obsidian/AtlasAI) mediante el build hook de hatch. En
+    runtime se resuelve con importlib.resources para leerlo desde site-packages
+    (los wheels se instalan descomprimidos, así que devuelve un Path real).
+    """
+    try:
+        from importlib.resources import files
+
+        return Path(files("atlas_ai").joinpath("obsidian", "AtlasAI"))
+    except Exception:  # noqa: BLE001
+        return repo_root() / "atlas_ai" / "obsidian" / "AtlasAI"
+
+
 def builtin_knowledge_dir() -> Path:
-    """Cerebro BASE: conocimiento del desarrollador (código inmutable)."""
-    return repo_root() / "atlas_ai" / "builtin_knowledge"
+    """Cerebro BASE: conocimiento del desarrollador.
+
+    En desarrollo es la bóveda Obsidian del repo (obsidian/AtlasAI, escribible).
+    En producción (sin repo, paquete instalado) es el cerebro INCRUSTADO en el
+    wheel (solo lectura). El cerebro BASE es del desarrollador: NO sigue a
+    vault_path del config (esa es la bóveda del usuario para el gateway).
+    """
+    if is_development_repo():
+        return repo_root() / "obsidian" / "AtlasAI"
+    return embedded_brain_dir()
 
 
 def ensure_user_environment() -> dict[str, Any]:
@@ -151,6 +214,34 @@ def ensure_user_environment() -> dict[str, Any]:
             path.mkdir(parents=True, exist_ok=True)
             created_dirs.append(str(path))
         ensured[name] = str(path)
+
+    # graphify: subcarpeta del grafo + migración del layout antiguo.
+    old_out = root / "graphify-out"
+    new_out = graphify_out_dir()
+    if not new_out.exists():
+        if old_out.exists():
+            new_out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old_out), str(new_out))
+            created_dirs.append(str(new_out))
+        else:
+            new_out.mkdir(parents=True, exist_ok=True)
+            created_dirs.append(str(new_out))
+    ensured["graphify/graphify-out"] = str(new_out)
+
+    # .graphifyignore: rastrear solo los scripts, MCPs y skills del usuario.
+    gi_path = root / ".graphifyignore"
+    if not gi_path.exists():
+        gi_path.write_text(
+            "# AtlasAI: el grafo de graphify solo indexa el conocimiento del usuario.\n"
+            "# Se ignora todo el resto del perfil (~/.atlasai).\n"
+            "/*\n"
+            "!generated_scripts/\n"
+            "!mcps/\n"
+            "!skills/\n",
+            encoding="utf-8",
+        )
+        created_files.append(str(gi_path))
+    ensured[".graphifyignore"] = str(gi_path)
 
     # Subcarpetas del cerebro de aprendizaje (scripts validados, memoria, docs).
     for sub in ("scripts", "memoria", "docs"):

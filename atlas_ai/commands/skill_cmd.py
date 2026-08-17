@@ -58,7 +58,9 @@ def cmd_add(args) -> None:
     src = args.source.strip()
     if src.startswith(("http://", "https://")):
         rep = resources.add_skill_git(src, yes=args.yes)
-        if rep.get("estado") == "clone_fallo":
+        if rep.get("estado") == "sin_git":
+            print(f"Skill '{rep.get('skill', '')}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
+        elif rep.get("estado") == "clone_fallo":
             print(f"Skill '{rep['skill']}': clonado FALLÓ -> {rep.get('salida', '')[:300]}")
         else:
             print(f"Skill '{rep['skill']}' clonada -> {rep['path']}")
@@ -99,6 +101,8 @@ def cmd_update(args) -> None:
     rep = resources.update_skill(args.name, yes=True)
     if rep.get("estado") == "no_registrado":
         print(f"Skill '{args.name}': no registrada")
+    elif rep.get("estado") == "sin_git":
+        print(f"Skill '{args.name}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
     elif rep.get("estado") == "clone_fallo":
         print(f"Skill '{args.name}': actualización FALLÓ -> {rep.get('salida', '')[:300]}")
     elif rep.get("estado") == "sin_origen":

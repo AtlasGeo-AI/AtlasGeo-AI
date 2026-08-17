@@ -54,28 +54,45 @@ class VaultManager:
 
     def __init__(self, logger: Any, vault_path: str | None = None) -> None:
         self.logger = logger
-        self.vault = Path(vault_path or OBSIDIAN_VAULT_PATH)
+        self.vault = Path(vault_path or OBSIDIAN_VAULT_PATH).resolve()
+
+    def _is_learning_vault(self) -> bool:
+        from atlas_ai.paths import brain_learning_dir
+        return self.vault == brain_learning_dir().resolve()
 
     # ------------------------------------------------------------- Rutas
 
+    def _key_parts(self, key: str) -> tuple[str, ...]:
+        if self._is_learning_vault():
+            return (key.lower(),)
+        # Bóveda de desarrollo del repo (obsidian/AtlasAI/...)
+        sub_name = {"logs": "Logs", "scripts": "Scripts", "memoria": "Memoria", "docs": "Docs"}.get(key, key.capitalize())
+        return ("AtlasAI", sub_name)
+
     @property
     def logs_dir(self) -> Path:
-        return self.vault.joinpath(*STRUCTURE["logs"])
+        if self._is_learning_vault():
+            from atlas_ai.paths import logs_dir
+            return logs_dir()
+        return self.vault.joinpath(*self._key_parts("logs"))
 
     @property
     def scripts_dir(self) -> Path:
-        return self.vault.joinpath(*STRUCTURE["scripts"])
+        return self.vault.joinpath(*self._key_parts("scripts"))
 
     @property
     def memoria_dir(self) -> Path:
-        return self.vault.joinpath(*STRUCTURE["memoria"])
+        return self.vault.joinpath(*self._key_parts("memoria"))
 
     @property
     def docs_dir(self) -> Path:
-        return self.vault.joinpath(*STRUCTURE["docs"])
+        return self.vault.joinpath(*self._key_parts("docs"))
 
     def _key_dir(self, key: str) -> Path:
-        return self.vault.joinpath(*STRUCTURE[key])
+        if key == "logs" and self._is_learning_vault():
+            from atlas_ai.paths import logs_dir
+            return logs_dir()
+        return self.vault.joinpath(*self._key_parts(key))
 
     def _index_path(self, key: str) -> Path:
         fname, _ = INDEX_NOTES[key]
@@ -87,7 +104,9 @@ class VaultManager:
         """Crea carpetas e índices faltantes (idempotente). Devuelve reporte."""
         created_dirs: list[str] = []
         created_notes: list[str] = []
-        for key, (fname, title) in INDEX_NOTES.items():
+        keys = ("scripts", "memoria", "docs") if self._is_learning_vault() else list(INDEX_NOTES)
+        for key in keys:
+            fname, title = INDEX_NOTES[key]
             d = self._key_dir(key)
             if not d.exists():
                 d.mkdir(parents=True, exist_ok=True)

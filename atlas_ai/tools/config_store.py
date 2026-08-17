@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # SCRIPT_ID: cli_config_store
 # DESCRIPTION: Configuracion central de AtlasAI (Fases 4 y 5). Lee/escribe
 #   atlas_config.json en la raiz del repo: MCPs instalados, skills y la
@@ -22,18 +22,23 @@ try:
 except ImportError:  # pragma: no cover
     load_dotenv = None
 
-from atlas_ai.paths import atlas_config_path, repo_root, workspace_dir
+from atlas_ai.paths import atlas_config_path, repo_root, user_home, workspace_dir
 
 REPO_ROOT = repo_root()
 if load_dotenv is not None:
+    # .env del repo (desarrollo) y .env del perfil del usuario (distribuido,
+    # Cargar .env: prioridad perfil (~/.atlasai/.env) > CWD (.env) > REPO (.env)
     load_dotenv(REPO_ROOT / ".env")
+    if Path.cwd().resolve() != REPO_ROOT.resolve():
+        load_dotenv(Path.cwd() / ".env", override=True)
+    load_dotenv(user_home() / ".env", override=True)
 
 CONFIG_PATH = atlas_config_path()
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "mcps": {},
     "skills": {},
-    "obsidian": {"url": "", "token": "", "vault_path": ""},
+    "obsidian": {"url": "", "token": ""},
     "use_mcps": [],
     "spatial_dbs": {},
     "postgis_conns": {},
@@ -111,7 +116,7 @@ class AtlasConfig:
         merged.update(data)
         for key in ("mcps", "skills"):
             merged.setdefault(key, {})
-        merged.setdefault("obsidian", {"url": "", "token": "", "vault_path": ""})
+        merged.setdefault("obsidian", {"url": "", "token": ""})
         merged.setdefault("use_mcps", [])
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
@@ -132,57 +137,35 @@ class AtlasConfig:
         if self.path.exists():
             self.path.unlink()
 
-    # ---------------------------------------------------------- MCPs
+    # ------------------------------------------------------------------ MCPs
 
     def list_mcps(self) -> dict[str, dict[str, Any]]:
         return self.load()["mcps"]
 
-    def register_mcp(
-        self,
-        name: str,
-        *,
-        source: str,
-        path: str,
-        entry: str = "main.py",
-        active: bool = True,
-    ) -> str:
+    def set_mcp(self, name: str, entry: dict[str, Any]) -> str:
         data = self.load()
-        data["mcps"][name] = {
-            "source": source,
-            "path": str(path),
-            "entry": entry,
-            "active": bool(active),
-        }
+        data["mcps"][name] = entry
         return self.save(data)
 
-    def unregister_mcp(self, name: str) -> bool:
+    def remove_mcp(self, name: str) -> bool:
         data = self.load()
         if name in data["mcps"]:
             del data["mcps"][name]
-            data["use_mcps"] = [m for m in data["use_mcps"] if m != name]
             self.save(data)
             return True
         return False
 
-    def set_mcp_active(self, name: str, active: bool) -> bool:
-        data = self.load()
-        if name not in data["mcps"]:
-            return False
-        data["mcps"][name]["active"] = bool(active)
-        self.save(data)
-        return True
-
-    # --------------------------------------------------------- Skills
+    # ---------------------------------------------------------------- Skills
 
     def list_skills(self) -> dict[str, dict[str, Any]]:
         return self.load()["skills"]
 
-    def register_skill(self, name: str, *, path: str, active: bool = True, source: str = "") -> str:
+    def set_skill(self, name: str, entry: dict[str, Any]) -> str:
         data = self.load()
-        data["skills"][name] = {"path": str(path), "active": bool(active), "source": str(source)}
+        data["skills"][name] = entry
         return self.save(data)
 
-    def unregister_skill(self, name: str) -> bool:
+    def remove_skill(self, name: str) -> bool:
         data = self.load()
         if name in data["skills"]:
             del data["skills"][name]
@@ -190,10 +173,10 @@ class AtlasConfig:
             return True
         return False
 
-    # ------------------------------------------------------- use_mcps
+    # -------------------------------------------------------------- use_mcps
 
     def get_use_mcps(self) -> list[str]:
-        return self.load()["use_mcps"]
+        return list(self.load().get("use_mcps", []))
 
     def set_use_mcps(self, names: list[str]) -> str:
         data = self.load()
@@ -207,17 +190,16 @@ class AtlasConfig:
         return {
             "url": data["obsidian"].get("url", ""),
             "token": data["obsidian"].get("token", ""),
-            "vault_path": data["obsidian"].get("vault_path", ""),
         }
 
-    def set_obsidian(self, url: str = "", token: str = "", vault_path: str = "") -> str:
+    def set_obsidian(self, url: str = "", token: str = "") -> str:
         data = self.load()
         if url:
             data["obsidian"]["url"] = url
         if token:
             data["obsidian"]["token"] = token
-        if vault_path:
-            data["obsidian"]["vault_path"] = vault_path
+        # Limpiar clave legacy si existe
+        data["obsidian"].pop("vault_path", None)
         return self.save(data)
 
     # ------------------------------------------------------ Spatial DBs

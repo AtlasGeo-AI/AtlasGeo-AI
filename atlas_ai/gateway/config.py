@@ -19,6 +19,7 @@ from atlas_ai.paths import (
     generated_scripts_dir,
     graphify_out_dir,
     logs_dir,
+    obsidian_vault_dir,
     repo_root,
 )
 
@@ -67,15 +68,7 @@ class ServerSpec:
 
 def _obsidian_vault_path() -> str:
     """Vault de Obsidian: prioridad atlas_config.json (vault_path) -> repo."""
-    try:
-        from atlas_ai.tools.config_store import AtlasConfig
-
-        vp = AtlasConfig().get_obsidian().get("vault_path")
-        if vp:
-            return str(Path(vp).expanduser().resolve())
-    except Exception:  # noqa: BLE001
-        pass
-    return str(repo_root() / "obsidian")
+    return str(obsidian_vault_dir())
 
 
 SKILLS_PATH = str(repo_root() / "atlas_ai" / "builtin_skills")
