@@ -79,7 +79,7 @@ def _prepare(source: str, name: str | None) -> dict[str, Any]:
 
     if re.match(r"^https?://", source):
         if not _git_available():
-            raise SystemExit("git no está instalado. Instálalo para descargar MCPs desde GitHub.")
+            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
         tmp = MCP_DEST / f".{safe}_download"
         if tmp.exists():
             shutil.rmtree(tmp, ignore_errors=True)
@@ -296,6 +296,12 @@ def update_mcp(name: str) -> dict[str, Any]:
     if not path.exists():
         return {"mcp": name, "estado": "carpeta_faltante"}
     if entry.get("source", "").startswith(("http://", "https://")):
+        if not _git_available():
+            return {
+                "mcp": name,
+                "estado": "sin_git",
+                "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
+            }
         proc = subprocess.run(
             ["git", "-C", str(path), "pull"], capture_output=True, text=True, encoding="utf-8", errors="replace"
         )

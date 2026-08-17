@@ -5,12 +5,16 @@ respetar sus límites y saber gestionarlos en cada tarea.
 
 ## 1. Cerebro BASE (conocimiento del desarrollador)
 
-- **Ruta:** `atlas_ai/builtin_knowledge/` (en el repositorio).
+- **Ruta:** `obsidian/AtlasAI/` (bóveda de Obsidian, en el repositorio).
 - **Contenido:** reglas, plantillas, skills de fábrica, conocimiento técnico y
   scripts validados en desarrollo.
 - **Naturaleza:** versionado. En **modo development** es el cerebro de ESCRITURA
   (se entrena con cada script validado). En **modo production** es SOLO LECTURA
   (sirve de base, no se escribe).
+- **Estructura (usa los nombres de la bóveda):**
+  - `Scripts/` — scripts validados en desarrollo y su índice (`_indice_scripts.json`).
+  - `Memoria/` — lecciones aprendidas y errores frecuentes del desarrollador.
+  - `Docs/` — documentos de referencia y normas (p.ej. este `cerebros.md`).
 - **Uso:** leerlo como fuente de verdad y mejores prácticas.
 
 ## 2. Cerebro de APRENDIZAJE (conocimiento del usuario)
@@ -30,8 +34,8 @@ AtlasAI tiene un **modo** que decide dónde se guarda lo aprendido:
 
 - **development (default, tras `init`):** los scripts que el LLM valida en el
   sandbox (executor/generator) se guardan en el **cerebro BASE**
-  (`atlas_ai/builtin_knowledge/scripts/`). Así se entrena el conocimiento
-  versionado que después se sube a producción.
+  (`obsidian/AtlasAI/Scripts/`). Así se entrena el conocimiento versionado que
+  después se sube a producción.
 - **production:** el cerebro BASE es SOLO LECTURA (no guarda nada). Todo lo que
   el agente aprende se guarda en el **cerebro de APRENDIZAJE**
   (`~/.atlasai/brain_learning/scripts/`).
@@ -45,13 +49,11 @@ cerebro de escritura (`_indice_scripts.json`).
    el desarrollador). En **production** NUNCA se escribe en el BASE.
 2. En **production**, todo lo aprendido (scripts, memoria, docs) va al cerebro
    de APRENDIZAJE.
-3. Antes de escribir una lección nueva, busca si ya existe en `memoria/`
+3. Antes de escribir una lección nueva, busca si ya existe en `Memoria/`
    (no duplicar). Cuando se aprenda una lección, actualizar el índice.
-4. La memoria de errores vive en `~/.atlasai/brain_learning/memoria/`
-   (equivale a la carpeta `obsidian/AtlasAI/Memoria/` si Obsidian está configurado).
-5. Si Obsidian está configurado, el cerebro de aprendizaje puede reflejarse en
-   el vault (`obsidian/AtlasAI/`) para su revisión humana; el índice en el perfil
-   sigue siendo la fuente operativa.
+4. La memoria de errores del usuario vive en `~/.atlasai/brain_learning/memoria/`.
+5. El cerebro BASE vive EN la bóveda Obsidian (`obsidian/AtlasAI/`), así que su
+   contenido se revisa directamente en Obsidian con grafos y enlaces.
 
 ## 5. Gestión desde el CLI
 
@@ -61,7 +63,7 @@ cerebro de escritura (`_indice_scripts.json`).
 - `atlas-ai brains mode production` — BASE solo lectura; todo va al APRENDIZAJE.
 - `atlas-ai brains list` — lista los scripts del cerebro de escritura.
 - `atlas-ai brains export <destino.zip>` — empaqueta el **cerebro BASE entrenado**
-  para subirlo a producción (desarrollo → despliegue).
+  para subirlo a producción (desarrollo → despliegue). Excluye `Logs/` (linaje runtime).
 - `atlas-ai brains import <origen.zip>` — fusiona el cerebro BASE entrenado en
   este entorno (en producción queda como base de solo lectura).
 - Los cerebros y el modo se persisten en `~/.atlasai/atlas_config.json`

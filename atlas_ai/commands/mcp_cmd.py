@@ -70,10 +70,16 @@ def _user_mcps() -> list[tuple[str, dict[str, Any]]]:
 
 
 def cmd_add(args) -> None:
-    rep = mcp_mgr.add_mcp(args.source, name=args.name, yes=args.yes)
-    if rep.get("estado") == "cancelado":
-        from atlas_ai.views.cli import ux
+    from atlas_ai.views.cli import ux
 
+    try:
+        rep = mcp_mgr.add_mcp(args.source, name=args.name, yes=args.yes)
+    except SystemExit as exc:
+        print(ux.err(f"  {exc}"))
+        print()
+        return
+
+    if rep.get("estado") == "cancelado":
         print(ux.warn(f"MCP '{rep['mcp']}': cancelado"))
         return
     print(f"MCP '{rep['mcp']}' registrado -> {rep.get('path', '')}")
@@ -108,6 +114,8 @@ def cmd_update(args) -> None:
     rep = mcp_mgr.update_mcp(args.name)
     if rep.get("estado") == "no_registrado":
         print(f"MCP '{args.name}': no registrado")
+    elif rep.get("estado") == "sin_git":
+        print(f"MCP '{args.name}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
     else:
         print(f"MCP '{rep['mcp']}': {rep['estado']}")
         if rep.get("salida"):

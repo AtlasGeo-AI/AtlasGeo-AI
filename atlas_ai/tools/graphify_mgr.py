@@ -18,8 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from atlas_ai.tools.config_store import REPO_ROOT
-from atlas_ai.paths import graphify_out_dir, user_home
+from atlas_ai.paths import graphify_dir, graphify_out_dir, user_home
 
 # Plataformas soportadas por `graphify install` (--platform).
 VALID_PLATFORMS = [
@@ -33,30 +32,35 @@ VALID_PLATFORMS = [
 DEFAULT_PLATFORMS = ["claude", "antigravity", "opencode"]
 
 # Marcadores de instalacion por plataforma (detecta si el skill esta presente).
+# Con `graphify install --project` los archivos se crean en el cwd (graphify_dir),
+# al mismo nivel que graphify-out/, NO en carpetas globales del LLM.
 PLATFORM_MARKERS: dict[str, list[Path]] = {
     "claude": [
-        REPO_ROOT / "CLAUDE.md",
-        REPO_ROOT / ".claude" / "settings.json",
-        REPO_ROOT / ".claude" / "hooks" / "PreToolUse.ts",
+        graphify_dir() / "CLAUDE.md",
+        graphify_dir() / ".claude" / "settings.json",
+        graphify_dir() / ".claude" / "hooks" / "PreToolUse.ts",
     ],
     "antigravity": [
-        REPO_ROOT / ".agents" / "rules" / "graphify.md",
-        REPO_ROOT / ".agents" / "workflows",
+        graphify_dir() / ".agents" / "skills" / "graphify" / "SKILL.md",
+        graphify_dir() / ".agents" / "rules" / "graphify.md",
+        graphify_dir() / ".agents" / "workflows",
     ],
     "opencode": [
-        REPO_ROOT / "AGENTS.md",
-        REPO_ROOT / ".opencode" / "plugins" / "graphify.js",
+        graphify_dir() / "AGENTS.md",
+        graphify_dir() / ".opencode" / "skills" / "graphify" / "SKILL.md",
+        graphify_dir() / ".opencode" / "plugins" / "graphify.js",
     ],
-    "cursor": [REPO_ROOT / ".cursor" / "rules" / "graphify.mdc"],
-    "kimi": [REPO_ROOT / ".kimi" / "graphify.md"],
-    "codex": [REPO_ROOT / "AGENTS.md"],
-    "gemini": [Path.home() / ".gemini" / "config" / "skills" / "graphify"],
-    "aider": [REPO_ROOT / "AGENTS.md"],
-    "kiro": [REPO_ROOT / ".kiro" / "skills" / "graphify"],
-    "pi": [Path.home() / ".pi" / "agent" / "skills" / "graphify"],
-    "devin": [Path.home() / ".config" / "devin" / "skills" / "graphify"],
-    "hermes": [Path.home() / ".hermes" / "skills" / "graphify"],
-    "copilot": [Path.home() / ".copilot" / "skills" / "graphify"],
+    "cursor": [graphify_dir() / ".cursor" / "rules" / "graphify.mdc"],
+    "kimi": [graphify_dir() / ".kimi" / "skills" / "graphify" / "SKILL.md"],
+    "codex": [graphify_dir() / ".codex" / "skills" / "graphify" / "SKILL.md"],
+    "gemini": [graphify_dir() / ".gemini" / "skills" / "graphify" / "SKILL.md"],
+    "aider": [graphify_dir() / ".aider" / "graphify" / "SKILL.md"],
+    "kiro": [graphify_dir() / ".kiro" / "skills" / "graphify" / "SKILL.md"],
+    "pi": [graphify_dir() / ".pi" / "agent" / "skills" / "graphify" / "SKILL.md"],
+    "devin": [graphify_dir() / ".devin" / "skills" / "graphify" / "SKILL.md"],
+    "hermes": [graphify_dir() / ".hermes" / "skills" / "graphify" / "SKILL.md"],
+    "copilot": [graphify_dir() / ".copilot" / "skills" / "graphify" / "SKILL.md"],
+    "agents": [graphify_dir() / ".agents" / "skills" / "graphify" / "SKILL.md"],
 }
 
 
@@ -75,7 +79,7 @@ def _run(args: list[str], cwd: Path | None = None, env: dict[str, str] | None = 
         run_env = {**os.environ, **env}
     proc = subprocess.run(
         [bin_path, *args],
-        cwd=str(cwd or REPO_ROOT),
+        cwd=str(cwd or graphify_dir()),
         env=run_env,
         capture_output=True,
         text=True,
@@ -117,16 +121,22 @@ def status() -> dict[str, Any]:
 
 
 def register() -> dict[str, Any]:
-    """Registra el skill de graphify con el asistente LLM detectado (`graphify install`)."""
+    """Registra el skill de graphify con el asistente LLM detectado
+    (`graphify install --project`, alcance del perfil)."""
     bin_path = _graphify_bin()
     if bin_path is None:
         return {"error": "graphify no está en el PATH."}
-    code, out = _run(["install"])
+    code, out = _run(["install", "--project"])
     return {"code": code, "salida": out[:2000]}
 
 
 def install(platforms: list[str] | None = None) -> dict[str, Any]:
-    """Instala el skill de graphify en los clientes LLM indicados."""
+    """Instala el skill de graphify en los clientes LLM indicados.
+
+    Usa `graphify install --project` con cwd en graphify_dir(): los archivos
+    del skill se crean en ~/.atlasai/graphify/ (al mismo nivel que graphify-out),
+    NO en las carpetas globales de cada LLM.
+    """
     bin_path = _graphify_bin()
     if bin_path is None:
         return {"error": "graphify no está en el PATH. Instálalo con `uv tool install graphifyy`."}
@@ -136,13 +146,13 @@ def install(platforms: list[str] | None = None) -> dict[str, Any]:
         return {"error": str(exc)}
     report: dict[str, Any] = {"platforms": selected, "results": []}
     for platform in selected:
-        code, out = _run(["install", "--platform", platform])
+        code, out = _run(["install", "--project", "--platform", platform], cwd=graphify_dir())
         report["results"].append({"platform": platform, "code": code, "salida": out[:400]})
     return report
 
 
 def uninstall(platforms: list[str] | None = None) -> dict[str, Any]:
-    """Desinstala el skill de graphify de los clientes LLM indicados."""
+    """Desinstala el skill de graphify de los clientes LLM indicados (alcance del perfil)."""
     bin_path = _graphify_bin()
     if bin_path is None:
         return {"error": "graphify no está en el PATH."}
@@ -152,7 +162,7 @@ def uninstall(platforms: list[str] | None = None) -> dict[str, Any]:
         return {"error": str(exc)}
     report: dict[str, Any] = {"platforms": selected, "results": []}
     for platform in selected:
-        code, out = _run(["uninstall", platform])
+        code, out = _run(["uninstall", "--project", "--platform", platform], cwd=graphify_dir())
         report["results"].append({"platform": platform, "code": code, "salida": out[:400]})
     return report
 
@@ -160,9 +170,10 @@ def uninstall(platforms: list[str] | None = None) -> dict[str, Any]:
 def update(target: str | Path | None = None) -> dict[str, Any]:
     """Actualiza el grafo de conocimiento del perfil de usuario (sin LLM).
 
-    Indexa la carpeta indicada (default: ~/.atlasai) y escribe el grafo en
-    ~/.atlasai/graphify-out via GRAPHIFY_OUT. Vive en el perfil porque con
-    `uv tool install` Atlas es un solo .exe: el contexto del LLM se genera
+    Indexa la carpeta indicada (default: ~/.atlasai, que solo rastrea
+    generated_scripts/mcps/skills via .graphifyignore) y escribe el grafo en
+    ~/.atlasai/graphify/graphify-out via GRAPHIFY_OUT. Vive en el perfil porque
+    con `uv tool install` Atlas es un solo .exe: el contexto del LLM se genera
     aquí, externo al repo, y se registra en el proyecto (GRAPHIFY_OUT_PATH).
     """
     bin_path = _graphify_bin()

@@ -1,0 +1,5 @@
+# multiplataforma_auditoria
+
+> multiplataforma, installer, spatialite, postgis, obsidian, webui
+
+AtlasAI ya es multiplataforma (Windows/Linux/macOS): instalador y comandos. Reglas clave: (1) mod_spatialite en Linux/mac se instala con el gestor de paquetes (apt-get install libsqlite3-mod-spatialite, dnf/yum/zypper libspatialite, pacman mod-spatialite, apk sqlite-spatialite, brew libspatialite) o se detecta en rutas típicas; en Windows se descarga de Gaia-SINS. (2) _detect_postgres busca psql en PATH, C:/Program Files/PostgreSQL/*/bin (Win), /usr/lib/postgresql/*/bin y /usr/pgsql-* (Linux), /Library/PostgreSQL/*/bin y Homebrew (mac). (3) install_obsidian_app usa .exe (Win), .dmg+open (mac), .AppImage+xdg-open (Linux). (4) En Unix los pipes en subprocess requieren sh -c (nunca pasar '|' como arg suelto). (5) atlas-ai install acepta ahora spatialite y postgis como componentes. Fallo pre-existente no relacionado: test_webui::test_logs_endpoint_tail depende de ~/.atlasai/logs real (los .log con fecha de hoy ordenan antes que las líneas 12:00 del test).

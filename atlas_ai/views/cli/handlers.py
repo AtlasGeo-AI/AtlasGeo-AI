@@ -58,42 +58,70 @@ def _cmd_init(args) -> None:
     default = bool(getattr(args, "default_flag", False))
     yes = default
     config = AtlasConfig()
-    print(ux.rule("Asistente de inicialización (atlas-ai init)"))
+
+    # ── Banner de bienvenida ────────────────────────────────────────────────
+    print(ux.banner())
     if default:
-        print(ux.dim("  Modo default: valores por defecto, sin preguntar."))
-    print()
+        print(ux.dim("  Modo --default: instalación desatendida con valores predeterminados."))
+    ux.blank()
 
-    # ---- Paso 1 (obligatorio): perfil ~/.atlasai/ + base de conocimiento
-    print(ux.ok("Paso 1/6 · Perfil de usuario y entorno"))
-    env = ensure_user_environment()
-    print(f"  {ux.dim('perfil')}  {env['profile_dir']}")
-    for name, path in env.get("ensured", {}).items():
-        print(f"  {ux.dim(name):<18} {path}")
-    if env["created_dirs"] or env["created_files"]:
-        print(ux.ok(f"  creado: {len(env['created_dirs'])} carpetas, "
-                    f"{len(env['created_files'])} archivos"))
-    print()
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 1: Entorno de usuario
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("Entorno de usuario", "◈")
+    ux.sub("Creando perfil en ~/.atlasai/ y directorios de trabajo ...")
 
-    # ---- Paso 2 (opcional): detectar clientes LLM y elegir a cuáles inyectar
-    print(ux.rule("Paso 2/6 · Clientes LLM (inyectar atlas-gateway)"))
-    detected = detect()
-    for name, info in detected.items():
-        if info.get("configured"):
-            state = ux.ok("configurado")
-        elif info["bin_detected"] or info.get("installed"):
-            state = ux.dim("detectado (sin config)")
+    def _do_env():
+        return ensure_user_environment()
+
+    env = ux.step_run("Configurando entorno y directorios del perfil", _do_env, pause=0.15)
+
+    ux.sub(f"Perfil  →  {env['profile_dir']}")
+    created_d = len(env.get("created_dirs", []))
+    created_f = len(env.get("created_files", []))
+    if created_d or created_f:
+        ux.sub(f"Creado: {created_d} carpeta(s), {created_f} archivo(s)")
+    else:
+        ux.sub("Todo el entorno ya existía")
+
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 2: Clientes LLM
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("Clientes LLM", "◈")
+    ux.sub("Escaneando clientes instalados en este equipo ...")
+
+    import time as _time
+    _time.sleep(0.3)
+    detected = ux.step_run("Detectando clientes LLM", detect, pause=0.12)
+
+    configured_clients = []
+    detected_only = []
+    missing_clients = []
+    for name, info_d in detected.items():
+        if info_d.get("configured"):
+            configured_clients.append(name)
+        elif info_d["bin_detected"] or info_d.get("installed"):
+            detected_only.append(name)
         else:
-            state = ux.dim("no detectado")
-        cfg = info["config_existing"] or ux.dim("(sin config)")
-        print(f"  {ux.bold(name):<14} {state}  {cfg}")
-    candidates = [n for n, info in detected.items() if info["bin_detected"] or info.get("installed") or info["config_existing"]]
+            missing_clients.append(name)
+
+    if configured_clients:
+        ux.sub(f"Ya configurados  : {', '.join(configured_clients)}")
+    if detected_only:
+        ux.sub(f"Detectados s/cfg : {', '.join(detected_only)}")
+    if missing_clients:
+        ux.sub(f"No detectados    : {', '.join(missing_clients)}")
+
+    candidates = [n for n, info_d in detected.items()
+                  if info_d["bin_detected"] or info_d.get("configured")]
     selected: list[str] = []
     if candidates:
         if yes:
             selected = list(dict.fromkeys(candidates))
-            print(ux.ok(f"  Configurando (--yes): {', '.join(selected)}"))
+            ux.sub(f"Inyectando config en: {', '.join(selected)}")
         else:
-            print(ux.dim("  ¿En qué clientes inyectar la config? (Enter = todos | ejemplo: claude, antigravity)"))
+            ux.blank()
+            print(ux.dim("  ¿En qué clientes inyectar la config? (Enter = todos | ej: claude, antigravity)"))
             ans = input(ux.c("  Clientes [all]: ")).strip()
             if ans.lower() in ("", "all", "todos"):
                 selected = list(dict.fromkeys(candidates))
@@ -102,203 +130,309 @@ def _cmd_init(args) -> None:
                             if s.strip().lower() in candidates]
             if not selected:
                 selected = list(dict.fromkeys(candidates))
+
     if selected:
         for name in selected:
-            rep = autoconfigure(name, runner="venv")
+            rep = ux.step_run(
+                f"Inyectando configuración en {name}",
+                lambda n=name: autoconfigure(n, runner="venv"),
+                pause=0.10,
+            )
             for w in rep.get("written", []):
-                for n, info in w.items():
-                    print(ux.ok(f"  {n}: config escrito en {info['path']} "
-                                f"(backup {info.get('backup') or '�??'})"))
+                for n, info_d in w.items():
+                    ux.sub(f"{n} → {info_d['path']}")
             for s in rep.get("skipped", []):
                 for n, why in s.items():
-                    print(ux.err(f"  {n}: {why}"))
+                    print(ux.warn(f"  {n}: {why}"))
     else:
-        print(ux.dim("  Sin clientes detectados; se omite la inyección."))
-    print()
+        ux.sub("Sin clientes detectados — se omite la inyección.")
 
-    # ---- Paso 3 (obligatorio): los dos cerebros + modo de aprendizaje
-    print(ux.rule("Paso 3/6 · Cerebros de conocimiento y modo de aprendizaje"))
-    brains = knowledge.ensure_brains()
-    print(ux.ok("Cerebro BASE (conocimiento del desarrollador, versionado):"))
-    print(f"  {ux.dim('base')}  {brains['base']['dir']}")
-    print(ux.ok("Cerebro de APRENDIZAJE (perfil del usuario, no versionado):"))
-    for sub, path in brains["learning_subdirs"].items():
-        print(f"  {ux.dim('learning/' + sub):<24} {path}")
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 3: Cerebros de conocimiento
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("Cerebros de conocimiento", "◈")
+    ux.sub("Inicializando cerebro BASE y cerebro de APRENDIZAJE ...")
+
+    brains = ux.step_run("Creando y verificando cerebros", knowledge.ensure_brains, pause=0.15)
+
+    ux.sub(f"BASE (versionado)       →  {brains['base']['dir']}")
+    for sub_name, path in list(brains["learning_subdirs"].items())[:2]:
+        ux.sub(f"APRENDIZAJE/{sub_name:<12} →  {path}")
     if brains["created"]:
-        print(ux.ok(f"  creado: {len(brains['created'])} carpetas"))
+        ux.sub(f"Nuevas carpetas creadas: {len(brains['created'])}")
 
-    # Tras init el modo es development: el agente guarda lo aprendido en el
-    # cerebro BASE (se entrena el conocimiento versionado). En producción
-    # cambialo con 'atlas-ai brains mode production'.
-    knowledge.set_mode("development")
-    print(ux.rule("Modo de aprendizaje del agente"))
-    print(ux.ok("  Modo DEVELOPMENT: todo lo que el agente aprende (scripts "
-                "validados en el sandbox) se guarda en el cerebro BASE."))
-    print(ux.dim("  Así se entrena el cerebro que luego se sube a producción con "
-                 "'atlas-ai brains export <destino.zip>'."))
-    print(ux.dim("  En producción ('atlas-ai brains mode production') el BASE es "
-                 "solo lectura y todo se guarda en el cerebro de APRENDIZAJE."))
-    print()
+    obs_cfg = brains.get("obsidian", {})
+    if obs_cfg.get("estado") == "clonado":
+        ux.step("Plugins Obsidian clonados", detail=str(obs_cfg.get("ruta", "")), pause=0.10)
+    elif obs_cfg.get("estado") == "ya_existia":
+        ux.sub(f".obsidian ya presente en {obs_cfg.get('ruta', '')}")
 
-    # ---- Paso 4 (opcional): Graphify (grafo de conocimiento)
-    print(ux.rule("Paso 4/6 · Graphify (grafo de conocimiento)"))
-    print(ux.dim("  graphify indexa tu código y documentación como un grafo consultable"))
-    print(ux.dim("  que el agente reutiliza entre sesiones (sin LLM). Instala el CLI,"))
-    print(ux.dim("  registra el skill y crea la config para el cliente del Paso 2."))
+    # Modo de aprendizaje
+    modo_inicial = knowledge.get_mode()
+    knowledge.set_mode(modo_inicial)
+    _time.sleep(0.15)
+
+    if modo_inicial == "production":
+        ux.step("Modo APRENDIZAJE activo",
+                detail="BASE = solo lectura. Todo se guarda en ~/.atlasai/brain_learning/",
+                pause=0.12)
+    else:
+        ux.step("Modo DEVELOPMENT activo",
+                detail="Scripts validados → cerebro BASE. 'brains export' para producción.",
+                pause=0.12)
+
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 4: Graphify (grafo de conocimiento)
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("Graphify — grafo de conocimiento", "◈")
+    ux.sub("Graphify indexa código y docs como grafo consultable entre sesiones.")
+
     from atlas_ai.tools.installer import ask_yes, _install_graphify_tool
 
     if yes:
         instalar = True
-        print(ux.ok("  Instalando graphify (--yes)..."))
+        ux.sub("Instalación automática (--default)")
     else:
         instalar = ask_yes("  ¿Deseas instalar graphify (CLI + skill)?", default=False)
+
     if instalar:
         if not shutil.which("graphify"):
             uv = shutil.which("uv")
-            ok_bool, out = _install_graphify_tool(uv)
-            if ok_bool:
-                print(ux.ok("  graphify CLI instalado (uv tool install graphifyy)"))
-            else:
-                print(ux.err(f"  No se pudo instalar graphify: {out[:300]}"))
+            ux.sub("Descargando graphify desde GitHub/PyPI con uv ...")
+
+            def _install_g():
+                return _install_graphify_tool(uv)
+
+            ok_bool, out = ux.step_run("Instalando graphify CLI", _install_g, pause=0.15)
+            if not ok_bool:
+                print(ux.err(f"No se pudo instalar graphify: {out[:300]}"))
         else:
-            print(ux.ok(f"  graphify ya instalado: {shutil.which('graphify')}"))
+            ux.step("graphify CLI ya instalado",
+                    detail=str(shutil.which("graphify")), pause=0.10)
+
         if shutil.which("graphify"):
-            reg = graphify_mgr.register()
-            if reg.get("code") == 0:
-                print(ux.ok("  Skill registrado con tu asistente (graphify install)"))
-            else:
-                print(ux.warn(f"  graphify install: {reg.get('salida', reg.get('error', ''))[:200]}"))
+            reg = ux.step_run("Registrando skill de graphify", graphify_mgr.register, pause=0.12)
+            if reg.get("code") != 0:
+                print(ux.warn(f"graphify install: {reg.get('salida', reg.get('error', ''))[:200]}"))
+
             targets = [p for p in selected if p in graphify_mgr.VALID_PLATFORMS]
             if not targets:
                 targets = list(graphify_mgr.DEFAULT_PLATFORMS)
-            rep = graphify_mgr.install(targets)
-            for r in rep.get("results", []):
-                if r["code"] == 0:
-                    print(ux.ok(f"  config creada en {r['platform']} (graphify install {r['platform']})"))
+
+            rep = ux.step_run(
+                "Configurando graphify para clientes LLM",
+                lambda: graphify_mgr.install(targets),
+                pause=0.10,
+            )
+            for r_item in rep.get("results", []):
+                if r_item["code"] == 0:
+                    ux.sub(f"config creada para {r_item['platform']}")
                 else:
-                    print(ux.warn(f"  {r['platform']}: {r['salida'][:200]}"))
-            upd = graphify_mgr.update()
+                    print(ux.warn(f"{r_item['platform']}: {r_item['salida'][:200]}"))
+
+            upd = ux.step_run(
+                "Generando grafo inicial del usuario",
+                graphify_mgr.update,
+                pause=0.12,
+            )
             if upd.get("code", -1) == -1:
                 print(ux.warn(upd.get("error", "graphify no disponible")))
-            elif upd.get("code") == 0:
-                print(ux.ok("  Grafo del usuario generado en ~/.atlasai/graphify-out/"))
+            elif upd.get("code") != 0:
+                print(ux.warn(f"graphify update: código {upd.get('code')}"))
             else:
-                print(ux.warn(f"  graphify update: código {upd.get('code')}"))
+                ux.sub("Grafo generado en ~/.atlasai/graphify/graphify-out/")
     else:
-        print(ux.dim("  graphify omitido. Puedes instalarlo luego con 'atlas-ai install graphify'."))
-    print()
+        ux.sub("graphify omitido. Instala luego con 'atlas-ai install graphify'.")
 
-    # ---- Paso 5 (opcional): SpatiaLite (datos espaciales locales)
-    print(ux.rule("Paso 5/6 · SpatiaLite (extensión SQLite espacial)"))
-    print(ux.dim("  SpatiaLite añade funciones espaciales (ST_*) a SQLite/GeoPackage"))
-    print(ux.dim("  para procesar datos vectoriales locales. Descarga mod_spatialite"))
-    print(ux.dim("  desde la web oficial (Gaia-SINS) y lo guarda en ~/.atlasai/binarios/."))
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 5: Obsidian (memoria a largo plazo)
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("Obsidian — memoria a largo plazo", "◈")
+    ux.sub("Obsidian guarda lecciones, logs y scripts en una bóveda local.")
+
+    from atlas_ai.tools.installer import _detect_obsidian, _setup_obsidian
+
+    det_obs = ux.step_run("Verificando instalación de Obsidian", _detect_obsidian, pause=0.12)
+
+    if not det_obs["instalado"]:
+        print(ux.warn("Obsidian no detectado en este equipo."))
+        ux.sub("Instala desde https://obsidian.md y configura con 'atlas-ai install obsidian'.")
+    else:
+        ux.step("Obsidian detectado", detail=str(det_obs.get("ruta", "")), pause=0.10)
+        if default or yes:
+            ux.sub("(--default) Credenciales pendientes → 'atlas-ai install obsidian'.")
+        else:
+            res = _setup_obsidian(ask=True, yes=False)
+            estado = res.get("token")
+            if estado in ("configurado", "ya_configurado"):
+                ux.step(f"Obsidian: {estado}", detail=res.get("url", ""), pause=0.10)
+            elif estado in ("omitido", "sin_token"):
+                ux.sub(f"Obsidian: {estado} — configura luego con 'atlas-ai install obsidian'.")
+            else:
+                print(ux.warn(f"Obsidian: {res}"))
+
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 6: SpatiaLite
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("SpatiaLite — extensión espacial SQLite", "◈")
+    ux.sub("SpatiaLite añade ST_* a SQLite/GeoPackage para datos vectoriales locales.")
+    ux.sub("Descargará mod_spatialite desde Gaia-SINS → ~/.atlasai/binarios/")
+
     from atlas_ai.tools.installer import ask_yes, _install_spatialite_ext
 
     if yes:
         instalar_spatialite = True
-        print(ux.ok("  Instalando SpatiaLite (--yes)..."))
+        ux.sub("Instalación automática (--default)")
     else:
         instalar_spatialite = ask_yes("  ¿Deseas instalar SpatiaLite (mod_spatialite)?", default=False)
-    if instalar_spatialite:
-        res = _install_spatialite_ext(yes=yes)
-        estado = res.get("estado")
-        if estado in ("instalado", "detectado", "ya_instalado"):
-            print(ux.ok(f"  mod_spatialite: {estado} → {res.get('ruta', '')}"))
-            print(ux.dim("  Registrado en atlas_config.json; se cargará con "
-                         "conn.load_extension() automáticamente."))
-        elif estado == "solo_windows":
-            print(ux.warn(f"  {res.get('detalle', '')}"))
-        elif estado == "omitido":
-            print(ux.dim(f"  SpatiaLite: {res.get('detalle', 'omitido')}"))
-        elif estado in ("fallo_descarga", "fallo_extraccion", "sin_binario",
-                        "fallo_instalacion", "no_encontrado", "sin_gestor"):
-            print(ux.err(f"  No se pudo instalar SpatiaLite ({estado}: {res.get('detalle', '')})"))
-        else:
-            print(ux.warn(f"  SpatiaLite: {estado}"))
-    else:
-        print(ux.dim("  SpatiaLite omitido. Puedes instalarlo luego con "
-                     "'atlas-ai install spatialite'."))
-    print()
 
-    # ---- Paso 6 (opcional): PostGIS local (PostgreSQL espacial)
-    print(ux.rule("Paso 6/6 · PostGIS local (PostgreSQL espacial)"))
-    print(ux.dim("  PostGIS añade funciones espaciales (ST_*) a PostgreSQL para"))
-    print(ux.dim("  consultas sobre datos vectoriales en el servidor."))
+    if instalar_spatialite:
+        ux.sub("Descargando binarios de SpatiaLite ...")
+
+        def _install_sl():
+            return _install_spatialite_ext(yes=yes)
+
+        res_sl = ux.step_run("Descargando y descomprimiendo SpatiaLite", _install_sl, pause=0.15)
+        estado_sl = res_sl.get("estado")
+        if estado_sl in ("instalado", "detectado", "ya_instalado"):
+            ux.step(f"mod_spatialite: {estado_sl}",
+                    detail=str(res_sl.get("ruta", "")), pause=0.10)
+            dir_reg = res_sl.get("dir") or (
+                Path(res_sl.get("ruta", "")).parent if res_sl.get("ruta") else "")
+            if dir_reg:
+                ux.sub(f"Carpeta '{dir_reg}' registrada en atlas_config.json")
+        elif estado_sl == "solo_windows":
+            print(ux.warn(res_sl.get("detalle", "")))
+        elif estado_sl == "omitido":
+            ux.sub(f"SpatiaLite: {res_sl.get('detalle', 'omitido')}")
+        elif estado_sl in ("fallo_descarga", "fallo_extraccion", "sin_binario",
+                           "fallo_instalacion", "no_encontrado", "sin_gestor"):
+            print(ux.err(f"No se pudo instalar SpatiaLite ({estado_sl}: {res_sl.get('detalle', '')})"))
+        else:
+            print(ux.warn(f"SpatiaLite: {estado_sl}"))
+    else:
+        ux.sub("SpatiaLite omitido. Instala luego con 'atlas-ai install spatialite'.")
+
+    # ════════════════════════════════════════════════════════════════════════
+    # FASE 7: PostGIS
+    # ════════════════════════════════════════════════════════════════════════
+    ux.phase("PostGIS — PostgreSQL espacial", "◈")
+    ux.sub("PostGIS habilita ST_* sobre PostgreSQL para consultas vectoriales en servidor.")
+
     from atlas_ai.tools.installer import ask_yes, _detect_postgres, _setup_postgis_local
 
+    _postgis_status = "omitido"
+    _postgis_detail = ""
+
     if default:
-        det = _detect_postgres()
-        if det["instalado"]:
-            print(ux.ok(f"  PostgreSQL detectado: {det['psql']}"))
-            print(ux.dim("  (default) No se piden credenciales automáticamente; registra la "
-                         "conexión con 'atlas-ai postgis add <alias> --host ... --user ... "
-                         "--password ... --dbname ...' cuando quieras activarla."))
+        det_pg = ux.step_run("Verificando instalación de PostgreSQL", _detect_postgres, pause=0.12)
+        if det_pg["instalado"]:
+            ux.step("PostgreSQL detectado", detail=str(det_pg.get("psql", "")), pause=0.10)
+            ux.sub("(--default) Credenciales pendientes → 'atlas-ai postgis add <alias>'.")
+            _postgis_status = "pendiente"
         else:
-            print(ux.warn("  PostgreSQL NO detectado en este equipo."))
-            print(ux.dim("  Para PostGIS: instala PostgreSQL y registra la conexión "
-                         "con 'atlas-ai postgis add'."))
+            print(ux.warn("PostgreSQL NO detectado en este equipo."))
+            ux.sub("Instala PostgreSQL y registra la conexión con 'atlas-ai postgis add'.")
+            _postgis_status = "no_detectado"
     elif yes:
-        instalar_postgis = True
-        print(ux.ok("  Activando PostGIS (--yes)..."))
-        res = _setup_postgis_local(yes=yes)
-        estado = res.get("estado")
-        if estado == "activado":
-            print(ux.ok(f"  PostGIS activado en {res['host']}:{res['port']}/{res['dbname']} "
-                        f"(postgis {res['version']})"))
-            print(ux.ok(f"  Conexión registrada: '{res['conn']}' en atlas_config.json"))
-        elif estado == "sin_postgres":
-            print(ux.warn(f"  {res.get('detalle', 'PostgreSQL no detectado.')}"))
-        elif estado == "fallo_conexion":
-            print(ux.err(f"  No se pudo conectar ni activar PostGIS: {res.get('detalle', '')}"))
+        def _setup_pg():
+            return _setup_postgis_local(yes=yes)
+
+        res_pg = ux.step_run("Activando PostGIS", _setup_pg, pause=0.15)
+        estado_pg = res_pg.get("estado")
+        if estado_pg == "activado":
+            ux.step(
+                f"PostGIS activo en {res_pg['host']}:{res_pg['port']}/{res_pg['dbname']}",
+                detail=f"versión {res_pg['version']} — conexión '{res_pg['conn']}'",
+                pause=0.10,
+            )
+            _postgis_status = "ok"
+        elif estado_pg == "sin_postgres":
+            print(ux.warn(res_pg.get("detalle", "PostgreSQL no detectado.")))
+            _postgis_status = "no_detectado"
+        elif estado_pg == "fallo_conexion":
+            print(ux.err(f"No se pudo activar PostGIS: {res_pg.get('detalle', '')}"))
+            _postgis_status = "error"
         else:
-            print(ux.warn(f"  PostGIS: {estado}"))
+            print(ux.warn(f"PostGIS: {estado_pg}"))
     else:
         instalar_postgis = ask_yes("  ¿Deseas activar PostGIS local (detectar PostgreSQL)?", default=False)
         if instalar_postgis:
-            res = _setup_postgis_local(yes=yes)
-            estado = res.get("estado")
-            if estado == "activado":
-                print(ux.ok(f"  PostGIS activado en {res['host']}:{res['port']}/{res['dbname']} "
-                            f"(postgis {res['version']})"))
-                print(ux.ok(f"  Conexión registrada: '{res['conn']}' en atlas_config.json"))
-            elif estado == "sin_postgres":
-                print(ux.warn(f"  {res.get('detalle', 'PostgreSQL no detectado.')}"))
-            elif estado == "fallo_conexion":
-                print(ux.err(f"  No se pudo conectar ni activar PostGIS: {res.get('detalle', '')}"))
+            res_pg = ux.step_run(
+                "Activando PostGIS local",
+                lambda: _setup_postgis_local(yes=yes),
+                pause=0.15,
+            )
+            estado_pg = res_pg.get("estado")
+            if estado_pg == "activado":
+                ux.step(
+                    f"PostGIS activo en {res_pg['host']}:{res_pg['port']}/{res_pg['dbname']}",
+                    detail=f"versión {res_pg['version']} — conexión '{res_pg['conn']}'",
+                    pause=0.10,
+                )
+                _postgis_status = "ok"
+            elif estado_pg == "sin_postgres":
+                print(ux.warn(res_pg.get("detalle", "PostgreSQL no detectado.")))
+                _postgis_status = "no_detectado"
+            elif estado_pg == "fallo_conexion":
+                print(ux.err(f"No se pudo activar PostGIS: {res_pg.get('detalle', '')}"))
+                _postgis_status = "error"
             else:
-                print(ux.warn(f"  PostGIS: {estado}"))
+                print(ux.warn(f"PostGIS: {estado_pg}"))
         else:
-            print(ux.dim("  PostGIS omitido. Puedes registrar conexiones luego con "
-                         "'atlas-ai postgis add'."))
-    print()
+            ux.sub("PostGIS omitido. Registra conexiones con 'atlas-ai postgis add'.")
 
-    # ---- Guardar configuración
-    print(ux.rule("Guardando configuración"))
+    # ════════════════════════════════════════════════════════════════════════
+    # Guardar configuración
+    # ════════════════════════════════════════════════════════════════════════
     knowledge.config_brains()
-    saved = config.save(config.load())
-    print(ux.ok(f"  Configuración guardada en {saved}"))
+    saved = ux.step_run(
+        "Guardando configuración en atlas_config.json",
+        lambda: config.save(config.load()),
+        pause=0.12,
+    )
+    ux.sub(f"Escrito en {saved}")
 
-    # Resumen de pendientes (solo en modo default): credenciales/API que exigen
-    # config manual porque en este modo no se preguntan.
-    if default:
-        cfg = config.load()
-        conns = cfg.get("postgis_conns", {})
-        if not conns:
-            print(ux.rule("Configuración manual pendiente"))
-            print(ux.warn("  · PostGIS: credenciales de la conexión "
-                          "(atlas-ai postgis add <alias>)"))
-            print(ux.dim("  Sin ellas el agente no podrá consultar PostGIS."))
-    print()
+    # ════════════════════════════════════════════════════════════════════════
+    # RESUMEN FINAL
+    # ════════════════════════════════════════════════════════════════════════
+    cfg_final = config.load()
+    conns_pg = cfg_final.get("postgis_conns", {})
 
-    # Recomendación final: Obsidian para la memoria a largo plazo de Atlas.
-    print(ux.rule("Siguiente paso recomendado"))
-    print(ux.dim("  Instala Obsidian (https://obsidian.md) para la mejor memoria de Atlas:"))
-    print(ux.dim("  tu agente guardará lecciones, logs y scripts entre sesiones en"))
-    print(ux.dim("  una bóveda local que podrás ver y editar."))
-    print(ux.dim("  Después, configúralo con 'atlas-ai install obsidian' "
-                 "(URL del plugin MCP + API key)."))
-    print()
+    summary_rows: list[tuple[str, str, str]] = [
+        ("Entorno ~/.atlasai/",     "configurado",          "ok"),
+        ("Clientes LLM",            ", ".join(selected) if selected else "ninguno",
+         "ok" if selected else "warn"),
+        ("Cerebro BASE",            brains["base"]["dir"],  "ok"),
+        ("Cerebro APRENDIZAJE",     "~/.atlasai/brain_learning/", "ok"),
+        ("Modo de aprendizaje",     modo_inicial,           "info"),
+        ("Graphify",
+         "instalado" if shutil.which("graphify") else "omitido",
+         "ok" if shutil.which("graphify") else "warn"),
+        ("Obsidian",
+         "detectado" if det_obs["instalado"] else "no detectado",
+         "ok" if det_obs["instalado"] else "warn"),
+        ("SpatiaLite",
+         estado_sl if instalar_spatialite else "omitido",  # type: ignore[possibly-undefined]
+         "ok" if instalar_spatialite and estado_sl in ("instalado", "detectado", "ya_instalado") else "warn"),  # type: ignore[possibly-undefined]
+        ("PostGIS",
+         "conexión registrada" if conns_pg else "pendiente credenciales",
+         "ok" if conns_pg else "warn"),
+    ]
+
+    ux.summary_box("ATLAS AI — Instalación completada", summary_rows)
+
+    # Pendientes en modo default
+    if default and not conns_pg:
+        print(ux.warn("Credenciales pendientes de configurar:"))
+        print(ux.info("  PostGIS → atlas-ai postgis add <alias> --host ... --user ... --password ..."))
+        print(ux.info("  Obsidian → atlas-ai install obsidian  (API key + URL del plugin)"))
+        ux.blank()
+
+    print(ux.dim("  Siguiente paso recomendado: instala Obsidian (https://obsidian.md)"))
+    print(ux.dim("  y configúralo con 'atlas-ai install obsidian' para activar la memoria"))
+    print(ux.dim("  persistente del agente entre sesiones."))
+    ux.blank()
 
 
 def _print_install_report(rep: dict) -> None:
@@ -426,8 +560,7 @@ def _cmd_setup(args) -> None:
         elif rep.get("estado") == "no_registrado":
             print(ux.dim(f"{client}: atlas-gateway no estaba registrado en {rep['path']}"))
         else:
-            print(ux.ok(f"{client}: atlas-gateway eliminado de {rep['path']} "
-                        f"(backup {rep.get('backup') or '�??'})"))
+            print(ux.ok(f"{client}: atlas-gateway eliminado de {rep['path']}"))
         print()
         return
 
@@ -555,7 +688,7 @@ def _cmd_update(args) -> None:
         print(ux.err(rep.get("error", "graphify no disponible")))
         return
     if rep.get("code") == 0:
-        print(ux.ok("Grafo del usuario actualizado en ~/.atlasai/graphify-out/"))
+        print(ux.ok("Grafo del usuario actualizado en ~/.atlasai/graphify/graphify-out/"))
         print(f"  {ux.dim(rep.get('salida', ''))[:400]}")
     else:
         print(ux.warn(f"Graphify update con código {rep.get('code')}"))
@@ -571,7 +704,7 @@ def _cmd_graphify(args) -> None:
         if rep.get("code", -1) == -1:
             print(ux.err(rep.get("error", "graphify no disponible")))
         elif rep.get("code") == 0:
-            print(ux.ok("Grafo del usuario actualizado en ~/.atlasai/graphify-out/"))
+            print(ux.ok("Grafo del usuario actualizado en ~/.atlasai/graphify/graphify-out/"))
         else:
             print(ux.warn(f"Graphify update con código {rep.get('code')}"))
             print(f"  {ux.dim(rep.get('salida', ''))[:400]}")

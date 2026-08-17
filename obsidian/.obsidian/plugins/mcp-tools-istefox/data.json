@@ -8,23 +8,25 @@
     "unloadModelWhenIdle": false
   },
   "mcpClientConfig": {
-    "autoWriteClaudeDesktopConfig": true
+    "autoWriteClaudeDesktopConfig": false
   },
   "toolLoading": {
     "profile": "all",
     "counters": {
-      "list_vault_files": 8,
+      "list_vault_files": 11,
       "get_vault_file": 29,
       "get_note_property": 1,
       "rename_vault_file": 2,
       "search_vault_simple": 17,
-      "create_vault_file": 27,
+      "create_vault_file": 28,
       "delete_vault_file": 3,
       "get_recent_files": 1,
       "search_and_replace": 42,
       "get_server_info": 7,
       "append_to_vault_file": 4,
-      "execute_dataview_query": 1
+      "execute_dataview_query": 1,
+      "append_to_periodic_note": 1,
+      "get_or_create_periodic_note": 1
     },
     "promoted": []
   }

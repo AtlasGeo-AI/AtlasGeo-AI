@@ -50,7 +50,16 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["atlas_ai"]
 artifacts = [
-    "atlas_ai/builtin_skills/**/*",
-    "atlas_ai/builtin_knowledge/**/*"
+    "atlas_ai/builtin_skills/**/*"
 ]
+
+# El cerebro BASE (conocimiento del desarrollador) se incrusta en el wheel como
+# atlas_ai/obsidian/AtlasAI (SOLO LECTURA en producción). El build hook copia
+# el conocimiento (excluye Logs runtime) y el .obsidian/ del vault (config +
+# plugins) a build_embed/, para que `init` lo clone en el cerebro de APRENDIZAJE.
+[tool.hatch.build.targets.wheel.force-include]
+"build_embed" = "atlas_ai/obsidian"
+
+[tool.hatch.build.hooks.custom]
+path = "atlas_ai/_build_hook.py"
 

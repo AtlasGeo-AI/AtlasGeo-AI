@@ -64,7 +64,12 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "update": _cmd_update,
         "ui": _cmd_ui,
     }
-    dispatch[name](args)
+    try:
+        dispatch[name](args)
+    except SystemExit as exc:
+        msg = str(exc).strip()
+        if msg and msg not in ("0", "None"):
+            print(ux.err(f"  {msg}\n"))
 
 
 def main(argv: list[str] | None = None) -> None:

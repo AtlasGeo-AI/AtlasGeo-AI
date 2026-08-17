@@ -68,7 +68,7 @@ Asistente de inicialización por primera vez (obligatorio), en 6 pasos:
 1. **1/6 Perfil** — crea `~/.atlasai/` y sus carpetas (generated_scripts, logs, brain_learning, ...).
 2. **2/6 Clientes LLM** — detecta e inyecta el MCP `atlas-gateway` en cada cliente LLM **instalado** (no crea carpetas de clientes inexistentes).
 3. **3/6 Cerebros** — crea los dos cerebros (BASE + APRENDIZAJE) y fija el modo de aprendizaje (development|production).
-4. **4/6 Graphify** — instala el skill de graphify en los clientes LLM del Paso 2 y genera el grafo del perfil (`~/.atlasai/graphify-out`).
+4. **4/6 Graphify** — instala el skill de graphify en los clientes LLM del Paso 2 (dentro de `~/.atlasai/graphify/`) y genera el grafo del perfil (`~/.atlasai/graphify/graphify-out`).
 5. **5/6 SpatiaLite** — instala `mod_spatialite`: en Windows lo descarga a `~/.atlasai/binarios/`; en Linux/macOS lo detecta en rutas del sistema o lo instala con el gestor de paquetes (`apt-get`/`dnf`/`pacman`/`brew`...).
 6. **6/6 PostGIS** — detecta PostgreSQL local (PATH o rutas típicas de cada SO) y activa PostGIS (pide credenciales); si no hay, avisa.
 
@@ -314,26 +314,26 @@ atlas-ai brains import brain_base.zip           # importa un cerebro BASE entren
 
 Gestiona el frontend de conocimiento graphify (instala el skill en clientes LLM y actualiza el grafo).
 
-El grafo de conocimiento del perfil vive en `~/.atlasai/graphify-out/` (runtime, no versionado); el del repo (`graphify-out/`) es solo para desarrollo.
+El grafo de conocimiento del perfil vive en `~/.atlasai/graphify/graphify-out/` (runtime, no versionado); el del repo (`graphify-out/`) es solo para desarrollo. Los skills por cliente LLM (`graphify install`) también se crean en `~/.atlasai/graphify/`, al mismo nivel que `graphify-out/`, mediante `graphify install --project` (NO en las carpetas globales de cada LLM). Un `.graphifyignore` en `~/.atlasai/` limita el rastreo a `generated_scripts/`, `mcps/` y `skills/`.
 
 ```bash
 atlas-ai graphify install                     # instala el skill en todos los clientes
 atlas-ai graphify install claude opencode     # solo estas plataformas
 atlas-ai graphify rm opencode                 # desinstala de una plataforma
 atlas-ai graphify list                        # plataformas con graphify instalado
-atlas-ai graphify update                      # actualiza el grafo del perfil (~/.atlasai/graphify-out)
+atlas-ai graphify update                      # actualiza el grafo del perfil (~/.atlasai/graphify/graphify-out)
 ```
 
-- **`install [platforms...]`**: instala el skill de graphify (default: todos).
-- **`rm [platforms...]`**: desinstala el skill.
+- **`install [platforms...]`**: instala el skill de graphify (default: todos) en `~/.atlasai/graphify/` (alcance del perfil).
+- **`rm [platforms...]`**: desinstala el skill (alcance del perfil).
 - **`list`**: lista plataformas con graphify instalado.
-- **`update`**: actualiza el grafo de conocimiento en `~/.atlasai/graphify-out/` (indexa el perfil `~/.atlasai`).
+- **`update`**: actualiza el grafo de conocimiento en `~/.atlasai/graphify/graphify-out/` (indexa el perfil `~/.atlasai`).
 
 ### `update`
 Actualiza el grafo de conocimiento de graphify para la ruta indicada (o el perfil `~/.atlasai` por defecto).
 
 ```bash
-atlas-ai update                 # grafo del perfil (~/.atlasai/graphify-out) — default, también '.'
+atlas-ai update                 # grafo del perfil (~/.atlasai/graphify/graphify-out) — default, también '.'
 atlas-ai update C:\ruta         # grafo para una ruta/proyecto concreto
 ```
 

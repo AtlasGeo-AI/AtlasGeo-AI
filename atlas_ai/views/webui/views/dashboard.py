@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import code, empty, esc, icons_svg
+from atlas_ai.views.webui.helpers import code, empty, esc, icons_svg, render_pending_alerts
 from atlas_ai.views.webui.registry import view
 
 
@@ -20,6 +20,7 @@ from atlas_ai.views.webui.registry import view
       "Visión global del sistema de AtlasAI", order=10)
 def render(state: dict[str, Any]) -> str:
     g = state.get("graphify") or {}
+    alerts_html = render_pending_alerts(state)
 
     active_mcps = (state.get("use_mcps") or [])
     active_html = ("".join(code(m) for m in active_mcps) if active_mcps
@@ -43,6 +44,7 @@ def render(state: dict[str, Any]) -> str:
     )
 
     return f"""
+{alerts_html}
 <div class="kpis">{kpi_html}</div>
 <div class="grid">
   <div class="card"><h3>MCPs activos en el gateway</h3><div class="wrap-gap">{active_html}</div></div>

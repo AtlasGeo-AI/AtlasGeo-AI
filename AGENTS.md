@@ -14,12 +14,14 @@
   ~/.atlasai/                                                     # Perfil del usuario (runtime, no versionado)
   ~/.atlasai/generated_scripts/{qgis,executor,spatialite,obsidian,graphify,postgis}/   # Scripts del LLM por servidor
   ~/.atlasai/logs/                                                # Logs centralizados (qgis.log, etc.)
+  ~/.atlasai/graphify/                                            # Raiz de graphify del perfil (grafo + skills LLM)
+  ~/.atlasai/graphify/graphify-out/                               # Grafo de conocimiento (solo runtime, no versionado)
+  ~/.atlasai/.graphifyignore                                      # Solo indexa generated_scripts, mcps, skills
   obsidian/                                                       # Boveda Obsidian (versionada solo estructura)
   obsidian/AtlasAI/Logs/                                          # Bitacora de ejecuciones (lineage)
   obsidian/AtlasAI/Memoria/                                       # Lecciones aprendidas, errores frecuentes
   obsidian/AtlasAI/Scripts/                                       # Indice de scripts generados
   obsidian/AtlasAI/Docs/                                          # Documentos ingeridos (MarkItDown)
-  graphify-out/                                                   # Grafo de conocimiento (solo runtime, no versionado)
   ```
 * **Configs MCP (setup.py):** `python setup.py` NO crea archivos. Solo MUESTRA el JSON de configuracion para cada cliente LLM (claude, opencode, cursor, antigravity) con rutas absolutas resueltas. Copia y pega el JSON en el cliente segun la ruta indicada.
 * **Repo Limpio:** El contenido runtime (scripts generados, logs, notas) esta en `.gitignore` - solo se versionan las carpetas con `.gitkeep`/indices. NUNCA subas archivos de contenido runtime al repositorio.
@@ -30,7 +32,7 @@
   * Errores frecuentes -> `obsidian/AtlasAI/Memoria/errores_frecuentes.md`
   * Indice de scripts -> `obsidian/AtlasAI/Scripts/`
 * **Logs Centralizados:** Todos los servidores MCP escriben en `~/.atlasai/logs/` (cada uno su archivo: `qgis.log`, `spatialite.log`, etc.) via `mcp_servers.get_logger(name, server_name=...)`. Prohibido escribir logs dentro de `mcp_servers/`.
-* **Grafo Automatico:** Tras cualquier modificacion de codigo, ejecutar `graphify update .` para mantener `graphify_out/` actualizado.
+* **Grafo Automatico:** Tras cualquier modificacion de codigo, ejecutar `graphify update ~/.atlasai` para mantener `~/.atlasai/graphify/graphify-out/` actualizado (solo rastrea generated_scripts, mcps y skills via `.graphifyignore`).
 
 # Manual Operativo y Reglas del Agente Geoespacial
 
@@ -157,10 +159,10 @@ Para garantizar la autonomia continua, el agente debe seguir obligatoriamente es
   * Si el documento contiene un procedimiento ejecutable -> Sintetizar como archivo `.md` en `~/.atlasai/skills/`.
 
 # Arquitectura de los Dos Cerebros (obligatoria)
-- AtlasAI tiene DOS cerebros: el **BASE** (`atlas_ai/builtin_knowledge/`, conocimiento del desarrollador, versionado) y el de **APRENDIZAJE** (`~/.atlasai/brain_learning/`, conocimiento del usuario, no versionado).
-- Guia completa: `atlas_ai/builtin_knowledge/cerebros.md` (LEERLA antes de persistir conocimiento).
+- AtlasAI tiene DOS cerebros: el **BASE** (`obsidian/AtlasAI/`, la bóveda de Obsidian, conocimiento del desarrollador, versionado) y el de **APRENDIZAJE** (`~/.atlasai/brain_learning/`, conocimiento del usuario, no versionado).
+- Guia completa: `obsidian/AtlasAI/Docs/cerebros.md` (LEERLA antes de persistir conocimiento).
 - **MODO DE GUARDADO (obligatorio):**
-  - **development** (default tras `init`): los scripts que el LLM valida en el sandbox se guardan en el cerebro **BASE** (`atlas_ai/builtin_knowledge/scripts/`). Así se entrena el conocimiento que se sube a producción.
+  - **development** (default tras `init`): los scripts que el LLM valida en el sandbox se guardan en el cerebro **BASE** (`obsidian/AtlasAI/Scripts/`). Así se entrena el conocimiento que se sube a producción.
   - **production**: el cerebro BASE es SOLO LECTURA (no guarda nada). Todo lo aprendido se guarda en el cerebro de **APRENDIZAJE** (`~/.atlasai/brain_learning/scripts/`).
 - El gateway registra cada script persistido en el `_indice_scripts.json` del cerebro de escritura (según modo). Cambiar modo con `atlas-ai brains mode development|production` (o env `ATLAS_AI_MODE=dev|prod`).
 - Para subir el cerebro entrenado a producción: `atlas-ai brains export <destino.zip>` (empaqueta el BASE) → `atlas-ai brains import <origen.zip>` en el entorno destino.

@@ -1,8 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: cli_knowledge
 # DESCRIPTION: Gestion de los DOS cerebros de AtlasAI (Fase 2).
-#   Cerebro BASE  -> atlas_ai/builtin_knowledge/ (conocimiento del desarrollador,
-#                    versionado en el repo).
+#   Cerebro BASE  -> obsidian/AtlasAI/ (boveda Obsidian, conocimiento del
+#                    desarrollador, versionado en el repo).
 #   Cerebro APRENDIZAJE -> ~/.atlasai/brain_learning/ (conocimiento del usuario,
 #                    NO versionado).
 #   MODO DESARROLLO (default): todo lo que el agente valida en el sandbox se
@@ -37,16 +37,18 @@ LEARNING_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("docs", "Documentos ingeridos (MarkItDown) y síntesis de conocimiento"),
 )
 
-# Subcarpetas del cerebro BASE (conocimiento del desarrollador).
+# Subcarpetas del cerebro BASE (conocimiento del desarrollador). Usan la
+# estructura de la bóveda Obsidian (obsidian/AtlasAI).
 BASE_SUBDIRS: tuple[tuple[str, str], ...] = (
-    ("scripts", "Scripts validados en desarrollo y versionados"),
-    ("memoria", "Lecciones aprendidas y errores frecuentes del desarrollador"),
-    ("docs", "Documentos de referencia y normas"),
+    ("Scripts", "Scripts validados en desarrollo y versionados"),
+    ("Memoria", "Lecciones aprendidas y errores frecuentes del desarrollador"),
+    ("Docs", "Documentos de referencia y normas"),
 )
 
 
 def brain_base_dir() -> Path:
-    """Cerebro BASE: conocimiento del desarrollador (versionado en el repo)."""
+    """Cerebro BASE: conocimiento del desarrollador en la bóveda Obsidian
+    (obsidian/AtlasAI, versionado en el repo)."""
     return builtin_knowledge_dir()
 
 
@@ -55,38 +57,53 @@ def brain_base_dir() -> Path:
 # ---------------------------------------------------------------------------
 
 def get_mode() -> str:
-    """Modo de guardado: 'development' (default) o 'production'.
+    """Modo de guardado: 'development' (default en repo dev) o 'production' (default distribuido).
 
-    Prioridad: env ATLAS_AI_MODE > atlas_config.json brains.mode > 'development'.
+    Prioridad: env MEMORY (alias: learning=production) > env ATLAS_AI_MODE >
+    atlas_config.json brains.mode > fallback según entorno.
     - development: lo aprendido se guarda en el cerebro BASE (se entrena).
     - production : el cerebro BASE es solo lectura; todo va al APRENDIZAJE.
     """
-    env = os.getenv("ATLAS_AI_MODE", "").strip().lower()
-    if env in ("prod", "production"):
+    from atlas_ai.paths import is_development_repo
+
+    env = os.getenv("MEMORY", "").strip().lower() or os.getenv("ATLAS_AI_MODE", "").strip().lower()
+    if env in ("learning", "prod", "production"):
         return "production"
     if env in ("dev", "development"):
         return "development"
     try:
         cfg = AtlasConfig().load()
-        return str(cfg.get("brains", {}).get("mode", "development"))
+        mode = str(cfg.get("brains", {}).get("mode", ""))
+        if mode in ("learning", "prod", "production"):
+            return "production"
+        if mode in ("dev", "development"):
+            return "development"
     except Exception:  # noqa: BLE001
-        return "development"
+        pass
+    return "development" if is_development_repo() else "production"
+
+
+def _base_config_marker() -> str:
+    """Valor de brains.base a persistir: ruta real (dev) o marcador 'builtin' (prod)."""
+    if get_mode() == "production":
+        return "builtin"
+    return str(brain_base_dir())
 
 
 def set_mode(mode: str) -> dict[str, Any]:
     """Define el modo de guardado ('development' | 'production')."""
     mode = mode.strip().lower()
-    if mode in ("prod", "production"):
+    if mode in ("prod", "production", "learning"):
         mode = "production"
     elif mode in ("dev", "development"):
         mode = "development"
     else:
-        return {"estado": "modo_invalido", "valido": ["development", "production"]}
+        return {"estado": "modo_invalido", "valido": ["development", "learning"]}
     cfg = AtlasConfig()
     data = cfg.load()
     data.setdefault("brains", {"base": "", "learning": ""})
     data["brains"]["mode"] = mode
-    data["brains"]["base"] = str(brain_base_dir())
+    data["brains"]["base"] = _base_config_marker()
     data["brains"]["learning"] = str(brain_learning_dir())
     cfg.save(data)
     return {"estado": "modo_guardado", "modo": mode}
@@ -128,26 +145,70 @@ def _brain_index(brain: str) -> Path:
     return _brain_subdirs(brain)["scripts"] / "_indice_scripts.json"
 
 
+def _ensure_brain_obsidian_config() -> dict[str, Any]:
+    """Clona el .obsidian del cerebro BASE al cerebro de APRENDIZAJE.
+
+    El .obsidian (config del cliente Obsidian + plugins) viaja incrustado en el
+    paquete (atlas_ai/obsidian/.obsidian) gracias al build hook, o vive en el
+    repo en desarrollo (obsidian/.obsidian). Al asegurar el cerebro de
+    APRENDIZAJE lo copiamos a ~/.atlasai/brain_learning/.obsidian para que
+    Obsidian abra ese cerebro como vault con todos sus plugins.
+    """
+    target = brain_learning_dir() / ".obsidian"
+    if target.exists():
+        return {"estado": "ya_existia", "ruta": str(target)}
+    source = builtin_knowledge_dir().parent / ".obsidian"
+    if not source.is_dir():
+        return {"estado": "sin_origen", "origen": str(source)}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target)
+    return {"estado": "clonado", "ruta": str(target), "origen": str(source)}
+
+
 def ensure_brains() -> dict[str, Any]:
-    """Asegura la estructura de ambos cerebros. Devuelve un reporte."""
+    """Asegura la estructura de ambos cerebros. Devuelve un reporte.
+
+    En producción el cerebro BASE es el INCRUSTADO en el paquete (solo lectura):
+    NO se crea ni se escribe. Solo el cerebro de APRENDIZAJE se asegura.
+    """
     created: list[str] = []
+    mode = get_mode()
+    brains: dict[str, Any] = {}
     for brain, root in (("base", brain_base_dir()), ("learning", brain_learning_dir())):
+        subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
+        if brain == "base" and mode == "production":
+            brains[brain] = {
+                "dir": "builtin (incrustado en el paquete)",
+                "tipo": "conocimiento_desarrollador",
+                "versionado": True,
+                "solo_lectura": True,
+            }
+            continue
         if not root.exists():
             root.mkdir(parents=True, exist_ok=True)
             created.append(str(root))
-        subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
         for name, _desc in subs:
             path = root / name
             if not path.exists():
                 path.mkdir(parents=True, exist_ok=True)
                 created.append(str(path))
+        brains[brain] = {
+            "dir": str(root),
+            "tipo": "conocimiento_desarrollador" if brain == "base" else "aprendizaje_usuario",
+            "versionado": brain == "base",
+            "solo_lectura": False,
+        }
+
+    # Obsidian: clona el .obsidian (plugins) del cerebro BASE al APRENDIZAJE.
+    obsidian_cfg = _ensure_brain_obsidian_config()
     return {
-        "base": {"dir": str(brain_base_dir()), "tipo": "conocimiento_desarrollador", "versionado": True},
-        "learning": {"dir": str(brain_learning_dir()), "tipo": "aprendizaje_usuario", "versionado": False},
+        "base": brains["base"],
+        "learning": brains["learning"],
         "base_subdirs": {n: str(brain_base_dir() / n) for n, _ in BASE_SUBDIRS},
         "learning_subdirs": {n: str(brain_learning_dir() / n) for n, _ in LEARNING_SUBDIRS},
-        "modo": get_mode(),
+        "modo": mode,
         "created": created,
+        "obsidian": obsidian_cfg,
     }
 
 
@@ -238,6 +299,118 @@ def list_scripts(brain: str | None = None) -> dict[str, dict[str, Any]]:
     return data if isinstance(data, dict) else {}
 
 
+# ---------------------------------------------------------------------------
+# Búsqueda y lectura de notas en el cerebro (buscar_en_cerebro / leer_nota_cerebro)
+# ---------------------------------------------------------------------------
+
+def _brain_files(brain: str) -> list[Path]:
+    """Notas .md del cerebro indicado (recursivo, excluye _indice_*)."""
+    root = brain_base_dir() if brain == "base" else brain_learning_dir()
+    if not root.exists():
+        return []
+    return [
+        p for p in root.rglob("*.md")
+        if p.is_file() and not p.name.startswith("_indice_")
+    ]
+
+
+def _score_note(path: Path, query_tokens: list[str]) -> tuple[int, str]:
+    """Puntuación simple: coincidencias en nombre (x2) y en contenido."""
+    try:
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        content = ""
+    title = path.stem.lower()
+    score = 0
+    for tok in query_tokens:
+        if tok in title:
+            score += 2
+        score += content.lower().count(tok)
+    # Extracto: primera línea relevante que contenga un token.
+    snippet = ""
+    for line in content.splitlines():
+        if any(tok in line.lower() for tok in query_tokens):
+            snippet = line.strip()[:200]
+            break
+    return score, snippet
+
+
+def search_brain(
+    query: str,
+    brain: str | None = None,
+    limit: int = 10,
+) -> dict[str, Any]:
+    """Busca notas por palabras clave en el/los cerebro(s).
+
+    Devuelve SOLO títulos y extractos (eficiencia de contexto): el LLM no recibe
+    el contenido completo de golpe, solo lo que localiza la búsqueda.
+    """
+    brain = brain or "ambos"
+    tokens = [t.lower() for t in re.findall(r"\w+", query) if len(t) >= 3]
+    targets: list[str] = ["base", "learning"] if brain == "ambos" else [brain]
+    results: list[dict[str, Any]] = []
+    for b in targets:
+        for p in _brain_files(b):
+            score, snippet = _score_note(p, tokens)
+            if score > 0:
+                rel = p.relative_to(brain_base_dir() if b == "base" else brain_learning_dir())
+                results.append({
+                    "cerebro": b,
+                    "nota": str(rel.with_suffix("")),
+                    "titulo": p.stem,
+                    "extracto": snippet,
+                    "score": score,
+                })
+    results.sort(key=lambda r: r["score"], reverse=True)
+    return {"consulta": query, "resultados": results[:limit], "total": len(results)}
+
+
+def read_note(
+    nota: str,
+    brain: str | None = None,
+) -> dict[str, Any]:
+    """Lee el contenido COMPLETO de una nota concreta del cerebro.
+
+    Solo se llama después de que buscar_en_cerebro localizó la nota exacta:
+    trae únicamente la(s) nota(s) estrictamente relevante(s).
+    """
+    brain = brain or "ambos"
+    targets: list[str] = ["base", "learning"] if brain == "ambos" else [brain]
+    name = nota.strip().lstrip("/\\")
+    for b in targets:
+        root = brain_base_dir() if b == "base" else brain_learning_dir()
+        for p in _brain_files(b):
+            rel = p.relative_to(root)
+            if rel.with_suffix("").as_posix() == name or p.stem == name or rel.as_posix() == name:
+                try:
+                    content = p.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as exc:
+                    return {"estado": "error_leer", "nota": name, "detalle": str(exc)}
+                return {
+                    "estado": "encontrada",
+                    "cerebro": b,
+                    "nota": rel.with_suffix("").as_posix(),
+                    "ruta": str(p),
+                    "contenido": content,
+                }
+    return {"estado": "no_encontrada", "nota": name,
+            "aviso": "Busca primero con buscar_en_cerebro para localizar la nota exacta."}
+
+
+def list_brain_notes(brain: str | None = None) -> dict[str, list[str]]:
+    """Lista las notas de cada cerebro (títulos), útil como índice ligero."""
+    brain = brain or "ambos"
+    targets: list[str] = ["base", "learning"] if brain == "ambos" else [brain]
+    out: dict[str, list[str]] = {}
+    for b in targets:
+        root = brain_base_dir() if b == "base" else brain_learning_dir()
+        out[b] = sorted(
+            p.relative_to(root).with_suffix("").as_posix()
+            for p in _brain_files(b)
+        )
+    return out
+
+
 def list_learning_scripts() -> dict[str, dict[str, Any]]:
     """Compat: scripts del cerebro de APRENDIZAJE."""
     return list_scripts("learning")
@@ -248,11 +421,15 @@ def list_learning_scripts() -> dict[str, dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def config_brains() -> dict[str, Any]:
-    """Persiste las rutas y el modo de ambos cerebros en atlas_config.json."""
+    """Persiste las rutas y el modo de ambos cerebros en atlas_config.json.
+
+    En producción el cerebro BASE es el incrustado en el paquete (solo lectura):
+    se guarda el marcador 'builtin' en vez de una ruta absoluta vacía del perfil.
+    """
     cfg = AtlasConfig()
     data = cfg.load()
     data["brains"] = {
-        "base": str(brain_base_dir()),
+        "base": _base_config_marker(),
         "learning": str(brain_learning_dir()),
         "mode": get_mode(),
     }
@@ -278,7 +455,9 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
 
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in base.rglob("*"):
-            if path.is_file():
+            # Logs es linaje runtime (bitacora de ejecuciones), no conocimiento
+            # del cerebro: se excluye del paquete del cerebro BASE.
+            if path.is_file() and not path.relative_to(base).parts[0].startswith("Logs"):
                 zf.write(path, arcname=path.relative_to(base))
 
     return {"estado": "exportado", "destino": str(dest), "archivos": sum(1 for _ in base.rglob("*") if _.is_file())}
@@ -287,7 +466,7 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
 def import_brain(src: str | Path) -> dict[str, Any]:
     """Importa un cerebro BASE entrenado (.zip) a este entorno.
 
-    Fusiona sobre lo existente en atlas_ai/builtin_knowledge/ sin borrar nada.
+    Fusiona sobre lo existente en obsidian/AtlasAI/ sin borrar nada.
     En producción ese BASE queda como base de solo lectura.
     """
     src = Path(src).expanduser()
@@ -319,12 +498,13 @@ def status() -> dict[str, Any]:
     base = brain_base_dir()
     learning = brain_learning_dir()
     mode = get_mode()
+    base_dir = "builtin (incrustado en el paquete)" if mode == "production" else str(base)
     return {
         "modo": mode,
         "escritura": writable_brain(),
         "base": {
-            "dir": str(base),
-            "existe": base.exists(),
+            "dir": base_dir,
+            "existe": base.exists() if mode == "development" else True,
             "archivos": _count(base),
             "tipo": "conocimiento_desarrollador",
             "solo_lectura": mode == "production",
