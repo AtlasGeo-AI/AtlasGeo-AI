@@ -913,6 +913,23 @@ def _cmd_gateway_status(_args) -> None:
             )
             print(f"    {ux.dim(calls_line)}")
 
+    running = data.get("running", [])
+    print(f"\n  {ux.bold('En ejecución ahora')}")
+    if not running:
+        print(ux.dim("  Nada en ejecución."))
+    for r in running:
+        print(f"  ▶ {r['tool']:<28} -> {r['server']:<16} {r['elapsed_s']:.0f}s")
+
+    jobs = data.get("jobs", [])
+    if jobs:
+        print(f"\n  {ux.bold('Jobs recientes')}")
+        for j in jobs[:8]:
+            steps = " › ".join(f"{s_['name']}[{s_['status']}]" for s_ in j["steps"])
+            dur = f" {j['duration_s']}s" if j.get("duration_s") is not None else ""
+            print(f"  {j['status']:<8} {j['name']}{dur}")
+            if steps:
+                print(f"    {ux.dim(steps)}")
+
     activity = data["activity"]
     print(f"\n  {ux.bold('Actividad reciente')}")
     if not activity:
