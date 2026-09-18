@@ -507,6 +507,20 @@ def _cmd_brains(args) -> None:
                 print(f"  {ux.bold(sid):<28} {ux.dim(str(meta.get('destino') or meta.get('origen', '')))}")
         print()
         return
+    if args.action == "stats":
+        from atlas_ai.tools.script_registry import learning_stats
+
+        st = learning_stats()
+        print(ux.rule("Ciclo de aprendizaje"))
+        print(f"  scripts creados     {st['scripts_created']}")
+        print(f"  reutilizados        {st['scripts_reused']}  ({st['reuse_pct']}%)")
+        print(f"  ejecuciones totales {st['total_runs']}  ({st['runs_per_script']} por script)")
+        for t in st["top"]:
+            print(f"    {t['script_id']:<28} {t['runs']} uso(s)  {ux.dim(str(t['server']))}")
+        if not st["scripts_created"]:
+            print(ux.dim("  Aún no hay scripts guardados con validate_script(save=true)."))
+        print()
+        return
     if args.action == "export":
         rep = knowledge.export_brain(args.destino)
         if rep.get("estado") == "vacio":

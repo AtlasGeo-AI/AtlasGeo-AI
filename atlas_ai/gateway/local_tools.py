@@ -100,6 +100,18 @@ VALIDATE_SCRIPT_SCHEMA = {
     "required": ["script", "script_id"],
 }
 
+RUN_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "script_id": {"type": "string", "description": "Id del script guardado (ver list_generated_scripts)."},
+        "server": {"type": "string", "enum": list(ALLOWED_SERVERS), "description": "Opcional: servidor donde se guardó."},
+        "args": {"type": "array", "items": {"type": "string"}, "description": "Argumentos de línea de comandos del script."},
+        "timeout": {"type": "number", "description": "Segundos máximos (default del sandbox)."},
+        "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Variables de entorno extra (sin secretos)."},
+    },
+    "required": ["script_id"],
+}
+
 FIND_TOOL_SCHEMA = {
     "type": "object",
     "properties": {
@@ -545,6 +557,9 @@ def _persist_script(
     dest_dir = Path(SCRIPTS_PATH) / server
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{script_id}.py"
+    from atlas_ai.tools import script_registry
+
+    previous = script_registry.archive_previous(dest, code)
     dest.write_text(code, encoding="utf-8")
 
     outputs = []
@@ -560,6 +575,10 @@ def _persist_script(
                 outputs.append(str(target))
 
     saved = {"path": str(dest), "outputs": outputs, "server": server}
+    if previous is not None:
+        saved["replaced_version"] = str(previous)
+    with contextlib.suppress(Exception):
+        script_registry.record_created(script_id, server, replaced=previous is not None)
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
 
     contract = parse_contract_header(code)
@@ -678,6 +697,18 @@ async def _handle_validate_script(
     if result.success and save:
         st = await _jbegin(orch, job, "Persistir script")
         payload["contract_warnings"] = check_contract_header(script)
+        with contextlib.suppress(Exception):
+            from atlas_ai.tools import script_registry
+
+            similar = script_registry.find_similar(
+                script_id, parse_contract_header(script).get("DESCRIPTION", ""), Path(SCRIPTS_PATH)
+            )
+            if similar:
+                payload["similar_existing"] = similar
+                payload["similar_hint"] = (
+                    "Ya existen scripts parecidos: la próxima vez reutilízalos con "
+                    "run_generated_script(script_id) en vez de reescribir."
+                )
         payload["saved"] = _persist_script(
             script, script_id, server, result, sandbox.logger, vault=vault
         )
@@ -722,6 +753,68 @@ async def _handle_find_tool(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+async def _handle_run_script(
+    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any], orch=None, job=None
+) -> dict[str, Any]:
+    """Ejecuta un script YA guardado por su id (sin reenviar el código: ahorra tokens)."""
+    from atlas_ai.tools import script_registry
+
+    script_id = args.get("script_id")
+    if not script_id:
+        return _error("[gateway] run_generated_script requiere 'script_id' (ver list_generated_scripts)")
+
+    st = await _jbegin(orch, job, "Cargar script")
+    entry = script_registry.find_script(script_id, Path(SCRIPTS_PATH), args.get("server"))
+    if entry is None:
+        await _jend(orch, job, st, "error", "no existe")
+        return _error(
+            f"[gateway] no existe el script '{script_id}'. Usa list_generated_scripts(query=...) "
+            "para ver los disponibles; si falta, créalo con validate_script(save=true)."
+        )
+    code = Path(entry["path"]).read_text(encoding="utf-8")
+    await _jend(orch, job, st, "success", f"{entry['origin']}:{entry['path']}")
+
+    st = await _jbegin(orch, job, "Inspección AST")
+    violations = ast_inspect(code)
+    await _jend(orch, job, st, "error" if violations else "success", "; ".join(v.message for v in violations))
+    if violations:
+        return _error(f"[gateway] el script '{script_id}' no pasa la inspección de seguridad: "
+                      + "; ".join(v.message for v in violations))
+
+    server = entry["server"] if entry["server"] in ALLOWED_SERVERS else "executor"
+    timeout = args.get("timeout") or sandbox.default_timeout
+    if server == "qgis":
+        st = await _jbegin(orch, job, "Ejecución PyQGIS")
+        qres = await router.call_tool("execute_code", {"code": code})
+        ok = not bool(getattr(qres, "isError", False))
+        text = "\n".join(c.text for c in getattr(qres, "content", []) if getattr(c, "type", "") == "text")
+        await _jend(orch, job, st, "success" if ok else "error")
+        payload: dict[str, Any] = {"success": ok, "output": text}
+    else:
+        st = await _jbegin(orch, job, "Sandbox")
+        result = await sandbox.run_python(
+            code, script_id=script_id, args=args.get("args") or [], timeout=timeout,
+            env_extra=args.get("env"),
+        )
+        ok = bool(result.success)
+        await _jend(orch, job, st, "success" if ok else "error",
+                    "" if ok else (result.error or (result.stderr or "")[-200:]))
+        payload = result.to_dict()
+        if result.workdir:
+            sandbox.clean_session_dir(Path(result.workdir))
+            payload["workdir"] = "(sandbox limpio)"
+    with contextlib.suppress(Exception):
+        script_registry.record_run(script_id, server, success=ok)
+    payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.script_registry import learning_stats
+
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(learning_stats(), indent=2, ensure_ascii=False)}]}
+
+
 async def _handle_generate_job_report(orch, args: dict[str, Any]) -> dict[str, Any]:
     """Reporte automático de un job ya registrado (sin que el LLM redacte nada)."""
     from atlas_ai.reporting.job_report import export_job_report, find_job
@@ -749,42 +842,35 @@ async def _handle_generate_job_report(orch, args: dict[str, Any]) -> dict[str, A
 
 
 async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
-    """Catálogo de scripts con su contrato (descripción/entradas/salidas) para el
-    check-first: el LLM decide si reutilizar sin abrir cada archivo. Con
-    ``query`` filtra y ordena por coincidencia de palabras clave."""
+    """Catálogo de scripts reutilizables (runtime + cerebros) con su contrato, para el
+    check-first: el LLM decide si reutilizar sin abrir cada archivo. Con ``query``
+    filtra y ordena por coincidencia. Reutilizar = run_generated_script(script_id)."""
+    from atlas_ai.tools import script_registry
+
     server = args.get("server")
     words = [w for w in str(args.get("query") or "").lower().split() if w]
-    base = Path(SCRIPTS_PATH)
     listing: dict[str, list[dict[str, Any]]] = {}
-    if not base.exists():
-        return {"isError": False, "content": [{"type": "text", "text": "{}"}]}
-    for sub in sorted(p for p in base.iterdir() if p.is_dir()):
-        if server and sub.name != server:
-            continue
-        rows: list[tuple[int, dict[str, Any]]] = []
-        for path in sorted(p for p in sub.iterdir() if p.is_file() and p.suffix == ".py"):
-            try:
-                contract = parse_contract_header(path.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                contract = {}
-            entry = {
-                "script_id": path.stem,
-                "description": contract.get("DESCRIPTION", ""),
-                "inputs": contract.get("INPUTS", ""),
-                "outputs": contract.get("OUTPUTS", ""),
-                "dependencies": contract.get("DEPENDENCIES", ""),
-            }
-            if words:
-                haystack = " ".join([path.stem, *entry.values()]).lower()
-                score = sum(haystack.count(w) for w in words)
-                if score == 0:
-                    continue
-            else:
-                score = 0
-            rows.append((score, entry))
-        if rows:
-            rows.sort(key=lambda r: -r[0])
-            listing[sub.name] = [e for _, e in rows]
+    rows: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for e in script_registry.iter_scripts(Path(SCRIPTS_PATH), server=server):
+        c = e["contract"]
+        entry = {
+            "script_id": e["script_id"],
+            "origin": e["origin"],
+            "description": c.get("DESCRIPTION", ""),
+            "inputs": c.get("INPUTS", ""),
+            "outputs": c.get("OUTPUTS", ""),
+            "dependencies": c.get("DEPENDENCIES", ""),
+        }
+        score = 0
+        if words:
+            haystack = " ".join([e["script_id"], *[str(v) for v in entry.values()]]).lower()
+            score = sum(haystack.count(w) for w in words)
+            if score == 0:
+                continue
+        rows.setdefault(e["server"], []).append((score, entry))
+    for srv in sorted(rows):
+        items = sorted(rows[srv], key=lambda r: -r[0])
+        listing[srv] = [it for _, it in items]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(listing, indent=2, ensure_ascii=False)}]}
 
 
@@ -1446,6 +1532,30 @@ def build_local_tools(
                 lineage=True,
                 params={"formato": args.get("output_format", "pdf"), "plantilla": args.get("template", "default")},
             ),
+        ),
+        (
+            Tool(
+                name="run_generated_script",
+                description=(
+                    "REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra tokens): "
+                    "se carga de generated_scripts o de los cerebros (aprendizaje/base), pasa la inspección "
+                    "de seguridad y corre en el sandbox. Encuentra el id con list_generated_scripts(query=...)."
+                ),
+                inputSchema=RUN_SCRIPT_SCHEMA,
+            ),
+            lambda args: _tracked(
+                orchestrator,
+                f"reusar_script:{args.get('script_id', '?')}",
+                lambda job: _handle_run_script(router, sandbox, vault, args, orchestrator, job),
+            ),
+        ),
+        (
+            Tool(
+                name="learning_stats",
+                description="Métrica del ciclo de aprendizaje: scripts creados, reutilizados y % de reutilización.",
+                inputSchema={"type": "object", "properties": {}},
+            ),
+            lambda args: _handle_learning_stats(args),
         ),
         (
             Tool(

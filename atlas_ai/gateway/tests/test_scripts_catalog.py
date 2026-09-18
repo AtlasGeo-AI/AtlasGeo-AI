@@ -59,8 +59,16 @@ def _seed(base: Path) -> None:
     )
 
 
-def test_list_scripts_devuelve_contrato(tmp_path, monkeypatch):
+def _solo_runtime(monkeypatch, tmp_path):
+    """Aísla el catálogo: solo el runtime de la prueba (sin cerebros reales)."""
+    from atlas_ai.tools import script_registry
+
     monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(tmp_path))
+    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
+
+
+def test_list_scripts_devuelve_contrato(tmp_path, monkeypatch):
+    _solo_runtime(monkeypatch, tmp_path)
     _seed(tmp_path)
     res = asyncio.run(local_tools._handle_list_scripts({}))
     data = json.loads(res["content"][0]["text"])
@@ -70,7 +78,7 @@ def test_list_scripts_devuelve_contrato(tmp_path, monkeypatch):
 
 
 def test_list_scripts_query_filtra_y_ordena(tmp_path, monkeypatch):
-    monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(tmp_path))
+    _solo_runtime(monkeypatch, tmp_path)
     _seed(tmp_path)
     res = asyncio.run(local_tools._handle_list_scripts({"query": "ndvi sentinel"}))
     data = json.loads(res["content"][0]["text"])
@@ -108,7 +116,8 @@ class _FakeSandbox:
 
 
 def test_pyqgis_validado_se_persiste_con_save(tmp_path, monkeypatch):
-    monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(tmp_path))
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
+    _solo_runtime(monkeypatch, tmp_path)
     monkeypatch.setattr(local_tools, "register_validated", lambda *a, **k: {"estado": "ok"})
     import atlas_ai.tools.graphify_mgr as gm
 
