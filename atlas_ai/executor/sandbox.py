@@ -447,6 +447,34 @@ class Sandbox:
         return files
 
 
+def parse_contract_header(code: str) -> dict[str, str]:
+    """Extrae los valores de la cabecera de contrato (REGLA 2.2) como texto.
+
+    Soporta valores en una línea (``# DESCRIPTION: ...``) y continuaciones
+    comentadas (``#   más texto``) hasta el siguiente campo o línea no comentada.
+    Campos ausentes no aparecen en el resultado.
+    """
+    found: dict[str, str] = {}
+    current: str | None = None
+    field_re = re.compile(r"^\s*#\s*([A-Z_]+)\s*:\s*(.*)$")
+    for line in code.splitlines():
+        if not line.lstrip().startswith("#"):
+            if current is not None or found:
+                break
+            continue
+        m = field_re.match(line)
+        if m and m.group(1) in CONTRACT_FIELDS:
+            current = m.group(1)
+            found[current] = m.group(2).strip()
+        elif current is not None:
+            cont = line.lstrip().lstrip("#").strip()
+            if not cont or set(cont) <= {"="}:
+                current = None
+            else:
+                found[current] = f"{found[current]} {cont}".strip()
+    return found
+
+
 def check_contract_header(code: str) -> list[str]:
     """Valida la cabecera de contrato (REGLA 2.2). Devuelve los campos ausentes."""
     missing = []

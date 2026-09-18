@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -185,6 +186,47 @@ def update(target: str | Path | None = None) -> dict[str, Any]:
         env={"GRAPHIFY_OUT": str(graphify_out_dir())},
     )
     return {"code": code, "salida": out[:2000]}
+
+
+_update_lock = threading.Lock()
+_update_pending = False
+
+
+def schedule_update(logger: Any = None) -> dict[str, Any]:
+    """Lanza `graphify update` en segundo plano sin bloquear al llamador.
+
+    Se usa tras persistir un script validado (Regla 4.2: cada script nuevo debe
+    quedar indexado en el grafo). Si ya hay una actualización en curso, marca
+    una pendiente y se ejecuta una sola vez más al terminar (coalescing), de
+    modo que ráfagas de scripts no lancen N procesos. Nunca lanza excepciones.
+    """
+    global _update_pending
+    if _graphify_bin() is None:
+        return {"estado": "omitido", "motivo": "graphify no está en el PATH"}
+
+    if not _update_lock.acquire(blocking=False):
+        _update_pending = True
+        return {"estado": "en_cola"}
+
+    def _worker() -> None:
+        global _update_pending
+        try:
+            while True:
+                _update_pending = False
+                try:
+                    res = update()
+                    if logger is not None:
+                        logger.info(f"[graphify] update tras persistir script (code={res.get('code')})")
+                except Exception as exc:  # noqa: BLE001
+                    if logger is not None:
+                        logger.warning(f"[graphify] update falló: {exc}")
+                if not _update_pending:
+                    break
+        finally:
+            _update_lock.release()
+
+    threading.Thread(target=_worker, name="graphify-update", daemon=True).start()
+    return {"estado": "programado"}
 
 
 def graph_path() -> Path:
