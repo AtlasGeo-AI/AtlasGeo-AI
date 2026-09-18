@@ -1,397 +1,351 @@
-"""arcgis_mcp.worker — Layer B entrypoint. The ONLY module that imports arcpy.
+"""Layer B -- el UNICO modulo de este MCP que importa ``arcpy``.
 
-Runs inside the licensed ``arcgispro-py3``-derived interpreter as a child
-process of the MCP server (see ``execution.SubprocessBackend``). Lifecycle:
+``arcpy`` solo existe dentro del interprete Python que trae la instalacion de
+ArcGIS Pro (separado del venv donde corre AtlasAI). Por eso este modulo se
+ejecuta como un proceso aparte, lanzado con el Python de
+``ARCPY_PYTHON_PATH`` (ver ``bridge.py``), y se comunica con Layer A
+(``server.py``) mediante un unico frame JSON por stdin y un unico frame JSON
+por stdout:
 
-    stdin  ──► one NDJSON ``WorkerJob`` frame
-    stdout ──► one NDJSON ``WorkerResult`` frame (nothing else, ever)
-    stderr ──► all diagnostics, GP chatter, warnings, tracebacks
+    Layer A --(subprocess.communicate, un job JSON)--> Layer B (este modulo)
+    Layer B --(un resultado JSON por stdout)--------> Layer A
 
-stdout discipline
------------------
-ArcPy and its native ArcObjects layer occasionally print to the process's
-stdout. To make that physically harmless, ``main()`` immediately rebinds
-``sys.stdout`` to ``sys.stderr`` and keeps a private handle to the real
-stdout, used exactly once — to emit the final response frame.
+Diseno "un worker por job" (no un proceso arcpy persistente): cada llamada de
+tool lanza un interprete de ArcGIS Pro nuevo, ejecuta una unica accion y
+termina. Es mas simple que mantener un pool de workers reutilizables y evita
+que el estado de una licencia/entorno de arcpy se filtre entre llamadas
+distintas del agente. El costo es el overhead de arrancar Python + arcpy en
+cada llamada (aceptable: las tools de este MCP son operaciones de
+geoprocesamiento que ya toman segundos).
 
-Exit-code semantics
--------------------
-0   = a response frame was emitted (even if the frame reports ok=False).
-2   = protocol failure before a frame could be built (empty stdin, etc.).
-Anything else = uncontrolled termination (native crash) — the parent's
-error boundary converts it into a structured failure.
-
-``import arcpy`` is deferred into ``_get_arcpy()`` so this module stays
-importable (and unit-testable) in environments without ArcGIS — the import
-tax is paid on first use, identically to paying it at module import time
-in spawn-per-call mode.
+El import de ``arcpy`` ocurre de forma perezosa (dentro de ``_load_arcpy``),
+nunca a nivel de modulo, para que la logica de despacho de este archivo se
+pueda importar y probar con un modulo ``arcpy`` falso en cualquier maquina.
 """
 
 from __future__ import annotations
 
 import json
-import logging
+import re
 import sys
-import time
-from types import ModuleType
-from typing import Any, Callable, Final, TextIO
+import traceback
+from typing import Any, Callable
 
-from pydantic import ValidationError
-
-# Importing the tools package populates the registry (each category module
-# registers its ToolSpecs at import time). arcpy is NOT imported by this.
-from . import tools as _catalog  # noqa: F401
-from .contracts import (
-    ExecuteSpatialToolInput,
-    ExecuteSpatialToolOutput,
-    LayerInfo,
-    ListLayersInput,
-    ListLayersOutput,
-    SpatialToolName,
-    WorkerError,
-    WorkerJob,
-    WorkerResult,
-)
-from .registry import apply_path_guard, get as registry_get
-from .security import PathGuard, PathSecurityError
-
-LOG: Final[logging.Logger] = logging.getLogger("arcgis_mcp.worker")
-
-_EXIT_OK: Final[int] = 0
-_EXIT_PROTOCOL: Final[int] = 2
+_IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
-# --------------------------------------------------------------------------- #
-# arcpy access (deferred import, single chokepoint)
-# --------------------------------------------------------------------------- #
-
-_arcpy_module: ModuleType | None = None
+class ArcpyDispatchError(RuntimeError):
+    """La accion solicitada no se pudo resolver contra el modulo arcpy
+    (nombre invalido, toolbox/tool inexistente, etc.)."""
 
 
-class LicenseUnavailableError(RuntimeError):
-    """Raised when arcpy imports but no license can be checked out."""
+class ArcpyExecutionError(RuntimeError):
+    """La funcion de arcpy resuelta lanzo una excepcion al ejecutarse."""
 
 
-def _get_arcpy() -> ModuleType:
-    """Import arcpy lazily, classifying import-time failures.
-
-    Raises:
-        LicenseUnavailableError: license checkout failed.
-        ImportError: arcpy genuinely absent (wrong interpreter).
-    """
-    global _arcpy_module
-    if _arcpy_module is not None:
-        return _arcpy_module
-    LOG.info("Importing arcpy (this can take 10-30 s on a cold start)...")
-    t0 = time.perf_counter()
+def _load_arcpy() -> Any:
     try:
-        import arcpy  # noqa: PLC0415  — deferred by design, see module docstring
-    except RuntimeError as exc:
-        # Esri signals license problems as RuntimeError at import time.
-        raise LicenseUnavailableError(f"ArcGIS license unavailable: {exc}") from exc
-    LOG.info("arcpy ready in %.1f s", time.perf_counter() - t0)
-    _arcpy_module = arcpy
-    return _arcpy_module  # via the ModuleType-typed global: no Any escapes
+        import arcpy  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise RuntimeError(
+            "No se pudo importar 'arcpy'. worker.py debe ejecutarse con el "
+            "interprete Python de la instalacion de ArcGIS Pro (variable de "
+            "entorno ARCPY_PYTHON_PATH), no con el venv de AtlasAI."
+        ) from exc
+    return arcpy
 
 
-# --------------------------------------------------------------------------- #
-# Legacy Stage 2 tool adapters (Buffer/Clip gateway)
-# --------------------------------------------------------------------------- #
+def validate_identifier(value: Any, label: str) -> str:
+    """Exige que ``value`` sea un identificador simple: letras/digitos/guion
+    bajo, sin puntos ni dunders. Barrera obligatoria antes de cualquier
+    ``getattr`` dinamico para evitar accesos tipo ``__class__``/``__globals__``
+    o rutas con puntos escondidas en el nombre de un toolbox/tool.
+    """
+    if not isinstance(value, str) or not _IDENTIFIER_RE.match(value):
+        raise ArcpyDispatchError(
+            f"{label} invalido: {value!r}. Solo se permiten identificadores "
+            "simples que cumplan ^[A-Za-z][A-Za-z0-9_]*$."
+        )
+    return value
 
 
-def _adapt_buffer(
-    arcpy: ModuleType, inp: ExecuteSpatialToolInput, out_path: str
-) -> None:
-    p = inp.parameters
-    arcpy.analysis.Buffer(
-        in_features=inp.in_features,
-        out_feature_class=out_path,
-        buffer_distance_or_field=str(p["buffer_distance_or_field"]),
-        line_side=str(p.get("line_side", "FULL")),
-        line_end_type=str(p.get("line_end_type", "ROUND")),
-        dissolve_option=str(p.get("dissolve_option", "NONE")),
-        method=str(p.get("method", "PLANAR")),
+def _resolve_toolbox(arcpy_module: Any, toolbox: str) -> Any:
+    toolbox = validate_identifier(toolbox, "toolbox")
+    submodule = getattr(arcpy_module, toolbox, None)
+    if submodule is None:
+        raise ArcpyDispatchError(f"El toolbox 'arcpy.{toolbox}' no existe.")
+    return submodule
+
+
+def _resolve_tool(toolbox_module: Any, toolbox: str, tool_name: str) -> Callable[..., Any]:
+    tool_name = validate_identifier(tool_name, "tool_name")
+    fn = getattr(toolbox_module, tool_name, None)
+    if fn is None or not callable(fn):
+        raise ArcpyDispatchError(f"'arcpy.{toolbox}.{tool_name}' no existe o no es invocable.")
+    return fn
+
+
+def coerce_result(result: Any) -> Any:
+    """Convierte los objetos que arcpy suele devolver (p.ej. ``Result``) en
+    algo serializable a JSON, sin perder la informacion util para el LLM."""
+    if result is None or isinstance(result, (str, int, float, bool, list, dict)):
+        return result
+    get_output = getattr(result, "getOutput", None)
+    if callable(get_output):
+        try:
+            return {"output_0": get_output(0), "repr": str(result)}
+        except Exception:  # noqa: BLE001 - fallback best-effort
+            return str(result)
+    return str(result)
+
+
+def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
+    """Despacha ``arcpy.<toolbox>.<tool_name>(**tool_params)``.
+
+    ``params`` debe contener ``toolbox`` (str), ``tool_name`` (str) y
+    opcionalmente ``params`` (dict) con los argumentos de la funcion. Los
+    nombres se validan con :func:`validate_identifier` antes de usarse en
+    ``getattr`` (nunca se pasa un valor crudo del usuario a ``getattr``).
+    """
+    toolbox = params.get("toolbox")
+    tool_name = params.get("tool_name")
+    tool_params = params.get("params") or {}
+
+    toolbox_module = _resolve_toolbox(arcpy_module, toolbox)
+    fn = _resolve_tool(toolbox_module, toolbox, tool_name)
+
+    try:
+        result = fn(**tool_params)
+    except TypeError as exc:
+        raise ArcpyDispatchError(
+            f"Argumentos invalidos para arcpy.{toolbox}.{tool_name}: {exc}"
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+        raise ArcpyExecutionError(f"arcpy.{toolbox}.{tool_name} fallo: {exc}") from exc
+
+    return coerce_result(result)
+
+
+def list_toolbox_members(arcpy_module: Any, params: dict) -> dict:
+    """Lista los submodulos de primer nivel de arcpy, o las funciones/tools
+    de un submodulo especifico, para que el LLM explore antes de invocar
+    ``run_generic_tool`` a ciegas."""
+    toolbox = params.get("toolbox")
+    if not toolbox:
+        names = sorted(
+            name
+            for name in dir(arcpy_module)
+            if not name.startswith("_") and name[:1].isalpha()
+        )
+        return {"toolboxes": names}
+
+    toolbox_module = _resolve_toolbox(arcpy_module, toolbox)
+    names = sorted(name for name in dir(toolbox_module) if not name.startswith("_"))
+    return {"toolbox": toolbox, "members": names}
+
+
+def ping(arcpy_module: Any, params: dict) -> dict:
+    """Confirma que arcpy se pudo importar y reporta version basica."""
+    version = None
+    get_install_info = getattr(arcpy_module, "GetInstallInfo", None)
+    if callable(get_install_info):
+        try:
+            info = get_install_info() or {}
+            version = info.get("Version")
+        except Exception:  # noqa: BLE001 - version es informativa, no critica
+            version = None
+    return {"pong": True, "arcpy_version": version}
+
+
+# ---------------------------------------------------------------------------
+# Tools curadas de alto valor: contrato explicito por accion (sin Pydantic,
+# validacion manual). Cada handler recibe (arcpy_module, params) y devuelve
+# un valor ya "coercido" a JSON.
+# ---------------------------------------------------------------------------
+
+
+def curated_create_feature_class(arcpy_module: Any, params: dict) -> Any:
+    out_path = params["out_path"]
+    geometry_type = params.get("geometry_type", "POLYGON")
+    spatial_reference = params.get("spatial_reference")
+    out_folder, out_name = _split_dataset_path(arcpy_module, out_path)
+    kwargs: dict[str, Any] = {
+        "out_path": out_folder,
+        "out_name": out_name,
+        "geometry_type": geometry_type,
+    }
+    if spatial_reference:
+        kwargs["spatial_reference"] = spatial_reference
+    result = arcpy_module.management.CreateFeatureclass(**kwargs)
+    return coerce_result(result)
+
+
+def curated_copy_dataset(arcpy_module: Any, params: dict) -> Any:
+    result = arcpy_module.management.Copy(
+        in_data=params["in_path"], out_data=params["out_path"]
     )
+    return coerce_result(result)
 
 
-def _adapt_clip(arcpy: ModuleType, inp: ExecuteSpatialToolInput, out_path: str) -> None:
-    p = inp.parameters
-    arcpy.analysis.Clip(
-        in_features=inp.in_features,
-        clip_features=str(p["clip_features"]),
-        out_feature_class=out_path,
-        cluster_tolerance=str(p.get("cluster_tolerance", "")),
+def curated_delete_dataset(arcpy_module: Any, params: dict) -> Any:
+    result = arcpy_module.management.Delete(in_data=params["path"])
+    return coerce_result(result)
+
+
+def curated_buffer_features(arcpy_module: Any, params: dict) -> Any:
+    result = arcpy_module.analysis.Buffer(
+        in_features=params["in_path"],
+        out_feature_class=params["out_path"],
+        buffer_distance_or_field=params["distance"],
     )
+    return coerce_result(result)
 
 
-_TOOL_ADAPTERS: Final[
-    dict[SpatialToolName, Callable[[ModuleType, ExecuteSpatialToolInput, str], None]]
-] = {
-    SpatialToolName.BUFFER: _adapt_buffer,
-    SpatialToolName.CLIP: _adapt_clip,
+def curated_clip_features(arcpy_module: Any, params: dict) -> Any:
+    result = arcpy_module.analysis.Clip(
+        in_features=params["in_path"],
+        clip_features=params["clip_path"],
+        out_feature_class=params["out_path"],
+    )
+    return coerce_result(result)
+
+
+def curated_project_features(arcpy_module: Any, params: dict) -> Any:
+    result = arcpy_module.management.Project(
+        in_dataset=params["in_path"],
+        out_dataset=params["out_path"],
+        out_coor_system=params["out_coor_system"],
+    )
+    return coerce_result(result)
+
+
+def curated_list_map_layers(arcpy_module: Any, params: dict) -> Any:
+    project = arcpy_module.mp.ArcGISProject(params["project_path"])
+    map_name = params.get("map_name")
+    maps = project.listMaps(map_name) if map_name else project.listMaps()
+    output = []
+    for m in maps:
+        output.append(
+            {
+                "map": m.name,
+                "layers": [
+                    {"name": layer.name, "is_feature_layer": bool(getattr(layer, "isFeatureLayer", False))}
+                    for layer in m.listLayers()
+                ],
+            }
+        )
+    return {"maps": output}
+
+
+def curated_export_layout(arcpy_module: Any, params: dict) -> Any:
+    project = arcpy_module.mp.ArcGISProject(params["project_path"])
+    layouts = project.listLayouts(params["layout_name"])
+    if not layouts:
+        raise ArcpyDispatchError(f"No se encontro el layout '{params['layout_name']}'.")
+    layout = layouts[0]
+    out_format = str(params.get("out_format", "PDF")).upper()
+    out_path = params["out_path"]
+    exporters = {
+        "PDF": "exportToPDF",
+        "PNG": "exportToPNG",
+        "JPEG": "exportToJPEG",
+        "JPG": "exportToJPEG",
+        "TIFF": "exportToTIFF",
+    }
+    method_name = exporters.get(out_format)
+    if method_name is None:
+        raise ArcpyDispatchError(
+            f"out_format '{out_format}' no soportado. Opciones: {', '.join(sorted(exporters))}."
+        )
+    getattr(layout, method_name)(out_path)
+    return {"exported_to": out_path, "format": out_format}
+
+
+def _split_dataset_path(arcpy_module: Any, out_path: str) -> tuple[str, str]:
+    """Divide una ruta completa de dataset en (carpeta/gdb, nombre), como lo
+    exige ``arcpy.management.CreateFeatureclass``."""
+    describe = getattr(arcpy_module, "Describe", None)
+    import os as _os
+
+    normalized = str(out_path).rstrip("/\\")
+    folder, name = _os.path.split(normalized)
+    if not name:
+        raise ArcpyDispatchError(f"out_path invalido, falta el nombre del dataset: {out_path!r}")
+    if not folder:
+        raise ArcpyDispatchError(f"out_path invalido, falta la carpeta/gdb destino: {out_path!r}")
+    del describe  # reservado para validaciones futuras del tipo de workspace
+    return folder, name
+
+
+_ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
+    "ping": ping,
+    "list_toolbox_members": list_toolbox_members,
+    "run_generic_tool": run_generic_tool,
+    "curated:create_feature_class": curated_create_feature_class,
+    "curated:copy_dataset": curated_copy_dataset,
+    "curated:delete_dataset": curated_delete_dataset,
+    "curated:buffer_features": curated_buffer_features,
+    "curated:clip_features": curated_clip_features,
+    "curated:project_features": curated_project_features,
+    "curated:list_map_layers": curated_list_map_layers,
+    "curated:export_layout": curated_export_layout,
 }
 
 
-# --------------------------------------------------------------------------- #
-# Operation handlers
-# --------------------------------------------------------------------------- #
+def process_job(arcpy_module: Any, job: dict) -> dict:
+    """Ejecuta un job ya deserializado y devuelve el envelope de resultado
+    (sin escribir a stdout). Separado de :func:`main` para poder probarse
+    directamente con un modulo arcpy falso."""
+    action = job.get("action")
+    handler = _ACTIONS.get(action)
+    if handler is None:
+        return {
+            "ok": False,
+            "error": {
+                "type": "UnknownAction",
+                "message": f"Accion desconocida: {action!r}. Disponibles: {sorted(_ACTIONS)}",
+            },
+        }
 
-
-def _handle_ping(_: dict[str, Any], __: PathGuard) -> dict[str, Any]:
-    """Liveness probe: confirms IPC + interpreter without touching arcpy."""
-    return {"pong": True, "python": sys.version.split()[0]}
-
-
-def _handle_list_layers(payload: dict[str, Any], guard: PathGuard) -> dict[str, Any]:
-    """Inspect a geodatabase: enumerate feature classes, tables, rasters."""
-    inp = ListLayersInput.model_validate(payload)
-    workspace = str(guard.validate_read(inp.workspace))
-
-    arcpy = _get_arcpy()
-    t0 = time.perf_counter()
-    arcpy.env.workspace = workspace
-
-    layers: list[LayerInfo] = []
-    wildcard = inp.dataset_filter
-
-    def _describe_fc(name: str) -> LayerInfo:
-        desc = arcpy.Describe(name)
-        sr = getattr(desc, "spatialReference", None)
-        count: int | None
-        try:
-            count = int(arcpy.management.GetCount(name)[0])
-        except Exception:  # noqa: BLE001 — count is best-effort metadata
-            count = None
-        return LayerInfo(
-            name=name,
-            data_type="FeatureClass",
-            geometry_type=desc.shapeType,  # validated by Literal
-            spatial_reference=(
-                f"EPSG:{sr.factoryCode}"
-                if sr and sr.factoryCode
-                else (sr.name if sr else None)
-            ),
-            feature_count=count,
-        )
-
-    for fc in arcpy.ListFeatureClasses(wildcard) or []:
-        layers.append(_describe_fc(fc))
-    for tbl in arcpy.ListTables(wildcard) or []:
-        try:
-            count = int(arcpy.management.GetCount(tbl)[0])
-        except Exception:  # noqa: BLE001
-            count = None
-        layers.append(LayerInfo(name=tbl, data_type="Table", feature_count=count))
-    for ras in arcpy.ListRasters(wildcard) or []:
-        layers.append(LayerInfo(name=ras, data_type="RasterDataset"))
-
-    out = ListLayersOutput(
-        workspace=workspace,
-        layers=tuple(layers),
-        elapsed_seconds=round(time.perf_counter() - t0, 3),
-    )
-    return out.model_dump(mode="json")
-
-
-def _handle_execute_spatial_tool(
-    payload: dict[str, Any], guard: PathGuard
-) -> dict[str, Any]:
-    """Run one allowlisted geoprocessing tool under full guard discipline."""
-    inp = ExecuteSpatialToolInput.model_validate(payload)
-
-    # Re-validate paths INSIDE the worker: never trust the parent blindly.
-    in_path = str(guard.validate_read(inp.in_features))
-    if inp.out_features is None:
-        raise PathSecurityError(
-            "out_features resolution is the server's responsibility; the "
-            "worker requires an explicit, pre-resolved output path."
-        )
-    out_path = str(guard.validate_write(inp.out_features, overwrite=inp.overwrite))
-
-    # Clip's secondary geometry input is also a path — guard it too.
-    if inp.tool is SpatialToolName.CLIP:
-        guard.validate_read(str(inp.parameters["clip_features"]))
-
-    arcpy = _get_arcpy()
-    arcpy.env.overwriteOutput = inp.overwrite  # mirrors the contract flag exactly
-
-    adapter = _TOOL_ADAPTERS[inp.tool]
-    t0 = time.perf_counter()
+    params = job.get("params") or {}
     try:
-        adapter(arcpy, inp.model_copy(update={"in_features": in_path}), out_path)
-        messages = tuple(arcpy.GetMessages().splitlines())
-        out = ExecuteSpatialToolOutput(
-            status="success",
-            output_path=out_path,
-            messages=messages,
-            elapsed_seconds=round(time.perf_counter() - t0, 3),
-        )
-        return out.model_dump(mode="json")
-    except arcpy.ExecuteError as exc:
-        # Tool ran and failed: a DOMAIN error, not an infrastructure one.
-        raise GeoprocessingFailure(
-            message=str(exc).strip() or "Geoprocessing tool failed.",
-            gp_messages=tuple(arcpy.GetMessages().splitlines()),
-            elapsed_seconds=round(time.perf_counter() - t0, 3),
-        ) from exc
+        result = handler(arcpy_module, params)
+        return {"ok": True, "result": result}
+    except (ArcpyDispatchError, ArcpyExecutionError, KeyError) as exc:
+        return {"ok": False, "error": {"type": type(exc).__name__, "message": str(exc)}}
+    except Exception as exc:  # noqa: BLE001 - nunca dejar un traceback crudo sin capturar
+        return {
+            "ok": False,
+            "error": {"type": type(exc).__name__, "message": str(exc)},
+            "traceback": traceback.format_exc(),
+        }
 
 
-class GeoprocessingFailure(RuntimeError):
-    """Carrier for arcpy.ExecuteError details across the dispatch boundary."""
-
-    def __init__(
-        self,
-        message: str,
-        gp_messages: tuple[str, ...],
-        elapsed_seconds: float,
-    ) -> None:
-        super().__init__(message)
-        self.gp_messages = gp_messages
-        self.elapsed_seconds = elapsed_seconds
+def _emit(payload: dict) -> None:
+    sys.stdout.write(json.dumps(payload, default=str, ensure_ascii=False))
+    sys.stdout.write("\n")
+    sys.stdout.flush()
 
 
-def _handle_run_tool(payload: dict[str, Any], guard: PathGuard) -> dict[str, Any]:
-    """Generic dispatcher for every registry-defined catalog tool.
-
-    One handler serves all 100 tools (DRY): validate against the spec's
-    input model, re-enforce the declarative path roles, hand arcpy and the
-    sanitized input to the spec's worker function.
-    """
-    name = str(payload.get("tool", ""))
-    spec = registry_get(name)
-    if spec is None:
-        raise ValueError(f"Unknown catalog tool: {name!r}")
-
-    inp = spec.input_model.model_validate(payload.get("args", {}))
-    inp = apply_path_guard(inp, guard)  # Layer-B re-validation: trust no parent
-
-    # Destructive-tool gate BEFORE the expensive arcpy import: an unconfirmed
-    # delete must be rejected in milliseconds, not after a 30 s license spin-up.
-    if spec.destructive and not getattr(inp, "confirm", False):
-        raise PermissionError(
-            f"{name} is destructive or mutates its input: set confirm=true to proceed."
-        )
-
-    arcpy = _get_arcpy()
-    arcpy.env.overwriteOutput = bool(getattr(inp, "overwrite", False))
-
-    t0 = time.perf_counter()
+def main() -> None:
+    """Punto de entrada del subprocess: lee un job JSON de stdin, lo ejecuta
+    y escribe el resultado JSON en stdout. Nunca deja escapar una excepcion
+    sin convertirla antes en un envelope JSON (Regla 1.1 de captura de traza)."""
+    raw = sys.stdin.read()
     try:
-        result = spec.worker_fn(arcpy, inp)
-    except arcpy.ExecuteError as exc:
-        raise GeoprocessingFailure(
-            message=str(exc).strip() or f"{name} failed.",
-            gp_messages=tuple(arcpy.GetMessages().splitlines()),
-            elapsed_seconds=round(time.perf_counter() - t0, 3),
-        ) from exc
-    result.setdefault("tool", name)
-    result.setdefault("elapsed_seconds", round(time.perf_counter() - t0, 3))
-    return result
-
-
-_HANDLERS: Final[dict[str, Callable[[dict[str, Any], PathGuard], dict[str, Any]]]] = {
-    "ping": _handle_ping,
-    "list_layers": _handle_list_layers,
-    "execute_spatial_tool": _handle_execute_spatial_tool,
-    "run_tool": _handle_run_tool,
-}
-
-
-# --------------------------------------------------------------------------- #
-# Frame processing & entrypoint
-# --------------------------------------------------------------------------- #
-
-
-def _error_result(
-    job_id: str, kind: str, message: str, gp_messages: tuple[str, ...] = ()
-) -> WorkerResult:
-    return WorkerResult(
-        job_id=job_id,
-        ok=False,
-        error=WorkerError(kind=kind, message=message, gp_messages=gp_messages),
-    )
-
-
-def process_frame(raw_line: str, guard: PathGuard) -> WorkerResult:
-    """Pure(ish) core: one request line in, one WorkerResult out.
-
-    Factored out of main() so it is unit-testable without real pipes.
-    Every failure class maps to a distinct ``WorkerError.kind``.
-    """
-    try:
-        job = WorkerJob.model_validate_json(raw_line)
-    except (ValidationError, json.JSONDecodeError) as exc:
-        return _error_result("unknown", "validation", f"Malformed job frame: {exc}")
-
-    handler = _HANDLERS.get(job.op)
-    if handler is None:  # unreachable while contracts and _HANDLERS agree
-        return _error_result(job.job_id, "validation", f"Unknown op: {job.op!r}")
+        job = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError as exc:
+        _emit({"ok": False, "error": {"type": "JobDecodeError", "message": str(exc)}})
+        return
 
     try:
-        result = handler(dict(job.payload), guard)
-        return WorkerResult(job_id=job.job_id, ok=True, result=result)
-    except (ValidationError, ValueError, LookupError) as exc:
-        return _error_result(job.job_id, "validation", str(exc))
-    except PathSecurityError as exc:
-        return _error_result(job.job_id, "security", str(exc))
-    except PermissionError as exc:
-        # Confirm-flag guards on destructive tools (delete, remove, near).
-        return _error_result(job.job_id, "security", str(exc))
-    except LicenseUnavailableError as exc:
-        return _error_result(job.job_id, "license", str(exc))
-    except GeoprocessingFailure as exc:
-        return _error_result(
-            job.job_id, "geoprocessing", str(exc), gp_messages=exc.gp_messages
-        )
-    except Exception as exc:  # noqa: BLE001 — final boundary: nothing escapes
-        LOG.exception("job %s: unhandled worker exception", job.job_id)
-        return _error_result(
-            job.job_id,
-            "internal",
-            f"Unexpected worker error ({type(exc).__name__}); see server logs.",
-        )
+        arcpy_module = _load_arcpy()
+    except Exception as exc:  # noqa: BLE001
+        _emit({"ok": False, "error": {"type": "ArcpyImportError", "message": str(exc)}})
+        return
 
-
-def _build_guard() -> PathGuard:
-    """Construct PathGuard from the same env contract the server uses."""
-    # Imported here to keep worker startup independent of optional config
-    # features; Settings validation errors become protocol-level failures.
-    from .config import Settings  # noqa: PLC0415
-
-    settings = Settings.from_environment()
-    return PathGuard(settings.allowed_roots)
-
-
-def main() -> int:
-    """Read one frame, process, emit one frame. See module docstring."""
-    # --- stdout shielding: do this before ANYTHING else can print. ---
-    real_stdout: TextIO = sys.stdout
-    sys.stdout = sys.stderr
-
-    logging.basicConfig(
-        stream=sys.stderr,
-        level=logging.INFO,
-        format="%(asctime)s [worker:%(levelname)s] %(name)s: %(message)s",
-    )
-
-    raw_line = sys.stdin.readline()
-    if not raw_line.strip():
-        LOG.error("No job frame received on stdin.")
-        return _EXIT_PROTOCOL
-
-    try:
-        guard = _build_guard()
-    except Exception as exc:  # noqa: BLE001 — config failure = controlled frame
-        frame = _error_result("unknown", "internal", f"Worker config error: {exc}")
-        print(frame.model_dump_json(), file=real_stdout, flush=True)
-        return _EXIT_OK
-
-    result = process_frame(raw_line, guard)
-
-    # The single sanctioned stdout write in the entire worker lifetime:
-    print(result.model_dump_json(), file=real_stdout, flush=True)
-    return _EXIT_OK
+    _emit(process_job(arcpy_module, job))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

@@ -1,19 +1,18 @@
-"""arcgis_mcp — MCP bridge between Claude (JSON-RPC over stdio) and ArcPy.
+"""Parte de AtlasAI -- MCP de ArcGIS Pro.
 
-Layer A (protocol) lives in ``server.py``; Layer B (execution) in
-``worker.py``. ``arcpy`` must never be imported anywhere else.
+Paquete original de AtlasAI (sin dependencias ni codigo de terceros) que
+expone operaciones de geoprocesamiento de ArcGIS Pro (arcpy) como tools MCP.
+
+Arquitectura de dos capas (ver docstrings de cada modulo para el detalle):
+
+* ``server.py``  (Layer A) -- servidor MCP stdio (FastMCP). Nunca importa
+  ``arcpy`` directamente, por lo que puede arrancar en cualquier maquina sin
+  ArcGIS Pro instalado.
+* ``worker.py``  (Layer B) -- unico modulo que importa ``arcpy``. Se lanza
+  como subprocess (un worker nuevo por cada job) usando el interprete de
+  Python declarado en la variable de entorno ``ARCPY_PYTHON_PATH``.
+* ``bridge.py``  -- puente async entre las dos capas (lanza el subprocess,
+  envia el job por stdin como JSON, lee el resultado JSON por stdout).
+* ``pathguard.py`` -- valida que cualquier ruta de archivo recibida por una
+  tool quede confinada a las raices permitidas (``ARCGIS_MCP_ALLOWED_ROOTS``).
 """
-
-from __future__ import annotations
-
-from importlib.metadata import PackageNotFoundError, version
-
-__all__ = ["__version__"]
-
-try:
-    # Single source of truth: the version is read from installed package
-    # metadata, which setuptools-scm stamps from the git tag at build time —
-    # so __init__, pyproject and the published artifact can never drift.
-    __version__ = version("arcgis-mcp-bridge")
-except PackageNotFoundError:  # raw source tree that was never installed
-    __version__ = "0.0.0+unknown"

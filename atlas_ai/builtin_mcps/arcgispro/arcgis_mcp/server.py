@@ -1,388 +1,358 @@
-"""arcgis_mcp.server — Layer A: the MCP stdio endpoint (FastMCP).
+"""Parte de AtlasAI -- MCP de ArcGIS Pro (Layer A: servidor stdio FastMCP).
 
-Responsibilities (strictly protocol-side — SRP):
-  * Build the runtime object graph LAZILY via ``get_runtime()`` — a
-    memoized composition root (``functools.lru_cache(maxsize=1)``).
-    Importing this module performs NO environment validation and NEVER
-    raises ``SystemExit``: unit-test suites and static tooling can import
-    it on machines with no ArcGIS installation. Environment resolution is
-    deferred to the first tool invocation (or ``main()``, which resolves
-    it eagerly so a misconfigured server still dies before the handshake).
-  * Register the tool surface (``list_layers``, ``execute_spatial_tool``,
-    ``health_check``) with contract-validated inputs.
-  * Translate ``WorkerResult`` frames into MCP tool results.
+Expone operaciones de geoprocesamiento de ArcGIS Pro como tools MCP para un
+LLM. Este modulo JAMAS importa ``arcpy``: toda ejecucion real ocurre en un
+subprocess separado (``worker.py``, Layer B) lanzado con el interprete de
+``ARCPY_PYTHON_PATH`` (la instalacion de ArcGIS Pro). Por eso este archivo se
+puede importar en cualquier maquina, con o sin ArcGIS Pro instalado.
 
-What this module must NEVER do:
-  * import arcpy (Layer B exclusivity),
-  * print to stdout (JSON-RPC channel),
-  * re-parse environment variables. ``Settings.from_environment()`` is the
-    single configuration parser; duplicating ``os.environ`` reads here is
-    exactly how Layer A and the Stage 1 contracts drifted apart, which is
-    the class of bug this revision eliminates.
+Catalogo de tools:
 
-Settings field contract (all lowercase, frozen):
-    arcpy_python_path : Path  — worker interpreter (arcgis-mcp-env)
-    allowed_roots     : tuple[Path, ...] — PathGuard boundary
-    scratch_gdb       : Path  — default output workspace
-    log_file          : Path | None — optional rotating log target
-    log_level         : int   — stdlib logging level
-    tool_timeout_s    : int   — per-job wall-clock ceiling
-    max_workers       : int   — concurrent arcpy worker ceiling (semaphore)
+1. ``run_arcpy_tool``       -- dispatcher generico: arcpy.<toolbox>.<tool_name>(**params).
+2. ``list_arcpy_toolboxes`` -- descubrimiento: explora arcpy con dir() antes de invocar (1).
+3. Tools curadas de alto valor: create_feature_class, copy_dataset,
+   delete_dataset, buffer_features, clip_features, project_features,
+   list_map_layers, export_layout.
+4. ``health_check`` / ``ping_arcpy`` -- verificacion de disponibilidad.
+
+Variables de entorno:
+
+* ``ARCPY_PYTHON_PATH``        (obligatoria para ejecutar tools reales) --
+  ruta al python.exe de la instalacion de ArcGIS Pro.
+* ``ARCGIS_MCP_ALLOWED_ROOTS`` -- raices permitidas para rutas de archivo
+  (separadas por os.pathsep). Sin esta variable, PathGuard rechaza toda
+  ruta (fail-closed).
 """
 
 from __future__ import annotations
 
-import functools
-import logging
 import sys
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Final, Optional
+from typing import Any
 
-try:  # official SDK packaging
-    from mcp.server.fastmcp import FastMCP
-except ImportError:  # standalone fastmcp 2.x packaging
-    # Codeless ignore by design: the fired code differs per environment
-    # (no-redef when mcp stubs resolve, assignment when only fastmcp does),
-    # and strict mode's unused-ignore would reject the unfired one.
-    from fastmcp import FastMCP  # type: ignore
+from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
-from pydantic import ValidationError
-
-# Importing the tools package populates the registry with all catalog
-# verticals (each category module registers its ToolSpecs at import time).
-from . import (
-    __version__,
-    tools as _catalog,  # noqa: F401
+from arcgis_mcp.bridge import (
+    BridgeConfigError,
+    WorkerFailure,
+    WorkerProtocolError,
+    WorkerTimeoutError,
+    arcpy_python_path,
+    run_job,
 )
-from .config import ConfigError, Settings, configure_logging
-from .contracts import (
-    ExecuteSpatialToolInput,
-    ListLayersInput,
-    ParameterScalar,
-    WorkerJob,
-    WorkerResult,
+from arcgis_mcp.pathguard import PathAccessError, PathGuard
+
+mcp = FastMCP(
+    name="ArcGISPro_mcp",
+    instructions=(
+        "ArcGIS Pro (arcpy) geoprocessing through the Model Context Protocol. "
+        "Call list_arcpy_toolboxes() to discover available modules/functions "
+        "before invoking run_arcpy_tool() blindly. Prefer the curated tools "
+        "(buffer_features, clip_features, ...) when they cover the task."
+    ),
 )
-from .execution import ExecutionBackend, SubprocessBackend, new_job_id
-from .registry import ToolSpec, all_specs, apply_path_guard, count as registry_count
-from .security import PathGuard, PathSecurityError
 
-#: Repository root (parent of the ``arcgis_mcp`` package directory).
-_PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
+_DESTRUCTIVE_HINTS = ("delete", "overwrite", "truncate", "drop", "remove", "erase", "purge")
 
-#: Module logger — safe at import time: emits nothing until
-#: ``configure_logging()`` (called inside ``get_runtime()``) attaches
-#: handlers to the package root.
-LOG: Final[logging.Logger] = logging.getLogger("arcgis_mcp.server")
+_path_guard_singleton: PathGuard | None = None
 
 
-# --------------------------------------------------------------------------- #
-# Composition root — LAZY and memoized, fail-fast on first resolution.
-# Importing this module never touches the environment (testability); a
-# misconfigured server still dies with an actionable stderr message on the
-# first ``get_runtime()`` call — which ``main()`` performs BEFORE accepting
-# the handshake, never limping into half-initialized tool calls.
-# --------------------------------------------------------------------------- #
+def _path_guard() -> PathGuard:
+    global _path_guard_singleton
+    if _path_guard_singleton is None:
+        _path_guard_singleton = PathGuard.from_env()
+    return _path_guard_singleton
 
 
-@dataclass(frozen=True)
-class Runtime:
-    """The fully wired object graph: one instance per server process."""
-
-    settings: Settings
-    guard: PathGuard
-    backend: ExecutionBackend
-    log: logging.Logger
+def _looks_destructive(tool_name: str) -> bool:
+    lowered = (tool_name or "").lower()
+    return any(hint in lowered for hint in _DESTRUCTIVE_HINTS)
 
 
-def _bootstrap() -> Runtime:
-    """Build the object graph from validated configuration.
+async def _call_worker(action: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """Invoca el worker de arcpy y traduce cualquier fallo conocido a un
+    envelope de error legible para el LLM (nunca deja escapar un traceback
+    crudo al cliente MCP)."""
+    try:
+        result = await run_job(action, params, timeout=timeout)
+        return {"status": "ok", "result": result}
+    except BridgeConfigError as exc:
+        return {"status": "error", "error_type": "BridgeConfigError", "message": str(exc)}
+    except WorkerTimeoutError as exc:
+        return {"status": "error", "error_type": "WorkerTimeoutError", "message": str(exc)}
+    except WorkerProtocolError as exc:
+        return {"status": "error", "error_type": "WorkerProtocolError", "message": str(exc)}
+    except WorkerFailure as exc:
+        return {
+            "status": "error",
+            "error_type": exc.error.get("type", "WorkerFailure"),
+            "message": str(exc),
+        }
+    except Exception as exc:  # noqa: BLE001 - ultima red de seguridad
+        return {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
 
-    Wrapped in a function (rather than bare top-level statements) so the
-    failure path is testable and the dependency order stays explicit:
-    Settings -> logging -> PathGuard -> backend.
+
+async def _guarded_job(
+    action: str,
+    resolve_paths: dict[str, str | None],
+    extra_params: dict[str, Any],
+    timeout: float,
+) -> dict[str, Any]:
+    """Resuelve las rutas declaradas en ``resolve_paths`` contra PathGuard
+    antes de despachar el job. Si alguna ruta cae fuera de las raices
+    permitidas, se devuelve un error sin llegar a lanzar el worker."""
+    guard = _path_guard()
+    resolved: dict[str, Any] = dict(extra_params)
+    try:
+        for key, raw_value in resolve_paths.items():
+            resolved[key] = None if raw_value is None else str(guard.resolve(raw_value))
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    return await _call_worker(action, resolved, timeout)
+
+
+# ---------------------------------------------------------------------------
+# 1. Escape hatch generico -- el corazon de la cobertura completa de arcpy.
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def run_arcpy_tool(
+    toolbox: str,
+    tool_name: str,
+    params: dict[str, Any] | None = None,
+    path_params: list[str] | None = None,
+    confirm: bool = False,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """Despacha cualquier funcion de arcpy: ``arcpy.<toolbox>.<tool_name>(**params)``.
+
+    * ``toolbox`` y ``tool_name`` deben ser identificadores simples (letras,
+      digitos, guion bajo; sin puntos). Se validan con una regex ANTES de
+      resolverse dinamicamente, para bloquear dunders (``__class__`` etc.).
+    * ``path_params``: lista de claves dentro de ``params`` cuyo valor es una
+      ruta de archivo; cada una se valida contra ``ARCGIS_MCP_ALLOWED_ROOTS``
+      antes de ejecutar la tool. Cualquier ruta en ``params`` que NO se
+      declare aqui no pasa por PathGuard: declara siempre las rutas de
+      entrada/salida relevantes.
+    * Si ``tool_name`` contiene una palabra que sugiere una operacion
+      destructiva (delete/overwrite/truncate/drop/remove/erase/purge), se
+      exige ``confirm=true``; de lo contrario la llamada se rechaza.
+    * Usa ``list_arcpy_toolboxes`` primero para descubrir el ``toolbox`` y
+      ``tool_name`` exactos antes de invocar esto a ciegas.
     """
+    if _looks_destructive(tool_name) and not confirm:
+        return {
+            "status": "confirmation_required",
+            "message": (
+                f"'{tool_name}' parece una operacion destructiva. "
+                "Vuelve a llamar con confirm=true si estas seguro."
+            ),
+        }
+
+    raw_params = dict(params or {})
+    resolve_paths: dict[str, str | None] = {}
+    for key in path_params or []:
+        if key in raw_params:
+            resolve_paths[key] = raw_params.pop(key)
+
+    guard = _path_guard()
     try:
-        settings = Settings.from_environment()
-    except ConfigError as exc:
-        # stderr is safe; stdout belongs to JSON-RPC even pre-handshake.
-        print(f"[arcgis-mcp] FATAL configuration error: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
+        for key, raw_value in resolve_paths.items():
+            raw_params[key] = None if raw_value is None else str(guard.resolve(raw_value))
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
 
-    log = configure_logging(settings)
-
-    try:
-        guard = PathGuard(settings.allowed_roots)
-        backend: ExecutionBackend = SubprocessBackend(
-            arcpy_python=settings.arcpy_python_path,
-            project_root=_PROJECT_ROOT,
-            max_workers=settings.max_workers,
-        )
-    except (ValueError, FileNotFoundError) as exc:
-        log.critical("Bootstrap failed: %s", exc)
-        raise SystemExit(1) from exc
-
-    log.info(
-        "Bootstrap complete: interpreter=%s, roots=%d, scratch=%s, "
-        "timeout=%ss, max_workers=%d",
-        settings.arcpy_python_path,
-        len(settings.allowed_roots),
-        settings.scratch_gdb,
-        settings.tool_timeout_s,
-        settings.max_workers,
+    return await _call_worker(
+        "run_generic_tool",
+        {"toolbox": toolbox, "tool_name": tool_name, "params": raw_params},
+        timeout,
     )
-    return Runtime(settings=settings, guard=guard, backend=backend, log=log)
 
 
-@functools.lru_cache(maxsize=1)
-def get_runtime() -> Runtime:
-    """Lazy, memoized accessor for the composition root.
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def list_arcpy_toolboxes(toolbox: str | None = None, timeout: float = 60.0) -> dict[str, Any]:
+    """Explora los modulos/funciones disponibles de arcpy con ``dir()``.
 
-    The first caller pays environment resolution; every subsequent call
-    returns the same frozen ``Runtime``. Tests may call
-    ``get_runtime.cache_clear()`` to re-resolve under a patched environment.
+    * Sin ``toolbox``: lista los submodulos de primer nivel de arcpy
+      (management, analysis, sa, mp, ...).
+    * Con ``toolbox`` (ej. "management"): lista las funciones/tools de ese
+      submodulo. Usa el resultado como fuente de ``tool_name`` para
+      ``run_arcpy_tool``.
     """
-    return _bootstrap()
+    return await _call_worker("list_toolbox_members", {"toolbox": toolbox}, timeout)
 
 
-mcp: Final[FastMCP] = FastMCP("arcgis-pro-bridge")
-# FastMCP exposes no version parameter, so set it on the wrapped low-level
-# Server: this makes MCP `serverInfo.version` report the project version
-# (single-sourced from package metadata) instead of the mcp library's.
-mcp._mcp_server.version = __version__
-
-
-# --------------------------------------------------------------------------- #
-# Result translation helpers
-# --------------------------------------------------------------------------- #
-
-
-class ToolExecutionError(RuntimeError):
-    """Raised to surface a structured failure to the MCP host.
-
-    FastMCP converts raised exceptions into ``isError`` tool results; we
-    raise with a message assembled from the WorkerError so Claude receives
-    the actionable diagnostic (GP message stack included) instead of a
-    generic stack trace.
-    """
-
-
-def _unwrap(result: WorkerResult) -> dict[str, Any]:
-    """Return the payload of a successful frame or raise ToolExecutionError."""
-    if result.ok and result.result is not None:
-        return result.result
-    error = result.error
-    if error is None:  # defensive: contract invariant makes this unreachable
-        raise ToolExecutionError("Worker returned an empty failure frame.")
-    detail = f"[{error.kind}] {error.message}"
-    if error.gp_messages:
-        detail += "\nGeoprocessing messages:\n" + "\n".join(error.gp_messages)
-    raise ToolExecutionError(detail)
-
-
-def _default_output_path(settings: Settings, tool_value: str, job_id: str) -> str:
-    """Deterministic auto-name inside the configured scratch GDB."""
-    safe_tool = tool_value.split("_", 1)[0].lower()  # 'Buffer_analysis' -> 'buffer'
-    return str(settings.scratch_gdb / f"{safe_tool}_{job_id}")
-
-
-# --------------------------------------------------------------------------- #
-# Tool surface
-# --------------------------------------------------------------------------- #
+# ---------------------------------------------------------------------------
+# 3. Tools curadas de alto valor, con contrato explicito.
+# ---------------------------------------------------------------------------
 
 
 @mcp.tool()
-async def health_check() -> dict[str, Any]:
-    """Verify the full execution pipeline: server -> conda worker -> back.
+async def create_feature_class(
+    out_path: str,
+    geometry_type: str = "POLYGON",
+    spatial_reference: str | None = None,
+    timeout: float = 120.0,
+) -> dict[str, Any]:
+    """Crea una feature class vacia en una geodatabase o shapefile folder.
 
-    Spawns a real worker process (without importing arcpy) and reports the
-    interpreter version plus configuration summary. Use this first when
-    diagnosing connectivity.
+    * ``out_path``: ruta completa de salida, ej. ``C:/gis/datos.gdb/mi_capa``.
+    * ``geometry_type``: POINT, MULTIPOINT, POLYGON, POLYLINE o MULTIPATCH.
+    * ``spatial_reference``: codigo EPSG (ej. "4326") o nombre de sistema de
+      referencia; opcional.
     """
-    rt = get_runtime()
-    job = WorkerJob(op="ping", payload={}, job_id=new_job_id())
-    result = await rt.backend.run_job(
-        job, timeout_s=min(rt.settings.tool_timeout_s, 120)
+    return await _guarded_job(
+        "curated:create_feature_class",
+        resolve_paths={"out_path": out_path},
+        extra_params={"geometry_type": geometry_type, "spatial_reference": spatial_reference},
+        timeout=timeout,
     )
-    payload = _unwrap(result)
+
+
+@mcp.tool()
+async def copy_dataset(in_path: str, out_path: str, timeout: float = 300.0) -> dict[str, Any]:
+    """Copia un dataset (feature class, tabla o raster) a una nueva ubicacion."""
+    return await _guarded_job(
+        "curated:copy_dataset",
+        resolve_paths={"in_path": in_path, "out_path": out_path},
+        extra_params={},
+        timeout=timeout,
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def delete_dataset(path: str, confirm: bool = False, timeout: float = 120.0) -> dict[str, Any]:
+    """Elimina PERMANENTEMENTE un dataset (feature class, tabla, raster, gdb).
+
+    Requiere ``confirm=true``; esta accion no se puede deshacer.
+    """
+    if not confirm:
+        return {
+            "status": "confirmation_required",
+            "message": f"Se eliminara '{path}' de forma permanente. Vuelve a llamar con confirm=true.",
+        }
+    return await _guarded_job(
+        "curated:delete_dataset",
+        resolve_paths={"path": path},
+        extra_params={},
+        timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def buffer_features(in_path: str, out_path: str, distance: str, timeout: float = 300.0) -> dict[str, Any]:
+    """Genera poligonos de buffer alrededor de las geometrias de entrada.
+
+    * ``distance``: valor con unidad (ej. "100 Meters") o el nombre de un campo.
+    """
+    return await _guarded_job(
+        "curated:buffer_features",
+        resolve_paths={"in_path": in_path, "out_path": out_path},
+        extra_params={"distance": distance},
+        timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def clip_features(in_path: str, clip_path: str, out_path: str, timeout: float = 300.0) -> dict[str, Any]:
+    """Recorta (clip) las geometrias de ``in_path`` con la extension de ``clip_path``."""
+    return await _guarded_job(
+        "curated:clip_features",
+        resolve_paths={"in_path": in_path, "clip_path": clip_path, "out_path": out_path},
+        extra_params={},
+        timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def project_features(
+    in_path: str, out_path: str, out_coor_system: str, timeout: float = 300.0
+) -> dict[str, Any]:
+    """Reproyecta un dataset a otro sistema de coordenadas.
+
+    * ``out_coor_system``: codigo EPSG (ej. "32718" para UTM 18S) o nombre.
+    """
+    return await _guarded_job(
+        "curated:project_features",
+        resolve_paths={"in_path": in_path, "out_path": out_path},
+        extra_params={"out_coor_system": out_coor_system},
+        timeout=timeout,
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def list_map_layers(
+    project_path: str, map_name: str | None = None, timeout: float = 60.0
+) -> dict[str, Any]:
+    """Lista los mapas y capas de un proyecto ``.aprx`` de ArcGIS Pro."""
+    return await _guarded_job(
+        "curated:list_map_layers",
+        resolve_paths={"project_path": project_path},
+        extra_params={"map_name": map_name},
+        timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def export_layout(
+    project_path: str,
+    layout_name: str,
+    out_path: str,
+    out_format: str = "PDF",
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """Exporta un layout de un proyecto ``.aprx`` a PDF/PNG/JPEG/TIFF."""
+    return await _guarded_job(
+        "curated:export_layout",
+        resolve_paths={"project_path": project_path, "out_path": out_path},
+        extra_params={"layout_name": layout_name, "out_format": out_format},
+        timeout=timeout,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. Verificacion de disponibilidad.
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def health_check() -> dict[str, Any]:
+    """Verifica la configuracion del servidor sin lanzar el worker de arcpy
+    (rapido: no arranca ArcGIS Pro). Usa ``ping_arcpy`` para confirmar que
+    arcpy realmente responde."""
+    try:
+        python_exe = arcpy_python_path()
+        configured = True
+    except BridgeConfigError:
+        python_exe = None
+        configured = False
+    guard = _path_guard()
     return {
-        "server": "ok",
-        "worker_python": payload.get("python"),
-        "worker_interpreter": str(rt.settings.arcpy_python_path),
-        "allowed_roots": [str(r) for r in rt.settings.allowed_roots],
-        "scratch_gdb": str(rt.settings.scratch_gdb),
-        "tool_timeout_s": rt.settings.tool_timeout_s,
-        "max_workers": rt.settings.max_workers,
+        "status": "ok",
+        "arcpy_python_path_configured": configured,
+        "arcpy_python_path": python_exe,
+        "allowed_roots": [str(root) for root in guard.roots],
     }
 
 
-@mcp.tool()
-async def list_layers(
-    workspace: str,
-    dataset_filter: Optional[str] = None,
-) -> dict[str, Any]:
-    """List feature classes, tables and rasters inside a file geodatabase.
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def ping_arcpy(timeout: float = 30.0) -> dict[str, Any]:
+    """Lanza el worker de arcpy y confirma que puede importar arcpy correctamente."""
+    return await _call_worker("ping", {}, timeout)
 
-    Args:
-        workspace: Absolute path to a .gdb inside an allowed workspace root.
-        dataset_filter: Optional wildcard (e.g. 'roads_*'); None lists all.
 
-    Returns:
-        ListLayersOutput as JSON: workspace, layers[], elapsed_seconds.
-    """
-    rt = get_runtime()
+def _fail_fast_if_misconfigured() -> None:
+    """Falla con un mensaje claro y SystemExit(1) si ARCPY_PYTHON_PATH no
+    esta configurado, en vez de dejar que el primer tool call reviente con
+    un traceback critico (ver comentario en atlas_ai/gateway/config.py)."""
     try:
-        inp = ListLayersInput(workspace=workspace, dataset_filter=dataset_filter)
-        rt.guard.validate_read(inp.workspace)  # Layer-A precheck: fail before spawn
-    except (ValidationError, PathSecurityError) as exc:
-        raise ToolExecutionError(f"[validation] {exc}") from exc
-
-    job = WorkerJob(
-        op="list_layers",
-        payload=inp.model_dump(mode="json"),
-        job_id=new_job_id(),
-    )
-    rt.log.info("list_layers %s: workspace=%s", job.job_id, inp.workspace)
-    result = await rt.backend.run_job(job, timeout_s=rt.settings.tool_timeout_s)
-    return _unwrap(result)
-
-
-@mcp.tool()
-async def execute_spatial_tool(
-    tool: str,
-    in_features: str,
-    parameters: dict[str, ParameterScalar],
-    out_features: Optional[str] = None,
-    overwrite: bool = False,
-) -> dict[str, Any]:
-    """Execute one allowlisted geoprocessing tool (Buffer_analysis, Clip_analysis).
-
-    Args:
-        tool: Allowlisted tool name, e.g. 'Buffer_analysis'.
-        in_features: Absolute path to the source dataset (inside allowed roots).
-        parameters: Tool-specific arguments. Buffer requires
-            'buffer_distance_or_field' (e.g. '100 Meters'); Clip requires
-            'clip_features' (a dataset path).
-        out_features: Output path. Omit to auto-name inside the scratch GDB.
-        overwrite: Must be true to replace an existing output (explicit opt-in).
-
-    Returns:
-        ExecuteSpatialToolOutput as JSON: status, output_path, messages,
-        elapsed_seconds.
-    """
-    try:
-        inp = ExecuteSpatialToolInput(
-            tool=tool,  # str -> enum coercion; non-allowlisted names rejected
-            in_features=in_features,
-            out_features=out_features,
-            parameters=parameters,
-            overwrite=overwrite,
-        )
-    except (ValidationError, ValueError) as exc:
-        raise ToolExecutionError(f"[validation] {exc}") from exc
-
-    rt = get_runtime()
-    job_id = new_job_id()
-    try:
-        # Layer-A path discipline: resolve + authorize BEFORE spawning.
-        rt.guard.validate_read(inp.in_features)
-        resolved_out = str(
-            rt.guard.validate_write(
-                inp.out_features
-                if inp.out_features is not None
-                else _default_output_path(rt.settings, inp.tool.value, job_id),
-                overwrite=inp.overwrite,
-            )
-        )
-    except PathSecurityError as exc:
-        raise ToolExecutionError(f"[security] {exc}") from exc
-
-    # Ship the RESOLVED output path; the worker re-validates but never invents.
-    payload = inp.model_copy(update={"out_features": resolved_out}).model_dump(
-        mode="json"
-    )
-    job = WorkerJob(op="execute_spatial_tool", payload=payload, job_id=job_id)
-    rt.log.info(
-        "execute_spatial_tool %s: tool=%s in=%s out=%s overwrite=%s",
-        job_id,
-        inp.tool.value,
-        inp.in_features,
-        resolved_out,
-        inp.overwrite,
-    )
-    result = await rt.backend.run_job(job, timeout_s=rt.settings.tool_timeout_s)
-    return _unwrap(result)
-
-
-# --------------------------------------------------------------------------- #
-# Catalog tool surface — generated from the registry (one proxy factory
-# serves every vertical; adding a tool never touches this file)
-# --------------------------------------------------------------------------- #
-
-
-def _make_catalog_proxy(spec: ToolSpec) -> Any:
-    """Build the async MCP endpoint for one ToolSpec.
-
-    The proxy's ``params`` annotation is the spec's Pydantic model, so
-    FastMCP derives the full JSON schema (types, Literals, defaults,
-    descriptions) that Claude sees — schema and validation come from the
-    same class, by construction.
-    """
-
-    async def _proxy(params: Any) -> dict[str, Any]:  # real schema set below
-        rt = get_runtime()
-        try:
-            inp = spec.input_model.model_validate(
-                params if isinstance(params, dict) else params.model_dump()
-            )
-            apply_path_guard(inp, rt.guard)  # Layer-A precheck: fail before spawn
-        except (ValidationError, PathSecurityError) as exc:
-            raise ToolExecutionError(f"[validation] {exc}") from exc
-
-        job = WorkerJob(
-            op="run_tool",
-            payload={"tool": spec.name, "args": inp.model_dump(mode="json")},
-            job_id=new_job_id(),
-        )
-        rt.log.info("%s %s: dispatch (%s)", spec.name, job.job_id, spec.category.value)
-        return _unwrap(
-            await rt.backend.run_job(job, timeout_s=rt.settings.tool_timeout_s)
-        )
-
-    _proxy.__name__ = spec.name
-    _proxy.__doc__ = spec.description
-    _proxy.__annotations__ = {"params": spec.input_model, "return": dict[str, Any]}
-    return _proxy
-
-
-def _register_catalog_tools() -> None:
-    """Materialize every registered ToolSpec as an MCP tool endpoint."""
-    for spec in all_specs():
-        mcp.tool(name=spec.name, description=spec.description)(
-            _make_catalog_proxy(spec)
-        )
-    LOG.info("Catalog tools registered: %d (plus 3 core tools).", registry_count())
-
-
-_register_catalog_tools()
-
-
-# --------------------------------------------------------------------------- #
-# Entrypoint
-# --------------------------------------------------------------------------- #
-
-
-def main() -> None:
-    """Run the stdio server. Blocking; owns the process from here on.
-
-    Resolves the runtime EAGERLY: a misconfigured deployment must die with
-    an actionable stderr message before the MCP handshake, while imports
-    (tests, tooling) stay side-effect free.
-    """
-    rt = get_runtime()
-    rt.log.info("arcgis-pro-bridge starting on stdio transport.")
-    mcp.run(transport="stdio")
+        arcpy_python_path()
+    except BridgeConfigError as exc:
+        print(f"[arcgis_mcp] {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
-    main()
+    _fail_fast_if_misconfigured()
+    mcp.run()
