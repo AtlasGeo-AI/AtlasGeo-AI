@@ -22,6 +22,7 @@ from atlas_ai.views.webui.views import (  # noqa: F401
     map_view,
     mcps,
     projects,
+    reports,
     skills,
     system,
     workflow,
@@ -29,4 +30,4 @@ from atlas_ai.views.webui.views import (  # noqa: F401
 )
 
 __all__ = ["registry", "dashboard", "skills", "mcps", "databases", "files",
-           "workspaces", "projects", "graphify", "system", "map_view", "workflow", "lidar"]
+           "workspaces", "projects", "graphify", "system", "map_view", "workflow", "lidar", "reports"]

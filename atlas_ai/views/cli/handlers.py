@@ -940,6 +940,32 @@ def _cmd_gateway_status(_args) -> None:
     print()
 
 
+def _cmd_report(args) -> None:
+    """Genera el reporte profesional de un job (o lista los reportes). Sin LLM."""
+    from atlas_ai.paths import reports_dir
+    from atlas_ai.reporting.job_report import generate_job_report
+
+    ux.enable_ansi()
+    print(ux.rule("Reportes"))
+    if args.job_id == "list":
+        d = reports_dir()
+        files = sorted((p for p in d.glob("*") if p.suffix in (".pdf", ".html")),
+                       key=lambda p: p.stat().st_mtime, reverse=True) if d.exists() else []
+        if not files:
+            print(ux.dim("  Aún no hay reportes."))
+        for p in files[:20]:
+            print(f"  {p.name}  {ux.dim(str(p.stat().st_size // 1024) + ' KB')}")
+        print()
+        return
+    res = generate_job_report(args.job_id, formato=args.formato, template=args.plantilla)
+    if not res["ok"]:
+        print(ux.err(res["error"]))
+    else:
+        print(ux.ok(f"Reporte de «{res['job']}» generado"))
+        print(f"    {ux.dim(res['path'])}")
+    print()
+
+
 def _cmd_ingest(args) -> None:
     """Convierte documentos a Markdown localmente (MarkItDown) y los guarda según
     su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill."""

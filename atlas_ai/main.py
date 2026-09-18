@@ -43,10 +43,19 @@ class Gateway:
         self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
         self.vault = VaultManager(logger=logger)
-        self.orchestrator = JobOrchestrator(self.event_bus, vault=self.vault, logger=logger)
+        self.orchestrator = JobOrchestrator(
+            self.event_bus, vault=self.vault, logger=logger, report_hook=self._auto_report
+        )
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
+
+    async def _auto_report(self, job) -> str | None:
+        """Reporte profesional automático al terminar un job con productos (F3)."""
+        from atlas_ai.reporting.job_report import export_job_report
+
+        path = await export_job_report(job.to_dict())
+        return str(path)
 
     # ---------------------------------------------------------- Arranque
 

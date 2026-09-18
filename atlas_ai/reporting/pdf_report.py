@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import html as html_lib
 import json
 from datetime import datetime
@@ -24,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 TEMPLATES: tuple[str, ...] = ("default", "cartographic")
+_IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+_MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 
 class ReportingDependencyError(RuntimeError):
@@ -106,6 +109,9 @@ table.report-table tr:nth-child(even) td { background: #f7f8f9; }
 .lineage-block dl { display: grid; grid-template-columns: max-content 1fr; gap: .12cm .5cm; font-size: 11px; margin: .2cm 0; }
 .lineage-block dt { font-weight: 600; color: var(--muted); }
 pre.script-block { background: #0f172a; color: #e2e8f0; padding: .35cm; border-radius: 4px; overflow-x: auto; font-size: 9.5px; white-space: pre-wrap; }
+.image-block figure { margin: .3cm 0; text-align: center; }
+.image-block img { max-width: 100%; max-height: 14cm; border: 1px solid var(--border); border-radius: 4px; }
+.image-block figcaption { font-size: 10px; color: var(--muted); margin-top: .12cm; }
 .footer-note { margin-top: 1.2cm; padding-top: .25cm; border-top: 1px solid var(--border); font-size: 9px; color: var(--muted); text-align: center; }
 """
 
@@ -183,6 +189,16 @@ class ReportBuilder:
         En PDF se renderiza como tabla de valores (ver docstring de la clase).
         """
         self._blocks.append({"type": "chart", "chart_type": chart_type, "data": data or {}})
+        return self
+
+    def add_image(self, path: str | Path, caption: str = "") -> "ReportBuilder":
+        """Agrega una imagen (PNG/JPG, máx. 4 MB) incrustada en el reporte, p. ej.
+        el mapa exportado por QGIS/ArcGIS o un raster renderizado. Si el archivo no
+        existe o es demasiado grande se ignora sin romper el reporte."""
+        p = Path(path)
+        if p.suffix.lower() not in _IMAGE_MIME or not p.is_file() or p.stat().st_size > _MAX_IMAGE_BYTES:
+            return self
+        self._blocks.append({"type": "image", "path": str(p), "caption": caption or p.name})
         return self
 
     def add_lineage(
@@ -318,6 +334,8 @@ class ReportBuilder:
                 entries.append("Tabla")
             elif t == "chart":
                 entries.append(f"Gráfico: {b['chart_type']}")
+            elif t == "image":
+                entries.append(b.get("caption") or "Imagen")
             elif t == "lineage":
                 entries.append("Linaje de datos")
         if not entries:
@@ -329,6 +347,17 @@ class ReportBuilder:
         return (
             '<div class="footer-note">Reporte generado autónomamente por AtlasAI &middot; '
             f'{self.generated_at.strftime("%Y-%m-%d %H:%M")}</div>'
+        )
+
+    @staticmethod
+    def _render_image(block: dict[str, Any]) -> str:
+        path = Path(block["path"])
+        data = base64.b64encode(path.read_bytes()).decode("ascii")
+        mime = _IMAGE_MIME[path.suffix.lower()]
+        return (
+            '<section class="block image-block"><figure>'
+            f'<img src="data:{mime};base64,{data}" alt="{html_lib.escape(block["caption"])}" />'
+            f"<figcaption>{html_lib.escape(block['caption'])}</figcaption></figure></section>"
         )
 
     def _render_section(self, block: dict[str, Any]) -> str:
@@ -469,6 +498,8 @@ class ReportBuilder:
                 parts.append(self._render_table(block))
             elif btype == "chart":
                 parts.append(self._render_chart(block, idx, for_pdf))
+            elif btype == "image":
+                parts.append(self._render_image(block))
             elif btype == "lineage":
                 parts.append(self._render_lineage(block))
 
@@ -489,6 +520,7 @@ class ReportBuilder:
         from reportlab.lib.styles import getSampleStyleSheet  # noqa: PLC0415
         from reportlab.lib.units import cm  # noqa: PLC0415
         from reportlab.platypus import (  # noqa: PLC0415
+            Image,
             Paragraph,
             SimpleDocTemplate,
             Spacer,
@@ -496,10 +528,19 @@ class ReportBuilder:
             TableStyle,
         )
 
+        from reportlab.lib.styles import ParagraphStyle  # noqa: PLC0415
+        from reportlab.platypus import HRFlowable  # noqa: PLC0415
+
         path.parent.mkdir(parents=True, exist_ok=True)
         styles = getSampleStyleSheet()
+        brand = colors.HexColor("#2c6e49")
+        styles.add(ParagraphStyle("AtlasTitle", parent=styles["Title"], textColor=brand,
+                                  fontSize=22, leading=26, alignment=0, spaceAfter=6))
+        styles["Heading2"].textColor = brand
+        styles["Heading2"].spaceBefore = 12
         story: list[Any] = [
-            Paragraph(html_lib.escape(self.title), styles["Title"]),
+            Paragraph(html_lib.escape(self.title), styles["AtlasTitle"]),
+            HRFlowable(width="100%", thickness=1.5, color=brand, spaceAfter=6),
             Paragraph(
                 f"Generado por AtlasAI &middot; {self.generated_at.strftime('%Y-%m-%d %H:%M')} "
                 f"&middot; plantilla: {html_lib.escape(self.template)}",
@@ -572,6 +613,14 @@ class ReportBuilder:
                     tbl.setStyle(table_header_style)
                     story.append(tbl)
                 story.append(Spacer(1, 0.4 * cm))
+            elif btype == "image":
+                from reportlab.lib.utils import ImageReader  # noqa: PLC0415
+
+                iw, ih = ImageReader(block["path"]).getSize()
+                width = min(16 * cm, iw)
+                story.append(Image(block["path"], width=width, height=width * ih / iw))
+                story.append(Paragraph(html_lib.escape(block["caption"]), styles["Italic"]))
+                story.append(Spacer(1, 0.4 * cm))
             elif btype == "lineage":
                 story.append(Paragraph("Linaje de datos", styles["Heading2"]))
                 if block["sources"]:
@@ -598,5 +647,15 @@ class ReportBuilder:
                     )
                 story.append(Spacer(1, 0.4 * cm))
 
-        doc = SimpleDocTemplate(str(path), pagesize=A4, title=self.title)
-        doc.build(story)
+        title = self.title
+
+        def _page_footer(canvas: Any, doc_: Any) -> None:
+            canvas.saveState()
+            canvas.setFont("Helvetica", 8)
+            canvas.setFillColor(colors.HexColor("#6b7280"))
+            canvas.drawString(2 * cm, 1.2 * cm, f"AtlasAI · {title[:70]}")
+            canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"Página {doc_.page}")
+            canvas.restoreState()
+
+        doc = SimpleDocTemplate(str(path), pagesize=A4, title=self.title, author="AtlasAI")
+        doc.build(story, onFirstPage=_page_footer, onLaterPages=_page_footer)
