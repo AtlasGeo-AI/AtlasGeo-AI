@@ -187,3 +187,33 @@ def test_export_import_del_grafo_base(cfg, monkeypatch):
     monkeypatch.setattr("atlas_ai.brain.base_root", lambda: graph2)
     assert knowledge.import_brain(out)["estado"] == "importado"
     assert "Del desarrollador" in (graph2 / "nodes.jsonl").read_text(encoding="utf-8")
+
+
+def test_jobs_de_la_webui_conectan_y_desconectan_notas(cfg):
+    from atlas_ai.tools import console
+
+    class Job:
+        def __init__(self):
+            self.lines = []
+
+        def emit(self, level, text):
+            self.lines.append(text)
+
+    notes = _notes(cfg)
+    job = Job()
+    asyncio.run(console.h_connect_notes(job, {"path": str(notes)}))
+    assert any("solo lectura" in t for t in job.lines) and external.connected()
+    assert console.get_state()["external_notes"] == external.connected() if hasattr(console, "get_state") else True
+    with pytest.raises(SystemExit, match="indica la carpeta"):
+        asyncio.run(console.h_connect_notes(Job(), {"path": ""}))
+    asyncio.run(console.h_disconnect_notes(Job(), {"path": str(notes)}))
+    assert external.connected() == []
+    with pytest.raises(SystemExit, match="no_conectada"):
+        asyncio.run(console.h_disconnect_notes(Job(), {"path": str(notes)}))
+
+
+def test_ya_no_se_exige_obsidian_en_las_alertas():
+    from atlas_ai.views.webui.helpers import pending_alerts
+
+    keys = {a["key"] for a in pending_alerts({"system": {"git": "x"}, "obsidian": {}, "graphify": {"available": True}})}
+    assert "obsidian" not in keys

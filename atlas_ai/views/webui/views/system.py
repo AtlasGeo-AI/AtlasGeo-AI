@@ -70,7 +70,7 @@ def _gateway_html() -> str:
 
 
 @view("system", "Sistema", "system", "Sistema",
-      "Dependencias, Obsidian y estado del entorno", order=70)
+      "Dependencias, notas externas y estado del entorno", order=70)
 def render(state: dict[str, Any]) -> str:
     s = state.get("system") or {}
     ob = state.get("obsidian") or {}
@@ -84,6 +84,15 @@ def render(state: dict[str, Any]) -> str:
         f"<tr><td>Resultados graphify</td><td>{code(str(s.get('graphify_out', '-')))}</td></tr>"
     )
 
+    ext = state.get("external_notes") or []
+    ext_html = (
+        "".join(
+            f'<div class="wrap-gap"><code>{esc(p)}</code> '
+            f'<button type="button" class="btn" data-job="disconnect-notes" data-path="{esc(p)}">Desconectar</button></div>'
+            for p in ext
+        )
+        or empty("Sin notas externas conectadas (opcional).")
+    )
     ob_html = (
         f'<p class="sub">URL: <code>{esc(ob.get("url") or "-")}</code><br>'
         f'Token: {pw_badge(ob.get("token_set"))}</p>'
@@ -105,8 +114,17 @@ def render(state: dict[str, Any]) -> str:
 
 <div class="grid">
   <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
-  <div class="card"><h3>Obsidian</h3>
-    <p class="sub">Conexión del plugin MCP de Obsidian (URL + API key opcional).</p>
+  <div class="card"><h3>Notas externas (opcional)</h3>
+    <p class="sub">Conecta una carpeta de tus apuntes en Markdown (p. ej. tu bóveda de Obsidian) para que Atlas
+       pueda <b>consultarla</b>. Es solo lectura: Atlas nunca la modifica ni la copia. El cerebro de Atlas
+       no depende de Obsidian.</p>
+    <form data-kind="connect-notes">
+      <input name="path" placeholder="carpeta de tus notas .md (ej. D:/Notas/MiBoveda)" required>
+      <button class="primary">Conectar notas</button>
+    </form>
+    <div style="margin-top:12px">{ext_html}</div></div>
+  <div class="card"><h3>Obsidian MCP (opcional)</h3>
+    <p class="sub">Solo si quieres que Atlas use el plugin MCP de Obsidian (URL + API key opcional).</p>
     <form data-kind="set-obsidian">
       <input name="url" placeholder="URL del plugin (http://127.0.0.1:27200/mcp)">
       <input name="token" type="password" placeholder="API key (opcional, vacío = no cambiar)">

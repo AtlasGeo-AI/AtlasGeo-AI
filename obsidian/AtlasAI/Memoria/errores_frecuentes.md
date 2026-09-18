@@ -169,3 +169,23 @@ Un `python - <<EOF ... "\n" ...` insertó saltos de línea reales dentro de f-st
 archivo con `SyntaxError`, y otras ediciones "no aplicaron" en silencio. **Lección:** para
 parchear archivos usa la herramienta Edit, o escribe el script de parche con Write y ejecútalo
 (`assert old in s` siempre, para que un parche que no aplica falle en vez de pasar callado).
+
+**2026-09-18 — Un `seq` en nanosegundos pierde precisión en JavaScript y reenvía nodos ya vistos.**
+El cerebro (`atlas_ai/brain/store.py`) numeraba cada registro con `time.time_ns()` (~1.8e18); la
+WebUI compara ese `seq` desde JS, donde los números son doubles (exactos solo hasta 2**53 ≈ 9e15).
+El `since` que volvía redondeado quedaba por debajo del `seq` real y el servidor reenviaba el último
+nodo en cada consulta (destello infinito). **Lección:** todo identificador/contador que cruce a
+JavaScript debe caber en un entero seguro (usar microsegundos, no nanosegundos) — y probarlo en el
+navegador real, no solo en Python.
+
+**2026-09-18 — Un writer que escribe nodo→arista y un lector que lee nodos→aristas produce aristas huérfanas.**
+`GraphStore.refresh()` leía `nodes.jsonl` y luego `edges.jsonl`; si otro proceso escribía entre ambas
+lecturas, llegaba una arista sin su nodo y 3d-force-graph lanzaba "node not found" y dejaba el canvas
+inservible. **Lección:** con dos archivos append-only, lee en el orden inverso al de escritura
+(aristas antes que nodos) y en el cliente reintenta las aristas cuyo extremo aún no llegó; envuelve
+`graphData()` en try/catch y reconstruye si la librería queda inconsistente.
+
+**2026-09-18 — Un selector CSS global sobre `aside` afecta a cualquier `<aside>` nuevo.**
+La barra lateral de la WebUI se estila con `aside{position:fixed;...}`; un `<aside class="brain-side">`
+heredó ese estilo y tapó el menú. **Lección:** en vistas nuevas usa `<div>`/`<section>` con clase propia,
+nunca elementos semánticos que ya tengan reglas globales.
