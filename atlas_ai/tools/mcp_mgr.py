@@ -155,17 +155,48 @@ def python_() -> str:
     return sys.executable or "python"
 
 
-def add_mcp(source: str, name: str | None = None, yes: bool = False) -> dict[str, Any]:
+def add_mcp(
+    source: str, name: str | None = None, yes: bool = False, allow_risky: bool = False
+) -> dict[str, Any]:
+    """Instala un MCP de terceros con revisión previa (F6): licencia, punto de entrada,
+    escaneo AST de riesgos y dependencias. Con hallazgos de riesgo exige confirmación
+    explícita (o --allow-risky si es no interactivo). Tras instalar arranca el MCP y
+    comprueba que expone tools: si no responde, se registra INACTIVO."""
+    from atlas_ai.tools import vetting
+
     prep = _prepare(source, name)
     prepared = prep["prepared"]
+    review = vetting.vet_mcp(prepared, prep["name"])
+    entry = review["entry"]["path"]
 
     report: dict[str, Any] = {
         "mcp": prep["name"],
         "source": prep["source"],
         "clonado": prep.get("clone", False),
         "contenido": sorted(p.name for p in prepared.iterdir())[:30],
-        "entry": _find_entry(prepared, prep["name"]),
+        "entry": entry,
+        "revision": {"verdict": review["verdict"], "reasons": review["reasons"],
+                     "license": review["license"]["id"]},
+        "revision_lines": vetting.format_report(review),
     }
+
+    if review["verdict"] == "blocked":
+        _rmtree_robust(prepared, attempts=3)
+        report["estado"] = "bloqueado"
+        return report
+    risky = review["verdict"] == "review"
+    if risky and yes and not allow_risky:
+        _rmtree_robust(prepared, attempts=3)
+        report["estado"] = "rechazado_riesgo"
+        return report
+    if not yes or risky:
+        for line in report["revision_lines"]:
+            print(line)
+    if risky and not yes and not ask_yes(
+        "Se detectaron hallazgos de RIESGO. ¿Registrar el MCP de todas formas?", default=False
+    ):
+        _rmtree_robust(prepared, attempts=3)
+        return {"mcp": prep["name"], "estado": "cancelado", "revision": report["revision"]}
 
     ok = yes or ask_yes(f"Registrar el MCP '{prep['name']}' en el gateway? [s/N]", default=False)
     if not ok:
@@ -180,19 +211,24 @@ def add_mcp(source: str, name: str | None = None, yes: bool = False) -> dict[str
 
     # Auto-reparacion: si el clon quedo anidado en .<name>_download, aplanarlo.
     _flatten_nested_clone(final)
+    entry = vetting.find_entry(final, prep["name"]) or entry
 
     report["install"] = _install_repo_deps(final, yes)
+
+    # Health check: arranca el MCP y lista sus tools; si no responde queda inactivo.
+    health = vetting.healthcheck_mcp(final, entry, python=python_())
+    report["healthcheck"] = health
 
     config = AtlasConfig()
     config.register_mcp(
         prep["name"],
         source=prep["source"],
         path=str(final),
-        entry=report["entry"],
-        active=True,
+        entry=entry,
+        active=bool(health["ok"]),
     )
-    report["config"] = "registrado"
-    if yes or ask_yes("¿Activar este MCP en todos los clientes ('use mcp')?", default=True):
+    report["config"] = "registrado" if health["ok"] else "registrado_inactivo"
+    if health["ok"] and (yes or ask_yes("¿Activar este MCP en todos los clientes ('use mcp')?", default=True)):
         data = config.load()
         if "*" not in data["use_mcps"]:
             data["use_mcps"].append("*")

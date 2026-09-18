@@ -95,7 +95,22 @@ async def h_install_mcp(job: "Job", p: dict[str, Any]) -> None:
     else:
         raise SystemExit(f"ruta inválida: {source}")
 
-    entry = mcp_mgr._find_entry(prepared, safe)
+    from atlas_ai.tools import vetting
+
+    review = vetting.vet_mcp(prepared, safe)
+    for line in vetting.format_report(review):
+        job.emit("warn" if review["verdict"] != "ok" else "sys", line)
+    if review["verdict"] == "blocked":
+        shutil.rmtree(prepared, ignore_errors=True)
+        raise SystemExit("MCP bloqueado: " + "; ".join(review["reasons"]))
+    allow_risky = str(p.get("allow_risky", "")).lower() in ("1", "true", "on", "yes")
+    if review["verdict"] == "review" and not allow_risky:
+        shutil.rmtree(prepared, ignore_errors=True)
+        raise SystemExit(
+            "Se detectaron hallazgos de riesgo (ver arriba). Si confías en el origen, "
+            "vuelve a instalar marcando 'Permitir código de riesgo'."
+        )
+    entry = review["entry"]["path"]
     job.emit("sys", f"Entry point detectado: {entry}")
 
     final = MCP_DEST / safe
@@ -125,13 +140,23 @@ async def h_install_mcp(job: "Job", p: dict[str, Any]) -> None:
     else:
         job.emit("warn", "Sin manifest de dependencias (omitido)")
 
+    job.emit("sys", "Comprobando que el MCP arranca y expone tools...")
+    health = await asyncio.to_thread(vetting.healthcheck_mcp, final, entry, python=_py())
+    if health["ok"]:
+        job.emit("ok", f"Arranca y expone {len(health['tools'])} tool(s): {', '.join(health['tools'][:8])}")
+    else:
+        job.emit("warn", f"El MCP no respondió ({health['error']}): se registra INACTIVO")
+
     config = AtlasConfig()
-    config.register_mcp(safe, source=source, path=str(final), entry=entry, active=True)
-    data = config.load()
-    if "*" not in data["use_mcps"]:
-        data["use_mcps"].append("*")
-    config.save(data)
-    job.emit("ok", f"MCP '{safe}' registrado y activado en el gateway")
+    config.register_mcp(safe, source=source, path=str(final), entry=entry, active=bool(health["ok"]))
+    if health["ok"]:
+        data = config.load()
+        if "*" not in data["use_mcps"]:
+            data["use_mcps"].append("*")
+        config.save(data)
+        job.emit("ok", f"MCP '{safe}' registrado y activado en el gateway")
+    else:
+        job.emit("warn", f"MCP '{safe}' registrado pero INACTIVO (corrige y actívalo desde Servidores MCP)")
 
 
 async def h_update_mcp(job: "Job", p: dict[str, Any]) -> None:
@@ -187,7 +212,12 @@ async def h_install_skill(job: "Job", p: dict[str, Any]) -> None:
         if not shutil.which("git"):
             raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
         job.emit("sys", f"Descargando skill desde {name} (git clone --depth 1)...")
-        rep = await asyncio.to_thread(resources.add_skill_git, name, True)
+        allow_risky = str(p.get('allow_risky', '')).lower() in ('1', 'true', 'on', 'yes')
+        rep = await asyncio.to_thread(resources.add_skill_git, name, True, allow_risky)
+        for line in rep.get('revision_lines', []):
+            job.emit('warn' if rep.get('revision', {}).get('verdict') != 'ok' else 'sys', line)
+        if rep.get('estado') in ('bloqueada', 'rechazada_riesgo'):
+            raise SystemExit('Skill NO instalada: ' + ('no es una skill válida' if rep['estado'] == 'bloqueada' else "hallazgos sospechosos (marca 'Permitir código de riesgo' si confías en el origen)"))
         if rep.get("estado") == "sin_git":
             raise SystemExit(rep.get("salida", "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop)."))
         if rep.get("estado") == "clone_fallo":

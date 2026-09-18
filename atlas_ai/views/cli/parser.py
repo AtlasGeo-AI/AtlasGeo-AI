@@ -80,6 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
     mc_add.add_argument("source", help="https://github.com/... o /ruta/local")
     mc_add.add_argument("--name", default=None, help="Nombre del MCP (default: del origen)")
     mc_add.add_argument("--yes", action="store_true", help="Auto-confirmar")
+    mc_add.add_argument("--allow-risky", dest="allow_risky", action="store_true",
+                        help="Permitir instalar aunque la revisión detecte código de riesgo")
     mc_sub.add_parser("list", help="Muestra MCPs nativos y del usuario")
     mc_rm = mc_sub.add_parser("remove", help="Elimina la carpeta del MCP en ~/.atlasai/mcps/")
     mc_rm.add_argument("name")
@@ -91,6 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
     sk_add = sk_sub.add_parser("add", help="Registra/copia una skill en ~/.atlasai/skills/")
     sk_add.add_argument("source", help="https://github.com/..., carpeta con SKILL.md o archivo .md")
     sk_add.add_argument("--yes", action="store_true")
+    sk_add.add_argument("--allow-risky", dest="allow_risky", action="store_true",
+                        help="Permitir skills con hallazgos sospechosos (prompt-injection, scripts)")
     sk_sub.add_parser("list", help="Muestra skills de fábrica y personalizadas")
     sk_rm = sk_sub.add_parser("remove", help="Elimina la skill del perfil de usuario")
     sk_rm.add_argument("name")
