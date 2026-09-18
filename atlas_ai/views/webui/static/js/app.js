@@ -79,6 +79,7 @@ function setViewMeta(key, crumb) {
 
 async function loadView(key, silent) {
   stopWorkflowPolling();
+  if (typeof stopBrainView === 'function') stopBrainView();
   localStorage.setItem('view', key);
   const data = await api('/api/view/' + key);
   $('#view').innerHTML = data.html;
@@ -331,6 +332,7 @@ function bindView() {
   }
   bindFileActions();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
+  if ($('#view').querySelector('#brain-3d')) { bindBrainControls(); startBrainView(); }
   const lidarApplyBtn = $('#view').querySelector('#lidar-apply-checks');
   if (lidarApplyBtn) lidarApplyBtn.addEventListener('click', () => applyLidarCheckboxFilter());
 }

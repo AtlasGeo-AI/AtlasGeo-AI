@@ -1,0 +1,50 @@
+# ==============================================================================
+# SCRIPT_ID: views_webui_brain
+# DESCRIPTION: Vista "Cerebro": el cerebro de aprendizaje de Atlas dibujado en 3D
+#   (3d-force-graph) y creciendo en tiempo real. La logica vive en
+#   static/js/brain3d.js y los datos en /api/brain/* (brain_api.py). El cerebro
+#   BASE no se muestra. Sin LLM.
+# INPUTS: {"state": "dict"}
+# OUTPUTS: {"str": "html del fragmento"}
+# DEPENDENCIES: [views.webui.registry, atlas_ai.brain]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+from typing import Any
+
+from atlas_ai.views.webui.registry import view
+
+
+@view("brain", "Cerebro", "brain", "Cerebro de aprendizaje",
+      "Lo que Atlas va aprendiendo, en vivo", order=24)
+def render(state: dict[str, Any]) -> str:
+    return """
+<div class="brain-wrap">
+  <div class="brain-stage">
+    <div id="brain-3d" class="brain-canvas"></div>
+    <div id="brain-empty" class="brain-empty" style="display:none">
+      <div><b>El cerebro está vacío</b><p>Cada script validado, lección, documento o instalación
+      que Atlas aprenda aparecerá aquí como un nodo nuevo, en tiempo real.</p></div>
+    </div>
+    <div class="brain-hud brain-hud-top">
+      <span id="brain-stats" class="brain-stats"></span>
+      <input id="brain-search" class="brain-search" placeholder="Buscar en el cerebro…">
+      <button type="button" id="brain-orbit" class="btn">Rotar</button>
+      <button type="button" id="brain-reset" class="btn">Centrar</button>
+    </div>
+    <div id="brain-legend" class="brain-hud brain-hud-bottom"></div>
+  </div>
+  <div class="brain-side">
+    <div class="card" id="brain-detail-card">
+      <h3>Detalle</h3>
+      <div id="brain-detail"><p class="sub">Haz clic en un nodo para ver lo que Atlas aprendió y sus conexiones.</p></div>
+    </div>
+    <div class="card">
+      <h3>Aprendido ahora</h3>
+      <div id="brain-feed" class="brain-feed"><p class="sub">Los nodos nuevos aparecen aquí.</p></div>
+    </div>
+  </div>
+</div>
+"""

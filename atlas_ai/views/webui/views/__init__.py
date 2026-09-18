@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from atlas_ai.views.webui import registry  # noqa: F401  (garantiza el modulo)
 from atlas_ai.views.webui.views import (  # noqa: F401
+    brain,
     dashboard,
     databases,
     files,
@@ -30,4 +31,4 @@ from atlas_ai.views.webui.views import (  # noqa: F401
 )
 
 __all__ = ["registry", "dashboard", "skills", "mcps", "databases", "files",
-           "workspaces", "projects", "graphify", "system", "map_view", "workflow", "lidar", "reports"]
+           "workspaces", "projects", "graphify", "system", "map_view", "workflow", "lidar", "reports", "brain"]

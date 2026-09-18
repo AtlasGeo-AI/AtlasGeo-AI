@@ -3,7 +3,7 @@
 # DESCRIPTION: Almacen del cerebro propio de Atlas: un GRAFO de conocimiento
 #   (nodos + aristas) persistido como JSONL append-only (nodes.jsonl y
 #   edges.jsonl) — legible, versionable en git y sin dependencias. Cada registro
-#   lleva un `seq` (time_ns) monotono, asi cualquier proceso (gateway, WebUI,
+#   lleva un `seq` (microsegundos) monotono, asi cualquier proceso (gateway, WebUI,
 #   CLI) puede leer SOLO lo nuevo desde un offset y mostrarlo en tiempo real.
 #   Event-sourcing: el ultimo registro de un id gana; nunca se reescribe el
 #   archivo (solo se agrega), por eso varios procesos pueden escribir a la vez.
@@ -75,7 +75,9 @@ class GraphStore:
         new_nodes: list[dict[str, Any]] = []
         new_edges: list[dict[str, Any]] = []
         with self._lock:
-            for fname, sink in ((NODES_FILE, new_nodes), (EDGES_FILE, new_edges)):
+            # Aristas ANTES que nodos: el escritor agrega el nodo y luego su arista, asi una arista
+            # leida siempre encuentra sus nodos ya escritos (lo contrario dejaba aristas huerfanas).
+            for fname, sink in ((EDGES_FILE, new_edges), (NODES_FILE, new_nodes)):
                 path = self.root / fname
                 if not path.is_file():
                     continue
@@ -157,9 +159,11 @@ class GraphStore:
     # ---------------------------------------------------------------- escritura
 
     def _next_seq(self) -> int:
-        """time_ns estrictamente creciente (en Windows el reloj tiene granularidad ~15 ms)."""
+        """Microsegundos estrictamente crecientes. NO nanosegundos: la WebUI (JavaScript) pierde
+        precision por encima de 2**53 y reenviaria nodos ya vistos. Ademas en Windows el reloj
+        tiene granularidad ~15 ms, de ahi el max(..., ultimo + 1)."""
         with self._lock:
-            self._last_seq = max(time.time_ns(), self._last_seq + 1)
+            self._last_seq = max(time.time_ns() // 1000, self._last_seq + 1)
             return self._last_seq
 
     def _append(self, fname: str, rec: dict[str, Any]) -> None:

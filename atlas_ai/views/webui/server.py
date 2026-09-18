@@ -39,6 +39,9 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="AtlasAI Console", version="0.1.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+from atlas_ai.views.webui.brain_api import router as _brain_router  # noqa: E402
+
+app.include_router(_brain_router)
 runner = console.JobRunner()
 
 
