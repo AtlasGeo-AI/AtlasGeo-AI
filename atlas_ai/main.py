@@ -18,6 +18,7 @@ import os
 import signal
 
 
+from atlas_ai.core.activity_store import ActivityStore
 from atlas_ai.core.event_bus import EventBus
 from atlas_ai.core.job_orchestrator import JobOrchestrator
 from atlas_ai.gateway.client import BackendClient
@@ -38,7 +39,7 @@ class Gateway:
 
     def __init__(self) -> None:
         self.logger = logger
-        self.event_bus = EventBus(logger=logger)
+        self.event_bus = EventBus(logger=logger, store=ActivityStore())
         self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
         self.vault = VaultManager(logger=logger)
@@ -85,7 +86,10 @@ class Gateway:
 
         self.vault.ensure_structure()
         self._ensure_self_describing_config()
-        for tool, handler in build_local_tools(self.router, self.sandbox, self.vault, self.logger, reload=self.reload):
+        for tool, handler in build_local_tools(
+            self.router, self.sandbox, self.vault, self.logger,
+            reload=self.reload, orchestrator=self.orchestrator,
+        ):
             self.router.register_local(tool, handler)
 
     def _ensure_self_describing_config(self) -> None:

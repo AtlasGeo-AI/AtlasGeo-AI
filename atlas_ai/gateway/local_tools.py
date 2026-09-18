@@ -462,6 +462,28 @@ def _error(message: str) -> dict[str, Any]:
     return {"isError": True, "content": [{"type": "text", "text": message}]}
 
 
+async def _jbegin(orch, job, name: str):
+    """Abre un paso del Job (F1); no-op si el gateway no pasó orquestador."""
+    if orch is None or job is None:
+        return None
+    st = orch.add_step(job, name)
+    await orch.start_step(job, st)
+    return st
+
+
+async def _jend(orch, job, st, status: str, detail: str = "") -> None:
+    if orch is None or job is None or st is None:
+        return
+    await orch.finish_step(job, st, status, detail[:300])
+
+
+async def _tracked(orch, name: str, fn, **kw):
+    """Ejecuta ``fn(job)`` como Job visible en el workflow (o directo sin orquestador)."""
+    if orch is None:
+        return await fn(None)
+    return await orch.track(name, fn, **kw)
+
+
 class _NoSandboxResult:
     """Resultado vacío para persistir scripts validados fuera del sandbox local (PyQGIS)."""
 
@@ -540,16 +562,19 @@ def _persist_script(
 
 
 async def _handle_validate_script(
-    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any]
+    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any],
+    orch=None, job=None,
 ) -> dict[str, Any]:
     script = args.get("script")
     script_id = args.get("script_id")
     if not script or not script_id:
         return _error("[gateway] validate_script requiere 'script' y 'script_id'")
 
+    st = await _jbegin(orch, job, "Inspección AST")
     violations = ast_inspect(script)
+    detalle = "; ".join(v.message for v in violations)
+    await _jend(orch, job, st, "error" if violations else "success", detalle)
     if violations:
-        detalle = "; ".join(v.message for v in violations)
         return _error(
             f"[gateway] AST inspector bloqueó '{script_id}': {len(violations)} "
             f"violación(es) de seguridad ({detalle}). Reescribe el script sin usar "
@@ -565,8 +590,10 @@ async def _handle_validate_script(
 
     # PyQGIS: se valida en el entorno QGIS vivo vía el backend (execute_code).
     if server == "qgis":
+        st = await _jbegin(orch, job, "Ejecución PyQGIS")
         qgis_result = await router.call_tool("execute_code", {"code": script})
         is_error = bool(getattr(qgis_result, "isError", False))
+        await _jend(orch, job, st, "error" if is_error else "success")
         text = ""
         if hasattr(qgis_result, "content"):
             text = "\n".join(
@@ -578,15 +605,18 @@ async def _handle_validate_script(
             "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
         }
         if not is_error and save:
+            st = await _jbegin(orch, job, "Persistir script")
             payload["contract_warnings"] = check_contract_header(script)
             payload["saved"] = _persist_script(
                 script, script_id, server, _NoSandboxResult(), sandbox.logger, vault=vault
             )
+            await _jend(orch, job, st, "success", payload["saved"]["path"])
         return {
             "isError": is_error,
             "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
         }
 
+    st = await _jbegin(orch, job, "Sandbox")
     result = await sandbox.run_python(
         script,
         script_id=script_id,
@@ -594,6 +624,8 @@ async def _handle_validate_script(
         timeout=timeout,
         env_extra=args.get("env"),
     )
+    await _jend(orch, job, st, "success" if result.success else "error",
+                "" if result.success else (result.error or (result.stderr or "")[-200:]))
 
     payload = result.to_dict()
     payload["feedback"] = (
@@ -602,10 +634,12 @@ async def _handle_validate_script(
     )
 
     if result.success and save:
+        st = await _jbegin(orch, job, "Persistir script")
         payload["contract_warnings"] = check_contract_header(script)
         payload["saved"] = _persist_script(
             script, script_id, server, result, sandbox.logger, vault=vault
         )
+        await _jend(orch, job, st, "success", payload["saved"]["path"])
 
     if vault is not None:
         with contextlib.suppress(Exception):
@@ -765,7 +799,7 @@ async def _handle_gateway_health(router, args: dict[str, Any]) -> dict[str, Any]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(router.health(), indent=2, ensure_ascii=False)}]}
 
 
-async def _handle_generate_report(args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_generate_report(args: dict[str, Any], orch=None, job=None) -> dict[str, Any]:
     from atlas_ai.paths import reports_dir
     from atlas_ai.reporting import ReportBuilder, ReportingDependencyError, ReportTemplateError
 
@@ -776,9 +810,11 @@ async def _handle_generate_report(args: dict[str, Any]) -> dict[str, Any]:
 
     output_format = args.get("output_format", "pdf")
     template = args.get("template", "default")
+    st_build = await _jbegin(orch, job, "Armar secciones")
     try:
         builder = ReportBuilder(title, template=template)
     except ReportTemplateError as exc:
+        await _jend(orch, job, st_build, "error", str(exc))
         return _error(f"[gateway] {exc}")
 
     for i, block in enumerate(sections):
@@ -801,25 +837,33 @@ async def _handle_generate_report(args: dict[str, Any]) -> dict[str, Any]:
                     duration_seconds=lin.get("duration_seconds"),
                 )
             else:
+                await _jend(orch, job, st_build, "error", f"sections[{i}] tipo desconocido")
                 return _error(f"[gateway] generate_report: sections[{i}] no reconoce ningún tipo de bloque válido")
         except Exception as exc:  # noqa: BLE001
+            await _jend(orch, job, st_build, "error", f"sections[{i}]: {exc}")
             return _error(f"[gateway] generate_report: sections[{i}] inválida: {exc}")
+    await _jend(orch, job, st_build, "success", f"{len(sections)} bloque(s)")
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     slug = "".join(c if c.isalnum() else "_" for c in title.lower())[:48].strip("_") or "reporte"
     dest = reports_dir() / f"{stamp}_{slug}"
+    st_export = await _jbegin(orch, job, f"Exportar {output_format.upper()}")
     try:
         if output_format == "html":
             path = await builder.export_html(dest)
         else:
             path = await builder.export_pdf(dest)
     except ReportingDependencyError as exc:
+        await _jend(orch, job, st_export, "error", str(exc))
         return _error(f"[gateway] {exc}")
     except Exception as exc:  # noqa: BLE001
+        await _jend(orch, job, st_export, "error", str(exc))
         return _error(f"[gateway] generate_report falló: {exc}")
+    await _jend(orch, job, st_export, "success", path.name)
 
     return {
         "isError": False,
+        "output_files": [str(path)],
         "content": [{
             "type": "text",
             "text": json.dumps({"path": str(path), "format": output_format, "filename": path.name}, ensure_ascii=False),
@@ -1173,7 +1217,7 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def build_local_tools(
-    router, sandbox: Sandbox, vault: VaultManager, logger: Any, reload=None
+    router, sandbox: Sandbox, vault: VaultManager, logger: Any, reload=None, orchestrator=None
 ) -> list[tuple[Tool, Any]]:
     """Devuelve las herramientas locales listas para router.register_local().
 
@@ -1193,7 +1237,11 @@ def build_local_tools(
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,
             ),
-            lambda args: _handle_validate_script(router, sandbox, vault, args),
+            lambda args: _tracked(
+                orchestrator,
+                f"validar_script:{args.get('script_id', '?')}",
+                lambda job: _handle_validate_script(router, sandbox, vault, args, orchestrator, job),
+            ),
         ),
         (
             Tool(
@@ -1292,7 +1340,13 @@ def build_local_tools(
                 ),
                 inputSchema=GENERATE_REPORT_SCHEMA,
             ),
-            lambda args: _handle_generate_report(args),
+            lambda args: _tracked(
+                orchestrator,
+                f"reporte:{args.get('title', '?')[:40]}",
+                lambda job: _handle_generate_report(args, orchestrator, job),
+                lineage=True,
+                params={"formato": args.get("output_format", "pdf"), "plantilla": args.get("template", "default")},
+            ),
         ),
         (
             Tool(

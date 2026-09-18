@@ -40,7 +40,7 @@ class EventBus:
     (p. ej. ``"job_*"`` recibe ``job_started``/``job_step``/``job_done``).
     """
 
-    def __init__(self, *, max_queue: int = 1000, logger: Any = None) -> None:
+    def __init__(self, *, max_queue: int = 1000, logger: Any = None, store: Any = None) -> None:
         self._subscribers: list[tuple[str, asyncio.Queue[Event]]] = []
         self._max_queue = max_queue
         # El gateway y la WebUI corren en procesos SEPARADOS (atlas-gateway vs
@@ -51,10 +51,14 @@ class EventBus:
         # visibilidad en tiempo real funciona entre procesos sin inventar un
         # canal nuevo (WebSocket) que un solo proceso no podría alimentar.
         self.logger = logger
+        # ActivityStore opcional (JSONL): puente estructurado hacia WebUI/CLI (F1).
+        self.store = store
 
     async def publish(self, event: str, payload: dict[str, Any] | None = None) -> None:
         evt = Event(name=event, payload=payload or {})
         self._log(evt)
+        if self.store is not None:
+            self.store.append(evt.to_dict())
         for pattern, queue in list(self._subscribers):
             if fnmatch.fnmatch(event, pattern):
                 if queue.full():
@@ -72,6 +76,8 @@ class EventBus:
                 f"[gateway] call_tool '{p.get('tool')}' -> '{p.get('server')}' "
                 f"({state}, {p.get('duration_ms')}ms)"
             )
+        elif evt.name == "tool_started":
+            self.logger.info(f"[gateway] tool_started '{p.get('tool')}' -> '{p.get('server')}'")
         elif evt.name == "backend_up":
             self.logger.info(f"[gateway] '{p.get('server')}' up ({p.get('tools')} herramientas)")
         elif evt.name == "backend_down":

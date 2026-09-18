@@ -19,6 +19,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from datetime import datetime
+
+from atlas_ai.core.activity_store import read_events
 from atlas_ai.paths import logs_dir
 
 _LINE_RE = re.compile(
@@ -33,7 +36,128 @@ _CALL_RE = re.compile(
 _MAX_ACTIVITY = 30
 
 
+_STALE_RUNNING_S = 15 * 60  # una llamada "en ejecución" sin cierre tras 15 min se descarta
+
+
+def _parse_ts(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace(" ", "T"))
+    except ValueError:
+        return None
+
+
+def _from_events(events: list[dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
+    """Estado del workflow a partir del JSONL de eventos del gateway (F1):
+    backends, llamadas EN EJECUCIÓN, actividad terminada y jobs con sus pasos."""
+    now = now or datetime.now()
+    backends: dict[str, dict[str, Any]] = {}
+    call_stats: dict[str, dict[str, float]] = {}
+    running: dict[str, dict[str, Any]] = {}
+    activity: list[dict[str, Any]] = []
+    jobs: dict[str, dict[str, Any]] = {}
+
+    for evt in events:
+        name = evt.get("name")
+        p = evt.get("payload") or {}
+        ts = str(evt.get("ts", "")).replace("T", " ")
+
+        if name == "backend_up":
+            backends[p.get("server", "?")] = {"status": "up", "last_seen": ts, "tools": int(p.get("tools") or 0)}
+        elif name == "backend_down":
+            srv = p.get("server", "?")
+            backends[srv] = {
+                "status": "down", "last_seen": ts,
+                "tools": backends.get(srv, {}).get("tools", 0),
+                "reason": (str(p.get("reason") or "").strip() or None),
+            }
+        elif name == "tool_started":
+            running[p.get("call_id") or f"{p.get('server')}:{p.get('tool')}:{ts}"] = {
+                "call_id": p.get("call_id"), "server": p.get("server"), "tool": p.get("tool"),
+                "started_at": ts, "arg_keys": p.get("arg_keys") or [],
+            }
+        elif name == "tool_called":
+            key = p.get("call_id")
+            if key in running:
+                running.pop(key, None)
+            else:  # eventos sin call_id (versiones previas): cierra la más antigua igual
+                for k, r in list(running.items()):
+                    if r["server"] == p.get("server") and r["tool"] == p.get("tool"):
+                        running.pop(k, None)
+                        break
+            state = "ok" if p.get("success") else ("circuito abierto" if p.get("circuit_open") else "fail")
+            ms = float(p.get("duration_ms") or 0)
+            server = p.get("server", "?")
+            activity.append({
+                "ts": ts, "tool": p.get("tool"), "server": server, "state": state,
+                "duration_ms": ms, "error": p.get("error"),
+            })
+            st = call_stats.setdefault(server, {"total": 0, "success": 0, "error": 0, "total_ms": 0.0})
+            st["total"] += 1
+            st["total_ms"] += ms
+            st["success" if state == "ok" else "error"] += 1
+        elif name == "job_started":
+            jobs[p["id"]] = {
+                "id": p["id"], "name": p.get("name", "?"), "status": "running",
+                "steps": [], "started_at": ts, "finished_at": None, "error": None,
+            }
+        elif name == "job_step" and p.get("id") in jobs:
+            steps = jobs[p["id"]]["steps"]
+            existing = next((s_ for s_ in steps if s_["name"] == p.get("step")), None)
+            if existing is None:
+                existing = {"name": p.get("step"), "status": "running", "detail": ""}
+                steps.append(existing)
+            existing["status"] = p.get("status", existing["status"])
+            existing["detail"] = p.get("detail", existing["detail"]) or ""
+        elif name == "job_done" and p.get("id") in jobs:
+            jobs[p["id"]].update(status=p.get("status", "success"), finished_at=ts, error=p.get("error"))
+
+    for server, st in call_stats.items():
+        backends.setdefault(server, {"status": "up", "last_seen": None, "tools": 0})
+        backends[server]["calls"] = {
+            "total": int(st["total"]), "success": int(st["success"]), "error": int(st["error"]),
+            "avg_latency_ms": round(st["total_ms"] / st["total"], 1) if st["total"] else 0.0,
+        }
+
+    live: list[dict[str, Any]] = []
+    for r in running.values():
+        started = _parse_ts(r["started_at"])
+        elapsed = (now - started).total_seconds() if started else 0.0
+        if elapsed > _STALE_RUNNING_S:
+            continue
+        live.append({**r, "elapsed_s": round(max(elapsed, 0.0), 1)})
+
+    job_list = list(jobs.values())[-12:][::-1]
+    for j in job_list:
+        a, b = _parse_ts(j["started_at"]), _parse_ts(j["finished_at"]) or now
+        j["duration_s"] = round((b - a).total_seconds(), 1) if a else None
+
+    return {
+        "backends": backends,
+        "activity": activity[-_MAX_ACTIVITY:][::-1],
+        "running": live,
+        "jobs": job_list,
+        "source": "events",
+    }
+
+
 def gateway_activity(tail_lines: int = 1000) -> dict[str, Any]:
+    """Estado del gateway para WebUI/CLI. Prefiere el JSONL de eventos (tiene
+    llamadas en ejecución y jobs); si no existe, cae al parseo de gateway.log."""
+    events = read_events()
+    if events:
+        data = _from_events(events)
+        if data["backends"] or data["activity"] or data["running"] or data["jobs"]:
+            return data
+    data = _from_log(tail_lines)
+    data.setdefault("running", [])
+    data.setdefault("jobs", [])
+    data.setdefault("source", "log")
+    return data
+
+
+def _from_log(tail_lines: int = 1000) -> dict[str, Any]:
     """Reconstruye {backends, activity} leyendo las últimas `tail_lines` de
     gateway.log. Nunca lanza: si el log no existe (gateway nunca corrió en
     este perfil), devuelve estructuras vacías.

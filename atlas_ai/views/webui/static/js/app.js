@@ -849,10 +849,11 @@ $('#modal-close').addEventListener('click', () => $('#modal').classList.remove('
 $('#modal').addEventListener('click', e => { if (e.target === $('#modal')) $('#modal').classList.remove('open'); });
 
 /* ----------------------------- Workflow en vivo --------------------------- */
-// Vista "Workflow" (Fase 2.3): diagrama Gateway<->backends<->LLM alimentado por
-// polling de /api/gateway/activity (el gateway corre en otro proceso, no hay
-// canal push — ver obsidian/AtlasAI/Memoria/errores_frecuentes.md). El timer
-// se para al salir de la vista (loadView) para no dejar polls huérfanos.
+// Vista "Workflow" (F1): diagrama LLM -> Gateway -> backends MCP alimentado por
+// polling de /api/gateway/activity, que lee el JSONL de eventos del gateway (el
+// gateway corre en otro proceso; ver core/activity_store.py). Muestra llamadas
+// EN EJECUCIÓN (pulso + punto viajando + herramienta y tiempo), actividad
+// reciente y jobs con sus pasos. El timer se para al salir de la vista.
 let workflowTimer = null;
 
 function stopWorkflowPolling() {
@@ -861,12 +862,15 @@ function stopWorkflowPolling() {
 
 function startWorkflowPolling() {
   stopWorkflowPolling();
+  const LOCAL = '__local__';
+  const label = (n) => (n === LOCAL ? 'gateway·local' : n);
+
   const recentServers = (activity) => {
     const now = Date.now();
     const recent = { ok: new Set(), fail: new Set() };
     for (const a of activity) {
       const t = Date.parse(a.ts.replace(' ', 'T'));
-      if (isNaN(t) || now - t > 12000) continue; // solo actividad de los últimos 12s "pulsa"
+      if (isNaN(t) || now - t > 6000) continue;
       recent[a.state === 'ok' ? 'ok' : 'fail'].add(a.server);
     }
     return recent;
@@ -878,54 +882,98 @@ function startWorkflowPolling() {
     const names = Object.keys(d.backends).sort();
     if (!names.length) { box.innerHTML = ''; return; }
     const recent = recentServers(d.activity);
+    const running = {};
+    for (const r of (d.running || [])) (running[r.server] = running[r.server] || []).push(r);
 
-    const W = Math.max(560, names.length * 130), H = 220;
-    const gx = W / 2, gy = 70, ny = 175;
+    const W = Math.max(600, names.length * 140), H = 250;
+    const gx = W / 2, gy = 78, ny = 190;
     const step = W / (names.length + 1);
+    const busy = Object.keys(running).length > 0;
     let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;margin:0 auto" xmlns="http://www.w3.org/2000/svg">`;
-    // LLM -> Gateway
-    svg += `<line x1="${gx}" y1="18" x2="${gx}" y2="${gy - 16}" stroke="var(--accent,#2c6e49)" stroke-width="2" marker-end="url(#wf-arrow)"/>`;
-    svg += `<text x="${gx}" y="12" text-anchor="middle" font-size="11" fill="currentColor">LLM</text>`;
-    svg += `<circle cx="${gx}" cy="${gy}" r="20" fill="none" stroke="var(--accent,#2c6e49)" stroke-width="2"/>`;
+    svg += `<line x1="${gx}" y1="20" x2="${gx}" y2="${gy - 22}" stroke="var(--accent,#2c6e49)" stroke-width="2"${busy ? ' class="wf-flow"' : ''}/>`;
+    svg += `<text x="${gx}" y="13" text-anchor="middle" font-size="11" fill="currentColor">LLM</text>`;
+    svg += `<circle cx="${gx}" cy="${gy}" r="22" fill="var(--card,#fff)" stroke="var(--accent,#2c6e49)" stroke-width="2.5"/>`;
+    if (busy) svg += `<circle cx="${gx}" cy="${gy}" r="22" fill="none" stroke="var(--accent,#2c6e49)" stroke-width="2"><animate attributeName="r" from="22" to="34" dur="1.4s" repeatCount="indefinite"/><animate attributeName="opacity" from=".7" to="0" dur="1.4s" repeatCount="indefinite"/></circle>`;
     svg += `<text x="${gx}" y="${gy + 4}" text-anchor="middle" font-size="10" fill="currentColor">Gateway</text>`;
-    svg += `<defs><marker id="wf-arrow" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--accent,#2c6e49)"/></marker></defs>`;
 
     names.forEach((name, i) => {
       const x = step * (i + 1);
       const info = d.backends[name];
       const up = info.status === 'up';
+      const run = running[name];
       const isOk = recent.ok.has(name), isFail = recent.fail.has(name);
-      const edgeColor = isFail ? '#dc2626' : (isOk ? '#16a34a' : (up ? '#9ca3af' : '#dc2626'));
-      const edgeWidth = (isOk || isFail) ? 3 : 1.5;
-      const nodeColor = up ? '#16a34a' : '#dc2626';
-      svg += `<line x1="${gx}" y1="${gy + 20}" x2="${x}" y2="${ny - 18}" stroke="${edgeColor}" stroke-width="${edgeWidth}"${(isOk || isFail) ? ' class="wf-pulse"' : ''}/>`;
-      svg += `<circle cx="${x}" cy="${ny}" r="18" fill="none" stroke="${nodeColor}" stroke-width="2"/>`;
-      svg += `<text x="${x}" y="${ny + 32}" text-anchor="middle" font-size="10" fill="currentColor">${esc(name)}</text>`;
-      svg += `<text x="${x}" y="${ny + 4}" text-anchor="middle" font-size="9" fill="currentColor">${info.tools || 0}</text>`;
+      const color = !up ? '#dc2626' : (run ? '#f59e0b' : (isFail ? '#dc2626' : '#16a34a'));
+      const edge = run ? '#f59e0b' : (isFail ? '#dc2626' : (isOk ? '#16a34a' : '#9ca3af'));
+      const lineCls = run ? ' class="wf-flow"' : ((isOk || isFail) ? ' class="wf-pulse"' : '');
+      const path = `M${gx},${gy + 22} L${x},${ny - 20}`;
+      svg += `<path d="${path}" fill="none" stroke="${edge}" stroke-width="${run ? 3 : 1.6}"${lineCls}/>`;
+      if (run) {
+        svg += `<circle r="4.5" fill="#f59e0b"><animateMotion dur="1.1s" repeatCount="indefinite" path="${path}"/></circle>`;
+        svg += `<circle cx="${x}" cy="${ny}" r="20" fill="none" stroke="#f59e0b" stroke-width="2"><animate attributeName="r" from="20" to="32" dur="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" from=".8" to="0" dur="1.2s" repeatCount="indefinite"/></circle>`;
+      }
+      svg += `<circle cx="${x}" cy="${ny}" r="20" fill="var(--card,#fff)" stroke="${color}" stroke-width="2.5"/>`;
+      svg += `<text x="${x}" y="${ny + 4}" text-anchor="middle" font-size="10" fill="currentColor">${info.tools || (name === LOCAL ? 'λ' : 0)}</text>`;
+      svg += `<text x="${x}" y="${ny + 36}" text-anchor="middle" font-size="10.5" font-weight="600" fill="currentColor">${esc(label(name))}</text>`;
+      if (run) {
+        const r0 = run[0];
+        svg += `<text x="${x}" y="${ny + 49}" text-anchor="middle" font-size="9.5" fill="#b45309">${esc(r0.tool)}${run.length > 1 ? ' +' + (run.length - 1) : ''} · ${Math.round(r0.elapsed_s)}s</text>`;
+      } else if (!up) {
+        svg += `<text x="${x}" y="${ny + 49}" text-anchor="middle" font-size="9.5" fill="#dc2626">caído</text>`;
+      }
     });
     svg += `</svg>`;
     box.innerHTML = svg;
   };
 
+  const renderRunning = (d) => {
+    const el = $('#view').querySelector('#workflow-running');
+    if (!el) return;
+    const rows = d.running || [];
+    if (!rows.length) { el.innerHTML = '<p class="empty">Nada en ejecución ahora.</p>'; return; }
+    el.innerHTML = rows.map(r =>
+      `<div class="wf-run"><span class="wf-dot"></span><b>${esc(r.tool)}</b> ` +
+      `<span class="sub">en ${esc(label(r.server))} · ${Math.round(r.elapsed_s)}s` +
+      `${(r.arg_keys || []).length ? ' · args: ' + esc(r.arg_keys.join(', ')) : ''}</span></div>`
+    ).join('');
+  };
+
+  const renderJobs = (d) => {
+    const el = $('#view').querySelector('#workflow-jobs');
+    if (!el) return;
+    const jobs = d.jobs || [];
+    if (!jobs.length) { el.innerHTML = '<p class="empty">Sin jobs todavía (validar scripts, generar reportes...).</p>'; return; }
+    el.innerHTML = jobs.map(j => {
+      const steps = (j.steps || []).map(s =>
+        `<span class="wf-step wf-${esc(s.status)}" title="${esc(s.detail || '')}">${esc(s.name)}</span>`
+      ).join('<span class="wf-arrow">›</span>');
+      const dur = j.duration_s != null ? ` · ${j.duration_s}s` : '';
+      return `<div class="wf-job"><div><b>${esc(j.name)}</b> <span class="wf-badge wf-${esc(j.status)}">${esc(j.status)}</span>` +
+        `<span class="sub"> ${esc(j.started_at || '')}${dur}</span></div>` +
+        `<div class="wf-steps">${steps || '<span class="sub">sin pasos</span>'}</div>` +
+        `${j.error ? `<div class="sub" style="color:#dc2626">${esc(j.error)}</div>` : ''}</div>`;
+    }).join('');
+  };
+
   const renderActivity = (d) => {
     const el = $('#view').querySelector('#workflow-activity');
     if (!el) return;
-    if (!d.activity.length) { el.innerHTML = empty_html(); return; }
+    if (!d.activity.length) { el.innerHTML = '<p class="empty">Sin llamadas registradas todavía.</p>'; return; }
     const rows = d.activity.map(a => {
       const mark = a.state === 'ok' ? '✓' : (a.state === 'circuito abierto' ? '⛔' : '✗');
-      return `<tr><td>${esc(a.ts)}</td><td>${esc(a.tool)}</td><td>${esc(a.server)}</td>` +
+      return `<tr><td>${esc(a.ts)}</td><td>${esc(a.tool)}</td><td>${esc(label(a.server))}</td>` +
         `<td>${mark} ${esc(a.state)}</td><td>${Math.round(a.duration_ms)} ms</td></tr>`;
     }).join('');
     el.innerHTML = `<table><thead><tr><th>Hora</th><th>Tool</th><th>Backend</th><th>Estado</th><th>Latencia</th></tr></thead><tbody>${rows}</tbody></table>`;
   };
-  const empty_html = () => '<p class="empty">Sin llamadas registradas todavía.</p>';
 
   const tick = async () => {
     let d;
     try { d = await api('/api/gateway/activity'); } catch (e) { return; }
     renderDiagram(d);
+    renderRunning(d);
+    renderJobs(d);
     renderActivity(d);
   };
   tick();
-  workflowTimer = setInterval(tick, 3000);
+  workflowTimer = setInterval(tick, 1500);
 }

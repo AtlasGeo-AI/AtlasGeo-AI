@@ -72,6 +72,13 @@ class Job:
         }
 
 
+def _first_text(result: dict[str, Any]) -> str:
+    for block in result.get("content", []) or []:
+        if isinstance(block, dict) and block.get("type") == "text":
+            return str(block.get("text", ""))[:300]
+    return "error"
+
+
 class JobOrchestrator:
     """Registro central de Jobs con notificación por EventBus y linaje
     automático en Obsidian al finalizar (éxito o error)."""
@@ -113,6 +120,47 @@ class JobOrchestrator:
             "job_step", {"id": job.id, "step": step.name, "status": status, "detail": detail}
         )
 
+    @contextlib.asynccontextmanager
+    async def step(self, job: Job, name: str):
+        """``async with orch.step(job, "Sandbox"):`` — marca el paso en ejecución y
+        lo cierra como success/error (re-lanza la excepción)."""
+        st = self.add_step(job, name)
+        await self.start_step(job, st)
+        try:
+            yield st
+        except BaseException as exc:
+            await self.finish_step(job, st, "error", f"{type(exc).__name__}: {exc}"[:300])
+            raise
+        else:
+            if st.status == "running":
+                await self.finish_step(job, st, "success", st.detail)
+
+    async def track(
+        self,
+        name: str,
+        fn: Callable[[Job], Awaitable[Any]],
+        *,
+        lineage: bool = False,
+        sources: list[str] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        """Ejecuta ``fn(job)`` como Job visible (F1) y devuelve SU resultado.
+
+        A diferencia de ``run`` (que devuelve el Job), esto es para envolver una
+        tool MCP local sin cambiar lo que responde: si ``fn`` falla, la excepción
+        se re-lanza tras registrar el job como error."""
+        job = self.create(name)
+        box: dict[str, Any] = {}
+
+        async def _wrapped(j: Job) -> Any:
+            box["result"] = await fn(j)
+            return box["result"]
+
+        await self.run(job, _wrapped, sources=sources, params=params, lineage=lineage)
+        if "result" not in box:
+            raise RuntimeError(job.error or f"job '{name}' no produjo resultado")
+        return box["result"]
+
     async def run(
         self,
         job: Job,
@@ -120,13 +168,14 @@ class JobOrchestrator:
         *,
         sources: list[str] | None = None,
         params: dict[str, Any] | None = None,
+        lineage: bool = True,
     ) -> Job:
         """Ejecuta ``coro_fn(job)`` como task supervisada: publica job_started/
         job_done en el EventBus y registra linaje automático en el vault
         (Regla Memory-First) al terminar, sin que el llamador tenga que
         acordarse de hacerlo."""
         task = asyncio.get_running_loop().create_task(
-            self._run(job, coro_fn, sources or [], params or {})
+            self._run(job, coro_fn, sources or [], params or {}, lineage)
         )
         self._tasks[job.id] = task
         await task
@@ -138,6 +187,7 @@ class JobOrchestrator:
         coro_fn: Callable[[Job], Awaitable[Any]],
         sources: list[str],
         params: dict[str, Any],
+        lineage: bool = True,
     ) -> None:
         job.status = "running"
         started = asyncio.get_running_loop().time()
@@ -147,6 +197,12 @@ class JobOrchestrator:
             job.status = "success"
             if isinstance(result, dict) and result.get("output_files"):
                 job.output_files = [str(p) for p in result["output_files"]]
+            if isinstance(result, dict) and result.get("isError"):
+                job.status = "error"
+                job.error = _first_text(result)
+            elif any(st.status == "error" for st in job.steps):
+                job.status = "error"
+                job.error = next((st.detail for st in job.steps if st.status == "error"), None)
         except asyncio.CancelledError:
             job.status = "cancelled"
             raise
@@ -161,7 +217,8 @@ class JobOrchestrator:
             await self.event_bus.publish(
                 "job_done", {"id": job.id, "status": job.status, "error": job.error}
             )
-            self._log_lineage(job, sources, params, duration)
+            if lineage:
+                self._log_lineage(job, sources, params, duration)
 
     def _log_lineage(
         self, job: Job, sources: list[str], params: dict[str, Any], duration: float
@@ -176,6 +233,11 @@ class JobOrchestrator:
                     f"Job {job.id}: {len(job.steps)} paso(s), "
                     f"{sum(1 for s in job.steps if s.status == 'error')} error(es)."
                     + (f" {job.error}" if job.error else "")
+                    + (
+                        " Productos: " + ", ".join(job.output_files) + "."
+                        if job.output_files
+                        else ""
+                    )
                 ),
                 sources=sources,
                 params=params,

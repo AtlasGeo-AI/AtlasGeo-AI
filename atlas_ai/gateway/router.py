@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import time
+from uuid import uuid4
 from typing import Any
 
 from mcp.types import Tool
@@ -176,11 +177,18 @@ class Router:
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Any:
         """Reenvía una llamada entrante del cliente al MCP de origen."""
+        call_id = uuid4().hex[:8]
         handler = self._local_handlers.get(name)
         if handler is not None:
             started = time.monotonic()
-            result = await handler(arguments or {})
-            await self._publish_call(LOCAL, name, started, success=True)
+            await self._publish_started(LOCAL, name, call_id, arguments)
+            try:
+                result = await handler(arguments or {})
+            except Exception as exc:  # noqa: BLE001
+                await self._publish_call(LOCAL, name, started, success=False, error=str(exc), call_id=call_id)
+                raise
+            failed = isinstance(result, dict) and bool(result.get("isError"))
+            await self._publish_call(LOCAL, name, started, success=not failed, call_id=call_id)
             return result
         client = self.resolve(name)
         if client is None:
@@ -195,19 +203,41 @@ class Router:
             await self._publish_call(
                 client.name, name, time.monotonic(), success=False, circuit_open=True,
                 error="circuito abierto: backend marcado caído tras fallos consecutivos",
+                call_id=call_id,
             )
             return _down_message(client.name, name)
         started = time.monotonic()
+        await self._publish_started(client.name, name, call_id, arguments)
         try:
             result = await client.call_tool(name, arguments)
             self.circuit.record_success(client.name)
-            await self._publish_call(client.name, name, started, success=True)
+            failed = bool(getattr(result, "isError", False))
+            await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
             return result
         except BackendDownError as exc:
             self.circuit.record_failure(exc.server)
             self.logger.warning(f"[gateway] backend caído al llamar '{name}': {exc}")
-            await self._publish_call(client.name, name, started, success=False, error=str(exc))
+            await self._publish_call(
+                client.name, name, started, success=False, error=str(exc), call_id=call_id
+            )
             return _down_message(exc.server, name)
+
+    async def _publish_started(
+        self, server: str, tool: str, call_id: str, arguments: dict[str, Any] | None
+    ) -> None:
+        """Marca la llamada como EN EJECUCIÓN (F1). Solo se envían los nombres de
+        los argumentos (nunca sus valores: pueden ser rutas, SQL o credenciales)."""
+        if self.event_bus is None:
+            return
+        await self.event_bus.publish(
+            "tool_started",
+            {
+                "call_id": call_id,
+                "server": server,
+                "tool": tool,
+                "arg_keys": sorted((arguments or {}).keys())[:12],
+            },
+        )
 
     async def _publish_call(
         self,
@@ -218,6 +248,7 @@ class Router:
         success: bool,
         circuit_open: bool = False,
         error: str | None = None,
+        call_id: str | None = None,
     ) -> None:
         duration_ms = round((time.monotonic() - started) * 1000, 1)
         self.metrics.record(
@@ -234,6 +265,8 @@ class Router:
                 "success": success,
                 "circuit_open": circuit_open,
                 "duration_ms": duration_ms,
+                "call_id": call_id,
+                "error": (error or "")[:200] or None,
             },
         )
 
