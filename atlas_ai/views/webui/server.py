@@ -101,6 +101,17 @@ async def api_telemetry() -> JSONResponse:
     return JSONResponse(_telemetry())
 
 
+@app.get("/api/gateway/activity")
+async def api_gateway_activity() -> JSONResponse:
+    """Estado de los backends + actividad reciente del gateway (Fase 2.3),
+    reconstruido de gateway.log — el gateway corre en otro proceso, ver
+    obsidian/AtlasAI/Memoria/errores_frecuentes.md. Polling desde el frontend
+    (vista Workflow) para simular tiempo real sin un canal push nuevo."""
+    from atlas_ai.tools.gateway_activity import gateway_activity
+
+    return JSONResponse(gateway_activity())
+
+
 @app.get("/api/view/{key}")
 async def api_view(key: str) -> JSONResponse:
     if key not in registry.VIEWS:
@@ -357,20 +368,22 @@ async def api_dirs_mkdir(payload: dict[str, Any]) -> JSONResponse:
 
 @app.post("/api/pick-dir")
 async def api_pick_dir(payload: dict[str, Any]) -> JSONResponse:
-    """Abre el diálogo NATIVO de selección de carpeta de Windows (el mismo que
-    el navegador usa en el dropzone de Archivos) desde el backend y devuelve la
-    ruta absoluta elegida. El navegador (input file) nunca entrega rutas reales,
-    por eso el diálogo corre en el servidor, que vive en la máquina del usuario.
+    """Abre el diálogo NATIVO de selección de carpeta del SO (Windows, macOS o
+    Linux vía zenity/kdialog) desde el backend y devuelve la ruta absoluta
+    elegida. El navegador (input file) nunca entrega rutas reales, por eso el
+    diálogo corre en el servidor, que vive en la máquina del usuario.
 
     Devuelve {"path": null, "cancelled": true} si el usuario cancela, y 501
-    "unsupported" en SOs sin diálogo nativo (el cliente usa el navegador web).
+    "unsupported" si el SO no tiene ningún diálogo nativo disponible (el
+    cliente cae al navegador web de /api/dirs).
     """
-    if os.name != "nt":
+    picker = _folder_picker()
+    if picker is None:
         return JSONResponse({"error": "unsupported"}, status_code=501)
     title = (payload.get("title") or "Elegir carpeta").strip()
     try:
         path = await asyncio.get_running_loop().run_in_executor(
-            None, _windows_folder_pick, title
+            None, picker, title
         )
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
@@ -378,6 +391,18 @@ async def api_pick_dir(payload: dict[str, Any]) -> JSONResponse:
     if not path:
         return JSONResponse({"path": None, "cancelled": True})
     return JSONResponse({"path": str(Path(path)).replace("\\", "/")})
+
+
+def _folder_picker():
+    """Función de selección de carpeta nativa disponible en este SO, o None si
+    no hay ninguna (Linux sin zenity ni kdialog instalados)."""
+    if os.name == "nt":
+        return _windows_folder_pick
+    if sys.platform == "darwin":
+        return _macos_folder_pick
+    if shutil.which("zenity") or shutil.which("kdialog"):
+        return _linux_folder_pick
+    return None
 
 
 def _windows_folder_pick(title: str) -> str | None:
@@ -492,25 +517,67 @@ namespace AtlasPick
     return out or None
 
 
+def _osascript_str(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _macos_folder_pick(title: str) -> str | None:
+    """Abre el diálogo NATIVO de macOS ("choose folder" de AppleScript, el
+    mismo panel del Finder), vía osascript. Devuelve la ruta absoluta
+    (None si el usuario cancela)."""
+    import subprocess
+
+    script = f"POSIX path of (choose folder with prompt {_osascript_str(title)})"
+    proc = subprocess.run(
+        ["osascript", "-e", script],
+        capture_output=True,
+        timeout=300,
+    )
+    if proc.returncode != 0:
+        return None
+    out = proc.stdout.decode("utf-8", errors="replace").strip()
+    return out or None
+
+
+def _linux_folder_pick(title: str) -> str | None:
+    """Abre el diálogo NATIVO de Linux con zenity o kdialog (el que esté
+    instalado). Devuelve la ruta absoluta (None si el usuario cancela)."""
+    import subprocess
+
+    if shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", "--directory", "--title", title]
+    elif shutil.which("kdialog"):
+        cmd = ["kdialog", "--title", title, "--getexistingdirectory", str(Path.home())]
+    else:
+        return None
+    proc = subprocess.run(cmd, capture_output=True, timeout=300)
+    if proc.returncode != 0:
+        return None
+    out = proc.stdout.decode("utf-8", errors="replace").strip()
+    return out or None
+
+
 # ---------------------------------------------------------------------------
 # Selector NATIVO de archivos (multiselección) + parser de archivos de conexión
 # ---------------------------------------------------------------------------
 
 @app.post("/api/pick-files")
 async def api_pick_files(payload: dict[str, Any]) -> JSONResponse:
-    """Abre el diálogo NATIVO de selección de archivos de Windows (OpenFileDialog)
-    con multiselección y filtro de extensiones, y devuelve las rutas absolutas.
-    El navegador (input file) nunca entrega rutas reales; el diálogo corre en el
-    backend que vive en la máquina del usuario. Devuelve {"paths": [], cancelled:true}
-    si cancela y 501 en SOs sin diálogo nativo."""
-    if os.name != "nt":
+    """Abre el diálogo NATIVO de selección de archivos del SO (Windows
+    OpenFileDialog, macOS "choose file" o Linux zenity/kdialog) con
+    multiselección, y devuelve las rutas absolutas. El navegador (input file)
+    nunca entrega rutas reales; el diálogo corre en el backend que vive en la
+    máquina del usuario. Devuelve {"paths": [], cancelled:true} si cancela y
+    501 si el SO no tiene ningún diálogo nativo disponible."""
+    picker = _files_picker()
+    if picker is None:
         return JSONResponse({"error": "unsupported"}, status_code=501)
     title = (payload.get("title") or "Elegir archivos").strip()
     filter_spec = (payload.get("filter") or "Todos los archivos|*.*").strip()
     multiselect = bool(payload.get("multiselect", True))
     try:
         paths = await asyncio.get_running_loop().run_in_executor(
-            None, _windows_files_pick, title, filter_spec, multiselect
+            None, picker, title, filter_spec, multiselect
         )
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
@@ -519,6 +586,18 @@ async def api_pick_files(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"paths": [], "cancelled": True})
     return JSONResponse({"paths": [str(Path(x)).replace("\\", "/") for x in paths],
                          "cancelled": False})
+
+
+def _files_picker():
+    """Función de selección de archivos nativa disponible en este SO, o None
+    si no hay ninguna (Linux sin zenity ni kdialog instalados)."""
+    if os.name == "nt":
+        return _windows_files_pick
+    if sys.platform == "darwin":
+        return _macos_files_pick
+    if shutil.which("zenity") or shutil.which("kdialog"):
+        return _linux_files_pick
+    return None
 
 
 def _windows_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
@@ -546,6 +625,59 @@ def _windows_files_pick(title: str, filter_spec: str, multiselect: bool) -> list
         capture_output=True,
         timeout=300,
     )
+    out = proc.stdout.decode("utf-8", errors="replace")
+    return [p for p in out.splitlines() if p.strip()]
+
+
+def _macos_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
+    """Abre el diálogo NATIVO de macOS ("choose file" de AppleScript) con
+    multiselección, vía osascript. `filter_spec` se ignora (AppleScript filtra
+    por UTType, no hay traducción directa del formato de filtro de Windows)."""
+    import subprocess
+
+    prompt = _osascript_str(title)
+    if multiselect:
+        lines = [
+            f"set theFiles to (choose file with prompt {prompt} "
+            "with multiple selections allowed)",
+            'set outputText to ""',
+            "repeat with f in theFiles",
+            "set outputText to outputText & POSIX path of f & linefeed",
+            "end repeat",
+            "return outputText",
+        ]
+    else:
+        lines = [f"POSIX path of (choose file with prompt {prompt})"]
+    cmd = ["osascript"]
+    for line in lines:
+        cmd += ["-e", line]
+    proc = subprocess.run(cmd, capture_output=True, timeout=300)
+    if proc.returncode != 0:
+        return []
+    out = proc.stdout.decode("utf-8", errors="replace")
+    return [p for p in out.splitlines() if p.strip()]
+
+
+def _linux_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
+    """Abre el diálogo NATIVO de Linux con zenity o kdialog (el que esté
+    instalado), con multiselección. `filter_spec` se ignora (los formatos de
+    filtro de zenity/kdialog no son compatibles con el de Windows)."""
+    import subprocess
+
+    if shutil.which("zenity"):
+        cmd = ["zenity", "--file-selection", "--title", title, "--separator", "\n"]
+        if multiselect:
+            cmd.append("--multiple")
+    elif shutil.which("kdialog"):
+        cmd = ["kdialog", "--title", title]
+        if multiselect:
+            cmd += ["--multiple", "--separate-output"]
+        cmd += ["--getopenfilename", str(Path.home())]
+    else:
+        return []
+    proc = subprocess.run(cmd, capture_output=True, timeout=300)
+    if proc.returncode != 0:
+        return []
     out = proc.stdout.decode("utf-8", errors="replace")
     return [p for p in out.splitlines() if p.strip()]
 
@@ -711,6 +843,40 @@ def _shell(cmd: list[str]) -> None:
     subprocess.Popen(cmd, shell=False)
 
 
+# ---------------------------------------------------------------------------
+# LiDAR: previsualización de clasificación para la vista LiDAR. Los Jobs de
+# consola solo emiten LÍNEAS DE TEXTO (job.emit), no sirven para mandar datos
+# estructurados a un <canvas>; por eso esto es un endpoint REST simple (mismo
+# patrón que /api/parse-conn), no un Job. Solo lectura, nunca escribe nada.
+# ---------------------------------------------------------------------------
+
+@app.post("/api/lidar/preview")
+async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
+    """Lee un archivo LAS/LAZ y devuelve una muestra ligera (submuestreada si
+    hace falta) apta para dibujar en un <canvas>: puntos [x_norm, y_norm,
+    clasificación] con X/Y normalizados a [0,1] y el histograma de clases
+    presentes. Ver `_las_preview_impl` en atlas_ai/builtin_mcps/lidar/server.py."""
+    raw = (payload.get("path") or "").strip().strip('"')
+    if not raw:
+        return JSONResponse({"error": "'path' requerido"}, status_code=400)
+    path = _abs(raw)
+    if not path.is_file():
+        return JSONResponse({"error": f"archivo no encontrado: {path}"}, status_code=404)
+    if not _within(path):
+        return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
+    try:
+        max_points = int(payload.get("max_points") or 30000)
+    except (TypeError, ValueError):
+        max_points = 30000
+
+    from atlas_ai.builtin_mcps.lidar.server import _las_preview_impl
+
+    rep = await asyncio.to_thread(_las_preview_impl, str(path), max_points)
+    if "error" in rep:
+        return JSONResponse(rep, status_code=400)
+    return JSONResponse(rep)
+
+
 @app.post("/api/upload")
 async def api_upload(
     files: list[UploadFile] = File(...),
@@ -729,7 +895,6 @@ async def api_upload(
     - `rels` es un JSON array con la ruta relativa de cada archivo.
     """
     from atlas_ai.tools import resources
-    from atlas_ai.tools.config_store import AtlasConfig
 
     config = console.AtlasConfig()
     workspaces = resources.list_workspaces(config)
@@ -796,6 +961,43 @@ async def api_upload(
         pass
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
                         "created": False, "files": names})
+
+
+# ---------------------------------------------------------------------------
+# Reportes generados por la tool MCP `generate_report` (Fase 3) en
+# ~/.atlasai/reports/ — la WebUI solo lista y sirve la descarga.
+# ---------------------------------------------------------------------------
+
+@app.get("/api/reports")
+async def api_reports() -> JSONResponse:
+    from atlas_ai.paths import reports_dir
+
+    d = reports_dir()
+    if not d.exists():
+        return JSONResponse({"reports": []})
+    items = sorted(
+        (p for p in d.iterdir() if p.is_file() and p.suffix.lower() in (".pdf", ".html")),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    return JSONResponse({
+        "reports": [
+            {"filename": p.name, "size": p.stat().st_size, "modified": p.stat().st_mtime}
+            for p in items
+        ]
+    })
+
+
+@app.get("/api/reports/{filename}", response_model=None)
+async def api_report_download(filename: str) -> FileResponse | JSONResponse:
+    from atlas_ai.paths import reports_dir
+
+    safe_name = Path(filename).name  # descarta cualquier componente de ruta (path traversal)
+    path = reports_dir() / safe_name
+    if not path.is_file():
+        return JSONResponse({"error": "reporte no encontrado"}, status_code=404)
+    media_type = "application/pdf" if path.suffix.lower() == ".pdf" else "text/html"
+    return FileResponse(str(path), media_type=media_type, filename=safe_name)
 
 
 _TEL_LAST: dict[str, float] = {"t": 0.0, "c": 0.0, "lat": 0.0}

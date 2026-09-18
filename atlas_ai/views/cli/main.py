@@ -22,11 +22,14 @@ from atlas_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_add_workspace,
     _cmd_brains,
     _cmd_detect,
+    _cmd_doctor,
+    _cmd_gateway,
     _cmd_graphify,
     _cmd_install,
     _cmd_init,
     _cmd_list_workspaces,
     _cmd_mcp,
+    _cmd_memory,
     _cmd_postgis,
     _cmd_project,
     _cmd_rescan_workspace,
@@ -63,6 +66,9 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "workspace": _cmd_workspace,
         "update": _cmd_update,
         "ui": _cmd_ui,
+        "memory": _cmd_memory,
+        "doctor": _cmd_doctor,
+        "gateway": _cmd_gateway,
     }
     try:
         dispatch[name](args)

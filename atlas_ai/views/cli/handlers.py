@@ -459,6 +459,14 @@ def _print_install_report(rep: dict) -> None:
             print(ux.warn(f"{key}: {estado}  {info.get('detalle', '')}"))
         else:
             print(ux.err(f"{key}: {estado}  {info.get('detalle', '')}"))
+    for key in ("qgis", "arcgis"):
+        info = rep.get(key) or {}
+        if not info:
+            continue
+        if info.get("instalado"):
+            print(ux.ok(f"{key}: {info.get('mensaje', 'instalado')}"))
+        else:
+            print(ux.warn(f"{key}: {info.get('mensaje', 'no instalado')}"))
     print()
 
 
@@ -801,6 +809,205 @@ def _cmd_project_rm(args) -> None:
 
 def _cmd_project(args) -> None:
     {"list": _cmd_project_list, "resume": _cmd_project_resume, "rm": _cmd_project_rm}[args.action](args)
+
+
+def _cmd_memory(args) -> None:
+    {"search": _cmd_memory_search, "save": _cmd_memory_save}[args.action](args)
+
+
+def _cmd_memory_search(args) -> None:
+    import asyncio
+
+    from atlas_ai.tools.memory_search import SOURCE_KEYS, search_memory
+
+    sources = None
+    if getattr(args, "sources", None):
+        sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+        bad = [s for s in sources if s not in SOURCE_KEYS]
+        if bad:
+            print(ux.err(f"Fuentes inválidas: {', '.join(bad)} (usa {', '.join(SOURCE_KEYS)})"))
+            print()
+            return
+
+    try:
+        results = asyncio.run(search_memory(args.query, sources=sources, limit=args.limit))
+    except Exception as exc:  # noqa: BLE001
+        print(ux.err(f"Error buscando en memoria: {exc}"))
+        print()
+        return
+
+    ux.enable_ansi()
+    print(ux.rule(f"Memoria — resultados para «{args.query}»"))
+    if not results:
+        print(ux.dim("  Sin resultados."))
+        print()
+        return
+    for r in results:
+        print(f"  {ux.bold(r['source']):<10} score={r['score']:<4} {ux.dim(r['path'])}")
+        print(f"    {r['title']}")
+        print(f"    {ux.dim(r['snippet'])}")
+        print()
+
+
+def _cmd_memory_save(args) -> None:
+    from atlas_ai.builtin_mcps import get_logger
+    from atlas_ai.gateway.vault import VaultManager
+
+    topic = getattr(args, "topic", None) or " ".join(args.nota.split()[:6]) or "nota_cli"
+    tags = None
+    if getattr(args, "tags", None):
+        tags = [t.strip() for t in args.tags.split(",") if t.strip()]
+
+    logger = get_logger("atlas.cli.memory", server_name="gateway")
+    vault = VaultManager(logger=logger)
+    try:
+        vault.ensure_structure()
+        # _append_memory es el único método que escribe una nota libre en
+        # Memoria/ sin generar también una entrada de linaje en Logs/ (a
+        # diferencia de log_execution(memory_note=...)). Se reutiliza tal cual
+        # porque atlas_ai/gateway/vault.py está fuera del alcance de este cambio.
+        path = vault._append_memory(topic, args.nota, tags)
+    except Exception as exc:  # noqa: BLE001
+        print(ux.err(f"No se pudo guardar la nota: {exc}"))
+        print()
+        return
+    print(ux.ok(f"Nota guardada en {path}"))
+    print()
+
+
+def _cmd_gateway(args) -> None:
+    {"status": _cmd_gateway_status}[args.gateway_cmd](args)
+
+
+def _cmd_gateway_status(_args) -> None:
+    """Backends up/down + actividad reciente, reconstruido de gateway.log.
+
+    El gateway (atlas-gateway) corre en un proceso separado de esta CLI, sin
+    memoria compartida (ver obsidian/AtlasAI/Memoria/errores_frecuentes.md) —
+    por eso esto LEE el log en vez de consultar un JobOrchestrator en vivo.
+    """
+    from atlas_ai.tools.gateway_activity import gateway_activity
+
+    ux.enable_ansi()
+    print(ux.rule("Gateway — estado"))
+    data = gateway_activity()
+    backends = data["backends"]
+
+    if not backends:
+        print(ux.warn("Sin datos aún: arranca el gateway (atlas-gateway) para ver su estado aquí."))
+        print()
+        return
+
+    print(f"\n  {ux.bold('Backends')}")
+    for name, info in sorted(backends.items()):
+        up = info["status"] == "up"
+        line = f"{name:<16} {'conectado' if up else 'caído':<10} {info.get('tools', 0)} herramientas · visto {info.get('last_seen') or '-'}"
+        print(ux.ok(line) if up else ux.err(line))
+        if info.get("reason"):
+            print(f"    {ux.dim(info['reason'])}")
+        calls = info.get("calls")
+        if calls:
+            calls_line = (
+                f"{calls['total']} llamadas · {calls['success']} ok / "
+                f"{calls['error']} error · {calls['avg_latency_ms']:.0f} ms prom."
+            )
+            print(f"    {ux.dim(calls_line)}")
+
+    activity = data["activity"]
+    print(f"\n  {ux.bold('Actividad reciente')}")
+    if not activity:
+        print(ux.dim("  Sin llamadas registradas todavía."))
+    for a in activity[:15]:
+        mark = "✓" if a["state"] == "ok" else ("⛔" if a["state"] == "circuito abierto" else "✗")
+        print(f"  {a['ts']}  {mark} {a['tool']:<28} -> {a['server']:<16} {a['duration_ms']:.0f} ms")
+    print()
+
+
+def _cmd_doctor(_args) -> None:
+    import importlib.util
+    import logging as _logging
+    import platform
+    from pathlib import Path as _Path
+
+    from atlas_ai.gateway.config import get_server_registry
+    from atlas_ai.gateway.spatial import spatialite_enabled
+    from atlas_ai.gateway.vault import VaultManager
+    from atlas_ai.paths import obsidian_vault_dir, repo_root
+
+    ux.enable_ansi()
+    print(ux.rule("AtlasAI — Diagnóstico del sistema"))
+
+    # --- Servidores MCP registrados (get_server_registry() ya filtra a los
+    # que están 'ready' y sin token pendiente; ver ServerSpec.ready). ---
+    print(f"\n  {ux.bold('Servidores MCP')}")
+    try:
+        servers = get_server_registry()
+    except Exception as exc:  # noqa: BLE001
+        print(ux.err(f"No se pudo cargar el registro de servidores: {exc}"))
+        servers = []
+    if not servers:
+        print(ux.warn("Ningún servidor MCP registrado."))
+    for spec in servers:
+        entry_status = "sin entry_check" if spec.entry_check is None else (
+            "existe" if spec.entry_check.exists() else "NO EXISTE"
+        )
+        line = f"{spec.name:<16} ready={spec.ready!s:<5} entry_check: {entry_status}"
+        print(ux.ok(line) if spec.ready else ux.err(line))
+
+    # --- Python ---
+    print(f"\n  {ux.bold('Entorno Python')}")
+    print(ux.ok(f"versión {platform.python_version()}"))
+    print(f"    {ux.dim('ejecutable')} {sys.executable}")
+    venv_dir = (repo_root() / ".venv").resolve()
+    current_prefix = _Path(sys.prefix).resolve()
+    in_repo_venv = current_prefix == venv_dir or venv_dir in current_prefix.parents
+    if in_repo_venv:
+        print(ux.ok("es el .venv del proyecto"))
+    else:
+        print(ux.warn(f"no parece ser el .venv del proyecto ({venv_dir})"))
+
+    # --- Dependencias opcionales ---
+    print(f"\n  {ux.bold('Dependencias opcionales')}")
+    optional = {
+        "weasyprint": "reportes PDF",
+        "reportlab": "reportes PDF (fallback)",
+        "laspy": "LiDAR",
+        "rasterio": "LiDAR / remote sensing",
+        "pdal": "LiDAR (motor SMRF/PMF real para classify_ground; via conda, no pip)",
+        "pystac_client": "remote sensing (STAC)",
+        "psutil": "telemetría opcional de la WebUI",
+    }
+    for mod, desc in optional.items():
+        try:
+            found = importlib.util.find_spec(mod) is not None
+        except (ImportError, ValueError, ModuleNotFoundError):
+            found = False
+        line = f"{mod:<16} {desc}"
+        print(ux.ok(line) if found else ux.warn(line))
+
+    # --- Binarios externos ---
+    print(f"\n  {ux.bold('Binarios externos')}")
+    psql = shutil.which("psql")
+    print(ux.ok(f"psql (PostGIS)  {psql}") if psql else ux.warn("psql (PostGIS)  no encontrado en PATH"))
+    print(ux.ok("mod_spatialite  detectado") if spatialite_enabled()
+          else ux.warn("mod_spatialite  no detectado"))
+
+    # --- Vault (Obsidian) ---
+    print(f"\n  {ux.bold('Vault (Obsidian)')}")
+    try:
+        vault_root = obsidian_vault_dir()
+        vm = VaultManager(_logging.getLogger("atlas.cli.doctor"), str(vault_root))
+        print(ux.ok(f"raíz  {vault_root}") if vault_root.is_dir()
+              else ux.err(f"raíz no existe: {vault_root}"))
+        for label, d in (
+            ("Logs", vm.logs_dir), ("Memoria", vm.memoria_dir),
+            ("Scripts", vm.scripts_dir), ("Docs", vm.docs_dir),
+        ):
+            print(ux.ok(f"{label:<10} {d}") if d.is_dir() else ux.warn(f"{label:<10} falta: {d}"))
+    except Exception as exc:  # noqa: BLE001
+        print(ux.err(f"Error verificando vault: {exc}"))
+
+    print()
 
 
 __all__ = [name for name in globals() if name.startswith("_cmd_")]

@@ -17,6 +17,7 @@ import json
 import platform
 import shutil
 import sys
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -240,6 +241,29 @@ async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", "Dependencias del proyecto instaladas")
 
 
+async def h_install_qgis_plugin(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.tools.installer import _install_qgis_plugin
+
+    job.emit("sys", "Copiando el plugin MCP al perfil de QGIS...")
+    res = await asyncio.to_thread(_install_qgis_plugin, True)
+    if not res.get("instalado"):
+        raise SystemExit(res.get("mensaje", "no se pudo copiar el plugin"))
+    job.emit("ok", res.get("mensaje", "plugin copiado"))
+
+
+async def h_install_arcgis(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.tools.installer import _configure_arcgis_pro
+
+    job.emit("sys", "Detectando ArcGIS Pro (rutas típicas + registro de Windows)...")
+    res = await asyncio.to_thread(_configure_arcgis_pro)
+    if not res.get("instalado"):
+        raise SystemExit(res.get("mensaje", "no se detectó ArcGIS Pro"))
+    if res.get("arcpy_importable"):
+        job.emit("ok", f"ARCPY_PYTHON_PATH configurado: {res.get('python_path')}")
+    else:
+        job.emit("warn", f"Ruta configurada ({res.get('python_path')}) pero 'import arcpy' falló — revisa la licencia")
+
+
 async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
     from atlas_ai.paths import graphify_dir
 
@@ -405,6 +429,159 @@ async def h_project_remove(job: "Job", p: dict[str, Any]) -> None:
     if not ok:
         raise SystemExit(f"proyecto '{p['name']}': no registrado")
     job.emit("ok", f"Proyecto '{p['name']}' eliminado del registro maestro")
+
+
+# ---------------------------------------------------------------------------
+# LiDAR (LAS/LAZ): la lógica core vive en atlas_ai/builtin_mcps/lidar/server.py
+# como funciones planas (_xxx_impl), reutilizadas aquí sin pasar por MCP/LLM
+# (el gateway MCP y la WebUI son procesos separados, ver
+# obsidian/AtlasAI/Memoria/errores_frecuentes.md).
+# ---------------------------------------------------------------------------
+
+
+def _lidar_path(p: dict[str, Any], key: str = "path") -> str:
+    raw = (p.get(key) or "").strip().strip('"')
+    if not raw:
+        raise SystemExit(f"'{key}' requerido")
+    if not _within_workspace(Path(raw)):
+        raise SystemExit("ruta fuera de workspaces registrados")
+    return raw
+
+
+def _lidar_output_path(input_path: str, suffix: str) -> str:
+    src = Path(input_path)
+    return str(src.with_name(f"{src.stem}{suffix}{src.suffix or '.las'}"))
+
+
+def _lidar_int_list(raw: Any) -> list[int] | None:
+    """Convierte '2,3, 4' o [2,3,4] a [2,3,4]; cadena vacía/None -> None."""
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        vals = raw
+    else:
+        raw = str(raw).strip()
+        if not raw:
+            return None
+        vals = [v.strip() for v in raw.split(",") if v.strip()]
+    out = [int(float(v)) for v in vals if str(v).strip() != ""]
+    return out or None
+
+
+def _lidar_float(raw: Any) -> float | None:
+    raw = "" if raw is None else str(raw).strip()
+    if not raw:
+        return None
+    return float(raw)
+
+
+async def h_lidar_info(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _las_info_impl
+
+    path = _lidar_path(p)
+    job.emit("sys", f"Leyendo metadatos de {path}")
+    rep = await asyncio.to_thread(_las_info_impl, path)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"{rep['point_count']} puntos · formato {rep['point_format_id']} · LAS {rep['las_version']}")
+    job.emit("out", f"EPSG: {rep.get('epsg') or 'no declarado'}")
+    job.emit("out", f"BBox min: {rep['bbox']['min']}")
+    job.emit("out", f"BBox max: {rep['bbox']['max']}")
+    for cls, count in rep["classification_histogram"].items():
+        job.emit("out", f"  clase {cls}: {count}")
+
+
+async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _classify_ground_impl
+
+    input_path = _lidar_path(p)
+    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_ground")
+    cell_size = float(p.get("cell_size") or 1.0)
+    height_threshold = float(p.get("height_threshold") or 0.5)
+    engine = (p.get("engine") or "auto").strip().lower()
+    pdal_method = (p.get("pdal_method") or "smrf").strip().lower()
+    job.emit("sys", f"Clasificando suelo (motor={engine}) en {input_path}")
+    rep = await asyncio.to_thread(
+        _classify_ground_impl, input_path, output_path, cell_size, height_threshold, engine, pdal_method
+    )
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit(
+        "ok",
+        f"[{rep['method']}] Suelo: {rep['ground_points']}/{rep['total_points']} puntos ({rep['ground_pct']}%) "
+        f"-> {rep['output_path']}",
+    )
+    if rep.get("engine_note"):
+        job.emit("warn", rep["engine_note"])
+
+
+async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _filter_points_impl
+
+    input_path = _lidar_path(p)
+    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_filtered")
+    keep = _lidar_int_list(p.get("keep_classifications"))
+    remove = _lidar_int_list(p.get("remove_classifications"))
+    min_z = _lidar_float(p.get("min_z"))
+    max_z = _lidar_float(p.get("max_z"))
+    sor = str(p.get("statistical_outlier_removal") or "").strip() not in ("", "0", "false", "False")
+    sor_k = int(p.get("sor_k") or 8)
+    sor_std_ratio = float(p.get("sor_std_ratio") or 2.0)
+    job.emit("sys", f"Filtrando puntos de {input_path}")
+    rep = await asyncio.to_thread(
+        _filter_points_impl, input_path, output_path, keep, remove, min_z, max_z, sor, sor_k, sor_std_ratio
+    )
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit(
+        "ok",
+        f"Conservados {rep['kept_points']}/{rep['total_points']} puntos "
+        f"(eliminados {rep['removed_points']}, {rep['removed_pct']}%) -> {rep['output_path']}",
+    )
+    for crit, n in (rep.get("removed_by_criterion") or {}).items():
+        job.emit("out", f"  {crit}: {n} puntos no cumplen el criterio")
+    if rep.get("statistical_outlier_removal"):
+        sor_info = rep["statistical_outlier_removal"]
+        job.emit("out", f"  SOR (k={sor_info['k']}, std_ratio={sor_info['std_ratio']}): {sor_info['method']}")
+
+
+async def h_lidar_point_density(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _point_density_impl
+
+    path = _lidar_path(p)
+    cell_size = float(p.get("cell_size") or 1.0)
+    job.emit("sys", f"Calculando densidad de puntos en {path}")
+    rep = await asyncio.to_thread(_point_density_impl, path, cell_size)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    d = rep["density_points_per_m2"]
+    job.emit(
+        "ok",
+        f"Densidad (pts/m²): min={d['min']} max={d['max']} media={d['mean']} std={d['std']} "
+        f"({rep['occupied_cells']} celdas ocupadas, celda={cell_size}m)",
+    )
+
+
+async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _RASTERIO_AVAILABLE, _RASTERIO_ERROR, _generate_dem_impl
+
+    if not _RASTERIO_AVAILABLE:
+        raise SystemExit("No se puede generar el DEM (GeoTIFF). " + _RASTERIO_ERROR)
+    input_path = _lidar_path(p)
+    surface = (p.get("surface") or "dtm").strip().lower()
+    resolution = float(p.get("resolution") or 1.0)
+    output_path = (p.get("output_path") or "").strip() or str(Path(input_path).with_suffix("")) + f"_{surface}.tif"
+    job.emit("sys", f"Generando {surface.upper()} (resolución {resolution}m) desde {input_path}")
+    rep = await asyncio.to_thread(_generate_dem_impl, input_path, output_path, resolution, surface)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit(
+        "ok",
+        f"{rep['surface'].upper()} generado -> {rep['output_path']} "
+        f"(forma {rep['shape']}, elevación {rep['elevation_min']}..{rep['elevation_max']})",
+    )
+    if rep.get("crs_warning"):
+        job.emit("warn", rep["crs_warning"])
 
 
 async def h_edit_workspace(job: "Job", p: dict[str, Any]) -> None:
@@ -695,6 +872,8 @@ HANDLERS: dict[str, Any] = {
     "update-skill": h_update_skill,
     "remove-skill": h_remove_skill,
     "install-deps": h_install_deps,
+    "install-qgis-plugin": h_install_qgis_plugin,
+    "install-arcgis": h_install_arcgis,
     "graphify-install": h_graphify_install,
     "graphify-uninstall": h_graphify_uninstall,
     "graphify-update": h_graphify_update,
@@ -718,6 +897,11 @@ HANDLERS: dict[str, Any] = {
     "set-obsidian": h_set_obsidian,
     "project-resume": h_project_resume,
     "project-remove": h_project_remove,
+    "lidar-info": h_lidar_info,
+    "lidar-classify-ground": h_lidar_classify_ground,
+    "lidar-filter-points": h_lidar_filter_points,
+    "lidar-point-density": h_lidar_point_density,
+    "lidar-generate-dem": h_lidar_generate_dem,
 }
 
 TITLES: dict[str, str] = {
@@ -731,6 +915,8 @@ TITLES: dict[str, str] = {
     "update-skill": "Actualizar skill",
     "remove-skill": "Eliminar skill",
     "install-deps": "Instalar dependencias",
+    "install-qgis-plugin": "Configurar QGIS (copiar plugin)",
+    "install-arcgis": "Configurar ArcGIS Pro (detectar arcpy)",
     "graphify-install": "Instalar graphify",
     "graphify-uninstall": "Desinstalar graphify",
     "graphify-update": "Actualizar grafo (graphify)",
@@ -754,6 +940,11 @@ TITLES: dict[str, str] = {
     "set-obsidian": "Guardar Obsidian",
     "project-resume": "Retomar proyecto",
     "project-remove": "Quitar proyecto",
+    "lidar-info": "Info LiDAR (LAS/LAZ)",
+    "lidar-classify-ground": "Clasificar suelo (LiDAR)",
+    "lidar-filter-points": "Filtrar puntos (LiDAR)",
+    "lidar-point-density": "Densidad de puntos (LiDAR)",
+    "lidar-generate-dem": "Generar DEM (LiDAR)",
 }
 
 
@@ -768,7 +959,7 @@ class Job:
         self.error: str | None = None
         self.created_at = datetime.now().isoformat(timespec="seconds")
         self.finished_at: str | None = None
-        self.lines: list[dict[str, str]] = []
+        self.lines: deque[dict[str, str]] = deque(maxlen=500)
         self._queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
 
     def emit(self, stream: str, text: str) -> None:

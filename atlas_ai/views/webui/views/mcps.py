@@ -36,6 +36,13 @@ def render(state: dict[str, Any]) -> str:
         return f'<table id="tbl-mcps"><tr><th>MCP</th><th>Estado</th><th>Entry</th><th>Acciones</th></tr>{trs}</table>'
 
     return f"""
+<div class="card" style="margin-bottom:16px"><h3>Configurar MCPs de fábrica</h3>
+  <p class="sub">Copia/detecta lo necesario para conectar QGIS y ArcGIS Pro (activos de fábrica en el gateway).</p>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+    <button class="ghost" data-job="install-qgis-plugin">Configurar QGIS (copiar plugin)</button>
+    <button class="ghost" data-job="install-arcgis">Configurar ArcGIS Pro (detectar arcpy)</button>
+  </div>
+</div>
 <div class="grid">
   <div class="card"><h3>Instalar MCP</h3>
     <p class="sub">Se descargará (~/.atlasai/mcps), se limpiará y se activará en el gateway.</p>
