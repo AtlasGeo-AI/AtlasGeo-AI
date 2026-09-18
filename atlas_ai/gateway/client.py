@@ -70,8 +70,36 @@ class BackendClient:
     def connected(self) -> bool:
         return self._connected
 
-    async def connect(self) -> list[Tool]:
-        """Abre el session stdio y extrae el catálogo de herramientas."""
+    async def connect(self, *, max_attempts: int = 5, backoff_cap: float = 30.0) -> list[Tool]:
+        """Abre el session stdio con reintentos y backoff exponencial (REGLA 1.2:
+        el gateway nunca debe quedar mudo ante un fallo transitorio de conexión,
+        p. ej. el backend aún no terminó de arrancar)."""
+        delay = 1.0
+        last_exc: Exception | None = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                return await self._connect_once()
+            except asyncio.CancelledError:
+                # Cancelación real (shutdown, disconnect): limpiar y propagar,
+                # nunca tratarla como fallo transitorio a reintentar.
+                await self._cleanup_failed_attempt()
+                raise
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                await self._cleanup_failed_attempt()
+                if attempt == max_attempts:
+                    break
+                self.logger.warning(
+                    f"[gateway] '{self.name}' intento {attempt}/{max_attempts} de "
+                    f"conexión falló ({exc}); reintentando en {delay:.1f}s"
+                )
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, backoff_cap)
+        assert last_exc is not None
+        raise last_exc
+
+    async def _connect_once(self) -> list[Tool]:
+        """Un único intento de abrir el session stdio y extraer las tools."""
         self._last_error = None
         self._ready = asyncio.Event()
         self._requests = asyncio.Queue()
@@ -114,6 +142,26 @@ class BackendClient:
             f"[gateway] '{self.name}': {len(self.tools)} herramientas registradas"
         )
         return self.tools
+
+    async def _cleanup_failed_attempt(self) -> None:
+        """Cancela las tareas huérfanas de un intento de conexión fallido antes
+        de reintentar (evita fugas de tasks/streams entre reintentos)."""
+        self._connected = False
+        tasks = [self._session_task, self._reader_task, self._writer_task, self._stderr_task]
+        self._session_task = self._reader_task = self._writer_task = self._stderr_task = None
+        for task in tasks:
+            if task is not None and not task.done():
+                task.cancel()
+        for task in tasks:
+            if task is not None:
+                with contextlib.suppress(BaseException):
+                    await task
+        with contextlib.suppress(Exception):
+            if self._read_writer is not None:
+                await self._read_writer.aclose()
+            if self._write_reader is not None:
+                await self._write_reader.aclose()
+        self._read_writer = self._write_reader = None
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Any:
         """Reenvía una llamada de herramienta al servidor backend."""
