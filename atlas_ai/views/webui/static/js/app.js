@@ -613,9 +613,18 @@ async function uploadFiles(items) {
     if (body) body.innerHTML = '<span class="sub">Subiendo ' + rels.length + ' archivo(s)…</span>';
     const d = await api('/api/upload', { method: 'POST', body: fd });
     if (d.error) throw new Error(d.error);
-    if (body) body.innerHTML = '<span class="sub">' + esc('Subidos ' + d.saved + ' archivo(s) a ' + d.workspace) + '</span>';
-    toast('Subidos ' + d.saved + ' archivo(s) a "' + d.workspace + '"');
-    window.setTimeout(async () => { if (body) body.innerHTML = ''; await refresh(); }, 900);
+    const ing = d.ingested || [];
+    const okIng = ing.filter(r => r.ok), badIng = ing.filter(r => !r.ok);
+    let html = '<span class="sub">' + esc('Subidos ' + d.saved + ' archivo(s) a ' + d.workspace) + '</span>';
+    if (ing.length) {
+      html += '<div style="margin-top:8px">' + okIng.map(r =>
+        '<div class="sub">📄 ' + esc(r.file) + ' → <b>' + esc(r.destino === 'skill' ? 'skill' : 'Docs del cerebro') +
+        '</b>' + (r.clasificado_auto ? ' (clasificado automáticamente)' : '') + '</div>').join('') +
+        badIng.map(r => '<div class="sub" style="color:#dc2626">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('') + '</div>';
+    }
+    if (body) body.innerHTML = html;
+    toast('Subidos ' + d.saved + ' archivo(s) a "' + d.workspace + '"' + (okIng.length ? ' · ' + okIng.length + ' documento(s) convertido(s) a .md' : ''));
+    window.setTimeout(async () => { if (body && !ing.length) body.innerHTML = ''; await refresh(); }, ing.length ? 6000 : 900);
   } catch (e) {
     if (body) body.innerHTML = '';
     toast(e.message, true);

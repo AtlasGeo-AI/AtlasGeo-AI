@@ -884,6 +884,8 @@ async def api_upload(
     workspace: str = Form(""),
     target_path: str = Form(""),
     rels: str = Form(""),
+    ingest: str = Form("1"),
+    ingest_destino: str = Form("auto"),
 ) -> JSONResponse:
     """Sube archivos/carpetas a un proyecto de Atlas (sin duplicar).
 
@@ -929,6 +931,7 @@ async def api_upload(
 
     saved = 0
     names: list[str] = []
+    saved_paths: list[Path] = []
     for i, f in enumerate(files):
         rel = rel_list[i] if i < len(rel_list) and rel_list[i] else (f.filename or "")
         safe = Path(rel.replace("\\", "/"))
@@ -942,7 +945,18 @@ async def api_upload(
         with dest.open("wb") as out:
             shutil.copyfileobj(f.file, out)
         names.append(rel)
+        saved_paths.append(dest)
         saved += 1
+
+    # F2: los documentos (Word/PDF/Excel/...) se convierten solos a Markdown con
+    # MarkItDown, en local y sin LLM (cero tokens).
+    ingested: list[dict[str, Any]] = []
+    if ingest != "0":
+        from atlas_ai.tools.ingest import ingest_many, is_ingestible
+
+        docs = [p for p in saved_paths if is_ingestible(p)]
+        if docs:
+            ingested = await asyncio.to_thread(ingest_many, docs, destino=ingest_destino)
 
     # Proyecto nuevo: registra el workspace + genera .atlas/ (catálogo + ATLAS.md).
     if create_new:
@@ -951,16 +965,35 @@ async def api_upload(
         except Exception as exc:  # noqa: BLE001
             return JSONResponse({
                 "ok": True, "saved": saved, "workspace": target_name,
-                "error": f"{type(exc).__name__}: {exc}", "files": names,
+                "error": f"{type(exc).__name__}: {exc}", "files": names, "ingested": ingested,
             })
         return JSONResponse({"ok": True, "saved": saved, "workspace": target_name,
-                            "created": True, "files": names})
+                            "created": True, "files": names, "ingested": ingested})
     try:
         resources.rescan_workspace(workspace)
     except Exception:  # noqa: BLE001
         pass
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
-                        "created": False, "files": names})
+                        "created": False, "files": names, "ingested": ingested})
+
+
+@app.post("/api/ingest")
+async def api_ingest(payload: dict[str, Any]) -> JSONResponse:
+    """Convierte documentos ya en disco (rutas) a Markdown con MarkItDown.
+
+    Body: {"paths": [...], "destino": "auto|docs|skill", "name": "opcional"}.
+    Sin LLM: reutiliza atlas_ai.tools.ingest (mismo motor que la CLI).
+    """
+    from atlas_ai.tools.ingest import ingest_many
+
+    paths = payload.get("paths") or []
+    if not isinstance(paths, list) or not paths:
+        return JSONResponse({"error": "indica 'paths' (lista de rutas)"}, status_code=400)
+    kw: dict[str, Any] = {"destino": payload.get("destino", "auto")}
+    if payload.get("name") and len(paths) == 1:
+        kw["name"] = str(payload["name"])
+    results = await asyncio.to_thread(ingest_many, [str(p) for p in paths], **kw)
+    return JSONResponse({"results": results, "ok": all(r.get("ok") for r in results)})
 
 
 # ---------------------------------------------------------------------------

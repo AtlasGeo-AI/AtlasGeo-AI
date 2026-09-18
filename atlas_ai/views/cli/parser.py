@@ -206,9 +206,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
 
+    ing = sub.add_parser(
+        "ingest",
+        help="Convierte documentos (Word/PDF/Excel/PPT/HTML) a Markdown con MarkItDown, sin LLM",
+    )
+    ing.add_argument("paths", nargs="+", help="Archivo(s) a convertir")
+    ing.add_argument("--destino", choices=["auto", "docs", "skill"], default="auto",
+                     help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
+    ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
+
     gw = sub.add_parser("gateway", help="Estado del gateway (backends conectados + actividad reciente)")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
-    gw_sub.add_parser("status", help="Backends up/down + últimas llamadas (reconstruido de gateway.log)")
+    gw_sub.add_parser("status", help="Backends up/down + últimas llamadas (desde el registro de eventos)")
 
     return p
 

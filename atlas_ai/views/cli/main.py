@@ -25,6 +25,7 @@ from atlas_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_doctor,
     _cmd_gateway,
     _cmd_graphify,
+    _cmd_ingest,
     _cmd_install,
     _cmd_init,
     _cmd_list_workspaces,
@@ -69,6 +70,7 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "memory": _cmd_memory,
         "doctor": _cmd_doctor,
         "gateway": _cmd_gateway,
+        "ingest": _cmd_ingest,
     }
     try:
         dispatch[name](args)

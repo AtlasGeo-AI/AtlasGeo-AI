@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -185,6 +186,15 @@ INGEST_DOCUMENT_SCHEMA = {
         "doc_name": {
             "type": "string",
             "description": "Nombre opcional del documento (default: nombre del archivo).",
+        },
+        "destino": {
+            "type": "string",
+            "enum": ["auto", "docs", "skill"],
+            "default": "auto",
+            "description": (
+                "auto (recomendado): clasifica solo — procedimiento ejecutable -> skill, "
+                "normas/teoría -> Docs del cerebro. También puedes forzar docs o skill."
+            ),
         },
     },
     "required": ["file_path"],
@@ -776,8 +786,18 @@ async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> di
 
 
 async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.ingest import IngestError, ingest_file
+
     try:
-        report = vault.ingest_document(args["file_path"], doc_name=args.get("doc_name"))
+        report = await asyncio.to_thread(
+            ingest_file,
+            args["file_path"],
+            destino=args.get("destino", "auto"),
+            name=args.get("doc_name"),
+            vault=vault,
+        )
+    except IngestError as exc:
+        return _error(f"[gateway] ingest_document falló: {exc}")
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] ingest_document falló: {exc}")
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
@@ -1298,8 +1318,10 @@ def build_local_tools(
                 name="ingest_document",
                 description=(
                     "Ingiere un documento (PDF, DOCX, XLSX, ...) en la bóveda: lo convierte a "
-                    "Markdown localmente (MarkItDown, sin tokens de LLM) y lo parte en notas "
-                    "pequeñas por sección dentro de AtlasAI/Docs/<doc>/ con su índice."
+                    "Markdown localmente (MarkItDown, sin tokens de LLM). Clasifica solo: normas/"
+                    "teoría -> notas por sección en Docs del cerebro (según el modo dev/prod); "
+                    "procedimiento ejecutable -> skill en ~/.atlasai/skills/. NOTA: subir el "
+                    "archivo desde la WebUI o `atlas-ai ingest` ya hace esto sin gastar tokens."
                 ),
                 inputSchema=INGEST_DOCUMENT_SCHEMA,
             ),

@@ -940,6 +940,29 @@ def _cmd_gateway_status(_args) -> None:
     print()
 
 
+def _cmd_ingest(args) -> None:
+    """Convierte documentos a Markdown localmente (MarkItDown) y los guarda según
+    su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill."""
+    from atlas_ai.tools.ingest import ingest_many
+
+    ux.enable_ansi()
+    print(ux.rule("Ingesta de documentos"))
+    kw = {"destino": args.destino}
+    if args.nombre and len(args.paths) == 1:
+        kw["name"] = args.nombre
+    for r in ingest_many(args.paths, **kw):
+        if not r["ok"]:
+            print(ux.err(f"{r['file']}: {r['error']}"))
+            continue
+        destino = "skill" if r["destino"] == "skill" else "Docs del cerebro"
+        auto = " (clasificado automáticamente)" if r.get("clasificado_auto") else ""
+        print(ux.ok(f"{r['file']} -> {destino}{auto}"))
+        print(f"    {ux.dim(r.get('path') or r.get('full_doc', ''))}")
+        if r.get("section_count"):
+            print(f"    {ux.dim(str(r['section_count']) + ' nota(s) por sección · modo ' + r['modo'])}")
+    print()
+
+
 def _cmd_doctor(_args) -> None:
     import importlib.util
     import logging as _logging

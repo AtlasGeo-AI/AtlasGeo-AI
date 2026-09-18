@@ -55,7 +55,10 @@ def render(state: dict[str, Any]) -> str:
 <div class="grid">
   <div class="card"><h3>Soltar archivos en un workspace</h3>
     <p class="sub">Arrastra archivos o carpetas a un workspace ya creado: Atlas los copia dentro
-       y re-escanea su catálogo automáticamente (soporta subcarpetas).</p>
+       y re-escanea su catálogo automáticamente (soporta subcarpetas). Los documentos
+       (Word, PDF, Excel, PowerPoint, HTML) además se convierten solos a Markdown con
+       MarkItDown, sin gastar tokens: las normas/teoría van a Docs del cerebro y los
+       procedimientos ejecutables se registran como skill.</p>
     <div>
       <label style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px">Workspace destino</label>
       <div style="margin:6px 0 12px">{_drop_ws_options(state)}</div>
