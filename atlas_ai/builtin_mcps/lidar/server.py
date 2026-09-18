@@ -1,0 +1,987 @@
+# ==============================================================================
+# SCRIPT_ID: lidar_mcp_server
+# DESCRIPTION: Servidor MCP para procesamiento de nubes de puntos LiDAR (LAS/LAZ).
+#   Usa `laspy` como dependencia principal (portable, sin binarios nativos). PDAL
+#   es OPCIONAL (grupo `lidar-pdal`, típicamente instalado vía conda, no pip): si
+#   está presente, `classify_ground` lo usa automáticamente (motor "inteligente",
+#   filtros reales SMRF/PMF y streaming out-of-core para nubes grandes); si no,
+#   degrada exactamente a la heurística de grilla+umbral de laspy. Si `laspy`
+#   y/o `rasterio` no están instalados, el servidor arranca igual (degradación
+#   elegante) y cada tool devuelve un mensaje de error accionable en vez de un
+#   ImportError crudo.
+# INPUTS: {"path/input_path": "str ruta a archivo .las/.laz", "output_path": "str ruta de salida"}
+# OUTPUTS: {"dict": "estadísticas/resultado por tool (ver docstrings)"}
+# DEPENDENCIES: [laspy>=2.5.0, numpy>=1.26.0, rasterio>=1.3.0 (opcional, generate_dem), pdal>=3.4 (opcional, classify_ground via conda)]
+# EPSG_TARGET: dynamic (se lee del header LAS cuando está presente)
+# ==============================================================================
+"""Servidor MCP de LiDAR (nubes de puntos LAS/LAZ).
+
+`laspy` es la dependencia principal (portable, sin binarios nativos) y cubre
+todas las tools incluso sin PDAL. PDAL es opcional: cuando está instalado
+(normalmente vía `conda install -c conda-forge python-pdal`, ver grupo extra
+`lidar-pdal` en pyproject.toml, NO instalable con pip en la mayoría de
+entornos Windows), `classify_ground` lo detecta y USA AUTOMÁTICAMENTE
+(`engine="auto"`, el default) porque sus filtros `filters.smrf`/`filters.pmf`
+son muchísimo mejores que la heurística propia y puede procesar nubes muy
+grandes en streaming/out-of-core sin cargarlas completas en RAM (a diferencia
+de `laspy.read`). Sin PDAL, `classify_ground` y `generate_dem` siguen usando
+heurísticas simples documentadas como tales (grilla + umbral de elevación
+local), que NO reemplazan un SMRF/PMF completo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from typing import Any
+
+from mcp.server.fastmcp import FastMCP
+
+from atlas_ai.builtin_mcps import get_logger
+
+# Logging centralizado en ~/.atlasai/logs/lidar.log (prohibido loguear dentro
+# de builtin_mcps/, ver AGENTS.md).
+log = get_logger("lidar-mcp", server_name="lidar")
+
+mcp = FastMCP("LiDAR-Server")
+
+# ------------------------------------------------------------------------------
+# Degradación elegante: dependencias pesadas opcionales.
+# ------------------------------------------------------------------------------
+try:
+    import numpy as np
+
+    _NUMPY_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    np = None  # type: ignore[assignment]
+    _NUMPY_AVAILABLE = False
+
+try:
+    import laspy
+
+    _LASPY_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    laspy = None  # type: ignore[assignment]
+    _LASPY_AVAILABLE = False
+
+try:
+    import rasterio
+    from rasterio.transform import from_origin
+
+    _RASTERIO_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    rasterio = None  # type: ignore[assignment]
+    from_origin = None  # type: ignore[assignment]
+    _RASTERIO_AVAILABLE = False
+
+# PDAL (opcional, "motor inteligente" de classify_ground): el paquete pip
+# 'pdal' NO se puede instalar en la mayoría de entornos Windows via pip/uv
+# porque requiere compilar contra la librería nativa libpdal (nmake/MSVC) ya
+# instalada en el sistema. La vía soportada es `conda install -c conda-forge
+# python-pdal` (ver grupo opcional `lidar-pdal` en pyproject.toml). El
+# servidor arranca igual si falta: classify_ground degrada a la heurística de
+# laspy y lo indica en el campo "method" del resultado.
+try:
+    import pdal
+
+    _PDAL_AVAILABLE = True
+except ImportError:  # pragma: no cover
+    pdal = None  # type: ignore[assignment]
+    _PDAL_AVAILABLE = False
+
+
+_LASPY_ERROR = "Falta instalar 'laspy': pip install laspy (recomendado: pip install laspy[lazrs] para soporte .laz)."
+_NUMPY_ERROR = "Falta instalar 'numpy': pip install numpy."
+_RASTERIO_ERROR = "Falta instalar 'rasterio': pip install rasterio (en Windows, si el wheel falla, prueba 'pip install rasterio --only-binary :all:')."
+_PDAL_ERROR = (
+    "Falta 'pdal' (opcional). No se instala con pip en la mayoría de entornos "
+    "Windows (necesita libpdal nativo). Instálalo con: "
+    "conda install -c conda-forge python-pdal (grupo opcional 'lidar-pdal')."
+)
+
+# Umbral de puntos a partir del cual, si PDAL está disponible, se prefiere
+# automáticamente sobre laspy aunque el usuario no lo pida explícitamente:
+# laspy (`laspy.read`) carga toda la nube en RAM, mientras que PDAL puede
+# procesar en streaming/out-of-core. Configurable por si el hardware del
+# usuario tiene más o menos RAM disponible.
+PDAL_THRESHOLD_POINTS = int(os.getenv("PDAL_THRESHOLD_POINTS", "5000000"))
+
+# Nombres ASPRS estándar de clase LAS (subconjunto más común).
+_ASPRS_CLASSES = {
+    0: "created_never_classified",
+    1: "unclassified",
+    2: "ground",
+    3: "low_vegetation",
+    4: "medium_vegetation",
+    5: "high_vegetation",
+    6: "building",
+    7: "low_point_noise",
+    9: "water",
+    17: "bridge_deck",
+    18: "high_noise",
+}
+
+
+def _missing_deps() -> list[str]:
+    missing = []
+    if not _LASPY_AVAILABLE:
+        missing.append(_LASPY_ERROR)
+    if not _NUMPY_AVAILABLE:
+        missing.append(_NUMPY_ERROR)
+    return missing
+
+
+def _grid_index(x: "np.ndarray", y: "np.ndarray", cell_size: float) -> tuple["np.ndarray", int, float, float]:
+    """Asigna cada punto (x,y) a una celda de grilla de tamaño `cell_size`.
+
+    Devuelve (id_celda_por_punto, n_columnas, minx, miny).
+    """
+    minx, miny = float(x.min()), float(y.min())
+    ix = np.floor((x - minx) / cell_size).astype(np.int64)
+    iy = np.floor((y - miny) / cell_size).astype(np.int64)
+    ncols = int(ix.max()) + 1
+    cell_id = iy * ncols + ix
+    return cell_id, ncols, minx, miny
+
+
+def _las_info_impl(path: str) -> dict[str, Any]:
+    """Lógica plana (sin async/MCP) de `las_info`, reutilizable por la WebUI.
+
+    Ver docstring de la tool `las_info` para el contrato completo.
+    """
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede leer el archivo LiDAR. " + " ".join(missing)}
+    if not os.path.isfile(path):
+        return {"error": f"No existe el archivo: {path}"}
+
+    try:
+        las = laspy.read(path)
+        header = las.header
+
+        classes, counts = np.unique(las.classification, return_counts=True)
+        class_histogram = {
+            f"{int(c)}_{_ASPRS_CLASSES.get(int(c), 'reserved_or_user_defined')}": int(n)
+            for c, n in zip(classes, counts)
+        }
+
+        epsg = None
+        crs_wkt = None
+        try:
+            crs = header.parse_crs()
+            if crs is not None:
+                epsg = crs.to_epsg()
+                crs_wkt = crs.to_wkt()
+        except Exception as exc:  # noqa: BLE001
+            log.warning(f"[lidar] no se pudo parsear CRS de {path}: {exc}")
+
+        return {
+            "path": path,
+            "point_count": int(header.point_count),
+            "point_format_id": int(header.point_format.id),
+            "las_version": str(header.version),
+            "bbox": {
+                "min": [float(v) for v in header.mins],
+                "max": [float(v) for v in header.maxs],
+            },
+            "epsg": epsg,
+            "crs_wkt": crs_wkt,
+            "classification_histogram": class_histogram,
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en las_info({path}): {exc}")
+        return {"error": f"No se pudo leer '{path}': {exc}"}
+
+
+@mcp.tool()
+async def las_info(path: str) -> dict[str, Any]:
+    """Inspecciona un archivo LAS/LAZ y devuelve sus metadatos principales.
+
+    Úsala como primer paso antes de cualquier otra operación LiDAR: confirma
+    que el archivo es legible y expone el número de puntos, el histograma de
+    clases presentes (ASPRS), el bounding box 3D, el EPSG/CRS declarado en el
+    header (si existe) y el formato de punto (point format id).
+    """
+    return await asyncio.to_thread(_las_info_impl, path)
+
+
+def _estimate_point_count(path: str) -> int | None:
+    """Cuenta puntos leyendo SOLO el header LAS (`laspy.open`, sin cargar la
+    nube completa en memoria) — barato incluso para archivos muy grandes.
+    Devuelve None si `laspy` no está disponible o el header no es legible."""
+    if not _LASPY_AVAILABLE:
+        return None
+    try:
+        with laspy.open(path) as reader:
+            return int(reader.header.point_count)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _classify_ground_laspy_impl(
+    input_path: str,
+    output_path: str,
+    cell_size: float = 1.0,
+    height_threshold: float = 0.5,
+) -> dict[str, Any]:
+    """Heurística simple de grilla + umbral local (motor 'laspy'). NO es un
+    SMRF/PMF completo. Ver docstring de la tool `classify_ground`."""
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede clasificar el suelo. " + " ".join(missing)}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+
+    try:
+        las = laspy.read(input_path)
+        x = np.asarray(las.x, dtype=np.float64)
+        y = np.asarray(las.y, dtype=np.float64)
+        z = np.asarray(las.z, dtype=np.float64)
+
+        cell_id, _, _, _ = _grid_index(x, y, cell_size)
+        _, inverse, counts = np.unique(cell_id, return_inverse=True, return_counts=True)
+
+        cell_min = np.full(counts.shape[0], np.inf)
+        np.minimum.at(cell_min, inverse, z)
+        local_min = cell_min[inverse]
+
+        is_ground = (z - local_min) <= height_threshold
+        classification = np.where(is_ground, 2, 1).astype(np.uint8)
+        las.classification = classification
+
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        las.write(output_path)
+
+        ground_count = int(is_ground.sum())
+        total = int(len(z))
+        return {
+            "input_path": input_path,
+            "output_path": output_path,
+            "method": "heuristica_grilla_umbral_local",
+            "engine": "laspy",
+            "cell_size": cell_size,
+            "height_threshold": height_threshold,
+            "total_points": total,
+            "ground_points": ground_count,
+            "ground_pct": round(100.0 * ground_count / total, 2) if total else 0.0,
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en classify_ground(laspy, {input_path}): {exc}")
+        return {"error": f"Falló la clasificación de suelo: {exc}"}
+
+
+def _classify_ground_pdal_impl(
+    input_path: str,
+    output_path: str,
+    method: str = "smrf",
+    cell: float = 1.0,
+    slope: float = 0.15,
+    window: float = 18.0,
+    threshold: float = 0.5,
+    scalar: float = 1.25,
+) -> dict[str, Any]:
+    """Clasifica el suelo con un filtro REAL de PDAL (motor 'pdal'): pipeline
+    `readers.las -> filters.smrf|filters.pmf -> writers.las`.
+
+    Parámetros SMRF (`filters.smrf`, el método por defecto — Pingel et al.
+    2013, "An improved simple morphological filter"):
+    - `cell`: tamaño de celda (m) de la grilla morfológica.
+    - `slope`: pendiente máxima del terreno esperada (m/m), controla cuánto
+      puede "crecer" la superficie de suelo entre celdas vecinas.
+    - `window`: tamaño máximo de ventana (m) del filtro morfológico; controla
+      el tamaño de objetos (vegetación/edificios) que se pueden eliminar.
+    - `threshold`: distancia vertical máxima (m) sobre la superficie inicial
+      para que un punto siga considerándose suelo.
+    - `scalar`: factor de escalado adicional sobre el umbral por iteración.
+
+    Si `method="pmf"` (Progressive Morphological Filter, Zhang et al. 2003),
+    se usa `filters.pmf` reinterpretando los mismos parámetros como
+    `cell_size`/`slope`/`max_window_size`/`initial_distance`.
+
+    No requiere `laspy`/`numpy`: PDAL lee/escribe el LAS por su cuenta y
+    puede procesar la nube en streaming (out-of-core), por lo que es
+    preferible a laspy para nubes muy grandes (ver `PDAL_THRESHOLD_POINTS`).
+    """
+    if not _PDAL_AVAILABLE:
+        return {"error": "No se puede clasificar el suelo con PDAL. " + _PDAL_ERROR}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if method not in ("smrf", "pmf"):
+        return {"error": "pdal_method debe ser 'smrf' o 'pmf'."}
+
+    try:
+        if method == "smrf":
+            classify_stage: dict[str, Any] = {
+                "type": "filters.smrf",
+                "cell": cell,
+                "slope": slope,
+                "window": window,
+                "threshold": threshold,
+                "scalar": scalar,
+            }
+            params_used = {"cell": cell, "slope": slope, "window": window, "threshold": threshold, "scalar": scalar}
+        else:
+            classify_stage = {
+                "type": "filters.pmf",
+                "cell_size": cell,
+                "slope": slope,
+                "max_window_size": window,
+                "initial_distance": threshold,
+            }
+            params_used = {"cell_size": cell, "slope": slope, "max_window_size": window, "initial_distance": threshold}
+
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        pipeline_spec = {
+            "pipeline": [
+                {"type": "readers.las", "filename": input_path},
+                classify_stage,
+                {"type": "writers.las", "filename": output_path, "forward": "all"},
+            ]
+        }
+        pipeline = pdal.Pipeline(json.dumps(pipeline_spec))
+        total = int(pipeline.execute())
+
+        ground_count = 0
+        if pipeline.arrays:
+            arr = pipeline.arrays[0]
+            if "Classification" in arr.dtype.names:
+                ground_count = int((arr["Classification"] == 2).sum())
+            total = int(arr.shape[0]) or total
+
+        return {
+            "input_path": input_path,
+            "output_path": output_path,
+            "method": f"PDAL filters.{method}",
+            "engine": "pdal",
+            "pdal_params": params_used,
+            "total_points": total,
+            "ground_points": ground_count,
+            "ground_pct": round(100.0 * ground_count / total, 2) if total else 0.0,
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en classify_ground(pdal, {input_path}): {exc}")
+        return {"error": f"Falló la clasificación de suelo con PDAL: {exc}"}
+
+
+def _classify_ground_impl(
+    input_path: str,
+    output_path: str,
+    cell_size: float = 1.0,
+    height_threshold: float = 0.5,
+    engine: str = "auto",
+    pdal_method: str = "smrf",
+    pdal_slope: float = 0.15,
+    pdal_window: float = 18.0,
+    pdal_threshold: float = 0.5,
+    pdal_scalar: float = 1.25,
+) -> dict[str, Any]:
+    """Lógica plana (sin async/MCP) de `classify_ground`, reutilizable por la
+    WebUI. Elige AUTOMÁTICAMENTE el mejor motor disponible ("ser inteligente"
+    sin que el usuario tenga que decidir):
+
+    - `engine="auto"` (por defecto): usa PDAL (`filters.smrf`/`filters.pmf`,
+      un filtro real, muy superior a la heurística) si está instalado; si no,
+      degrada a la heurística de grilla+umbral de `laspy` (comportamiento
+      idéntico al de antes de añadir soporte PDAL). Si la nube supera
+      `PDAL_THRESHOLD_POINTS` puntos y PDAL está disponible, se PREFIERE PDAL
+      aunque no se pida explícitamente (streaming/out-of-core evita cargar
+      todo en RAM); si es grande y PDAL falta, solo se avisa (no se bloquea).
+    - `engine="pdal"`: fuerza PDAL (error claro si no está instalado).
+    - `engine="laspy"`: fuerza la heurística de `laspy` (con aviso si la nube
+      es grande para ese motor).
+
+    Ver docstring de la tool `classify_ground` para el contrato completo.
+    """
+    if engine not in ("auto", "pdal", "laspy"):
+        return {"error": "engine debe ser 'auto', 'pdal' o 'laspy'."}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+
+    point_count = _estimate_point_count(input_path)
+    large_cloud = point_count is not None and point_count > PDAL_THRESHOLD_POINTS
+    engine_note: str | None = None
+
+    if engine == "pdal":
+        if not _PDAL_AVAILABLE:
+            return {"error": "engine='pdal' solicitado pero PDAL no está disponible. " + _PDAL_ERROR}
+        use_pdal = True
+    elif engine == "laspy":
+        use_pdal = False
+        if large_cloud:
+            engine_note = (
+                f"{point_count} puntos supera el umbral de {PDAL_THRESHOLD_POINTS} "
+                "recomendado para laspy (carga toda la nube en RAM); el rendimiento puede ser pobre."
+            )
+    else:  # auto
+        use_pdal = _PDAL_AVAILABLE
+        if use_pdal and large_cloud:
+            engine_note = (
+                f"Nube grande ({point_count} puntos > {PDAL_THRESHOLD_POINTS}): se prefiere PDAL "
+                "automáticamente (streaming/out-of-core, evita cargar todo en RAM con laspy)."
+            )
+        elif not use_pdal and large_cloud:
+            engine_note = (
+                f"{point_count} puntos supera el umbral de {PDAL_THRESHOLD_POINTS} y PDAL no está "
+                "disponible; laspy carga toda la nube en RAM y el rendimiento puede ser pobre para "
+                "este tamaño. Instala PDAL (conda install -c conda-forge python-pdal) para nubes grandes."
+            )
+
+    if use_pdal:
+        rep = _classify_ground_pdal_impl(
+            input_path,
+            output_path,
+            method=pdal_method,
+            cell=cell_size,
+            slope=pdal_slope,
+            window=pdal_window,
+            threshold=pdal_threshold,
+            scalar=pdal_scalar,
+        )
+    else:
+        rep = _classify_ground_laspy_impl(input_path, output_path, cell_size, height_threshold)
+
+    if "error" not in rep:
+        rep["point_count_estimate"] = point_count
+        if engine_note:
+            rep["engine_note"] = engine_note
+    return rep
+
+
+@mcp.tool()
+async def classify_ground(
+    input_path: str,
+    output_path: str,
+    cell_size: float = 1.0,
+    height_threshold: float = 0.5,
+    engine: str = "auto",
+    pdal_method: str = "smrf",
+) -> dict[str, Any]:
+    """Clasifica puntos de suelo (clase 2 ASPRS) eligiendo automáticamente el
+    mejor motor disponible.
+
+    - Si PDAL está instalado (`engine="auto"` o `"pdal"`), usa un filtro REAL
+      de PDAL: `filters.smrf` (Simple Morphological Filter, por defecto) o
+      `filters.pmf` (`pdal_method="pmf"`) — mucho más robusto ante outliers
+      aislados y pendientes pronunciadas que la heurística propia.
+    - Si PDAL NO está instalado, degrada a una heurística simple de grilla +
+      umbral local (`cell_size`/`height_threshold`): para cada celda toma la
+      elevación mínima y marca como suelo lo que está a menos de
+      `height_threshold` metros por encima. ADVERTENCIA: esto NO es un
+      SMRF/PMF completo y puede fallar en pendientes pronunciadas, vegetación
+      muy densa u outliers aislados clasificados erróneamente como suelo.
+    - Para nubes muy grandes (> `PDAL_THRESHOLD_POINTS`, por defecto 5M
+      puntos) se prefiere PDAL automáticamente si está disponible (streaming
+      out-of-core, evita cargar todo en RAM); si no lo está, solo se avisa.
+    - `engine="pdal"`/`"laspy"` fuerza el motor (error claro si PDAL no está
+      instalado y se fuerza `"pdal"`).
+
+    El resultado indica qué motor se usó en `"method"` (`"PDAL filters.smrf"`,
+    `"PDAL filters.pmf"` o `"heuristica_grilla_umbral_local"`) y, si aplica,
+    un `"engine_note"` explicando por qué. Escribe el resultado en
+    `output_path` (LAS/LAZ), nunca sobrescribe `input_path`.
+    """
+    return await asyncio.to_thread(
+        _classify_ground_impl,
+        input_path,
+        output_path,
+        cell_size,
+        height_threshold,
+        engine,
+        pdal_method,
+    )
+
+
+def _point_density_impl(path: str, cell_size: float = 1.0) -> dict[str, Any]:
+    """Lógica plana (sin async/MCP) de `point_density`, reutilizable por la WebUI.
+
+    Ver docstring de la tool `point_density` para el contrato completo.
+    """
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede calcular densidad. " + " ".join(missing)}
+    if not os.path.isfile(path):
+        return {"error": f"No existe el archivo: {path}"}
+
+    try:
+        las = laspy.read(path)
+        x = np.asarray(las.x, dtype=np.float64)
+        y = np.asarray(las.y, dtype=np.float64)
+
+        cell_id, _, _, _ = _grid_index(x, y, cell_size)
+        _, counts = np.unique(cell_id, return_counts=True)
+
+        cell_area = cell_size * cell_size
+        density = counts / cell_area
+
+        return {
+            "path": path,
+            "cell_size": cell_size,
+            "total_points": int(len(x)),
+            "occupied_cells": int(counts.shape[0]),
+            "density_points_per_m2": {
+                "min": round(float(density.min()), 3),
+                "max": round(float(density.max()), 3),
+                "mean": round(float(density.mean()), 3),
+                "std": round(float(density.std()), 3),
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en point_density({path}): {exc}")
+        return {"error": f"Falló el cálculo de densidad: {exc}"}
+
+
+@mcp.tool()
+async def point_density(path: str, cell_size: float = 1.0) -> dict[str, Any]:
+    """Calcula la densidad de puntos (puntos/m²) en una grilla sobre la nube LiDAR.
+
+    Divide el área en celdas de `cell_size` metros de lado, cuenta los puntos
+    por celda y devuelve estadísticas (mínimo, máximo, media y desviación) de
+    puntos por m². Útil para detectar huecos de cobertura antes de generar un
+    DEM o clasificar el suelo.
+    """
+    return await asyncio.to_thread(_point_density_impl, path, cell_size)
+
+
+def _generate_dem_impl(
+    input_path: str,
+    output_path: str,
+    resolution: float = 1.0,
+    surface: str = "dtm",
+) -> dict[str, Any]:
+    """Lógica plana (sin async/MCP) de `generate_dem`, reutilizable por la WebUI.
+
+    Ver docstring de la tool `generate_dem` para el contrato completo.
+    """
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede generar el DEM. " + " ".join(missing)}
+    if not _RASTERIO_AVAILABLE:
+        return {"error": "No se puede generar el DEM (GeoTIFF). " + _RASTERIO_ERROR}
+    if surface not in ("dtm", "dsm"):
+        return {"error": "surface debe ser 'dtm' o 'dsm'."}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+
+    try:
+        las = laspy.read(input_path)
+        x_all = np.asarray(las.x, dtype=np.float64)
+        y_all = np.asarray(las.y, dtype=np.float64)
+        z_all = np.asarray(las.z, dtype=np.float64)
+
+        if surface == "dtm":
+            ground_mask = np.asarray(las.classification) == 2
+            if not ground_mask.any():
+                log.warning(
+                    f"[lidar] {input_path} no tiene puntos clase 2 (ground); "
+                    "usando todos los puntos para el DTM. Corre classify_ground primero."
+                )
+                ground_mask = np.ones_like(x_all, dtype=bool)
+            x, y, z = x_all[ground_mask], y_all[ground_mask], z_all[ground_mask]
+        else:
+            x, y, z = x_all, y_all, z_all
+
+        minx, maxx = float(x.min()), float(x.max())
+        miny, maxy = float(y.min()), float(y.max())
+        cols = max(1, int(np.ceil((maxx - minx) / resolution)))
+        rows = max(1, int(np.ceil((maxy - miny) / resolution)))
+
+        col_idx = np.clip(((x - minx) / resolution).astype(np.int64), 0, cols - 1)
+        row_idx = np.clip(((maxy - y) / resolution).astype(np.int64), 0, rows - 1)  # fila 0 = norte
+        cell_id = row_idx * cols + col_idx
+
+        arr = np.full(rows * cols, -9999.0, dtype=np.float64)
+        if surface == "dsm":
+            np.maximum.at(arr, cell_id, z)
+            filled_ids = np.unique(cell_id)
+        else:
+            sums = np.zeros(rows * cols, dtype=np.float64)
+            counts = np.zeros(rows * cols, dtype=np.int64)
+            np.add.at(sums, cell_id, z)
+            np.add.at(counts, cell_id, 1)
+            filled_ids = np.unique(cell_id)
+            arr[filled_ids] = sums[filled_ids] / counts[filled_ids]
+
+        dem = arr.reshape(rows, cols).astype(np.float32)
+
+        epsg = None
+        crs = None
+        try:
+            crs = las.header.parse_crs()
+            if crs is not None:
+                epsg = crs.to_epsg()
+        except Exception as exc:  # noqa: BLE001
+            log.warning(f"[lidar] no se pudo parsear CRS para generate_dem: {exc}")
+
+        transform = from_origin(minx, maxy, resolution, resolution)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        with rasterio.open(
+            output_path,
+            "w",
+            driver="GTiff",
+            height=rows,
+            width=cols,
+            count=1,
+            dtype="float32",
+            crs=crs,
+            transform=transform,
+            nodata=-9999.0,
+        ) as dst:
+            dst.write(dem, 1)
+
+        valid = dem[dem != -9999.0]
+        return {
+            "input_path": input_path,
+            "output_path": output_path,
+            "surface": surface,
+            "resolution": resolution,
+            "shape": [rows, cols],
+            "epsg": epsg,
+            "crs_warning": None if epsg else "No se encontró CRS en el header LAS; el GeoTIFF se escribió sin CRS asignado.",
+            "elevation_min": round(float(valid.min()), 3) if valid.size else None,
+            "elevation_max": round(float(valid.max()), 3) if valid.size else None,
+            "points_used": int(len(x)),
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en generate_dem({input_path}): {exc}")
+        return {"error": f"Falló la generación del DEM: {exc}"}
+
+
+@mcp.tool()
+async def generate_dem(
+    input_path: str,
+    output_path: str,
+    resolution: float = 1.0,
+    surface: str = "dtm",
+) -> dict[str, Any]:
+    """Genera un GeoTIFF (DTM o DSM) a partir de una nube de puntos LAS/LAZ.
+
+    `surface="dtm"` usa solo los puntos clasificados como suelo (clase 2 —
+    corre `classify_ground` antes si el archivo aún no está clasificado) y
+    promedia la elevación por celda. `surface="dsm"` usa todos los puntos y
+    toma la elevación máxima por celda (superficie superior: dosel/techos).
+    Es una interpolación simple por grilla (binning), NO un TIN/kriging.
+    Requiere `laspy` y `rasterio`; si falta `rasterio` degrada con un mensaje
+    claro.
+    """
+    return await asyncio.to_thread(_generate_dem_impl, input_path, output_path, resolution, surface)
+
+
+# ------------------------------------------------------------------------------
+# filter_points: elimina/filtra puntos no deseados (clasificación, elevación,
+# outliers estadísticos) y escribe siempre un LAS nuevo (nunca sobrescribe).
+# ------------------------------------------------------------------------------
+
+
+def _approx_mean_knn_distance(x: "np.ndarray", y: "np.ndarray", z: "np.ndarray", k: int) -> "np.ndarray":
+    """Aproxima, para cada punto, la distancia media a sus `k` vecinos 3D más
+    cercanos usando la misma grilla espacial que el resto del servidor
+    (`_grid_index`-like binning por celdas XY), en vez de un árbol espacial
+    exacto (`scipy.spatial.cKDTree`).
+
+    LIMITACIÓN DOCUMENTADA: `scipy` no es una dependencia del proyecto (evita
+    sumar un paquete pesado solo para esto), así que la búsqueda de vecinos
+    se limita a una ventana de celdas 3x3 alrededor de cada punto, ampliada
+    hasta 9x9 si no se encuentran `k` vecinos. En nubes con densidad muy
+    irregular (huecos grandes, clusters dispersos) esto puede subestimar la
+    distancia real a los k-vecinos más cercanos frente a un kNN exacto. Para
+    nubes LiDAR con densidad razonablemente uniforme (el caso típico) la
+    aproximación es suficiente para detectar puntos claramente aislados
+    (ruido/outliers dispersos), que es el uso previsto de este filtro.
+    """
+    n = x.shape[0]
+    if n <= k:
+        # Sin suficientes puntos para estimar una distribución de vecinos;
+        # no se puede evaluar el criterio SOR de forma significativa.
+        return np.zeros(n, dtype=np.float64)
+
+    minx, maxx = float(x.min()), float(x.max())
+    miny, maxy = float(y.min()), float(y.max())
+    area = max((maxx - minx) * (maxy - miny), 1e-9)
+    density = n / area
+    target_per_cell = max(2 * k, 8)
+    cell_size = max(float((target_per_cell / density) ** 0.5), 1e-6)
+
+    ix = np.floor((x - minx) / cell_size).astype(np.int64)
+    iy = np.floor((y - miny) / cell_size).astype(np.int64)
+
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for idx in range(n):
+        buckets.setdefault((int(ix[idx]), int(iy[idx])), []).append(idx)
+
+    mean_dist = np.zeros(n, dtype=np.float64)
+    max_ring = 4
+    for idx in range(n):
+        cx, cy = int(ix[idx]), int(iy[idx])
+        candidates: list[int] = []
+        ring = 1
+        while ring <= max_ring:
+            candidates = []
+            for dx in range(-ring, ring + 1):
+                for dy in range(-ring, ring + 1):
+                    bucket = buckets.get((cx + dx, cy + dy))
+                    if bucket:
+                        candidates.extend(bucket)
+            if len(candidates) - 1 >= k:
+                break
+            ring += 1
+        candidates = [c for c in candidates if c != idx]
+        if not candidates:
+            # Punto sin vecinos ni en la ventana máxima: casi con certeza un
+            # outlier aislado -> se le asigna una distancia grande a propósito.
+            mean_dist[idx] = cell_size * (max_ring * 2 + 1)
+            continue
+        cand_arr = np.asarray(candidates, dtype=np.int64)
+        dx_ = x[cand_arr] - x[idx]
+        dy_ = y[cand_arr] - y[idx]
+        dz_ = z[cand_arr] - z[idx]
+        dists = np.sqrt(dx_ * dx_ + dy_ * dy_ + dz_ * dz_)
+        dists.sort()
+        take = dists[:k] if dists.shape[0] >= k else dists
+        mean_dist[idx] = float(take.mean())
+    return mean_dist
+
+
+def _filter_points_impl(
+    input_path: str,
+    output_path: str,
+    keep_classifications: list[int] | None = None,
+    remove_classifications: list[int] | None = None,
+    min_z: float | None = None,
+    max_z: float | None = None,
+    statistical_outlier_removal: bool = False,
+    sor_k: int = 8,
+    sor_std_ratio: float = 2.0,
+) -> dict[str, Any]:
+    """Lógica plana (sin async/MCP) de `filter_points`, reutilizable por la WebUI.
+
+    Ver docstring de la tool `filter_points` para el contrato completo.
+    """
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede filtrar la nube. " + " ".join(missing)}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if keep_classifications and remove_classifications:
+        return {"error": "Usa 'keep_classifications' o 'remove_classifications', no ambos a la vez."}
+    if sor_k < 1:
+        return {"error": "sor_k debe ser >= 1."}
+
+    try:
+        las = laspy.read(input_path)
+        total = int(len(las.points))
+        if total == 0:
+            return {"error": f"El archivo no tiene puntos: {input_path}"}
+
+        mask = np.ones(total, dtype=bool)
+        removed_by_criterion: dict[str, int] = {}
+
+        classification = np.asarray(las.classification)
+
+        if keep_classifications:
+            keep_set = [int(c) for c in keep_classifications]
+            m = np.isin(classification, keep_set)
+            removed_by_criterion["keep_classifications"] = int(total - int(m.sum()))
+            mask &= m
+        if remove_classifications:
+            rem_set = [int(c) for c in remove_classifications]
+            m = ~np.isin(classification, rem_set)
+            removed_by_criterion["remove_classifications"] = int(total - int(m.sum()))
+            mask &= m
+
+        z = np.asarray(las.z, dtype=np.float64)
+        if min_z is not None:
+            m = z >= float(min_z)
+            removed_by_criterion["min_z"] = int(total - int(m.sum()))
+            mask &= m
+        if max_z is not None:
+            m = z <= float(max_z)
+            removed_by_criterion["max_z"] = int(total - int(m.sum()))
+            mask &= m
+
+        sor_info: dict[str, Any] | None = None
+        if statistical_outlier_removal:
+            x = np.asarray(las.x, dtype=np.float64)
+            y = np.asarray(las.y, dtype=np.float64)
+            idx_alive = np.where(mask)[0]
+            removed_by_sor = 0
+            if idx_alive.size > sor_k:
+                mean_dist = _approx_mean_knn_distance(
+                    x[idx_alive], y[idx_alive], z[idx_alive], sor_k
+                )
+                mu = float(mean_dist.mean())
+                sigma = float(mean_dist.std())
+                threshold = mu + sor_std_ratio * sigma
+                keep_sor = mean_dist <= threshold
+                removed_by_sor = int((~keep_sor).sum())
+                sor_mask_full = np.zeros(total, dtype=bool)
+                sor_mask_full[idx_alive] = keep_sor
+                mask &= sor_mask_full
+            removed_by_criterion["statistical_outlier_removal"] = removed_by_sor
+            sor_info = {
+                "k": sor_k,
+                "std_ratio": sor_std_ratio,
+                "removed": removed_by_sor,
+                "method": "aproximado por grilla (ver limitación en el docstring; NO es cKDTree/scipy exacto)",
+            }
+
+        kept = int(mask.sum())
+        removed = total - kept
+
+        new_las = las[mask]
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        new_las.write(output_path)
+
+        return {
+            "input_path": input_path,
+            "output_path": output_path,
+            "total_points": total,
+            "kept_points": kept,
+            "removed_points": removed,
+            "removed_pct": round(100.0 * removed / total, 2) if total else 0.0,
+            # Nota: cada valor es cuántos puntos NO cumplen ese criterio de forma
+            # individual (no son necesariamente disjuntos entre sí); el conteo
+            # autoritativo del resultado final es `removed_points`/`kept_points`.
+            "removed_by_criterion": removed_by_criterion,
+            "statistical_outlier_removal": sor_info,
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en filter_points({input_path}): {exc}")
+        return {"error": f"Falló el filtrado de puntos: {exc}"}
+
+
+@mcp.tool()
+async def filter_points(
+    input_path: str,
+    output_path: str,
+    keep_classifications: list[int] | None = None,
+    remove_classifications: list[int] | None = None,
+    min_z: float | None = None,
+    max_z: float | None = None,
+    statistical_outlier_removal: bool = False,
+    sor_k: int = 8,
+    sor_std_ratio: float = 2.0,
+) -> dict[str, Any]:
+    """Elimina/filtra puntos no deseados de una nube LAS/LAZ y guarda el resultado.
+
+    Combina varios criterios opcionales (se aplican todos en cascada, AND
+    lógico) y NUNCA sobrescribe `input_path`: siempre escribe un archivo LAS
+    nuevo en `output_path`.
+
+    - `keep_classifications`: conserva SOLO puntos con esas clases ASPRS (ej.
+      `[2]` para quedarte con el suelo tras `classify_ground`).
+    - `remove_classifications`: elimina esas clases y conserva el resto (no
+      la combines con `keep_classifications`: son mutuamente excluyentes).
+    - `min_z`/`max_z`: filtra por rango de elevación (mismas unidades que el
+      LAS, normalmente metros).
+    - `statistical_outlier_removal`: filtro de outliers estadístico (SOR).
+      Para cada punto (entre los que sobreviven los filtros anteriores)
+      calcula la distancia media a sus `sor_k` vecinos 3D más cercanos y
+      descarta los puntos cuya distancia media exceda
+      `media + sor_std_ratio * desviación_estándar` de esa distribución.
+      ADVERTENCIA: es una aproximación por grilla (NO usa
+      `scipy.spatial.cKDTree`, ya que `scipy` no es dependencia del
+      proyecto); puede subestimar la distancia real en nubes muy
+      irregulares. Ver `_approx_mean_knn_distance` para el detalle.
+
+    Devuelve conteos de puntos totales/conservados/eliminados y, cuando es
+    posible, cuántos puntos no cumplió cada criterio individualmente.
+    """
+    return await asyncio.to_thread(
+        _filter_points_impl,
+        input_path,
+        output_path,
+        keep_classifications,
+        remove_classifications,
+        min_z,
+        max_z,
+        statistical_outlier_removal,
+        sor_k,
+        sor_std_ratio,
+    )
+
+
+# ------------------------------------------------------------------------------
+# las_preview: muestra ligera (X/Y normalizados 0-1 + clasificación) para
+# dibujar la nube en un <canvas> del navegador SIN mandar millones de puntos.
+# Consumida por la WebUI vía POST /api/lidar/preview (atlas_ai/views/webui/
+# server.py), no por un Job de consola (los Jobs solo emiten líneas de texto).
+# ------------------------------------------------------------------------------
+
+
+def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
+    """Lógica plana (sin async/MCP) de `las_preview`, reutilizable por la WebUI.
+
+    Lee la nube, y si supera `max_points` toma una muestra ALEATORIA (nunca se
+    envían millones de puntos al navegador: sería inmanejable para un canvas
+    2D). Las coordenadas X/Y se normalizan a [0, 1] (resta el mínimo, divide
+    por el rango) para que el frontend no tenga que lidiar con coordenadas
+    UTM/geográficas reales al dibujar.
+    """
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede generar la previsualización. " + " ".join(missing)}
+    if not os.path.isfile(path):
+        return {"error": f"No existe el archivo: {path}"}
+    if max_points < 1:
+        return {"error": "max_points debe ser >= 1."}
+
+    try:
+        las = laspy.read(path)
+        x = np.asarray(las.x, dtype=np.float64)
+        y = np.asarray(las.y, dtype=np.float64)
+        classification = np.asarray(las.classification, dtype=np.int64)
+
+        total = int(x.shape[0])
+        if total == 0:
+            return {"error": f"El archivo no tiene puntos: {path}"}
+
+        classes, counts = np.unique(classification, return_counts=True)
+        classification_counts = {str(int(c)): int(n) for c, n in zip(classes, counts)}
+
+        sampled = total > max_points
+        if sampled:
+            rng = np.random.default_rng()
+            idx = np.sort(rng.choice(total, size=max_points, replace=False))
+        else:
+            idx = np.arange(total)
+
+        xs, ys, cls = x[idx], y[idx], classification[idx]
+        minx, maxx = float(x.min()), float(x.max())
+        miny, maxy = float(y.min()), float(y.max())
+        range_x = (maxx - minx) or 1.0
+        range_y = (maxy - miny) or 1.0
+        norm_x = (xs - minx) / range_x
+        norm_y = (ys - miny) / range_y
+
+        points = [
+            [round(float(nx), 5), round(float(ny), 5), int(c)]
+            for nx, ny, c in zip(norm_x, norm_y, cls)
+        ]
+
+        return {
+            "path": path,
+            "points": points,
+            "classification_counts": classification_counts,
+            "sampled": sampled,
+            "total_points": total,
+            "sample_size": len(points),
+            "bbox": {"min": [minx, miny], "max": [maxx, maxy]},
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en las_preview({path}): {exc}")
+        return {"error": f"No se pudo generar la previsualización de '{path}': {exc}"}
+
+
+@mcp.tool()
+async def las_preview(path: str, max_points: int = 30000) -> dict[str, Any]:
+    """Genera una muestra ligera de una nube LAS/LAZ para visualizarla (p.ej.
+    en un canvas 2D): hasta `max_points` puntos [x_norm, y_norm, clasificación]
+    con X/Y normalizados a [0,1], más el histograma de clases presentes. Si la
+    nube tiene más de `max_points` puntos, se submuestrea aleatoriamente.
+    """
+    return await asyncio.to_thread(_las_preview_impl, path, max_points)
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")
