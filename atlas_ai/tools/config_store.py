@@ -155,6 +155,37 @@ class AtlasConfig:
             return True
         return False
 
+    def register_mcp(
+        self,
+        name: str,
+        *,
+        source: str,
+        path: str,
+        entry: str = "main.py",
+        active: bool = True,
+    ) -> str:
+        return self.set_mcp(
+            name,
+            {"source": source, "path": str(path), "entry": entry, "active": bool(active)},
+        )
+
+    def unregister_mcp(self, name: str) -> bool:
+        data = self.load()
+        if name not in data["mcps"]:
+            return False
+        del data["mcps"][name]
+        data["use_mcps"] = [m for m in data.get("use_mcps", []) if m != name]
+        self.save(data)
+        return True
+
+    def set_mcp_active(self, name: str, active: bool) -> bool:
+        data = self.load()
+        if name not in data["mcps"]:
+            return False
+        data["mcps"][name]["active"] = bool(active)
+        self.save(data)
+        return True
+
     # ---------------------------------------------------------------- Skills
 
     def list_skills(self) -> dict[str, dict[str, Any]]:
@@ -164,6 +195,14 @@ class AtlasConfig:
         data = self.load()
         data["skills"][name] = entry
         return self.save(data)
+
+    def register_skill(self, name: str, *, path: str, active: bool = True, source: str = "") -> str:
+        return self.set_skill(
+            name, {"path": str(path), "active": bool(active), "source": str(source)}
+        )
+
+    def unregister_skill(self, name: str) -> bool:
+        return self.remove_skill(name)
 
     def remove_skill(self, name: str) -> bool:
         data = self.load()

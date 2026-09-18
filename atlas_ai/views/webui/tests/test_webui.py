@@ -353,7 +353,8 @@ def test_job_emit_writes_system_log(monkeypatch, tmp_path):
     assert "[ok]" in content
 
 
-def test_logs_endpoint_tail(tmp_path):
+def test_logs_endpoint_tail(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
     from fastapi.testclient import TestClient
 
     from atlas_ai.views.webui import server

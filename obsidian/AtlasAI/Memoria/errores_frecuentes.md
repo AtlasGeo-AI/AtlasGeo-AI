@@ -131,3 +131,20 @@ de su celda, diff de altura local = 0) — por eso `filter_points` combina
 llamada para terminar con solo el suelo real; usar `las[mask]` (indexado booleano de
 `laspy.LasData`, no `las.points[mask]` a mano) para escribir el LAS filtrado, ya que
 clona el header y llama a `update_header()` automáticamente.
+
+**2026-09-18 — Un refactor de `AtlasConfig` borró métodos que los instaladores seguían llamando.**
+El commit `8f77675` reemplazó `register_mcp/unregister_mcp/register_skill/unregister_skill/
+set_mcp_active` por `set_mcp/remove_mcp/set_skill/remove_skill` en
+`atlas_ai/tools/config_store.py`, pero `mcp_mgr.add_mcp`, `resources.add_skill*` y los
+handlers de `console.py` siguieron llamando a los nombres viejos: instalar/quitar un MCP o
+skill (CLI y WebUI) fallaba con `AttributeError`. Solo lo destapó un test que ya estaba
+roto. **Lección:** al renombrar/eliminar métodos de una clase de configuración, busca
+todos los llamadores (`grep` del nombre) y corre la suite completa antes de commitear;
+un test rojo preexistente es una señal, no ruido. Se restauraron los métodos como
+envoltorios de los nuevos.
+
+**2026-09-18 — Un test que escribe en `logs_dir()` sin aislar el perfil pisa los logs REALES.**
+`test_logs_endpoint_tail` hacía `write_text` sobre `~/.atlasai/logs/system.log` (el del
+usuario) porque no fijaba `ATLAS_AI_HOME`. **Lección:** todo test que toque rutas del perfil
+(`logs_dir`, `user_home`, `reports_dir`...) debe hacer
+`monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))` antes de importar/usar la ruta.
