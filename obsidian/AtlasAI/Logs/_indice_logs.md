@@ -25,3 +25,13 @@
 - [[20260815_211451_init_quitar_paso_obsidian]] — init_quitar_paso_obsidian (ok) · 2026-08-15 21:14
 - [[20260815_212647_fix_graphify_install]] — fix_graphify_install (ok) · 2026-08-15 21:26
 - [[20260815_222849_multiplataforma_auditoria]] — multiplataforma_auditoria (ok) · 2026-08-15 22:28
+- [[20260916_resiliencia_gateway_y_multiplataforma]] — fix reconexión backends + backoff + circuit breaker + selector de carpetas multiplataforma (ok) · 2026-09-16
+- [[20260916_fases_2_a_8_plan_desarrollo]] — EventBus/JobOrchestrator + reportes PDF + sandbox hardening + LiDAR/RS/ODM MCPs + memory search/archive (ok) · 2026-09-16
+- [[20260916_arcgis_pro_wire_in_y_fases_4_7]] — ArcGIS Pro MCP completado y registrado + CLI (doctor/memory) + observabilidad (gateway_health) (ok) · 2026-09-16
+- [[20260916_arcgis_rewrite_workflow_view_y_limpieza]] — ArcGIS Pro reescrito 100% original (licencia) + vista de workflow en WebUI + limpieza de código muerto (ok) · 2026-09-16
+- [[20260916_cierre_fases_4_7_y_prueba_lidar_real]] — `atlas-ai gateway status` (CLI) + stats agregadas en dashboard WebUI + LiDAR probado con nube de puntos real (ok) · 2026-09-16
+- [[20260916_lidar_webui_y_diagrama_workflow]] — LiDAR gestionable desde la WebUI (subida + filter_points) + diagrama de workflow en tiempo real (Fase 2.3) (ok) · 2026-09-16
+- [[20260916_auto_config_qgis_arcgis_y_arcgis_real]] — auto-configuración QGIS/ArcGIS Pro + fix de timeout + primera conexión real a ArcGIS Pro 3.3 (ok) · 2026-09-16
+- [[20260916_fix_hotreload_env_vars]] — fix real: atlas_reload ahora propaga cambios de .env a backends ya conectados (ARCGIS_MCP_ALLOWED_ROOTS) (ok) · 2026-09-16
+- [[20260917_lidar_pdal_preview_checkboxes]] — PDAL opcional (SMRF/PMF) + previsualización visual + selección por checkbox en LiDAR (ok) · 2026-09-17
+- [[20260917_000141_validar_scriptcheck_arcpy_env]] — validar_script:check_arcpy_env (ok) · 2026-09-17 00:01

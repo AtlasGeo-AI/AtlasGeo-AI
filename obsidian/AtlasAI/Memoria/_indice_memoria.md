@@ -14,3 +14,4 @@
 - [[init_quitar_paso_obsidian]] — init_quitar_paso_obsidian
 - [[fix_graphify_install]] — fix_graphify_install
 - [[multiplataforma_auditoria]] — multiplataforma_auditoria
+- [[errores_frecuentes]] — patrones de error a no repetir (orden reconexión, escape PowerShell)

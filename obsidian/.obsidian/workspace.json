@@ -182,8 +182,16 @@
       "markitdown:Convert to Markdown": false
     }
   },
-  "active": "d10bc8bd26ca92cb",
+  "active": "dff2da07a7c606ef",
   "lastOpenFiles": [
+    "AtlasAI/Logs/20260917_lidar_pdal_preview_checkboxes.md",
+    "AtlasAI/Logs/20260917_000141_validar_scriptcheck_arcpy_env.md",
+    "AtlasAI/Logs/20260916_fix_hotreload_env_vars.md",
+    "AtlasAI/Logs/20260916_fix_hotreload_env_vars.md.tmp.19956.904919042a64",
+    "AtlasAI/Memoria/errores_frecuentes.md.tmp.19956.629070c833d4",
+    "AtlasAI/Logs/20260916_auto_config_qgis_arcgis_y_arcgis_real.md",
+    "AtlasAI/Logs/20260916_lidar_webui_y_diagrama_workflow.md",
+    "AtlasAI/Logs/20260916_lidar_webui_y_diagrama_workflow.md.tmp.19956.8b72bfd12695",
     "2026-08-16.md",
     "AtlasAI/Memoria/PDAL-Nubes-de-Puntos.md",
     "AtlasAI/Memoria/resumen_sig.md",
@@ -206,19 +214,11 @@
     "AtlasAI/Logs/2026-08-11-consulta-sqlite-peliculas-revenue.md",
     "AtlasAI/Docs/_indice_docs.md",
     "AtlasAI/Docs",
-    "AtlasAI/Bienvenida.md",
-    "AtlasAI/Scripts/_indice_scripts.md",
-    "index.md",
-    "AtlasAI/Logs/20260810_221009_prueba_gateway_phase3.md",
-    "Atlas/docs/doc_prueba/_indice.md",
     "Atlas/docs/doc_prueba",
     "Atlas/docs",
     "Atlas",
     "AtlasAI/Memoria",
     "AtlasAI/Scripts",
-    "AtlasAI/Logs",
-    "AtlasAI",
-    "AtlasAI_Memory",
-    "AtlasAI/scripts"
+    "AtlasAI/Logs"
   ]
 }
