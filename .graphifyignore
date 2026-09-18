@@ -2,6 +2,7 @@
 obsidian/
 skills/
 **/__pycache__/
+**/__init__.py
 
 # Ignore .github
 **/.github/
