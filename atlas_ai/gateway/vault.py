@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -300,6 +301,88 @@ class VaultManager:
             "index": str(index),
             "section_count": len(sections),
         }
+
+    # ------------------------------------------------- Archivado (Fase 8.1)
+
+    async def archive_old_logs(self, older_than_days: int = 30) -> int:
+        """Comprime logs antiguos de Logs/ a un .zip en Logs/_archivo/.
+
+        Recorre `self.logs_dir` (notas .md de nivel superior, excluye índices
+        `_indice_*` y la propia carpeta `_archivo/`) y selecciona las que su
+        `mtime` supera `older_than_days`. Las agrupa en un único
+        `archive_YYYYMMDD.zip` (fecha de ejecución; si ya existe de una corrida
+        anterior el mismo día, se le añaden entradas) y SOLO borra los .md
+        originales después de confirmar que el zip quedó íntegro
+        (`zipfile.is_zipfile` + `testzip`). Actualiza `_indice_logs.md`
+        quitando las entradas `[[stem]]` ya archivadas y deja una nota con la
+        ruta del zip (nunca deja wikilinks rotos).
+
+        Idempotente: si no hay nada que archivar retorna 0 sin tocar el disco.
+        Nunca toca `Memoria/` ni `Scripts/` — solo `Logs/`.
+
+        Retorna el número de archivos comprimidos.
+        """
+        logs_dir = self.logs_dir
+        if not logs_dir.is_dir():
+            return 0
+
+        cutoff = datetime.now().timestamp() - older_than_days * 86400
+        candidates = sorted(
+            p for p in logs_dir.glob("*.md")
+            if p.is_file() and not p.name.startswith("_") and p.stat().st_mtime < cutoff
+        )
+        if not candidates:
+            return 0
+
+        archive_subdir = logs_dir / "_archivo"
+        archive_subdir.mkdir(parents=True, exist_ok=True)
+        zip_path = archive_subdir / f"archive_{datetime.now().strftime('%Y%m%d')}.zip"
+        mode = "a" if zip_path.exists() else "w"
+
+        with zipfile.ZipFile(zip_path, mode, zipfile.ZIP_DEFLATED) as zf:
+            already = set(zf.namelist()) if mode == "a" else set()
+            for p in candidates:
+                if p.name not in already:
+                    zf.write(p, arcname=p.name)
+
+        # Nunca borrar sin antes confirmar que el zip quedó íntegro.
+        if not zipfile.is_zipfile(zip_path):
+            self.logger.error(f"[vault] archivado abortado: zip inválido en {zip_path}")
+            return 0
+        with zipfile.ZipFile(zip_path) as zf:
+            bad_entry = zf.testzip()
+            archived_names = set(zf.namelist())
+        if bad_entry is not None:
+            self.logger.error(f"[vault] archivado abortado: entrada corrupta '{bad_entry}' en {zip_path}")
+            return 0
+
+        archived_stems: list[str] = []
+        for p in candidates:
+            if p.name in archived_names:
+                archived_stems.append(p.stem)
+                p.unlink(missing_ok=True)
+
+        if archived_stems:
+            self._prune_log_index(archived_stems, zip_path)
+            self.logger.info(
+                f"[vault] archivado {len(archived_stems)} logs (> {older_than_days} días) en {zip_path}"
+            )
+        return len(archived_stems)
+
+    def _prune_log_index(self, archived_stems: list[str], zip_path: Path) -> None:
+        """Quita del índice de Logs las entradas ya archivadas (sin wikilinks
+        rotos) y deja una nota apuntando al .zip."""
+        index = self._index_path("logs")
+        if not index.exists():
+            return
+        lines = index.read_text(encoding="utf-8").splitlines()
+        kept = [ln for ln in lines if not any(f"[[{stem}]]" in ln for stem in archived_stems)]
+        try:
+            rel_zip = zip_path.relative_to(self.logs_dir).as_posix()
+        except ValueError:
+            rel_zip = str(zip_path)
+        kept.append(f"- Archivado: {len(archived_stems)} notas -> `{rel_zip}` ({_now()})")
+        index.write_text("\n".join(kept) + "\n", encoding="utf-8")
 
     @staticmethod
     def _split_markdown(content: str) -> list[tuple[str, str]]:
