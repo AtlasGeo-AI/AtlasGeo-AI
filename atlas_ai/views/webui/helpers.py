@@ -115,7 +115,6 @@ def icons_svg(name: str) -> str:
 def pending_alerts(state: dict[str, Any]) -> list[dict[str, str]]:
     """Calcula la lista de elementos pendientes de configuración o instalación."""
     s = state.get("system") or {}
-    ob = state.get("obsidian") or {}
     g = state.get("graphify") or {}
     pgs = state.get("postgis_conns") or []
     alerts: list[dict[str, str]] = []
@@ -134,18 +133,7 @@ def pending_alerts(state: dict[str, Any]) -> list[dict[str, str]]:
             "level": "warn",
         })
 
-    # 2. Obsidian API Token / URL
-    if not ob.get("token_set") or not ob.get("url"):
-        alerts.append({
-            "key": "obsidian",
-            "icon": "key",
-            "title": "Obsidian: API Key / Token pendiente",
-            "desc": (
-                'Falta configurar la URL y/o API key del plugin Local REST API en la pestaña '
-                '<b>Sistema</b> para habilitar la memoria a largo plazo de AtlasAI.'
-            ),
-            "level": "warn",
-        })
+    # 2. (Obsidian ya NO es requisito: la memoria vive en el cerebro propio de Atlas.)
 
     # 3. PostGIS
     if not pgs:

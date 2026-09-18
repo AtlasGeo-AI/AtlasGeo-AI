@@ -196,6 +196,7 @@ function bindView() {
       workspace: b.dataset.workspace,
       platform: b.dataset.platform,
       active: b.dataset.active,
+      path: b.dataset.path,
     });
   }));
   $('#view').querySelectorAll('[data-pick]').forEach(el => el.addEventListener('click', async () => {
@@ -669,12 +670,12 @@ async function refresh() {
 }
 function bindChips() {
   const el = $('#chips'); if (!el) return;
-  const g = state.graphify || {}, s = state.system || {}, ob = state.obsidian || {};
+  const g = state.graphify || {}, s = state.system || {}, ext = state.external_notes || [];
   el.innerHTML =
     `<span class="chip ${s.uv ? 'ok' : 'no'}">uv ${s.uv ? 'ok' : 'no'}</span>` +
     `<span class="chip ${g.available ? 'ok' : 'no'}">graphify ${g.available ? 'ok' : 'no'}</span>` +
     `<span class="chip ${s.git ? 'ok' : 'no'}">git ${s.git ? 'ok' : 'no'}</span>` +
-    `<span class="chip ${ob.token_set ? 'ok' : 'no'}">obsidian ${ob.token_set ? 'conexo' : 'no'}</span>`;
+    `<span class="chip ${ext.length ? 'ok' : 'no'}">notas externas ${ext.length || 'no'}</span>`;
 }
 
 /* ----------------------------- Modal ------------------------------------- */

@@ -439,6 +439,28 @@ async def h_remove_postgis(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"Conexión PostGIS '{p['name']}': {rep['estado']}")
 
 
+async def h_connect_notes(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.brain import external
+
+    path = (p.get("path") or "").strip().strip('"')
+    if not path:
+        raise SystemExit("indica la carpeta de tus notas (.md)")
+    rep = await asyncio.to_thread(external.connect, path)
+    if rep["estado"] != "conectada":
+        raise SystemExit(f"{rep['estado']}: {rep.get('aviso') or rep['path']}")
+    job.emit("ok", f"Notas conectadas (solo lectura): {rep['path']} · {rep['notas']} nota(s)")
+    job.emit("out", "Atlas podrá buscarlas y leerlas; nunca las modifica ni las copia al cerebro.")
+
+
+async def h_disconnect_notes(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.brain import external
+
+    rep = await asyncio.to_thread(external.disconnect, (p.get("path") or "").strip())
+    if rep["estado"] != "desconectada":
+        raise SystemExit(f"{rep['estado']}: {rep['path']}")
+    job.emit("ok", f"Notas desconectadas: {rep['path']}")
+
+
 async def h_set_obsidian(job: "Job", p: dict[str, Any]) -> None:
     config = AtlasConfig()
     url = p.get("url", "")
@@ -988,6 +1010,8 @@ HANDLERS: dict[str, Any] = {
     "add-postgis": h_add_postgis,
     "remove-postgis": h_remove_postgis,
     "set-obsidian": h_set_obsidian,
+    "connect-notes": h_connect_notes,
+    "disconnect-notes": h_disconnect_notes,
     "project-resume": h_project_resume,
     "project-remove": h_project_remove,
     "lidar-info": h_lidar_info,
@@ -1033,6 +1057,8 @@ TITLES: dict[str, str] = {
     "add-postgis": "Registrar PostGIS",
     "remove-postgis": "Eliminar PostGIS",
     "set-obsidian": "Guardar Obsidian",
+    "connect-notes": "Conectar notas externas",
+    "disconnect-notes": "Desconectar notas externas",
     "project-resume": "Retomar proyecto",
     "project-remove": "Quitar proyecto",
     "lidar-info": "Info LiDAR (LAS/LAZ)",
@@ -1178,6 +1204,7 @@ def state() -> dict[str, Any]:
                  for k, v in mcp_mgr.list_mcps(config).items()],
         "obsidian": {"url": config.get_obsidian().get("url", ""),
                      "token_set": bool(config.get_obsidian().get("token", ""))},
+        "external_notes": config.load().get("external_notes", []),
         "use_mcps": config.get_use_mcps(),
         "workspaces": [
             {"name": k, "path": v.get("path", ""), "counts": v.get("counts", {}),
