@@ -880,11 +880,11 @@ def _cmd_gateway(args) -> None:
 
 
 def _cmd_gateway_status(_args) -> None:
-    """Backends up/down + actividad reciente, reconstruido de gateway.log.
+    """Backends, llamadas en ejecución, jobs y actividad reciente.
 
     El gateway (atlas-gateway) corre en un proceso separado de esta CLI, sin
     memoria compartida (ver obsidian/AtlasAI/Memoria/errores_frecuentes.md) —
-    por eso esto LEE el log en vez de consultar un JobOrchestrator en vivo.
+    por eso esto LEE el JSONL de eventos (core/activity_store.py).
     """
     from atlas_ai.tools.gateway_activity import gateway_activity
 

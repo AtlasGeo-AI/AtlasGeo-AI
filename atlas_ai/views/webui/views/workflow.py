@@ -5,7 +5,7 @@
 #   desarrollo). El gateway corre en un proceso separado de la WebUI (ver
 #   obsidian/AtlasAI/Memoria/errores_frecuentes.md) — el diagrama se alimenta
 #   con polling de /api/gateway/activity (definido sobre gateway_activity(),
-#   que lee gateway.log) en vez de un canal push nuevo. Sin LLM.
+#   que lee el JSONL de eventos del gateway: core/activity_store.py). Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento (contenedor + JS de polling en app.js)"}
 # DEPENDENCIES: [views.webui.helpers, registry, tools.gateway_activity]
@@ -33,10 +33,19 @@ def render(state: dict[str, Any]) -> str:
     return f"""
 <div class="card" style="margin-bottom:16px">
   <h3>Diagrama en vivo</h3>
-  <p class="sub">Gateway ↔ backends MCP ↔ LLM. Se actualiza solo cada 3s leyendo gateway.log
-    (el gateway corre en otro proceso — no hay un canal push entre ellos).</p>
+  <p class="sub">LLM → Gateway → backends MCP. Ámbar = ejecutando ahora, verde = ok, rojo = error/caído.
+    Se actualiza cada 1.5 s desde el registro de eventos del gateway (proceso aparte).</p>
   {empty_html}
   <div id="workflow-diagram" style="margin-top:12px"></div>
+</div>
+<div class="card" style="margin-bottom:16px">
+  <h3>En ejecución ahora</h3>
+  <div id="workflow-running"></div>
+</div>
+<div class="card" style="margin-bottom:16px">
+  <h3>Jobs y pasos</h3>
+  <p class="sub">Validación de scripts, reportes y demás trabajos con seguimiento paso a paso.</p>
+  <div id="workflow-jobs"></div>
 </div>
 <div class="card">
   <h3>Actividad reciente</h3>

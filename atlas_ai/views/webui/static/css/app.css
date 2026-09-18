@@ -333,6 +333,19 @@ body.console-open main{padding-bottom:340px}
 /* Workflow en vivo (Fase 2.3): pulso en aristas con actividad reciente */
 @keyframes wf-pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
 .wf-pulse{ animation: wf-pulse 1.1s ease-in-out infinite; }
+@keyframes wf-dash { to { stroke-dashoffset: -20; } }
+.wf-flow{ stroke-dasharray: 6 4; animation: wf-dash .7s linear infinite; }
+@keyframes wf-blink { 0%,100%{opacity:1} 50%{opacity:.25} }
+.wf-run{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.wf-dot{width:9px;height:9px;border-radius:50%;background:#f59e0b;animation:wf-blink 1s ease-in-out infinite}
+.wf-job{padding:10px 0;border-bottom:1px solid var(--line)}
+.wf-steps{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px}
+.wf-arrow{color:var(--muted,#9ca3af)}
+.wf-step,.wf-badge{font-size:11px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);background:var(--card-high)}
+.wf-step.wf-running,.wf-badge.wf-running{background:#fef3c7;border-color:#f59e0b;color:#92400e;animation:wf-blink 1s ease-in-out infinite}
+.wf-step.wf-success,.wf-badge.wf-success{background:#dcfce7;border-color:#16a34a;color:#166534}
+.wf-step.wf-error,.wf-badge.wf-error{background:#fee2e2;border-color:#dc2626;color:#991b1b}
+.wf-step.wf-pending{opacity:.6}
 
 /* Vista LiDAR: previsualización de clasificación (canvas) + selección por clase */
 .lidar-canvas{width:100%;max-width:640px;height:auto;aspect-ratio:640/420;
