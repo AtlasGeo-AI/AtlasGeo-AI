@@ -22,6 +22,7 @@ SOURCE_TYPES: dict[str, list[str]] = {
     "memoria": ["lesson", "error", "note", "concept"],
     "docs": ["doc", "note"],
     "learning": [],
+    "external": [],
 }
 
 
@@ -54,7 +55,11 @@ def search_memory_sync(query: str, sources: list[str] | None = None, limit: int 
         else:
             types.update(SOURCE_TYPES.get(s, []))
     layers = ("learning",) if only_learning else ("learning", "base")
-    results = brain.search(query, layers=layers, limit=limit, types=types or None)
+    results = [] if wanted == ["external"] else brain.search(query, layers=layers, limit=limit, types=types or None)
+    if "external" in wanted or sources is None:
+        from atlas_ai.brain.external import search_external
+
+        results = sorted([*results, *search_external(query, limit=limit)], key=lambda n: -n["score"])[:limit]
     return [
         {"source": n["type"], "layer": n["layer"], "id": n["id"], "path": n["id"], "title": n["title"],
          "snippet": (n.get("summary") or n.get("body", ""))[:200], "score": n["score"]}

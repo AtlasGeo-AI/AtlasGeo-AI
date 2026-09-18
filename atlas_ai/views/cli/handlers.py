@@ -507,6 +507,28 @@ def _cmd_brains(args) -> None:
                 print(f"  {ux.bold(sid):<28} {ux.dim(str(meta.get('destino') or meta.get('origen', '')))}")
         print()
         return
+    if args.action == "import-obsidian":
+        from atlas_ai.brain.importer import import_markdown
+
+        rep = import_markdown(args.ruta, layer=args.capa)
+        if "error" in rep:
+            print(ux.err(rep["error"]))
+        else:
+            print(ux.ok(f"Importados {rep['nodos']} nodos y {rep['aristas']} enlaces a la capa {rep['layer']}"))
+            print(ux.dim("  " + ", ".join(f"{k}={v}" for k, v in sorted(rep["por_tipo"].items()))))
+        print()
+        return
+    if args.action in ("connect-obsidian", "disconnect-obsidian"):
+        from atlas_ai.brain import external
+
+        rep = (external.connect if args.action == "connect-obsidian" else external.disconnect)(args.ruta)
+        ok = rep["estado"] in ("conectada", "desconectada")
+        print((ux.ok if ok else ux.warn)(f"{rep['estado']}: {rep['path']}"
+                                         + (f" ({rep['notas']} notas)" if "notas" in rep else "")))
+        if rep.get("aviso"):
+            print(ux.dim("  " + rep["aviso"]))
+        print()
+        return
     if args.action == "stats":
         from atlas_ai.tools.script_registry import learning_stats
 
