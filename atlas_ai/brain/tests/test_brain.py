@@ -199,3 +199,10 @@ def test_stats_y_recent(tmp_path):
 def test_slugify():
     assert slugify("Reproyección Ñandú!") == "reproyeccion_nandu"
     assert slugify("") == "sin_titulo"
+
+
+def test_seq_cabe_en_un_entero_seguro_de_javascript(tmp_path):
+    """La WebUI compara seq desde JS: por encima de 2**53 perderia precision y repetiria nodos."""
+    s = _store(tmp_path)
+    n = s.upsert_node(type="note", title="a")
+    assert n["seq"] < 2**53
