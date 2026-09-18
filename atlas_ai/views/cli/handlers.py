@@ -940,6 +940,38 @@ def _cmd_gateway_status(_args) -> None:
     print()
 
 
+def _cmd_capabilities(args) -> None:
+    """Cobertura de tareas GIS por tools (o búsqueda de la tool para una tarea)."""
+    from atlas_ai.tools.capabilities import coverage_report, find_tool_for_task
+
+    ux.enable_ansi()
+    print(ux.rule("Capacidades de Atlas"))
+    if args.query:
+        matches = find_tool_for_task(" ".join(args.query), limit=6)
+        if not matches:
+            print(ux.warn("Sin coincidencias en el catálogo."))
+        for m in matches:
+            line = f"{m['task']}  ->  {m['mcp']}.{m['tool']}" if m["status"] == "available" else f"{m['task']}  ->  (gap)"
+            print(ux.ok(line) if m["status"] == "available" else ux.warn(line))
+            if m["hint"]:
+                print(f"    {ux.dim(m['hint'])}")
+        print()
+        return
+    rep = coverage_report()
+    if args.gaps:
+        print(f"\n  {ux.bold('Tareas sin tool (' + str(len(rep['gaps'])) + ')')}")
+        for g in rep["gaps"]:
+            print(ux.warn(f"[{g['domain']}] {g['task']}"))
+            print(f"    {ux.dim(g['hint'])}")
+        print()
+        return
+    print(f"\n  Cobertura: {rep['available']}/{rep['total_tasks']} tareas ({rep['coverage_pct']}%)\n")
+    for dom, d in sorted(rep["by_domain"].items()):
+        print(f"  {dom:<16} {d['available']}/{d['total']}")
+    print(ux.dim("\n  atlas-ai capabilities --gaps   para ver lo que falta"))
+    print()
+
+
 def _cmd_report(args) -> None:
     """Genera el reporte profesional de un job (o lista los reportes). Sin LLM."""
     from atlas_ai.paths import reports_dir

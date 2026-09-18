@@ -21,12 +21,17 @@ adicionales — verde/SWIR — y quedan fuera de esta primera versión).
 
 from __future__ import annotations
 
+import asyncio
 import os
-from typing import Any
+from typing import Any, Callable
 
 from mcp.server.fastmcp import FastMCP
 
 from atlas_ai.builtin_mcps import get_logger
+from atlas_ai.builtin_mcps.geo_env import use_bundled_geo_data
+
+# PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios.
+use_bundled_geo_data()
 
 log = get_logger("remote-sensing-mcp", server_name="remote_sensing")
 
@@ -85,7 +90,8 @@ async def search_stac(
     `date_start`/`date_end` en formato ISO 8601 (ej. "2024-01-01"). Filtra por
     `eo:cloud_cover` menor a `max_cloud_cover`. Devuelve una lista de items con
     id, fecha, cobertura de nubes y las URLs de sus assets (bandas) — usa esas
-    URLs como entrada de `compute_index`.
+    URLs como entrada de `download_assets` (recorta al área de interés) y luego
+    `compute_spectral_index`.
     """
     if not _PYSTAC_AVAILABLE:
         return [{"error": "No se puede buscar en STAC. " + _PYSTAC_ERROR}]
@@ -136,7 +142,7 @@ async def compute_index(
     guarda el resultado como GeoTIFF de una banda en `output_path` (si se
     omite, se genera junto a `red_band_path` con sufijo `_<index>.tif`) y
     devuelve estadísticas (mínimo, máximo, media, píxeles nodata). Índices que
-    requieren bandas adicionales (NDWI, NBR, EVI) NO están implementados aún.
+    requieren bandas adicionales (NDWI, NBR, EVI...) usa `compute_spectral_index`.
     """
     if not _RASTERIO_AVAILABLE:
         return {"error": "No se puede calcular el índice. " + _RASTERIO_ERROR}
@@ -207,6 +213,317 @@ async def compute_index(
 def _default_index_output(red_band_path: str, index: str) -> str:
     base, _ext = os.path.splitext(red_band_path)
     return f"{base}_{index}.tif"
+
+
+# ------------------------------------------------------------------------------
+# F4: índices con más bandas, descarga recortada, recorte y detección de cambios.
+# Cada tool delega en una función plana `_xxx_impl` (sin async/MCP) para poder
+# probarla y reutilizarla sin levantar el servidor.
+# ------------------------------------------------------------------------------
+
+_REMOTE_PREFIXES = ("http://", "https://", "s3://", "/vsicurl/")
+
+def _nd(a: "np.ndarray", b: "np.ndarray") -> "np.ndarray":
+    return (a - b) / (a + b)
+
+
+# nombre -> (bandas requeridas, función sobre arrays float32 por nombre de banda)
+_INDEX_SPECS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any]], Any]]] = {
+    "ndvi": (("nir", "red"), lambda b: _nd(b["nir"], b["red"])),
+    "savi": (("nir", "red"), lambda b: ((b["nir"] - b["red"]) / (b["nir"] + b["red"] + 0.5)) * 1.5),
+    "ndwi": (("green", "nir"), lambda b: _nd(b["green"], b["nir"])),
+    "mndwi": (("green", "swir"), lambda b: _nd(b["green"], b["swir"])),
+    "ndmi": (("nir", "swir"), lambda b: _nd(b["nir"], b["swir"])),
+    "nbr": (("nir", "swir"), lambda b: _nd(b["nir"], b["swir"])),
+    "ndre": (("nir", "rededge"), lambda b: _nd(b["nir"], b["rededge"])),
+    "evi": (("nir", "red", "blue"),
+            lambda b: 2.5 * (b["nir"] - b["red"]) / (b["nir"] + 6 * b["red"] - 7.5 * b["blue"] + 1)),
+}
+
+
+def _is_readable(path: str) -> bool:
+    return os.path.isfile(path) or path.startswith(_REMOTE_PREFIXES)
+
+
+def _deps_error() -> str | None:
+    if not _RASTERIO_AVAILABLE:
+        return _RASTERIO_ERROR
+    if not _NUMPY_AVAILABLE:
+        return _NUMPY_ERROR
+    return None
+
+
+def _evaluate_index(index: str, bands: dict[str, "np.ndarray"]) -> "np.ndarray":
+    """Evalúa la fórmula del índice sobre las bandas ya cargadas."""
+    _, formula = _INDEX_SPECS[index]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return formula(bands)
+
+
+def _compute_spectral_index_impl(
+    index: str,
+    bands: dict[str, str],
+    output_path: str = "",
+    scale: float = 1.0,
+    offset: float = 0.0,
+) -> dict[str, Any]:
+    err = _deps_error()
+    if err:
+        return {"error": "No se puede calcular el índice. " + err}
+    idx = index.strip().lower()
+    if idx not in _INDEX_SPECS:
+        return {"error": f"Índice '{index}' no soportado. Soportados: {sorted(_INDEX_SPECS)}."}
+    required = _INDEX_SPECS[idx][0]
+    missing = [b for b in required if b not in bands]
+    if missing:
+        return {"error": f"El índice {idx} necesita las bandas {list(required)}; faltan {missing}."}
+    for name in required:
+        if not _is_readable(bands[name]):
+            return {"error": f"No existe el archivo de la banda '{name}': {bands[name]}"}
+
+    try:
+        arrays: dict[str, Any] = {}
+        profile = None
+        for name in required:
+            with rasterio.open(bands[name]) as src:
+                arrays[name] = src.read(1).astype("float32") * scale + offset
+                if profile is None:
+                    profile = src.profile.copy()
+        shapes = {n: a.shape for n, a in arrays.items()}
+        if len(set(shapes.values())) != 1:
+            return {"error": f"Las bandas tienen tamaños distintos: {shapes}. Recórtalas a la misma grilla."}
+
+        result = _evaluate_index(idx, arrays).astype("float32")
+        result = np.where(np.isfinite(result), result, np.nan).astype("float32")
+
+        first = bands[required[0]]
+        out_path = output_path or _default_index_output(
+            first if os.path.isfile(first) else os.path.join(os.getcwd(), "band"), idx
+        )
+        profile.update(dtype="float32", count=1, nodata=float("nan"), driver="GTiff")
+        profile.pop("photometric", None)
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+        with rasterio.open(out_path, "w", **profile) as dst:
+            dst.write(result, 1)
+
+        valid = result[~np.isnan(result)]
+        return {
+            "index": idx,
+            "bands_used": {n: bands[n] for n in required},
+            "output_path": out_path,
+            "shape": list(result.shape),
+            "min": round(float(valid.min()), 4) if valid.size else None,
+            "max": round(float(valid.max()), 4) if valid.size else None,
+            "mean": round(float(valid.mean()), 4) if valid.size else None,
+            "nodata_pixel_count": int(np.isnan(result).sum()),
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[remote_sensing] error en compute_spectral_index({idx}): {exc}")
+        return {"error": f"Falló el cálculo del índice: {exc}"}
+
+
+@mcp.tool()
+async def compute_spectral_index(
+    index: str,
+    bands: dict[str, str],
+    output_path: str = "",
+    scale: float = 1.0,
+    offset: float = 0.0,
+) -> dict[str, Any]:
+    """Calcula un índice espectral con las bandas que necesite y lo guarda como GeoTIFF.
+
+    Índices: ndvi, savi (red+nir), ndwi/mndwi (green+nir | green+swir), ndmi/nbr
+    (nir+swir), ndre (nir+rededge), evi (nir+red+blue). `bands` mapea el nombre de
+    cada banda a su ruta (o URL COG), p. ej. {"nir": "B08.tif", "red": "B04.tif"}.
+    Todas deben compartir grilla (usa clip_raster/download_assets con el mismo bbox).
+    `scale`/`offset` convierten DN a reflectancia si hace falta (Sentinel-2 L2A
+    posterior a 2022: scale=0.0001, offset=-0.1) — importante para EVI/SAVI.
+    """
+    return await asyncio.to_thread(_compute_spectral_index_impl, index, bands, output_path, scale, offset)
+
+
+def _clip_to_bbox(src_path: str, out_path: str, bbox: list[float] | None, bbox_crs: str) -> dict[str, Any]:
+    """Lee un raster (local o URL COG) y escribe un GeoTIFF; con bbox solo baja esa ventana."""
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window
+    from rasterio.windows import transform as window_transform
+
+    with rasterio.open(src_path) as src:
+        if bbox is None:
+            window = Window(0, 0, src.width, src.height)
+        else:
+            bounds = transform_bounds(bbox_crs, src.crs, *bbox) if src.crs else tuple(bbox)
+            window = src.window(*bounds).round_offsets().round_lengths()
+            window = window.intersection(Window(0, 0, src.width, src.height))
+            if window.width < 1 or window.height < 1:
+                raise ValueError("el bbox no se solapa con el raster")
+        data = src.read(window=window)
+        profile = src.profile.copy()
+        profile.update(
+            driver="GTiff", height=int(window.height), width=int(window.width),
+            transform=window_transform(window, src.transform), compress="deflate", tiled=False,
+        )
+        profile.pop("blockxsize", None)
+        profile.pop("blockysize", None)
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+    with rasterio.open(out_path, "w", **profile) as dst:
+        dst.write(data)
+    return {"output_path": out_path, "shape": [int(window.height), int(window.width)],
+            "size_bytes": os.path.getsize(out_path)}
+
+
+def _clip_raster_impl(
+    input_path: str, output_path: str, bbox: list[float], bbox_crs: str = "EPSG:4326"
+) -> dict[str, Any]:
+    err = _deps_error()
+    if err:
+        return {"error": "No se puede recortar el raster. " + err}
+    if len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
+        return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max."}
+    if not _is_readable(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if os.path.abspath(input_path) == os.path.abspath(output_path):
+        return {"error": "output_path no puede ser el archivo de entrada (nunca se sobrescriben originales)."}
+    try:
+        return {"input_path": input_path, "bbox": bbox, "bbox_crs": bbox_crs,
+                **_clip_to_bbox(input_path, output_path, bbox, bbox_crs)}
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[remote_sensing] error en clip_raster({input_path}): {exc}")
+        return {"error": f"Falló el recorte: {exc}"}
+
+
+@mcp.tool()
+async def clip_raster(
+    input_path: str, output_path: str, bbox: list[float], bbox_crs: str = "EPSG:4326"
+) -> dict[str, Any]:
+    """Recorta un raster (archivo o URL COG) por `bbox=[minx,miny,maxx,maxy]` y guarda un
+    GeoTIFF nuevo. `bbox_crs` es el CRS del bbox (default WGS84); se reproyecta solo al
+    CRS del raster. Con URLs COG solo se descarga la ventana pedida (rápido y liviano)."""
+    return await asyncio.to_thread(_clip_raster_impl, input_path, output_path, bbox, bbox_crs)
+
+
+def _download_assets_impl(
+    assets: dict[str, str],
+    output_dir: str,
+    bbox: list[float] | None = None,
+    bbox_crs: str = "EPSG:4326",
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    err = _deps_error()
+    if err:
+        return {"error": "No se puede descargar. " + err}
+    if not assets:
+        return {"error": "indica 'assets': {nombre_banda: url_o_ruta} (salen de search_stac)."}
+    if bbox is not None and (len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]):
+        return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max."}
+
+    results: dict[str, Any] = {}
+    for name, href in assets.items():
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name)
+        out_path = os.path.join(output_dir, f"{safe}.tif")
+        if os.path.exists(out_path) and not overwrite:
+            results[name] = {"status": "omitido", "output_path": out_path,
+                             "note": "ya existe (overwrite=false)"}
+            continue
+        try:
+            results[name] = {"status": "ok", **_clip_to_bbox(href, out_path, bbox, bbox_crs)}
+        except Exception as exc:  # noqa: BLE001
+            log.error(f"[remote_sensing] descarga de '{name}' falló: {exc}")
+            results[name] = {"status": "error", "error": str(exc)}
+    ok = sum(1 for r in results.values() if r["status"] == "ok")
+    return {"output_dir": output_dir, "downloaded": ok, "assets": results,
+            "next_step": "usa compute_spectral_index con {banda: output_path} (misma grilla garantizada con el mismo bbox)."}
+
+
+@mcp.tool()
+async def download_assets(
+    assets: dict[str, str],
+    output_dir: str,
+    bbox: list[float] | None = None,
+    bbox_crs: str = "EPSG:4326",
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Descarga bandas de una escena STAC a GeoTIFF local, recortadas al `bbox` (WGS84).
+
+    `assets` = {nombre: href} tomado de la salida de search_stac (p. ej.
+    {"red": item["assets"]["red"], "nir": item["assets"]["nir"]}). Con `bbox` solo baja
+    la ventana del área de interés (no la escena completa). Cada banda queda en
+    `<output_dir>/<nombre>.tif`; no sobrescribe salvo overwrite=true.
+    """
+    return await asyncio.to_thread(_download_assets_impl, assets, output_dir, bbox, bbox_crs, overwrite)
+
+
+def _change_detection_impl(
+    before_path: str, after_path: str, output_path: str = "", threshold: float = 0.1
+) -> dict[str, Any]:
+    err = _deps_error()
+    if err:
+        return {"error": "No se puede detectar cambios. " + err}
+    if threshold <= 0:
+        return {"error": "threshold debe ser > 0."}
+    for label, p in (("before_path", before_path), ("after_path", after_path)):
+        if not _is_readable(p):
+            return {"error": f"No existe {label}: {p}"}
+    try:
+        with rasterio.open(before_path) as b, rasterio.open(after_path) as a:
+            if (b.height, b.width) != (a.height, a.width):
+                return {"error": f"Las fechas tienen tamaños distintos: {(b.height, b.width)} vs "
+                                 f"{(a.height, a.width)}. Recórtalas con clip_raster usando el mismo bbox."}
+            before, after = b.read(1).astype("float32"), a.read(1).astype("float32")
+            profile = b.profile.copy()
+            px_w, px_h = abs(b.transform.a), abs(b.transform.e)
+            projected = bool(b.crs and b.crs.is_projected)
+
+        diff = after - before
+        valid = np.isfinite(diff)
+        classes = np.zeros(diff.shape, dtype="float32")
+        classes[valid & (diff < -threshold)] = -1.0   # pérdida
+        classes[valid & (diff > threshold)] = 1.0     # ganancia
+        diff = np.where(valid, diff, np.nan).astype("float32")
+        classes = np.where(valid, classes, np.nan).astype("float32")
+
+        out_path = output_path or os.path.splitext(after_path if os.path.isfile(after_path) else "cambio")[0] + "_cambio.tif"
+        profile.update(dtype="float32", count=2, nodata=float("nan"), driver="GTiff")
+        profile.pop("photometric", None)
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+        with rasterio.open(out_path, "w", **profile) as dst:
+            dst.write(diff, 1)
+            dst.write(classes, 2)
+            dst.set_band_description(1, "diferencia (despues - antes)")
+            dst.set_band_description(2, "clase: -1 perdida, 0 sin cambio, 1 ganancia")
+
+        n = int(valid.sum())
+        loss, gain = int((classes == -1).sum()), int((classes == 1).sum())
+        pct = lambda k: round(100.0 * k / n, 2) if n else None  # noqa: E731
+        stats: dict[str, Any] = {
+            "output_path": out_path,
+            "bands": ["diferencia", "clase (-1 pérdida / 0 sin cambio / 1 ganancia)"],
+            "threshold": threshold,
+            "valid_pixels": n,
+            "loss_pct": pct(loss), "gain_pct": pct(gain), "no_change_pct": pct(n - loss - gain),
+            "mean_difference": round(float(np.nanmean(diff)), 4) if n else None,
+        }
+        if projected:
+            ha = px_w * px_h / 10000.0
+            stats["loss_ha"], stats["gain_ha"] = round(loss * ha, 2), round(gain * ha, 2)
+        return stats
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[remote_sensing] error en change_detection: {exc}")
+        return {"error": f"Falló la detección de cambios: {exc}"}
+
+
+@mcp.tool()
+async def change_detection(
+    before_path: str, after_path: str, output_path: str = "", threshold: float = 0.1
+) -> dict[str, Any]:
+    """Detecta cambios entre dos fechas de un mismo índice/banda (mismo tamaño de grilla).
+
+    Calcula diferencia = después - antes y clasifica: pérdida (< -threshold), sin cambio
+    y ganancia (> threshold). Guarda un GeoTIFF de 2 bandas (diferencia y clase) y
+    devuelve % de pérdida/ganancia (y hectáreas si el CRS es proyectado). Típico:
+    NDVI de dos años -> deforestación/regeneración; NDWI -> cambios de agua.
+    """
+    return await asyncio.to_thread(_change_detection_impl, before_path, after_path, output_path, threshold)
 
 
 if __name__ == "__main__":

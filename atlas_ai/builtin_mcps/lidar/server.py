@@ -39,6 +39,10 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from atlas_ai.builtin_mcps import get_logger
+from atlas_ai.builtin_mcps.geo_env import use_bundled_geo_data
+
+# PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios.
+use_bundled_geo_data()
 
 # Logging centralizado en ~/.atlasai/logs/lidar.log (prohibido loguear dentro
 # de builtin_mcps/, ver AGENTS.md).
@@ -981,6 +985,192 @@ async def las_preview(path: str, max_points: int = 30000) -> dict[str, Any]:
     nube tiene más de `max_points` puntos, se submuestrea aleatoriamente.
     """
     return await asyncio.to_thread(_las_preview_impl, path, max_points)
+
+
+# ------------------------------------------------------------------------------
+# canopy_height_model: CHM = DSM - DTM sobre UNA grilla común (F4). Hacerlo con
+# dos generate_dem separados desalinea las grillas (el DTM usa solo puntos de
+# suelo, cuyo bbox es distinto del de todos los puntos), por eso se calcula aquí.
+# ------------------------------------------------------------------------------
+
+
+def _fill_nodata_nearest(arr: "np.ndarray", nodata: float, max_iter: int = 50) -> "np.ndarray":
+    """Rellena celdas sin dato con el promedio de sus vecinas 8-conectadas
+    (dilatación iterativa, sin scipy). Deja sin dato lo que no alcance en max_iter."""
+    out = arr.copy()
+    for _ in range(max_iter):
+        empty = out == nodata
+        if not empty.any():
+            break
+        padded = np.pad(out, 1, constant_values=nodata)
+        acc = np.zeros_like(out, dtype=np.float64)
+        cnt = np.zeros_like(out, dtype=np.int64)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                nb = padded[1 + dy : 1 + dy + out.shape[0], 1 + dx : 1 + dx + out.shape[1]]
+                ok = nb != nodata
+                acc += np.where(ok, nb, 0.0)
+                cnt += ok
+        fillable = empty & (cnt > 0)
+        if not fillable.any():
+            break
+        out[fillable] = (acc[fillable] / cnt[fillable]).astype(out.dtype)
+    return out
+
+
+def _canopy_height_impl(
+    input_path: str,
+    output_path: str,
+    resolution: float = 1.0,
+    max_height: float = 120.0,
+    vegetation_threshold: float = 2.0,
+) -> dict[str, Any]:
+    """Lógica plana de `canopy_height_model` (reutilizable por la WebUI)."""
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede generar el CHM. " + " ".join(missing)}
+    if not _RASTERIO_AVAILABLE:
+        return {"error": "No se puede generar el CHM (GeoTIFF). " + _RASTERIO_ERROR}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if resolution <= 0:
+        return {"error": "resolution debe ser > 0."}
+
+    try:
+        las = laspy.read(input_path)
+        x = np.asarray(las.x, dtype=np.float64)
+        y = np.asarray(las.y, dtype=np.float64)
+        z = np.asarray(las.z, dtype=np.float64)
+        ground = np.asarray(las.classification) == 2
+        if not ground.any():
+            return {
+                "error": "La nube no tiene puntos de suelo (clase 2): corre classify_ground primero "
+                "para poder calcular el modelo de altura del dosel."
+            }
+
+        minx, maxy = float(x.min()), float(y.max())
+        cols = max(1, int(np.ceil((float(x.max()) - minx) / resolution)))
+        rows = max(1, int(np.ceil((maxy - float(y.min())) / resolution)))
+        col = np.clip(((x - minx) / resolution).astype(np.int64), 0, cols - 1)
+        row = np.clip(((maxy - y) / resolution).astype(np.int64), 0, rows - 1)
+        cell = row * cols + col
+        nodata = -9999.0
+
+        dsm = np.full(rows * cols, nodata, dtype=np.float64)
+        np.maximum.at(dsm, cell, z)  # -9999 es menor que cualquier z real razonable
+
+        sums = np.zeros(rows * cols)
+        counts = np.zeros(rows * cols, dtype=np.int64)
+        np.add.at(sums, cell[ground], z[ground])
+        np.add.at(counts, cell[ground], 1)
+        dtm = np.full(rows * cols, nodata, dtype=np.float64)
+        have = counts > 0
+        dtm[have] = sums[have] / counts[have]
+
+        dsm = dsm.reshape(rows, cols)
+        dtm = _fill_nodata_nearest(dtm.reshape(rows, cols), nodata)
+        valid = (dsm != nodata) & (dtm != nodata)
+        chm = np.where(valid, np.clip(dsm - dtm, 0.0, max_height), nodata).astype(np.float32)
+
+        crs = None
+        epsg = None
+        try:
+            crs = las.header.parse_crs()
+            if crs is not None:
+                epsg = crs.to_epsg()
+        except Exception as exc:  # noqa: BLE001
+            log.warning(f"[lidar] no se pudo parsear CRS para canopy_height_model: {exc}")
+
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        with rasterio.open(
+            output_path, "w", driver="GTiff", height=rows, width=cols, count=1, dtype="float32",
+            crs=crs, transform=from_origin(minx, maxy, resolution, resolution), nodata=nodata,
+        ) as dst:
+            dst.write(chm, 1)
+
+        heights = chm[chm != nodata]
+        veg = heights[heights >= vegetation_threshold]
+        return {
+            "input_path": input_path,
+            "output_path": output_path,
+            "resolution": resolution,
+            "shape": [rows, cols],
+            "epsg": epsg,
+            "crs_warning": None if epsg else "Sin CRS en el header LAS; el GeoTIFF se escribió sin CRS.",
+            "height_max": round(float(heights.max()), 3) if heights.size else None,
+            "height_mean": round(float(heights.mean()), 3) if heights.size else None,
+            "vegetation_threshold_m": vegetation_threshold,
+            "vegetation_cover_pct": round(100.0 * veg.size / heights.size, 2) if heights.size else None,
+            "vegetation_height_mean": round(float(veg.mean()), 3) if veg.size else None,
+            "ground_points": int(ground.sum()),
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en canopy_height_model({input_path}): {exc}")
+        return {"error": f"Falló el modelo de altura del dosel: {exc}"}
+
+
+@mcp.tool()
+async def canopy_height_model(
+    input_path: str,
+    output_path: str,
+    resolution: float = 1.0,
+    max_height: float = 120.0,
+    vegetation_threshold: float = 2.0,
+) -> dict[str, Any]:
+    """Genera el modelo de altura del dosel (CHM = DSM - DTM) como GeoTIFF sobre una
+    grilla común, más estadísticas: altura máxima/media y % de cobertura vegetal
+    (celdas >= `vegetation_threshold` m). Requiere una nube con suelo clasificado
+    (corre classify_ground antes). Los huecos del DTM se rellenan con vecinas.
+    """
+    return await asyncio.to_thread(
+        _canopy_height_impl, input_path, output_path, resolution, max_height, vegetation_threshold
+    )
+
+
+# ------------------------------------------------------------------------------
+# clip_points: recorta una nube por rectángulo (bbox en el CRS de la nube).
+# ------------------------------------------------------------------------------
+
+
+def _clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> dict[str, Any]:
+    """Lógica plana de `clip_points` (reutilizable por la WebUI)."""
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede recortar la nube. " + " ".join(missing)}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
+        return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max (en el CRS de la nube)."}
+    if os.path.abspath(input_path) == os.path.abspath(output_path):
+        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+
+    try:
+        las = laspy.read(input_path)
+        x = np.asarray(las.x, dtype=np.float64)
+        y = np.asarray(las.y, dtype=np.float64)
+        mask = (x >= bbox[0]) & (x <= bbox[2]) & (y >= bbox[1]) & (y <= bbox[3])
+        total, kept = int(mask.size), int(mask.sum())
+        if kept == 0:
+            return {"error": "El bbox no contiene ningún punto (revisa que esté en el CRS de la nube).",
+                    "cloud_bounds": [float(x.min()), float(y.min()), float(x.max()), float(y.max())]}
+        new_las = las[mask]
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        new_las.write(output_path)
+        return {"input_path": input_path, "output_path": output_path, "bbox": bbox,
+                "total_points": total, "kept_points": kept,
+                "kept_pct": round(100.0 * kept / total, 2)}
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en clip_points({input_path}): {exc}")
+        return {"error": f"Falló el recorte de la nube: {exc}"}
+
+
+@mcp.tool()
+async def clip_points(input_path: str, output_path: str, bbox: list[float]) -> dict[str, Any]:
+    """Recorta una nube LAS/LAZ por rectángulo `bbox=[minx, miny, maxx, maxy]` (en el CRS
+    de la nube) y escribe un LAS nuevo (nunca sobrescribe el original)."""
+    return await asyncio.to_thread(_clip_points_impl, input_path, output_path, bbox)
 
 
 if __name__ == "__main__":
