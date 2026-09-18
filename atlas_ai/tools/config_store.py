@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 from pathlib import Path
@@ -106,13 +107,15 @@ class AtlasConfig:
     # ------------------------------------------------------- Persistencia
 
     def load(self) -> dict[str, Any]:
+        # deepcopy: DEFAULT_CONFIG tiene dicts/listas anidados; una copia superficial los
+        # compartiría entre cargas y cada register_*/set_* mutaría el default global.
         if not self.path.exists():
-            return dict(DEFAULT_CONFIG)
+            return copy.deepcopy(DEFAULT_CONFIG)
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
-            return dict(DEFAULT_CONFIG)
-        merged = dict(DEFAULT_CONFIG)
+            return copy.deepcopy(DEFAULT_CONFIG)
+        merged = copy.deepcopy(DEFAULT_CONFIG)
         merged.update(data)
         for key in ("mcps", "skills"):
             merged.setdefault(key, {})
