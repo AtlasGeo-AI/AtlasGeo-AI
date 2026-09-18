@@ -88,8 +88,28 @@ VALIDATE_SCRIPT_SCHEMA = {
             "default": False,
             "description": "Conserva el directorio temporal del sandbox para inspección (default: se limpia).",
         },
+        "report": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Con save=true: el sistema genera solo un reporte profesional (PDF) del script y sus "
+                "productos, sin que tú lo redactes. Devuelve su ruta."
+            ),
+        },
     },
     "required": ["script", "script_id"],
+}
+
+GENERATE_JOB_REPORT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {
+            "type": "string",
+            "description": "Id del job (ver workflow/gateway status). Omítelo o 'latest' = el último trabajo.",
+        },
+        "formato": {"type": "string", "enum": ["pdf", "html"], "default": "pdf"},
+        "template": {"type": "string", "enum": ["default", "cartographic"], "default": "default"},
+    },
 }
 
 LIST_SCRIPTS_SCHEMA = {
@@ -670,7 +690,38 @@ async def _handle_validate_script(
         sandbox.clean_session_dir(Path(result.workdir))
         payload["workdir"] = "(sandbox limpio)"
 
-    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+    outputs = (payload.get("saved") or {}).get("outputs") or []
+    return {
+        "isError": False,
+        "output_files": outputs,
+        "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_generate_job_report(orch, args: dict[str, Any]) -> dict[str, Any]:
+    """Reporte automático de un job ya registrado (sin que el LLM redacte nada)."""
+    from atlas_ai.reporting.job_report import export_job_report, find_job
+
+    job = find_job(args.get("job_id"))
+    if job is None:
+        return _error(
+            f"[gateway] generate_job_report: no hay job '{args.get('job_id') or 'latest'}' registrado "
+            "(ver `atlas-ai gateway status`)"
+        )
+    try:
+        path = await export_job_report(
+            job, formato=args.get("formato", "pdf"), template=args.get("template", "default")
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] generate_job_report falló: {exc}")
+    return {
+        "isError": False,
+        "output_files": [str(path)],
+        "content": [{"type": "text", "text": json.dumps(
+            {"path": str(path), "filename": path.name, "job": job["name"], "job_id": job["id"]},
+            ensure_ascii=False,
+        )}],
+    }
 
 
 async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
@@ -1261,6 +1312,8 @@ def build_local_tools(
                 orchestrator,
                 f"validar_script:{args.get('script_id', '?')}",
                 lambda job: _handle_validate_script(router, sandbox, vault, args, orchestrator, job),
+                report=bool(args.get("report")) and bool(args.get("save")),
+                params={"server": args.get("server", "executor"), "save": bool(args.get("save"))},
             ),
         ),
         (
@@ -1369,6 +1422,19 @@ def build_local_tools(
                 lineage=True,
                 params={"formato": args.get("output_format", "pdf"), "plantilla": args.get("template", "default")},
             ),
+        ),
+        (
+            Tool(
+                name="generate_job_report",
+                description=(
+                    "Reporte profesional AUTOMÁTICO de un trabajo ya ejecutado (F3): el sistema arma "
+                    "resumen, pasos, productos (imágenes/mapas/tablas) y linaje desde el registro; tú "
+                    "NO redactas nada (ahorra tokens). Úsala al terminar un análisis: job_id o 'latest'. "
+                    "Devuelve la ruta del PDF/HTML en ~/.atlasai/reports/."
+                ),
+                inputSchema=GENERATE_JOB_REPORT_SCHEMA,
+            ),
+            lambda args: _handle_generate_job_report(orchestrator, args),
         ),
         (
             Tool(

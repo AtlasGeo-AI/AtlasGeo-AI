@@ -48,7 +48,9 @@ def _parse_ts(ts: str | None) -> datetime | None:
         return None
 
 
-def _from_events(events: list[dict[str, Any]], now: datetime | None = None) -> dict[str, Any]:
+def _from_events(
+    events: list[dict[str, Any]], now: datetime | None = None, max_jobs: int = 12
+) -> dict[str, Any]:
     """Estado del workflow a partir del JSONL de eventos del gateway (F1):
     backends, llamadas EN EJECUCIÓN, actividad terminada y jobs con sus pasos."""
     now = now or datetime.now()
@@ -101,6 +103,8 @@ def _from_events(events: list[dict[str, Any]], now: datetime | None = None) -> d
             jobs[p["id"]] = {
                 "id": p["id"], "name": p.get("name", "?"), "status": "running",
                 "steps": [], "started_at": ts, "finished_at": None, "error": None,
+                "params": p.get("params") or {}, "sources": p.get("sources") or [],
+                "output_files": [], "report_path": None, "memory_note": None,
             }
         elif name == "job_step" and p.get("id") in jobs:
             steps = jobs[p["id"]]["steps"]
@@ -111,7 +115,11 @@ def _from_events(events: list[dict[str, Any]], now: datetime | None = None) -> d
             existing["status"] = p.get("status", existing["status"])
             existing["detail"] = p.get("detail", existing["detail"]) or ""
         elif name == "job_done" and p.get("id") in jobs:
-            jobs[p["id"]].update(status=p.get("status", "success"), finished_at=ts, error=p.get("error"))
+            jobs[p["id"]].update(
+                status=p.get("status", "success"), finished_at=ts, error=p.get("error"),
+                output_files=p.get("output_files") or [], report_path=p.get("report_path"),
+                memory_note=p.get("memory_note"),
+            )
 
     for server, st in call_stats.items():
         backends.setdefault(server, {"status": "up", "last_seen": None, "tools": 0})
@@ -128,7 +136,7 @@ def _from_events(events: list[dict[str, Any]], now: datetime | None = None) -> d
             continue
         live.append({**r, "elapsed_s": round(max(elapsed, 0.0), 1)})
 
-    job_list = list(jobs.values())[-12:][::-1]
+    job_list = list(jobs.values())[-max_jobs:][::-1]
     for j in job_list:
         a, b = _parse_ts(j["started_at"]), _parse_ts(j["finished_at"]) or now
         j["duration_s"] = round((b - a).total_seconds(), 1) if a else None

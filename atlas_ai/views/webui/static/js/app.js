@@ -285,6 +285,21 @@ function bindView() {
   $('#view').querySelectorAll('button[data-open]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path);
   }));
+  $('#view').querySelectorAll('button[data-report-job]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const label = b.textContent;
+    b.textContent = 'Generando…';
+    try {
+      const d = await api('/api/reports/job', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: b.dataset.reportJob, formato: b.dataset.formato || 'pdf' }),
+      });
+      if (d.error) throw new Error(d.error);
+      toast('Reporte generado: ' + d.filename);
+      window.open('/api/reports/' + encodeURIComponent(d.filename) + '?inline=1', '_blank');
+      await refresh();
+    } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = label; }
+  }));
   $('#view').querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path, 'explorer');
   }));

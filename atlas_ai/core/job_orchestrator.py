@@ -56,6 +56,9 @@ class Job:
     memory_note: str | None = None
     parent_job_id: str | None = None
     error: str | None = None
+    report_path: str | None = None
+    params: dict[str, Any] = field(default_factory=dict)
+    sources: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -69,7 +72,21 @@ class Job:
             "memory_note": self.memory_note,
             "parent_job_id": self.parent_job_id,
             "error": self.error,
+            "report_path": self.report_path,
+            "params": self.params,
+            "sources": self.sources,
+            "duration_s": self._duration(),
         }
+
+    def _duration(self) -> float | None:
+        if not self.finished_at:
+            return None
+        try:
+            return round(
+                (datetime.fromisoformat(self.finished_at) - datetime.fromisoformat(self.started_at)).total_seconds(), 2
+            )
+        except ValueError:
+            return None
 
 
 def _first_text(result: dict[str, Any]) -> str:
@@ -83,8 +100,19 @@ class JobOrchestrator:
     """Registro central de Jobs con notificación por EventBus y linaje
     automático en Obsidian al finalizar (éxito o error)."""
 
-    def __init__(self, event_bus: EventBus, vault: Any = None, logger: Any = None, *, max_jobs: int = 200) -> None:
+    def __init__(
+        self,
+        event_bus: EventBus,
+        vault: Any = None,
+        logger: Any = None,
+        *,
+        max_jobs: int = 200,
+        report_hook: Callable[[Job], Awaitable[str | None]] | None = None,
+    ) -> None:
         self.event_bus = event_bus
+        # Corrutina opcional (job) -> ruta del reporte: se invoca al terminar los
+        # jobs creados con report=True para generar el reporte SIN el LLM (F3).
+        self.report_hook = report_hook
         self.vault = vault
         self.logger = logger
         self._jobs: dict[str, Job] = {}
@@ -143,6 +171,7 @@ class JobOrchestrator:
         lineage: bool = False,
         sources: list[str] | None = None,
         params: dict[str, Any] | None = None,
+        report: bool = False,
     ) -> Any:
         """Ejecuta ``fn(job)`` como Job visible (F1) y devuelve SU resultado.
 
@@ -156,10 +185,18 @@ class JobOrchestrator:
             box["result"] = await fn(j)
             return box["result"]
 
-        await self.run(job, _wrapped, sources=sources, params=params, lineage=lineage)
+        await self.run(job, _wrapped, sources=sources, params=params, lineage=lineage, report=report)
         if "result" not in box:
             raise RuntimeError(job.error or f"job '{name}' no produjo resultado")
-        return box["result"]
+        result = box["result"]
+        if isinstance(result, dict) and job.report_path:
+            result = {**result, "report_path": job.report_path}
+            if isinstance(result.get("content"), list):
+                result["content"] = [
+                    *result["content"],
+                    {"type": "text", "text": f"[atlas] reporte automático generado: {job.report_path}"},
+                ]
+        return result
 
     async def run(
         self,
@@ -169,13 +206,14 @@ class JobOrchestrator:
         sources: list[str] | None = None,
         params: dict[str, Any] | None = None,
         lineage: bool = True,
+        report: bool = False,
     ) -> Job:
         """Ejecuta ``coro_fn(job)`` como task supervisada: publica job_started/
         job_done en el EventBus y registra linaje automático en el vault
         (Regla Memory-First) al terminar, sin que el llamador tenga que
         acordarse de hacerlo."""
         task = asyncio.get_running_loop().create_task(
-            self._run(job, coro_fn, sources or [], params or {}, lineage)
+            self._run(job, coro_fn, sources or [], params or {}, lineage, report)
         )
         self._tasks[job.id] = task
         await task
@@ -188,10 +226,15 @@ class JobOrchestrator:
         sources: list[str],
         params: dict[str, Any],
         lineage: bool = True,
+        report: bool = False,
     ) -> None:
         job.status = "running"
+        job.params, job.sources = params, sources
         started = asyncio.get_running_loop().time()
-        await self.event_bus.publish("job_started", {"id": job.id, "name": job.name})
+        await self.event_bus.publish(
+            "job_started",
+            {"id": job.id, "name": job.name, "params": params, "sources": sources},
+        )
         try:
             result = await coro_fn(job)
             job.status = "success"
@@ -214,11 +257,19 @@ class JobOrchestrator:
         finally:
             job.finished_at = datetime.now().isoformat(timespec="seconds")
             duration = asyncio.get_running_loop().time() - started
-            await self.event_bus.publish(
-                "job_done", {"id": job.id, "status": job.status, "error": job.error}
-            )
             if lineage:
                 self._log_lineage(job, sources, params, duration)
+            if report and self.report_hook is not None and job.output_files:
+                with contextlib.suppress(Exception):
+                    job.report_path = await self.report_hook(job)
+            await self.event_bus.publish(
+                "job_done",
+                {
+                    "id": job.id, "status": job.status, "error": job.error,
+                    "output_files": job.output_files, "memory_note": job.memory_note,
+                    "report_path": job.report_path, "duration_s": round(duration, 2),
+                },
+            )
 
     def _log_lineage(
         self, job: Job, sources: list[str], params: dict[str, Any], duration: float

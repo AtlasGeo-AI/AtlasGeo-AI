@@ -39,6 +39,7 @@ GLYPHS: dict[str, str] = {
     "arrow_upward": "arrow_upward",
     "health_and_safety": "health_and_safety",
     "speed": "speed",
+    "reports": "description",
 }
 
 # Fallback: iconos SVG (inline) por si un cliente no carga la fuente de glifos.

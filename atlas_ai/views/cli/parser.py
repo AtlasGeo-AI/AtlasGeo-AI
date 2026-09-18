@@ -215,6 +215,12 @@ def build_parser() -> argparse.ArgumentParser:
                      help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
     ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
 
+    rp = sub.add_parser("report", help="Reporte profesional automático de un trabajo (sin LLM) o lista de reportes")
+    rp.add_argument("job_id", nargs="?", default="latest",
+                    help="Id del job, 'latest' (default) o 'list' para listar los reportes generados")
+    rp.add_argument("--formato", choices=["pdf", "html"], default="pdf")
+    rp.add_argument("--plantilla", choices=["default", "cartographic"], default="default")
+
     gw = sub.add_parser("gateway", help="Estado del gateway (backends conectados + actividad reciente)")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
     gw_sub.add_parser("status", help="Backends up/down + últimas llamadas (desde el registro de eventos)")
