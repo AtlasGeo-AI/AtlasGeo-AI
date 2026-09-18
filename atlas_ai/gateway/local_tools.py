@@ -22,12 +22,14 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from mcp.types import Tool
 
 from atlas_ai.gateway.config import SCRIPTS_PATH
+from atlas_ai.executor.ast_inspector import inspect as ast_inspect
 from atlas_ai.executor.sandbox import Sandbox, check_contract_header
 from atlas_ai.gateway import postgis
 from atlas_ai.gateway import spatial
@@ -194,6 +196,54 @@ READ_MEMORY_SCHEMA = {
             "description": "Número máximo de entradas a devolver por índice.",
         },
     },
+}
+
+GATEWAY_HEALTH_SCHEMA = {"type": "object", "properties": {}}
+
+GENERATE_REPORT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "description": "Título del reporte."},
+        "sections": {
+            "type": "array",
+            "description": (
+                "Bloques del reporte en orden. Cada uno es un objeto con UNA de estas formas: "
+                "{\"heading\": str, \"body\": str} (texto), "
+                "{\"map\": geojson_o_ruta, \"title\": str} (mapa), "
+                "{\"table\": [ {col: val, ...}, ... ], \"headers\": [str, ...]?} (tabla), "
+                "{\"chart\": {\"type\": str, \"data\": {\"labels\": [...], \"datasets\": [...]}}} (gráfico), "
+                "{\"lineage\": {\"sources\": [...], \"params\": {...}, \"script\": str, "
+                "\"duration_seconds\": num}} (linaje de datos)."
+            ),
+            "items": {"type": "object"},
+        },
+        "output_format": {"type": "string", "enum": ["pdf", "html"], "default": "pdf"},
+        "template": {"type": "string", "enum": ["default", "cartographic"], "default": "default"},
+    },
+    "required": ["title", "sections"],
+}
+
+MEMORY_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "Palabras clave de la consulta (ej. 'reconexion backend circuit breaker').",
+        },
+        "sources": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["scripts", "logs", "memoria", "docs", "learning"]},
+            "description": "Subconjunto de fuentes donde buscar. Omite el campo para buscar en todas.",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Número máximo de resultados a devolver, ordenados por relevancia.",
+        },
+    },
+    "required": ["query"],
 }
 
 BRAIN_SEARCH_SCHEMA = {
@@ -470,6 +520,15 @@ async def _handle_validate_script(
     if not script or not script_id:
         return _error("[gateway] validate_script requiere 'script' y 'script_id'")
 
+    violations = ast_inspect(script)
+    if violations:
+        detalle = "; ".join(v.message for v in violations)
+        return _error(
+            f"[gateway] AST inspector bloqueó '{script_id}': {len(violations)} "
+            f"violación(es) de seguridad ({detalle}). Reescribe el script sin usar "
+            "llamadas del sistema/eval/exec/imports dinámicos."
+        )
+
     server = args.get("server") or "executor"
     if server not in ALLOWED_SERVERS:
         server = "executor"
@@ -638,6 +697,86 @@ async def _handle_read_memory(vault: VaultManager, args: dict[str, Any]) -> dict
             lines = [ln for ln in index.read_text(encoding="utf-8").splitlines() if ln.startswith("- [[")]
         result[key] = lines[-limit:]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_gateway_health(router, args: dict[str, Any]) -> dict[str, Any]:
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(router.health(), indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_generate_report(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.paths import reports_dir
+    from atlas_ai.reporting import ReportBuilder, ReportingDependencyError, ReportTemplateError
+
+    title = args.get("title")
+    sections = args.get("sections")
+    if not title or not sections:
+        return _error("[gateway] generate_report requiere 'title' y 'sections'")
+
+    output_format = args.get("output_format", "pdf")
+    template = args.get("template", "default")
+    try:
+        builder = ReportBuilder(title, template=template)
+    except ReportTemplateError as exc:
+        return _error(f"[gateway] {exc}")
+
+    for i, block in enumerate(sections):
+        try:
+            if "heading" in block:
+                builder.add_section(block["heading"], block.get("body", ""))
+            elif "map" in block:
+                builder.add_map(block["map"], block.get("title", ""))
+            elif "table" in block:
+                builder.add_table(block["table"], block.get("headers"))
+            elif "chart" in block:
+                chart = block["chart"]
+                builder.add_chart(chart.get("type", "bar"), chart.get("data", {}))
+            elif "lineage" in block:
+                lin = block["lineage"]
+                builder.add_lineage(
+                    sources=lin.get("sources"),
+                    params=lin.get("params"),
+                    script=lin.get("script"),
+                    duration_seconds=lin.get("duration_seconds"),
+                )
+            else:
+                return _error(f"[gateway] generate_report: sections[{i}] no reconoce ningún tipo de bloque válido")
+        except Exception as exc:  # noqa: BLE001
+            return _error(f"[gateway] generate_report: sections[{i}] inválida: {exc}")
+
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    slug = "".join(c if c.isalnum() else "_" for c in title.lower())[:48].strip("_") or "reporte"
+    dest = reports_dir() / f"{stamp}_{slug}"
+    try:
+        if output_format == "html":
+            path = await builder.export_html(dest)
+        else:
+            path = await builder.export_pdf(dest)
+    except ReportingDependencyError as exc:
+        return _error(f"[gateway] {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] generate_report falló: {exc}")
+
+    return {
+        "isError": False,
+        "content": [{
+            "type": "text",
+            "text": json.dumps({"path": str(path), "format": output_format, "filename": path.name}, ensure_ascii=False),
+        }],
+    }
+
+
+async def _handle_memory_search(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.memory_search import search_memory
+
+    try:
+        results = await search_memory(
+            args["query"],
+            sources=args.get("sources"),
+            limit=args.get("limit", 10),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] search_memory falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(results, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
@@ -922,7 +1061,6 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
         workspace_dir,
     )
     from atlas_ai.gateway.config import GRAPHIFY_OUT_PATH, OBSIDIAN_VAULT_PATH
-    from atlas_ai.gateway.vault import STRUCTURE
     from atlas_ai.tools.knowledge import brain_base_dir, get_mode, writable_brain
 
     profile = user_home()
@@ -1063,6 +1201,46 @@ def build_local_tools(
                 inputSchema=READ_MEMORY_SCHEMA,
             ),
             lambda args: _handle_read_memory(vault, args),
+        ),
+        (
+            Tool(
+                name="gateway_health",
+                description=(
+                    "Salud del gateway (Fase 7): estado por backend (up/down/degraded), nº de "
+                    "llamadas, tasa de error, latencia media y estado del circuit breaker. "
+                    "Úsala para diagnosticar 'algo no responde' antes de asumir que es un bug tuyo."
+                ),
+                inputSchema=GATEWAY_HEALTH_SCHEMA,
+            ),
+            lambda args: _handle_gateway_health(router, args),
+        ),
+        (
+            Tool(
+                name="generate_report",
+                description=(
+                    "Genera un reporte PDF/HTML ejecutivo (Fase 3) con secciones de texto, mapas "
+                    "(GeoJSON), tablas, gráficos y linaje de datos, listo para entregar al usuario. "
+                    "En PDF los mapas/gráficos se resumen en texto/tabla (usa output_format='html' "
+                    "para mapa/gráfico interactivo real). Guarda el archivo en ~/.atlasai/reports/ "
+                    "y devuelve su ruta."
+                ),
+                inputSchema=GENERATE_REPORT_SCHEMA,
+            ),
+            lambda args: _handle_generate_report(args),
+        ),
+        (
+            Tool(
+                name="search_memory",
+                description=(
+                    "Búsqueda léxica RANKEADA por relevancia, multi-fuente, sobre AtlasAI/Scripts, "
+                    "AtlasAI/Logs, AtlasAI/Memoria, AtlasAI/Docs y el cerebro de aprendizaje a la vez, "
+                    "con snippet de contexto por resultado. Úsala cuando 'buscar_en_cerebro' (solo "
+                    "memoria/aprendizaje) o 'read_memory' (solo los últimos N, sin relevancia) no "
+                    "basten, p. ej. para encontrar en qué log/script se tocó algo concreto."
+                ),
+                inputSchema=MEMORY_SEARCH_SCHEMA,
+            ),
+            lambda args: _handle_memory_search(args),
         ),
         (
             Tool(

@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (deps|graphify|obsidian|spatialite|postgis|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (deps|graphify|obsidian|spatialite|postgis|qgis|arcgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
     inst.add_argument("--no-obsidian", action="store_true",
@@ -38,6 +38,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
         ("spatialite", "Instala/activa mod_spatialite (SpatiaLite) para SQLite"),
         ("postgis", "Activa PostGIS en un PostgreSQL local (pide credenciales)"),
+        ("qgis", "Copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)"),
+        ("arcgis", "Detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env"),
         ("all", "Todo lo anterior (equivalente al install clásico)"),
     ):
         _sp = inst_sub.add_parser(_name, help=_help)
@@ -177,7 +179,7 @@ def build_parser() -> argparse.ArgumentParser:
     br_sub.add_parser("status", help="Estado de ambos cerebros y del modo de guardado")
     br_mode = br_sub.add_parser("mode", help="Cambia el modo de guardado (development|production)")
     br_mode.add_argument("modo", help="development (guarda en BASE) | production (BASE solo lectura, guarda en APRENDIZAJE)")
-    br_list = br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
+    br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
@@ -188,6 +190,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     upd = sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
     upd.add_argument("path", nargs="?", default=".", help="Carpeta a indexar (default: repo raíz)")
+
+    mem = sub.add_parser("memory", help="Busca y guarda notas en la memoria de AtlasAI (Obsidian)")
+    mem_sub = mem.add_subparsers(dest="action", required=True)
+    mem_search = mem_sub.add_parser("search", help="Busca en la memoria (scripts/logs/memoria/docs/learning)")
+    mem_search.add_argument("query", help="Texto a buscar")
+    mem_search.add_argument("--sources", default=None,
+                            help="Fuentes separadas por coma: scripts,logs,memoria,docs,learning (default: todas)")
+    mem_search.add_argument("--limit", type=int, default=10, help="Número máximo de resultados (default 10)")
+    mem_save = mem_sub.add_parser("save", help="Guarda una nota libre en AtlasAI/Memoria/ del vault activo")
+    mem_save.add_argument("nota", help="Texto de la nota")
+    mem_save.add_argument("--topic", default=None,
+                          help="Tema/título de la nota (default: primeras palabras de la nota)")
+    mem_save.add_argument("--tags", default=None, help="Tags separados por coma")
+
+    sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
+
+    gw = sub.add_parser("gateway", help="Estado del gateway (backends conectados + actividad reciente)")
+    gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
+    gw_sub.add_parser("status", help="Backends up/down + últimas llamadas (reconstruido de gateway.log)")
 
     return p
 

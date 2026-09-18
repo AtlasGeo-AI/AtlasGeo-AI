@@ -126,10 +126,11 @@ def test_dir_browser_endpoints():
     assert r.status_code == 400
 
 
-def test_pick_dir_native_dialog():
-    """El diálogo nativo de selección de carpeta solo existe en Windows; en el
-    resto de SO responde 501 (el cliente cae al navegador web de /api/dirs).
-    En Windows se omite porque abriría el diálogo real y bloquearía la suite."""
+def test_pick_dir_native_dialog(monkeypatch):
+    """El diálogo nativo de selección de carpeta usa Windows/macOS siempre, o
+    zenity/kdialog en Linux; si ninguno está disponible responde 501 (el
+    cliente cae al navegador web de /api/dirs). En Windows se omite porque
+    abriría el diálogo real y bloquearía la suite."""
     if os.name == "nt":
         import pytest
 
@@ -139,8 +140,11 @@ def test_pick_dir_native_dialog():
 
     from atlas_ai.views.webui import server
 
+    monkeypatch.setattr(server.shutil, "which", lambda _name: None)
     client = TestClient(server.app)
     r = client.post("/api/pick-dir", json={"title": "test"})
+    if sys.platform == "darwin":
+        return  # macOS siempre tiene osascript, no aplica el 501.
     assert r.status_code == 501
     assert r.json()["error"] == "unsupported"
 

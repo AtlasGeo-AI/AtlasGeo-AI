@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlas_ai.views.webui.helpers import code, empty, esc
+from atlas_ai.views.webui.helpers import empty, esc
 from atlas_ai.views.webui.registry import view
 
 

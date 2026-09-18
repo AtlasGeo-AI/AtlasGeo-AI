@@ -12,8 +12,61 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlas_ai.tools.gateway_activity import gateway_activity
 from atlas_ai.views.webui.helpers import badge, code, empty, esc, pw_badge, render_pending_alerts
 from atlas_ai.views.webui.registry import view
+
+
+def _gateway_html() -> str:
+    """Tarjetas de estado por backend + feed de actividad reciente (Fase 2.3/7.2),
+    reconstruidos de gateway.log (el gateway corre en otro proceso — ver nota en
+    gateway_activity.py sobre por qué esto lee el log en vez de un canal en vivo)."""
+    data = gateway_activity()
+    backends = data["backends"]
+    activity = data["activity"]
+
+    if not backends:
+        backends_html = empty("Sin datos aún: arranca el gateway (atlas-gateway) para ver su estado aquí.")
+    else:
+        cards = []
+        for name, info in sorted(backends.items()):
+            up = info["status"] == "up"
+            dot = "🟢" if up else "🔴"
+            reason = f'<div class="sub">{esc(info.get("reason") or "")}</div>' if info.get("reason") else ""
+            calls = info.get("calls")
+            calls_html = (
+                f'<div class="sub">{calls["total"]} llamadas · {calls["success"]} ok / {calls["error"]} error '
+                f'· {calls["avg_latency_ms"]:.0f} ms prom.</div>'
+                if calls else ""
+            )
+            cards.append(
+                f'<div class="card" style="padding:10px 14px">'
+                f'<div><strong>{dot} {esc(name)}</strong> — {"conectado" if up else "caído"}</div>'
+                f'<div class="sub">{info.get("tools", 0)} herramientas · visto {esc(info["last_seen"])}</div>'
+                f'{calls_html}{reason}</div>'
+            )
+        backends_html = f'<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">{"".join(cards)}</div>'
+
+    if not activity:
+        activity_html = empty("Sin llamadas registradas todavía.")
+    else:
+        rows = "".join(
+            f'<tr><td>{esc(a["ts"])}</td><td>{esc(a["tool"])}</td><td>{esc(a["server"])}</td>'
+            f'<td>{"✓" if a["state"] == "ok" else ("⛔" if a["state"] == "circuito abierto" else "✗")} {esc(a["state"])}</td>'
+            f'<td>{a["duration_ms"]:.0f} ms</td></tr>'
+            for a in activity
+        )
+        activity_html = f'<table><thead><tr><th>Hora</th><th>Tool</th><th>Backend</th><th>Estado</th><th>Latencia</th></tr></thead><tbody>{rows}</tbody></table>'
+
+    return f"""
+<div class="card" style="margin-bottom:16px"><h3>Gateway — backends</h3>
+  <p class="sub">Reconstruido de gateway.log (el gateway corre en un proceso aparte de esta WebUI).</p>
+  {backends_html}
+</div>
+<div class="card" style="margin-bottom:16px"><h3>Gateway — actividad reciente</h3>
+  {activity_html}
+</div>
+"""
 
 
 @view("system", "Sistema", "system", "Sistema",
@@ -40,6 +93,7 @@ def render(state: dict[str, Any]) -> str:
 
     return f"""
 {alerts_html}
+{_gateway_html()}
 <div class="card" style="margin-bottom:16px">
   <h3>Inicialización de AtlasAI (Asistente Init)</h3>
   <p class="sub">Configura el perfil de usuario (~/.atlasai), inyecta el gateway en los clientes LLM detectados, asegura los dos cerebros de conocimiento, instala SpatiaLite y compila el grafo de Graphify.</p>

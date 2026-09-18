@@ -18,13 +18,15 @@ from atlas_ai.views.webui.views import (  # noqa: F401
     databases,
     files,
     graphify,
+    lidar,
     map_view,
     mcps,
     projects,
     skills,
     system,
+    workflow,
     workspaces,
 )
 
 __all__ = ["registry", "dashboard", "skills", "mcps", "databases", "files",
-           "workspaces", "projects", "graphify", "system", "map_view"]
+           "workspaces", "projects", "graphify", "system", "map_view", "workflow", "lidar"]
