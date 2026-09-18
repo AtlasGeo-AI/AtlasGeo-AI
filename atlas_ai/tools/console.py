@@ -149,6 +149,10 @@ async def h_install_mcp(job: "Job", p: dict[str, Any]) -> None:
 
     config = AtlasConfig()
     config.register_mcp(safe, source=source, path=str(final), entry=entry, active=bool(health["ok"]))
+    from atlas_ai.brain.hooks import learn_installed
+
+    learn_installed("mcp", safe, source=source, description=f"MCP externo ({len(health.get('tools', []))} tools)",
+                    body="Tools: " + ", ".join(health.get("tools", [])))
     if health["ok"]:
         data = config.load()
         if "*" not in data["use_mcps"]:

@@ -834,7 +834,9 @@ def _cmd_memory(args) -> None:
 def _cmd_memory_search(args) -> None:
     import asyncio
 
-    from atlas_ai.tools.memory_search import SOURCE_KEYS, search_memory
+    from atlas_ai.brain.hooks import SOURCE_TYPES, search_memory_sync
+
+    SOURCE_KEYS = tuple(SOURCE_TYPES)
 
     sources = None
     if getattr(args, "sources", None):
@@ -846,7 +848,7 @@ def _cmd_memory_search(args) -> None:
             return
 
     try:
-        results = asyncio.run(search_memory(args.query, sources=sources, limit=args.limit))
+        results = search_memory_sync(args.query, sources, args.limit)
     except Exception as exc:  # noqa: BLE001
         print(ux.err(f"Error buscando en memoria: {exc}"))
         print()
@@ -859,35 +861,24 @@ def _cmd_memory_search(args) -> None:
         print()
         return
     for r in results:
-        print(f"  {ux.bold(r['source']):<10} score={r['score']:<4} {ux.dim(r['path'])}")
+        print(f"  {ux.bold(r['source']):<10} score={r['score']:<4} {ux.dim(r['layer'] + ' · ' + r['id'])}")
         print(f"    {r['title']}")
         print(f"    {ux.dim(r['snippet'])}")
         print()
 
 
 def _cmd_memory_save(args) -> None:
-    from atlas_ai.builtin_mcps import get_logger
-    from atlas_ai.gateway.vault import VaultManager
+    from atlas_ai.brain import get_brain
 
     topic = getattr(args, "topic", None) or " ".join(args.nota.split()[:6]) or "nota_cli"
-    tags = None
-    if getattr(args, "tags", None):
-        tags = [t.strip() for t in args.tags.split(",") if t.strip()]
-
-    logger = get_logger("atlas.cli.memory", server_name="gateway")
-    vault = VaultManager(logger=logger)
+    tags = [t.strip() for t in args.tags.split(",") if t.strip()] if getattr(args, "tags", None) else []
     try:
-        vault.ensure_structure()
-        # _append_memory es el único método que escribe una nota libre en
-        # Memoria/ sin generar también una entrada de linaje en Logs/ (a
-        # diferencia de log_execution(memory_note=...)). Se reutiliza tal cual
-        # porque atlas_ai/gateway/vault.py está fuera del alcance de este cambio.
-        path = vault._append_memory(topic, args.nota, tags)
+        node = get_brain().note(topic, args.nota, tags=tags)
     except Exception as exc:  # noqa: BLE001
         print(ux.err(f"No se pudo guardar la nota: {exc}"))
         print()
         return
-    print(ux.ok(f"Nota guardada en {path}"))
+    print(ux.ok(f"Nota guardada en el cerebro ({node['layer']}): {node['id']}"))
     print()
 
 

@@ -114,6 +114,9 @@ def add_skill_git(url: str, yes: bool = False, allow_risky: bool = False) -> dic
     shutil.move(str(tmp), str(dest))
     config = AtlasConfig()
     config.register_skill(safe, path=str(dest), source=url)
+    from atlas_ai.brain.hooks import learn_installed
+
+    learn_installed("skill", safe, source=url, description=f"Skill instalada desde {url}")
     return {"skill": safe, "origen": url, "path": str(dest), "estado": "clonado", "revision": revision,
             "revision_lines": vetting.format_report(review)}
 
