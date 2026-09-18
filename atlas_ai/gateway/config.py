@@ -163,6 +163,9 @@ def get_server_registry() -> list[ServerSpec]:
     spatialite_src = _server_dir("spatialite", "src", "spatialite_mcp", "server.py")
     postgis_src = _server_dir("postgis", "src", "postgis", "server.py")
     obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
+    lidar_src = _server_dir("lidar", "server.py")
+    remote_sensing_src = _server_dir("remote_sensing", "server.py")
+    odm_src = _server_dir("odm", "server.py")
     obsidian_url, obsidian_token = _obsidian_creds()
     spatialite_db = _spatialite_default_db()
     postgis_ready = _postgis_configured()
@@ -187,6 +190,33 @@ def get_server_registry() -> list[ServerSpec]:
             entry_check=obsidian_bridge,
             # Sin token el bridge sale al instante; no lo registramos.
             requires_token=not obsidian_token,
+        ),
+        ServerSpec(
+            name="lidar",
+            command=python,
+            args=(str(lidar_src),),
+            cwd=_server_dir("lidar"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("lidar"))},
+            description="LiDAR: nubes de puntos LAS/LAZ (laspy) — degrada con mensaje claro si falta laspy/rasterio",
+            entry_check=lidar_src,
+        ),
+        ServerSpec(
+            name="remote_sensing",
+            command=python,
+            args=(str(remote_sensing_src),),
+            cwd=_server_dir("remote_sensing"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("remote_sensing"))},
+            description="Sensores remotos: STAC/Sentinel-2 (pystac-client + rasterio) — degrada si faltan",
+            entry_check=remote_sensing_src,
+        ),
+        ServerSpec(
+            name="odm",
+            command=python,
+            args=(str(odm_src),),
+            cwd=_server_dir("odm"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("odm"))},
+            description="Fotogrametría: cliente NodeODM/WebODM (stdlib, sin deps nuevas)",
+            entry_check=odm_src,
         ),
     ]
     # MCP de SpatiaLite (una sola BD por proceso): solo se registra si hay una
