@@ -148,3 +148,24 @@ envoltorios de los nuevos.
 usuario) porque no fijaba `ATLAS_AI_HOME`. **Lección:** todo test que toque rutas del perfil
 (`logs_dir`, `user_home`, `reports_dir`...) debe hacer
 `monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))` antes de importar/usar la ruta.
+
+**2026-09-18 — `dict(DEFAULT_CONFIG)` es una copia SUPERFICIAL: los dicts anidados se comparten entre cargas.**
+`AtlasConfig.load()` devolvía `dict(DEFAULT_CONFIG)` cuando `atlas_config.json` no existía (o en
+las claves ausentes): `mcps`, `skills`, `spatial_dbs`... eran los MISMOS objetos del default
+global, así que cualquier `register_mcp/set_*` mutaba `DEFAULT_CONFIG` y el estado se filtraba
+entre cargas (y entre tests). **Lección:** un default con contenedores anidados se copia con
+`copy.deepcopy`, nunca con `dict(...)`/`.copy()`. Síntoma típico: "aparecen datos de una
+ejecución anterior en una config recién creada".
+
+**2026-09-18 — PROJ_LIB/GDAL_DATA globales (PostgreSQL/QGIS/OSGeo4W) rompen rasterio.**
+Con PostgreSQL instalado, `PROJ_LIB` apunta a su `proj.db` (versión antigua) y rasterio falla
+con "The EPSG code is unknown ... proj.db contains DATABASE.LAYOUT.VERSION.MINOR = 2 whereas a
+number >= 6 is expected". **Lección:** los servidores MCP que usan rasterio/pyproj deben llamar
+`atlas_ai.builtin_mcps.geo_env.use_bundled_geo_data()` ANTES de importar rasterio; los tests
+que abren GeoTIFF con CRS también (importan el servidor, que ya lo hace).
+
+**2026-09-18 — Parches Python por heredoc del shell con `\n` en el texto se corrompen.**
+Un `python - <<EOF ... "\n" ...` insertó saltos de línea reales dentro de f-strings y dejó el
+archivo con `SyntaxError`, y otras ediciones "no aplicaron" en silencio. **Lección:** para
+parchear archivos usa la herramienta Edit, o escribe el script de parche con Write y ejecútalo
+(`assert old in s` siempre, para que un parche que no aplica falle en vez de pasar callado).
