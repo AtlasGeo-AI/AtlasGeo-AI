@@ -449,6 +449,246 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     return {"estado": "instalado", "ruta": str(dll), "dir": str(dll.parent), "config": saved}
 
 
+def _detect_qgis_profile_dirs() -> list[Path]:
+    """Devuelve el/los directorio(s) de perfil de QGIS donde copiar el plugin.
+
+    Multiplataforma: busca la carpeta `QGIS3/profiles/` del perfil de usuario
+    (Windows: %APPDATA%\\QGIS; Linux: ~/.local/share/QGIS; macOS: ~/Library/
+    Application Support/QGIS) y devuelve, dentro de ella, el o los perfiles
+    a usar:
+      - Si existe un perfil "default", se usa solo ese (el más común).
+      - Si no existe "default" pero hay un único perfil, se usa ese.
+      - Si hay varios perfiles y ninguno se llama "default", se devuelven
+        TODOS (mejor copiar de más que dejar al usuario sin el plugin en el
+        perfil que realmente usa).
+    Si no se encuentra `QGIS3/profiles/` (QGIS no instalado o nunca se abrió),
+    devuelve una lista vacía.
+    """
+    if _is_win():
+        base = Path(os.environ.get("APPDATA", "")) / "QGIS" / "QGIS3" / "profiles"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support" / "QGIS" / "QGIS3" / "profiles"
+    else:  # Linux / *BSD
+        base = Path.home() / ".local" / "share" / "QGIS" / "QGIS3" / "profiles"
+
+    if not base.is_dir():
+        return []
+
+    perfiles = [p for p in base.iterdir() if p.is_dir()]
+    if not perfiles:
+        return []
+
+    default = next((p for p in perfiles if p.name == "default"), None)
+    if default:
+        return [default]
+    if len(perfiles) == 1:
+        return perfiles
+    return perfiles
+
+
+def _install_qgis_plugin(yes: bool = False) -> dict[str, Any]:
+    """Copia el plugin `plugin_mcp_qgis` al/a los perfil(es) de QGIS detectado(s).
+
+    No activa el plugin: eso requiere abrir QGIS y marcarlo en el
+    Administrador de Complementos (pestaña "Instalados"), un paso que no se
+    puede automatizar sin la GUI de QGIS abierta.
+    """
+    perfiles = _detect_qgis_profile_dirs()
+    if not perfiles:
+        return {
+            "instalado": False,
+            "destinos": [],
+            "mensaje": (
+                "No se detectó una instalación de QGIS (no se encontró "
+                "QGIS3/profiles/ en el perfil de usuario). Instala QGIS, "
+                "ábrelo al menos una vez para crear el perfil 'default', y "
+                "repite 'atlas-ai install qgis'."
+            ),
+        }
+
+    origen = Path(__file__).resolve().parent.parent / "builtin_mcps" / "qgis" / "plugin_mcp_qgis"
+    if not origen.is_dir():
+        return {
+            "instalado": False,
+            "destinos": [],
+            "mensaje": f"No se encontró el plugin fuente en {origen}.",
+        }
+
+    destinos: list[str] = []
+    errores: list[str] = []
+    for perfil in perfiles:
+        destino = perfil / "python" / "plugins" / "plugin_mcp_qgis"
+        try:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(origen, destino, dirs_exist_ok=True)
+            destinos.append(str(destino))
+        except OSError as exc:
+            errores.append(f"{perfil.name}: {exc}")
+
+    if not destinos:
+        return {
+            "instalado": False,
+            "destinos": [],
+            "mensaje": f"No se pudo copiar el plugin a ningún perfil: {'; '.join(errores)}",
+        }
+
+    mensaje = (
+        f"Plugin copiado a {len(destinos)} perfil(es) de QGIS. Ahora abre QGIS y "
+        "actívalo en Complementos > Administrar e instalar complementos > "
+        "pestaña 'Instalados' > marca la casilla del plugin AtlasAI MCP."
+    )
+    if errores:
+        mensaje += f" (fallos parciales: {'; '.join(errores)})"
+    return {"instalado": True, "destinos": destinos, "mensaje": mensaje}
+
+
+def _check_arcpy_importable(python_path: Path) -> bool:
+    """Confirma en un subproceso que el intérprete puede `import arcpy`.
+
+    `import arcpy` es lento en frío (inicializa varias DLLs nativas y valida
+    la licencia): medido en un ArcGIS Pro 3.3 real, tardó ~14s. 10s de timeout
+    producía un falso negativo (detección OK pero "arcpy_importable: false")
+    aunque el import funcionaba perfectamente al ejecutarlo directamente.
+    """
+    try:
+        proc = subprocess.run(
+            [str(python_path), "-c", "import arcpy"],
+            capture_output=True,
+            timeout=45,
+        )
+        return proc.returncode == 0
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _detect_arcgis_pro() -> dict[str, Any]:
+    """Detecta el intérprete arcpy del entorno conda que instala ArcGIS Pro.
+
+    Solo existe en Windows. Estrategias, en orden (se queda con la primera
+    ruta que exista como archivo):
+      1. %ProgramFiles% / %ProgramW6432% + ruta relativa por defecto.
+      2. Registro de Windows: HKLM\\SOFTWARE\\ESRI\\ArcGISPro (o su rama
+         WOW6432Node en Windows de 64 bits) -> valor `InstallDir`.
+    """
+    if not _is_win():
+        return {
+            "instalado": False,
+            "python_path": None,
+            "mensaje": "ArcGIS Pro solo está disponible en Windows.",
+        }
+
+    rel = Path("bin") / "Python" / "envs" / "arcgispro-py3" / "python.exe"
+    candidatos: list[Path] = []
+
+    for env_var in ("ProgramFiles", "ProgramW6432"):
+        base = os.environ.get(env_var)
+        if base:
+            candidatos.append(Path(base) / "ArcGIS" / "Pro" / rel)
+
+    try:
+        import winreg
+
+        for hive_key in (
+            r"SOFTWARE\ESRI\ArcGISPro",
+            r"SOFTWARE\WOW6432Node\ESRI\ArcGISPro",
+        ):
+            try:
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, hive_key) as key:
+                    install_dir, _ = winreg.QueryValueEx(key, "InstallDir")
+                    if install_dir:
+                        candidatos.append(Path(install_dir) / rel)
+            except OSError:
+                continue
+    except ImportError:  # pragma: no cover (winreg solo existe en Windows, pero por si acaso)
+        pass
+
+    for candidato in candidatos:
+        if candidato.is_file():
+            return {
+                "instalado": True,
+                "python_path": str(candidato),
+                "arcpy_importable": _check_arcpy_importable(candidato),
+            }
+
+    return {
+        "instalado": False,
+        "python_path": None,
+        "mensaje": (
+            "No se detectó una instalación de ArcGIS Pro (no se encontró el "
+            "intérprete en las rutas por defecto ni en el registro de "
+            "Windows). Si está instalado en una ruta personalizada, define "
+            "manualmente ARCPY_PYTHON_PATH en el archivo .env de la raíz del "
+            "repo apuntando al python.exe del entorno conda 'arcgispro-py3' "
+            "(ej. C:\\Program Files\\ArcGIS\\Pro\\bin\\Python\\envs\\"
+            "arcgispro-py3\\python.exe)."
+        ),
+    }
+
+
+def _write_env_var(env_path: Path, key: str, value: str) -> None:
+    """Escribe/actualiza UNA sola variable en un archivo .env sin tocar el resto.
+
+    Si el archivo no existe, lo crea. Si la clave ya está definida (con o sin
+    comillas), reemplaza esa línea; si no, la añade al final.
+    """
+    linea = f"{key}={value}"
+    if not env_path.is_file():
+        env_path.write_text(linea + "\n", encoding="utf-8")
+        return
+
+    texto = env_path.read_text(encoding="utf-8")
+    lineas = texto.splitlines()
+    prefijo = f"{key}="
+    reemplazado = False
+    for i, existente in enumerate(lineas):
+        if existente.strip().startswith(prefijo):
+            lineas[i] = linea
+            reemplazado = True
+            break
+    if not reemplazado:
+        lineas.append(linea)
+    nuevo_texto = "\n".join(lineas) + "\n"
+    env_path.write_text(nuevo_texto, encoding="utf-8")
+
+
+def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
+    """Detecta (si no se pasa `python_path`) y configura ARCPY_PYTHON_PATH en .env."""
+    if python_path is None:
+        det = _detect_arcgis_pro()
+        if not det.get("instalado"):
+            return det
+        python_path = det["python_path"]
+        arcpy_importable = det.get("arcpy_importable", False)
+    else:
+        candidato = Path(python_path)
+        if not candidato.is_file():
+            return {
+                "instalado": False,
+                "python_path": None,
+                "mensaje": f"La ruta indicada no existe o no es un archivo: {python_path}",
+            }
+        arcpy_importable = _check_arcpy_importable(candidato)
+
+    env_path = REPO_ROOT / ".env"
+    _write_env_var(env_path, "ARCPY_PYTHON_PATH", str(python_path))
+
+    mensaje = (
+        "ARCPY_PYTHON_PATH configurado en .env. Ya puedes usar el gateway con ArcGIS Pro."
+        if arcpy_importable
+        else (
+            "ARCPY_PYTHON_PATH configurado en .env, pero 'import arcpy' falló en ese "
+            "intérprete (verifica que ArcGIS Pro tenga una licencia activada)."
+        )
+    )
+    return {
+        "instalado": True,
+        "python_path": str(python_path),
+        "arcpy_importable": arcpy_importable,
+        "env_file": str(env_path),
+        "mensaje": mensaje,
+    }
+
+
 def _detect_postgres() -> dict[str, Any]:
     """Detecta una instalación local de PostgreSQL (binario psql).
 
@@ -574,7 +814,8 @@ def install_component(
     """Instala un componente suelto sin repetir el asistente completo de init.
 
     Sirve para completar lo que se omitió al inicializar: `deps`,
-    `graphify`, `obsidian` o `all` (todo, equivalente al install clásico).
+    `graphify`, `obsidian`, `spatialite`, `postgis`, `qgis`, `arcgis`, `git`
+    o `all` (todo, equivalente al install clásico).
     """
     component = (component or "all").strip().lower()
     if component == "all":
@@ -614,6 +855,14 @@ def install_component(
         report["postgis"] = _setup_postgis_local(yes=yes)
         return report
 
+    if component == "qgis":
+        report["qgis"] = _install_qgis_plugin(yes=yes)
+        return report
+
+    if component == "arcgis":
+        report["arcgis"] = _configure_arcgis_pro()
+        return report
+
     if component == "git":
         git_bin = shutil.which("git")
         if git_bin:
@@ -628,7 +877,7 @@ def install_component(
         return report
 
     report["steps"].append(
-        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | spatialite | postgis | git | all)"}
+        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | git | all)"}
     )
     return report
 

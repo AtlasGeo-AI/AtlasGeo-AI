@@ -268,9 +268,12 @@ def _kill_mcp_processes(path: Path) -> None:
     root = str(path)
     try:
         if os.name == "nt":
+            # Escapa comillas simples (literal PowerShell '' ) para que una ruta
+            # con apostrofe no cierre el string e inyecte comandos.
+            safe_root = root.lower().replace("'", "''")
             subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{root.lower()}*' }} | "
+                 f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{safe_root}*' }} | "
                  "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
@@ -280,7 +283,7 @@ def _kill_mcp_processes(path: Path) -> None:
             # pgrep -f lista pids por cmdline; pkill -f mata por cmdline.
             subprocess.run(
                 ["pkill", "-f", str(root)],
-                capture_output=True, text=True, errors="replace", timeout=30,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
     except (OSError, subprocess.SubprocessError):
         pass
