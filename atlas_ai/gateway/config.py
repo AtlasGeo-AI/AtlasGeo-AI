@@ -131,6 +131,16 @@ def _arcgis_configured() -> bool:
     return bool(os.getenv("ARCPY_PYTHON_PATH"))
 
 
+def _metashape_configured() -> bool:
+    """¿Hay un Metashape utilizable definido en .env?
+
+    METASHAPE_PYTHON_PATH (python con el módulo Metashape) o METASHAPE_EXE
+    (metashape.exe, modo headless). Sin ninguno no se registra el MCP: el
+    servidor no puede hacer nada útil y solo ocuparía un proceso.
+    """
+    return bool(os.getenv("METASHAPE_PYTHON_PATH") or os.getenv("METASHAPE_EXE"))
+
+
 def _obsidian_creds() -> tuple[str, str]:
     """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
     try:
@@ -272,6 +282,21 @@ def get_server_registry() -> list[ServerSpec]:
                 env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(arcgispro_dir)},
                 description="ArcGIS Pro (arcpy vía worker subprocess async por job, PathGuard)",
                 entry_check=arcgispro_dir / "arcgis_mcp" / "server.py",
+            )
+        )
+
+    # MCP de Metashape (fotogrametría): solo si el usuario configura su intérprete/ejecutable.
+    if _metashape_configured():
+        metashape_src = _server_dir("metashape", "server.py")
+        servers.append(
+            ServerSpec(
+                name="metashape",
+                command=python,
+                args=(str(metashape_src),),
+                cwd=_server_dir("metashape"),
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("metashape"))},
+                description="Agisoft Metashape: pipeline fotogramétrico en segundo plano (worker en subproceso)",
+                entry_check=metashape_src,
             )
         )
 

@@ -453,6 +453,66 @@ async def download_assets(
     return await asyncio.to_thread(_download_assets_impl, assets, output_dir, bbox, bbox_crs, overwrite)
 
 
+_SCL_MASK_DEFAULT = (3, 8, 9, 10, 11)  # sombra, nube media/alta, cirro, nieve/hielo
+
+
+def _apply_cloud_mask_impl(
+    band_path: str,
+    scl_path: str,
+    output_path: str,
+    mask_classes: list[int] | None = None,
+) -> dict[str, Any]:
+    err = _deps_error()
+    if err:
+        return {"error": "No se puede aplicar la máscara. " + err}
+    for label, p in (("band_path", band_path), ("scl_path", scl_path)):
+        if not _is_readable(p):
+            return {"error": f"No existe {label}: {p}"}
+    if os.path.abspath(band_path) == os.path.abspath(output_path):
+        return {"error": "output_path no puede ser la banda de entrada (nunca se sobrescriben originales)."}
+    classes = list(mask_classes) if mask_classes else list(_SCL_MASK_DEFAULT)
+    try:
+        from rasterio.enums import Resampling
+
+        with rasterio.open(band_path) as b, rasterio.open(scl_path) as s:
+            data = b.read(1).astype("float32")
+            # SCL viene a 20 m y las bandas a 10 m: remuestreo por vecino más cercano a la grilla de la banda.
+            scl = s.read(1, out_shape=data.shape, resampling=Resampling.nearest)
+            profile = b.profile.copy()
+        masked = np.isin(scl, classes)
+        out = np.where(masked, np.nan, data).astype("float32")
+        profile.update(dtype="float32", count=1, nodata=float("nan"), driver="GTiff")
+        profile.pop("photometric", None)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        with rasterio.open(output_path, "w", **profile) as dst:
+            dst.write(out, 1)
+        n = int(masked.size)
+        return {
+            "output_path": output_path,
+            "masked_classes": classes,
+            "masked_pixels": int(masked.sum()),
+            "masked_pct": round(100.0 * float(masked.sum()) / n, 2) if n else 0.0,
+            "shape": list(out.shape),
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[remote_sensing] error en apply_cloud_mask: {exc}")
+        return {"error": f"Falló la máscara de nubes: {exc}"}
+
+
+@mcp.tool()
+async def apply_cloud_mask(
+    band_path: str, scl_path: str, output_path: str, mask_classes: list[int] | None = None
+) -> dict[str, Any]:
+    """Enmascara nubes/sombras de una banda usando la capa SCL de Sentinel-2 L2A.
+
+    `scl_path` es el asset "scl" de la escena (descárgalo con download_assets junto a las
+    bandas). Por defecto enmascara sombra (3), nube media/alta (8, 9), cirro (10) y
+    nieve/hielo (11); los píxeles enmascarados quedan como NaN y no entran en índices ni
+    en detect de cambios. El SCL (20 m) se remuestrea solo a la grilla de la banda.
+    """
+    return await asyncio.to_thread(_apply_cloud_mask_impl, band_path, scl_path, output_path, mask_classes)
+
+
 def _change_detection_impl(
     before_path: str, after_path: str, output_path: str = "", threshold: float = 0.1
 ) -> dict[str, Any]:

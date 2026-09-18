@@ -153,6 +153,55 @@ async def get_task_status(task_id: str, odm_url: str = "http://localhost:3000") 
     return _request_json(url, method="GET")
 
 
+def _post_form(odm_url: str, path: str, fields: dict[str, str]) -> dict[str, Any]:
+    """POST application/x-www-form-urlencoded a NodeODM (cancel/remove/restart)."""
+    from urllib.parse import urlencode
+
+    return _request_json(
+        f"{odm_url.rstrip('/')}{path}",
+        method="POST",
+        data=urlencode(fields).encode("utf-8"),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+
+
+@mcp.tool()
+async def cancel_task(task_id: str, odm_url: str = "http://localhost:3000") -> dict[str, Any]:
+    """Cancela una tarea ODM en curso (POST /task/cancel). Los resultados parciales se conservan
+    en el servidor hasta que la elimines con remove_task."""
+    res = _post_form(odm_url, "/task/cancel", {"uuid": task_id})
+    if "error" not in res:
+        log.info(f"[odm] tarea {task_id} cancelada")
+    return res
+
+
+@mcp.tool()
+async def remove_task(task_id: str, odm_url: str = "http://localhost:3000") -> dict[str, Any]:
+    """Elimina una tarea ODM y sus archivos del servidor NodeODM (POST /task/remove).
+    Descarga antes los resultados con download_outputs: es irreversible."""
+    res = _post_form(odm_url, "/task/remove", {"uuid": task_id})
+    if "error" not in res:
+        log.info(f"[odm] tarea {task_id} eliminada")
+    return res
+
+
+@mcp.tool()
+async def get_task_output(task_id: str, line: int = 0, odm_url: str = "http://localhost:3000") -> dict[str, Any]:
+    """Devuelve el log de consola de una tarea desde la línea `line` (GET /task/{id}/output).
+    Úsalo para diagnosticar por qué falló (p. ej. pocas fotos con solape)."""
+    url = f"{odm_url.rstrip('/')}/task/{task_id}/output?line={int(line)}"
+    req = urlrequest.Request(url, method="GET")
+    try:
+        with urlrequest.urlopen(req, timeout=_DEFAULT_TIMEOUT_S) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+    except urlerror.HTTPError as exc:
+        return {"error": f"NodeODM respondió {exc.code} para {url}"}
+    except urlerror.URLError as exc:
+        return {"error": f"No se pudo conectar a NodeODM en '{odm_url}': {exc.reason}. ¿Está corriendo el servidor?"}
+    lines = text.splitlines()
+    return {"task_id": task_id, "from_line": int(line), "lines": lines[-200:], "total_returned": len(lines)}
+
+
 @mcp.tool()
 async def list_tasks(odm_url: str = "http://localhost:3000") -> list[dict[str, Any]]:
     """Lista los ids de las tareas (proyectos) activos/registrados en el NodeODM (GET /task/list)."""
