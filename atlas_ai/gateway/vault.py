@@ -268,9 +268,25 @@ class VaultManager:
 
         md = MarkItDown()
         content = md.convert(str(src)).text_content
+        return self.ingest_text(content, doc_name or src.stem, source=str(src))
 
-        stem = _slugify(doc_name or src.stem)
-        doc_dir = self.docs_dir / stem
+    def ingest_text(
+        self,
+        content: str,
+        doc_name: str,
+        *,
+        source: str = "",
+        dest_root: Path | None = None,
+        update_index: bool = True,
+    ) -> dict[str, Any]:
+        """Guarda un Markdown ya convertido como documento + notas por sección.
+
+        ``dest_root`` permite escribir en otra carpeta de docs (p. ej. la del
+        cerebro de APRENDIZAJE en producción, donde el BASE es solo lectura);
+        por defecto usa AtlasAI/Docs/ de la bóveda.
+        """
+        stem = _slugify(doc_name)
+        doc_dir = (Path(dest_root) if dest_root else self.docs_dir) / stem
         doc_dir.mkdir(parents=True, exist_ok=True)
 
         full_note = doc_dir / f"{stem}.md"
@@ -291,11 +307,12 @@ class VaultManager:
         ] + [f"- [[{i:02d}_{_slugify(t)[:48]}]] — {t}" for i, (t, _) in enumerate(sections, start=1)]
         index.write_text("\n".join(idx_lines) + "\n", encoding="utf-8")
 
-        self._append_index("docs", f"- [[{stem}/_indice]] — {stem} ({len(sections)} notas)")
+        if update_index:
+            self._append_index("docs", f"- [[{stem}/_indice]] — {stem} ({len(sections)} notas)")
         self.logger.info(f"[vault] documento '{stem}' ingerido ({len(sections)} secciones) en {doc_dir}")
         return {
             "doc_name": stem,
-            "source": str(src),
+            "source": source,
             "full_doc": str(full_note),
             "section_notes": created,
             "index": str(index),
