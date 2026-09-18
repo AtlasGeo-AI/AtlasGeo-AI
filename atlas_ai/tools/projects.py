@@ -68,7 +68,6 @@ def _migrate_legacy_projects_register() -> None:
         return
     cfg = AtlasConfig()
     existing = cfg.list_workspaces()
-    changed = False
     for name, entry in entries.items():
         if name in existing or not isinstance(entry, dict):
             continue
@@ -86,7 +85,6 @@ def _migrate_legacy_projects_register() -> None:
             counts=counts,
             scanned_at=entry.get("scanned_at", ""),
         )
-        changed = True
     try:
         old.unlink(missing_ok=True)
     except OSError:
