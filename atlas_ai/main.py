@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import signal
 
-from pathlib import Path
 
+from atlas_ai.core.event_bus import EventBus
+from atlas_ai.core.job_orchestrator import JobOrchestrator
 from atlas_ai.gateway.client import BackendClient
 from atlas_ai.gateway.config import get_server_registry
 from atlas_ai.gateway.local_tools import build_local_tools
@@ -36,9 +38,11 @@ class Gateway:
 
     def __init__(self) -> None:
         self.logger = logger
-        self.router = Router(logger)
+        self.event_bus = EventBus(logger=logger)
+        self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
         self.vault = VaultManager(logger=logger)
+        self.orchestrator = JobOrchestrator(self.event_bus, vault=self.vault, logger=logger)
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
@@ -63,6 +67,7 @@ class Gateway:
                 self.logger.error(f"[gateway] fallo al conectar '{spec.name}': {exc}")
                 with contextlib.suppress(Exception):
                     await mp.stop()
+                await self.event_bus.publish("backend_down", {"server": spec.name, "reason": str(exc)})
                 continue
 
             self.clients[spec.name] = client
@@ -73,6 +78,9 @@ class Gateway:
             self.logger.info(
                 f"[gateway] backend '{spec.name}' listo "
                 f"({len(client.tools)} herramientas)"
+            )
+            await self.event_bus.publish(
+                "backend_up", {"server": spec.name, "tools": len(client.tools)}
             )
 
         self.vault.ensure_structure()
@@ -85,8 +93,6 @@ class Gateway:
         cerebros (idempotente). Así cualquier cliente que lea el archivo (p. ej.
         un LLM inspeccionando la config) sabe DÓNDE está la bóveda en disco y
         dónde se guarda el conocimiento, no solo la URL de red de Obsidian."""
-        from atlas_ai.gateway.config import OBSIDIAN_VAULT_PATH
-        from atlas_ai.tools.config_store import AtlasConfig
         from atlas_ai.tools.knowledge import config_brains
 
         with contextlib.suppress(Exception):
@@ -99,21 +105,62 @@ class Gateway:
 
         Re-evalúa get_server_registry() (lee de nuevo .env y atlas_config.json,
         incluidos los MCPs dinámicos de ~/.atlasai/mcps/), arranca los backends
-        nuevos, detiene los que ya no están y mantiene los que no cambiaron.
-        Las tools de config (BDs espaciales, PostGIS, workspaces, skills) ya se
-        releen en cada llamada, así que esto cubre el único hueco que exigía
-        reiniciar el proceso.
+        nuevos, REINICIA los que ya estaban corriendo pero cuyo ServerSpec cambió
+        (comando/args/env — p. ej. una variable de entorno nueva como
+        ARCGIS_MCP_ALLOWED_ROOTS o ARCPY_PYTHON_PATH), detiene los que ya no
+        están, y deja intactos los que no cambiaron. Las tools de config (BDs
+        espaciales, PostGIS, workspaces, skills) ya se releen en cada llamada,
+        así que esto cubre el único hueco que exigía reiniciar el proceso.
+
+        Dos bugs corregidos aquí (ambos hacían que un cambio en .env quedara
+        invisible sin reiniciar el proceso del gateway por completo, pese a que
+        el propósito explícito de esta tool es evitar justo eso):
+        1. `atlas_ai.gateway.config` carga `.env` con `load_dotenv()` SOLO al
+           importarse por primera vez (nivel de módulo) — reimportar el módulo
+           no vuelve a ejecutar esa línea (Python cachea módulos en
+           sys.modules). Ahora se fuerza la relectura con override=True antes
+           de re-evaluar get_server_registry().
+        2. `ManagedProcess.start()` pasa a cada subproceso `{**os.environ.copy(),
+           **spec.env}` — TODO el entorno del gateway, no solo lo que está
+           explícito en `spec.env`. Variables como ARCGIS_MCP_ALLOWED_ROOTS
+           nunca aparecen en `ServerSpec.env` (solo viajan vía herencia de
+           `os.environ`), así que comparar `ServerSpec` antes/después NO
+           detecta este caso: los specs son idénticos aunque el valor real que
+           heredaría el subproceso cambió. Por eso ahora se compara el propio
+           archivo .env (valores antes/después de `load_dotenv`) y, si CUALQUIER
+           variable cambió, se reinician TODOS los backends ya corriendo (no
+           solo los que aparentan cambiar de spec) para garantizar que el
+           subproceso nuevo herede el entorno actualizado. Es más conservador
+           que intentar adivinar qué backend depende de qué variable.
         """
-        from atlas_ai.gateway.config import get_server_registry
+        from dotenv import dotenv_values, load_dotenv
+
+        from atlas_ai.gateway.config import get_server_registry, repo_root
+
+        env_path = repo_root() / ".env"
+        before = {k: os.environ.get(k) for k in dotenv_values(env_path)}
+        load_dotenv(env_path, override=True)
+        env_changed = any(os.environ.get(k) != v for k, v in before.items())
 
         specs = get_server_registry()
         by_name = {s.name: s for s in specs}
         started: list[str] = []
         stopped: list[str] = []
         kept: list[str] = []
+        restarted: list[str] = []
         errors: list[dict[str, str]] = []
 
-        # 1) Backends nuevos (registro sí, gateway no) -> arrancar y conectar.
+        # 0) Si .env cambió, reinicia TODOS los backends ya corriendo que sigan
+        # en el registro (para que hereden el entorno nuevo); si no cambió,
+        # nada que hacer aquí — se preservan tal cual (comportamiento previo).
+        changed: set[str] = set()
+        if env_changed:
+            changed = {name for name in list(self.managed) if name in by_name}
+            for name in changed:
+                await self._stop_backend(name)  # ya hace self.managed.pop(name, ...)
+
+        # 1) Backends nuevos (registro sí, gateway no) o recién reiniciados arriba
+        # -> arrancar y conectar con el ServerSpec actual.
         for spec in specs:
             if spec.name in self.managed:
                 kept.append(spec.name)
@@ -129,7 +176,7 @@ class Gateway:
                 self._super_tasks[spec.name] = asyncio.create_task(
                     self._supervise(spec.name, client), name=f"supervise-{spec.name}"
                 )
-                started.append(spec.name)
+                (restarted if spec.name in changed else started).append(spec.name)
             except Exception as exc:  # noqa: BLE001
                 errors.append({spec.name: str(exc)})
                 with contextlib.suppress(Exception):
@@ -142,12 +189,13 @@ class Gateway:
             stopped.append(name)
 
         self.logger.info(
-            f"[gateway] reload: iniciados={started} detenidos={stopped} "
-            f"mantenidos={kept} errores={len(errors)}"
+            f"[gateway] reload: iniciados={started} reiniciados={restarted} "
+            f"detenidos={stopped} mantenidos={kept} errores={len(errors)}"
         )
         return {
             "estado": "ok",
             "iniciados": started,
+            "reiniciados": restarted,
             "detenidos": stopped,
             "mantenidos": kept,
             "errores": errors,
@@ -173,15 +221,27 @@ class Gateway:
     async def _supervise(self, name: str, client: BackendClient) -> None:
         """Monitoriza el proceso; si muere, lo reinicia y reconecta el session."""
 
-        async def on_exit(rc: int) -> None:
-            self.logger.warning(
-                f"[gateway] '{name}' salió (rc={rc}); reconectando session"
-            )
+        async def on_exit(rc: int, restarted: bool) -> None:
             with contextlib.suppress(Exception):
                 await client.disconnect()
-            with contextlib.suppress(Exception):
+            await self.event_bus.publish("backend_down", {"server": name, "rc": rc, "restarted": restarted})
+            if not restarted:
+                self.logger.error(
+                    f"[gateway] '{name}' salió (rc={rc}) y agotó los reinicios; "
+                    "queda desconectado hasta un reload manual"
+                )
+                return
+            self.logger.warning(
+                f"[gateway] '{name}' salió (rc={rc}); proceso reiniciado, reconectando session"
+            )
+            try:
                 await client.connect()
                 self.router.register(client)
+                await self.event_bus.publish("backend_up", {"server": name, "tools": len(client.tools)})
+            except Exception as exc:  # noqa: BLE001
+                self.logger.error(
+                    f"[gateway] no se pudo reconectar '{name}' tras el reinicio: {exc}"
+                )
 
         await self.managed[name].supervise(on_exit=on_exit)
         self.logger.warning(f"[gateway] supervisor de '{name}' finalizado")

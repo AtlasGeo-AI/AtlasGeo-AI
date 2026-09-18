@@ -101,8 +101,12 @@ class ManagedProcess:
         """Bucle de supervisión: reinicia el subproceso si muere (máx 3).
 
         Args:
-            on_exit: corrutina llamada con el código de salida si el proceso
-                termina (para que el cliente pueda reconectar el session).
+            on_exit: corrutina ``on_exit(rc, restarted)`` llamada DESPUÉS de que
+                el subproceso se haya reiniciado (o tras agotar los reintentos),
+                para que el cliente reconecte el session al proceso NUEVO. Si se
+                llamara antes de ``self.start()`` (como ocurría antes), el
+                intento de reconexión siempre fallaría contra el proceso muerto
+                y el backend quedaría huérfano para siempre tras el primer crash.
         """
         while not self._stopped:
             if self.process is None:
@@ -116,18 +120,20 @@ class ManagedProcess:
             self.logger.warning(
                 f"[gateway] '{self.spec.name}' terminó (rc={rc}, reinicios={self.restart_count})"
             )
-            if on_exit is not None:
-                await on_exit(rc)
 
             if self.restart_count >= self.MAX_RESTARTS:
                 self.logger.error(
                     f"[gateway] '{self.spec.name}' excedió {self.MAX_RESTARTS} reinicios. Se detiene."
                 )
                 self._stopped = True
+                if on_exit is not None:
+                    await on_exit(rc, False)
                 return
 
             self.restart_count += 1
             await self.start()
+            if on_exit is not None:
+                await on_exit(rc, True)
 
     # ------------------------------------------------------------- Extras
 
