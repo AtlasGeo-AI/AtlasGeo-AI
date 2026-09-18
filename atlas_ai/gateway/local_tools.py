@@ -30,7 +30,7 @@ from mcp.types import Tool
 
 from atlas_ai.gateway.config import SCRIPTS_PATH
 from atlas_ai.executor.ast_inspector import inspect as ast_inspect
-from atlas_ai.executor.sandbox import Sandbox, check_contract_header
+from atlas_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
 from atlas_ai.gateway import postgis
 from atlas_ai.gateway import spatial
 from atlas_ai.gateway import workspace
@@ -98,6 +98,13 @@ LIST_SCRIPTS_SCHEMA = {
             "type": "string",
             "enum": list(ALLOWED_SERVERS),
             "description": "Filtrar por servidor. Si se omite, lista todos.",
+        },
+        "query": {
+            "type": "string",
+            "description": (
+                "Palabras clave (check-first): devuelve solo scripts cuyo id, descripción, "
+                "entradas o dependencias las contengan, ordenados por coincidencia."
+            ),
         },
     },
 }
@@ -455,6 +462,13 @@ def _error(message: str) -> dict[str, Any]:
     return {"isError": True, "content": [{"type": "text", "text": message}]}
 
 
+class _NoSandboxResult:
+    """Resultado vacío para persistir scripts validados fuera del sandbox local (PyQGIS)."""
+
+    produced_files: list = []
+    workdir = None
+
+
 def _persist_script(
     code: str,
     script_id: str,
@@ -484,6 +498,9 @@ def _persist_script(
     saved = {"path": str(dest), "outputs": outputs, "server": server}
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
 
+    contract = parse_contract_header(code)
+    description = contract.get("DESCRIPTION") or f"Script '{script_id}' validado en el sandbox ({server})."
+
     # Cerebro de escritura según el modo: en development se guarda en el BASE
     # (obsidian/AtlasAI/Scripts/), en production en el APRENDIZAJE
     # (~/.atlasai/brain_learning/scripts/). El gateway registra cada script
@@ -494,7 +511,11 @@ def _persist_script(
             dest,
             metadata={
                 "server": server,
-                "descripcion": "Script validado en el sandbox (executor/generator).",
+                "descripcion": description,
+                "inputs": contract.get("INPUTS", ""),
+                "outputs": contract.get("OUTPUTS", ""),
+                "dependencias": contract.get("DEPENDENCIES", ""),
+                "epsg_target": contract.get("EPSG_TARGET", ""),
             },
         )
 
@@ -504,10 +525,16 @@ def _persist_script(
                 script_id=script_id,
                 server=server,
                 script_path=str(dest),
-                description=f"Script '{script_id}' validado en el sandbox ({server}).",
-                dependencies=check_contract_header(code),
+                description=description,
+                dependencies=[contract["DEPENDENCIES"]] if contract.get("DEPENDENCIES") else [],
                 code=code,
             )
+
+    # Regla 4.2: el script nuevo debe quedar en el grafo (sin bloquear la respuesta).
+    with contextlib.suppress(Exception):
+        from atlas_ai.tools.graphify_mgr import schedule_update
+
+        saved["graphify"] = schedule_update(logger)
 
     return saved
 
@@ -545,10 +572,19 @@ async def _handle_validate_script(
             text = "\n".join(
                 c.text for c in qgis_result.content if getattr(c, "type", "") == "text"
             )
+        payload: dict[str, Any] = {
+            "success": not is_error,
+            "output": text or str(qgis_result),
+            "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
+        }
+        if not is_error and save:
+            payload["contract_warnings"] = check_contract_header(script)
+            payload["saved"] = _persist_script(
+                script, script_id, server, _NoSandboxResult(), sandbox.logger, vault=vault
+            )
         return {
             "isError": is_error,
-            "content": [{"type": "text", "text": text or str(qgis_result)}],
-            "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
+            "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
         }
 
     result = await sandbox.run_python(
@@ -594,16 +630,42 @@ async def _handle_validate_script(
 
 
 async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
+    """Catálogo de scripts con su contrato (descripción/entradas/salidas) para el
+    check-first: el LLM decide si reutilizar sin abrir cada archivo. Con
+    ``query`` filtra y ordena por coincidencia de palabras clave."""
     server = args.get("server")
+    words = [w for w in str(args.get("query") or "").lower().split() if w]
     base = Path(SCRIPTS_PATH)
-    listing: dict[str, list[str]] = {}
+    listing: dict[str, list[dict[str, Any]]] = {}
     if not base.exists():
         return {"isError": False, "content": [{"type": "text", "text": "{}"}]}
     for sub in sorted(p for p in base.iterdir() if p.is_dir()):
         if server and sub.name != server:
             continue
-        files = sorted(p.name for p in sub.iterdir() if p.is_file())
-        listing[sub.name] = files
+        rows: list[tuple[int, dict[str, Any]]] = []
+        for path in sorted(p for p in sub.iterdir() if p.is_file() and p.suffix == ".py"):
+            try:
+                contract = parse_contract_header(path.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                contract = {}
+            entry = {
+                "script_id": path.stem,
+                "description": contract.get("DESCRIPTION", ""),
+                "inputs": contract.get("INPUTS", ""),
+                "outputs": contract.get("OUTPUTS", ""),
+                "dependencies": contract.get("DEPENDENCIES", ""),
+            }
+            if words:
+                haystack = " ".join([path.stem, *entry.values()]).lower()
+                score = sum(haystack.count(w) for w in words)
+                if score == 0:
+                    continue
+            else:
+                score = 0
+            rows.append((score, entry))
+        if rows:
+            rows.sort(key=lambda r: -r[0])
+            listing[sub.name] = [e for _, e in rows]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(listing, indent=2, ensure_ascii=False)}]}
 
 
@@ -1136,7 +1198,11 @@ def build_local_tools(
         (
             Tool(
                 name="list_generated_scripts",
-                description="Lista los scripts ya persistidos en generated_scripts/ por servidor.",
+                description=(
+                    "Catálogo de scripts ya persistidos (check-first): id, descripción, entradas, "
+                    "salidas y dependencias de cada uno. Pasa query='palabras clave' para filtrar "
+                    "por tarea ANTES de escribir código nuevo; reutilizar es más barato que reprogramar."
+                ),
                 inputSchema=LIST_SCRIPTS_SCHEMA,
             ),
             lambda args: _handle_list_scripts(args),

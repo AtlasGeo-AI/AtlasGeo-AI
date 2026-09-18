@@ -15,3 +15,4 @@
 - [[fix_graphify_install]] — fix_graphify_install
 - [[multiplataforma_auditoria]] — multiplataforma_auditoria
 - [[errores_frecuentes]] — patrones de error a no repetir (orden reconexión, escape PowerShell)
+- [[auditoria_f0_ciclo_aprendizaje]] — hallazgos F0: persistencia PyQGIS, catálogo check-first, graphify, MCP externos
