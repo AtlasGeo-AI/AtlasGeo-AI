@@ -41,10 +41,12 @@ def render(state: dict[str, Any]) -> str:
     <p class="sub">Nombre (de skills/), ruta a carpeta con SKILL.md, <b>o URL de GitHub</b>.</p>
     <form data-kind="install-skill">
       <input name="name_or_path" placeholder="spatial_ml · /ruta/a/mi-skill · https://github.com/user/skill" required>
-      <button class="primary">Instalar skill</button>
+      <label class="sub" style="display:flex;gap:6px;align-items:center;margin:6px 0">
+        <input type="checkbox" name="allow_risky"> Permitir hallazgos sospechosos (solo si confías en el origen)</label>
+      <button class="primary">Revisar e instalar skill</button>
     </form></div>
   <div class="card"><h3>Skills registrados</h3>
     <div style="margin:0 0 10px">{filter_input('#tbl-skills', 'Filtrar skills…')}</div>
     <div class="wrap-gap">{rows()}</div></div>
 </div>
-"""
+"""

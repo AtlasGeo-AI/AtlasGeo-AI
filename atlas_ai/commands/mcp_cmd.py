@@ -73,16 +73,33 @@ def cmd_add(args) -> None:
     from atlas_ai.views.cli import ux
 
     try:
-        rep = mcp_mgr.add_mcp(args.source, name=args.name, yes=args.yes)
+        rep = mcp_mgr.add_mcp(
+            args.source, name=args.name, yes=args.yes,
+            allow_risky=bool(getattr(args, 'allow_risky', False)),
+        )
     except SystemExit as exc:
         print(ux.err(f"  {exc}"))
         print()
         return
 
+    if rep.get("estado") in ("bloqueado", "rechazado_riesgo"):
+        for line in rep.get("revision_lines", []):
+            print(line)
+        why = ("no se puede instalar (falta punto de entrada)" if rep["estado"] == "bloqueado"
+               else "hallazgos de riesgo: revisa el reporte y usa --allow-risky si confías en el origen")
+        print(ux.err(f"MCP '{rep['mcp']}': {why}"))
+        print()
+        return
     if rep.get("estado") == "cancelado":
         print(ux.warn(f"MCP '{rep['mcp']}': cancelado"))
         return
     print(f"MCP '{rep['mcp']}' registrado -> {rep.get('path', '')}")
+    hc = rep.get("healthcheck")
+    if hc is not None:
+        if hc["ok"]:
+            print(ux.ok(f"  arranca y expone {len(hc['tools'])} tool(s): {', '.join(hc['tools'][:6])}"))
+        else:
+            print(ux.warn(f"  NO responde ({hc['error']}) -> registrado INACTIVO"))
     if rep.get("install", {}).get("deps") in ("instaladas", "omitido"):
         print(f"  deps: {rep['install']['deps']}")
     if rep.get("install", {}).get("deps") == "fallo":

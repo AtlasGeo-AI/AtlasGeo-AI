@@ -70,7 +70,7 @@ def _rmtree_robust(path: Path, attempts: int = 3) -> bool:
     return not path.exists()
 
 
-def add_skill_git(url: str, yes: bool = False) -> dict[str, Any]:
+def add_skill_git(url: str, yes: bool = False, allow_risky: bool = False) -> dict[str, Any]:
     """Clona una skill desde GitHub hacia ~/.atlasai/skills/<nombre>."""
     import re
     import subprocess
@@ -95,13 +95,27 @@ def add_skill_git(url: str, yes: bool = False) -> dict[str, Any]:
         _rmtree_robust(tmp)
         return {"skill": safe, "estado": "clone_fallo", "salida": (proc.stdout + proc.stderr)[:400]}
 
+    from atlas_ai.tools import vetting
+
+    review = vetting.vet_skill(tmp)
+    revision = {"verdict": review["verdict"], "reasons": review["reasons"],
+                "scripts": review["scripts"], "injection": review["injection"]}
+    if review["verdict"] == "blocked" or (review["verdict"] == "review" and not allow_risky):
+        _rmtree_robust(tmp)
+        return {
+            "skill": safe, "origen": url, "revision": revision,
+            "revision_lines": vetting.format_report(review),
+            "estado": "bloqueada" if review["verdict"] == "blocked" else "rechazada_riesgo",
+        }
+
     dest = SKILLS_PATH / safe
     if dest.exists():
         _rmtree_robust(dest)
     shutil.move(str(tmp), str(dest))
     config = AtlasConfig()
     config.register_skill(safe, path=str(dest), source=url)
-    return {"skill": safe, "origen": url, "path": str(dest), "estado": "clonado"}
+    return {"skill": safe, "origen": url, "path": str(dest), "estado": "clonado", "revision": revision,
+            "revision_lines": vetting.format_report(review)}
 
 
 def update_skill(name: str, yes: bool = False) -> dict[str, Any]:

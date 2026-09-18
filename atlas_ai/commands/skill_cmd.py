@@ -57,7 +57,14 @@ def _user_skills() -> dict[str, dict[str, str]]:
 def cmd_add(args) -> None:
     src = args.source.strip()
     if src.startswith(("http://", "https://")):
-        rep = resources.add_skill_git(src, yes=args.yes)
+        rep = resources.add_skill_git(src, yes=args.yes, allow_risky=bool(getattr(args, 'allow_risky', False)))
+        if rep.get('estado') in ('bloqueada', 'rechazada_riesgo'):
+            for line in rep.get('revision_lines', []):
+                print(line)
+            why = 'no es una skill válida' if rep['estado'] == 'bloqueada' else 'hallazgos sospechosos: usa --allow-risky si confías en el origen'
+            print(f"Skill '{rep['skill']}': NO instalada ({why})")
+            print()
+            return
         if rep.get("estado") == "sin_git":
             print(f"Skill '{rep.get('skill', '')}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
         elif rep.get("estado") == "clone_fallo":

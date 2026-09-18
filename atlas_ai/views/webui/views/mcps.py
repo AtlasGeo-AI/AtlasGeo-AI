@@ -45,11 +45,13 @@ def render(state: dict[str, Any]) -> str:
 </div>
 <div class="grid">
   <div class="card"><h3>Instalar MCP</h3>
-    <p class="sub">Se descargará (~/.atlasai/mcps), se limpiará y se activará en el gateway.</p>
+    <p class="sub">Se descarga (~/.atlasai/mcps) y se REVISA antes de instalar: licencia, punto de entrada, código de riesgo y dependencias. Después se comprueba que arranca; si no responde queda inactivo.</p>
     <form data-kind="install-mcp">
       <input name="source" placeholder="https://github.com/usuario/repo o /ruta/al/mcp" required>
       <input name="name" placeholder="nombre (opcional, default: del origen)">
-      <button class="primary">Descargar e instalar</button>
+      <label class="sub" style="display:flex;gap:6px;align-items:center;margin:6px 0">
+        <input type="checkbox" name="allow_risky"> Permitir código de riesgo (solo si confías en el origen)</label>
+      <button class="primary">Descargar, revisar e instalar</button>
     </form></div>
   <div class="card"><h3>MCPs instalados</h3>
     <div style="margin:0 0 10px">{filter_input('#tbl-mcps', 'Filtrar por nombre o entry…')}</div>
