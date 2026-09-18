@@ -1,215 +1,175 @@
-"""tests/test_worker.py — worker.process_frame error-boundary mapping.
-
-process_frame turns one request line into exactly one WorkerResult, and every
-failure class must map to a distinct WorkerError.kind. Most branches never
-reach arcpy; the arcpy-touching ones use the session MagicMock (conftest) with
-`ExecuteError` swapped for a real exception class so the handler's
-`except arcpy.ExecuteError` clause is well-formed.
+"""Prueba la logica de despacho de worker.py (Layer B) con un modulo arcpy
+FALSO, sin necesitar ArcGIS Pro instalado. worker.py nunca importa arcpy a
+nivel de modulo, asi que sus funciones de despacho reciben el modulo arcpy
+(real o falso) como parametro explicito y se pueden probar directamente.
 """
 
-import sys
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
 
 import pytest
 
-import arcgis_mcp.registry as reg
-import arcgis_mcp.worker as wk
-from arcgis_mcp.contracts import WorkerJob
-from arcgis_mcp.contracts.base import ToolInput
-from arcgis_mcp.registry import Category, ToolSpec
-from arcgis_mcp.security import PathGuard
-from arcgis_mcp.worker import (
-    GeoprocessingFailure,
-    LicenseUnavailableError,
-    process_frame,
+from arcgis_mcp import worker
+
+# Cargado con un nombre de modulo distinto de "arcpy" (y sin tocar sys.path)
+# a proposito: si lo registrasemos como sys.modules["arcpy"], contaminaria
+# otros tests de la misma sesion de pytest (p.ej. test_server_import.py, que
+# verifica que 'arcpy' NO este importado) porque pytest importa todos los
+# modulos de test durante la fase de coleccion, antes de ejecutar nada.
+_FAKE_ARCPY_PATH = Path(__file__).resolve().parent / "fixtures" / "fake_arcpy_env" / "arcpy.py"
+_spec = importlib.util.spec_from_file_location("tests_fake_arcpy_module", _FAKE_ARCPY_PATH)
+fake_arcpy = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fake_arcpy)  # type: ignore[union-attr]
+
+
+def test_validate_identifier_accepts_simple_names():
+    assert worker.validate_identifier("management", "toolbox") == "management"
+    assert worker.validate_identifier("CreateFeatureclass", "tool_name") == "CreateFeatureclass"
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    ["__class__", "__globals__", "os.system", "a b", "", "1abc", None, "a.b.c"],
 )
-
-# --------------------------------------------------------------------------- #
-# Test doubles
-# --------------------------------------------------------------------------- #
-
-
-class _PlainTool(ToolInput):
-    """No fields, no path roles — model_validate({}) succeeds."""
+def test_validate_identifier_rejects_dangerous_names(bad_value):
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.validate_identifier(bad_value, "toolbox")
 
 
-class _ConfirmTool(ToolInput):
-    confirm: bool = False
-
-
-def _ok_worker(_arcpy: object, _inp: object) -> dict:
-    return {}
-
-
-def _frame(op: str, payload: dict, job_id: str = "j1") -> str:
-    return WorkerJob(op=op, payload=payload, job_id=job_id).model_dump_json()
-
-
-@pytest.fixture
-def guard_root(tmp_path):
-    root = tmp_path / "ws"
-    root.mkdir()
-    return PathGuard(allowed_roots=[root]), root
-
-
-@pytest.fixture
-def real_execute_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the mock arcpy a real ExceptError class so `except` clauses bind."""
-    arcpy = sys.modules["arcpy"]
-    monkeypatch.setattr(
-        arcpy, "ExecuteError", type("ExecuteError", (Exception,), {}), raising=False
+def test_run_generic_tool_dispatches_to_fake_arcpy():
+    # GetCount devuelve un objeto tipo arcpy.Result (con .getOutput()), no un
+    # int pelado: coerce_result lo aplana a {"output_0": ..., "repr": ...}
+    # para que sea serializable a JSON conservando la info util.
+    result = worker.run_generic_tool(
+        fake_arcpy,
+        {
+            "toolbox": "management",
+            "tool_name": "GetCount",
+            "params": {"in_rows": "roads"},
+        },
     )
+    assert result == {"output_0": 42, "repr": "Result<42>"}
 
 
-def _register_one(monkeypatch: pytest.MonkeyPatch, spec: ToolSpec) -> None:
-    monkeypatch.setattr(reg, "_REGISTRY", {spec.name: spec})
-
-
-# --------------------------------------------------------------------------- #
-# Non-arcpy branches
-# --------------------------------------------------------------------------- #
-
-
-def test_ping_maps_to_ok(guard_root) -> None:
-    guard, _ = guard_root
-    res = process_frame(_frame("ping", {}), guard)
-    assert res.ok is True
-    assert res.result is not None and res.result["pong"] is True
-
-
-def test_malformed_frame_maps_to_validation(guard_root) -> None:
-    guard, _ = guard_root
-    res = process_frame("{ not valid json", guard)
-    assert res.ok is False
-    assert res.error is not None and res.error.kind == "validation"
-
-
-def test_run_tool_unknown_maps_to_validation(guard_root) -> None:
-    guard, _ = guard_root
-    res = process_frame(_frame("run_tool", {"tool": "does_not_exist", "args": {}}), guard)
-    assert res.error is not None and res.error.kind == "validation"
-
-
-def test_execute_missing_output_maps_to_security(guard_root) -> None:
-    guard, root = guard_root
-    payload = {
-        "tool": "Buffer_analysis",
-        "in_features": str(root / "in.shp"),
-        "out_features": None,
-        "parameters": {"buffer_distance_or_field": "1 Meters"},
-    }
-    res = process_frame(_frame("execute_spatial_tool", payload), guard)
-    assert res.error is not None and res.error.kind == "security"
-
-
-def test_list_layers_outside_root_maps_to_security(guard_root, tmp_path) -> None:
-    guard, _ = guard_root
-    payload = {"workspace": str(tmp_path / "outside" / "x.gdb")}
-    res = process_frame(_frame("list_layers", payload), guard)
-    assert res.error is not None and res.error.kind == "security"
-
-
-def test_destructive_without_confirm_maps_to_security(
-    guard_root, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    guard, _ = guard_root
-    spec = ToolSpec(
-        name="t_del",
-        category=Category.EDITING,
-        description="d",
-        input_model=_ConfirmTool,
-        worker_fn=_ok_worker,
-        destructive=True,
-    )
-    _register_one(monkeypatch, spec)
-    res = process_frame(_frame("run_tool", {"tool": "t_del", "args": {}}), guard)
-    assert res.error is not None and res.error.kind == "security"
-
-
-# --------------------------------------------------------------------------- #
-# arcpy-touching branches (mock arcpy via conftest)
-# --------------------------------------------------------------------------- #
-
-
-def test_destructive_with_confirm_runs(
-    guard_root, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    guard, _ = guard_root
-    spec = ToolSpec(
-        name="t_del_ok",
-        category=Category.EDITING,
-        description="d",
-        input_model=_ConfirmTool,
-        worker_fn=_ok_worker,
-        destructive=True,
-    )
-    _register_one(monkeypatch, spec)
-    res = process_frame(
-        _frame("run_tool", {"tool": "t_del_ok", "args": {"confirm": True}}), guard
-    )
-    assert res.ok is True
-    assert res.result is not None and res.result["tool"] == "t_del_ok"
-
-
-def test_license_failure_maps_to_license(
-    guard_root, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    guard, _ = guard_root
-    spec = ToolSpec(
-        name="t_lic",
-        category=Category.DATA_MGMT,
-        description="d",
-        input_model=_PlainTool,
-        worker_fn=_ok_worker,
-    )
-    _register_one(monkeypatch, spec)
-
-    def _raise_license() -> object:
-        raise LicenseUnavailableError("no seat")
-
-    monkeypatch.setattr(wk, "_get_arcpy", _raise_license)
-    res = process_frame(_frame("run_tool", {"tool": "t_lic", "args": {}}), guard)
-    assert res.error is not None and res.error.kind == "license"
-
-
-def test_geoprocessing_failure_maps_to_geoprocessing(
-    guard_root, monkeypatch: pytest.MonkeyPatch, real_execute_error: None
-) -> None:
-    guard, _ = guard_root
-
-    def _boom(_arcpy: object, _inp: object) -> dict:
-        raise GeoprocessingFailure(
-            message="gp failed", gp_messages=("ERROR 000123",), elapsed_seconds=0.0
+def test_run_generic_tool_rejects_unknown_toolbox():
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.run_generic_tool(
+            fake_arcpy, {"toolbox": "__class__", "tool_name": "x", "params": {}}
         )
 
-    spec = ToolSpec(
-        name="t_gp",
-        category=Category.GEOMETRY,
-        description="d",
-        input_model=_PlainTool,
-        worker_fn=_boom,
+
+def test_run_generic_tool_rejects_missing_tool():
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.run_generic_tool(
+            fake_arcpy, {"toolbox": "management", "tool_name": "DoesNotExist", "params": {}}
+        )
+
+
+def test_run_generic_tool_wraps_arcpy_failures():
+    with pytest.raises(worker.ArcpyExecutionError):
+        worker.run_generic_tool(
+            fake_arcpy, {"toolbox": "management", "tool_name": "Boom", "params": {}}
+        )
+
+
+def test_run_generic_tool_wraps_bad_kwargs_as_dispatch_error():
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.run_generic_tool(
+            fake_arcpy,
+            {"toolbox": "management", "tool_name": "Copy", "params": {"unexpected_kw": 1}},
+        )
+
+
+def test_list_toolbox_members_top_level():
+    result = worker.list_toolbox_members(fake_arcpy, {})
+    assert "management" in result["toolboxes"]
+    assert "analysis" in result["toolboxes"]
+    assert "mp" in result["toolboxes"]
+
+
+def test_list_toolbox_members_specific_toolbox():
+    result = worker.list_toolbox_members(fake_arcpy, {"toolbox": "management"})
+    assert result["toolbox"] == "management"
+    assert "CreateFeatureclass" in result["members"]
+
+
+def test_curated_create_feature_class():
+    result = worker.curated_create_feature_class(
+        fake_arcpy,
+        {"out_path": "C:/gis/data.gdb/roads", "geometry_type": "POLYLINE"},
     )
-    _register_one(monkeypatch, spec)
-    res = process_frame(_frame("run_tool", {"tool": "t_gp", "args": {}}), guard)
-    assert res.error is not None
-    assert res.error.kind == "geoprocessing"
-    assert "ERROR 000123" in res.error.gp_messages
+    assert "roads" in result["output_0"]
 
 
-def test_unexpected_error_maps_to_internal(
-    guard_root, monkeypatch: pytest.MonkeyPatch, real_execute_error: None
-) -> None:
-    guard, _ = guard_root
-
-    def _boom(_arcpy: object, _inp: object) -> dict:
-        raise RuntimeError("kaboom")
-
-    spec = ToolSpec(
-        name="t_int",
-        category=Category.DATA_MGMT,
-        description="d",
-        input_model=_PlainTool,
-        worker_fn=_boom,
+def test_curated_buffer_and_clip_roundtrip():
+    buffered = worker.curated_buffer_features(
+        fake_arcpy,
+        {"in_path": "roads.shp", "out_path": "roads_buf.shp", "distance": "50 Meters"},
     )
-    _register_one(monkeypatch, spec)
-    res = process_frame(_frame("run_tool", {"tool": "t_int", "args": {}}), guard)
-    assert res.error is not None and res.error.kind == "internal"
+    assert buffered["output_0"] == "roads_buf.shp"
+
+    clipped = worker.curated_clip_features(
+        fake_arcpy,
+        {"in_path": "roads.shp", "clip_path": "aoi.shp", "out_path": "clipped.shp"},
+    )
+    assert clipped["output_0"] == "clipped.shp"
+
+
+def test_curated_list_map_layers():
+    result = worker.curated_list_map_layers(fake_arcpy, {"project_path": "proj.aprx"})
+    assert result["maps"][0]["map"] == "Map"
+    layer_names = {layer["name"] for layer in result["maps"][0]["layers"]}
+    assert layer_names == {"roads", "parcels"}
+
+
+def test_curated_export_layout():
+    result = worker.curated_export_layout(
+        fake_arcpy,
+        {
+            "project_path": "proj.aprx",
+            "layout_name": "Layout1",
+            "out_path": "out.pdf",
+            "out_format": "pdf",
+        },
+    )
+    assert result == {"exported_to": "out.pdf", "format": "PDF"}
+
+
+def test_curated_export_layout_rejects_unknown_format():
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_export_layout(
+            fake_arcpy,
+            {
+                "project_path": "proj.aprx",
+                "layout_name": "Layout1",
+                "out_path": "out.xyz",
+                "out_format": "XYZ",
+            },
+        )
+
+
+def test_process_job_success_envelope():
+    job = {
+        "action": "run_generic_tool",
+        "params": {"toolbox": "management", "tool_name": "GetCount", "params": {"in_rows": "x"}},
+    }
+    envelope = worker.process_job(fake_arcpy, job)
+    assert envelope == {"ok": True, "result": {"output_0": 42, "repr": "Result<42>"}}
+
+
+def test_process_job_unknown_action_envelope():
+    envelope = worker.process_job(fake_arcpy, {"action": "does_not_exist"})
+    assert envelope["ok"] is False
+    assert envelope["error"]["type"] == "UnknownAction"
+
+
+def test_process_job_never_raises_on_internal_error():
+    # 'params' falta la clave requerida 'in_path' -> KeyError interno del handler,
+    # debe volver como envelope de error, nunca como excepcion sin capturar.
+    envelope = worker.process_job(
+        fake_arcpy, {"action": "curated:copy_dataset", "params": {}}
+    )
+    assert envelope["ok"] is False
+    assert envelope["error"]["type"] == "KeyError"

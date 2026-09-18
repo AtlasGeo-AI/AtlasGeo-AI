@@ -1,26 +1,12 @@
-"""Tests/conftest.py - Global pytest configuration and heavy dependency mocking."""
+"""Asegura que el paquete arcgis_mcp (hermano de esta carpeta tests/) sea
+importable durante la suite, igual que lo hace el gateway en produccion
+(PYTHONPATH = .../arcgispro) al lanzar `-m arcgis_mcp.server`."""
+
+from __future__ import annotations
 
 import sys
-from unittest.mock import MagicMock
+from pathlib import Path
 
-import pytest
-
-
-# ArcPy Paradoksunu Çözme: Testler tetiklendiği an, gerçek arcpy yerine
-# sistem hafızasına (sys.modules) sahte bir MagicMock nesnesi enjekte edilir.
-# Böylece Layer A ve Layer B test edilirken ArcGIS lisans hatası alınmaz.
-@pytest.fixture(scope="session", autouse=True)
-def mock_arcpy_environment() -> None:
-    """Creates a fake arcpy module in sys.modules to isolate tests from ArcGIS Pro."""
-    mock_arcpy = MagicMock()
-    mock_arcpy.__name__ = "arcpy"
-
-    # Alt modülleri ve CBS uzantı yönetimini simüle edelim
-    mock_sa = MagicMock()
-    mock_arcpy.sa = mock_sa
-    mock_arcpy.CheckExtension.return_value = "Available"
-
-    # Python yol haritasına sahte modülleri mühürle
-    sys.modules["arcpy"] = mock_arcpy
-    sys.modules["arcpy.sa"] = mock_sa
-    sys.modules["sa"] = mock_sa
+_ARCGISPRO_DIR = Path(__file__).resolve().parent.parent
+if str(_ARCGISPRO_DIR) not in sys.path:
+    sys.path.insert(0, str(_ARCGISPRO_DIR))

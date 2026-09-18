@@ -1,170 +1,76 @@
-"""tests/test_pathguard.py — deep PathGuard containment, normalization, and
-write-discipline coverage (complements the smoke set in test_security.py).
+from __future__ import annotations
 
-Pure unit tests: PathGuard never imports arcpy, so nothing here is mocked.
-"""
-
-from pathlib import Path
+import os
 
 import pytest
 
-from arcgis_mcp.security import PathGuard, PathSecurityError
+from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
 
-@pytest.fixture
-def guard_root(tmp_path: Path) -> tuple[PathGuard, Path]:
-    """A PathGuard with a single, real, resolved allowed root."""
+def test_no_roots_rejects_everything(tmp_path):
+    guard = PathGuard([])
+    with pytest.raises(PathAccessError):
+        guard.resolve(str(tmp_path / "data.gdb"))
+
+
+def test_empty_path_rejected():
+    guard = PathGuard([r"C:\allowed"])
+    with pytest.raises(PathAccessError):
+        guard.resolve("")
+
+
+def test_path_inside_root_is_allowed(tmp_path):
     root = tmp_path / "workspace"
     root.mkdir()
-    return PathGuard(allowed_roots=[root]), root
+    guard = PathGuard([root])
+    target = root / "outputs" / "roads.gdb"
+    resolved = guard.resolve(str(target))
+    assert resolved == target.resolve()
 
 
-# --------------------------------------------------------------------------- #
-# __init__
-# --------------------------------------------------------------------------- #
+def test_root_itself_is_allowed(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    guard = PathGuard([root])
+    assert guard.resolve(str(root)) == root.resolve()
 
 
-def test_init_rejects_empty_roots() -> None:
-    with pytest.raises(ValueError, match="at least one allowed root"):
-        PathGuard(allowed_roots=[])
-
-
-def test_init_rejects_unresolvable_root(tmp_path: Path) -> None:
-    missing = tmp_path / "does_not_exist"
-    with pytest.raises(ValueError, match="not resolvable"):
-        PathGuard(allowed_roots=[missing])
-
-
-# --------------------------------------------------------------------------- #
-# validate_read — acceptance
-# --------------------------------------------------------------------------- #
-
-
-def test_read_allows_path_inside_root(guard_root: tuple[PathGuard, Path]) -> None:
-    guard, root = guard_root
-    target = root / "Layers" / "roads.shp"  # need not exist on disk
-    resolved = guard.validate_read(str(target))
-    assert isinstance(resolved, Path)
-    assert resolved.is_relative_to(root)
-
-
-def test_read_preserves_gdb_internal_tail(guard_root: tuple[PathGuard, Path]) -> None:
-    guard, root = guard_root
-    (root / "city.gdb").mkdir()  # the filesystem-resolvable prefix exists
-    resolved = guard.validate_read(str(root / "city.gdb" / "roads"))
-    assert resolved.name == "roads"
-    assert resolved.parent.name == "city.gdb"
-
-
-def test_read_strips_surrounding_quotes(guard_root: tuple[PathGuard, Path]) -> None:
-    guard, root = guard_root
-    resolved = guard.validate_read(f'"{root}"')
-    assert resolved == root
-
-
-# --------------------------------------------------------------------------- #
-# validate_read — rejection
-# --------------------------------------------------------------------------- #
-
-
-def test_read_rejects_path_outside_all_roots(
-    guard_root: tuple[PathGuard, Path], tmp_path: Path
-) -> None:
-    guard, _ = guard_root
+def test_path_outside_roots_rejected(tmp_path):
+    root = tmp_path / "workspace"
+    root.mkdir()
     outside = tmp_path / "elsewhere" / "secret.gdb"
-    with pytest.raises(PathSecurityError, match="outside every allowed"):
-        guard.validate_read(str(outside))
+    guard = PathGuard([root])
+    with pytest.raises(PathAccessError):
+        guard.resolve(str(outside))
 
 
-def test_read_rejects_directory_traversal(
-    guard_root: tuple[PathGuard, Path]
-) -> None:
-    guard, root = guard_root
-    with pytest.raises(PathSecurityError):
-        guard.validate_read(str(root / ".." / ".." / "Windows" / "System32"))
+def test_sibling_directory_with_shared_prefix_is_rejected(tmp_path):
+    # workspace_extra no debe colarse como si fuera subcarpeta de workspace.
+    root = tmp_path / "workspace"
+    root.mkdir()
+    sneaky = tmp_path / "workspace_extra" / "data.gdb"
+    guard = PathGuard([root])
+    with pytest.raises(PathAccessError):
+        guard.resolve(str(sneaky))
 
 
-@pytest.mark.parametrize(
-    "bad",
-    [
-        r"\\server\share\data.gdb",  # UNC backslash
-        "//server/share/data.gdb",  # UNC forward-slash
-        "relative/path.shp",  # not absolute
-        "   ",  # empty after strip
-    ],
-)
-def test_read_rejects_malformed_paths(
-    guard_root: tuple[PathGuard, Path], bad: str
-) -> None:
-    guard, _ = guard_root
-    with pytest.raises(PathSecurityError):
-        guard.validate_read(bad)
+def test_from_env_parses_pathsep_separated_roots(tmp_path, monkeypatch):
+    root_a = tmp_path / "a"
+    root_b = tmp_path / "b"
+    root_a.mkdir()
+    root_b.mkdir()
+    monkeypatch.setenv(
+        "ARCGIS_MCP_ALLOWED_ROOTS", str(root_a) + os.pathsep + str(root_b)
+    )
+    guard = PathGuard.from_env()
+    assert guard.is_configured()
+    assert guard.resolve(str(root_a / "x.shp")) == (root_a / "x.shp").resolve()
+    assert guard.resolve(str(root_b / "y.shp")) == (root_b / "y.shp").resolve()
 
 
-def test_read_rejects_nul_byte(guard_root: tuple[PathGuard, Path]) -> None:
-    guard, root = guard_root
-    with pytest.raises(PathSecurityError, match="NUL"):
-        guard.validate_read(f"{root}\x00evil")
-
-
-def test_read_rejects_overlong_path(guard_root: tuple[PathGuard, Path]) -> None:
-    guard, root = guard_root
-    with pytest.raises(PathSecurityError, match="maximum permitted length"):
-        guard.validate_read(f"{root}\\" + "a" * 5000)
-
-
-@pytest.mark.parametrize("device", ["CON", "PRN", "AUX", "NUL", "COM1", "LPT9"])
-def test_read_rejects_reserved_device_names(
-    guard_root: tuple[PathGuard, Path], device: str
-) -> None:
-    guard, root = guard_root
-    with pytest.raises(PathSecurityError, match="Reserved device name"):
-        guard.validate_read(str(root / device / "data.shp"))
-
-
-# --------------------------------------------------------------------------- #
-# validate_write — dataset-name rules + overwrite discipline
-# --------------------------------------------------------------------------- #
-
-
-def test_write_allows_valid_new_target(guard_root: tuple[PathGuard, Path]) -> None:
-    guard, root = guard_root
-    out = guard.validate_write(str(root / "Outputs" / "result.gdb"), overwrite=False)
-    assert out.is_relative_to(root)
-
-
-@pytest.mark.parametrize("bad_leaf", ["9roads", "bad-name", "has space"])
-def test_write_rejects_illegal_dataset_name(
-    guard_root: tuple[PathGuard, Path], bad_leaf: str
-) -> None:
-    guard, root = guard_root
-    with pytest.raises(PathSecurityError, match="not a valid ArcGIS name"):
-        guard.validate_write(str(root / bad_leaf), overwrite=True)
-
-
-def test_write_tolerates_shapefile_suffix(
-    guard_root: tuple[PathGuard, Path]
-) -> None:
-    guard, root = guard_root
-    out = guard.validate_write(str(root / "roads.shp"), overwrite=True)
-    assert out.name == "roads.shp"
-
-
-def test_write_blocks_existing_without_overwrite(
-    guard_root: tuple[PathGuard, Path]
-) -> None:
-    guard, root = guard_root
-    existing = root / "out.gdb"
-    existing.mkdir()  # a real, on-disk dataset (empty tail => existence is decidable)
-    with pytest.raises(PathSecurityError, match="overwrite=False"):
-        guard.validate_write(str(existing), overwrite=False)
-
-
-def test_write_allows_existing_with_overwrite(
-    guard_root: tuple[PathGuard, Path]
-) -> None:
-    guard, root = guard_root
-    existing = root / "out.gdb"
-    existing.mkdir()
-    out = guard.validate_write(str(existing), overwrite=True)
-    assert out == existing
+def test_from_env_missing_var_is_unconfigured(monkeypatch):
+    monkeypatch.delenv("ARCGIS_MCP_ALLOWED_ROOTS", raising=False)
+    guard = PathGuard.from_env()
+    assert not guard.is_configured()
+    with pytest.raises(PathAccessError):
+        guard.resolve("C:/anything.gdb")

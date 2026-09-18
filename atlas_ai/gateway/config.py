@@ -119,6 +119,18 @@ def _postgis_configured() -> bool:
     return bool(os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"))
 
 
+def _arcgis_configured() -> bool:
+    """¿Hay un intérprete arcpy explícito en .env?
+
+    El MCP de ArcGIS Pro (arcgis_mcp) falla con SystemExit(1) al arrancar si
+    ARCPY_PYTHON_PATH no apunta a un python.exe real con arcpy instalado (solo
+    existe dentro de una instalación de ArcGIS Pro). Sin esa variable definida
+    no lo registramos, para no arrancar un proceso condenado a morir en
+    máquinas sin ArcGIS Pro.
+    """
+    return bool(os.getenv("ARCPY_PYTHON_PATH"))
+
+
 def _obsidian_creds() -> tuple[str, str]:
     """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
     try:
@@ -212,6 +224,24 @@ def get_server_registry() -> list[ServerSpec]:
                 },
                 description="PostGIS async (PostgreSQL + extensiÃ³n espacial)",
                 entry_check=postgis_src,
+            )
+        )
+
+    # MCP de ArcGIS Pro: solo si el usuario define ARCPY_PYTHON_PATH en .env
+    # (el intérprete de la instalación de ArcGIS Pro con arcpy). Se invoca como
+    # módulo (`-m arcgis_mcp.server`, no como script) porque usa imports
+    # relativos dentro del paquete `arcgis_mcp/`.
+    if _arcgis_configured():
+        arcgispro_dir = _server_dir("arcgispro")
+        servers.append(
+            ServerSpec(
+                name="arcgispro",
+                command=python,
+                args=("-m", "arcgis_mcp.server"),
+                cwd=arcgispro_dir,
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(arcgispro_dir)},
+                description="ArcGIS Pro (arcpy vía worker subprocess async por job, PathGuard)",
+                entry_check=arcgispro_dir / "arcgis_mcp" / "server.py",
             )
         )
 
