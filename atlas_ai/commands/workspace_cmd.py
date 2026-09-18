@@ -184,7 +184,47 @@ def workspace_remove(args) -> None:
     print()
 
 
+def workspace_put(args) -> None:
+    """Copia archivos/carpetas a un workspace, re-cataloga y convierte documentos."""
+    from atlas_ai.tools import resources
+
+    rep = resources.put_files(args.alias, args.paths, force=args.force, ingest=not args.no_ingest)
+    if rep.get("estado") == "no_registrado":
+        print(f"Workspace '{args.alias}': no registrado")
+        print()
+        return
+    print(f"Workspace '{args.alias}': {rep['copiados']} archivo(s) copiado(s)"
+          + (f", {len(rep['omitidos'])} omitido(s) (ya existen; usa --force)" if rep["omitidos"] else ""))
+    for r in rep.get("ingested", []):
+        if r.get("ok"):
+            print(f"  📄 {r['file']} -> {'skill' if r['destino'] == 'skill' else 'Docs del cerebro'}")
+        else:
+            print(f"  ✗ {r['file']}: {r['error']}")
+    print(f"  catálogo: {_counts_str(rep.get('counts', {}))}")
+    print()
+
+
+def workspace_files(args) -> None:
+    """Lista los archivos catalogados (opcionalmente de una categoría)."""
+    from atlas_ai.gateway.workspace import CATEGORY_ORDER, get_catalog
+
+    try:
+        data = get_catalog(args.alias)
+    except (KeyError, FileNotFoundError):
+        print(f"Workspace '{args.alias}': no registrado")
+        print()
+        return
+    cats = [args.categoria] if args.categoria else CATEGORY_ORDER
+    rows: list[list[str]] = []
+    for cat in cats:
+        for f in data["catalog"].get(cat, []):
+            rows.append([cat, f["path"], f"{f['size'] / 1024:.0f} KB"])
+    _table(f"Archivos de '{args.alias}'", ["categoría", "ruta", "tamaño"], rows or [["-", "(sin archivos)", "-"]])
+
+
 __all__ = [
+    "workspace_put",
+    "workspace_files",
     "workspace_create",
     "workspace_add",
     "workspace_rescan",

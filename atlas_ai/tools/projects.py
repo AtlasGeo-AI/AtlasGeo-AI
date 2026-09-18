@@ -38,6 +38,8 @@ CATEGORY_LABELS = {
     "bases_datos_espaciales": "Bases de datos espaciales",
     "vectores": "Vectores",
     "rasters": "Rasters",
+    "nubes_puntos": "Nubes de puntos (LiDAR)",
+    "imagenes": "Imágenes",
     "proyectos_qgis": "Proyectos QGIS",
     "scripts": "Scripts",
     "documentos": "Documentos",
