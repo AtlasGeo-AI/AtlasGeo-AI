@@ -139,3 +139,26 @@ def test_change_detection_tamanos_distintos(tmp_path):
     b = _write(tmp_path / "b.tif", np.ones((4, 4)))
     assert "tamaños distintos" in rs._change_detection_impl(a, b)["error"]
     assert "threshold" in rs._change_detection_impl(a, a, threshold=0)["error"]
+
+
+# ------------------------------------------------------------------ F8: máscara de nubes SCL
+
+
+def test_apply_cloud_mask_remuestrea_scl_y_enmascara(tmp_path):
+    band = _write(tmp_path / "b04.tif", np.full((4, 4), 0.3), res=10.0)
+    scl_arr = np.array([[4, 8], [4, 9]], dtype="float32")     # SCL 2x2 a 20 m sobre la banda 4x4 a 10 m
+    scl = _write(tmp_path / "scl.tif", scl_arr, res=20.0)
+    res = rs._apply_cloud_mask_impl(band, scl, str(tmp_path / "b04_masked.tif"))
+    assert res["masked_pixels"] == 8 and res["masked_pct"] == 50.0      # 2 celdas SCL x 4 px
+    arr, _ = _read(res["output_path"])
+    assert np.isnan(arr[0:2, 2:4]).all() and np.isnan(arr[2:4, 2:4]).all()
+    assert np.allclose(arr[:, 0:2], 0.3)
+
+
+def test_apply_cloud_mask_clases_personalizadas_y_errores(tmp_path):
+    band = _write(tmp_path / "b.tif", np.ones((2, 2)))
+    scl = _write(tmp_path / "s.tif", np.array([[3, 4], [4, 4]], dtype="float32"), res=10.0)
+    res = rs._apply_cloud_mask_impl(band, scl, str(tmp_path / "o.tif"), mask_classes=[4])
+    assert res["masked_pixels"] == 3 and res["masked_classes"] == [4]
+    assert "sobrescriben" in rs._apply_cloud_mask_impl(band, scl, band)["error"]
+    assert "No existe" in rs._apply_cloud_mask_impl(str(tmp_path / "no.tif"), scl, str(tmp_path / "x.tif"))["error"]
