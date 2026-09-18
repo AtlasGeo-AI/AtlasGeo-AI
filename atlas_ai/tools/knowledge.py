@@ -454,6 +454,12 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
+        from atlas_ai.brain import base_root
+
+        graph = base_root()
+        if graph.is_dir():  # el grafo del cerebro BASE viaja bajo graph/
+            for path in graph.glob("*.jsonl"):
+                zf.write(path, arcname=Path("graph") / path.name)
         for path in base.rglob("*"):
             # Logs es linaje runtime (bitacora de ejecuciones), no conocimiento
             # del cerebro: se excluye del paquete del cerebro BASE.
@@ -479,8 +485,16 @@ def import_brain(src: str | Path) -> dict[str, Any]:
     base = brain_base_dir()
     imported = 0
     with zipfile.ZipFile(src) as zf:
+        from atlas_ai.brain import base_root
+
         for member in zf.namelist():
             name = Path(member)
+            if name.parts and name.parts[0] == "graph" and name.suffix == ".jsonl":
+                target = base_root() / name.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(zf.read(member))
+                imported += 1
+                continue
             if name.suffix in ("", ".md", ".json", ".py", ".txt") and not member.endswith("/"):
                 target = base / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -499,8 +513,18 @@ def status() -> dict[str, Any]:
     learning = brain_learning_dir()
     mode = get_mode()
     base_dir = "builtin (incrustado en el paquete)" if mode == "production" else str(base)
+    graph: dict[str, Any] = {}
+    try:
+        from atlas_ai.brain import get_brain
+        from atlas_ai.brain.external import connected
+
+        st = get_brain().stats()
+        graph = {"aprendizaje": st["learning"]["nodes"], "base": st["base"]["nodes"], "notas_externas": connected()}
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "modo": mode,
+        "grafo": graph,
         "escritura": writable_brain(),
         "base": {
             "dir": base_dir,

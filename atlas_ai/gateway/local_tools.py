@@ -1083,6 +1083,10 @@ async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
         results = get_brain().search(
             args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=int(args.get("limit", 10))
         )
+        if args.get("brain", "ambos") == "ambos":  # notas externas conectadas por el usuario (opcional)
+            from atlas_ai.brain.external import search_external
+
+            results = sorted([*results, *search_external(args["query"], limit=5)], key=lambda n: -n["score"])
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
     payload = {
@@ -1105,6 +1109,13 @@ async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
     brain = get_brain()
     key = str(args["nota"])
     layers = _brain_layers(args.get("brain", "ambos"))
+    if key.startswith("external:"):
+        from atlas_ai.brain.external import read_external
+
+        ext = read_external(key)
+        if ext is None:
+            return _error(f"[gateway] leer_nota_cerebro: la nota externa '{key}' no está en una carpeta conectada")
+        return {"isError": False, "content": [{"type": "text", "text": json.dumps({**ext, "enlaces": []}, indent=2, ensure_ascii=False)}]}
     node = None
     for layer in layers:
         node = brain.layer(layer).get_node(key)
