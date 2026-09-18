@@ -541,6 +541,7 @@ async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
         f"[{rep['method']}] Suelo: {rep['ground_points']}/{rep['total_points']} puntos ({rep['ground_pct']}%) "
         f"-> {rep['output_path']}",
     )
+    await _rescan_after(job, rep["output_path"])
     if rep.get("engine_note"):
         job.emit("warn", rep["engine_note"])
 
@@ -568,6 +569,7 @@ async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
         f"Conservados {rep['kept_points']}/{rep['total_points']} puntos "
         f"(eliminados {rep['removed_points']}, {rep['removed_pct']}%) -> {rep['output_path']}",
     )
+    await _rescan_after(job, rep["output_path"])
     for crit, n in (rep.get("removed_by_criterion") or {}).items():
         job.emit("out", f"  {crit}: {n} puntos no cumplen el criterio")
     if rep.get("statistical_outlier_removal"):
@@ -610,8 +612,42 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
         f"{rep['surface'].upper()} generado -> {rep['output_path']} "
         f"(forma {rep['shape']}, elevación {rep['elevation_min']}..{rep['elevation_max']})",
     )
+    await _rescan_after(job, rep["output_path"])
     if rep.get("crs_warning"):
         job.emit("warn", rep["crs_warning"])
+
+
+async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _canopy_height_impl
+
+    input_path = _lidar_path(p)
+    resolution = float(p.get("resolution") or 1.0)
+    threshold = float(p.get("vegetation_threshold") or 2.0)
+    output_path = (p.get("output_path") or "").strip() or str(Path(input_path).with_suffix("")) + "_chm.tif"
+    job.emit("sys", f"Generando CHM (resolución {resolution}m) desde {input_path}")
+    rep = await asyncio.to_thread(_canopy_height_impl, input_path, output_path, resolution, 120.0, threshold)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"CHM -> {rep['output_path']} · altura máx {rep['height_max']} m · media {rep['height_mean']} m")
+    job.emit("out", f"  cobertura vegetal (>= {rep['vegetation_threshold_m']} m): {rep['vegetation_cover_pct']}%")
+    await _rescan_after(job, rep["output_path"])
+
+
+async def h_lidar_clip_points(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _clip_points_impl
+
+    input_path = _lidar_path(p)
+    try:
+        bbox = [float(v) for v in str(p.get("bbox") or "").replace(";", ",").split(",") if v.strip()]
+    except ValueError:
+        raise SystemExit("bbox inválido: usa minx,miny,maxx,maxy (números)") from None
+    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_clip")
+    job.emit("sys", f"Recortando {input_path} con bbox {bbox}")
+    rep = await asyncio.to_thread(_clip_points_impl, input_path, output_path, bbox)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"Conservados {rep['kept_points']}/{rep['total_points']} puntos ({rep['kept_pct']}%) -> {rep['output_path']}")
+    await _rescan_after(job, rep["output_path"])
 
 
 async def h_edit_workspace(job: "Job", p: dict[str, Any]) -> None:
@@ -752,6 +788,29 @@ def _within_workspace(path: Path) -> bool:
         except ValueError:
             continue
     return False
+
+
+def _workspace_containing(path: Path) -> str | None:
+    """Nombre del workspace registrado que contiene `path` (o None)."""
+    config = AtlasConfig()
+    root = Path(path).resolve()
+    for name, w in config.list_workspaces().items():
+        try:
+            root.relative_to(Path(w["path"]).resolve())
+            return name
+        except ValueError:
+            continue
+    return None
+
+
+async def _rescan_after(job: "Job", output_path: str) -> None:
+    """Re-cataloga el workspace donde quedó un producto nuevo (siempre se trabaja
+    dentro de un workspace que rastrea sus archivos)."""
+    name = _workspace_containing(Path(output_path))
+    if name is None:
+        return
+    await asyncio.to_thread(resources.rescan_workspace, name)
+    job.emit("sys", f"Workspace '{name}' re-catalogado (producto nuevo: {Path(output_path).name})")
 
 
 def _move_to_trash(target: Path) -> None:
@@ -932,6 +991,8 @@ HANDLERS: dict[str, Any] = {
     "lidar-filter-points": h_lidar_filter_points,
     "lidar-point-density": h_lidar_point_density,
     "lidar-generate-dem": h_lidar_generate_dem,
+    "lidar-chm": h_lidar_chm,
+    "lidar-clip-points": h_lidar_clip_points,
 }
 
 TITLES: dict[str, str] = {
@@ -975,6 +1036,8 @@ TITLES: dict[str, str] = {
     "lidar-filter-points": "Filtrar puntos (LiDAR)",
     "lidar-point-density": "Densidad de puntos (LiDAR)",
     "lidar-generate-dem": "Generar DEM (LiDAR)",
+    "lidar-chm": "Altura del dosel CHM (LiDAR)",
+    "lidar-clip-points": "Recortar nube de puntos (LiDAR)",
 }
 
 

@@ -148,6 +148,16 @@ def build_parser() -> argparse.ArgumentParser:
     ws_rescan = ws_sub.add_parser("rescan", help="Re-escanea el workspace activo (o el indicado)")
     ws_rescan.add_argument("alias", nargs="?", default=None, help="Workspace a re-escanear (default: activo)")
     ws_sub.add_parser("list", help="Lista workspaces creados y mapeados con su estado")
+    ws_put = ws_sub.add_parser("put", help="Copia archivos/carpetas (LiDAR, shp, raster, docs...) a un workspace")
+    ws_put.add_argument("alias", help="Workspace destino")
+    ws_put.add_argument("paths", nargs="+", help="Archivos o carpetas a copiar")
+    ws_put.add_argument("--force", action="store_true", help="Sobrescribir archivos existentes")
+    ws_put.add_argument("--no-ingest", dest="no_ingest", action="store_true",
+                        help="No convertir documentos (Word/PDF) a Markdown")
+    ws_files = ws_sub.add_parser("files", help="Lista los archivos catalogados de un workspace")
+    ws_files.add_argument("alias")
+    ws_files.add_argument("--categoria", default=None,
+                          help="nubes_puntos | rasters | vectores | documentos | bases_datos_espaciales | ...")
     ws_rm = ws_sub.add_parser("remove", help="Des-registra un workspace (sin borrar datos externos)")
     ws_rm.add_argument("alias")
     ws_rm.add_argument("--delete", action="store_true",

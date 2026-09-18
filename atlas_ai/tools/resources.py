@@ -290,6 +290,63 @@ def rescan_workspace(name: str) -> dict[str, Any]:
     return rep
 
 
+def put_files(
+    workspace: str, paths: list[str], *, force: bool = False, ingest: bool = True
+) -> dict[str, Any]:
+    """Copia archivos/carpetas DENTRO de un workspace (nunca fuera), re-cataloga y, si
+    hay documentos (Word/PDF/...), los convierte a Markdown sin LLM. Lo usa la CLI
+    (`atlas-ai workspace put`); la WebUI hace lo mismo desde /api/upload."""
+    from atlas_ai.gateway.workspace import EXCLUDED_DIRS
+
+    ws = AtlasConfig().list_workspaces().get(workspace)
+    if ws is None:
+        return {"workspace": workspace, "estado": "no_registrado"}
+    root = Path(ws["path"]).resolve()
+
+    copied: list[Path] = []
+    skipped: list[str] = []
+    for raw in paths:
+        src = Path(raw).expanduser()
+        if src.is_dir():
+            items = [
+                (f, Path(src.name) / f.relative_to(src))
+                for f in sorted(src.rglob("*"))
+                if f.is_file() and not (set(f.relative_to(src).parts[:-1]) & EXCLUDED_DIRS)
+            ]
+        elif src.is_file():
+            items = [(src, Path(src.name))]
+        else:
+            skipped.append(f"{raw} (no existe)")
+            continue
+        for f, rel in items:
+            dest = (root / rel).resolve()
+            try:
+                dest.relative_to(root)
+            except ValueError:
+                skipped.append(f"{rel} (fuera del workspace)")
+                continue
+            if dest.exists() and not force:
+                skipped.append(str(rel))
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dest)
+            copied.append(dest)
+
+    rescan = rescan_workspace(workspace)
+    ingested: list[dict[str, Any]] = []
+    if ingest:
+        from atlas_ai.tools.ingest import ingest_many, is_ingestible
+
+        docs = [p for p in copied if is_ingestible(p)]
+        if docs:
+            ingested = ingest_many(docs)
+    return {
+        "workspace": workspace, "estado": "ok", "copiados": len(copied), "omitidos": skipped,
+        "archivos": [str(p) for p in copied], "ingested": ingested,
+        "counts": rescan.get("counts", {}),
+    }
+
+
 def list_workspaces(config: AtlasConfig) -> dict[str, Any]:
     return config.list_workspaces()
 

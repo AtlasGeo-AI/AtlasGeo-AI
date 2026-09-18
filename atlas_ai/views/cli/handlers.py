@@ -691,6 +691,8 @@ def _cmd_workspace(args) -> None:
         "rescan": workspace_cmd.workspace_rescan,
         "list": workspace_cmd.workspace_list,
         "remove": workspace_cmd.workspace_remove,
+        "put": workspace_cmd.workspace_put,
+        "files": workspace_cmd.workspace_files,
     }[args.action]
     handler(args)
 

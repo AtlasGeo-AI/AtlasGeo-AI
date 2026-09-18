@@ -18,13 +18,60 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlas_ai.tools.lidar_files import list_lidar_files
+from atlas_ai.views.webui.helpers import empty, esc
 from atlas_ai.views.webui.registry import view
+
+
+def _human(n: int) -> str:
+    return f"{n / 1024 / 1024:.1f} MB" if n >= 1024 * 1024 else f"{max(n // 1024, 1)} KB"
+
+
+def _files_table() -> str:
+    files = list_lidar_files()
+    if not files:
+        return empty("Aún no hay nubes de puntos en tus workspaces. Sube un .las/.laz aquí abajo.")
+    rows = "".join(
+        f"<tr><td>{esc(f['name'])}</td><td>{esc(f['workspace'])}</td><td>{_human(f['size'])}</td>"
+        f"<td><button type='button' class='btn' data-lidar-use='{esc(f['path'])}'>Usar</button></td></tr>"
+        for f in files
+    )
+    return (
+        "<table><thead><tr><th>Archivo</th><th>Workspace</th><th>Tamaño</th><th></th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+    )
+
+
+def _upload_box(state: dict[str, Any]) -> str:
+    ws = state.get("workspaces") or []
+    if not ws:
+        return "<p class='sub'>Crea o mapea un workspace en la pestaña Workspaces para poder subir archivos.</p>"
+    active = state.get("active_workspace") or ""
+    opts = "".join(
+        f"<option value='{esc(w['name'])}'{' selected' if w['name'] == active else ''}>{esc(w['name'])}</option>"
+        for w in ws
+    )
+    return (
+        "<div style='display:flex;gap:10px;align-items:center;margin-top:10px'>"
+        f"<select id='drop-workspace'>{opts}</select>"
+        "<button type='button' class='ghost' id='lidar-upload-btn'>Subir LAS/LAZ…</button>"
+        "<input type='file' id='lidar-upload-input' accept='.las,.laz' multiple hidden></div>"
+        "<div id='upload-body' style='margin-top:8px'></div>"
+        "<div class='upload-progress hidden' id='upload-bar'><div class='bar'></div></div>"
+    )
 
 
 @view("lidar", "LiDAR", "sensors", "LiDAR",
       "Nubes de puntos LAS/LAZ", order=47)
 def render(state: dict[str, Any]) -> str:
-    return """
+    return f"""
+<div class="card">
+  <h3>Nubes de puntos de tus workspaces</h3>
+  <p class="sub">Los .las/.laz que subas quedan dentro del workspace elegido y catalogados. Pulsa <b>Usar</b> para trabajar con uno: se rellena la ruta en todas las operaciones y se genera la previsualización. Los productos (suelo, DEM, CHM, recortes) se guardan junto al original y el catálogo se actualiza solo.</p>
+  {_files_table()}
+  {_upload_box(state)}
+</div>
+
 <div class="card">
   <h3>Archivo LAS/LAZ</h3>
   <p class="sub">Elige un archivo <code>.las</code>/<code>.laz</code> ya subido a un workspace
@@ -146,6 +193,31 @@ def render(state: dict[str, Any]) -> str:
       </div>
       <input name="output_path" placeholder="ruta de salida .tif (opcional)">
       <button class="primary wide">Generar DEM</button>
+    </form>
+  </div>
+
+  <div class="card"><h3>Altura del dosel (CHM)</h3>
+    <p class="sub">Modelo de altura del dosel = DSM - DTM sobre una grilla común, con % de cobertura
+       vegetal. Requiere suelo clasificado (usa <b>Clasificar suelo</b> antes).</p>
+    <form data-kind="lidar-chm">
+      <input type="hidden" name="path" class="sync-path">
+      <div class="half-grid">
+        <input name="resolution" placeholder="resolución (m), def. 1.0">
+        <input name="vegetation_threshold" placeholder="umbral vegetación (m), def. 2.0">
+      </div>
+      <input name="output_path" placeholder="ruta de salida .tif (opcional, por defecto *_chm.tif)">
+      <button class="primary wide">Generar CHM</button>
+    </form>
+  </div>
+
+  <div class="card"><h3>Recortar nube (clip_points)</h3>
+    <p class="sub">Recorta por rectángulo en el CRS de la nube: <code>minx,miny,maxx,maxy</code>.
+       Escribe un LAS nuevo junto al original (nunca lo sobrescribe).</p>
+    <form data-kind="lidar-clip-points">
+      <input type="hidden" name="path" class="sync-path">
+      <input name="bbox" placeholder="minx,miny,maxx,maxy" required>
+      <input name="output_path" placeholder="ruta de salida (opcional, por defecto *_clip.las)">
+      <button class="primary wide">Recortar</button>
     </form>
   </div>
 </div>

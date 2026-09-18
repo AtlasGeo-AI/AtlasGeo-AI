@@ -285,6 +285,20 @@ function bindView() {
   $('#view').querySelectorAll('button[data-open]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path);
   }));
+  // Panel LiDAR: elegir una nube del workspace y subir nuevas (.las/.laz) al workspace elegido.
+  $('#view').querySelectorAll('button[data-lidar-use]').forEach(b => b.addEventListener('click', () => {
+    syncPathInputs(b.dataset.lidarUse);
+    toast('Nube seleccionada: ' + basename(b.dataset.lidarUse));
+  }));
+  const lidarUpBtn = $('#lidar-upload-btn'), lidarUpInput = $('#lidar-upload-input');
+  if (lidarUpBtn && lidarUpInput) {
+    lidarUpBtn.addEventListener('click', () => lidarUpInput.click());
+    lidarUpInput.addEventListener('change', async () => {
+      const files = Array.from(lidarUpInput.files || []);
+      if (files.length) await uploadFiles(files.map(f => ({ file: f, rel: f.name })));
+      lidarUpInput.value = '';
+    });
+  }
   $('#view').querySelectorAll('button[data-report-job]').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true;
     const label = b.textContent;
