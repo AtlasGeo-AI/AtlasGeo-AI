@@ -552,6 +552,7 @@ def _persist_script(
     result,
     logger: Any,
     vault: VaultManager | None = None,
+    similar: list[str] | None = None,
 ) -> dict[str, Any]:
     """Guarda el script validado, sus salidas y la ficha en el vault."""
     dest_dir = Path(SCRIPTS_PATH) / server
@@ -611,6 +612,9 @@ def _persist_script(
                 description=description,
                 dependencies=[contract["DEPENDENCIES"]] if contract.get("DEPENDENCIES") else [],
                 code=code,
+                inputs=contract.get("INPUTS", ""),
+                outputs=contract.get("OUTPUTS", ""),
+                similar=similar,
             )
 
     # Regla 4.2: el script nuevo debe quedar en el grafo (sin bloquear la respuesta).
@@ -710,7 +714,8 @@ async def _handle_validate_script(
                     "run_generated_script(script_id) en vez de reescribir."
                 )
         payload["saved"] = _persist_script(
-            script, script_id, server, result, sandbox.logger, vault=vault
+            script, script_id, server, result, sandbox.logger, vault=vault,
+            similar=[s["script_id"] for s in payload.get("similar_existing", [])],
         )
         await _jend(orch, job, st, "success", payload["saved"]["path"])
 
@@ -805,6 +810,9 @@ async def _handle_run_script(
             payload["workdir"] = "(sandbox limpio)"
     with contextlib.suppress(Exception):
         script_registry.record_run(script_id, server, success=ok)
+    with contextlib.suppress(Exception):
+        if vault is not None and hasattr(vault, "script_used"):
+            vault.script_used(script_id)  # el nodo del script late en el cerebro
     payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
@@ -815,7 +823,7 @@ async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(learning_stats(), indent=2, ensure_ascii=False)}]}
 
 
-async def _handle_generate_job_report(orch, args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_generate_job_report(orch, args: dict[str, Any], vault=None) -> dict[str, Any]:
     """Reporte automático de un job ya registrado (sin que el LLM redacte nada)."""
     from atlas_ai.reporting.job_report import export_job_report, find_job
 
@@ -831,6 +839,9 @@ async def _handle_generate_job_report(orch, args: dict[str, Any]) -> dict[str, A
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] generate_job_report falló: {exc}")
+    with contextlib.suppress(Exception):
+        if vault is not None and hasattr(vault, "record_report"):
+            vault.record_report(f"Reporte: {job['name']}", str(path), job_node=job.get("memory_note"))
     return {
         "isError": False,
         "output_files": [str(path)],
@@ -964,15 +975,9 @@ async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> 
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
 
 
-async def _handle_read_memory(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
-    limit = args.get("limit", 10)
-    result: dict[str, Any] = {}
-    for key in ("memoria", "logs", "scripts"):
-        index = vault._index_path(key)
-        lines = []
-        if index.exists():
-            lines = [ln for ln in index.read_text(encoding="utf-8").splitlines() if ln.startswith("- [[")]
-        result[key] = lines[-limit:]
+async def _handle_read_memory(vault, args: dict[str, Any]) -> dict[str, Any]:
+    """Lo último que Atlas aprendió (lecciones, ejecuciones, scripts) desde el cerebro."""
+    result = vault.read_recent(int(args.get("limit", 10)))
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
 
 
@@ -980,7 +985,7 @@ async def _handle_gateway_health(router, args: dict[str, Any]) -> dict[str, Any]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(router.health(), indent=2, ensure_ascii=False)}]}
 
 
-async def _handle_generate_report(args: dict[str, Any], orch=None, job=None) -> dict[str, Any]:
+async def _handle_generate_report(args: dict[str, Any], orch=None, job=None, vault=None) -> dict[str, Any]:
     from atlas_ai.paths import reports_dir
     from atlas_ai.reporting import ReportBuilder, ReportingDependencyError, ReportTemplateError
 
@@ -1041,6 +1046,9 @@ async def _handle_generate_report(args: dict[str, Any], orch=None, job=None) -> 
         await _jend(orch, job, st_export, "error", str(exc))
         return _error(f"[gateway] generate_report falló: {exc}")
     await _jend(orch, job, st_export, "success", path.name)
+    with contextlib.suppress(Exception):
+        if vault is not None and hasattr(vault, "record_report"):
+            vault.record_report(title, str(path))
 
     return {
         "isError": False,
@@ -1053,54 +1061,80 @@ async def _handle_generate_report(args: dict[str, Any], orch=None, job=None) -> 
 
 
 async def _handle_memory_search(args: dict[str, Any]) -> dict[str, Any]:
-    from atlas_ai.tools.memory_search import search_memory
+    from atlas_ai.brain.hooks import search_memory_sync
 
     try:
-        results = await search_memory(
-            args["query"],
-            sources=args.get("sources"),
-            limit=args.get("limit", 10),
+        results = await asyncio.to_thread(
+            search_memory_sync, args["query"], args.get("sources"), int(args.get("limit", 10))
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] search_memory falló: {exc}")
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(results, indent=2, ensure_ascii=False)}]}
 
 
+def _brain_layers(choice: str) -> tuple[str, ...]:
+    return {"base": ("base",), "learning": ("learning",)}.get(choice, ("learning", "base"))
+
+
 async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
-    from atlas_ai.tools.knowledge import search_brain
+    from atlas_ai.brain import get_brain
 
     try:
-        payload = search_brain(
-            args["query"],
-            brain=args.get("brain", "ambos"),
-            limit=args.get("limit", 10),
+        results = get_brain().search(
+            args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=int(args.get("limit", 10))
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
-    payload["_nota"] = (
-        "EFICIENCIA DE CONTEXTO: esto devuelve solo títulos y extractos. "
-        "Usa leer_nota_cerebro SOLO para la(s) nota(s) estrictamente relevante(s)."
-    )
+    payload = {
+        "resultados": [
+            {"id": n["id"], "tipo": n["type"], "capa": n["layer"], "titulo": n["title"],
+             "extracto": (n.get("summary") or n.get("body", ""))[:200], "score": n["score"]}
+            for n in results
+        ],
+        "_nota": (
+            "EFICIENCIA DE CONTEXTO: esto devuelve solo títulos y extractos. "
+            "Usa leer_nota_cerebro con el `id` SOLO para el/los nodo(s) estrictamente relevante(s)."
+        ),
+    }
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
-    from atlas_ai.tools.knowledge import read_note
+    from atlas_ai.brain import get_brain
 
-    try:
-        payload = read_note(args["nota"], brain=args.get("brain", "ambos"))
-    except Exception as exc:  # noqa: BLE001
-        return _error(f"[gateway] leer_nota_cerebro falló: {exc}")
+    brain = get_brain()
+    key = str(args["nota"])
+    layers = _brain_layers(args.get("brain", "ambos"))
+    node = None
+    for layer in layers:
+        node = brain.layer(layer).get_node(key)
+        if node:
+            break
+    if node is None:  # también acepta el título
+        hits = brain.search(key, layers=layers, limit=1)
+        node = hits[0] if hits else None
+    if node is None:
+        return _error(f"[gateway] leer_nota_cerebro: no existe el nodo '{key}' (usa buscar_en_cerebro)")
+    links = [
+        {"rel": e["rel"], "con": e["dst"] if e["src"] == node["id"] else e["src"]}
+        for layer in layers
+        for e in brain.layer(layer).edges() if node["id"] in (e["src"], e["dst"])
+    ]
+    payload = {k: node.get(k) for k in ("id", "type", "layer", "title", "summary", "body", "tags", "uses", "updated")}
+    payload["enlaces"] = links[:40]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_brain_list(args: dict[str, Any]) -> dict[str, Any]:
-    from atlas_ai.tools.knowledge import list_brain_notes
+    from atlas_ai.brain import get_brain
 
-    try:
-        payload = list_brain_notes(brain=args.get("brain", "ambos"))
-    except Exception as exc:  # noqa: BLE001
-        return _error(f"[gateway] listar_notas_cerebro falló: {exc}")
+    brain = get_brain()
+    payload: dict[str, Any] = {}
+    for layer in _brain_layers(args.get("brain", "ambos")):
+        st = brain.layer(layer).stats()
+        recent = sorted(brain.layer(layer).nodes(), key=lambda n: -int(n["seq"]))[:15]
+        payload[layer] = {"nodos": st["nodes"], "aristas": st["edges"], "por_tipo": st["by_type"],
+                          "recientes": [n["id"] for n in recent]}
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
@@ -1347,11 +1381,11 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
         user_skills_dir,
         workspace_dir,
     )
-    from atlas_ai.gateway.config import GRAPHIFY_OUT_PATH, OBSIDIAN_VAULT_PATH
+    from atlas_ai.brain import base_root, learning_root
+    from atlas_ai.gateway.config import GRAPHIFY_OUT_PATH
     from atlas_ai.tools.knowledge import brain_base_dir, get_mode, writable_brain
 
     profile = user_home()
-    vault = Path(OBSIDIAN_VAULT_PATH)
     base = brain_base_dir()
     learning = brain_learning_dir()
     payload = {
@@ -1361,11 +1395,8 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
             "repo": str(repo_root()),
             "perfil": str(profile),
             "config": str(atlas_config_path()),
-            "vault": str(vault),
-            "vault_logs": str(VaultManager(None, str(vault)).logs_dir),
-            "vault_scripts": str(VaultManager(None, str(vault)).scripts_dir),
-            "vault_memoria": str(VaultManager(None, str(vault)).memoria_dir),
-            "vault_docs": str(VaultManager(None, str(vault)).docs_dir),
+            "brain_graph_aprendizaje": str(learning_root()),
+            "brain_graph_base": str(base_root()),
             "generated_scripts": str(generated_scripts_dir()),
             "logs": str(logs_dir()),
             "workspace": str(workspace_dir()),
@@ -1374,8 +1405,6 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
             "brain_base_scripts": str(base / "scripts"),
             "brain_learning": str(learning),
             "brain_learning_scripts": str(learning / "scripts"),
-            "brain_learning_memoria": str(learning / "memoria"),
-            "brain_learning_docs": str(learning / "docs"),
             "graphify_out": str(GRAPHIFY_OUT_PATH),
             "binarios": str(spatial.binarios_dir()),
             "mod_spatialite": spatial._ext_path() or "",
@@ -1383,11 +1412,10 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
         "_nota": (
             "GUARDAR EN EL CEREBRO DE ATLAS (opciones recomendadas): "
             "(1) Para registrar una ejecucion/leccion usa la tool 'log_execution' "
-            "(persiste automaticamente en vault_logs y vault_memoria). "
+            "(crea nodos en el grafo del cerebro: job, leccion, error). "
             "(2) Para persistir un script validado usa 'validate_script' con save=true "
-            "(guarda en generated_scripts y lo registra en el cerebro_escritura). "
-            "(3) Para escribir una nota directamente, usa las rutas fisicas de arriba "
-            "(vault_memoria, brain_learning_memoria, brain_learning_docs, ...)."
+            "(guarda en generated_scripts y lo enlaza en el cerebro). "
+            "(3) NO escribas archivos en las rutas del cerebro: el grafo se alimenta solo por estas tools."
         ),
     }
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
@@ -1528,7 +1556,7 @@ def build_local_tools(
             lambda args: _tracked(
                 orchestrator,
                 f"reporte:{args.get('title', '?')[:40]}",
-                lambda job: _handle_generate_report(args, orchestrator, job),
+                lambda job: _handle_generate_report(args, orchestrator, job, vault),
                 lineage=True,
                 params={"formato": args.get("output_format", "pdf"), "plantilla": args.get("template", "default")},
             ),
@@ -1581,7 +1609,7 @@ def build_local_tools(
                 ),
                 inputSchema=GENERATE_JOB_REPORT_SCHEMA,
             ),
-            lambda args: _handle_generate_job_report(orchestrator, args),
+            lambda args: _handle_generate_job_report(orchestrator, args, vault),
         ),
         (
             Tool(

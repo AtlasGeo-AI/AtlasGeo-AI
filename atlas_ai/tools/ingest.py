@@ -88,14 +88,19 @@ def _write_skill(markdown: str, slug: str, source: str, skills_dir: Path | None)
     skill_md.write_text(front + markdown, encoding="utf-8")
     if skills_dir is None:  # solo registra en la config real, no en pruebas con carpeta temporal
         AtlasConfig().register_skill(slug, path=str(root), source=source)
+        from atlas_ai.brain.hooks import learn_installed
+
+        learn_installed("skill", slug, source=source, description=_description(markdown), body=markdown)
     return {"skill": slug, "path": str(skill_md)}
 
 
 def _write_docs(markdown: str, name: str, source: str, vault: Any, mode: str, docs_root: Path | None) -> dict[str, Any]:
     if vault is None:
-        from atlas_ai.gateway.vault import VaultManager
+        # Por defecto el documento entra al CEREBRO (capa segun el modo); la ruta con
+        # `vault` explícito es la vieja bóveda de Obsidian (solo para exportar/compat).
+        from atlas_ai.brain.vault_adapter import BrainVault
 
-        vault = VaultManager(_LOGGER)
+        return BrainVault(_LOGGER).ingest_text(markdown, name, source=source)
     if mode == "production":
         from atlas_ai.paths import brain_learning_dir
 

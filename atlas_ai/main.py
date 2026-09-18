@@ -28,7 +28,7 @@ from atlas_ai.gateway.process import ManagedProcess
 from atlas_ai.gateway.router import Router
 from atlas_ai.executor.sandbox import Sandbox
 from atlas_ai.gateway.server import GatewayFastMCP
-from atlas_ai.gateway.vault import VaultManager
+from atlas_ai.brain.vault_adapter import BrainVault
 from atlas_ai.builtin_mcps import get_logger
 
 logger = get_logger("atlas.supervisor", server_name="gateway")
@@ -42,7 +42,7 @@ class Gateway:
         self.event_bus = EventBus(logger=logger, store=ActivityStore())
         self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
-        self.vault = VaultManager(logger=logger)
+        self.vault = BrainVault(logger=logger)
         self.orchestrator = JobOrchestrator(
             self.event_bus, vault=self.vault, logger=logger, report_hook=self._auto_report
         )

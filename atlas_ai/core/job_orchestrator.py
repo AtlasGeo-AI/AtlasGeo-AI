@@ -262,6 +262,8 @@ class JobOrchestrator:
             if report and self.report_hook is not None and job.output_files:
                 with contextlib.suppress(Exception):
                     job.report_path = await self.report_hook(job)
+                    if job.report_path and job.memory_note and hasattr(self.vault, "record_report"):
+                        self.vault.record_report(f"Reporte: {job.name}", job.report_path, job_node=job.memory_note)
             await self.event_bus.publish(
                 "job_done",
                 {

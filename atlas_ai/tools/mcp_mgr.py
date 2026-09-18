@@ -228,6 +228,11 @@ def add_mcp(
         active=bool(health["ok"]),
     )
     report["config"] = "registrado" if health["ok"] else "registrado_inactivo"
+    from atlas_ai.brain.hooks import learn_installed
+
+    learn_installed("mcp", prep["name"], source=prep["source"],
+                    description=f"MCP externo ({len(health.get('tools', []))} tools)",
+                    body="Tools: " + ", ".join(health.get("tools", [])))
     if health["ok"] and (yes or ask_yes("¿Activar este MCP en todos los clientes ('use mcp')?", default=True)):
         data = config.load()
         if "*" not in data["use_mcps"]:
