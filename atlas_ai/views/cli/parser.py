@@ -215,6 +215,10 @@ def build_parser() -> argparse.ArgumentParser:
                      help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
     ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
 
+    cp = sub.add_parser("capabilities", help="Qué tareas GIS cubren las tools de Atlas (sin programar) y qué falta")
+    cp.add_argument("query", nargs="*", help="Tarea a buscar (ej. 'calcular ndvi'); vacío = resumen de cobertura")
+    cp.add_argument("--gaps", action="store_true", help="Lista solo las tareas sin tool (hoja de ruta)")
+
     rp = sub.add_parser("report", help="Reporte profesional automático de un trabajo (sin LLM) o lista de reportes")
     rp.add_argument("job_id", nargs="?", default="latest",
                     help="Id del job, 'latest' (default) o 'list' para listar los reportes generados")

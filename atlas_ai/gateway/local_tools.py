@@ -100,6 +100,18 @@ VALIDATE_SCRIPT_SCHEMA = {
     "required": ["script", "script_id"],
 }
 
+FIND_TOOL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "La tarea en lenguaje natural (ej. 'calcular NDVI', 'recortar nube LiDAR', 'buffer').",
+        },
+        "limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
+    },
+    "required": ["query"],
+}
+
 GENERATE_JOB_REPORT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -696,6 +708,18 @@ async def _handle_validate_script(
         "output_files": outputs,
         "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
     }
+
+
+async def _handle_find_tool(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.tools.capabilities import find_tool_for_task
+
+    matches = find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
+    payload: dict[str, Any] = {"query": args["query"], "matches": matches}
+    if not matches:
+        payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
+    elif all(m["status"] == "gap" for m in matches):
+        payload["note"] = "Ninguna tool cubre esto todavía (gap): escribe el script, valídalo con validate_script(save=true) y quedará registrado."
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_generate_job_report(orch, args: dict[str, Any]) -> dict[str, Any]:
@@ -1422,6 +1446,19 @@ def build_local_tools(
                 lineage=True,
                 params={"formato": args.get("output_format", "pdf"), "plantilla": args.get("template", "default")},
             ),
+        ),
+        (
+            Tool(
+                name="find_tool_for_task",
+                description=(
+                    "PRIMER PASO antes de programar: dado una tarea GIS/teledetección en lenguaje natural "
+                    "devuelve la tool MCP que ya la resuelve (con el algoritmo/parámetro a usar). Ej. "
+                    "'calcular NDVI' -> remote_sensing.compute_spectral_index; 'buffer' -> qgis.run_processing "
+                    "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."
+                ),
+                inputSchema=FIND_TOOL_SCHEMA,
+            ),
+            lambda args: _handle_find_tool(args),
         ),
         (
             Tool(
