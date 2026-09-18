@@ -180,6 +180,7 @@ def build_parser() -> argparse.ArgumentParser:
     br_mode = br_sub.add_parser("mode", help="Cambia el modo de guardado (development|production)")
     br_mode.add_argument("modo", help="development (guarda en BASE) | production (BASE solo lectura, guarda en APRENDIZAJE)")
     br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
+    br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
