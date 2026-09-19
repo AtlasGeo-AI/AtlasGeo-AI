@@ -347,15 +347,6 @@ body.console-open main{padding-bottom:340px}
 .wf-step.wf-error,.wf-badge.wf-error{background:#fee2e2;border-color:#dc2626;color:#991b1b}
 .wf-step.wf-pending{opacity:.6}
 
-/* Vista LiDAR: previsualización de clasificación (canvas) + selección por clase */
-.lidar-canvas{width:100%;max-width:640px;height:auto;aspect-ratio:640/420;
-  background:var(--bg-lowest);border:1px solid var(--line);border-radius:6px;
-  display:block;margin:10px 0}
-.lidar-class-checks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
-.lidar-class-chip{display:flex;align-items:center;gap:6px;background:var(--card-high);
-  border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
-.lidar-class-chip input{width:auto;margin:0}
-.lidar-class-chip .sw{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
 /* Botón/enlace compacto de acción en tablas (Reportes, LiDAR) */
 .btn{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:6px;
   background:var(--card-high);color:var(--ink);font-size:12px;font-family:inherit;cursor:pointer;text-decoration:none}
@@ -399,3 +390,80 @@ body.console-open main{padding-bottom:340px}
   animation:brain-in .6s ease-out}
 .brain-feed-item span{color:var(--dim)}
 @keyframes brain-in{from{opacity:0;transform:translateX(-8px);background:var(--brand-soft)}to{opacity:1;transform:none;background:none}}
+
+/* ---- Workflow en vivo (flow.js) ---- */
+.flow-card{background:radial-gradient(1200px 400px at 30% 0%,#12203a 0%,var(--card-low) 60%);overflow:hidden}
+.flow-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.flow-head h3{margin:0}
+.flow-live{display:inline-flex;align-items:center;gap:7px;font:600 11px var(--mono);color:var(--brand);letter-spacing:.08em;text-transform:uppercase}
+.flow-live i{width:8px;height:8px;border-radius:50%;background:var(--brand);box-shadow:0 0 10px var(--brand);animation:flowBlink 1.6s ease-in-out infinite}
+.flow-svg{width:100%;height:auto;display:block;max-height:640px}
+.flow-t1{font:700 13px var(--body);fill:var(--ink)}
+.flow-t3{font:500 11px var(--mono);fill:var(--muted)}
+.flow-glyph{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.flow-beam{fill:none;stroke:#3b5a86;stroke-width:1.6;stroke-dasharray:6 8;opacity:.55;animation:flowDash 2.4s linear infinite}
+.flow-beam.run{stroke:var(--warn);stroke-width:2.6;opacity:1;stroke-dasharray:10 6;animation-duration:.7s;filter:drop-shadow(0 0 5px var(--warn))}
+.flow-beam.ok{stroke:var(--brand);stroke-width:2.2;opacity:.95;filter:drop-shadow(0 0 5px var(--brand))}
+.flow-beam.fail{stroke:#ff6b6b;stroke-width:2.2;opacity:.95;filter:drop-shadow(0 0 5px #ff6b6b)}
+.flow-beam.down{stroke:#6b7280;opacity:.3;animation:none}
+.flow-pk.run{fill:var(--warn)}
+.flow-llm-halo{fill:#89ceff;opacity:.16}
+.flow-llm.busy .flow-llm-halo{opacity:.4;animation:flowBreath 1.4s ease-in-out infinite}
+.flow-hub-halo{fill:var(--brand);opacity:.14}
+.flow-hub.busy .flow-hub-halo{opacity:.4;animation:flowBreath 1.2s ease-in-out infinite}
+.flow-hub-ring{fill:none;stroke:rgba(75,226,119,.45);stroke-width:1.5;stroke-dasharray:14 10;transform-box:fill-box;transform-origin:center;animation:flowSpin 22s linear infinite}
+.flow-hub.busy .flow-hub-ring{stroke:var(--warn);animation-duration:5s}
+.fnode-card{fill:url(#fcard);stroke:var(--st,#2a3a5c);stroke-width:1.6;transition:stroke .3s}
+.fnode-halo{fill:var(--st,#2a3a5c);opacity:.0;transition:opacity .3s}
+.fnode-badge{fill:rgba(255,255,255,.04);stroke:var(--acc);stroke-opacity:.5}
+.fnode-led{fill:var(--st,#5b7aa6)}
+.fnode.idle{--st:#3b5a86}
+.fnode.run{--st:#ffba61}.fnode.ok{--st:#4be277}.fnode.fail{--st:#ff6b6b}.fnode.down{--st:#6b7280}
+.fnode.run .fnode-halo{opacity:.55;animation:flowBreath 1.1s ease-in-out infinite}
+.fnode.ok .fnode-halo,.fnode.fail .fnode-halo{opacity:.4}
+.fnode.run .fnode-led,.fnode.idle .fnode-led{animation:flowBlink 1.4s ease-in-out infinite}
+.fnode.down{opacity:.6}
+.fnode.run .fnode-sub{fill:var(--warn)}
+.flow-legend{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:6px;font:500 11px var(--mono);color:var(--muted)}
+.flow-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+@keyframes flowDash{to{stroke-dashoffset:-28}}
+@keyframes flowBlink{50%{opacity:.35}}
+@keyframes flowBreath{50%{opacity:.15}}
+@keyframes flowSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.flow-beam,.flow-hub-ring,.flow-live i,.fnode .fnode-halo,.fnode-led{animation:none}}
+
+/* ---- Vista LiDAR (lidar3d.js) ---- */
+.lidar-app{display:flex;flex-direction:column;gap:12px}
+.lidar-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lidar-bar select{width:auto;min-width:220px;max-width:340px}
+.lidar-bar .lidar-ws{min-width:120px;max-width:170px}
+.lidar-grow{flex:1}
+.lidar-meta{font:500 12px var(--mono);color:var(--muted)}
+.lidar-main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:stretch}
+@media (max-width:1000px){.lidar-main{grid-template-columns:1fr}}
+.lidar-stage{position:relative;height:min(68vh,640px);min-height:380px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#060e20}
+.lidar-stage canvas{display:block;cursor:grab;touch-action:none}
+.lidar-stage canvas:active{cursor:grabbing}
+.lidar-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;pointer-events:none;text-align:center;padding:20px}
+.lidar-hud{position:absolute;top:10px;left:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.lidar-hud .btn.on{background:var(--brand-soft);color:var(--brand);border-color:var(--brand)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--card-low)}
+.seg button{background:none;border:0;color:var(--muted);padding:5px 11px;font:600 12px var(--body);cursor:pointer}
+.seg button.on{background:var(--brand-soft);color:var(--brand)}
+.lidar-legend{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap}
+.lchip2{display:inline-flex;align-items:center;gap:6px;background:rgba(19,27,46,.85);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font:500 11px var(--body);color:var(--ink);cursor:pointer;backdrop-filter:blur(4px)}
+.lchip2 i{width:9px;height:9px;border-radius:50%}
+.lchip2 b{color:var(--muted);font-weight:500}
+.lchip2.off{opacity:.4;text-decoration:line-through}
+.lidar-tools{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.lidar-tools-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:2px}
+.lidar-tools-head b{font-weight:700;color:var(--ink)}
+.lchip{font:600 10px var(--mono);padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);text-transform:none;letter-spacing:0}
+.lchip.ok{color:var(--brand);border-color:rgba(75,226,119,.35);background:var(--brand-soft)}
+.lgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lbtn{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px;background:var(--card-high);border:1px solid var(--line);border-radius:9px;color:var(--ink);font:600 11px var(--body);cursor:pointer;transition:.15s}
+.lbtn:hover:not(:disabled){border-color:var(--brand);color:var(--brand);background:var(--brand-soft);transform:translateY(-1px)}
+.lbtn:disabled{opacity:.4;cursor:not-allowed}
+.lglyph{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.lidar-more summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.lidar-more[open] summary{margin-bottom:8px}
