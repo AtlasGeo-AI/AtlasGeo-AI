@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 
+BS = chr(92)
+
 import pytest
 
 from arcgis_mcp import server
@@ -197,8 +199,10 @@ def _fake_bridge(monkeypatch, tmp_path, *, alive=True, result=None):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
     folder = tmp_path / "perfil" / "arcgis"
     (folder / "results").mkdir(parents=True)
+    (folder / "heartbeats").mkdir()
     if alive:
-        (folder / "heartbeat.json").write_text(json.dumps({"time": time.time(), "project": "C:/p.aprx"}), encoding="utf-8")
+        (folder / "heartbeats" / "111.json").write_text(
+            json.dumps({"time": time.time(), "pid": 111, "started": 100, "project": "C:/p.aprx"}), encoding="utf-8")
     if result is not None:
         orig = server.live_bridge.submit
 
@@ -259,7 +263,54 @@ def test_un_latido_viejo_no_cuenta_como_puente_vivo(monkeypatch, tmp_path):
     import time
 
     folder = _fake_bridge(monkeypatch, tmp_path, alive=False)
-    (folder / "heartbeat.json").write_text(json.dumps({"time": time.time() - 60}), encoding="utf-8")
+    beat = folder / "heartbeats" / "7.json"
+    beat.write_text(json.dumps({"time": time.time() - 60, "pid": 7}), encoding="utf-8")
     assert asyncio.run(server.arcgis_bridge_status())["bridge_alive"] is False
-    (folder / "heartbeat.json").write_text(json.dumps({"time": time.time(), "project": "P"}), encoding="utf-8")
+    beat.write_text(json.dumps({"time": time.time(), "pid": 7, "project": "P"}), encoding="utf-8")
     assert asyncio.run(server.arcgis_bridge_status())["bridge_alive"] is True
+
+
+def test_varias_sesiones_de_pro_van_a_la_mas_antigua_con_proyecto_y_se_puede_elegir(monkeypatch, allowed_root, tmp_path):
+    import json
+    import time
+
+    folder = _fake_bridge(monkeypatch, tmp_path)          # sesion 111 (started=100, con proyecto)
+    now = time.time()
+    (folder / "heartbeats" / "222.json").write_text(json.dumps({"time": now, "pid": 222, "started": 900, "project": "otro.aprx"}), encoding="utf-8")
+    (folder / "heartbeats" / "333.json").write_text(json.dumps({"time": now, "pid": 333, "started": 50, "project": None}), encoding="utf-8")
+    status = asyncio.run(server.arcgis_bridge_status())
+    assert status["target_pid"] == 111 and [x["pid"] for x in status["sessions"]] == [111, 222, 333]
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit", lambda *a, **k: sent.append(k) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"added": [{"data": "d", "layer": "L"}], "errors": []})
+    asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")]))
+    asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")], session_pid=222))
+    assert [k["pid"] for k in sent] == [111, 222]
+    gone = asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")], mode="live", session_pid=999))
+    assert gone["error_type"] == "BridgeNotActive"
+
+
+def test_contenedores_gpkg_gdb_se_resuelven_con_arcpy_antes_de_enviar_al_puente(monkeypatch, allowed_root, tmp_path):
+    calls: list = []
+    gpkg = allowed_root / "datos.gpkg"
+    base = str(gpkg.resolve())
+    resolved = {"resolved": [{"input": base + BS + "capa", "path": base + BS + "main.capa"}],
+                "errors": [{"data": "x", "error": "No hay una capa 'y'"}]}
+    _install_fake_run_job(monkeypatch, calls, result=resolved)
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit", lambda paths, *a, **k: sent.append((paths, a)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"added": [{"data": "d", "layer": "Capa"}], "errors": []})
+    out = asyncio.run(server.load_layers_in_arcgis([str(gpkg) + BS + "capa", str(gpkg) + BS + "y"], layer_names=["Capa"]))
+    assert calls[0][0] == "curated:resolve_datasets"       # no se exige que el gpkg\capa exista como archivo
+    assert sent[0][0] == [base + BS + "main.capa"] and sent[0][1][1] == ["Capa"]
+    assert out["status"] == "ok" and out["result"]["errors"][0]["error"].startswith("No hay una capa")
+
+
+def test_rutas_planas_no_pasan_por_arcpy_para_resolver(monkeypatch, allowed_root, tmp_path):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={})
+    _fake_bridge(monkeypatch, tmp_path)
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"added": [{"data": "d", "layer": "L"}], "errors": []})
+    asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "zona.shp")]))
+    assert calls == []

@@ -77,13 +77,13 @@ def test_protocolo_del_puente_latido_cola_y_respuesta(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path))
     assert live_bridge.alive() is False
     folder = live_bridge.bridge_dir()
-    folder.mkdir(parents=True)
-    (folder / "heartbeat.json").write_text(json.dumps({"time": time.time(), "project": "P"}), encoding="utf-8")
-    assert live_bridge.alive() is True
+    (folder / "heartbeats").mkdir(parents=True)
+    (folder / "heartbeats" / "42.json").write_text(json.dumps({"time": time.time(), "pid": 42, "project": "P"}), encoding="utf-8")
+    assert live_bridge.alive() is True and live_bridge.alive(42) is True and live_bridge.alive(43) is False
 
-    rid = live_bridge.submit(["C:/a.shp"], map_name="ZEE", layer_names=["A"])
+    rid = live_bridge.submit(["C:/a.shp"], map_name="ZEE", layer_names=["A"], pid=42)
     queued = json.loads((folder / "queue" / f"{rid}.json").read_text(encoding="utf-8"))
-    assert queued == {"paths": ["C:/a.shp"], "map": "ZEE", "layer_names": ["A"], "zoom": True}
+    assert queued == {"paths": ["C:/a.shp"], "map": "ZEE", "layer_names": ["A"], "zoom": True, "pid": 42}
     assert not list((folder / "queue").glob("*.tmp"))
 
     assert live_bridge.wait_result(rid, timeout=0.3, poll=0.1) is None

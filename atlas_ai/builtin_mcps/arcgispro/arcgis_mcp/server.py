@@ -344,12 +344,36 @@ def _open_in_pro(project_path: str) -> dict[str, Any]:
         return {"opened": False, "reason": str(exc)}
 
 
-async def _send_live(resolved: list[str], map_name: str | None, layer_names: list[str] | None, wait: float) -> dict[str, Any]:
-    request_id = live_bridge.submit(resolved, map_name, layer_names)
+_CONTAINER_HINTS = (".gpkg", ".gdb", ".sqlite", ".mdb")
+
+
+async def _resolve_datasets(paths: list[str], layer_names: list[str] | None) -> tuple[list[str], list[str], list[dict]] | dict[str, Any]:
+    """Los datasets dentro de un contenedor (a.gpkg\\capa, a.gdb\\fc, o el contenedor entero) no existen como archivo:
+    arcpy los traduce a rutas de catalogo validas (p. ej. a.gpkg\\main.capa) antes de enviarlos al mapa."""
+    if not any(h in p.lower() for p in paths for h in _CONTAINER_HINTS):
+        return paths, list(layer_names or []), []
+    outcome = await _call_worker("curated:resolve_datasets", {"data_paths": paths}, 120.0)
+    if outcome.get("status") != "ok":
+        return outcome
+    names = layer_names or []
+    per_input: dict[str, int] = {}
+    for item in outcome["result"]["resolved"]:
+        per_input[item["input"]] = per_input.get(item["input"], 0) + 1
+    by_input = {path: (names[i] if i < len(names) else "") for i, path in enumerate(paths)}
+    resolved = outcome["result"]["resolved"]
+    return ([r["path"] for r in resolved],
+            [by_input.get(r["input"], "") if per_input[r["input"]] == 1 else "" for r in resolved],
+            outcome["result"]["errors"])
+
+
+async def _send_live(resolved: list[str], map_name: str | None, layer_names: list[str] | None, wait: float,
+                     pre_errors: list[dict] | None = None, pid: int | None = None) -> dict[str, Any]:
+    request_id = live_bridge.submit(resolved, map_name, layer_names, pid=pid)
     result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
     if result is None:
         return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id,
                 "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado o cerrado). La peticion sigue en cola."}
+    result["errors"] = list(pre_errors or []) + list(result.get("errors", []))
     ok = bool(result.get("added"))
     return {"status": "ok" if ok else "error", "mode": "live", "result": result,
             **({} if ok else {"error_type": "LayerLoadError", "message": "; ".join(e.get("error", "") for e in result.get("errors", []))})}
@@ -363,6 +387,7 @@ async def load_layers_in_arcgis(
     layer_names: list[str] | None = None,
     open_in_pro: bool = True,
     mode: str = "auto",
+    session_pid: int | None = None,
     timeout: float = 300.0,
 ) -> dict[str, Any]:
     """Carga shapefiles, feature classes (.gdb), rasters o nubes LAS/LAZ en ArcGIS Pro.
@@ -371,7 +396,8 @@ async def load_layers_in_arcgis(
     ACTIVO de esa sesion (sin proyectos). Si no, se escribe un proyecto `.aprx` (`project_path`, o
     `<primera raiz>/AtlasAI/AtlasAI.aprx`, creado en blanco si no existe) y se abre en Pro.
     `mode="live"` exige el puente; `mode="project"` fuerza el .aprx. Las rutas deben estar en un workspace
-    registrado en Atlas (o en ARCGIS_MCP_ALLOWED_ROOTS).
+    registrado en Atlas (o en ARCGIS_MCP_ALLOWED_ROOTS). Si hay varias sesiones de Pro abiertas se usa la mas antigua con
+    proyecto; `session_pid` elige otra (ver arcgis_bridge_status).
     """
     if mode not in ("auto", "live", "project"):
         return {"status": "error", "error_type": "ValueError", "message": "mode debe ser auto, live o project."}
@@ -381,8 +407,17 @@ async def load_layers_in_arcgis(
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
 
-    if mode in ("auto", "live") and live_bridge.alive():
-        return await _send_live(resolved, map_name, layer_names, wait=min(timeout, 60.0))
+    target = live_bridge.heartbeat(session_pid)
+    bridge_up = target is not None
+    if mode in ("auto", "live") and bridge_up:
+        prepared = await _resolve_datasets(resolved, layer_names)
+        if isinstance(prepared, dict):
+            return prepared
+        live_paths, live_names, pre_errors = prepared
+        if not live_paths:
+            return {"status": "error", "error_type": "NoValidDatasets",
+                    "message": "; ".join(e["error"] for e in pre_errors) or "No hay datasets que cargar."}
+        return await _send_live(live_paths, map_name, live_names, wait=min(timeout, 60.0), pre_errors=pre_errors, pid=target["pid"])
     if mode == "live":
         return {"status": "error", "error_type": "BridgeNotActive",
                 "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
@@ -399,7 +434,12 @@ async def load_layers_in_arcgis(
     if outcome.get("status") == "ok":
         outcome["mode"] = "project"
         if open_in_pro and outcome["result"].get("added"):
-            outcome["opened_in_pro"] = _open_in_pro(project)
+            if bridge_up:
+                # Abrir otro .aprx con Pro ya en marcha lanza/cambia sesiones y puede dejar sin puente a la actual.
+                outcome["opened_in_pro"] = {"opened": False, "reason": "hay una sesion de Pro con el puente activo; no se abre "
+                                            "otro proyecto para no interrumpirla. Abrelo tu si lo necesitas: " + project}
+            else:
+                outcome["opened_in_pro"] = _open_in_pro(project)
         outcome["tip"] = "Para cargar directo en la sesion abierta, sin proyectos: " + _INSTALL_HINT
     return outcome
 
@@ -407,9 +447,12 @@ async def load_layers_in_arcgis(
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 async def arcgis_bridge_status() -> dict[str, Any]:
     """Indica si el puente en vivo (add-in Atlas AI Bridge) esta activo en un ArcGIS Pro abierto."""
-    beat = live_bridge.heartbeat()
-    return {"status": "ok", "bridge_alive": beat is not None, "project": (beat or {}).get("project"),
-            **({} if beat else {"how_to_enable": _INSTALL_HINT})}
+    live = live_bridge.sessions()
+    target = live_bridge.heartbeat()
+    return {"status": "ok", "bridge_alive": bool(live), "project": (target or {}).get("project"),
+            "target_pid": (target or {}).get("pid"),
+            "sessions": [{"pid": b.get("pid"), "project": b.get("project"), "busy": b.get("busy")} for b in live],
+            **({} if live else {"how_to_enable": _INSTALL_HINT})}
 
 
 # ---------------------------------------------------------------------------
