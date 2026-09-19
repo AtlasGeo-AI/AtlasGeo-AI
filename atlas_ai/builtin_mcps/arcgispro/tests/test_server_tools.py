@@ -158,3 +158,46 @@ def test_list_arcpy_toolboxes_delegates_to_worker(monkeypatch, allowed_root):
     outcome = asyncio.run(server.list_arcpy_toolboxes())
     assert outcome == {"status": "ok", "result": {"toolboxes": ["management", "analysis"]}}
     assert calls[0][0] == "list_toolbox_members"
+
+
+# ---------------------------------------------------------------- cargar capas en ArcGIS Pro
+
+
+def test_load_layers_in_arcgis_crea_proyecto_y_lo_abre(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"added": [{"data": "x", "layer": "x"}], "errors": []})
+    opened: list = []
+    monkeypatch.setattr(server.os, "startfile", lambda p: opened.append(p), raising=False)
+    shp = allowed_root / "zona.shp"
+    out = asyncio.run(server.load_layers_in_arcgis([str(shp)]))
+    assert out["status"] == "ok" and out["opened_in_pro"] == {"opened": True}
+    action, params, _ = calls[0]
+    assert action == "curated:add_layers_to_project"
+    assert params["project_path"].endswith("AtlasAI.aprx") and params["data_paths"] == [str(shp.resolve())]
+    assert opened == [params["project_path"]]
+
+
+def test_load_layers_in_arcgis_no_abre_si_no_anadio_nada_y_respeta_pathguard(monkeypatch, allowed_root, tmp_path_factory):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"added": [], "errors": [{"data": "x", "error": "no existe"}]})
+    opened: list = []
+    monkeypatch.setattr(server.os, "startfile", lambda p: opened.append(p), raising=False)
+    out = asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")]))
+    assert out["status"] == "ok" and "opened_in_pro" not in out and opened == []
+    fuera = tmp_path_factory.mktemp("fuera") / "b.shp"
+    bad = asyncio.run(server.load_layers_in_arcgis([str(fuera)]))
+    assert bad["error_type"] == "PathAccessError" and len(calls) == 1
+
+
+def test_queue_layers_for_pro_session_escribe_cola_y_toolbox(monkeypatch, allowed_root, tmp_path, tmp_path_factory):
+    import json
+
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
+    out = asyncio.run(server.queue_layers_for_pro_session([str(allowed_root / "a.shp")], map_name="ZEE"))
+    assert out["status"] == "ok"
+    queue = json.loads((tmp_path / "perfil" / "arcgis" / "queue.json").read_text(encoding="utf-8"))
+    assert queue["items"][0]["map"] == "ZEE" and queue["items"][0]["paths"] == [str((allowed_root / "a.shp").resolve())]
+    pyt = (tmp_path / "perfil" / "arcgis" / "AtlasBridge.pyt").read_text(encoding="utf-8")
+    assert "__QUEUE_PATH__" not in pyt and "queue.json" in pyt
+    bad = asyncio.run(server.queue_layers_for_pro_session([str(tmp_path_factory.mktemp("fuera") / "x.shp")]))
+    assert bad["error_type"] == "PathAccessError"
