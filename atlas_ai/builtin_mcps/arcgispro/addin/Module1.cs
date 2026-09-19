@@ -16,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ArcGIS.Core.CIM;
 using ArcGIS.Desktop.Core;
+using ArcGIS.Desktop.Core.Events;
 using ArcGIS.Desktop.Core.Geoprocessing;
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
@@ -30,6 +31,8 @@ namespace AtlasBridge
         [JsonPropertyName("map")] public string Map { get; set; }
         [JsonPropertyName("layer_names")] public List<string> LayerNames { get; set; } = new List<string>();
         [JsonPropertyName("zoom")] public bool Zoom { get; set; } = true;
+        // Sesion de Pro a la que va dirigida la peticion (si hay varias abiertas); null = cualquiera.
+        [JsonPropertyName("pid")] public int? Pid { get; set; }
     }
 
     internal class Added
@@ -60,7 +63,10 @@ namespace AtlasBridge
 
         private static readonly string[] LasExts = { ".las", ".laz", ".zlas" };
         private Timer _timer;
+        private Timer _beatTimer;
         private int _busy;
+        private volatile string _projectPath;
+        private long _started;
         private string _dir;
 
         protected override bool Initialize()
@@ -70,7 +76,17 @@ namespace AtlasBridge
                 home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".atlasai");
             _dir = Path.Combine(home, "arcgis");
             Directory.CreateDirectory(Path.Combine(_dir, "queue"));
+            Directory.CreateDirectory(Path.Combine(_dir, "heartbeats"));
+            try { _started = new DateTimeOffset(System.Diagnostics.Process.GetCurrentProcess().StartTime).ToUnixTimeSeconds(); }
+            catch { _started = DateTimeOffset.UtcNow.ToUnixTimeSeconds(); }
             Directory.CreateDirectory(Path.Combine(_dir, "results"));
+            // El latido es INDEPENDIENTE del trabajo: si una peticion se cuelga (p. ej. Pro cambia de proyecto o muestra un
+            // dialogo modal) Atlas sigue viendo que el puente esta vivo. Solo lee estado cacheado, nunca la API de Pro.
+            _projectPath = null;
+            try { _projectPath = Project.Current?.Path; } catch { /* aun no hay proyecto */ }
+            ProjectOpenedEvent.Subscribe(args => { _projectPath = args?.Project?.Path; });
+            ProjectClosedEvent.Subscribe(_ => { _projectPath = null; });
+            _beatTimer = new Timer(_ => Heartbeat(), null, 0, 1500);
             _timer = new Timer(_ => { var _t = TickAsync(); }, null, 2000, 1500);
             Log("puente iniciado en " + _dir);
             return true;
@@ -80,7 +96,9 @@ namespace AtlasBridge
         {
             _timer?.Dispose();
             _timer = null;
-            try { File.Delete(Path.Combine(_dir, "heartbeat.json")); } catch { /* nada */ }
+            _beatTimer?.Dispose();
+            _beatTimer = null;
+            try { File.Delete(HeartbeatFile()); } catch { /* nada */ }
         }
 
         private void Log(string text)
@@ -94,26 +112,44 @@ namespace AtlasBridge
             if (Interlocked.Exchange(ref _busy, 1) == 1) return;
             try
             {
-                Heartbeat();
                 var files = Directory.GetFiles(Path.Combine(_dir, "queue"), "*.json").OrderBy(f => f, StringComparer.Ordinal).ToList();
                 foreach (var file in files)
-                    await HandleAsync(file);
+                {
+                    // Vigilante: una peticion colgada no debe bloquear el puente para siempre.
+                    var work = HandleAsync(file);
+                    if (await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(90))) != work)
+                    {
+                        Log("peticion sin respuesta en 90 s, se abandona: " + file);
+                        WriteResult(new Result
+                        {
+                            Id = Path.GetFileNameWithoutExtension(file),
+                            Errors = { new Failed { Data = "", Error = "ArcGIS Pro no respondio en 90 s (dialogo abierto o cambio de proyecto)." } },
+                        });
+                    }
+                }
             }
             catch (Exception ex) { Log("tick: " + ex); }
             finally { Interlocked.Exchange(ref _busy, 0); }
         }
 
+        private string HeartbeatFile() => Path.Combine(_dir, "heartbeats", Environment.ProcessId + ".json");
+
         private void Heartbeat()
         {
-            var project = Project.Current;
-            var beat = new Dictionary<string, object>
+            try
             {
-                ["time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                ["pid"] = Environment.ProcessId,
-                ["project"] = project?.Path,
-                ["version"] = "1.0.0",
-            };
-            File.WriteAllText(Path.Combine(_dir, "heartbeat.json"), JsonSerializer.Serialize(beat));
+                var beat = new Dictionary<string, object>
+                {
+                    ["time"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                    ["pid"] = Environment.ProcessId,
+                    ["started"] = _started,
+                    ["project"] = _projectPath,
+                    ["busy"] = Volatile.Read(ref _busy) == 1,
+                    ["version"] = "1.2.0",
+                };
+                File.WriteAllText(HeartbeatFile(), JsonSerializer.Serialize(beat));
+            }
+            catch { /* el latido nunca debe romper Pro */ }
         }
 
         private async Task HandleAsync(string file)
@@ -124,6 +160,7 @@ namespace AtlasBridge
             try
             {
                 req = JsonSerializer.Deserialize<Request>(File.ReadAllText(file));
+                if (req.Pid.HasValue && req.Pid.Value != Environment.ProcessId) return;   // es de otra sesion de Pro: no se toca
                 File.Delete(file);   // se consume antes de procesar: nunca se ejecuta dos veces
             }
             catch (Exception ex)

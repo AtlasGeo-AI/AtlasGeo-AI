@@ -1,6 +1,6 @@
 """Cliente del puente en vivo con el add-in de ArcGIS Pro (addin/Module1.cs).
 
-Protocolo por archivos en ``<perfil Atlas>/arcgis/``: el add-in escribe ``heartbeat.json`` cada ~1.5 s y consume
+Protocolo por archivos en ``<perfil Atlas>/arcgis/``: el add-in escribe ``heartbeats/<pid>.json`` (uno por sesion de Pro) cada ~1.5 s y consume
 ``queue/<id>.json``; deja la respuesta en ``results/<id>.json``. Sin sockets ni puertos: funciona aunque Pro y
 Atlas corran en procesos distintos y sobrevive a reinicios de cualquiera de los dos.
 """
@@ -23,26 +23,40 @@ def bridge_dir() -> Path:
     return root / "arcgis"
 
 
-def heartbeat() -> dict[str, Any] | None:
-    """Ultimo latido del add-in si es reciente (Pro abierto con el puente cargado); si no, None."""
-    try:
-        beat = json.loads((bridge_dir() / "heartbeat.json").read_text(encoding="utf-8"))
-        if time.time() - float(beat.get("time", 0)) <= HEARTBEAT_MAX_AGE_S:
-            return beat
-    except (OSError, ValueError):
-        pass
-    return None
+def sessions() -> list[dict[str, Any]]:
+    """Sesiones de ArcGIS Pro con el add-in cargado y latido reciente (puede haber varias abiertas a la vez)."""
+    found: list[dict[str, Any]] = []
+    for f in (bridge_dir() / "heartbeats").glob("*.json"):
+        try:
+            beat = json.loads(f.read_text(encoding="utf-8"))
+            if time.time() - float(beat.get("time", 0)) <= HEARTBEAT_MAX_AGE_S:
+                found.append(beat)
+        except (OSError, ValueError):
+            continue
+    return sorted(found, key=lambda b: (b.get("project") is None, b.get("started", 0), b.get("pid", 0)))
 
 
-def alive() -> bool:
-    return heartbeat() is not None
+def heartbeat(pid: int | None = None) -> dict[str, Any] | None:
+    """Sesion destino: la pedida por `pid` o, si no, la mas antigua con proyecto abierto (la que el usuario ya estaba
+    usando; estable aunque se abran mas instancias). None si no hay ninguna viva."""
+    live = sessions()
+    if pid is not None:
+        return next((b for b in live if b.get("pid") == pid), None)
+    return live[0] if live else None
 
 
-def submit(paths: list[str], map_name: str | None = None, layer_names: list[str] | None = None, zoom: bool = True) -> str:
+def alive(pid: int | None = None) -> bool:
+    return heartbeat(pid) is not None
+
+
+def submit(paths: list[str], map_name: str | None = None, layer_names: list[str] | None = None, zoom: bool = True,
+           pid: int | None = None) -> str:
     folder = bridge_dir() / "queue"
     folder.mkdir(parents=True, exist_ok=True)
     request_id = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
     payload = {"paths": paths, "map": map_name, "layer_names": layer_names or [], "zoom": zoom}
+    if pid is not None:
+        payload["pid"] = pid
     tmp = folder / f"{request_id}.tmp"
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     tmp.replace(folder / f"{request_id}.json")     # atomico: el add-in solo ve archivos completos

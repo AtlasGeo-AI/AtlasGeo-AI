@@ -94,12 +94,14 @@ def status() -> dict:
 
     version = pro_version()
     beat = live_bridge.heartbeat()
+    sessions = live_bridge.sessions()
     return {
         "pro_version": ".".join(map(str, version)) if version else None,
         "variant": variant_for(version) if version else None,
         "addin_installed": str(_installed()) if _installed() else None,
         "bridge_alive": beat is not None,
         "bridge_project": (beat or {}).get("project"),
+        "bridge_sessions": len(sessions),
     }
 
 

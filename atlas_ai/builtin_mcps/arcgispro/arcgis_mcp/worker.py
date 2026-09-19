@@ -346,6 +346,86 @@ def _dataset_for_map(arcpy_module: Any, data_path: str, project_path: str) -> st
     return lasd
 
 
+
+_CONTAINER_EXTS = (".gpkg", ".gdb", ".sqlite", ".mdb")
+
+
+def _split_container(path: str) -> tuple[str, str] | None:
+    """('C:\\d\\a.gpkg', 'capa') para 'C:\\d\\a.gpkg\\capa'; ('C:\\d\\a.gpkg', '') si es el contenedor solo; None si no lo es."""
+    norm = str(path).replace("/", "\\").rstrip("\\")
+    low = norm.lower()
+    for ext in _CONTAINER_EXTS:
+        idx = low.find(ext + "\\")
+        if idx >= 0:
+            return norm[: idx + len(ext)], norm[idx + len(ext) + 1 :]
+        if low.endswith(ext):
+            return norm, ""
+    return None
+
+
+def _exists(arcpy_module: Any, path: str) -> bool:
+    import os as _os
+
+    if _os.path.exists(path):
+        return True
+    try:
+        return bool(arcpy_module.Exists(path))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _container_datasets(arcpy_module: Any, container: str) -> list[str]:
+    """Rutas de catalogo VALIDAS (las que acepta addDataFromPath, p. ej. '...\\a.gpkg\\main.capa') de las capas del contenedor."""
+    import os as _os
+
+    found: list[str] = []
+    for root, _dirs, names in arcpy_module.da.Walk(container, datatype=["FeatureClass", "RasterDataset"]):
+        found.extend(_os.path.join(root, n) for n in names)
+    return found
+
+
+def resolve_dataset_paths(arcpy_module: Any, data_paths: list) -> dict:
+    """Valida y normaliza rutas de datos. Las de contenedor (.gpkg/.gdb) no existen como archivo: se resuelven
+    con arcpy. 'a.gpkg' solo -> todas sus capas; 'a.gpkg\\capa' -> la ruta de catalogo exacta (con 'main.' en gpkg)."""
+    resolved: list[dict] = []
+    errors: list[dict] = []
+    for raw in data_paths:
+        split = _split_container(raw)
+        if split is None:
+            if _exists(arcpy_module, raw):
+                resolved.append({"input": raw, "path": raw})
+            else:
+                errors.append({"data": raw, "error": f"No existe: {raw}"})
+            continue
+        container, sub = split
+        if not _exists(arcpy_module, container):
+            errors.append({"data": raw, "error": f"No existe el contenedor: {container}"})
+            continue
+        layers = _container_datasets(arcpy_module, container)
+        if not sub:
+            if not layers:
+                errors.append({"data": raw, "error": f"El contenedor no tiene capas espaciales: {container}"})
+            resolved.extend({"input": raw, "path": lp} for lp in layers)
+            continue
+        wanted = sub.replace("/", "\\").strip("\\").lower()
+
+        def _matches(layer_path: str) -> bool:
+            tail = layer_path[len(container) :].strip("\\").lower()
+            return wanted in (tail, tail.split("main.", 1)[-1], tail.rsplit("\\", 1)[-1])
+
+        hit = next((lp for lp in layers if _matches(lp)), None)
+        if hit:
+            resolved.append({"input": raw, "path": hit})
+        else:
+            names = sorted(lp[len(container) :].strip("\\") for lp in layers)
+            errors.append({"data": raw, "error": f"No hay una capa '{sub}' en {container}. Disponibles: {names[:30]}"})
+    return {"resolved": resolved, "errors": errors}
+
+
+def curated_resolve_datasets(arcpy_module: Any, params: dict) -> Any:
+    return resolve_dataset_paths(arcpy_module, params.get("data_paths") or [])
+
+
 def curated_add_layers_to_project(arcpy_module: Any, params: dict) -> Any:
     import os as _os
 
@@ -359,17 +439,21 @@ def curated_add_layers_to_project(arcpy_module: Any, params: dict) -> Any:
     target = maps[0] if maps else project.createMap(map_name or "Mapa")
     names = params.get("layer_names") or []
     added: list[dict] = []
-    errors: list[dict] = []
-    for i, data_path in enumerate(data_paths):
+    resolution = resolve_dataset_paths(arcpy_module, data_paths)
+    errors: list[dict] = list(resolution["errors"])
+    per_input: dict[str, int] = {}
+    for item in resolution["resolved"]:
+        per_input[item["input"]] = per_input.get(item["input"], 0) + 1
+    custom = {path: (names[i] if i < len(names) else "") for i, path in enumerate(data_paths)}
+    for item in resolution["resolved"]:
         try:
-            if not (_os.path.exists(data_path) or ".gdb" in str(data_path).lower() or ".sde" in str(data_path).lower()):
-                raise ArcpyDispatchError(f"No existe: {data_path}")
-            layer = target.addDataFromPath(_dataset_for_map(arcpy_module, data_path, project_path))
-            if i < len(names) and names[i]:
-                layer.name = names[i]
-            added.append({"data": data_path, "layer": layer.name})
+            layer = target.addDataFromPath(_dataset_for_map(arcpy_module, item["path"], project_path))
+            wanted_name = custom.get(item["input"]) if per_input[item["input"]] == 1 else ""
+            if wanted_name:
+                layer.name = wanted_name
+            added.append({"data": item["path"], "layer": layer.name})
         except Exception as exc:  # noqa: BLE001 - una capa mala no debe tirar las demas
-            errors.append({"data": data_path, "error": str(exc)})
+            errors.append({"data": item["path"], "error": str(exc)})
     if added:
         project.save()
     return {"project": project_path, "created_project": created, "map": target.name, "added": added, "errors": errors}
@@ -388,6 +472,7 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "curated:list_map_layers": curated_list_map_layers,
     "curated:export_layout": curated_export_layout,
     "curated:add_layers_to_project": curated_add_layers_to_project,
+    "curated:resolve_datasets": curated_resolve_datasets,
 }
 
 

@@ -269,3 +269,51 @@ def test_add_layers_errores_de_entrada(tmp_path):
     with pytest.raises(worker.ArcpyDispatchError):
         worker.curated_add_layers_to_project(
             _FakeProArcpy, {"project_path": str(tmp_path / "no.aprx"), "data_paths": ["x"], "create_project": False})
+
+
+# ---------------------------------------------------------------- contenedores (.gpkg/.gdb)
+
+_BS = chr(92)
+
+
+class _DaWalk:
+    def __init__(self, layers):
+        self._layers = layers
+
+    def Walk(self, container, datatype=None):
+        yield container, [], list(self._layers)
+
+
+class _FakeGpkgArcpy:
+    def __init__(self, tmp_path, layers=("main.zona_a", "main.puntos_b")):
+        self.container = str(tmp_path / "datos.gpkg")
+        Path(self.container).write_text("gpkg")
+        self.da = _DaWalk(layers)
+
+    @staticmethod
+    def Exists(path):
+        return False
+
+
+def test_split_container():
+    assert worker._split_container(_BS.join(["C:", "d", "a.gpkg", "capa"])) == (_BS.join(["C:", "d", "a.gpkg"]), "capa")
+    assert worker._split_container("C:/d/a.gdb/ds/fc") == (_BS.join(["C:", "d", "a.gdb"]), _BS.join(["ds", "fc"]))
+    assert worker._split_container(_BS.join(["C:", "d", "a.gpkg"])) == (_BS.join(["C:", "d", "a.gpkg"]), "")
+    assert worker._split_container(_BS.join(["C:", "d", "zona.shp"])) is None
+
+
+def test_resolve_capa_de_gpkg_usa_la_ruta_de_catalogo_con_main(tmp_path):
+    arc = _FakeGpkgArcpy(tmp_path)
+    out = worker.resolve_dataset_paths(arc, [arc.container + _BS + "zona_a", arc.container + _BS + "MAIN.PUNTOS_B", arc.container + _BS + "nada"])
+    assert [r["path"] for r in out["resolved"]] == [arc.container + _BS + "main.zona_a", arc.container + _BS + "main.puntos_b"]
+    assert "Disponibles" in out["errors"][0]["error"] and "main.zona_a" in out["errors"][0]["error"]
+
+
+def test_resolve_contenedor_entero_expande_todas_sus_capas_y_valida_planos(tmp_path):
+    arc = _FakeGpkgArcpy(tmp_path)
+    shp = tmp_path / "a.shp"
+    shp.write_text("s")
+    out = worker.resolve_dataset_paths(arc, [arc.container, str(shp), str(tmp_path / "falta.shp"), str(tmp_path / "otro.gpkg")])
+    assert len(out["resolved"]) == 3 and {r["input"] for r in out["resolved"]} == {arc.container, str(shp)}
+    assert [e["data"] for e in out["errors"]] == [str(tmp_path / "falta.shp"), str(tmp_path / "otro.gpkg")]
+    assert "contenedor" in out["errors"][1]["error"]
