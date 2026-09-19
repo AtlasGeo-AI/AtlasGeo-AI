@@ -26,10 +26,9 @@ Variables de entorno:
 
 from __future__ import annotations
 
-import json
+import asyncio
 import os
 import sys
-from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -43,6 +42,7 @@ from arcgis_mcp.bridge import (
     arcpy_python_path,
     run_job,
 )
+from arcgis_mcp import live_bridge
 from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
 mcp = FastMCP(
@@ -52,7 +52,7 @@ mcp = FastMCP(
         "Call list_arcpy_toolboxes() to discover available modules/functions "
         "before invoking run_arcpy_tool() blindly. Prefer the curated tools "
         "(buffer_features, clip_features, ...) when they cover the task. To show data in ArcGIS Pro use "
-        "load_layers_in_arcgis (writes an .aprx and opens it) or queue_layers_for_pro_session (adds to the open session)."
+        "load_layers_in_arcgis (live session via the add-in, or an .aprx opened in Pro) (adds to the live Pro session when the Atlas AI Bridge add-in is active)."
     ),
 )
 
@@ -317,12 +317,14 @@ async def export_layout(
 
 # ---------------------------------------------------------------------------
 # 3b. Cargar capas en ArcGIS Pro (equivalente a load_layer de QGIS).
-# arcpy corre fuera de Pro, asi que NO puede inyectar capas en la ventana abierta
-# ("CURRENT" solo existe dentro de Pro). Se ofrecen dos caminos:
-#   * load_layers_in_arcgis: escribe un .aprx (lo crea si no existe) con las capas y lo abre en Pro.
-#   * queue_layers_for_pro_session: deja las capas en una cola y una herramienta del toolbox
-#     AtlasBridge.pyt, ejecutada DENTRO de la sesion abierta, las anade al mapa activo.
+# arcpy corre fuera de Pro y no puede tocar la ventana abierta ("CURRENT" solo existe dentro de Pro).
+# Por eso hay dos caminos, y load_layers_in_arcgis elige solo:
+#   * EN VIVO: si el add-in "Atlas AI Bridge" esta cargado en un Pro abierto (heartbeat reciente), las capas
+#     se anaden al mapa activo de esa sesion. No hace falta crear ni elegir proyecto.
+#   * PROYECTO: si no hay puente, se escribe un .aprx (se crea si no existe) con las capas y se abre en Pro.
 # ---------------------------------------------------------------------------
+
+_INSTALL_HINT = "Instala el puente en vivo con `atlas-ai arcgis install-addin` y reinicia ArcGIS Pro."
 
 
 def _default_project_path() -> str:
@@ -342,6 +344,17 @@ def _open_in_pro(project_path: str) -> dict[str, Any]:
         return {"opened": False, "reason": str(exc)}
 
 
+async def _send_live(resolved: list[str], map_name: str | None, layer_names: list[str] | None, wait: float) -> dict[str, Any]:
+    request_id = live_bridge.submit(resolved, map_name, layer_names)
+    result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
+    if result is None:
+        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id,
+                "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado o cerrado). La peticion sigue en cola."}
+    ok = bool(result.get("added"))
+    return {"status": "ok" if ok else "error", "mode": "live", "result": result,
+            **({} if ok else {"error_type": "LayerLoadError", "message": "; ".join(e.get("error", "") for e in result.get("errors", []))})}
+
+
 @mcp.tool()
 async def load_layers_in_arcgis(
     data_paths: list[str],
@@ -349,19 +362,32 @@ async def load_layers_in_arcgis(
     map_name: str | None = None,
     layer_names: list[str] | None = None,
     open_in_pro: bool = True,
+    mode: str = "auto",
     timeout: float = 300.0,
 ) -> dict[str, Any]:
-    """Carga shapefiles, feature classes (.gdb), rasters o nubes LAS/LAZ en un proyecto de ArcGIS Pro.
+    """Carga shapefiles, feature classes (.gdb), rasters o nubes LAS/LAZ en ArcGIS Pro.
 
-    Si `project_path` (.aprx) no existe se CREA en blanco (con su geodatabase); si se omite se usa
-    `<primera raiz permitida>/AtlasAI/AtlasAI.aprx`. Las capas se anaden al mapa `map_name` (o al primero)
-    y, con `open_in_pro=True`, el proyecto se abre en ArcGIS Pro. Los LAS/LAZ se convierten a LAS dataset.
-    Las rutas deben estar en un workspace registrado en Atlas (o en ARCGIS_MCP_ALLOWED_ROOTS).
-    Para anadir a la sesion YA abierta usa `queue_layers_for_pro_session`.
+    `mode="auto"` (defecto): si el add-in Atlas AI Bridge esta activo en un Pro abierto, las capas entran al mapa
+    ACTIVO de esa sesion (sin proyectos). Si no, se escribe un proyecto `.aprx` (`project_path`, o
+    `<primera raiz>/AtlasAI/AtlasAI.aprx`, creado en blanco si no existe) y se abre en Pro.
+    `mode="live"` exige el puente; `mode="project"` fuerza el .aprx. Las rutas deben estar en un workspace
+    registrado en Atlas (o en ARCGIS_MCP_ALLOWED_ROOTS).
     """
+    if mode not in ("auto", "live", "project"):
+        return {"status": "error", "error_type": "ValueError", "message": "mode debe ser auto, live o project."}
     guard = _path_guard()
     try:
         resolved = [str(guard.resolve(p)) for p in data_paths]
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+
+    if mode in ("auto", "live") and live_bridge.alive():
+        return await _send_live(resolved, map_name, layer_names, wait=min(timeout, 60.0))
+    if mode == "live":
+        return {"status": "error", "error_type": "BridgeNotActive",
+                "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+
+    try:
         project = str(guard.resolve(project_path or _default_project_path()))
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
@@ -370,56 +396,20 @@ async def load_layers_in_arcgis(
         {"project_path": project, "data_paths": resolved, "map_name": map_name, "layer_names": layer_names or []},
         timeout,
     )
-    if outcome.get("status") == "ok" and open_in_pro and outcome["result"].get("added"):
-        outcome["opened_in_pro"] = _open_in_pro(project)
+    if outcome.get("status") == "ok":
+        outcome["mode"] = "project"
+        if open_in_pro and outcome["result"].get("added"):
+            outcome["opened_in_pro"] = _open_in_pro(project)
+        outcome["tip"] = "Para cargar directo en la sesion abierta, sin proyectos: " + _INSTALL_HINT
     return outcome
 
 
-def _bridge_dir() -> Path:
-    try:
-        from atlas_ai.paths import user_home
-
-        return Path(user_home()) / "arcgis"
-    except Exception:  # noqa: BLE001
-        return Path.home() / ".atlasai" / "arcgis"
-
-
-@mcp.tool()
-async def queue_layers_for_pro_session(
-    data_paths: list[str], map_name: str | None = None, layer_names: list[str] | None = None
-) -> dict[str, Any]:
-    """Deja capas en la cola para anadirlas a la sesion de ArcGIS Pro que YA tienes abierta.
-
-    arcpy externo no puede tocar la ventana abierta; la herramienta "Cargar capas de Atlas" del toolbox
-    AtlasBridge.pyt (dentro de Pro) lee esta cola y las anade al mapa activo. La primera vez hay que
-    agregar el toolbox en Pro (Catalogo > Toolboxes > Add Toolbox); la respuesta trae la ruta.
-    """
-    guard = _path_guard()
-    try:
-        resolved = [str(guard.resolve(p)) for p in data_paths]
-    except PathAccessError as exc:
-        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
-    folder = _bridge_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    queue_file = folder / "queue.json"
-    queue: dict[str, Any] = {"items": []}
-    if queue_file.is_file():
-        try:
-            queue = json.loads(queue_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
-    queue.setdefault("items", []).append({"paths": resolved, "map": map_name, "layer_names": layer_names or []})
-    queue_file.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
-    template = Path(__file__).resolve().parent.parent / "AtlasBridge.pyt"
-    toolbox = folder / "AtlasBridge.pyt"
-    toolbox.write_text(template.read_text(encoding="utf-8").replace("__QUEUE_PATH__", str(queue_file)), encoding="utf-8")
-    return {
-        "status": "ok",
-        "queued": resolved,
-        "toolbox": str(toolbox),
-        "next_step": "En ArcGIS Pro: ejecuta Atlas AI > 'Cargar capas de Atlas' (si no ves el toolbox: Catalogo > Toolboxes > "
-                     "Add Toolbox y elige la ruta de 'toolbox').",
-    }
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def arcgis_bridge_status() -> dict[str, Any]:
+    """Indica si el puente en vivo (add-in Atlas AI Bridge) esta activo en un ArcGIS Pro abierto."""
+    beat = live_bridge.heartbeat()
+    return {"status": "ok", "bridge_alive": beat is not None, "project": (beat or {}).get("project"),
+            **({} if beat else {"how_to_enable": _INSTALL_HINT})}
 
 
 # ---------------------------------------------------------------------------

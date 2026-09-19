@@ -1,0 +1,93 @@
+# ==============================================================================
+# SCRIPT_ID: tools_arcgis_addin_tests
+# DESCRIPTION: Instalador del add-in de ArcGIS Pro (`atlas-ai arcgis install-addin`): eleccion de la
+#   variante .NET segun la version de Pro, copia a la carpeta de add-ins, desinstalacion, y el protocolo de
+#   archivos con el puente (latido, cola atomica, respuesta). Todo en tmp_path.
+# INPUTS: {}
+# OUTPUTS: {"asserts": "cobertura de commands/arcgis_cmd.py y arcgis_mcp/live_bridge.py"}
+# DEPENDENCIES: [pytest]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from atlas_ai.builtin_mcps.arcgispro.arcgis_mcp import live_bridge  # noqa: E402
+from atlas_ai.commands import arcgis_cmd  # noqa: E402
+
+
+@pytest.fixture()
+def carpetas(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for variant in ("net6", "net8"):
+        (dist / f"AtlasBridge_{variant}.esriAddinX").write_bytes(variant.encode())
+    monkeypatch.setattr(arcgis_cmd, "ADDIN_DIR", dist)
+    monkeypatch.setattr(arcgis_cmd, "addins_folder", lambda: tmp_path / "Documents" / "ArcGIS" / "AddIns" / "ArcGISPro")
+    return tmp_path
+
+
+@pytest.mark.parametrize("version,variant", [((3, 1, 0), "net6"), ((3, 2, 4), "net6"), ((3, 3, 0), "net8"), ((3, 5, 1), "net8")])
+def test_la_variante_depende_del_net_de_pro(version, variant):
+    assert arcgis_cmd.variant_for(version) == variant
+
+
+def test_instala_la_variante_correcta_y_desinstala(carpetas):
+    rep = arcgis_cmd.install((3, 3, 0))
+    assert rep["ok"] and rep["variant"] == "net8"
+    target = Path(rep["installed_to"])
+    assert target.read_bytes() == b"net8" and target.name == "AtlasBridge.esriAddinX"
+    assert arcgis_cmd.install((3, 1, 2))["variant"] == "net6" and target.read_bytes() == b"net6"    # reinstalar cambia de variante
+    assert arcgis_cmd.uninstall()["removed"] is True and not target.exists()
+    assert arcgis_cmd.uninstall()["removed"] is False
+
+
+def test_rechaza_pro_anterior_a_3_1_y_pro_ausente(carpetas, monkeypatch):
+    assert "anterior a 3.1" in arcgis_cmd.install((3, 0, 5))["error"]
+    monkeypatch.setattr(arcgis_cmd, "pro_version", lambda: None)
+    assert "No se encontro ArcGIS Pro" in arcgis_cmd.install()["error"]
+
+
+def test_falta_la_variante_compilada_da_instrucciones(carpetas):
+    (carpetas / "dist" / "AtlasBridge_net8.esriAddinX").unlink()
+    rep = arcgis_cmd.install((3, 4, 0))
+    assert not rep["ok"] and "build.py --only net8" in rep["error"]
+
+
+def test_los_addins_compilados_del_repo_son_zips_validos():
+    dist = Path(arcgis_cmd.__file__).resolve().parents[1] / "builtin_mcps" / "arcgispro" / "addin" / "dist"
+    packages = list(dist.glob("AtlasBridge_*.esriAddinX"))
+    if not packages:
+        pytest.skip("add-in no compilado (python atlas_ai/builtin_mcps/arcgispro/addin/build.py)")
+    for pkg in packages:
+        names = set(zipfile.ZipFile(pkg).namelist())
+        assert {"Config.daml", "Install/AtlasBridge.dll"} <= names
+
+
+def test_protocolo_del_puente_latido_cola_y_respuesta(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path))
+    assert live_bridge.alive() is False
+    folder = live_bridge.bridge_dir()
+    folder.mkdir(parents=True)
+    (folder / "heartbeat.json").write_text(json.dumps({"time": time.time(), "project": "P"}), encoding="utf-8")
+    assert live_bridge.alive() is True
+
+    rid = live_bridge.submit(["C:/a.shp"], map_name="ZEE", layer_names=["A"])
+    queued = json.loads((folder / "queue" / f"{rid}.json").read_text(encoding="utf-8"))
+    assert queued == {"paths": ["C:/a.shp"], "map": "ZEE", "layer_names": ["A"], "zoom": True}
+    assert not list((folder / "queue").glob("*.tmp"))
+
+    assert live_bridge.wait_result(rid, timeout=0.3, poll=0.1) is None
+    (folder / "results").mkdir()
+    (folder / "results" / f"{rid}.json").write_text(json.dumps({"id": rid, "added": [1]}), encoding="utf-8")
+    assert live_bridge.wait_result(rid, timeout=1, poll=0.1)["added"] == [1]
+    assert not (folder / "results" / f"{rid}.json").exists()
