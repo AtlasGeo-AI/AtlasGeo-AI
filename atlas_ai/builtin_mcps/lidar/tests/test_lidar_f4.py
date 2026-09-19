@@ -136,3 +136,65 @@ def test_engine_pdal_forzado_sin_pdal_explica_que_auto_funciona(tmp_path, monkey
     monkeypatch.setattr(lidar, "_PDAL_AVAILABLE", False)
     rep = lidar._classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "o.las"), engine="pdal")
     assert "PDAL no está disponible" in rep["error"]
+
+
+# ------------------------------------------------------------------ PDAL por CLI y clasificaciones rápidas
+
+
+def test_pdal_por_linea_de_comandos_sin_paquete_pip(tmp_path, monkeypatch):
+    exe = lidar._PDAL_EXE
+    if not exe:
+        pytest.skip("sin ejecutable pdal (QGIS/OSGeo4W/conda)")
+    monkeypatch.setattr(lidar, "pdal", None)          # simula que el paquete pip 'pdal' no está
+    rep = lidar._classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "g.las"), engine="pdal")
+    assert "error" not in rep, rep
+    assert rep["engine"] == "pdal" and rep["ground_points"] > 300 and rep["pdal_backend"].startswith("pdal")
+
+
+@pytest.mark.parametrize("use_pdal", [True, False])
+def test_classify_noise_marca_outliers_aislados(tmp_path, monkeypatch, use_pdal):
+    if use_pdal and not lidar._PDAL_EXE:
+        pytest.skip("sin ejecutable pdal")
+    if not use_pdal:
+        monkeypatch.setattr(lidar, "_PDAL_EXE", None)
+    src = _make_las(tmp_path / "n.las")
+    las = laspy.read(src)
+    x, y, z = (np.array(v, dtype=float) for v in (las.x, las.y, las.z))
+    x[:3], y[:3], z[:3] = [5.0, 15.0, 2.0], [5.0, 15.0, 18.0], [400.0, 500.0, 600.0]   # tres puntos volando
+    las.x, las.y, las.z = x, y, z
+    las.write(src)
+    rep = lidar._classify_noise_impl(src, str(tmp_path / "ruido.las"))
+    assert "error" not in rep, rep
+    assert rep["noise_points"] >= 3
+    assert 7 in set(np.asarray(laspy.read(str(tmp_path / "ruido.las")).classification).tolist())
+
+
+def test_classify_vegetation_por_altura(tmp_path):
+    src = _make_las(tmp_path / "n.las", with_ground=True)     # suelo=2 a z=100 y "arbol" clase 5 a 112 m
+    las = laspy.read(src)
+    las.classification = np.where(np.asarray(las.classification) == 5, 1, las.classification)   # arbol sin clasificar
+    las.write(src)
+    rep = lidar._classify_vegetation_impl(src, str(tmp_path / "veg.las"))
+    assert "error" not in rep, rep
+    assert rep["high_vegetation"] == 4                       # 12 m sobre el suelo -> clase 5
+    assert "classify_ground" in lidar._classify_vegetation_impl(
+        _make_las(tmp_path / "s.las", with_ground=False), str(tmp_path / "x.las"))["error"]
+
+
+def test_preview_incluye_z_normalizada(tmp_path):
+    rep = lidar._las_preview_impl(_make_las(tmp_path / "n.las"), max_points=1000)
+    assert len(rep["points"][0]) == 4 and 0.0 <= min(p[3] for p in rep["points"]) and max(p[3] for p in rep["points"]) == 1.0
+    assert rep["extent"]["z"] == pytest.approx(12.0, abs=0.01)
+
+
+def test_vista_lidar_y_workflow_sirven_sus_estaticos():
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui import server
+
+    client = TestClient(server.app)
+    html = client.get("/api/view/lidar").json()["html"]
+    assert 'id="lidar-canvas"' in html and "lidar-classify-vegetation" in html and "lidar-classify-noise" in html
+    assert 'id="workflow-diagram"' in client.get("/api/view/workflow").json()["html"]
+    for js in ("lidar3d.js", "flow.js"):
+        assert client.get(f"/static/js/{js}").status_code == 200

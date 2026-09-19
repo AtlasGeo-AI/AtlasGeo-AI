@@ -162,11 +162,11 @@ def test_vista_lidar_lista_nubes_y_ofrece_subida(profile):
     from atlas_ai.views.webui import views as _v  # noqa: F401
 
     html = registry.render("lidar", {"workspaces": [{"name": "demo"}], "active_workspace": "demo"})
-    assert "sitio.laz" in html and "data-lidar-use=" in html
+    assert "sitio.laz" in html and 'id="lidar-select"' in html
     assert 'id="lidar-upload-btn"' in html or "id='lidar-upload-btn'" in html
-    assert "data-kind=\"lidar-chm\"" in html and "data-kind=\"lidar-clip-points\"" in html
+    assert "data-lidar-job='lidar-chm'" in html and "data-kind=\"lidar-clip-points\"" in html
     vacio = registry.render("lidar", {"workspaces": [], "active_workspace": ""})
-    assert "Crea o mapea un workspace" in vacio
+    assert "Crea un workspace" in vacio
 
 
 def test_cli_workspace_put_y_files(profile, tmp_path, capsys):

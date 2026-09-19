@@ -11,7 +11,6 @@ const $ = s => document.querySelector(s);
 let state = {};
 let views = [];            // [{key,label,icon,title,crumb}] de /api/views
 let activeJob = null, es = null, liveEs = null;
-let lidarPreviewData = null;   // última respuesta de /api/lidar/preview (vista LiDAR)
 
 /* ----------------------------- Utilidades -------------------------------- */
 async function api(path, opts = {}) {
@@ -40,7 +39,6 @@ function fmtBytes(n) {
 function debounce(fn, ms) {
   let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
-const triggerLidarPreview = debounce(path => loadLidarPreview(path), 350);
 function basename(p) {
   const s = String(p || '').replace(/[\\/]+$/, '');
   const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
@@ -48,8 +46,7 @@ function basename(p) {
 }
 function syncPathInputs(path) {
   $('#view').querySelectorAll('input.sync-path').forEach(inp => { inp.value = path; });
-  const lidarCanvas = $('#view').querySelector('#lidar-preview-canvas');
-  if (lidarCanvas && path) triggerLidarPreview(path);
+  if (path && $('#view').querySelector('#lidar-canvas') && typeof lidarSelect === 'function') lidarSelect(path);
 }
 function setPickLabel(el, path) {
   if (!el) return;
@@ -79,6 +76,7 @@ function setViewMeta(key, crumb) {
 
 async function loadView(key, silent) {
   stopWorkflowPolling();
+  if (typeof lidarView !== 'undefined' && lidarView) { lidarView.destroy(); lidarView = null; }
   if (typeof stopBrainView === 'function') stopBrainView();
   localStorage.setItem('view', key);
   const data = await api('/api/view/' + key);
@@ -118,6 +116,7 @@ function openConsole(jobId) {
     const d = JSON.parse(ev.data);
     es.close(); es = null;
     if (dot) dot.classList.remove('running');
+    if (typeof lidarJobDone === 'function') lidarJobDone(d.status === 'success');
     $('#console-title').textContent = d.status === 'success' ? 'Completado' : 'Error';
     $('#console-status').textContent = d.status;
     if (dot) dot.style.background = d.status === 'error' ? 'var(--err)' : 'var(--brand)';
@@ -287,11 +286,7 @@ function bindView() {
   $('#view').querySelectorAll('button[data-open]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path);
   }));
-  // Panel LiDAR: elegir una nube del workspace y subir nuevas (.las/.laz) al workspace elegido.
-  $('#view').querySelectorAll('button[data-lidar-use]').forEach(b => b.addEventListener('click', () => {
-    syncPathInputs(b.dataset.lidarUse);
-    toast('Nube seleccionada: ' + basename(b.dataset.lidarUse));
-  }));
+  // Panel LiDAR: subir nuevas nubes (.las/.laz) al workspace elegido.
   const lidarUpBtn = $('#lidar-upload-btn'), lidarUpInput = $('#lidar-upload-input');
   if (lidarUpBtn && lidarUpInput) {
     lidarUpBtn.addEventListener('click', () => lidarUpInput.click());
@@ -334,108 +329,7 @@ function bindView() {
   bindFileActions();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-3d')) { bindBrainControls(); startBrainView(); }
-  const lidarApplyBtn = $('#view').querySelector('#lidar-apply-checks');
-  if (lidarApplyBtn) lidarApplyBtn.addEventListener('click', () => applyLidarCheckboxFilter());
-}
-
-/* ----------------------------- LiDAR: previsualización + filtro por clase - */
-// Paleta fija razonable por clase ASPRS (clase 2 = suelo -> verde, clase 1 =
-// sin clasificar -> gris); cualquier otra clase que aparezca (no prevista)
-// recibe un color determinista por hash, para que nunca falte color.
-const LIDAR_CLASS_COLORS = {
-  0: '#9aa4b2', 1: '#9aa4b2', 2: '#4be277', 3: '#8bd17c', 4: '#4f9d5d',
-  5: '#2f6b3a', 6: '#ffba61', 7: '#ffb4ab', 9: '#89ceff', 17: '#c792ea', 18: '#ff6b6b',
-};
-function lidarClassColor(cls) {
-  const n = Number(cls);
-  if (LIDAR_CLASS_COLORS[n]) return LIDAR_CLASS_COLORS[n];
-  let h = 0;
-  const s = String(cls);
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return 'hsl(' + (h % 360) + ',65%,55%)';
-}
-
-async function loadLidarPreview(path) {
-  const canvas = $('#view').querySelector('#lidar-preview-canvas');
-  if (!canvas || !path) return;
-  const empty = $('#view').querySelector('#lidar-preview-empty');
-  const checksBox = $('#view').querySelector('#lidar-class-checks');
-  const applyBtn = $('#view').querySelector('#lidar-apply-checks');
-  if (empty) { empty.hidden = false; empty.textContent = 'Cargando previsualización…'; }
-  canvas.hidden = true;
-  if (applyBtn) applyBtn.disabled = true;
-  try {
-    const d = await api('/api/lidar/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path }),
-    });
-    lidarPreviewData = d;
-    if (empty) empty.hidden = true;
-    canvas.hidden = false;
-    renderLidarCheckboxes(d.classification_counts);
-    drawLidarPreview(canvas, d.points, lidarCheckedClasses());
-    if (applyBtn) applyBtn.disabled = false;
-    toast('Previsualización LiDAR: ' + d.sample_size + '/' + d.total_points + ' puntos' +
-      (d.sampled ? ' (submuestreado)' : ''));
-  } catch (e) {
-    lidarPreviewData = null;
-    canvas.hidden = true;
-    if (empty) { empty.hidden = false; empty.textContent = 'No se pudo previsualizar: ' + e.message; }
-    if (checksBox) checksBox.innerHTML = '';
-    toast(e.message, true);
-  }
-}
-
-function renderLidarCheckboxes(counts) {
-  const box = $('#view').querySelector('#lidar-class-checks');
-  if (!box) return;
-  const entries = Object.entries(counts || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
-  box.innerHTML = entries.map(([cls, n]) => `
-    <label class="lidar-class-chip">
-      <input type="checkbox" value="${esc(cls)}" checked data-lidar-class-check>
-      <i class="sw" style="background:${lidarClassColor(cls)}"></i>
-      <span>clase ${esc(cls)} · ${Number(n).toLocaleString()} pts</span>
-    </label>`).join('');
-  box.querySelectorAll('[data-lidar-class-check]').forEach(cb => cb.addEventListener('change', () => {
-    const canvas = $('#view').querySelector('#lidar-preview-canvas');
-    if (canvas && lidarPreviewData) drawLidarPreview(canvas, lidarPreviewData.points, lidarCheckedClasses());
-  }));
-}
-
-function lidarCheckedClasses() {
-  const boxes = $('#view').querySelectorAll('[data-lidar-class-check]:checked');
-  return new Set(Array.from(boxes).map(cb => Number(cb.value)));
-}
-
-function drawLidarPreview(canvas, points, checkedSet) {
-  const ctx = canvas.getContext('2d');
-  const w = canvas.width, h = canvas.height;
-  ctx.fillStyle = '#0b1326';
-  ctx.fillRect(0, 0, w, h);
-  if (!points || !points.length) return;
-  const pad = 8;
-  for (const pt of points) {
-    const cls = pt[2];
-    if (checkedSet && checkedSet.size && !checkedSet.has(cls)) continue;
-    const px = pad + pt[0] * (w - 2 * pad);
-    const py = h - pad - pt[1] * (h - 2 * pad); // Y invertido: origen abajo-izquierda (convención SIG)
-    ctx.fillStyle = lidarClassColor(cls);
-    ctx.fillRect(px, py, 1.6, 1.6);
-  }
-}
-
-async function applyLidarCheckboxFilter() {
-  const pathInput = $('#view').querySelector('#lidar-path');
-  const path = pathInput ? pathInput.value.trim() : '';
-  if (!path) return toast('Elige un archivo .las/.laz primero', true);
-  const checked = Array.from($('#view').querySelectorAll('[data-lidar-class-check]:checked')).map(cb => cb.value);
-  if (!checked.length) return toast('Marca al menos una clase para conservar', true);
-  const outputInput = $('#view').querySelector('#lidar-filter-output');
-  const params = { path, keep_classifications: checked.join(',') };
-  const out = outputInput ? outputInput.value.trim() : '';
-  if (out) params.output_path = out;
-  await startJob('lidar-filter-points', params);
+  if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
 }
 
 /* ----------------------------- Búsqueda / apertura ------------------------ */
@@ -897,8 +791,11 @@ $('#modal').addEventListener('click', e => { if (e.target === $('#modal')) $('#m
 // reciente y jobs con sus pasos. El timer se para al salir de la vista.
 let workflowTimer = null;
 
+let flowView = null;
+
 function stopWorkflowPolling() {
   if (workflowTimer) { clearInterval(workflowTimer); workflowTimer = null; }
+  if (flowView) { flowView.destroy(); flowView = null; }
 }
 
 function startWorkflowPolling() {
@@ -906,64 +803,11 @@ function startWorkflowPolling() {
   const LOCAL = '__local__';
   const label = (n) => (n === LOCAL ? 'gateway·local' : n);
 
-  const recentServers = (activity) => {
-    const now = Date.now();
-    const recent = { ok: new Set(), fail: new Set() };
-    for (const a of activity) {
-      const t = Date.parse(a.ts.replace(' ', 'T'));
-      if (isNaN(t) || now - t > 6000) continue;
-      recent[a.state === 'ok' ? 'ok' : 'fail'].add(a.server);
-    }
-    return recent;
-  };
-
   const renderDiagram = (d) => {
     const box = $('#view').querySelector('#workflow-diagram');
     if (!box) { stopWorkflowPolling(); return; }
-    const names = Object.keys(d.backends).sort();
-    if (!names.length) { box.innerHTML = ''; return; }
-    const recent = recentServers(d.activity);
-    const running = {};
-    for (const r of (d.running || [])) (running[r.server] = running[r.server] || []).push(r);
-
-    const W = Math.max(600, names.length * 140), H = 250;
-    const gx = W / 2, gy = 78, ny = 190;
-    const step = W / (names.length + 1);
-    const busy = Object.keys(running).length > 0;
-    let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;margin:0 auto" xmlns="http://www.w3.org/2000/svg">`;
-    svg += `<line x1="${gx}" y1="20" x2="${gx}" y2="${gy - 22}" stroke="var(--accent,#2c6e49)" stroke-width="2"${busy ? ' class="wf-flow"' : ''}/>`;
-    svg += `<text x="${gx}" y="13" text-anchor="middle" font-size="11" fill="currentColor">LLM</text>`;
-    svg += `<circle cx="${gx}" cy="${gy}" r="22" fill="var(--card,#fff)" stroke="var(--accent,#2c6e49)" stroke-width="2.5"/>`;
-    if (busy) svg += `<circle cx="${gx}" cy="${gy}" r="22" fill="none" stroke="var(--accent,#2c6e49)" stroke-width="2"><animate attributeName="r" from="22" to="34" dur="1.4s" repeatCount="indefinite"/><animate attributeName="opacity" from=".7" to="0" dur="1.4s" repeatCount="indefinite"/></circle>`;
-    svg += `<text x="${gx}" y="${gy + 4}" text-anchor="middle" font-size="10" fill="currentColor">Gateway</text>`;
-
-    names.forEach((name, i) => {
-      const x = step * (i + 1);
-      const info = d.backends[name];
-      const up = info.status === 'up';
-      const run = running[name];
-      const isOk = recent.ok.has(name), isFail = recent.fail.has(name);
-      const color = !up ? '#dc2626' : (run ? '#f59e0b' : (isFail ? '#dc2626' : '#16a34a'));
-      const edge = run ? '#f59e0b' : (isFail ? '#dc2626' : (isOk ? '#16a34a' : '#9ca3af'));
-      const lineCls = run ? ' class="wf-flow"' : ((isOk || isFail) ? ' class="wf-pulse"' : '');
-      const path = `M${gx},${gy + 22} L${x},${ny - 20}`;
-      svg += `<path d="${path}" fill="none" stroke="${edge}" stroke-width="${run ? 3 : 1.6}"${lineCls}/>`;
-      if (run) {
-        svg += `<circle r="4.5" fill="#f59e0b"><animateMotion dur="1.1s" repeatCount="indefinite" path="${path}"/></circle>`;
-        svg += `<circle cx="${x}" cy="${ny}" r="20" fill="none" stroke="#f59e0b" stroke-width="2"><animate attributeName="r" from="20" to="32" dur="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" from=".8" to="0" dur="1.2s" repeatCount="indefinite"/></circle>`;
-      }
-      svg += `<circle cx="${x}" cy="${ny}" r="20" fill="var(--card,#fff)" stroke="${color}" stroke-width="2.5"/>`;
-      svg += `<text x="${x}" y="${ny + 4}" text-anchor="middle" font-size="10" fill="currentColor">${info.tools || (name === LOCAL ? 'λ' : 0)}</text>`;
-      svg += `<text x="${x}" y="${ny + 36}" text-anchor="middle" font-size="10.5" font-weight="600" fill="currentColor">${esc(label(name))}</text>`;
-      if (run) {
-        const r0 = run[0];
-        svg += `<text x="${x}" y="${ny + 49}" text-anchor="middle" font-size="9.5" fill="#b45309">${esc(r0.tool)}${run.length > 1 ? ' +' + (run.length - 1) : ''} · ${Math.round(r0.elapsed_s)}s</text>`;
-      } else if (!up) {
-        svg += `<text x="${x}" y="${ny + 49}" text-anchor="middle" font-size="9.5" fill="#dc2626">caído</text>`;
-      }
-    });
-    svg += `</svg>`;
-    box.innerHTML = svg;
+    if (!flowView || flowView.box !== box) { if (flowView) flowView.destroy(); flowView = new FlowView(box); }
+    flowView.update(d);
   };
 
   const renderRunning = (d) => {
@@ -1016,5 +860,5 @@ function startWorkflowPolling() {
     renderActivity(d);
   };
   tick();
-  workflowTimer = setInterval(tick, 1500);
+  workflowTimer = setInterval(tick, 1000);
 }

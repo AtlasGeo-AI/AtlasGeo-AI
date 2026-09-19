@@ -31,12 +31,10 @@ def render(state: dict[str, Any]) -> str:
     )
 
     return f"""
-<div class="card" style="margin-bottom:16px">
-  <h3>Diagrama en vivo</h3>
-  <p class="sub">LLM → Gateway → backends MCP. Ámbar = ejecutando ahora, verde = ok, rojo = error/caído.
-    Se actualiza cada 1.5 s desde el registro de eventos del gateway (proceso aparte).</p>
+<div class="card flow-card" style="margin-bottom:16px">
+  <div class="flow-head"><h3>Flujo en vivo</h3><span class="flow-live"><i></i>en directo</span></div>
   {empty_html}
-  <div id="workflow-diagram" style="margin-top:12px"></div>
+  <div id="workflow-diagram"></div>
 </div>
 <div class="card" style="margin-bottom:16px">
   <h3>En ejecución ahora</h3>
