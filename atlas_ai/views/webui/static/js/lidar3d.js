@@ -198,7 +198,33 @@ function bindLidarView() {
     startJob('lidar-filter-points', { path: G.current, keep_classifications: vis.join(',') });
   });
 
+  const refresh = $('#lidar-refresh');
+  if (refresh) refresh.addEventListener('click', () => lidarRefreshFiles(true));
+  lidarRefreshFiles(false);
+  clearInterval(G.filesTimer);
+  G.filesTimer = setInterval(() => { if ($('#lidar-canvas')) lidarRefreshFiles(false); else clearInterval(G.filesTimer); }, 5000);
+
   if (G.current) lidarSelect(G.current, true);
+}
+
+async function lidarRefreshFiles(manual) {
+  const sel = $('#lidar-select');
+  if (!sel) return;
+  let d;
+  try { d = await api('/api/lidar/files'); } catch (e) { if (manual) toast(e.message, true); return; }
+  const known = new Set([...sel.querySelectorAll('option')].map(o => o.value).filter(Boolean));
+  const fresh = d.files.filter(f => !known.has(f.path));
+  const cur = lidarGlobal.current;
+  if (!fresh.length && !(known.size !== d.files.length && d.files.length)) { if (manual) toast('Lista al día'); return; }
+  const by = {};
+  d.files.forEach(f => { (by[f.workspace] = by[f.workspace] || []).push(f); });
+  sel.innerHTML = '<option value="">Elige una nube…</option>' + Object.keys(by).map(ws =>
+    `<optgroup label="${esc(ws)}">` + by[ws].map(f => `<option value="${esc(f.path)}">${esc(f.name)}</option>`).join('') + '</optgroup>').join('');
+  if (cur && !d.files.some(f => f.path === cur)) {
+    const o = document.createElement('option'); o.value = cur; o.textContent = basename(cur); sel.appendChild(o);
+  }
+  sel.value = cur || '';
+  if (fresh.length && known.size) toast(fresh.length === 1 ? 'Nube nueva: ' + fresh[0].name : fresh.length + ' nubes nuevas');
 }
 
 function lidarPending(path, suffix) {

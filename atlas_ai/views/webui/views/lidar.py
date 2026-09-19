@@ -18,7 +18,7 @@ import json
 from typing import Any
 
 from atlas_ai.builtin_mcps.lidar import pdal_cli
-from atlas_ai.tools.lidar_files import list_lidar_files
+from atlas_ai.tools.lidar_files import scan_lidar_files
 from atlas_ai.views.webui.helpers import esc
 from atlas_ai.views.webui.registry import view
 
@@ -59,7 +59,7 @@ def _btn(item: tuple[str, str, dict[str, str], str, str]) -> str:
 
 
 def _file_options() -> str:
-    files = list_lidar_files()
+    files = scan_lidar_files()
     by_ws: dict[str, list[dict[str, Any]]] = {}
     for f in files:
         by_ws.setdefault(f["workspace"], []).append(f)
@@ -103,6 +103,7 @@ def render(state: dict[str, Any]) -> str:
       <option value="">{'Elige una nube…' if options else 'Sin nubes: sube un .las/.laz'}</option>{options}
     </select>
     <input id="lidar-path" class="sync-path" type="hidden">
+    <button type="button" class="btn" id="lidar-refresh" title="Actualizar lista">&#8635;</button>
     <button type="button" class="btn" data-pick-file="#lidar-path" data-pick-label="Elegir archivo LAS/LAZ"
             data-pick-filter="Nubes de puntos LAS/LAZ|*.las;*.laz|Todos los archivos|*.*">Examinar</button>
     {_upload(state)}
