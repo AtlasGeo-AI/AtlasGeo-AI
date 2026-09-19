@@ -214,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
     upd = sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
     upd.add_argument("path", nargs="?", default=".", help="Carpeta a indexar (default: repo raíz)")
 
-    mem = sub.add_parser("memory", help="Busca y guarda notas en la memoria de AtlasAI (Obsidian)")
+    mem = sub.add_parser("memory", help="Busca y guarda notas en el cerebro de AtlasAI")
     mem_sub = mem.add_subparsers(dest="action", required=True)
     mem_search = mem_sub.add_parser("search", help="Busca en la memoria (scripts/logs/memoria/docs/learning)")
     mem_search.add_argument("query", help="Texto a buscar")
