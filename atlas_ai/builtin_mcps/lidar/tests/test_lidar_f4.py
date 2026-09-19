@@ -103,3 +103,36 @@ def test_clip_points_errores_y_no_sobrescribe(tmp_path):
     assert "min < max" in lidar._clip_points_impl(src, str(tmp_path / "o.las"), [5, 5, 0, 0])["error"]
     res = lidar._clip_points_impl(src, str(tmp_path / "o.las"), [500, 500, 600, 600])
     assert "ningún punto" in res["error"] and "cloud_bounds" in res
+
+
+# ------------------------------------------------------------------ LAZ y CRS (sin PDAL)
+
+
+def test_classify_ground_funciona_sin_pdal_con_laz(tmp_path):
+    """El bloqueo real no era PDAL: sin backend de compresion laspy no lee .laz."""
+    if not laspy.LazBackend.detect_available():
+        pytest.skip("sin backend LAZ (instala laspy[lazrs])")
+    las_path = _make_las(tmp_path / "n.las")
+    laz_path = tmp_path / "n.laz"
+    laspy.read(las_path).write(str(laz_path))
+    out = tmp_path / "ground.laz"
+    rep = lidar._classify_ground_impl(str(laz_path), str(out), engine="auto")
+    assert "error" not in rep, rep
+    assert rep["method"] != "pdal" and out.is_file() and rep["ground_points"] > 0
+    assert "error" not in lidar._las_info_impl(str(laz_path))
+
+
+def test_laz_sin_backend_da_error_claro_que_no_menciona_pdal_como_causa(tmp_path, monkeypatch):
+    las_path = _make_las(tmp_path / "n.las")
+    laz_path = tmp_path / "x.laz"
+    laz_path.write_bytes(b"LASF")
+    monkeypatch.setattr(lidar.laspy.LazBackend, "detect_available", staticmethod(lambda: ()))
+    rep = lidar._las_info_impl(str(laz_path))
+    assert "lazrs" in rep["error"] and "PDAL NO es necesario" in rep["error"]
+    assert "error" not in lidar._las_info_impl(las_path)          # .las no se ve afectado
+
+
+def test_engine_pdal_forzado_sin_pdal_explica_que_auto_funciona(tmp_path, monkeypatch):
+    monkeypatch.setattr(lidar, "_PDAL_AVAILABLE", False)
+    rep = lidar._classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "o.las"), engine="pdal")
+    assert "PDAL no está disponible" in rep["error"]
