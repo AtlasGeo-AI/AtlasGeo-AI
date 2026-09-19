@@ -42,6 +42,14 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 from atlas_ai.views.webui.brain_api import router as _brain_router  # noqa: E402
 
 app.include_router(_brain_router)
+
+
+@app.middleware("http")
+async def _revalidate_static(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"   # revalida con ETag: cambios visibles al recargar
+    return response
 runner = console.JobRunner()
 
 
@@ -1118,11 +1126,36 @@ def _telemetry() -> dict[str, Any]:
         return {"cpu": _cpu_percent(), "mem_used": mem["used_gb"], "mem_total": mem["total_gb"]}
 
 
+def _port_in_use(host: str, port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.4)
+        return s.connect_ex((host, port)) == 0
+
+
+def pick_port(host: str, preferred: int, tries: int = 20) -> int:
+    """Puerto pedido si está libre; si no, el siguiente libre (un servidor viejo puede seguir ocupándolo)."""
+    for candidate in range(preferred, preferred + tries):
+        if not _port_in_use(host, candidate):
+            return candidate
+    raise OSError(f"no hay puertos libres entre {preferred} y {preferred + tries - 1}")
+
+
 def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:
     import uvicorn
 
-    url = f"http://{host}:{port}/"
+    chosen = pick_port(host, port)
+    code_dir = Path(__file__).resolve().parents[3]
+    url = f"http://{host}:{chosen}/"
+    if chosen != port:
+        print(f"[aviso] el puerto {port} ya está en uso (¿otra AtlasAI UI o un servidor viejo?): uso {chosen}.")
     print(f"AtlasAI UI en {url}  (Ctrl+C para salir)")
+    print(f"Código servido desde: {code_dir}")
+    if "site-packages" in str(code_dir).lower():
+        print("[aviso] es una copia INSTALADA (snapshot): no verás cambios del repo hasta reinstalar con "
+              "`uv tool install --editable . --force` desde la carpeta del proyecto.")
+    port = chosen
     if open_browser:
         try:
             webbrowser.open(url)

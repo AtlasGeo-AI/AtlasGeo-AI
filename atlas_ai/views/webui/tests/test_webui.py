@@ -514,3 +514,24 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
         assert False, "debió fallar (fuera de workspace)"
     except SystemExit:
         pass
+
+def test_pick_port_salta_al_siguiente_libre():
+    import socket
+
+    from atlas_ai.views.webui import server
+
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen(1)
+        taken = busy.getsockname()[1]
+        chosen = server.pick_port("127.0.0.1", taken)
+        assert chosen != taken and chosen > taken
+
+
+def test_estaticos_se_revalidan_siempre():
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui import server
+
+    r = TestClient(server.app).get("/static/js/app.js")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
