@@ -49,6 +49,12 @@ function brainGraphData(st) {
   return { nodes: [...st.nodes.values()], links };
 }
 
+function brainDim(hex) {                       // los nodos de la capa BASE se ven atenuados frente a los aprendidos
+  const n = parseInt(hex.slice(1), 16);
+  const mix = (c) => Math.round(c * 0.45 + 0x10 * 0.55).toString(16).padStart(2, '0');
+  return '#' + mix((n >> 16) & 255) + mix((n >> 8) & 255) + mix(n & 255);
+}
+
 const brainKey = (l) => `${l.source.id || l.source}>${l.target.id || l.target}>${l.rel}`;
 
 function brainSize(n) {
@@ -63,9 +69,10 @@ async function startBrainView() {
   try { await brainLoadLib(); } catch (e) { box.innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; return; }
   if (!window.WebGLRenderingContext) { box.innerHTML = '<p class="empty">Este navegador no soporta WebGL.</p>'; return; }
 
-  const st = { nodes: new Map(), links: [], pending: [], seq: 0, flash: new Map(), hidden: new Set(), query: '', orbit: false, angle: 0 };
+  const st = { nodes: new Map(), links: [], pending: [], seq: 0, flash: new Map(), hidden: new Set(), hiddenLayers: new Set(), mode: 'production', query: '', orbit: false, angle: 0 };
   const data = await api('/api/brain/graph');
   st.seq = data.seq;
+  st.mode = data.mode;
   for (const n of data.nodes) st.nodes.set(n.id, { ...n, degree: 0 });
   for (const e of data.edges) { st.links.push({ source: e.src, target: e.dst, rel: e.rel, weight: e.weight }); }
   const deg = () => { st.nodes.forEach(n => { n.degree = 0; }); st.links.forEach(l => {
@@ -82,6 +89,7 @@ async function startBrainView() {
     .nodeColor(n => {
       const f = st.flash.get(n.id);
       if (f && Date.now() - f < 2600) return '#ffffff';
+      if (n.layer === 'base') return st.flash.get(n.id) ? '#ffffff' : brainDim(BRAIN_COLORS[n.type] || '#94a3b8');
       if (st.query && !(n.title + ' ' + (n.tags || []).join(' ')).toLowerCase().includes(st.query)) return '#2a3350';
       return BRAIN_COLORS[n.type] || '#94a3b8';
     })
@@ -91,10 +99,10 @@ async function startBrainView() {
     })
     .nodeOpacity(0.95)
     .nodeResolution(14)
-    .nodeVisibility(n => !st.hidden.has(n.type))
+    .nodeVisibility(n => !st.hidden.has(n.type) && !st.hiddenLayers.has(n.layer))
     .linkVisibility(l => {
       const a = l.source.type ? l.source : st.nodes.get(l.source), b = l.target.type ? l.target : st.nodes.get(l.target);
-      return !!a && !!b && !st.hidden.has(a.type) && !st.hidden.has(b.type);
+      return !!a && !!b && !st.hidden.has(a.type) && !st.hidden.has(b.type) && !st.hiddenLayers.has(a.layer) && !st.hiddenLayers.has(b.layer);
     })
     .linkColor(() => 'rgba(137,206,255,0.35)')
     .linkOpacity(0.5)
@@ -189,7 +197,9 @@ async function brainPoll() {
 function brainRenderStats(stats) {
   const el = $('#brain-stats');
   if (!el || !stats) return;
-  el.innerHTML = `<b>${stats.nodes}</b> nodos · <b>${stats.edges}</b> conexiones`;
+  const lay = stats.layers && Object.keys(stats.layers).length > 1
+    ? ` · <span class="sub">base ${stats.layers.base || 0} + aprendizaje ${stats.layers.learning || 0}</span>` : '';
+  el.innerHTML = `<b>${stats.nodes}</b> nodos · <b>${stats.edges}</b> conexiones${lay}`;
 }
 
 function brainRenderLegend() {
@@ -198,12 +208,16 @@ function brainRenderLegend() {
   const counts = {};
   st.nodes.forEach(n => { counts[n.type] = (counts[n.type] || 0) + 1; });
   const types = Object.keys(BRAIN_LABELS).filter(t => counts[t] || st.hidden.has(t));
-  el.innerHTML = types.map(t =>
+  const layerChip = st.mode === 'development'
+    ? `<button type="button" class="brain-chip${st.hiddenLayers.has('base') ? ' off' : ''}" data-layer="base">` +
+      `<i style="background:${brainDim('#89ceff')}"></i>Capa BASE (desarrollo)</button>` : '';
+  el.innerHTML = layerChip + types.map(t =>
     `<button type="button" class="brain-chip${st.hidden.has(t) ? ' off' : ''}" data-type="${t}">` +
     `<i style="background:${BRAIN_COLORS[t]}"></i>${esc(BRAIN_LABELS[t])} <b>${counts[t] || 0}</b></button>`).join('');
   el.querySelectorAll('.brain-chip').forEach(b => b.addEventListener('click', () => {
-    const t = b.dataset.type;
-    if (st.hidden.has(t)) st.hidden.delete(t); else st.hidden.add(t);
+    const t = b.dataset.type, layer = b.dataset.layer;
+    if (layer) { if (st.hiddenLayers.has(layer)) st.hiddenLayers.delete(layer); else st.hiddenLayers.add(layer); }
+    else if (st.hidden.has(t)) st.hidden.delete(t); else st.hidden.add(t);
     st.graph.nodeVisibility(st.graph.nodeVisibility()).linkVisibility(st.graph.linkVisibility());
     st.graph.refresh();
     brainRenderLegend();

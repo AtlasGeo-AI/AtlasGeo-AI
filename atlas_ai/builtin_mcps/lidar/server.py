@@ -88,20 +88,23 @@ except ImportError:  # pragma: no cover
 # laspy y lo indica en el campo "method" del resultado.
 try:
     import pdal
-
-    _PDAL_AVAILABLE = True
 except ImportError:  # pragma: no cover
     pdal = None  # type: ignore[assignment]
-    _PDAL_AVAILABLE = False
+
+# Alternativa sin el paquete pip: el ejecutable `pdal` (QGIS/OSGeo4W, conda o PATH) se usa por línea de comandos.
+from atlas_ai.builtin_mcps.lidar import pdal_cli  # noqa: E402
+
+_PDAL_EXE = pdal_cli.find_pdal_exe()
+_PDAL_AVAILABLE = pdal is not None or _PDAL_EXE is not None
 
 
 _LASPY_ERROR = "Falta instalar 'laspy': pip install laspy (recomendado: pip install laspy[lazrs] para soporte .laz)."
 _NUMPY_ERROR = "Falta instalar 'numpy': pip install numpy."
 _RASTERIO_ERROR = "Falta instalar 'rasterio': pip install rasterio (en Windows, si el wheel falla, prueba 'pip install rasterio --only-binary :all:')."
 _PDAL_ERROR = (
-    "Falta 'pdal' (opcional). No se instala con pip en la mayoría de entornos "
-    "Windows (necesita libpdal nativo). Instálalo con: "
-    "conda install -c conda-forge python-pdal (grupo opcional 'lidar-pdal')."
+    "No se encontró PDAL (opcional). Atlas usa el ejecutable `pdal` si existe en QGIS/OSGeo4W, conda o el PATH "
+    "(o indícalo con la variable ATLAS_PDAL_EXE); el paquete pip 'pdal' no se instala en Windows sin libpdal nativo. "
+    "Opciones: instalar QGIS/OSGeo4W (incluye pdal.exe) o `conda install -c conda-forge pdal python-pdal`."
 )
 
 # Umbral de puntos a partir del cual, si PDAL está disponible, se prefiere
@@ -325,8 +328,8 @@ def _classify_ground_pdal_impl(
         return {"error": "No se puede clasificar el suelo con PDAL. " + _PDAL_ERROR}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
-    if method not in ("smrf", "pmf"):
-        return {"error": "pdal_method debe ser 'smrf' o 'pmf'."}
+    if method not in ("smrf", "pmf", "csf"):
+        return {"error": "pdal_method debe ser 'smrf', 'pmf' o 'csf'."}
 
     try:
         if method == "smrf":
@@ -339,6 +342,9 @@ def _classify_ground_pdal_impl(
                 "scalar": scalar,
             }
             params_used = {"cell": cell, "slope": slope, "window": window, "threshold": threshold, "scalar": scalar}
+        elif method == "csf":
+            classify_stage = {"type": "filters.csf", "resolution": cell, "threshold": threshold, "smooth": True}
+            params_used = {"resolution": cell, "threshold": threshold}
         else:
             classify_stage = {
                 "type": "filters.pmf",
@@ -357,17 +363,26 @@ def _classify_ground_pdal_impl(
                 {"type": "writers.las", "filename": output_path, "forward": "all"},
             ]
         }
-        pipeline = pdal.Pipeline(json.dumps(pipeline_spec))
-        total = int(pipeline.execute())
-
-        ground_count = 0
-        if pipeline.arrays:
-            arr = pipeline.arrays[0]
-            if "Classification" in arr.dtype.names:
-                ground_count = int((arr["Classification"] == 2).sum())
-            total = int(arr.shape[0]) or total
+        if pdal is not None:
+            pipeline = pdal.Pipeline(json.dumps(pipeline_spec))
+            total = int(pipeline.execute())
+            ground_count = 0
+            if pipeline.arrays:
+                arr = pipeline.arrays[0]
+                if "Classification" in arr.dtype.names:
+                    ground_count = int((arr["Classification"] == 2).sum())
+                total = int(arr.shape[0]) or total
+            backend = "python-pdal"
+        else:
+            stages = pipeline_spec["pipeline"]
+            stages.insert(-1, {"type": "filters.stats", "dimensions": "Classification", "count": "Classification"})
+            counts = pdal_cli.class_counts(pdal_cli.run_pipeline(_PDAL_EXE, pipeline_spec))
+            total = sum(counts.values())
+            ground_count = counts.get(2, 0)
+            backend = pdal_cli.pdal_version(_PDAL_EXE)
 
         return {
+            "pdal_backend": backend,
             "input_path": input_path,
             "output_path": output_path,
             "method": f"PDAL filters.{method}",
@@ -973,10 +988,13 @@ def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
         range_y = (maxy - miny) or 1.0
         norm_x = (xs - minx) / range_x
         norm_y = (ys - miny) / range_y
+        z_all = np.asarray(las.z, dtype=np.float64)
+        minz, maxz = float(z_all.min()), float(z_all.max())
+        norm_z = (z_all[idx] - minz) / ((maxz - minz) or 1.0)
 
         points = [
-            [round(float(nx), 5), round(float(ny), 5), int(c)]
-            for nx, ny, c in zip(norm_x, norm_y, cls)
+            [round(float(nx), 5), round(float(ny), 5), int(c), round(float(nz), 4)]
+            for nx, ny, c, nz in zip(norm_x, norm_y, cls, norm_z)
         ]
 
         return {
@@ -987,6 +1005,7 @@ def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
             "total_points": total,
             "sample_size": len(points),
             "bbox": {"min": [minx, miny], "max": [maxx, maxy]},
+            "extent": {"x": range_x, "y": range_y, "z": maxz - minz, "z_min": minz, "z_max": maxz},
         }
     except Exception as exc:  # noqa: BLE001
         log.error(f"[lidar] error en las_preview({path}): {exc}")
@@ -996,8 +1015,8 @@ def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
 @mcp.tool()
 async def las_preview(path: str, max_points: int = 30000) -> dict[str, Any]:
     """Genera una muestra ligera de una nube LAS/LAZ para visualizarla (p.ej.
-    en un canvas 2D): hasta `max_points` puntos [x_norm, y_norm, clasificación]
-    con X/Y normalizados a [0,1], más el histograma de clases presentes. Si la
+    en un canvas 2D): hasta `max_points` puntos [x_norm, y_norm, clasificación, z_norm]
+    con X/Y/Z normalizados a [0,1], más el histograma de clases presentes. Si la
     nube tiene más de `max_points` puntos, se submuestrea aleatoriamente.
     """
     return await asyncio.to_thread(_las_preview_impl, path, max_points)
@@ -1187,6 +1206,133 @@ async def clip_points(input_path: str, output_path: str, bbox: list[float]) -> d
     """Recorta una nube LAS/LAZ por rectángulo `bbox=[minx, miny, maxx, maxy]` (en el CRS
     de la nube) y escribe un LAS nuevo (nunca sobrescribe el original)."""
     return await asyncio.to_thread(_clip_points_impl, input_path, output_path, bbox)
+
+
+# ------------------------------------------------------------------------------
+# Clasificaciones rápidas (botones de la WebUI): ruido (clase 7) y vegetación por
+# altura sobre el suelo (clases 3/4/5). PDAL cuando está; numpy/scipy si no.
+# ------------------------------------------------------------------------------
+
+
+def _class_hist(classification: "np.ndarray") -> dict[str, int]:
+    vals, counts = np.unique(classification, return_counts=True)
+    return {str(int(v)): int(c) for v, c in zip(vals, counts)}
+
+
+def _classify_noise_impl(
+    input_path: str, output_path: str, mean_k: int = 8, multiplier: float = 3.0
+) -> dict[str, Any]:
+    """Marca como ruido (clase 7) los puntos aislados: distancia media a sus `mean_k` vecinos
+    mayor que media + `multiplier` x desviación. Usa `filters.outlier` de PDAL si existe."""
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede clasificar el ruido. " + " ".join(missing)}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if input_path == output_path:
+        return {"error": "input_path y output_path no pueden coincidir (no se sobrescribe el original)."}
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        if _PDAL_EXE is not None:
+            spec = {"pipeline": [
+                {"type": "readers.las", "filename": input_path},
+                {"type": "filters.outlier", "method": "statistical", "mean_k": mean_k, "multiplier": multiplier},
+                {"type": "filters.stats", "dimensions": "Classification", "count": "Classification"},
+                {"type": "writers.las", "filename": output_path, "forward": "all"},
+            ]}
+            counts = pdal_cli.class_counts(pdal_cli.run_pipeline(_PDAL_EXE, spec))
+            total = sum(counts.values())
+            noise = counts.get(7, 0)
+            return {"input_path": input_path, "output_path": output_path, "method": "PDAL filters.outlier",
+                    "engine": "pdal", "total_points": total, "noise_points": noise,
+                    "noise_pct": round(100.0 * noise / total, 3) if total else 0.0}
+        las = _read_las(input_path)
+        x, y, z = (np.asarray(v, dtype=np.float64) for v in (las.x, las.y, las.z))
+        try:
+            from scipy.spatial import cKDTree
+
+            pts = np.column_stack([x, y, z])
+            d, _ = cKDTree(pts).query(pts, k=mean_k + 1)
+            mean_d = d[:, 1:].mean(axis=1)
+            method = "kNN estadistico (scipy)"
+        except ImportError:
+            mean_d = _approx_mean_knn_distance(x, y, z, mean_k)
+            method = "kNN estadistico (aproximado por grilla)"
+        is_noise = mean_d > (mean_d.mean() + multiplier * mean_d.std())
+        cls = np.asarray(las.classification).copy()
+        cls[is_noise] = 7
+        las.classification = cls
+        las.write(output_path)
+        total = int(len(z))
+        return {"input_path": input_path, "output_path": output_path, "method": method, "engine": "laspy",
+                "total_points": total, "noise_points": int(is_noise.sum()),
+                "noise_pct": round(100.0 * float(is_noise.sum()) / total, 3) if total else 0.0}
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en classify_noise({input_path}): {exc}")
+        return {"error": f"Falló la clasificación de ruido: {exc}"}
+
+
+def _classify_vegetation_impl(
+    input_path: str, output_path: str, low: float = 0.5, high: float = 2.0, cell_size: float = 1.0
+) -> dict[str, Any]:
+    """Vegetación por altura sobre el suelo: 3 (baja, < `low`), 4 (media, hasta `high`), 5 (alta, > `high`).
+    Solo reclasifica puntos sin clasificar (0/1); exige suelo clasificado (clase 2, ver classify_ground)."""
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede clasificar la vegetación. " + " ".join(missing)}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+    if input_path == output_path:
+        return {"error": "input_path y output_path no pueden coincidir (no se sobrescribe el original)."}
+    if not 0 < low < high:
+        return {"error": "Debe cumplirse 0 < low < high."}
+    try:
+        las = _read_las(input_path)
+        x, y, z = (np.asarray(v, dtype=np.float64) for v in (las.x, las.y, las.z))
+        cls = np.asarray(las.classification).copy()
+        ground = cls == 2
+        if not ground.any():
+            return {"error": "La nube no tiene suelo clasificado (clase 2): ejecuta antes classify_ground."}
+        ix = np.floor((x - x.min()) / cell_size).astype(np.int64)
+        iy = np.floor((y - y.min()) / cell_size).astype(np.int64)
+        shape = (int(iy.max()) + 1, int(ix.max()) + 1)
+        nodata = -9999.0
+        acc, cnt = np.zeros(shape), np.zeros(shape)
+        np.add.at(acc, (iy[ground], ix[ground]), z[ground])
+        np.add.at(cnt, (iy[ground], ix[ground]), 1.0)
+        dtm = np.where(cnt > 0, acc / np.maximum(cnt, 1), nodata)
+        dtm = _fill_nodata_nearest(dtm, nodata, max_iter=max(shape))
+        base = dtm[iy, ix]
+        hag = z - base
+        free = ((cls == 0) | (cls == 1)) & (base != nodata)
+        veg = np.where(hag < low, 3, np.where(hag <= high, 4, 5)).astype(cls.dtype)
+        cls = np.where(free, veg, cls)
+        las.classification = cls
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        las.write(output_path)
+        hist = _class_hist(cls)
+        return {"input_path": input_path, "output_path": output_path, "method": "altura sobre el suelo (DTM por grilla)",
+                "engine": "laspy", "thresholds_m": {"low": low, "high": high}, "total_points": int(len(z)),
+                "low_vegetation": hist.get("3", 0), "medium_vegetation": hist.get("4", 0),
+                "high_vegetation": hist.get("5", 0)}
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en classify_vegetation({input_path}): {exc}")
+        return {"error": f"Falló la clasificación de vegetación: {exc}"}
+
+
+@mcp.tool()
+async def classify_noise(input_path: str, output_path: str, mean_k: int = 8, multiplier: float = 3.0) -> dict[str, Any]:
+    """Clasifica como ruido (clase 7) los puntos aislados (outliers estadísticos). Usa PDAL si está; si no, scipy/numpy."""
+    return await asyncio.to_thread(_classify_noise_impl, input_path, output_path, mean_k, multiplier)
+
+
+@mcp.tool()
+async def classify_vegetation(
+    input_path: str, output_path: str, low: float = 0.5, high: float = 2.0, cell_size: float = 1.0
+) -> dict[str, Any]:
+    """Clasifica vegetación baja (3), media (4) y alta (5) por altura sobre el suelo. Requiere suelo (clase 2):
+    ejecuta antes classify_ground. `low`/`high` son los umbrales en metros."""
+    return await asyncio.to_thread(_classify_vegetation_impl, input_path, output_path, low, high, cell_size)
 
 
 if __name__ == "__main__":
