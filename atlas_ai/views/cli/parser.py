@@ -136,6 +136,12 @@ def build_parser() -> argparse.ArgumentParser:
     rmws = sub.add_parser("rm-workspace", help="Des-registra un workspace")
     rmws.add_argument("name")
 
+    arc = sub.add_parser("arcgis", help="ArcGIS Pro: instala el puente en vivo (add-in) y muestra su estado")
+    arc_sub = arc.add_subparsers(dest="action", required=True)
+    arc_sub.add_parser("install-addin", help="Instala el add-in 'Atlas AI Bridge' (elige la variante segun tu Pro)")
+    arc_sub.add_parser("uninstall-addin", help="Quita el add-in")
+    arc_sub.add_parser("status", help="Version de Pro, add-in instalado y si el puente esta activo ahora")
+
     ws = sub.add_parser("workspace", help="Gestiona workspaces: create/add/rescan/list/remove")
     ws_sub = ws.add_subparsers(dest="action", required=True)
     ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")

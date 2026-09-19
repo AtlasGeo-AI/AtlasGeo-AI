@@ -189,15 +189,77 @@ def test_load_layers_in_arcgis_no_abre_si_no_anadio_nada_y_respeta_pathguard(mon
     assert bad["error_type"] == "PathAccessError" and len(calls) == 1
 
 
-def test_queue_layers_for_pro_session_escribe_cola_y_toolbox(monkeypatch, allowed_root, tmp_path, tmp_path_factory):
+def _fake_bridge(monkeypatch, tmp_path, *, alive=True, result=None):
+    """Puente en vivo simulado en un perfil temporal: latido fresco y, opcionalmente, una respuesta lista."""
     import json
+    import time
 
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
-    out = asyncio.run(server.queue_layers_for_pro_session([str(allowed_root / "a.shp")], map_name="ZEE"))
-    assert out["status"] == "ok"
-    queue = json.loads((tmp_path / "perfil" / "arcgis" / "queue.json").read_text(encoding="utf-8"))
-    assert queue["items"][0]["map"] == "ZEE" and queue["items"][0]["paths"] == [str((allowed_root / "a.shp").resolve())]
-    pyt = (tmp_path / "perfil" / "arcgis" / "AtlasBridge.pyt").read_text(encoding="utf-8")
-    assert "__QUEUE_PATH__" not in pyt and "queue.json" in pyt
-    bad = asyncio.run(server.queue_layers_for_pro_session([str(tmp_path_factory.mktemp("fuera") / "x.shp")]))
-    assert bad["error_type"] == "PathAccessError"
+    folder = tmp_path / "perfil" / "arcgis"
+    (folder / "results").mkdir(parents=True)
+    if alive:
+        (folder / "heartbeat.json").write_text(json.dumps({"time": time.time(), "project": "C:/p.aprx"}), encoding="utf-8")
+    if result is not None:
+        orig = server.live_bridge.submit
+
+        def submit(*a, **k):
+            rid = orig(*a, **k)
+            (folder / "results" / f"{rid}.json").write_text(json.dumps({**result, "id": rid}), encoding="utf-8")
+            return rid
+
+        monkeypatch.setattr(server.live_bridge, "submit", submit)
+    return folder
+
+
+def test_con_puente_activo_las_capas_van_a_la_sesion_abierta_sin_proyecto(monkeypatch, allowed_root, tmp_path):
+    import json
+
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={})
+    folder = _fake_bridge(monkeypatch, tmp_path, result={"map": "Map", "added": [{"data": "x", "layer": "Zona"}], "errors": []})
+    shp = allowed_root / "zona.shp"
+    out = asyncio.run(server.load_layers_in_arcgis([str(shp)], layer_names=["Zona"]))
+    assert out["status"] == "ok" and out["mode"] == "live" and out["result"]["added"][0]["layer"] == "Zona"
+    assert calls == []                                            # no se lanzo arcpy ni se creo ningun .aprx
+    assert len(list((folder / "queue").glob("*.json"))) == 1       # la peticion quedo en la cola para el add-in
+
+
+def test_la_peticion_al_puente_lleva_rutas_validadas_y_nombres(monkeypatch, allowed_root, tmp_path):
+    import json
+
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit", lambda *a, **k: sent.append((a, k)) or "id1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"added": [{"data": "d", "layer": "L"}], "errors": []})
+    asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")], map_name="ZEE", layer_names=["A"]))
+    assert sent[0][0] == ([str((allowed_root / "a.shp").resolve())], "ZEE", ["A"])
+
+
+def test_puente_sin_respuesta_da_timeout_claro(monkeypatch, allowed_root, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: None)
+    out = asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")]))
+    assert out["error_type"] == "BridgeTimeout"
+
+
+def test_mode_live_sin_puente_explica_como_instalarlo_y_auto_cae_al_proyecto(monkeypatch, allowed_root, tmp_path):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"added": [{"data": "x", "layer": "x"}], "errors": []})
+    monkeypatch.setattr(server.os, "startfile", lambda p: None, raising=False)
+    _fake_bridge(monkeypatch, tmp_path, alive=False)
+    live = asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")], mode="live"))
+    assert live["error_type"] == "BridgeNotActive" and "install-addin" in live["message"]
+    auto = asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")]))
+    assert auto["mode"] == "project" and calls[0][0] == "curated:add_layers_to_project" and "install-addin" in auto["tip"]
+    assert asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")], mode="raro"))["error_type"] == "ValueError"
+
+
+def test_un_latido_viejo_no_cuenta_como_puente_vivo(monkeypatch, tmp_path):
+    import json
+    import time
+
+    folder = _fake_bridge(monkeypatch, tmp_path, alive=False)
+    (folder / "heartbeat.json").write_text(json.dumps({"time": time.time() - 60}), encoding="utf-8")
+    assert asyncio.run(server.arcgis_bridge_status())["bridge_alive"] is False
+    (folder / "heartbeat.json").write_text(json.dumps({"time": time.time(), "project": "P"}), encoding="utf-8")
+    assert asyncio.run(server.arcgis_bridge_status())["bridge_alive"] is True

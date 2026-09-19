@@ -704,6 +704,16 @@ def _cmd_use(args) -> None:
     print()
 
 
+def _cmd_arcgis(args) -> None:
+    from atlas_ai.commands import arcgis_cmd
+
+    {
+        "install-addin": arcgis_cmd.arcgis_install,
+        "uninstall-addin": arcgis_cmd.arcgis_uninstall,
+        "status": arcgis_cmd.arcgis_status,
+    }[args.action](args)
+
+
 def _cmd_workspace(args) -> None:
     from atlas_ai.commands import workspace_cmd
 

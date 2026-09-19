@@ -402,3 +402,13 @@ atlas-ai setup --auto --client opencode   # luego escribirlo
 # 6. Panel web
 atlas-ai ui
 ```
+## ArcGIS Pro: puente en vivo
+
+```
+atlas-ai arcgis install-addin     # instala el add-in "Atlas AI Bridge" (elige la variante segun tu Pro; reinicia Pro)
+atlas-ai arcgis status            # version de Pro, add-in instalado y si el puente esta activo
+atlas-ai arcgis uninstall-addin
+```
+
+Con el puente activo, `load_layers_in_arcgis` carga las capas en el mapa activo de tu sesion, sin crear proyectos.
+Sin puente, escribe un `.aprx` y lo abre en Pro.
