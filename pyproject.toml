@@ -46,7 +46,7 @@ dependencies = [
 reporting = ["weasyprint>=62.0", "reportlab>=4.2.0"]
 # LiDAR / sensores remotos (Fase 6). Opcionales: los servidores MCP degradan
 # con un mensaje claro si faltan, en vez de crashear al arrancar.
-lidar = ["laspy>=2.5.0", "numpy>=1.26.0", "rasterio>=1.3.0", "pyproj>=3.6.0"]
+lidar = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "rasterio>=1.3.0", "pyproj>=3.6.0"]
 # PDAL (opcional, motor "inteligente" de classify_ground: filtros reales
 # SMRF/PMF + streaming out-of-core para nubes grandes). NO va en el grupo
 # `lidar` de arriba: el paquete pip 'pdal' falla al construirse en la mayoría

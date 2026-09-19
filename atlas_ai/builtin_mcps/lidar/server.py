@@ -149,6 +149,20 @@ def _grid_index(x: "np.ndarray", y: "np.ndarray", cell_size: float) -> tuple["np
     return cell_id, ncols, minx, miny
 
 
+def _read_las(path: str):
+    """laspy.read con un error CLARO si el archivo es .laz y no hay backend de compresión.
+
+    Sin `lazrs`/`laszip` laspy no puede leer .laz (aunque PDAL no tenga nada que ver): el
+    mensaje original ("No LazBackend selected") confunde y suele atribuirse a PDAL.
+    """
+    if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
+        raise RuntimeError(
+            "No se puede leer un .laz: falta el backend de compresión de laspy. Instálalo con "
+            "`uv pip install \"laspy[lazrs]\"` (o `pip install lazrs`). PDAL NO es necesario para esto."
+        )
+    return laspy.read(path)
+
+
 def _las_info_impl(path: str) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `las_info`, reutilizable por la WebUI.
 
@@ -161,7 +175,7 @@ def _las_info_impl(path: str) -> dict[str, Any]:
         return {"error": f"No existe el archivo: {path}"}
 
     try:
-        las = laspy.read(path)
+        las = _read_las(path)
         header = las.header
 
         classes, counts = np.unique(las.classification, return_counts=True)
@@ -238,7 +252,7 @@ def _classify_ground_laspy_impl(
         return {"error": f"No existe el archivo: {input_path}"}
 
     try:
-        las = laspy.read(input_path)
+        las = _read_las(input_path)
         x = np.asarray(las.x, dtype=np.float64)
         y = np.asarray(las.y, dtype=np.float64)
         z = np.asarray(las.z, dtype=np.float64)
@@ -408,7 +422,9 @@ def _classify_ground_impl(
 
     if engine == "pdal":
         if not _PDAL_AVAILABLE:
-            return {"error": "engine='pdal' solicitado pero PDAL no está disponible. " + _PDAL_ERROR}
+            return {"error": "engine='pdal' solicitado pero PDAL no está disponible. "
+                     "SIN PDAL sí puedes clasificar: llama de nuevo con engine='auto' (o sin indicar engine) y "
+                     "se usa la heurística de laspy. " + _PDAL_ERROR}
         use_pdal = True
     elif engine == "laspy":
         use_pdal = False
@@ -508,7 +524,7 @@ def _point_density_impl(path: str, cell_size: float = 1.0) -> dict[str, Any]:
         return {"error": f"No existe el archivo: {path}"}
 
     try:
-        las = laspy.read(path)
+        las = _read_las(path)
         x = np.asarray(las.x, dtype=np.float64)
         y = np.asarray(las.y, dtype=np.float64)
 
@@ -568,7 +584,7 @@ def _generate_dem_impl(
         return {"error": f"No existe el archivo: {input_path}"}
 
     try:
-        las = laspy.read(input_path)
+        las = _read_las(input_path)
         x_all = np.asarray(las.x, dtype=np.float64)
         y_all = np.asarray(las.y, dtype=np.float64)
         z_all = np.asarray(las.z, dtype=np.float64)
@@ -772,7 +788,7 @@ def _filter_points_impl(
         return {"error": "sor_k debe ser >= 1."}
 
     try:
-        las = laspy.read(input_path)
+        las = _read_las(input_path)
         total = int(len(las.points))
         if total == 0:
             return {"error": f"El archivo no tiene puntos: {input_path}"}
@@ -931,7 +947,7 @@ def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
         return {"error": "max_points debe ser >= 1."}
 
     try:
-        las = laspy.read(path)
+        las = _read_las(path)
         x = np.asarray(las.x, dtype=np.float64)
         y = np.asarray(las.y, dtype=np.float64)
         classification = np.asarray(las.classification, dtype=np.int64)
@@ -1039,7 +1055,7 @@ def _canopy_height_impl(
         return {"error": "resolution debe ser > 0."}
 
     try:
-        las = laspy.read(input_path)
+        las = _read_las(input_path)
         x = np.asarray(las.x, dtype=np.float64)
         y = np.asarray(las.y, dtype=np.float64)
         z = np.asarray(las.z, dtype=np.float64)
@@ -1147,7 +1163,7 @@ def _clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> d
         return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
 
     try:
-        las = laspy.read(input_path)
+        las = _read_las(input_path)
         x = np.asarray(las.x, dtype=np.float64)
         y = np.asarray(las.y, dtype=np.float64)
         mask = (x >= bbox[0]) & (x <= bbox[2]) & (y >= bbox[1]) & (y <= bbox[3])
