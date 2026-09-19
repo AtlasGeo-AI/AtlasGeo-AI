@@ -46,3 +46,37 @@ def list_lidar_files(workspace: str | None = None) -> list[dict[str, Any]]:
             })
     out.sort(key=lambda e: (e["workspace"], e["rel"]))
     return out
+
+
+def scan_lidar_files(workspace: str | None = None, max_dirs: int = 4000) -> list[dict[str, Any]]:
+    """Como `list_lidar_files` pero mirando el DISCO (sin depender del catalogo): detecta al momento
+    las nubes que crea un job de la WebUI, el gateway o el propio usuario. Salta carpetas excluidas."""
+    import os
+
+    from atlas_ai.gateway.workspace import EXCLUDED_DIRS
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    entries = AtlasConfig().list_workspaces()
+    names = [workspace] if workspace else sorted(entries)
+    out: list[dict[str, Any]] = []
+    for name in names:
+        root = Path((entries.get(name) or {}).get("path", ""))
+        if not root.is_dir():
+            continue
+        seen = 0
+        for cur, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS and not d.startswith(".")]
+            seen += 1
+            if seen > max_dirs:
+                break
+            for f in files:
+                if f.lower().endswith(LIDAR_EXTS):
+                    full = Path(cur) / f
+                    try:
+                        size = full.stat().st_size
+                    except OSError:
+                        continue
+                    out.append({"workspace": name, "name": f, "rel": str(full.relative_to(root)).replace("\\", "/"),
+                                "path": str(full), "size": size})
+    out.sort(key=lambda e: (e["workspace"], e["rel"]))
+    return out

@@ -861,6 +861,15 @@ def _shell(cmd: list[str]) -> None:
 # patrón que /api/parse-conn), no un Job. Solo lectura, nunca escribe nada.
 # ---------------------------------------------------------------------------
 
+@app.get("/api/lidar/files")
+async def api_lidar_files() -> JSONResponse:
+    """Nubes .las/.laz de los workspaces leidas del disco (incluye las que acaba de crear un job)."""
+    from atlas_ai.tools.lidar_files import scan_lidar_files
+
+    files = await asyncio.to_thread(scan_lidar_files)
+    return JSONResponse({"files": files})
+
+
 @app.post("/api/lidar/preview")
 async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
     """Lee un archivo LAS/LAZ y devuelve una muestra ligera (submuestreada si

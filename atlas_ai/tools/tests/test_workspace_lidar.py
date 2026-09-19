@@ -183,3 +183,26 @@ def test_cli_workspace_put_y_files(profile, tmp_path, capsys):
     assert "sitio.laz" in capsys.readouterr().out
     workspace_cmd.workspace_put(SimpleNamespace(alias="zzz", paths=[], force=False, no_ingest=True))
     assert "no registrado" in capsys.readouterr().out
+
+
+def test_scan_lidar_detecta_nubes_nuevas_sin_recatalogar(profile):
+    from atlas_ai.tools.lidar_files import scan_lidar_files
+
+    (profile / "a.las").write_bytes(b"1")
+    assert [f["name"] for f in scan_lidar_files()] == ["a.las"]
+    (profile / "sub").mkdir()
+    (profile / "sub" / "b_ground.laz").write_bytes(b"22")          # creada despues, sin rescan
+    (profile / ".atlas").mkdir(exist_ok=True)
+    (profile / ".atlas" / "oculta.las").write_bytes(b"3")
+    names = [f["name"] for f in scan_lidar_files()]
+    assert names == ["a.las", "b_ground.laz"]
+
+
+def test_endpoint_lidar_files(profile):
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui import server
+
+    (profile / "nueva.laz").write_bytes(b"1")
+    files = TestClient(server.app).get("/api/lidar/files").json()["files"]
+    assert [f["name"] for f in files] == ["nueva.laz"] and files[0]["workspace"] == "demo"
