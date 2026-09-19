@@ -3,7 +3,7 @@
 # DESCRIPTION: Vista "Cerebro": el cerebro de aprendizaje de Atlas dibujado en 3D
 #   (3d-force-graph) y creciendo en tiempo real. La logica vive en
 #   static/js/brain3d.js y los datos en /api/brain/* (brain_api.py). El cerebro
-#   BASE no se muestra. Sin LLM.
+#   BASE solo se muestra en modo desarrollo. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.registry, atlas_ai.brain]

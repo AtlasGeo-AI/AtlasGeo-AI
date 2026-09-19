@@ -572,6 +572,32 @@ async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
         job.emit("warn", rep["engine_note"])
 
 
+async def h_lidar_classify_noise(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _classify_noise_impl
+
+    input_path = _lidar_path(p)
+    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_sinruido")
+    job.emit("sys", f"Detectando ruido en {input_path}")
+    rep = await asyncio.to_thread(_classify_noise_impl, input_path, output_path)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"[{rep['method']}] Ruido (clase 7): {rep['noise_points']}/{rep['total_points']} ({rep['noise_pct']}%) -> {rep['output_path']}")
+    await _rescan_after(job, rep["output_path"])
+
+
+async def h_lidar_classify_vegetation(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar.server import _classify_vegetation_impl
+
+    input_path = _lidar_path(p)
+    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_veg")
+    job.emit("sys", f"Clasificando vegetación por altura en {input_path}")
+    rep = await asyncio.to_thread(_classify_vegetation_impl, input_path, output_path)
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"Vegetación baja {rep['low_vegetation']} · media {rep['medium_vegetation']} · alta {rep['high_vegetation']} -> {rep['output_path']}")
+    await _rescan_after(job, rep["output_path"])
+
+
 async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
     from atlas_ai.builtin_mcps.lidar.server import _filter_points_impl
 
@@ -1016,6 +1042,8 @@ HANDLERS: dict[str, Any] = {
     "project-remove": h_project_remove,
     "lidar-info": h_lidar_info,
     "lidar-classify-ground": h_lidar_classify_ground,
+    "lidar-classify-noise": h_lidar_classify_noise,
+    "lidar-classify-vegetation": h_lidar_classify_vegetation,
     "lidar-filter-points": h_lidar_filter_points,
     "lidar-point-density": h_lidar_point_density,
     "lidar-generate-dem": h_lidar_generate_dem,
@@ -1063,6 +1091,8 @@ TITLES: dict[str, str] = {
     "project-remove": "Quitar proyecto",
     "lidar-info": "Info LiDAR (LAS/LAZ)",
     "lidar-classify-ground": "Clasificar suelo (LiDAR)",
+    "lidar-classify-noise": "Clasificar ruido (LiDAR)",
+    "lidar-classify-vegetation": "Clasificar vegetación (LiDAR)",
     "lidar-filter-points": "Filtrar puntos (LiDAR)",
     "lidar-point-density": "Densidad de puntos (LiDAR)",
     "lidar-generate-dem": "Generar DEM (LiDAR)",

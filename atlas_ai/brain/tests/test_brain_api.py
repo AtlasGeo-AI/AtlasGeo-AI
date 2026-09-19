@@ -94,8 +94,12 @@ def test_en_desarrollo_se_ve_el_cerebro_que_se_entrena(tmp_path, monkeypatch):
     from atlas_ai.views.webui import server
 
     brain.note("Entrenando la base", "x")
+    brain.add("lesson", "Lo aprendido por el usuario", layer="learning")
     d = TestClient(server.app).get("/api/brain/graph").json()
-    assert d["layer"] == "base" and d["mode"] == "development" and len(d["nodes"]) == 1
+    assert d["mode"] == "development" and d["layer"] == "base+learning"
+    assert {n["layer"] for n in d["nodes"]} == {"base", "learning"} and d["stats"]["layers"] == {"base": 1, "learning": 1}
+    ch = TestClient(server.app).get("/api/brain/changes", params={"since": 0}).json()
+    assert {n["layer"] for n in ch["nodes"]} == {"base", "learning"}
 
 
 def test_vista_y_estaticos_disponibles(api):
