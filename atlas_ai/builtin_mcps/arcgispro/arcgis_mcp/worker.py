@@ -277,6 +277,104 @@ def _split_dataset_path(arcpy_module: Any, out_path: str) -> tuple[str, str]:
     return folder, name
 
 
+
+# ---------------------------------------------------------------------------
+# Proyectos .aprx sin sesion grafica: crear un proyecto en blanco y cargarle capas
+# (shp, gdb, raster, LAS...). arcpy NO puede inyectar capas en una ventana de Pro ya
+# abierta ("CURRENT" solo existe dentro de Pro): se escribe el .aprx y se abre en Pro.
+# ---------------------------------------------------------------------------
+
+_LAS_EXTS = (".las", ".laz", ".zlas")
+
+
+def _blank_aprx(arcpy_module: Any) -> Any:
+    """Blank.aprx que trae la propia instalacion de ArcGIS Pro (no hay plantillas .aptx)."""
+    from pathlib import Path as _Path
+
+    info = {}
+    try:
+        info = arcpy_module.GetInstallInfo() or {}
+    except Exception:  # noqa: BLE001
+        pass
+    root = _Path(str(info.get("InstallDir") or ""))
+    candidate = root / "Resources" / "ArcToolBox" / "Services" / "routingservices" / "data" / "Blank.aprx"
+    if candidate.is_file():
+        return candidate
+    hits = list(root.glob("Resources/**/Blank.aprx")) if root.is_dir() else []
+    if hits:
+        return hits[0]
+    raise ArcpyDispatchError("No se encontro Blank.aprx en la instalacion de ArcGIS Pro; indica un proyecto existente.")
+
+
+def _open_or_create_project(arcpy_module: Any, project_path: str, create: bool = True) -> tuple[Any, bool]:
+    import os as _os
+    import shutil as _shutil
+
+    if not str(project_path).lower().endswith(".aprx"):
+        raise ArcpyDispatchError(f"project_path debe terminar en .aprx: {project_path!r}")
+    if _os.path.isfile(project_path):
+        return arcpy_module.mp.ArcGISProject(project_path), False
+    if not create:
+        raise ArcpyDispatchError(f"No existe el proyecto: {project_path}")
+    folder = _os.path.dirname(project_path)
+    _os.makedirs(folder, exist_ok=True)
+    _shutil.copy2(str(_blank_aprx(arcpy_module)), project_path)
+    project = arcpy_module.mp.ArcGISProject(project_path)
+    stem = _os.path.splitext(_os.path.basename(project_path))[0]
+    gdb = _os.path.join(folder, stem + ".gdb")
+    try:
+        if not _os.path.isdir(gdb):
+            arcpy_module.management.CreateFileGDB(folder, stem + ".gdb")
+        project.defaultGeodatabase = gdb
+        project.save()
+    except Exception:  # noqa: BLE001 - el proyecto sirve igual sin gdb por defecto
+        pass
+    return project, True
+
+
+def _dataset_for_map(arcpy_module: Any, data_path: str, project_path: str) -> str:
+    """LAS/LAZ no se anaden tal cual: ArcGIS Pro los usa como LAS dataset (.lasd)."""
+    import os as _os
+
+    if not str(data_path).lower().endswith(_LAS_EXTS):
+        return data_path
+    lasd_dir = _os.path.join(_os.path.dirname(project_path), "lasd")
+    _os.makedirs(lasd_dir, exist_ok=True)
+    lasd = _os.path.join(lasd_dir, _os.path.splitext(_os.path.basename(data_path))[0] + ".lasd")
+    if not _os.path.isfile(lasd):
+        arcpy_module.management.CreateLasDataset(data_path, lasd)
+    return lasd
+
+
+def curated_add_layers_to_project(arcpy_module: Any, params: dict) -> Any:
+    import os as _os
+
+    project_path = params["project_path"]
+    data_paths = params.get("data_paths") or []
+    if not data_paths:
+        raise ArcpyDispatchError("data_paths esta vacio: indica al menos una capa/dataset.")
+    project, created = _open_or_create_project(arcpy_module, project_path, bool(params.get("create_project", True)))
+    map_name = params.get("map_name")
+    maps = project.listMaps(map_name) if map_name else project.listMaps()
+    target = maps[0] if maps else project.createMap(map_name or "Mapa")
+    names = params.get("layer_names") or []
+    added: list[dict] = []
+    errors: list[dict] = []
+    for i, data_path in enumerate(data_paths):
+        try:
+            if not (_os.path.exists(data_path) or ".gdb" in str(data_path).lower() or ".sde" in str(data_path).lower()):
+                raise ArcpyDispatchError(f"No existe: {data_path}")
+            layer = target.addDataFromPath(_dataset_for_map(arcpy_module, data_path, project_path))
+            if i < len(names) and names[i]:
+                layer.name = names[i]
+            added.append({"data": data_path, "layer": layer.name})
+        except Exception as exc:  # noqa: BLE001 - una capa mala no debe tirar las demas
+            errors.append({"data": data_path, "error": str(exc)})
+    if added:
+        project.save()
+    return {"project": project_path, "created_project": created, "map": target.name, "added": added, "errors": errors}
+
+
 _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "ping": ping,
     "list_toolbox_members": list_toolbox_members,
@@ -289,6 +387,7 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "curated:project_features": curated_project_features,
     "curated:list_map_layers": curated_list_map_layers,
     "curated:export_layout": curated_export_layout,
+    "curated:add_layers_to_project": curated_add_layers_to_project,
 }
 
 

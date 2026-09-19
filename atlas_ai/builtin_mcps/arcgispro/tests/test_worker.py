@@ -173,3 +173,99 @@ def test_process_job_never_raises_on_internal_error():
     )
     assert envelope["ok"] is False
     assert envelope["error"]["type"] == "KeyError"
+
+
+# ---------------------------------------------------------------- proyectos .aprx
+
+
+class _Lyr:
+    def __init__(self, name):
+        self.name = name
+
+
+class _MapObj:
+    def __init__(self, name):
+        self.name = name
+        self.layers = []
+
+    def addDataFromPath(self, path):
+        lyr = _Lyr(Path(path).stem)
+        self.layers.append(lyr)
+        return lyr
+
+
+class _Proj:
+    saved = 0
+
+    def __init__(self, path):
+        self.path = path
+        self._maps = [_MapObj("Map")]
+
+    def listMaps(self, name=None):
+        return [m for m in self._maps if name in (None, m.name)]
+
+    def createMap(self, name):
+        self._maps.append(_MapObj(name))
+        return self._maps[-1]
+
+    def save(self):
+        _Proj.saved += 1
+
+
+class _Mp:
+    ArcGISProject = _Proj
+
+
+class _Mgmt:
+    lasd: list = []
+
+    @staticmethod
+    def CreateFileGDB(folder, name):
+        (Path(folder) / name).mkdir()
+
+    @staticmethod
+    def CreateLasDataset(src, dst):
+        _Mgmt.lasd.append((src, dst))
+        Path(dst).write_text("lasd")
+
+
+class _FakeProArcpy:
+    mp = _Mp
+    management = _Mgmt
+
+    @staticmethod
+    def GetInstallInfo():
+        return {"InstallDir": str(_BLANK_ROOT)}
+
+
+_BLANK_ROOT = None
+
+
+def test_add_layers_crea_proyecto_anade_capas_y_convierte_las(tmp_path, monkeypatch):
+    global _BLANK_ROOT
+    root = tmp_path / "Pro"
+    blank = root / "Resources" / "ArcToolBox" / "Services" / "routingservices" / "data" / "Blank.aprx"
+    blank.parent.mkdir(parents=True)
+    blank.write_text("aprx")
+    _BLANK_ROOT = root
+    (tmp_path / "zona.shp").write_text("s")
+    (tmp_path / "nube.las").write_text("l")
+    proj = tmp_path / "out" / "AtlasAI.aprx"
+    res = worker.curated_add_layers_to_project(_FakeProArcpy, {
+        "project_path": str(proj), "layer_names": ["Zona"],
+        "data_paths": [str(tmp_path / "zona.shp"), str(tmp_path / "nube.las"), str(tmp_path / "falta.shp")],
+    })
+    assert res["created_project"] is True and proj.is_file() and (tmp_path / "out" / "AtlasAI.gdb").is_dir()
+    assert [a["layer"] for a in res["added"]] == ["Zona", "nube"]
+    assert res["errors"][0]["data"].endswith("falta.shp")
+    assert _Mgmt.lasd and _Mgmt.lasd[0][1].endswith("nube.lasd")
+
+
+def test_add_layers_errores_de_entrada(tmp_path):
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_add_layers_to_project(_FakeProArcpy, {"project_path": str(tmp_path / "p.aprx"), "data_paths": []})
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_add_layers_to_project(_FakeProArcpy, {"project_path": str(tmp_path / "p.txt"), "data_paths": ["x"]})
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_add_layers_to_project(
+            _FakeProArcpy, {"project_path": str(tmp_path / "no.aprx"), "data_paths": ["x"], "create_project": False})

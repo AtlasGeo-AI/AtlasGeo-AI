@@ -26,7 +26,10 @@ Variables de entorno:
 
 from __future__ import annotations
 
+import json
+import os
 import sys
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -48,7 +51,8 @@ mcp = FastMCP(
         "ArcGIS Pro (arcpy) geoprocessing through the Model Context Protocol. "
         "Call list_arcpy_toolboxes() to discover available modules/functions "
         "before invoking run_arcpy_tool() blindly. Prefer the curated tools "
-        "(buffer_features, clip_features, ...) when they cover the task."
+        "(buffer_features, clip_features, ...) when they cover the task. To show data in ArcGIS Pro use "
+        "load_layers_in_arcgis (writes an .aprx and opens it) or queue_layers_for_pro_session (adds to the open session)."
     ),
 )
 
@@ -309,6 +313,113 @@ async def export_layout(
         extra_params={"layout_name": layout_name, "out_format": out_format},
         timeout=timeout,
     )
+
+
+# ---------------------------------------------------------------------------
+# 3b. Cargar capas en ArcGIS Pro (equivalente a load_layer de QGIS).
+# arcpy corre fuera de Pro, asi que NO puede inyectar capas en la ventana abierta
+# ("CURRENT" solo existe dentro de Pro). Se ofrecen dos caminos:
+#   * load_layers_in_arcgis: escribe un .aprx (lo crea si no existe) con las capas y lo abre en Pro.
+#   * queue_layers_for_pro_session: deja las capas en una cola y una herramienta del toolbox
+#     AtlasBridge.pyt, ejecutada DENTRO de la sesion abierta, las anade al mapa activo.
+# ---------------------------------------------------------------------------
+
+
+def _default_project_path() -> str:
+    guard = _path_guard()
+    if not guard.is_configured():
+        raise PathAccessError("No hay raices permitidas: define ARCGIS_MCP_ALLOWED_ROOTS o registra un workspace.")
+    return str(guard.roots[0] / "AtlasAI" / "AtlasAI.aprx")
+
+
+def _open_in_pro(project_path: str) -> dict[str, Any]:
+    if not hasattr(os, "startfile"):
+        return {"opened": False, "reason": "solo disponible en Windows"}
+    try:
+        os.startfile(project_path)  # type: ignore[attr-defined]
+        return {"opened": True}
+    except OSError as exc:
+        return {"opened": False, "reason": str(exc)}
+
+
+@mcp.tool()
+async def load_layers_in_arcgis(
+    data_paths: list[str],
+    project_path: str | None = None,
+    map_name: str | None = None,
+    layer_names: list[str] | None = None,
+    open_in_pro: bool = True,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """Carga shapefiles, feature classes (.gdb), rasters o nubes LAS/LAZ en un proyecto de ArcGIS Pro.
+
+    Si `project_path` (.aprx) no existe se CREA en blanco (con su geodatabase); si se omite se usa
+    `<primera raiz permitida>/AtlasAI/AtlasAI.aprx`. Las capas se anaden al mapa `map_name` (o al primero)
+    y, con `open_in_pro=True`, el proyecto se abre en ArcGIS Pro. Los LAS/LAZ se convierten a LAS dataset.
+    Las rutas deben estar en un workspace registrado en Atlas (o en ARCGIS_MCP_ALLOWED_ROOTS).
+    Para anadir a la sesion YA abierta usa `queue_layers_for_pro_session`.
+    """
+    guard = _path_guard()
+    try:
+        resolved = [str(guard.resolve(p)) for p in data_paths]
+        project = str(guard.resolve(project_path or _default_project_path()))
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    outcome = await _call_worker(
+        "curated:add_layers_to_project",
+        {"project_path": project, "data_paths": resolved, "map_name": map_name, "layer_names": layer_names or []},
+        timeout,
+    )
+    if outcome.get("status") == "ok" and open_in_pro and outcome["result"].get("added"):
+        outcome["opened_in_pro"] = _open_in_pro(project)
+    return outcome
+
+
+def _bridge_dir() -> Path:
+    try:
+        from atlas_ai.paths import user_home
+
+        return Path(user_home()) / "arcgis"
+    except Exception:  # noqa: BLE001
+        return Path.home() / ".atlasai" / "arcgis"
+
+
+@mcp.tool()
+async def queue_layers_for_pro_session(
+    data_paths: list[str], map_name: str | None = None, layer_names: list[str] | None = None
+) -> dict[str, Any]:
+    """Deja capas en la cola para anadirlas a la sesion de ArcGIS Pro que YA tienes abierta.
+
+    arcpy externo no puede tocar la ventana abierta; la herramienta "Cargar capas de Atlas" del toolbox
+    AtlasBridge.pyt (dentro de Pro) lee esta cola y las anade al mapa activo. La primera vez hay que
+    agregar el toolbox en Pro (Catalogo > Toolboxes > Add Toolbox); la respuesta trae la ruta.
+    """
+    guard = _path_guard()
+    try:
+        resolved = [str(guard.resolve(p)) for p in data_paths]
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    folder = _bridge_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    queue_file = folder / "queue.json"
+    queue: dict[str, Any] = {"items": []}
+    if queue_file.is_file():
+        try:
+            queue = json.loads(queue_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    queue.setdefault("items", []).append({"paths": resolved, "map": map_name, "layer_names": layer_names or []})
+    queue_file.write_text(json.dumps(queue, ensure_ascii=False, indent=2), encoding="utf-8")
+    template = Path(__file__).resolve().parent.parent / "AtlasBridge.pyt"
+    toolbox = folder / "AtlasBridge.pyt"
+    toolbox.write_text(template.read_text(encoding="utf-8").replace("__QUEUE_PATH__", str(queue_file)), encoding="utf-8")
+    return {
+        "status": "ok",
+        "queued": resolved,
+        "toolbox": str(toolbox),
+        "next_step": "En ArcGIS Pro: ejecuta Atlas AI > 'Cargar capas de Atlas' (si no ves el toolbox: Catalogo > Toolboxes > "
+                     "Add Toolbox y elige la ruta de 'toolbox').",
+    }
 
 
 # ---------------------------------------------------------------------------
