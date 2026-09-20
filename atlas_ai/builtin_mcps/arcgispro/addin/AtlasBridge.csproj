@@ -21,5 +21,6 @@
     <Reference Include="ArcGIS.Desktop.Core"><HintPath>$(ArcGISPro)\bin\Extensions\Core\ArcGIS.Desktop.Core.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ArcGIS.Desktop.Catalog"><HintPath>$(ArcGISPro)\bin\Extensions\Catalog\ArcGIS.Desktop.Catalog.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ArcGIS.Desktop.Mapping"><HintPath>$(ArcGISPro)\bin\Extensions\Mapping\ArcGIS.Desktop.Mapping.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="ArcGIS.Desktop.Layouts"><HintPath>$(ArcGISPro)\bin\Extensions\Layout\ArcGIS.Desktop.Layouts.dll</HintPath><Private>False</Private></Reference>
   </ItemGroup>
 </Project>

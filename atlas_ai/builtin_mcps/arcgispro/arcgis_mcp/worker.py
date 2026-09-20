@@ -261,6 +261,83 @@ def curated_export_layout(arcpy_module: Any, params: dict) -> Any:
     return {"exported_to": out_path, "format": out_format}
 
 
+def curated_search_tools(arcpy_module: Any, params: dict) -> dict:
+    """Busca herramientas de geoprocesamiento por nombre o por su docstring en todos los toolboxes de
+    primer nivel de arcpy (equivalente a ``search_geoprocessing_tools`` del MCP de QGIS)."""
+    query = str(params.get("query") or "").strip().lower()
+    if not query:
+        raise ArcpyDispatchError("query es obligatorio.")
+    matches: list[dict] = []
+    for toolbox_name in dir(arcpy_module):
+        if toolbox_name.startswith("_") or not toolbox_name[:1].isalpha():
+            continue
+        toolbox_module = getattr(arcpy_module, toolbox_name, None)
+        if toolbox_module is None:
+            continue
+        for tool_name in dir(toolbox_module):
+            if tool_name.startswith("_"):
+                continue
+            fn = getattr(toolbox_module, tool_name, None)
+            if not callable(fn):
+                continue
+            doc = getattr(fn, "__doc__", "") or ""
+            name_hit = query in tool_name.lower()
+            if not (name_hit or query in doc.lower()):
+                continue
+            snippet = doc.strip().splitlines()[0][:160] if doc.strip() else ""
+            matches.append({"toolbox": toolbox_name, "tool_name": tool_name, "doc": snippet, "name_match": name_hit})
+    matches.sort(key=lambda m: (not m.pop("name_match"), m["toolbox"], m["tool_name"]))
+    return {"query": params.get("query"), "total": len(matches), "matches": matches[:50]}
+
+
+def curated_repair_data_sources(arcpy_module: Any, params: dict) -> Any:
+    """Repara rutas de datos rotas en un proyecto .aprx reemplazando ``old_path`` por ``new_path`` en
+    todas las capas/tablas del proyecto (``ArcGISProject.updateConnectionProperties``), y reporta las
+    que sigan rotas tras el reemplazo."""
+    project = arcpy_module.mp.ArcGISProject(params["project_path"])
+    project.updateConnectionProperties(params["old_path"], params["new_path"])
+    still_broken = []
+    for m in project.listMaps():
+        for layer in m.listLayers():
+            if layer.supports("DATASOURCE") and getattr(layer, "isBroken", False):
+                still_broken.append({"map": m.name, "layer": layer.name})
+    project.save()
+    return {"still_broken": still_broken, "repaired": not still_broken}
+
+
+def curated_define_raster_projection(arcpy_module: Any, params: dict) -> Any:
+    """Asigna un sistema de coordenadas a un raster que no tiene uno declarado (no reproyecta datos,
+    solo declara el CRS correcto sobre las coordenadas existentes)."""
+    arcpy_module.management.DefineProjection(params["raster_path"], params["spatial_reference"])
+    return {"raster_path": params["raster_path"], "spatial_reference": params["spatial_reference"]}
+
+
+def curated_georeference_raster(arcpy_module: Any, params: dict) -> Any:
+    """Georreferencia un raster sin coordenadas (foto/escaneo) contra puntos de control conocidos
+    (``arcpy.management.Warp``), igual que la barra de herramientas Georreferenciacion de Pro.
+
+    * ``source_control_points``/``target_control_points``: listas ``[[x, y], ...]`` en pixeles de la
+      imagen de entrada y en coordenadas del mundo real respectivamente, en el mismo orden.
+    * ``transform_type``: POLYORDER1 (afin, por defecto), POLYORDER2, POLYORDER3, SPLINE o ADJUST.
+    """
+    source_points = params["source_control_points"]
+    target_points = params["target_control_points"]
+    if len(source_points) != len(target_points) or len(source_points) < 3:
+        raise ArcpyDispatchError("Se necesitan al menos 3 pares de puntos de control, con la misma cantidad en origen y destino.")
+    source_str = ";".join(f"{x} {y}" for x, y in source_points)
+    target_str = ";".join(f"{x} {y}" for x, y in target_points)
+    arcpy_module.management.Warp(
+        in_raster=params["in_path"],
+        source_control_points=source_str,
+        target_control_points=target_str,
+        out_raster=params["out_path"],
+        transformation_type=params.get("transform_type", "POLYORDER1"),
+    )
+    if params.get("spatial_reference"):
+        arcpy_module.management.DefineProjection(params["out_path"], params["spatial_reference"])
+    return {"out_path": params["out_path"]}
+
+
 def _split_dataset_path(arcpy_module: Any, out_path: str) -> tuple[str, str]:
     """Divide una ruta completa de dataset en (carpeta/gdb, nombre), como lo
     exige ``arcpy.management.CreateFeatureclass``."""
@@ -473,6 +550,10 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "curated:export_layout": curated_export_layout,
     "curated:add_layers_to_project": curated_add_layers_to_project,
     "curated:resolve_datasets": curated_resolve_datasets,
+    "curated:search_tools": curated_search_tools,
+    "curated:repair_data_sources": curated_repair_data_sources,
+    "curated:define_raster_projection": curated_define_raster_projection,
+    "curated:georeference_raster": curated_georeference_raster,
 }
 
 

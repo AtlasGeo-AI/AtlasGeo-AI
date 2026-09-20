@@ -83,7 +83,7 @@ def test_protocolo_del_puente_latido_cola_y_respuesta(tmp_path, monkeypatch):
 
     rid = live_bridge.submit(["C:/a.shp"], map_name="ZEE", layer_names=["A"], pid=42)
     queued = json.loads((folder / "queue" / f"{rid}.json").read_text(encoding="utf-8"))
-    assert queued == {"paths": ["C:/a.shp"], "map": "ZEE", "layer_names": ["A"], "zoom": True, "pid": 42}
+    assert queued == {"action": "load_layers", "paths": ["C:/a.shp"], "map": "ZEE", "layer_names": ["A"], "zoom": True, "pid": 42}
     assert not list((folder / "queue").glob("*.tmp"))
 
     assert live_bridge.wait_result(rid, timeout=0.3, poll=0.1) is None
@@ -91,3 +91,10 @@ def test_protocolo_del_puente_latido_cola_y_respuesta(tmp_path, monkeypatch):
     (folder / "results" / f"{rid}.json").write_text(json.dumps({"id": rid, "added": [1]}), encoding="utf-8")
     assert live_bridge.wait_result(rid, timeout=1, poll=0.1)["added"] == [1]
     assert not (folder / "results" / f"{rid}.json").exists()
+
+
+def test_submit_action_encola_accion_generica_con_pid(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path))
+    rid = live_bridge.submit_action("set_symbology", {"layer": "Zona", "fill_color": [255, 0, 0]}, pid=42)
+    queued = json.loads((live_bridge.bridge_dir() / "queue" / f"{rid}.json").read_text(encoding="utf-8"))
+    assert queued == {"action": "set_symbology", "layer": "Zona", "fill_color": [255, 0, 0], "pid": 42}

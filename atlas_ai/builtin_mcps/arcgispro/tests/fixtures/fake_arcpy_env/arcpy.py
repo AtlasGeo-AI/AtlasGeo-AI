@@ -47,6 +47,14 @@ class _Management:
         """Simula una falla real dentro de arcpy (para probar ArcpyExecutionError)."""
         raise RuntimeError("simulated arcpy failure")
 
+    @staticmethod
+    def DefineProjection(in_dataset, coor_system):
+        return _Result(f"{in_dataset}::{coor_system}")
+
+    @staticmethod
+    def Warp(in_raster, source_control_points, target_control_points, out_raster, transformation_type="POLYORDER1"):
+        return _Result(out_raster)
+
 
 class _Analysis:
     @staticmethod
@@ -59,17 +67,22 @@ class _Analysis:
 
 
 class _FakeLayer:
-    def __init__(self, name, is_feature_layer=True):
+    def __init__(self, name, is_feature_layer=True, is_broken=False):
         self.name = name
         self.isFeatureLayer = is_feature_layer
+        self.isBroken = is_broken
+
+    def supports(self, capability):
+        return True
 
 
 class _FakeMap:
     def __init__(self, name):
         self.name = name
+        self._layers = [_FakeLayer("roads"), _FakeLayer("parcels", is_broken=True)]
 
     def listLayers(self):
-        return [_FakeLayer("roads"), _FakeLayer("parcels")]
+        return self._layers
 
 
 class _FakeLayout:
@@ -93,12 +106,25 @@ class _FakeLayout:
 class _ArcGISProject:
     def __init__(self, path):
         self.path = path
+        self._map = _FakeMap("Map")
+        self.saved = False
+        self.connection_updates: list[tuple[str, str]] = []
 
     def listMaps(self, wildcard=None):
-        return [_FakeMap("Map")]
+        return [self._map]
 
     def listLayouts(self, wildcard=None):
         return [_FakeLayout(wildcard or "Layout1")]
+
+    def updateConnectionProperties(self, old_connection_info, new_connection_info):
+        self.connection_updates.append((old_connection_info, new_connection_info))
+        if old_connection_info == "C:/old" and new_connection_info == "C:/new":
+            for layer in self._map.listLayers():
+                if layer.isBroken:
+                    layer.isBroken = False
+
+    def save(self):
+        self.saved = True
 
 
 class _Mp:

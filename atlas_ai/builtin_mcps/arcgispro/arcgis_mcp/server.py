@@ -49,10 +49,16 @@ mcp = FastMCP(
     name="ArcGISPro_mcp",
     instructions=(
         "ArcGIS Pro (arcpy) geoprocessing through the Model Context Protocol. "
-        "Call list_arcpy_toolboxes() to discover available modules/functions "
+        "Call list_arcpy_toolboxes() or search_arcpy_tools(query) to discover available modules/functions "
         "before invoking run_arcpy_tool() blindly. Prefer the curated tools "
-        "(buffer_features, clip_features, ...) when they cover the task. To show data in ArcGIS Pro use "
-        "load_layers_in_arcgis (live session via the add-in, or an .aprx opened in Pro) (adds to the live Pro session when the Atlas AI Bridge add-in is active)."
+        "(buffer_features, clip_features, georeference_raster, define_raster_projection, "
+        "repair_data_sources, ...) when they cover the task. To show data in ArcGIS Pro use "
+        "load_layers_in_arcgis (live session via the add-in, or an .aprx opened in Pro) (adds to the live Pro session when the Atlas AI Bridge add-in is active). "
+        "For zoom, symbology, labeling, saving, print layouts (with legend/north arrow/scale bar/attribute "
+        "tables via add_map_surround, and free text via add_layout_text) or closing the open session use "
+        "zoom_to_layer, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout, "
+        "add_map_surround, add_layout_text, add_map_grid and close_arcgis_pro -- these touch arcpy.mp of "
+        "the LIVE session and require the Atlas AI Bridge add-in active (see arcgis_bridge_status)."
     ),
 )
 
@@ -187,6 +193,16 @@ async def list_arcpy_toolboxes(toolbox: str | None = None, timeout: float = 60.0
     return await _call_worker("list_toolbox_members", {"toolbox": toolbox}, timeout)
 
 
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def search_arcpy_tools(query: str, timeout: float = 60.0) -> dict[str, Any]:
+    """Busca herramientas de geoprocesamiento de arcpy por nombre o por su descripcion, en todos los
+    toolboxes (management, analysis, sa, mp, ...). Equivalente a ``search_geoprocessing_tools`` de QGIS.
+
+    Usa el resultado (``toolbox`` + ``tool_name``) como entrada de ``run_arcpy_tool``.
+    """
+    return await _call_worker("curated:search_tools", {"query": query}, timeout)
+
+
 # ---------------------------------------------------------------------------
 # 3. Tools curadas de alto valor, con contrato explicito.
 # ---------------------------------------------------------------------------
@@ -282,6 +298,78 @@ async def project_features(
         resolve_paths={"in_path": in_path, "out_path": out_path},
         extra_params={"out_coor_system": out_coor_system},
         timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def define_raster_projection(
+    raster_path: str, spatial_reference: str, timeout: float = 60.0
+) -> dict[str, Any]:
+    """Asigna un sistema de coordenadas a un raster que no tiene uno declarado (no reproyecta datos,
+    solo declara el CRS sobre las coordenadas ya existentes). Para reproyectar un raster que YA tiene
+    CRS usa ``run_arcpy_tool`` con ``management.ProjectRaster``.
+    """
+    return await _guarded_job(
+        "curated:define_raster_projection",
+        resolve_paths={"raster_path": raster_path},
+        extra_params={"spatial_reference": spatial_reference},
+        timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def georeference_raster(
+    in_path: str,
+    out_path: str,
+    source_control_points: list[list[float]],
+    target_control_points: list[list[float]],
+    transform_type: str = "POLYORDER1",
+    spatial_reference: str | None = None,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """Georreferencia un raster sin coordenadas (foto/escaneo) contra puntos de control conocidos, igual
+    que la barra Georreferenciacion de ArcGIS Pro (``arcpy.management.Warp``).
+
+    * ``source_control_points``: puntos en pixeles de la imagen de entrada, ej. ``[[120, 340], ...]``.
+    * ``target_control_points``: sus coordenadas del mundo real correspondientes, en el mismo orden.
+      Minimo 3 pares.
+    * ``transform_type``: POLYORDER1 (afin, por defecto), POLYORDER2, POLYORDER3, SPLINE o ADJUST.
+    * ``spatial_reference``: si se indica, declara ese CRS sobre el raster resultante (``DefineProjection``).
+    """
+    return await _guarded_job(
+        "curated:georeference_raster",
+        resolve_paths={"in_path": in_path, "out_path": out_path},
+        extra_params={
+            "source_control_points": source_control_points,
+            "target_control_points": target_control_points,
+            "transform_type": transform_type,
+            "spatial_reference": spatial_reference,
+        },
+        timeout=timeout,
+    )
+
+
+@mcp.tool()
+async def repair_data_sources(
+    project_path: str, old_path: str, new_path: str, timeout: float = 120.0
+) -> dict[str, Any]:
+    """Repara rutas de datos rotas en un proyecto ``.aprx``: reemplaza ``old_path`` por ``new_path`` en
+    todas las capas/tablas del proyecto y reporta las que sigan rotas tras el reemplazo. Guarda el
+    proyecto si el reemplazo tuvo efecto.
+
+    * ``old_path``/``new_path``: rutas o prefijos de conexion tal como los usa ArcGIS Pro (ej. una
+      carpeta o geodatabase que se movio de lugar).
+    """
+    guard = _path_guard()
+    try:
+        resolved_project = str(guard.resolve(project_path))
+        resolved_new = str(guard.resolve(new_path))
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    return await _call_worker(
+        "curated:repair_data_sources",
+        {"project_path": resolved_project, "old_path": old_path, "new_path": resolved_new},
+        timeout,
     )
 
 
@@ -453,6 +541,224 @@ async def arcgis_bridge_status() -> dict[str, Any]:
             "target_pid": (target or {}).get("pid"),
             "sessions": [{"pid": b.get("pid"), "project": b.get("project"), "busy": b.get("busy")} for b in live],
             **({} if live else {"how_to_enable": _INSTALL_HINT})}
+
+
+# ---------------------------------------------------------------------------
+# 3c. Simbologia, etiquetado, guardado, layout y cierre sobre la sesion EN VIVO de ArcGIS Pro.
+# arcpy (worker headless) no puede tocar arcpy.mp de una sesion abierta ("CURRENT" solo existe dentro de
+# Pro); estas tools solo funcionan con el puente en vivo activo (ver arcgis_bridge_status).
+# ---------------------------------------------------------------------------
+
+
+async def _run_live_action(action: str, payload: dict[str, Any], session_pid: int | None, timeout: float) -> dict[str, Any]:
+    target = live_bridge.heartbeat(session_pid)
+    if target is None:
+        return {"status": "error", "error_type": "BridgeNotActive",
+                "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+    request_id = live_bridge.submit_action(action, payload, pid=target["pid"])
+    result = await asyncio.to_thread(live_bridge.wait_result, request_id, min(timeout, 60.0))
+    if result is None:
+        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id,
+                "message": f"El puente no respondio en {timeout:.0f}s (Pro ocupado, con un dialogo abierto, o cerrado). "
+                           "La peticion sigue en cola y se procesara cuando Pro este libre."}
+    errors = result.get("errors") or []
+    ok = bool(result.get("ok")) and not errors
+    outcome: dict[str, Any] = {"status": "ok" if ok else "error", "result": result}
+    if not ok:
+        outcome["error_type"] = "LiveBridgeError"
+        outcome["message"] = "; ".join(e.get("error", "") for e in errors) or result.get("message") or "La operacion no se pudo completar."
+    return outcome
+
+
+@mcp.tool()
+async def zoom_to_layer(
+    layer: str, map_name: str | None = None, session_pid: int | None = None, timeout: float = 60.0
+) -> dict[str, Any]:
+    """Centra y ajusta la escala de la vista activa a la extension de una capa, en la sesion EN VIVO de
+    ArcGIS Pro. Requiere el puente activo y que el mapa de la capa tenga una vista abierta.
+    """
+    return await _run_live_action("zoom_to_layer", {"layer": layer, "map": map_name}, session_pid, timeout)
+
+
+@mcp.tool()
+async def set_layer_symbology(
+    layer: str,
+    fill_color: list[int] | None = None,
+    outline_color: list[int] | None = None,
+    outline_width: float | None = None,
+    field: str | None = None,
+    field_colors: dict[str, list[int]] | None = None,
+    map_name: str | None = None,
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Fija la simbologia de una capa en el mapa activo de la sesion EN VIVO de ArcGIS Pro.
+
+    Requiere el puente activo (ver ``arcgis_bridge_status``); no aplica a proyectos ``.aprx`` cerrados.
+
+    * ``layer``: nombre exacto de la capa en la tabla de contenido.
+    * Sin ``field``: relleno solido de un color. ``fill_color``/``outline_color``: [r,g,b] o [r,g,b,a]
+      (0-255 cada canal); por defecto gris con borde negro de 1pt.
+    * Con ``field``: valores unicos por categoria; obligatorio pasar ``field_colors`` (valor exacto del
+      campo -> color [r,g,b]).
+    """
+    return await _run_live_action(
+        "set_symbology",
+        {"layer": layer, "map": map_name, "fill_color": fill_color, "outline_color": outline_color,
+         "outline_width": outline_width, "field": field, "field_colors": field_colors},
+        session_pid, timeout,
+    )
+
+
+@mcp.tool()
+async def set_layer_labels(
+    layer: str,
+    enabled: bool = True,
+    label_field: str | None = None,
+    font_size: float = 10.0,
+    text_color: list[int] | None = None,
+    map_name: str | None = None,
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Activa/desactiva el etiquetado de una capa en el mapa activo de la sesion EN VIVO de ArcGIS Pro.
+
+    Requiere el puente activo. ``label_field``: campo a mostrar como etiqueta (crea/reemplaza la primera
+    clase de etiquetas de la capa); si se omite, solo cambia la visibilidad de las etiquetas ya
+    configuradas. ``text_color``: [r,g,b] o [r,g,b,a], por defecto negro.
+    """
+    return await _run_live_action(
+        "set_labels",
+        {"layer": layer, "map": map_name, "enabled": enabled, "label_field": label_field,
+         "font_size": font_size, "text_color": text_color},
+        session_pid, timeout,
+    )
+
+
+@mcp.tool()
+async def save_arcgis_project(session_pid: int | None = None, timeout: float = 60.0) -> dict[str, Any]:
+    """Guarda el proyecto ``.aprx`` abierto en la sesion EN VIVO de ArcGIS Pro. Requiere el puente activo."""
+    return await _run_live_action("save_project", {}, session_pid, timeout)
+
+
+@mcp.tool()
+async def create_arcgis_layout(
+    layout_name: str,
+    map_name: str | None = None,
+    page_width: float = 29.7,
+    page_height: float = 21.0,
+    page_units: str = "Centimeters",
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Crea (o reutiliza si ya existe un layout con ese nombre) un layout de impresion con un marco de
+    mapa y lo abre en vista de diseno, en la sesion EN VIVO de ArcGIS Pro. Requiere el puente activo.
+
+    ``page_units``: Centimeters (defecto), Millimeters, Inches o Points.
+    """
+    return await _run_live_action(
+        "create_layout",
+        {"layout_name": layout_name, "map": map_name, "page_width": page_width, "page_height": page_height,
+         "page_units": page_units},
+        session_pid, timeout,
+    )
+
+
+@mcp.tool()
+async def add_map_surround(
+    layout_name: str,
+    surround_type: str,
+    layer: str | None = None,
+    map_name: str | None = None,
+    map_frame: str | None = None,
+    x: float | None = None,
+    y: float | None = None,
+    width: float | None = None,
+    height: float | None = None,
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Agrega leyenda, norte, barra de escala o tabla de atributos a un layout existente, en la sesion EN
+    VIVO de ArcGIS Pro. Requiere el puente activo y que el layout ya tenga un marco de mapa (create_arcgis_layout).
+
+    * ``surround_type``: "legend", "north_arrow", "scale_bar" o "table".
+    * ``layer``: obligatorio solo para "table" (la capa cuya tabla de atributos se muestra).
+    * ``map_frame``: nombre del marco de mapa destino si el layout tiene mas de uno; por defecto el primero.
+    * ``x``/``y``/``width``/``height``: posicion y tamano en pagina (unidades del layout); si se omiten se
+      usa una posicion por defecto razonable segun el tipo.
+    """
+    return await _run_live_action(
+        "add_map_surround",
+        {"layout_name": layout_name, "surround_type": surround_type, "layer": layer, "map": map_name,
+         "map_frame": map_frame, "x": x, "y": y, "width": width, "height": height},
+        session_pid, timeout,
+    )
+
+
+@mcp.tool()
+async def add_layout_text(
+    layout_name: str,
+    text: str,
+    x: float | None = None,
+    y: float | None = None,
+    font_size: float = 18.0,
+    text_color: list[int] | None = None,
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Agrega un texto libre (titulo, nota, mensaje) a un layout existente, en la sesion EN VIVO de
+    ArcGIS Pro. Requiere el puente activo. Sin ``x``/``y`` se ubica centrado cerca del borde superior.
+    """
+    return await _run_live_action(
+        "add_layout_text",
+        {"layout_name": layout_name, "text": text, "x": x, "y": y, "font_size": font_size, "text_color": text_color},
+        session_pid, timeout,
+    )
+
+
+@mcp.tool()
+async def add_map_grid(
+    layout_name: str,
+    grid_spacing: float,
+    grid_type: str = "measured",
+    grid_name: str | None = None,
+    map_frame: str | None = None,
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Agrega una grilla de coordenadas o graticula al marco de mapa de un layout existente, en la sesion
+    EN VIVO de ArcGIS Pro. Requiere el puente activo y que el layout ya tenga un marco de mapa
+    (create_arcgis_layout).
+
+    * ``grid_type``: "measured" (grilla en el sistema de coordenadas proyectado del mapa, por defecto) o
+      "graticule" (lineas de latitud/longitud).
+    * ``grid_spacing``: intervalo entre lineas, en unidades del mapa (measured) o grados (graticule).
+    * ``map_frame``: nombre del marco de mapa destino si el layout tiene mas de uno; por defecto el primero.
+    """
+    return await _run_live_action(
+        "add_map_grid",
+        {"layout_name": layout_name, "grid_type": grid_type, "grid_spacing": grid_spacing,
+         "grid_name": grid_name, "map_frame": map_frame},
+        session_pid, timeout,
+    )
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def close_arcgis_pro(
+    save: bool = False, confirm: bool = False, session_pid: int | None = None, timeout: float = 30.0
+) -> dict[str, Any]:
+    """Cierra ArcGIS Pro (la sesion con el puente activo).
+
+    Requiere ``confirm=true``: corta la sesion del usuario de inmediato, sin mas avisos. Usa
+    ``save=true`` para guardar el proyecto abierto justo antes de cerrar.
+    """
+    if not confirm:
+        return {
+            "status": "confirmation_required",
+            "message": "Esto cierra ArcGIS Pro de inmediato. Vuelve a llamar con confirm=true "
+                       "(anade save=true para guardar antes de cerrar).",
+        }
+    return await _run_live_action("close_pro", {"save": save}, session_pid, timeout)
 
 
 # ---------------------------------------------------------------------------
