@@ -162,6 +162,71 @@ def test_list_arcpy_toolboxes_delegates_to_worker(monkeypatch, allowed_root):
     assert calls[0][0] == "list_toolbox_members"
 
 
+def test_search_arcpy_tools_delegates_to_worker(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"query": "buffer", "total": 1, "matches": []})
+    outcome = asyncio.run(server.search_arcpy_tools(query="buffer"))
+    assert outcome["status"] == "ok"
+    assert calls[0] == ("curated:search_tools", {"query": "buffer"}, 60.0)
+
+
+def test_define_raster_projection_resuelve_ruta_y_llama_al_worker(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"raster_path": "img.tif", "spatial_reference": "4326"})
+    raster = allowed_root / "img.tif"
+    outcome = asyncio.run(server.define_raster_projection(raster_path=str(raster), spatial_reference="4326"))
+    assert outcome["status"] == "ok"
+    action, params, _ = calls[0]
+    assert action == "curated:define_raster_projection"
+    assert params["raster_path"] == str(raster.resolve())
+
+
+def test_georeference_raster_resuelve_rutas_y_pasa_puntos_de_control(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"out_path": "b.tif"})
+    in_raster = allowed_root / "a.tif"
+    out_raster = allowed_root / "b.tif"
+    outcome = asyncio.run(
+        server.georeference_raster(
+            in_path=str(in_raster), out_path=str(out_raster),
+            source_control_points=[[0, 0], [10, 0], [0, 10]],
+            target_control_points=[[100, 200], [110, 200], [100, 210]],
+        )
+    )
+    assert outcome["status"] == "ok"
+    action, params, _ = calls[0]
+    assert action == "curated:georeference_raster"
+    assert params["in_path"] == str(in_raster.resolve()) and params["out_path"] == str(out_raster.resolve())
+    assert params["source_control_points"] == [[0, 0], [10, 0], [0, 10]]
+
+
+def test_repair_data_sources_resuelve_proyecto_y_ruta_nueva(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"still_broken": [], "repaired": True})
+    project = allowed_root / "p.aprx"
+    new_path = allowed_root / "datos"
+    outcome = asyncio.run(
+        server.repair_data_sources(project_path=str(project), old_path="D:/movido", new_path=str(new_path))
+    )
+    assert outcome["status"] == "ok"
+    action, params, _ = calls[0]
+    assert action == "curated:repair_data_sources"
+    assert params["project_path"] == str(project.resolve())
+    assert params["new_path"] == str(new_path.resolve())
+    assert params["old_path"] == "D:/movido"
+
+
+def test_repair_data_sources_respeta_pathguard_en_new_path(monkeypatch, allowed_root, tmp_path_factory):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"still_broken": []})
+    fuera = tmp_path_factory.mktemp("fuera") / "datos"
+    outcome = asyncio.run(
+        server.repair_data_sources(project_path=str(allowed_root / "p.aprx"), old_path="D:/x", new_path=str(fuera))
+    )
+    assert outcome["status"] == "error" and outcome["error_type"] == "PathAccessError"
+    assert calls == []
+
+
 # ---------------------------------------------------------------- cargar capas en ArcGIS Pro
 
 
@@ -314,3 +379,117 @@ def test_rutas_planas_no_pasan_por_arcpy_para_resolver(monkeypatch, allowed_root
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"added": [{"data": "d", "layer": "L"}], "errors": []})
     asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "zona.shp")]))
     assert calls == []
+
+
+# ---------------------------------------------------------------- simbologia, etiquetas, guardar, layout, cerrar
+
+
+def test_zoom_to_layer_envia_accion_al_puente(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layer": "Zona", "errors": []})
+    out = asyncio.run(server.zoom_to_layer(layer="Zona"))
+    assert out == {"status": "ok", "result": {"ok": True, "layer": "Zona", "errors": []}}
+    assert sent == [("zoom_to_layer", {"layer": "Zona", "map": None}, 111)]
+
+
+def test_set_layer_symbology_envia_accion_al_puente_y_reporta_ok(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+
+    def submit_action(action, payload, pid=None):
+        sent.append((action, payload, pid))
+        return "r1"
+
+    monkeypatch.setattr(server.live_bridge, "submit_action", submit_action)
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layer": "Zona", "errors": []})
+    out = asyncio.run(server.set_layer_symbology(layer="Zona", fill_color=[255, 0, 0]))
+    assert out == {"status": "ok", "result": {"ok": True, "layer": "Zona", "errors": []}}
+    assert sent == [("set_symbology", {"layer": "Zona", "map": None, "fill_color": [255, 0, 0], "outline_color": None,
+                                        "outline_width": None, "field": None, "field_colors": None}, 111)]
+
+
+def test_set_layer_labels_reporta_error_si_el_add_in_devuelve_uno(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result",
+                         lambda rid, t: {"ok": False, "errors": [{"data": "", "error": "No se encontro la capa 'X'."}]})
+    out = asyncio.run(server.set_layer_labels(layer="X", label_field="nombre"))
+    assert out["status"] == "error" and out["error_type"] == "LiveBridgeError"
+    assert "No se encontro la capa" in out["message"]
+
+
+def test_acciones_en_vivo_sin_puente_devuelven_bridge_not_active(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path, alive=False)
+    out = asyncio.run(server.save_arcgis_project())
+    assert out["error_type"] == "BridgeNotActive" and "install-addin" in out["message"]
+
+
+def test_save_arcgis_project_y_create_arcgis_layout_envian_su_accion(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+
+    asyncio.run(server.save_arcgis_project())
+    asyncio.run(server.create_arcgis_layout(layout_name="Mapa A3", page_width=42.0, page_height=29.7))
+
+    assert sent[0] == ("save_project", {}, 111)
+    assert sent[1] == ("create_layout", {"layout_name": "Mapa A3", "map": None, "page_width": 42.0,
+                                          "page_height": 29.7, "page_units": "Centimeters"}, 111)
+
+
+def test_add_map_surround_envia_accion_al_puente(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layout": "Mapa A3", "errors": []})
+    out = asyncio.run(server.add_map_surround(layout_name="Mapa A3", surround_type="legend"))
+    assert out == {"status": "ok", "result": {"ok": True, "layout": "Mapa A3", "errors": []}}
+    assert sent == [("add_map_surround", {"layout_name": "Mapa A3", "surround_type": "legend", "layer": None,
+                                           "map": None, "map_frame": None, "x": None, "y": None,
+                                           "width": None, "height": None}, 111)]
+
+
+def test_add_layout_text_envia_accion_al_puente(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+    out = asyncio.run(server.add_layout_text(layout_name="Mapa A3", text="Zona de estudio"))
+    assert out["status"] == "ok"
+    assert sent == [("add_layout_text", {"layout_name": "Mapa A3", "text": "Zona de estudio", "x": None, "y": None,
+                                          "font_size": 18.0, "text_color": None}, 111)]
+
+
+def test_add_map_grid_envia_accion_al_puente(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+    out = asyncio.run(server.add_map_grid(layout_name="Mapa A3", grid_spacing=1000.0, grid_type="graticule"))
+    assert out["status"] == "ok"
+    assert sent == [("add_map_grid", {"layout_name": "Mapa A3", "grid_type": "graticule", "grid_spacing": 1000.0,
+                                       "grid_name": None, "map_frame": None}, 111)]
+
+
+def test_close_arcgis_pro_exige_confirm_antes_de_enviar_nada(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+
+    out = asyncio.run(server.close_arcgis_pro())
+    assert out["status"] == "confirmation_required" and sent == []
+
+    out = asyncio.run(server.close_arcgis_pro(confirm=True, save=True))
+    assert out["status"] == "ok" and sent == [("close_pro", {"save": True}, 111)]
+
+
+def test_puente_con_timeout_en_accion_en_vivo_da_bridgetimeout(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: None)
+    out = asyncio.run(server.save_arcgis_project())
+    assert out["error_type"] == "BridgeTimeout"

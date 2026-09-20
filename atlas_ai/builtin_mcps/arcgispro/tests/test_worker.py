@@ -137,6 +137,63 @@ def test_curated_export_layout():
     assert result == {"exported_to": "out.pdf", "format": "PDF"}
 
 
+def test_curated_search_tools_encuentra_por_nombre_y_doc():
+    result = worker.curated_search_tools(fake_arcpy, {"query": "buffer"})
+    names = {(m["toolbox"], m["tool_name"]) for m in result["matches"]}
+    assert ("analysis", "Buffer") in names
+
+
+def test_curated_search_tools_exige_query():
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_search_tools(fake_arcpy, {"query": "  "})
+
+
+def test_curated_repair_data_sources_reporta_lo_que_sigue_roto():
+    result = worker.curated_repair_data_sources(
+        fake_arcpy, {"project_path": "p.aprx", "old_path": "C:/nada", "new_path": "C:/tampoco"}
+    )
+    assert result == {"still_broken": [{"map": "Map", "layer": "parcels"}], "repaired": False}
+
+
+def test_curated_repair_data_sources_repara_y_guarda():
+    result = worker.curated_repair_data_sources(
+        fake_arcpy, {"project_path": "p.aprx", "old_path": "C:/old", "new_path": "C:/new"}
+    )
+    assert result == {"still_broken": [], "repaired": True}
+
+
+def test_curated_define_raster_projection():
+    result = worker.curated_define_raster_projection(
+        fake_arcpy, {"raster_path": "img.tif", "spatial_reference": "4326"}
+    )
+    assert result == {"raster_path": "img.tif", "spatial_reference": "4326"}
+
+
+def test_curated_georeference_raster_exige_al_menos_3_puntos_pareados():
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_georeference_raster(
+            fake_arcpy,
+            {
+                "in_path": "a.tif", "out_path": "b.tif",
+                "source_control_points": [[0, 0], [1, 1]],
+                "target_control_points": [[0, 0], [1, 1]],
+            },
+        )
+
+
+def test_curated_georeference_raster_llama_warp_y_define_projection_opcional():
+    result = worker.curated_georeference_raster(
+        fake_arcpy,
+        {
+            "in_path": "a.tif", "out_path": "b.tif",
+            "source_control_points": [[0, 0], [10, 0], [0, 10]],
+            "target_control_points": [[100, 200], [110, 200], [100, 210]],
+            "spatial_reference": "32718",
+        },
+    )
+    assert result == {"out_path": "b.tif"}
+
+
 def test_curated_export_layout_rejects_unknown_format():
     with pytest.raises(worker.ArcpyDispatchError):
         worker.curated_export_layout(

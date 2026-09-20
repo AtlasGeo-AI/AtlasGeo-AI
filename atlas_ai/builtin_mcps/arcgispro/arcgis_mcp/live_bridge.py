@@ -49,18 +49,31 @@ def alive(pid: int | None = None) -> bool:
     return heartbeat(pid) is not None
 
 
-def submit(paths: list[str], map_name: str | None = None, layer_names: list[str] | None = None, zoom: bool = True,
-           pid: int | None = None) -> str:
+def submit_action(action: str, payload: dict[str, Any], pid: int | None = None) -> str:
+    """Encola una peticion generica ``{"action": ..., ...payload}`` para el add-in.
+
+    El add-in (``Module1.HandleAsync``) despacha por ``action``: ``load_layers`` (compat, ver
+    ``submit``), ``set_symbology``, ``set_labels``, ``save_project``, ``create_layout``, ``close_pro``.
+    """
     folder = bridge_dir() / "queue"
     folder.mkdir(parents=True, exist_ok=True)
     request_id = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
-    payload = {"paths": paths, "map": map_name, "layer_names": layer_names or [], "zoom": zoom}
+    body: dict[str, Any] = {"action": action, **payload}
     if pid is not None:
-        payload["pid"] = pid
+        body["pid"] = pid
     tmp = folder / f"{request_id}.tmp"
-    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     tmp.replace(folder / f"{request_id}.json")     # atomico: el add-in solo ve archivos completos
     return request_id
+
+
+def submit(paths: list[str], map_name: str | None = None, layer_names: list[str] | None = None, zoom: bool = True,
+           pid: int | None = None) -> str:
+    return submit_action(
+        "load_layers",
+        {"paths": paths, "map": map_name, "layer_names": layer_names or [], "zoom": zoom},
+        pid=pid,
+    )
 
 
 def wait_result(request_id: str, timeout: float = 30.0, poll: float = 0.4) -> dict[str, Any] | None:
