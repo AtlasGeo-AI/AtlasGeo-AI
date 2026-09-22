@@ -24,6 +24,13 @@ class ManagedProcess:
 
     MAX_RESTARTS = 3
     TERMINATION_TIMEOUT = 5.0
+    # Límite del StreamReader de stdout. El default de asyncio (2**16 = 64 KiB)
+    # revienta con backends que devuelven catálogos grandes en una sola línea
+    # JSON-RPC (p. ej. list_arcpy_toolboxes de arcgispro, cientos de tools):
+    # readline() lanza "Separator is found, but chunk is longer than limit",
+    # el reader task muere y la conexión queda "Connection closed" para
+    # siempre (incluso health_check) hasta reiniciar el gateway.
+    STDOUT_LIMIT = 16 * 1024 * 1024  # 16 MiB
 
     def __init__(self, spec: ServerSpec, logger: Any) -> None:
         self.spec = spec
@@ -59,6 +66,7 @@ class ManagedProcess:
             cwd=str(self.spec.cwd),
             env=env,
             creationflags=creationflags,
+            limit=self.STDOUT_LIMIT,
         )
         self.logger.info(f"[gateway] '{self.spec.name}' up (pid={self.pid})")
 

@@ -915,20 +915,55 @@ def _cmd_memory_save(args) -> None:
 
 
 def _cmd_gateway(args) -> None:
-    {"status": _cmd_gateway_status}[args.gateway_cmd](args)
+    {"status": _cmd_gateway_status, "stop": _cmd_gateway_stop}[args.gateway_cmd](args)
+
+
+def _probe_daemon_status() -> dict | None:
+    """Sonda síncrona al daemon compartido (comando de control 'status');
+    None si no hay ninguno vivo en el puerto configurado."""
+    import asyncio
+
+    from atlas_ai.gateway import daemon as gw_daemon
+
+    async def _probe():
+        return await gw_daemon.send_control_command(
+            gw_daemon.daemon_port(), {"cmd": "status"}
+        )
+
+    try:
+        return asyncio.run(_probe())
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _cmd_gateway_status(_args) -> None:
-    """Backends, llamadas en ejecución, jobs y actividad reciente.
+    """Daemon compartido (vivo/clientes) + backends, llamadas en ejecución,
+    jobs y actividad reciente.
 
     El gateway (atlas-gateway) corre en un proceso separado de esta CLI, sin
     memoria compartida (ver obsidian/AtlasAI/Memoria/errores_frecuentes.md) —
-    por eso esto LEE el JSONL de eventos (core/activity_store.py).
+    por eso la parte de backends/actividad LEE el JSONL de eventos
+    (core/activity_store.py); la parte de "daemon compartido" sí es una sonda
+    en vivo (TCP local) porque para eso existe (ver gateway/daemon.py).
     """
     from atlas_ai.tools.gateway_activity import gateway_activity
 
     ux.enable_ansi()
     print(ux.rule("Gateway — estado"))
+
+    daemon_status = _probe_daemon_status()
+    if daemon_status:
+        uptime_s = daemon_status.get("uptime_s")
+        uptime = f", arriba {uptime_s:.0f}s" if isinstance(uptime_s, (int, float)) else ""
+        print(
+            ux.ok(
+                f"Daemon compartido activo (pid={daemon_status.get('pid')}, "
+                f"{daemon_status.get('clients', 0)} cliente(s) conectado(s){uptime})"
+            )
+        )
+    else:
+        print(ux.warn("Sin daemon compartido vivo (se arranca solo con la próxima ventana que conecte)."))
+
     data = gateway_activity()
     backends = data["backends"]
 
@@ -976,6 +1011,48 @@ def _cmd_gateway_status(_args) -> None:
     for a in activity[:15]:
         mark = "✓" if a["state"] == "ok" else ("⛔" if a["state"] == "circuito abierto" else "✗")
         print(f"  {a['ts']}  {mark} {a['tool']:<28} -> {a['server']:<16} {a['duration_ms']:.0f} ms")
+    print()
+
+
+def _cmd_gateway_stop(_args) -> None:
+    """Apaga el daemon compartido del gateway (y con él, todos los backends).
+    Afecta a TODAS las ventanas conectadas -- sus relays se reconectarán
+    (y relanzarán el daemon) en la siguiente llamada a una tool."""
+    import asyncio
+
+    from atlas_ai.gateway import daemon as gw_daemon
+
+    ux.enable_ansi()
+    port = gw_daemon.daemon_port()
+
+    async def _stop():
+        return await gw_daemon.send_control_command(port, {"cmd": "stop"})
+
+    response = asyncio.run(_stop())
+    if response and response.get("ok"):
+        print(ux.ok("Señal de apagado enviada al daemon compartido."))
+        print()
+        return
+
+    # El puerto de control no respondió: fallback best-effort con el PID del
+    # lock file (puede estar obsoleto si el daemon ya murió solo).
+    lock = gw_daemon.read_lock_file()
+    if not lock:
+        print(ux.warn("No hay ningún daemon compartido corriendo."))
+        print()
+        return
+
+    pid = lock.get("pid")
+    print(ux.warn(f"El daemon no respondió por el puerto {port}; forzando cierre del pid={pid}."))
+    try:
+        import os
+        import signal as _signal
+
+        os.kill(pid, _signal.SIGTERM)
+        print(ux.ok(f"Señal enviada al pid={pid}."))
+    except (OSError, ProcessLookupError, TypeError) as exc:
+        print(ux.err(f"No se pudo cerrar el pid={pid}: {exc}"))
+    gw_daemon.remove_lock_file()
     print()
 
 
