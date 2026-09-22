@@ -256,7 +256,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     gw = sub.add_parser("gateway", help="Estado del gateway (backends conectados + actividad reciente)")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
-    gw_sub.add_parser("status", help="Backends up/down + últimas llamadas (desde el registro de eventos)")
+    gw_sub.add_parser("status", help="Daemon compartido (vivo/clientes) + backends up/down + últimas llamadas")
+    gw_sub.add_parser("stop", help="Apaga el daemon compartido del gateway (y sus backends)")
 
     return p
 

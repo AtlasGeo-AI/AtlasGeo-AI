@@ -23,6 +23,7 @@ from atlas_ai.core.event_bus import EventBus
 from atlas_ai.core.job_orchestrator import JobOrchestrator
 from atlas_ai.gateway.client import BackendClient
 from atlas_ai.gateway.config import get_server_registry
+from atlas_ai.gateway import daemon
 from atlas_ai.gateway.local_tools import build_local_tools
 from atlas_ai.gateway.process import ManagedProcess
 from atlas_ai.gateway.router import Router
@@ -261,8 +262,11 @@ class Gateway:
 
     # ------------------------------------------------------ Servidor MCP
 
-    async def serve(self) -> None:
-        """Expone el gateway como servidor MCP stdio (FastMCP)."""
+    async def serve_stdio(self) -> None:
+        """Expone el gateway como servidor MCP stdio directo (FastMCP): un
+        proceso = todos los backends. Usado en modo daemon (ATLAS_GATEWAY_ROLE
+        no aplica ahí, ver daemon.run_daemon) y en el escape hatch
+        ATLAS_GATEWAY_NO_DAEMON=1 (ver main())."""
         mcp = GatewayFastMCP(self.router)
         self.logger.info(
             f"[gateway] AtlasAI Gateway listo: {len(self.router.routes)} herramientas, "
@@ -288,7 +292,10 @@ class Gateway:
 # ---------------------------------------------------------------------------
 
 
-def main() -> None:
+def _run_single_process() -> None:
+    """Comportamiento previo al daemon compartido: un proceso = todos los
+    backends + servidor MCP directo por stdio. Escape hatch de depuración
+    (ATLAS_GATEWAY_NO_DAEMON=1) -- nunca se usa por defecto."""
     gw = Gateway()
     shutdown_event = asyncio.Event()
 
@@ -301,7 +308,7 @@ def main() -> None:
 
     async def _run() -> None:
         await gw.start_backends()
-        serve_task = asyncio.create_task(gw.serve())
+        serve_task = asyncio.create_task(gw.serve_stdio())
         await shutdown_event.wait()
         serve_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -315,6 +322,83 @@ def main() -> None:
             t.cancel()
         loop.run_until_complete(loop.shutdown_asyncgens())
         loop.close()
+
+
+async def _run_daemon_process(port: int) -> None:
+    """Intenta GANAR el bind del puerto compartido (rápido: milisegundos, ver
+    daemon.run_daemon) y, si lo gana, arranca los backends UNA vez y sirve N
+    sesiones MCP concurrentes. SIGINT/SIGTERM disparan el apagado ordenado
+    (backends incluidos).
+
+    Si PIERDE la carrera (DaemonPortTaken: otro proceso ya es el daemon, algo
+    normal cuando dos ventanas arrancan casi a la vez) NO hay nada que
+    limpiar -- el bind es lo primero que se intenta, antes de tocar cualquier
+    backend -- así que simplemente sigue como un relay normal contra quien
+    ganó."""
+    gw = Gateway()
+    shutdown_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(NotImplementedError):
+            loop.add_signal_handler(sig, shutdown_event.set)
+
+    daemon_task = asyncio.create_task(daemon.run_daemon(gw, port))
+    shutdown_waiter = asyncio.create_task(shutdown_event.wait())
+    done, pending = await asyncio.wait(
+        {daemon_task, shutdown_waiter}, return_when=asyncio.FIRST_COMPLETED
+    )
+    if shutdown_waiter in done and not daemon_task.done():
+        daemon_task.cancel()
+    for task in pending:
+        task.cancel()
+
+    if daemon_task in done and not daemon_task.cancelled() and daemon_task.exception() is not None:
+        exc = daemon_task.exception()
+        if isinstance(exc, daemon.DaemonPortTaken):
+            gw.logger.info(f"[gateway] {exc}; este proceso sigue como relay")
+            await _run_relay_process(port)
+            return
+        raise exc
+
+    with contextlib.suppress(BaseException):
+        await daemon_task
+
+
+async def _run_relay_process(port: int) -> None:
+    """Rol por defecto de cada ventana de un cliente LLM: NO toca backends,
+    solo reenvía MCP entre su stdio y el daemon compartido (arrancándolo
+    desacoplado si todavía no existe). Ver daemon.run_relay."""
+    if not await daemon.probe_daemon(port):
+        daemon.spawn_detached_daemon(port)
+        if not await daemon.wait_for_daemon(port):
+            raise RuntimeError(
+                f"[gateway] no se pudo arrancar el daemon compartido en el puerto "
+                f"{port} a tiempo; revisa ~/.atlasai/logs/gateway.log"
+            )
+    await daemon.run_relay(port)
+
+
+def main() -> None:
+    if daemon.no_daemon_mode():
+        _run_single_process()
+        return
+
+    port = daemon.daemon_port()
+    is_daemon_role = os.getenv(daemon.ENV_ROLE, "").strip().lower() == "daemon"
+    try:
+        if is_daemon_role:
+            asyncio.run(_run_daemon_process(port))
+        else:
+            asyncio.run(_run_relay_process(port))
+    except Exception:
+        # El rol daemon corre DESACOPLADO (stderr a DEVNULL, ver
+        # daemon.spawn_detached_daemon): sin esto, un crash inesperado sería
+        # invisible por completo. Se deja constancia en gateway.log antes de
+        # que el proceso muera, y se relanza para que main() imprima el
+        # traceback normal en stderr si hay consola (rol relay).
+        with contextlib.suppress(Exception):
+            logger.exception(f"[gateway] proceso terminó con error (rol daemon={is_daemon_role})")
+        raise
 
 
 if __name__ == "__main__":

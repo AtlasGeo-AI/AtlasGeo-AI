@@ -97,6 +97,20 @@ def logs_dir() -> Path:
     return user_home() / "logs"
 
 
+def gateway_dir() -> Path:
+    """Estado runtime del gateway compartido (~/.atlasai/gateway/): lock file
+    del daemon (pid/puerto/hora de arranque). No versionado, se crea bajo
+    demanda (no está en PROFILE_SUBDIRS porque solo existe mientras el daemon
+    corre)."""
+    return user_home() / "gateway"
+
+
+def gateway_lock_path() -> Path:
+    """Lock file informativo del daemon del gateway (pid, puerto, hora de
+    arranque). Ver atlas_ai/gateway/daemon.py."""
+    return gateway_dir() / "daemon.json"
+
+
 def workspace_dir() -> Path:
     return user_home() / "workspace"
 
