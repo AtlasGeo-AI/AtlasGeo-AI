@@ -6,7 +6,7 @@
 # DEPENDENCIES: [python-dotenv]
 # NOTA: Este script NO crea archivos ni carpetas. Solo imprime el JSON.
 #       MODO gateway (default): UN solo MCP -> atlas_ai/main.py (orquesta backends).
-#       MODO direct: los servidores individuales (qgis, spatialite, ...) por separado.
+#       MODO direct: los servidores individuales (qgis, obsidian, ...) por separado.
 # RUNNER venv (default): command = python del venv actual.
 # RUNNER uv: command = uv (run atlas_ai/main.py), resuelve el entorno del proyecto.
 # ==============================================================================
@@ -46,7 +46,6 @@ BUILTIN = REPO_ROOT / "atlas_ai" / "builtin_mcps"
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
     "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
-    "spatialite": {"path": BUILTIN / "spatialite" / "src" / "sqlite_mcp" / "server.py", "desc": "SpatiaLite / GeoPackage"},
     "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault read/write"},
 }
 
@@ -106,7 +105,7 @@ def _gateway_config(runner="venv"):
                     "LOGS_PATH": LOGS_PATH,
                     "PYTHONPATH": str(REPO_ROOT),
                 },
-                "description": "AtlasAI Gateway: orquesta qgis/spatialite/obsidian en un solo MCP",
+                "description": "AtlasAI Gateway: orquesta qgis/obsidian/spatial_db_* en un solo MCP",
             }
         }
     }
