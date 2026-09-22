@@ -97,17 +97,6 @@ def _server_dir(*parts: str) -> Path:
     return BASE_DIR.joinpath("atlas_ai", "builtin_mcps", *parts)
 
 
-def _spatialite_default_db() -> str:
-    """BD por defecto del MCP de SpatiaLite: SOLO si el usuario la define en .env.
-
-    No se elige ninguna BD automÃ¡ticamente (ni la primera registrada ni las de
-    los workspaces): esas se consultan con las tools locales del gateway
-    (spatial_db_* / workspace_catalog). Si SQLITE_DB_PATH estÃ¡ definido, el
-    MCP del tercero trabaja sobre esa BD Ãºnica; si no, se omite del registro.
-    """
-    return os.getenv("SQLITE_DB_PATH", "")
-
-
 def _postgis_configured() -> bool:
     """Â¿Hay credenciales PostGIS explÃ­citas en .env?
 
@@ -187,14 +176,12 @@ def get_server_registry() -> list[ServerSpec]:
     base_env = _base_env()
 
     qgis_src = _server_dir("qgis", "src", "mcp_qgis", "server.py")
-    spatialite_src = _server_dir("spatialite", "src", "spatialite_mcp", "server.py")
     postgis_src = _server_dir("postgis", "src", "postgis", "server.py")
     obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
     lidar_src = _server_dir("lidar", "server.py")
     remote_sensing_src = _server_dir("remote_sensing", "server.py")
     odm_src = _server_dir("odm", "server.py")
     obsidian_url, obsidian_token = _obsidian_creds()
-    spatialite_db = _spatialite_default_db()
     postgis_ready = _postgis_configured()
 
     servers = [
@@ -246,27 +233,6 @@ def get_server_registry() -> list[ServerSpec]:
             entry_check=odm_src,
         ),
     ]
-    # MCP de SpatiaLite (una sola BD por proceso): solo se registra si hay una
-    # SQLITE_DB_PATH explÃ­cita en .env. Sin ella, la funcionalidad espacial se
-    # cubre con las tools locales del gateway (spatial_db_* / workspace_catalog),
-    # que leen las BDs del proyecto directamente.
-    if spatialite_db:
-        servers.append(
-            ServerSpec(
-                name="spatialite",
-                command=python,
-                args=(str(spatialite_src),),
-                cwd=_server_dir("spatialite"),
-                env={
-                    **base_env,
-                    "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("spatialite")),
-                    "SQLITE_DB_PATH": spatialite_db,
-                },
-                description="SpatiaLite / GeoPackage / SQLite espacial (BD Ãºnica de .env)",
-                entry_check=spatialite_src,
-            )
-        )
-
     # MCP de PostGIS: solo si el usuario define credenciales en .env.
     if postgis_ready:
         servers.append(
@@ -336,7 +302,7 @@ def _dynamic_servers() -> list[ServerSpec]:
     ServerSpec para el gateway.
 
     'use mcp' filtra cuÃ¡les cargar: "*" carga todos los activos; una lista
-    concreta solo los nombrados. Los MCPs de fÃ¡brica (qgis, spatialite, obsidian)
+    concreta solo los nombrados. Los MCPs de fÃ¡brica (qgis, obsidian, ...)
     siempre se cargan.
     """
     try:

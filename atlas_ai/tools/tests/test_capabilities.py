@@ -41,7 +41,7 @@ def test_tools_in_source_lee_decoradores():
 
 def test_discover_tools_ve_los_mcp_reales():
     tools = cap.discover_tools()
-    assert {"qgis", "lidar", "remote_sensing", "postgis", "arcgispro", "odm", "spatialite"} <= set(tools)
+    assert {"qgis", "lidar", "remote_sensing", "postgis", "arcgispro", "odm"} <= set(tools)
     assert "canopy_height_model" in tools["lidar"] and "clip_points" in tools["lidar"]
     assert {"compute_spectral_index", "download_assets", "change_detection", "clip_raster"} <= set(tools["remote_sensing"])
     assert "run_processing" in tools["qgis"]

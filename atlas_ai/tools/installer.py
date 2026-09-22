@@ -268,19 +268,23 @@ def _install_spatialite_ext(yes: bool = False) -> dict[str, Any]:
 
 async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
     """Versión async del instalador (no bloquea el event loop del gateway)."""
+    from atlas_ai.gateway import spatial
     from atlas_ai.tools.config_store import AtlasConfig
 
-    # 1) Ya registrado en config y archivo válido -> no hacer nada.
+    # 1) Ya registrado en config Y carga de VERDAD (no solo que el archivo
+    # exista: a un .dll le pueden faltar dependencias -- ver spatial.py,
+    # spatialite_enabled() hace una prueba de carga real, no solo os.path).
     cfg_val = AtlasConfig().get_mod_spatialite()
-    if cfg_val:
-        p = Path(cfg_val)
-        if p.exists():
-            return {"estado": "ya_instalado", "ruta": cfg_val}
+    if cfg_val and Path(cfg_val).exists() and spatial.spatialite_enabled():
+        return {"estado": "ya_instalado", "ruta": cfg_val}
 
-    # 2) Binario ya presente en ~/.atlasai/binarios o rutas del SO -> registrar sin descargar.
+    # 2) Binario ya presente en ~/.atlasai/binarios o rutas del SO -> verificar que
+    # cargue de verdad antes de registrarlo (un .dll puede existir con dependencias
+    # rotas/faltantes -- ver verify_extension_loads) y, si no, seguir buscando/descargar.
     found = _find_spatialite_lib()
-    if found:
+    if found and spatial.verify_extension_loads(found):
         saved = AtlasConfig().set_mod_spatialite(str(Path(found).parent))
+        spatial.reset_spatialite_check_cache()
         return {"estado": "detectado", "ruta": found, "dir": str(Path(found).parent), "config": saved}
 
     if _is_win():
@@ -312,6 +316,7 @@ async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
             "Define MOD_SPATIALITE en .env con la ruta exacta.",
         }
     saved = AtlasConfig().set_mod_spatialite(str(Path(found).parent))
+    spatial.reset_spatialite_check_cache()
     return {"estado": "instalado", "ruta": found, "config": saved, "gestor": manager["cmd"]}
 
 
@@ -347,20 +352,22 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     import subprocess
     import urllib.request
 
+    from atlas_ai.gateway import spatial
     from atlas_ai.paths import binarios_dir
     from atlas_ai.tools.config_store import AtlasConfig
 
     dest_dir = binarios_dir()
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Verificar si ya existe mod_spatialite.dll en binarios_dir
+    # 1. Verificar si ya existe mod_spatialite.dll en binarios_dir Y carga de verdad.
     existing_dll = next(
         (p for p in dest_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".dll"
          and p.name.lower().startswith("mod_spatialite")),
         None,
     )
-    if existing_dll:
+    if existing_dll and spatial.verify_extension_loads(str(existing_dll)):
         saved = AtlasConfig().set_mod_spatialite(str(existing_dll.parent))
+        spatial.reset_spatialite_check_cache()
         return {
             "estado": "detectado_local",
             "ruta": str(existing_dll),
@@ -444,8 +451,16 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     )
     if dll is None:
         return {"estado": "sin_binario", "dir": str(dest_dir)}
+    if not spatial.verify_extension_loads(str(dll)):
+        return {
+            "estado": "descarga_no_carga",
+            "ruta": str(dll),
+            "detalle": "El .dll se descomprimió pero no carga (¿descarga corrupta o "
+            "incompleta?). Borra la carpeta y reintenta 'atlas-ai install spatialite'.",
+        }
 
     saved = AtlasConfig().set_mod_spatialite(str(dll.parent))
+    spatial.reset_spatialite_check_cache()
     return {"estado": "instalado", "ruta": str(dll), "dir": str(dll.parent), "config": saved}
 
 

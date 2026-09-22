@@ -410,10 +410,53 @@ SPATIAL_DB_QUERY_SCHEMA = {
             "minimum": 1,
             "maximum": 500,
             "default": 20,
-            "description": "Número máximo de filas devueltas.",
+            "description": "Número máximo de filas devueltas (aplicado en SQL, no trae la tabla entera a memoria).",
+        },
+        "attach": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": (
+                "Para JOIN entre varias BDs en una sola consulta: mapa {alias: nombre_registrado_o_ruta}. "
+                "Cada BD queda disponible como '<alias>.<tabla>' dentro del SQL. "
+                "Ej: attach={'ref': 'catastro'} y luego 'SELECT a.*, r.nombre FROM main.parcelas a "
+                "JOIN ref.distritos r ON ST_Intersects(a.geom, r.geom)'."
+            ),
         },
     },
     "required": ["db", "sql"],
+}
+
+SPATIAL_DB_CREATE_INDEX_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {"type": "string", "description": "Nombre registrado o ruta a la BD."},
+        "table": {"type": "string", "description": "Tabla a indexar."},
+        "column": {"type": "string", "description": "Columna a indexar."},
+        "spatial": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Si true, crea un indice espacial R-Tree (critico para ST_Intersects/ST_Contains/etc. "
+                "en tablas grandes) sobre 'column' como columna de geometria. Si false, crea un indice "
+                "B-Tree normal (para WHERE/JOIN/ORDER BY sobre columnas alfanumericas)."
+            ),
+        },
+    },
+    "required": ["db", "table", "column"],
+}
+
+SPATIAL_DB_EXTENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {"type": "string", "description": "Nombre registrado o ruta a la BD."},
+        "table": {"type": "string", "description": "Tabla/capa a inspeccionar."},
+        "geom_column": {
+            "type": "string",
+            "default": "geom",
+            "description": "Columna de geometria (default 'geom').",
+        },
+    },
+    "required": ["db", "table"],
 }
 
 POSTGIS_LIST_SCHEMA = {"type": "object"}
@@ -1227,6 +1270,7 @@ async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
             tuple(args.get("params") or []),
             is_select=True,
             limit=args.get("limit", 20),
+            attach=args.get("attach") or None,
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] spatial_db_query fallo: {exc}")
@@ -1243,6 +1287,35 @@ async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
             {"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}
         ],
     }
+
+
+async def _handle_spatial_db_create_index(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        if args.get("spatial"):
+            payload = await spatial.create_spatial_index(db_path, args["table"], args["column"])
+        else:
+            payload = await spatial.create_index(db_path, args["table"], args["column"])
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_create_index fallo: {exc}")
+    payload["db"] = args["db"]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_extent(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        payload = await spatial.layer_extent(db_path, args["table"], args.get("geom_column", "geom"))
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_extent fallo: {exc}")
+    payload["db"] = args["db"]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_postgis_list(args: dict[str, Any]) -> dict[str, Any]:
@@ -1704,11 +1777,41 @@ def build_local_tools(
                     "Ejecuta una consulta de LECTURA sobre una BD espacial (SpatiaLite/GeoPackage)"
                     " por NOMBRE registrado o RUTA directa. Habilita funciones ST_* si "
                     "mod_spatialite está disponible. Para geometrías usa ST_AsGeoJSON(geom) o "
-                    "ST_AsText(geom). Solo SELECT/WITH/PRAGMA (nunca escribe)."
+                    "ST_AsText(geom). Solo SELECT/WITH/PRAGMA (nunca escribe). El límite se aplica "
+                    "en SQL (nunca trae la tabla entera a memoria): seguro para tablas grandes. Usa "
+                    "'attach' para JOIN entre varias BDs registradas en una sola consulta."
                 ),
                 inputSchema=SPATIAL_DB_QUERY_SCHEMA,
             ),
             lambda args: _handle_spatial_db_query(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_create_index",
+                description=(
+                    "Crea un índice sobre una tabla de una BD espacial (por NOMBRE registrado o RUTA). "
+                    "spatial=false: índice B-Tree normal para WHERE/JOIN/ORDER BY (columnas "
+                    "alfanuméricas). spatial=true: índice espacial R-Tree sobre una columna de "
+                    "geometría -- IMPRESCINDIBLE antes de correr ST_Intersects/ST_Contains/etc. sobre "
+                    "tablas de miles o millones de registros, si no ya existe. Operación segura "
+                    "(IF NOT EXISTS, no toca datos, reversible con DROP INDEX)."
+                ),
+                inputSchema=SPATIAL_DB_CREATE_INDEX_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_create_index(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_extent",
+                description=(
+                    "Calcula el bounding box (extent) de una capa de una BD espacial: WKT y "
+                    "[minx, miny, maxx, maxy]. Útil para conocer el área de un dataset antes de "
+                    "cruzarlo con otro, definir un zoom/mapa, o validar que una carga de datos cayó "
+                    "en el lugar esperado."
+                ),
+                inputSchema=SPATIAL_DB_EXTENT_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_extent(args),
         ),
         (
             Tool(

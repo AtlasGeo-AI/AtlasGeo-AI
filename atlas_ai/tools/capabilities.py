@@ -92,7 +92,7 @@ CATALOG: tuple[_T, ...] = (
     ("bases_de_datos", "Validar y reparar geometrías en PostGIS", ("validar", "reparar", "geometrias", "postgis"), "postgis", "validate_and_fix_geometries", ""),
     ("bases_de_datos", "Reproyectar una columna de geometría", ("reproyectar", "columna", "srid", "postgis"), "postgis", "reproject_geometry_column", ""),
     ("bases_de_datos", "Crear un índice espacial", ("indice espacial", "gist", "rtree", "rendimiento"), "postgis", "create_spatial_index", ""),
-    ("bases_de_datos", "Consultar SpatiaLite/GeoPackage", ("spatialite", "geopackage", "gpkg", "sqlite"), "spatialite", "execute_read_query", ""),
+    ("bases_de_datos", "Consultar SpatiaLite/GeoPackage", ("spatialite", "geopackage", "gpkg", "sqlite"), None, None, "Cubierto por spatial_db_query/spatial_db_schema/spatial_db_create_index/spatial_db_extent (tools nativas del gateway, no un MCP separado -- discover_tools() no las ve porque no vienen de un builtin_mcps/*/server.py escaneable)"),
     ("bases_de_datos", "Importar un shapefile/GeoJSON a PostGIS o SpatiaLite", ("importar", "cargar", "shapefile", "shp", "geojson", "base de datos"), None, None, "GAP: falta tool import_vector (hoy requiere script)"),
 )
 
@@ -104,7 +104,6 @@ _SERVER_FILES: dict[str, tuple[str, ...]] = {
     "metashape": ("metashape", "server.py"),
     "arcgispro": ("arcgispro", "arcgis_mcp", "server.py"),
     "postgis": ("postgis", "src", "postgis", "server.py"),
-    "spatialite": ("spatialite", "src", "spatialite_mcp", "server.py"),
 }
 
 
