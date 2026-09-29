@@ -62,6 +62,8 @@ CATALOG: tuple[_T, ...] = (
     # --- LiDAR
     ("lidar", "Inspeccionar una nube LAS/LAZ (puntos, clases, CRS, bounds)", ("las", "laz", "informacion", "metadatos", "nube de puntos"), "lidar", "las_info", ""),
     ("lidar", "Clasificar el suelo de una nube de puntos", ("clasificar", "suelo", "ground", "smrf"), "lidar", "classify_ground", ""),
+    ("lidar", "Clasificar una nube LiDAR con machine learning (suelo, vegetación, edificios, ruido) sin calibrar umbrales", ("clasificar", "machine learning", "ml", "edificios", "vegetacion", "automatico"), "lidar", "classify_ml", "model='auto'|nombre"),
+    ("lidar", "Entrenar un modelo de clasificación LiDAR con nubes ya clasificadas", ("entrenar", "modelo", "machine learning", "supervisado"), "lidar", "train_lidar_model", ""),
     ("lidar", "Generar DTM o DSM desde una nube LAS/LAZ", ("dtm", "dsm", "dem", "modelo de elevacion", "terreno"), "lidar", "generate_dem", "surface='dtm'|'dsm'"),
     ("lidar", "Modelo de altura del dosel (CHM) y cobertura vegetal", ("chm", "altura", "dosel", "vegetacion", "arboles", "canopy"), "lidar", "canopy_height_model", "requiere suelo clasificado"),
     ("lidar", "Densidad de puntos por m2", ("densidad", "puntos", "calidad"), "lidar", "point_density", ""),
@@ -83,6 +85,10 @@ CATALOG: tuple[_T, ...] = (
     ("fotogrametria", "Ver el log de una tarea ODM (diagnosticar fallos)", ("log", "diagnostico", "fallo", "odm", "salida"), "odm", "get_task_output", ""),
     ("fotogrametria", "Procesar fotos con Agisoft Metashape (ortomosaico, DEM, nube)", ("metashape", "agisoft", "fotogrametria", "ortomosaico", "dem", "fotos"), "metashape", "process_photos", "primero metashape_check; luego get_job_status"),
     ("fotogrametria", "Consultar o cancelar un job de Metashape", ("metashape", "job", "progreso", "cancelar"), "metashape", "get_job_status", "cancel_job para detenerlo"),
+    # --- ENVI (teledeteccion nativa)
+    ("teledeteccion", "Buscar una tarea nativa de ENVI (clasificacion, indices, pansharpening, atmosferica...)", ("envi", "tarea envi", "clasificacion", "isodata", "pansharpening"), "envi", "search_envi_tasks", "luego get_envi_task_details y run_envi_task"),
+    ("teledeteccion", "Ejecutar una tarea de ENVI sobre un raster", ("envi", "ejecutar", "clasificar", "flaash", "indice espectral envi"), "envi", "run_envi_task", "primero envi_check; ~30 s de arranque por llamada"),
+    ("teledeteccion", "Codigo IDL/ENVI a medida (ROIs, clasificadores, API de objetos)", ("idl", "envi", "roi", "script idl"), "envi", "run_idl_code", "solo si ninguna ENVITask lo cubre"),
     # --- Bases de datos espaciales
     ("bases_de_datos", "Consultar PostGIS con SQL espacial", ("postgis", "sql", "consulta", "select"), "postgis", "execute_read_query", ""),
     ("bases_de_datos", "Buscar geometrías dentro de un radio", ("radio", "cercanos", "buffer", "postgis"), "postgis", "spatial_buffer_search", ""),
@@ -103,6 +109,7 @@ _SERVER_FILES: dict[str, tuple[str, ...]] = {
     "odm": ("odm", "server.py"),
     "metashape": ("metashape", "server.py"),
     "arcgispro": ("arcgispro", "arcgis_mcp", "server.py"),
+    "envi": ("envi", "server.py"),
     "postgis": ("postgis", "src", "postgis", "server.py"),
 }
 

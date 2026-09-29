@@ -23,13 +23,13 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from atlas_ai.paths import graphify_out_dir, logs_dir
-from atlas_ai.tools import console, projects
+from atlas_ai.tools import console, lidar_stage, projects
 from atlas_ai.views.webui import registry
 from atlas_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlas_ai.views.webui.helpers import icons_svg
@@ -152,6 +152,13 @@ async def api_job_meta(job_id: str) -> JSONResponse:
     if job is None:
         return JSONResponse({"error": "job no encontrado"}, status_code=404)
     return JSONResponse(job.snapshot())
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+async def api_job_cancel(job_id: str) -> JSONResponse:
+    if not runner.cancel(job_id):
+        return JSONResponse({"error": "el job no existe o ya terminó"}, status_code=404)
+    return JSONResponse({"ok": True})
 
 
 @app.get("/api/jobs/{job_id}/stream")
@@ -882,7 +889,7 @@ async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
     path = _abs(raw)
     if not path.is_file():
         return JSONResponse({"error": f"archivo no encontrado: {path}"}, status_code=404)
-    if not _within(path):
+    if not (_within(path) or lidar_stage.is_staged(path)):
         return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
     try:
         max_points = int(payload.get("max_points") or 30000)
@@ -894,7 +901,69 @@ async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
     rep = await asyncio.to_thread(_las_preview_impl, str(path), max_points)
     if "error" in rep:
         return JSONResponse(rep, status_code=400)
+    rep["staged"] = lidar_stage.is_staged(path)
+    rep["source"] = lidar_stage.source_of(path)
     return JSONResponse(rep)
+
+
+@app.post("/api/lidar/stage-path")
+async def api_lidar_stage_path(payload: dict[str, Any]) -> JSONResponse:
+    """Dónde quedará en la vista previa el resultado de aplicar `suffix` a `path` (el visor lo abre al terminar el Job)."""
+    raw = (payload.get("path") or "").strip().strip('"')
+    if not raw:
+        return JSONResponse({"error": "'path' requerido"}, status_code=400)
+    src = _abs(raw)
+    if not (_within(src) or lidar_stage.is_staged(src)):
+        return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
+    out = lidar_stage.stage_path(str(src), str(payload.get("suffix") or "_ml"))
+    return JSONResponse({"path": out})
+
+
+@app.post("/api/lidar/commit")
+async def api_lidar_commit(payload: dict[str, Any]) -> JSONResponse:
+    """Guarda un resultado en vista previa dentro del workspace del original (copia con nombre único)."""
+    path = _abs((payload.get("path") or "").strip().strip('"'))
+    if not lidar_stage.is_staged(path):
+        return JSONResponse({"error": "no es un resultado en vista previa"}, status_code=403)
+    try:
+        dest = await asyncio.to_thread(lidar_stage.commit, str(path), str(payload.get("name") or ""))
+    except (FileNotFoundError, OSError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    name = console._workspace_containing(Path(dest))
+    if name:
+        from atlas_ai.tools import resources
+
+        await asyncio.to_thread(resources.rescan_workspace, name)
+    return JSONResponse({"path": dest, "workspace": name})
+
+
+@app.post("/api/lidar/discard")
+async def api_lidar_discard(payload: dict[str, Any]) -> JSONResponse:
+    path = _abs((payload.get("path") or "").strip().strip('"'))
+    try:
+        origin = await asyncio.to_thread(lidar_stage.discard, str(path))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    return JSONResponse({"source": origin})
+
+
+@app.get("/api/lidar/download")
+async def api_lidar_download(path: str) -> FileResponse:
+    """Descarga un LAS/LAZ (resultado en vista previa o nube del workspace) como archivo adjunto."""
+    p = _abs(path.strip().strip('"'))
+    if not (_within(p) or lidar_stage.is_staged(p)) or p.suffix.lower() not in (".las", ".laz") or not p.is_file():
+        raise HTTPException(status_code=404, detail="archivo no disponible")
+    return FileResponse(p, media_type="application/octet-stream", filename=p.name)
+
+
+@app.get("/api/lidar/models")
+async def api_lidar_models() -> JSONResponse:
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    err = ml_classify.deps_error()
+    models = [] if err else await asyncio.to_thread(ml_classify.list_models)
+    gpu = await asyncio.to_thread(ml_classify.gpu_status) if not err else None
+    return JSONResponse({"models": models, "error": err, "gpu": gpu})
 
 
 @app.post("/api/upload")

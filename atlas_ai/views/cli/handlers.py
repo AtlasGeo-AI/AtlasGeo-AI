@@ -729,6 +729,17 @@ def _cmd_workspace(args) -> None:
     handler(args)
 
 
+def _cmd_lidar(args) -> None:
+    from atlas_ai.commands import lidar_cmd
+
+    {
+        "classify": lidar_cmd.lidar_classify,
+        "train": lidar_cmd.lidar_train,
+        "models": lidar_cmd.lidar_models,
+        "info": lidar_cmd.lidar_info,
+    }[args.action](args)
+
+
 def _cmd_ui(args) -> None:
     from atlas_ai.views.webui import run_server
 

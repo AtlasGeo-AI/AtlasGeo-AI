@@ -111,6 +111,21 @@ def gateway_lock_path() -> Path:
     return gateway_dir() / "daemon.json"
 
 
+def lidar_dir() -> Path:
+    """Runtime de LiDAR (~/.atlasai/lidar/), se crea bajo demanda (no versionado):
+    `models/` guarda los modelos de clasificación ML entrenados y `staging/` los
+    resultados de clasificar que el usuario aún no guardó (vista previa)."""
+    return user_home() / "lidar"
+
+
+def lidar_models_dir() -> Path:
+    return lidar_dir() / "models"
+
+
+def lidar_staging_dir() -> Path:
+    return lidar_dir() / "staging"
+
+
 def workspace_dir() -> Path:
     return user_home() / "workspace"
 
