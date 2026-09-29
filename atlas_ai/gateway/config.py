@@ -147,6 +147,21 @@ def _metashape_configured() -> bool:
     return bool(os.getenv("METASHAPE_PYTHON_PATH") or os.getenv("METASHAPE_EXE"))
 
 
+def _envi_configured() -> bool:
+    """¿Hay un ENVI utilizable? ENVI_IDL_EXE / ENVI_HOME del .env o autodeteccion en Program Files."""
+    import glob
+
+    exe = os.getenv("ENVI_IDL_EXE", "").strip()
+    if exe and Path(exe).is_file():
+        return True
+    roots = [os.getenv("ENVI_HOME", "").strip()] if os.getenv("ENVI_HOME") else []
+    patterns = [str(Path(r) / "IDL*" / "bin" / "bin.x86_64" / "envi_idl.exe") for r in roots]
+    for pf in {os.getenv("ProgramFiles", r"C:\Program Files"), os.getenv("ProgramFiles(x86)", "")}:
+        if pf:
+            patterns.append(str(Path(pf) / "*" / "ENVI*" / "IDL*" / "bin" / "bin.x86_64" / "envi_idl.exe"))
+    return any(glob.glob(pat) for pat in patterns)
+
+
 def _obsidian_creds() -> tuple[str, str]:
     """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
     try:
@@ -281,6 +296,21 @@ def get_server_registry() -> list[ServerSpec]:
                 env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("metashape"))},
                 description="Agisoft Metashape: pipeline fotogramétrico en segundo plano (worker en subproceso)",
                 entry_check=metashape_src,
+            )
+        )
+
+    # MCP de ENVI (teledeteccion, catalogo ENVITask): solo si hay una instalacion utilizable.
+    if _envi_configured():
+        envi_src = _server_dir("envi", "server.py")
+        servers.append(
+            ServerSpec(
+                name="envi",
+                command=python,
+                args=(str(envi_src),),
+                cwd=_server_dir("envi"),
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("envi"))},
+                description="ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en headless",
+                entry_check=envi_src,
             )
         )
 
