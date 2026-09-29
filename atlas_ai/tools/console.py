@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import platform
 import shutil
 import sys
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from atlas_ai.tools import graphify_mgr, mcp_mgr, projects, resources
+from atlas_ai.tools import graphify_mgr, lidar_stage, mcp_mgr, projects, resources
 from atlas_ai.tools.config_store import AtlasConfig
 from atlas_ai.paths import logs_dir, user_mcps_dir
 
@@ -499,7 +500,7 @@ def _lidar_path(p: dict[str, Any], key: str = "path") -> str:
     raw = (p.get(key) or "").strip().strip('"')
     if not raw:
         raise SystemExit(f"'{key}' requerido")
-    if not _within_workspace(Path(raw)):
+    if not (_within_workspace(Path(raw)) or lidar_stage.is_staged(raw)):
         raise SystemExit("ruta fuera de workspaces registrados")
     return raw
 
@@ -507,6 +508,32 @@ def _lidar_path(p: dict[str, Any], key: str = "path") -> str:
 def _lidar_output_path(input_path: str, suffix: str) -> str:
     src = Path(input_path)
     return str(src.with_name(f"{src.stem}{suffix}{src.suffix or '.las'}"))
+
+
+def _lidar_out(p: dict[str, Any], input_path: str, suffix: str) -> str:
+    """Salida de un Job LiDAR: la explícita, o (stage=1, lo que usa la WebUI) el área de vista previa
+    para ver el resultado ANTES de guardarlo en el workspace, o junto al original (CLI/LLM)."""
+    explicit = (p.get("output_path") or "").strip()
+    if explicit:
+        return explicit
+    if str(p.get("stage") or "").strip().lower() in ("1", "true", "yes", "on"):
+        return lidar_stage.stage_path(input_path, suffix)
+    return _lidar_output_path(input_path, suffix)
+
+
+def _lidar_progress(job: "Job"):
+    """Callback de progreso seguro para hilos (los impl corren en asyncio.to_thread)."""
+    from atlas_ai.builtin_mcps.lidar.ml_classify import Cancelled
+
+    loop = asyncio.get_running_loop()
+
+    def progress(msg: str) -> None:
+        if job.cancelled:                       # "" = latido: solo comprueba si el usuario detuvo el Job
+            raise Cancelled()
+        if msg:
+            loop.call_soon_threadsafe(job.emit, "sys", msg)
+
+    return progress
 
 
 def _lidar_int_list(raw: Any) -> list[int] | None:
@@ -551,7 +578,7 @@ async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
     from atlas_ai.builtin_mcps.lidar.server import _classify_ground_impl
 
     input_path = _lidar_path(p)
-    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_ground")
+    output_path = _lidar_out(p, input_path, "_ground")
     cell_size = float(p.get("cell_size") or 1.0)
     height_threshold = float(p.get("height_threshold") or 0.5)
     engine = (p.get("engine") or "auto").strip().lower()
@@ -576,7 +603,7 @@ async def h_lidar_classify_noise(job: "Job", p: dict[str, Any]) -> None:
     from atlas_ai.builtin_mcps.lidar.server import _classify_noise_impl
 
     input_path = _lidar_path(p)
-    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_sinruido")
+    output_path = _lidar_out(p, input_path, "_sinruido")
     job.emit("sys", f"Detectando ruido en {input_path}")
     rep = await asyncio.to_thread(_classify_noise_impl, input_path, output_path)
     if "error" in rep:
@@ -589,7 +616,7 @@ async def h_lidar_classify_vegetation(job: "Job", p: dict[str, Any]) -> None:
     from atlas_ai.builtin_mcps.lidar.server import _classify_vegetation_impl
 
     input_path = _lidar_path(p)
-    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_veg")
+    output_path = _lidar_out(p, input_path, "_veg")
     job.emit("sys", f"Clasificando vegetación por altura en {input_path}")
     rep = await asyncio.to_thread(_classify_vegetation_impl, input_path, output_path)
     if "error" in rep:
@@ -598,11 +625,125 @@ async def h_lidar_classify_vegetation(job: "Job", p: dict[str, Any]) -> None:
     await _rescan_after(job, rep["output_path"])
 
 
+def _lidar_report_classes(job: "Job", rep: dict[str, Any]) -> None:
+    total = rep["total_points"] or 1
+    for cls, count in sorted(rep["class_counts"].items(), key=lambda kv: int(kv[0])):
+        name = rep["class_names"].get(cls, f"clase {cls}")
+        job.emit("out", f"  {cls:>2} {name:<12} {count:>10,}  ({100.0 * count / total:.1f}%)")
+
+
+def _lidar_report_device(job: "Job", rep: dict[str, Any]) -> None:
+    d = rep.get("device") or {}
+    if d:
+        job.emit("out", f"Procesado en {'GPU' if d.get('device') == 'gpu' else 'CPU'} ({d.get('engine')})")
+        if d.get("fallback"):
+            job.emit("warn", d["fallback"])
+
+
+async def h_lidar_classify_ml(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    input_path = _lidar_path(p)
+    model = (p.get("model") or "auto").strip() or "auto"
+    output_path = _lidar_out(p, input_path, "_ml")
+    job.emit("sys", f"Clasificación ML ({'auto-entrenada en la propia nube' if model == 'auto' else 'modelo ' + model}) de {input_path}")
+    progress = _lidar_progress(job)          # se crea en el hilo del loop, no dentro del worker
+    rep = await asyncio.to_thread(
+        lambda: ml_classify.classify_ml(
+            input_path, output_path, model,
+            min_building_height=float(p.get("min_building_height") or 2.5),
+            smooth=str(p.get("smooth", "1")).lower() not in ("0", "false", "no"),
+            save_model=(p.get("save_model") or "").strip(),
+            only_unclassified=str(p.get("only_unclassified") or "").lower() in ("1", "true", "yes"),
+            device=(p.get("device") or "auto"), progress=progress,
+        )
+    )
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    pr = rep["params"]
+    job.emit("out", f"Parámetros estimados solos: celda {pr['cell_m']} m · pendiente {pr['slope_tan']} · tolerancia de suelo {pr['ground_tol_m']} m")
+    _lidar_report_classes(job, rep)
+    m = rep.get("metrics") or {}
+    if m:
+        job.emit("out", f"Validación ({m.get('validation')}): F1 macro {m['macro_f1']} · exactitud {m['accuracy']}")
+    _lidar_report_device(job, rep)
+    job.emit("ok", f"[{rep['method']}] {rep['total_points']:,} puntos en {rep['seconds']} s · confianza media {rep['mean_confidence']} "
+                   f"({rep['low_confidence_pct']}% dudosos) -> {rep['output_path']}")
+    if p.get("save_model"):
+        job.emit("ok", f"Modelo guardado como '{p['save_model']}': reutilízalo en otras hojas con model={p['save_model']}")
+    await _rescan_after(job, rep["output_path"])
+
+
+async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
+    """Nubes grandes: clasifica con ML los rectángulos que dibujó el usuario, UNO tras otro (RAM = una zona).
+    El usuario puede detener el proceso; lo ya terminado queda escrito."""
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    input_path = _lidar_path(p)
+    raw = p.get("zones") or "[]"
+    try:
+        zones = json.loads(raw) if isinstance(raw, str) else list(raw)
+    except ValueError:
+        raise SystemExit("'zones' inválido (JSON de [{name, bbox}])") from None
+    if not zones:
+        raise SystemExit("Dibuja al menos una zona")
+    model = (p.get("model") or "auto").strip() or "auto"
+    output_path = _lidar_out(p, input_path, "_zonas_ml")
+    job.emit("sys", f"{len(zones)} zona(s) de {Path(input_path).name}: se procesan una a una (modelo: {model})")
+    loop = asyncio.get_running_loop()
+
+    def on_zone(name: str, status: str, info: dict[str, Any]) -> None:
+        extra = ""
+        if status == "hecho":
+            extra = f" · {info['points']:,} pts · {info['seconds']} s"
+        elif status == "error":
+            extra = f" · {info.get('error')}"
+        loop.call_soon_threadsafe(job.emit, "ok" if status == "hecho" else "sys", f"[zona {name}] {status}{extra}")
+
+    progress = _lidar_progress(job)
+    rep = await asyncio.to_thread(lambda: ml_classify.classify_zones(
+        input_path, output_path, zones, model, buffer_m=float(p.get("buffer_m") or 15.0),
+        min_building_height=float(p.get("min_building_height") or 2.5), device=(p.get("device") or "auto"),
+        progress=progress, on_zone=on_zone))
+    if "error" in rep:
+        if job.cancelled:
+            raise JobCancelled()
+        raise SystemExit(rep["error"])
+    _lidar_report_classes(job, rep)
+    _lidar_report_device(job, rep)
+    if rep.get("kept_points"):
+        job.emit("out", f"Se conservaron {rep['kept_points']:,} puntos de zonas procesadas antes; nuevos: {rep['new_points']:,}")
+    ok = sum(1 for z in rep["zones"] if z["status"] == "hecho")
+    job.emit("ok", f"{ok}/{len(zones)} zonas clasificadas · {rep['total_points']:,} puntos -> {rep['output_path']}")
+    await _rescan_after(job, rep["output_path"])
+    if rep["cancelled"]:
+        raise JobCancelled()
+
+
+async def h_lidar_train_model(job: "Job", p: dict[str, Any]) -> None:
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    raw = p.get("paths") or p.get("path") or ""
+    paths = [_lidar_path({"path": s.strip()}) for s in (raw if isinstance(raw, list) else str(raw).replace(";", ",").split(",")) if s.strip()]
+    name = (p.get("name") or "").strip()
+    if not name:
+        raise SystemExit("'name' requerido (nombre del modelo)")
+    job.emit("sys", f"Entrenando el modelo '{name}' con {len(paths)} nube(s) ya clasificadas")
+    progress = _lidar_progress(job)
+    rep = await asyncio.to_thread(lambda: ml_classify.train_model(paths, name, device=(p.get("device") or "auto"), progress=progress))
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    m = rep["metrics"]
+    if m:
+        job.emit("out", f"Validación ({m.get('validation')}): F1 macro {m['macro_f1']} · exactitud {m['accuracy']}")
+    job.emit("ok", f"Modelo '{rep['name']}' guardado ({rep['seconds']} s) -> {rep['model_path']}")
+
+
 async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
     from atlas_ai.builtin_mcps.lidar.server import _filter_points_impl
 
     input_path = _lidar_path(p)
-    output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_filtered")
+    output_path = _lidar_out(p, input_path, "_filtered")
     keep = _lidar_int_list(p.get("keep_classifications"))
     remove = _lidar_int_list(p.get("remove_classifications"))
     min_z = _lidar_float(p.get("min_z"))
@@ -1044,6 +1185,9 @@ HANDLERS: dict[str, Any] = {
     "lidar-classify-ground": h_lidar_classify_ground,
     "lidar-classify-noise": h_lidar_classify_noise,
     "lidar-classify-vegetation": h_lidar_classify_vegetation,
+    "lidar-classify-ml": h_lidar_classify_ml,
+    "lidar-classify-zones": h_lidar_classify_zones,
+    "lidar-train-model": h_lidar_train_model,
     "lidar-filter-points": h_lidar_filter_points,
     "lidar-point-density": h_lidar_point_density,
     "lidar-generate-dem": h_lidar_generate_dem,
@@ -1093,12 +1237,19 @@ TITLES: dict[str, str] = {
     "lidar-classify-ground": "Clasificar suelo (LiDAR)",
     "lidar-classify-noise": "Clasificar ruido (LiDAR)",
     "lidar-classify-vegetation": "Clasificar vegetación (LiDAR)",
+    "lidar-classify-ml": "Clasificar con ML (LiDAR)",
+    "lidar-classify-zones": "Clasificar zonas con ML (LiDAR)",
+    "lidar-train-model": "Entrenar modelo de clasificación (LiDAR)",
     "lidar-filter-points": "Filtrar puntos (LiDAR)",
     "lidar-point-density": "Densidad de puntos (LiDAR)",
     "lidar-generate-dem": "Generar DEM (LiDAR)",
     "lidar-chm": "Altura del dosel CHM (LiDAR)",
     "lidar-clip-points": "Recortar nube de puntos (LiDAR)",
 }
+
+
+class JobCancelled(Exception):
+    """El usuario detuvo el Job (POST /api/jobs/<id>/cancel)."""
 
 
 class Job:
@@ -1114,6 +1265,12 @@ class Job:
         self.finished_at: str | None = None
         self.lines: deque[dict[str, str]] = deque(maxlen=500)
         self._queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+        self.cancel_event = threading.Event()
+        self.task: asyncio.Task | None = None
+
+    @property
+    def cancelled(self) -> bool:
+        return self.cancel_event.is_set()
 
     def emit(self, stream: str, text: str) -> None:
         row = {
@@ -1155,6 +1312,10 @@ class Job:
         }
 
 
+# Jobs que miran job.cancelled ellos mismos (hilos): no se les hace task.cancel() para que cierren limpio.
+COOPERATIVE = {"lidar-classify-zones", "lidar-classify-ml", "lidar-train-model"}
+
+
 class JobRunner:
     """Registro de Jobs activos con stream SSE."""
 
@@ -1175,19 +1336,38 @@ class JobRunner:
             job.emit("err", f"Tipo de trabajo desconocido: {kind}")
             job.finish("error", f"unknown kind {kind}")
             return job.id
-        asyncio.get_running_loop().create_task(self._run(job, handler, params or {}))
+        job.task = asyncio.get_running_loop().create_task(self._run(job, handler, params or {}))
         return job.id
+
+    def cancel(self, job_id: str) -> bool:
+        """Detiene un Job en marcha. Los que trabajan por hilos (LiDAR ML) paran solos en su siguiente latido;
+        el resto se cancela en su próximo await (un proceso externo ya lanzado no se mata)."""
+        job = self._jobs.get(job_id)
+        if job is None or job.status != "running":
+            return False
+        job.cancel_event.set()
+        job.emit("warn", "Deteniendo…")
+        if job.kind not in COOPERATIVE and job.task is not None:
+            job.task.cancel()
+        return True
 
     async def _run(self, job: Job, handler: Any, params: dict[str, Any]) -> None:
         try:
             await handler(job, params)
             job.emit("ok", "Proceso completado correctamente")
             job.finish("success")
+        except (JobCancelled, asyncio.CancelledError):
+            job.emit("warn", "Proceso detenido por el usuario")
+            job.finish("cancelled")
         except SystemExit as exc:
             msg = str(exc) or "cancelado"
             job.emit("err", f"[error] {msg}")
             job.finish("error", msg)
         except Exception as exc:  # noqa: BLE001
+            if job.cancelled:                   # el hilo lanzó su propia excepción de cancelación
+                job.emit("warn", "Proceso detenido por el usuario")
+                job.finish("cancelled")
+                return
             msg = f"{type(exc).__name__}: {exc}"
             job.emit("err", f"[error] {msg}")
             job.finish("error", msg)

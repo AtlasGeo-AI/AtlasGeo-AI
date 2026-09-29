@@ -962,35 +962,37 @@ def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
         return {"error": "max_points debe ser >= 1."}
 
     try:
-        las = _read_las(path)
-        x = np.asarray(las.x, dtype=np.float64)
-        y = np.asarray(las.y, dtype=np.float64)
-        classification = np.asarray(las.classification, dtype=np.int64)
-
-        total = int(x.shape[0])
-        if total == 0:
-            return {"error": f"El archivo no tiene puntos: {path}"}
-
-        classes, counts = np.unique(classification, return_counts=True)
-        classification_counts = {str(int(c)): int(n) for c, n in zip(classes, counts)}
-
+        # Lectura por BLOQUES (nunca la nube entera en RAM): muestrea al vuelo y cuenta las clases de todos los puntos.
+        if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
+            raise RuntimeError("No se puede leer un .laz: falta el backend de compresión (uv pip install \"laspy[lazrs]\").")
+        rng = np.random.default_rng()
+        with laspy.open(path) as reader:
+            h = reader.header
+            total = int(h.point_count)
+            if total == 0:
+                return {"error": f"El archivo no tiene puntos: {path}"}
+            frac = min(1.0, max_points * 1.05 / total)
+            hist = np.zeros(256, dtype=np.int64)
+            xs_l, ys_l, zs_l, cs_l = [], [], [], []
+            for chunk in reader.chunk_iterator(2_000_000):
+                cls_c = np.asarray(chunk.classification, dtype=np.int64)
+                hist += np.bincount(cls_c, minlength=256)[:256]
+                pick = np.flatnonzero(rng.random(cls_c.shape[0]) < frac) if frac < 1.0 else np.arange(cls_c.shape[0])
+                xs_l.append(np.asarray(chunk.x)[pick]); ys_l.append(np.asarray(chunk.y)[pick])
+                zs_l.append(np.asarray(chunk.z)[pick]); cs_l.append(cls_c[pick])
+            minx, miny, minz = (float(v) for v in h.mins)
+            maxx, maxy, maxz = (float(v) for v in h.maxs)
+        xs, ys, zs, cls = (np.concatenate(v) for v in (xs_l, ys_l, zs_l, cs_l))
+        if xs.shape[0] > max_points:
+            keep = np.sort(rng.choice(xs.shape[0], size=max_points, replace=False))
+            xs, ys, zs, cls = xs[keep], ys[keep], zs[keep], cls[keep]
+        classification_counts = {str(int(c)): int(n) for c, n in enumerate(hist) if n}
         sampled = total > max_points
-        if sampled:
-            rng = np.random.default_rng()
-            idx = np.sort(rng.choice(total, size=max_points, replace=False))
-        else:
-            idx = np.arange(total)
-
-        xs, ys, cls = x[idx], y[idx], classification[idx]
-        minx, maxx = float(x.min()), float(x.max())
-        miny, maxy = float(y.min()), float(y.max())
         range_x = (maxx - minx) or 1.0
         range_y = (maxy - miny) or 1.0
         norm_x = (xs - minx) / range_x
         norm_y = (ys - miny) / range_y
-        z_all = np.asarray(las.z, dtype=np.float64)
-        minz, maxz = float(z_all.min()), float(z_all.max())
-        norm_z = (z_all[idx] - minz) / ((maxz - minz) or 1.0)
+        norm_z = (zs - minz) / ((maxz - minz) or 1.0)
 
         points = [
             [round(float(nx), 5), round(float(ny), 5), int(c), round(float(nz), 4)]
@@ -1333,6 +1335,41 @@ async def classify_vegetation(
     """Clasifica vegetación baja (3), media (4) y alta (5) por altura sobre el suelo. Requiere suelo (clase 2):
     ejecuta antes classify_ground. `low`/`high` son los umbrales en metros."""
     return await asyncio.to_thread(_classify_vegetation_impl, input_path, output_path, low, high, cell_size)
+
+
+@mcp.tool()
+async def classify_ml(
+    input_path: str, output_path: str, model: str = "auto", min_building_height: float = 2.5,
+    save_model: str = "", only_unclassified: bool = False,
+) -> dict[str, Any]:
+    """Clasifica la nube con machine learning SIN calibrar umbrales: suelo (2), vegetación baja/media/alta (3/4/5),
+    edificios (6) y ruido (7/18). `model="auto"` (default) aprende de la propia nube (auto-entrenamiento con puntos
+    seguros); o el nombre de un modelo guardado (`train_lidar_model` / `save_model`). Devuelve conteo por clase,
+    parámetros estimados, validación y confianza. Requiere scikit-learn + scipy."""
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    return await asyncio.to_thread(
+        lambda: ml_classify.classify_ml(input_path, output_path, model, min_building_height=min_building_height,
+                                        save_model=save_model, only_unclassified=only_unclassified)
+    )
+
+
+@mcp.tool()
+async def train_lidar_model(training_paths: list[str], name: str) -> dict[str, Any]:
+    """Entrena un modelo de clasificación con nubes YA clasificadas (etiquetas ASPRS reales, p.ej. las oficiales de la
+    zona). Se guarda en ~/.atlasai/lidar/models y se aplica con classify_ml(model=name) a otras hojas."""
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    return await asyncio.to_thread(lambda: ml_classify.train_model(training_paths, name))
+
+
+@mcp.tool()
+async def list_lidar_models() -> dict[str, Any]:
+    """Lista los modelos de clasificación LiDAR guardados (nombre, clases, F1)."""
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    err = ml_classify.deps_error()
+    return {"error": err} if err else {"models": await asyncio.to_thread(ml_classify.list_models)}
 
 
 if __name__ == "__main__":

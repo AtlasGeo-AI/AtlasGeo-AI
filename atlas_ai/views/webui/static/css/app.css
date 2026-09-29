@@ -450,6 +450,28 @@ body.console-open main{padding-bottom:340px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--card-low)}
 .seg button{background:none;border:0;color:var(--muted);padding:5px 11px;font:600 12px var(--body);cursor:pointer}
 .seg button.on{background:var(--brand-soft);color:var(--brand)}
+.lidar-stagebar{position:absolute;top:10px;right:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;background:rgba(19,27,46,.9);border:1px solid var(--brand);border-radius:10px;padding:6px 8px;backdrop-filter:blur(4px)}
+.lidar-stagebar[hidden]{display:none}
+.lidar-stagetag{font:700 11px var(--body);color:var(--brand);text-transform:uppercase;letter-spacing:.06em;padding:0 4px}
+.lidar-more select,.lidar-more input{width:100%;margin-bottom:6px}
+.lidar-stage.zoning canvas{cursor:crosshair}
+.lidar-zones{display:flex;flex-direction:column;gap:5px;max-height:190px;overflow:auto}
+.zempty{font-size:12px;color:var(--muted);line-height:1.4}
+.lzone{display:flex;align-items:center;gap:6px;background:var(--card-high);border:1px solid var(--line);border-radius:8px;padding:4px 6px}
+.lzone input[type=checkbox]{flex:none;width:14px;height:14px;accent-color:var(--brand)}
+.lzone input:not([type=checkbox]){flex:1;min-width:0;background:none;border:0;color:var(--ink);font:600 12px var(--body);padding:2px}
+.lzone small{font:500 10px var(--mono);color:var(--muted);white-space:nowrap}
+.lzone .zst{font:700 10px var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.lzone.procesando{border-color:var(--warn)}.lzone.procesando .zst{color:var(--warn)}
+.lzone.hecho .zst{color:var(--brand)}.lzone.error .zst,.lzone.detenida .zst{color:var(--err)}
+.lzone button{background:none;border:0;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:0 2px}
+.lzone button:hover{color:var(--err)}
+.lzone button[data-zrun]{color:var(--brand);font-size:12px}
+.lzone button[data-zrun]:hover{color:var(--ink)}
+.lzone button:disabled{opacity:.35;cursor:not-allowed}
+.lidar-zone-actions{display:flex;gap:6px;flex-wrap:wrap}
+.btn.danger{border-color:var(--err);color:var(--err)}
+.btn.danger:hover{background:rgba(255,180,171,.12)}
 .lidar-legend{position:absolute;left:10px;right:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap}
 .lchip2{display:inline-flex;align-items:center;gap:6px;background:rgba(19,27,46,.85);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font:500 11px var(--body);color:var(--ink);cursor:pointer;backdrop-filter:blur(4px)}
 .lchip2 i{width:9px;height:9px;border-radius:50%}

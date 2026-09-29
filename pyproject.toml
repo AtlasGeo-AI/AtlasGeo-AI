@@ -37,6 +37,8 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "uvicorn[standard]>=0.52.1",
     "py7zr>=0.21.0",
+    "scikit-learn>=1.9.1",
+    "joblib>=1.6.0",
 ]
 
 [project.optional-dependencies]
@@ -51,6 +53,10 @@ lidar = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "rasterio>=1.3.0", "pyproj>=3.6
 # o ATLAS_PDAL_EXE). El paquete pip 'pdal' solo compila si ya hay libpdal nativo, asi que
 # este extra es opcional (`conda install -c conda-forge python-pdal`).
 lidar-pdal = ["pdal>=3.4"]
+# Clasificación LiDAR por machine learning (atlas-ai lidar classify / botón "ML auto" de la WebUI).
+lidar-ml = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "scipy>=1.11", "scikit-learn>=1.4", "joblib>=1.3"]
+# GPU opcional (XGBoost CUDA) para entrenar/predecir; sin GPU utilizable Atlas sigue solo en CPU/RAM.
+lidar-gpu = ["xgboost>=2.0", "psutil>=5.9"]
 # Librerias que los scripts del LLM (sandbox) usan a menudo: analisis raster/vectorial y PostGIS.
 geo = ["scipy>=1.11", "shapely>=2.0", "geopandas>=1.0", "pyogrio>=0.7", "fiona>=1.9", "psycopg[binary]>=3.1"]
 remote_sensing = ["pystac-client>=0.8.0", "rasterio>=1.3.0", "numpy>=1.26.0"]

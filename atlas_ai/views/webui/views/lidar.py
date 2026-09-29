@@ -23,16 +23,20 @@ from atlas_ai.views.webui.helpers import esc
 from atlas_ai.views.webui.registry import view
 
 # (etiqueta, tipo de job, params, sufijo del archivo que produce, glifo)
+# stage=1: el resultado va a la vista previa (no al workspace); en el visor el usuario
+# elige Guardar / Descargar / Descartar.
 _CLASSIFY = [
-    ("Suelo", "lidar-classify-ground", {"pdal_method": "smrf"}, "_ground",
+    ("ML auto", "lidar-classify-ml", {"stage": "1"}, "_ml",
+     '<circle cx="6" cy="7" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="14" cy="12" r="2"/><circle cx="20" cy="12" r="1.4"/><path d="M8 7l4 4M8 17l4-4M16 12h2.6"/>'),
+    ("Suelo", "lidar-classify-ground", {"pdal_method": "smrf", "stage": "1"}, "_ground",
      '<path d="M3 17c4-6 7-2 10-5s5-3 8-1v9H3z"/>'),
-    ("Suelo PMF", "lidar-classify-ground", {"pdal_method": "pmf"}, "_ground",
+    ("Suelo PMF", "lidar-classify-ground", {"pdal_method": "pmf", "stage": "1"}, "_ground",
      '<path d="M3 17c4-4 7-1 10-4s5-2 8 0v8H3z"/><path d="M3 12h18" stroke-dasharray="2 3"/>'),
-    ("Suelo CSF", "lidar-classify-ground", {"pdal_method": "csf"}, "_ground",
+    ("Suelo CSF", "lidar-classify-ground", {"pdal_method": "csf", "stage": "1"}, "_ground",
      '<path d="M3 18c4-5 7-1 10-4s5-3 8-1"/><path d="M3 8c4 3 7-1 10 2s5 1 8-1" stroke-dasharray="3 2"/>'),
-    ("Ruido", "lidar-classify-noise", {}, "_sinruido",
+    ("Ruido", "lidar-classify-noise", {"stage": "1"}, "_sinruido",
      '<circle cx="6" cy="16" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="18" cy="17" r="1.4"/><circle cx="15" cy="5" r="1.4"/><path d="M4 20h16"/>'),
-    ("Vegetación", "lidar-classify-vegetation", {}, "_veg",
+    ("Vegetación", "lidar-classify-vegetation", {"stage": "1"}, "_veg",
      '<path d="M12 21v-7M12 14c-4 0-6-3-6-7 4 0 6 3 6 7ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/>'),
 ]
 _PRODUCTS = [
@@ -113,6 +117,12 @@ def render(state: dict[str, Any]) -> str:
   <div class="lidar-main">
     <div class="lidar-stage" id="lidar-stage">
       <canvas id="lidar-canvas"></canvas>
+      <div id="lidar-stagebar" class="lidar-stagebar" hidden>
+        <span class="lidar-stagetag">Vista previa · sin guardar</span>
+        <button type="button" class="btn primary" id="lidar-commit">Guardar en el workspace</button>
+        <button type="button" class="btn" id="lidar-download">Descargar</button>
+        <button type="button" class="btn" id="lidar-discard">Descartar</button>
+      </div>
       <div id="lidar-empty" class="lidar-empty">Elige o sube una nube de puntos</div>
       <div class="lidar-hud">
         <div class="seg" id="lidar-mode">
@@ -122,12 +132,38 @@ def render(state: dict[str, Any]) -> str:
         <button type="button" class="btn" id="lidar-orbit">Rotar</button>
         <button type="button" class="btn" id="lidar-top">Planta</button>
         <button type="button" class="btn" id="lidar-zx" title="Exageración vertical">Z×1</button>
+        <button type="button" class="btn" id="lidar-result-toggle" hidden title="Alterna entre la nube original y el resultado clasificado">Resultado</button>
+        <button type="button" class="btn" id="lidar-zones-toggle" title="Nubes grandes: dibuja rectángulos y procésalos uno a uno">Zonas</button>
       </div>
       <div id="lidar-legend" class="lidar-legend"></div>
     </div>
     <div class="lidar-tools">
       <div class="lidar-tools-head"><b>Clasificar</b>{pdal_chip}</div>
       <div class="lgrid">{''.join(_btn(i) for i in _CLASSIFY)}</div>
+      <details class="lidar-more" id="lidar-ml-box"><summary>Modelo ML…</summary>
+        <select id="lidar-model" title="Modelo para 'ML auto'">
+          <option value="auto">Auto (aprende de esta nube, sin calibrar)</option>
+        </select>
+        <select id="lidar-device" title="Dónde entrenar/predecir">
+          <option value="auto">Dispositivo: auto (GPU si funciona, si no CPU)</option>
+          <option value="gpu">GPU (si falla o falta VRAM, usa la CPU)</option>
+          <option value="cpu">Solo CPU / RAM del equipo</option>
+        </select>
+        <div id="lidar-device-note" class="zempty"></div>
+        <input id="lidar-model-name" placeholder="nombre del modelo (guardar / entrenar)">
+        <button type="button" class="btn wide" id="lidar-train" disabled
+                title="Aprende de esta nube YA clasificada (p.ej. la oficial) y guarda el modelo">Entrenar con esta nube</button>
+      </details>
+      <div class="lidar-tools-head"><b>Zonas</b><span class="lchip" id="lidar-zone-count">0</span></div>
+      <div id="lidar-zone-list" class="lidar-zones"></div>
+      <div id="lidar-zone-msg" class="zempty" hidden></div>
+      <div class="lidar-zone-actions">
+        <button type="button" class="btn primary" id="lidar-zone-run" disabled title="Clasifica con ML las zonas marcadas, una tras otra">Procesar marcadas</button>
+        <button type="button" class="btn" id="lidar-zone-pending" disabled title="Procesa en automático todas las que aún no están hechas">Procesar pendientes</button>
+        <button type="button" class="btn danger" id="lidar-zone-stop" hidden>Detener</button>
+        <button type="button" class="btn" id="lidar-zone-all" title="Marcar / desmarcar todas">Marcar todas</button>
+        <button type="button" class="btn" id="lidar-zone-clear">Limpiar</button>
+      </div>
       <div class="lidar-tools-head"><b>Productos</b></div>
       <div class="lgrid">{''.join(_btn(i) for i in _PRODUCTS)}</div>
       <div class="lidar-tools-head"><b>Vista</b></div>

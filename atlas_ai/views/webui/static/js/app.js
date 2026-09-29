@@ -110,14 +110,17 @@ function openConsole(jobId) {
   $('#console-body').innerHTML = '';
   if (es) es.close();
   activeJob = jobId;
+  const stopBtn = $('#console-stop'); if (stopBtn) stopBtn.hidden = false;
   es = new EventSource('/api/jobs/' + jobId + '/stream');
-  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); addLine(d.stream, d.ts, d.text, 'job'); });
+  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); addLine(d.stream, d.ts, d.text, 'job');
+      if (typeof lidarJobLine === 'function') lidarJobLine(d.text); });
   es.addEventListener('done', ev => {
     const d = JSON.parse(ev.data);
     es.close(); es = null;
     if (dot) dot.classList.remove('running');
-    if (typeof lidarJobDone === 'function') lidarJobDone(d.status === 'success');
-    $('#console-title').textContent = d.status === 'success' ? 'Completado' : 'Error';
+    const sb = $('#console-stop'); if (sb) sb.hidden = true;
+    if (typeof lidarJobDone === 'function') lidarJobDone(d.status, d.error);
+    $('#console-title').textContent = d.status === 'success' ? 'Completado' : (d.status === 'cancelled' ? 'Detenido' : 'Error');
     $('#console-status').textContent = d.status;
     if (dot) dot.style.background = d.status === 'error' ? 'var(--err)' : 'var(--brand)';
     setTimeout(refresh, 350);
@@ -775,6 +778,11 @@ function initGlobalSearch() {
 
 $('#refresh').addEventListener('click', async () => { await refresh(); toast('Estado actualizado'); });
 $('#log-btn').addEventListener('click', () => openLiveLog());
+$('#console-stop').addEventListener('click', async () => {
+  if (!activeJob) return;
+  try { await api('/api/jobs/' + activeJob + '/cancel', { method: 'POST' }); toast('Deteniendo…'); }
+  catch (e) { toast(e.message, true); }
+});
 $('#console-close').addEventListener('click', () => {
   $('#console').classList.remove('open');
   document.body.classList.remove('console-open');
