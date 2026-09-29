@@ -412,3 +412,27 @@ atlas-ai arcgis uninstall-addin
 
 Con el puente activo, `load_layers_in_arcgis` carga las capas en el mapa activo de tu sesion, sin crear proyectos.
 Sin puente, escribe un `.aprx` y lo abre en Pro.
+
+## LiDAR: clasificación con machine learning (`lidar`)
+
+Requiere el extra: `uv pip install "atlas-ai[lidar-ml]"` (scikit-learn + scipy + laspy).
+
+```
+atlas-ai lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
+atlas-ai lidar classify nube.laz --preview            # no toca el workspace: queda en la vista previa (abrir en WebUI > LiDAR)
+atlas-ai lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
+atlas-ai lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
+atlas-ai lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas
+atlas-ai lidar models                                 # modelos guardados (~/.atlasai/lidar/models)
+atlas-ai lidar classify nube.laz --method ground|noise|vegetation   # métodos clásicos (SMRF/PMF, ruido, altura)
+atlas-ai lidar info nube.laz
+```
+
+En la WebUI (pestaña LiDAR) los botones de clasificar muestran el resultado en el visor ANTES de guardarlo;
+la barra "Vista previa · sin guardar" ofrece Guardar en el workspace (nunca sobrescribe), Descargar o Descartar.
+
+Nubes grandes (memoria acotada): botón **Zonas** del visor. Pasa a planta, arrastra para dibujar rectángulos
+(nombres automáticos «Zona 1», «Zona 2»…, editables) y **Procesar zonas** los clasifica con ML uno tras otro en
+un solo trabajo, leyendo del archivo solo cada rectángulo (RAM = una zona, con 15 m de margen para los bordes;
+los solapes no se duplican). **Detener** (en el panel o en la consola) para tras la etapa en curso y conserva
+las zonas ya terminadas. La vista previa también se lee por bloques, sin cargar la nube entera.
