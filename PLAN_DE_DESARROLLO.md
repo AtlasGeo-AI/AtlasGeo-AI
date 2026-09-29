@@ -100,3 +100,35 @@ Metashape, Remote Sensing (STAC/Sentinel-2, índices, cambio temporal) y ODM, ca
 - ¿Qué tipo de reporte es prioritario primero (ejecutivo, cartográfico, LiDAR)?
 - ¿Los MCP y skills externos deben pasar por aprobación manual del usuario antes de activarse?
 - ¿Cuál es el software con más tareas repetitivas hoy (para priorizar F4)?
+
+## 7. Estado de implementación (2026-09-18)
+
+| Fase | Estado | Qué quedó |
+|---|---|---|
+| F0 | Hecha | Auditoría; corregido: PyQGIS no persistía, contrato de script no se guardaba, graphify no se actualizaba |
+| F1 | Hecha | Workflow real (JSONL entre procesos, llamadas en ejecución, jobs con pasos); verificado en el navegador |
+| F2 | Hecha | MarkItDown automático desde WebUI/CLI/tool, clasificación docs vs skill, modo dev/prod |
+| F3 | Hecha | Reporte profesional automático por job (`generate_job_report`, vista Reportes, `atlas-ai report`) |
+| F4 | Hecha | LiDAR (CHM, recorte), teledetección (índices, descarga AOI, recorte, cambios), catálogo de capacidades (`find_tool_for_task`) |
+| F5 | Hecha | `run_generated_script` (reutilizar sin reenviar código), versionado, duplicados, métrica `learning_stats` |
+| F6 | Hecha | Revisión de MCP/skills externos (licencia, AST, prompt-injection), health check, inactivo si no arranca |
+| F7 | Hecha | Panel LiDAR con nubes del workspace y subida, CLI `workspace put/files`, re-catalogado automático |
+| F8 | Hecha | MCP Metashape, ODM completo, máscara de nubes, 3 skills |
+
+### Pendiente real (necesita tu entorno, no se pudo verificar aquí)
+- **Metashape**: probado con un módulo simulado; falta una corrida con Metashape Pro real (`metashape_check`).
+- **ODM**: probado contra un NodeODM simulado; falta un NodeODM/WebODM real.
+- **Gaps del catálogo** (`atlas-ai capabilities --gaps`): exportar layout de QGIS a PDF/PNG, importar shp/GeoJSON a PostGIS/SpatiaLite, corrección atmosférica de L1C.
+- **PDF con weasyprint**: en Windows cae a reportlab (sin GTK); el PDF es más sobrio que el HTML.
+- Dependencias opcionales por instalar según uso: `uv sync --extra lidar --extra remote_sensing --extra reporting`.
+
+## 8. F9 — Cerebro propio en 3D (2026-09-18) — HECHA
+
+Atlas ya no depende de Obsidian como almacén de memoria.
+
+- **Cerebro = grafo** (`atlas_ai/brain/`): nodos (script, skill, lección, error, doc, job, workspace, MCP, reporte...) y aristas, en JSONL append-only.
+- **Dos capas:** BASE (`atlas_ai/brain_base/`, viaja con el paquete, solo lectura en producción, **no se dibuja**) y APRENDIZAJE (`~/.atlasai/brain_learning/graph/`, la que se ve crecer).
+- **Crece solo:** validate_script, run_generated_script (el nodo late), log_execution (job + error + lección), reportes, ingesta de documentos e instalación de MCP/skills.
+- **WebUI → pestaña Cerebro:** 3D interactivo (3d-force-graph vendorizado), nodos nuevos con destello en tiempo real, detalle y conexiones, filtros y búsqueda.
+- **Obsidian = fuente externa opcional** (solo lectura): `atlas-ai brains connect-obsidian <ruta>` o Sistema → Notas externas. Migración: `atlas-ai brains import-obsidian <ruta> [--capa base|learning]`.
+- **Pendiente:** AGENTS.md / CLAUDE.md siguen pidiendo a Claude Code documentar en `obsidian/AtlasAI/Memoria/` (flujo del desarrollador); decidir si pasa al cerebro BASE.
