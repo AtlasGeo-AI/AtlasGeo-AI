@@ -1181,6 +1181,51 @@ def _fill_nodata_nearest(arr: "np.ndarray", nodata: float, max_iter: int = 50) -
     return out
 
 
+def _chm_from_rasters_impl(dsm_path: str, mdt_path: str, output_path: str, max_height: float = 120.0,
+                           vegetation_threshold: float = 2.0) -> dict[str, Any]:
+    """CHM = DSM - MDT a partir de los GeoTIFF que ya generó el flujo por zonas (misma rejilla global y resolución):
+    no relee la nube. Usa la intersección de ambas extensiones; si las rejillas no coinciden, devuelve error."""
+    if not _RASTERIO_AVAILABLE:
+        return {"error": "No se puede generar el CHM (GeoTIFF). " + _RASTERIO_ERROR}
+    try:
+        from rasterio.windows import Window
+
+        with rasterio.open(dsm_path) as ds, rasterio.open(mdt_path) as dm:
+            res = ds.res[0]
+            if abs(ds.res[0] - dm.res[0]) > 1e-9 or abs(ds.res[1] - dm.res[1]) > 1e-9:
+                return {"error": "El DSM y el MDT tienen distinta resolución: vuelve a procesar ambos con la misma."}
+            left, right = max(ds.bounds.left, dm.bounds.left), min(ds.bounds.right, dm.bounds.right)
+            bottom, top = max(ds.bounds.bottom, dm.bounds.bottom), min(ds.bounds.top, dm.bounds.top)
+            if right <= left or top <= bottom:
+                return {"error": "El DSM y el MDT no se solapan."}
+            if abs(((ds.bounds.left - dm.bounds.left) / res) % 1) > 1e-3 and abs(((ds.bounds.left - dm.bounds.left) / res) % 1 - 1) > 1e-3:
+                return {"error": "El DSM y el MDT no comparten rejilla: vuelve a procesar ambos."}
+            cols, rows = int(round((right - left) / res)), int(round((top - bottom) / res))
+            win_s = Window(round((left - ds.bounds.left) / res), round((ds.bounds.top - top) / res), cols, rows)
+            win_m = Window(round((left - dm.bounds.left) / res), round((dm.bounds.top - top) / res), cols, rows)
+            dsm, dtm = ds.read(1, window=win_s, masked=True), dm.read(1, window=win_m, masked=True)
+            crs = ds.crs or dm.crs
+        nodata = -9999.0
+        bad = np.ma.getmaskarray(dsm) | np.ma.getmaskarray(dtm)
+        chm = np.where(bad, nodata, np.clip(dsm.filled(0) - dtm.filled(0), 0.0, max_height)).astype(np.float32)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        with rasterio.open(output_path, "w", driver="GTiff", height=rows, width=cols, count=1, dtype="float32", crs=crs,
+                           transform=from_origin(left, top, res, res), nodata=nodata, compress="deflate") as dst:
+            dst.write(chm, 1)
+        heights = chm[chm != nodata]
+        veg = heights[heights >= vegetation_threshold]
+        return {
+            "output_path": output_path, "resolution": res, "shape": [rows, cols], "source": "raster",
+            "height_max": round(float(heights.max()), 3) if heights.size else None,
+            "height_mean": round(float(heights.mean()), 3) if heights.size else None,
+            "vegetation_threshold_m": vegetation_threshold,
+            "vegetation_cover_pct": round(100.0 * veg.size / heights.size, 2) if heights.size else None,
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en CHM desde rasters ({dsm_path}, {mdt_path}): {exc}")
+        return {"error": f"Falló el CHM desde MDT/DSM: {exc}"}
+
+
 def _canopy_height_impl(
     input_path: str,
     output_path: str,

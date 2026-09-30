@@ -66,3 +66,39 @@ def test_consenso_toma_el_metodo_mas_bajo_donde_discrepan_y_rellena_huecos():
     assert st["cells_disagree"] > 0 and st["cells_agree"] > 0
     assert (dz > 0).sum() >= st["cells_disagree"]                             # A más alto que B en las discrepantes
     assert y2.max() > 90                                                      # la franja sin B se conserva con A
+
+
+def test_lowest_per_cell_both_conserva_el_mas_bajo_y_el_mas_alto():
+    from atlas_ai.builtin_mcps.lidar import ml_classify as M
+
+    x = np.array([0.1, 0.2, 0.3, 5.1, 5.2])
+    y = np.zeros(5)
+    z = np.array([3.0, 1.0, 2.0, 7.0, 9.0])
+    bajo = M.lowest_per_cell(x, y, z, 1.0, 0.0, 0.0)
+    ambos = M.lowest_per_cell(x, y, z, 1.0, 0.0, 0.0, both=True)
+    assert sorted(z[bajo]) == [1.0, 7.0]                 # un punto por celda: el más bajo
+    assert sorted(z[ambos]) == [1.0, 3.0, 7.0, 9.0]      # más el más alto de cada celda
+
+
+def test_classify_zones_adelgazada_procesa_muchos_menos_puntos(tmp_path):
+    import laspy
+
+    from atlas_ai.builtin_mcps.lidar import ml_classify as M
+
+    rng = np.random.default_rng(3)
+    n = 120_000                                            # 48 pts/m² en 50×50 m
+    h = laspy.LasHeader(point_format=3, version="1.2")
+    h.scales, h.offsets = [0.001] * 3, [0, 0, 0]
+    las = laspy.LasData(h)
+    las.x, las.y, las.z = rng.uniform(0, 50, n), rng.uniform(0, 50, n), rng.uniform(0, 5, n)
+    las.write(str(tmp_path / "a.las"))
+    zonas = [{"name": "Z1", "bbox": [0, 0, 25, 50]}, {"name": "Z2", "bbox": [25, 0, 50, 50]}]
+
+    def clasificador(zona, nombre, nucleo):                # sin PDAL: marca todo como suelo
+        return np.full(len(zona.points), 2, dtype=np.uint8), {}
+
+    completa = M.classify_zones(str(tmp_path / "a.las"), str(tmp_path / "c.las"), zonas, zone_classifier=clasificador)
+    fina = M.classify_zones(str(tmp_path / "a.las"), str(tmp_path / "f.las"), zonas, zone_classifier=clasificador, thin_cell=1.0)
+    assert completa["total_points"] == n
+    assert fina["total_points"] < 0.05 * n and fina["total_points"] > 1000           # ~1 punto por celda de 1 m (2 500)
+    assert len(laspy.read(str(tmp_path / "f.las")).points) == fina["total_points"]

@@ -335,15 +335,27 @@ function lidarJobDone(status, error) {
 
 const lidarRes = () => (($('#lidar-res') || {}).value || '').trim() || '1.0';
 
-/* Procesar zonas marcadas con la calibración: clasifica el suelo Y genera el MDT (y DSM) de cada zona. */
+/* Método elegido en el paso 2: 'cal' (suelo calibrado + MDT/DSM) o 'ml' (machine learning, clases). */
+function lidarMethod() { return (($('#lidar-method .on') || {}).dataset || {}).method || 'cal'; }
+
+function lidarSetMethod(m) {
+  document.querySelectorAll('#lidar-method button').forEach(b => b.classList.toggle('on', b.dataset.method === m));
+  document.querySelectorAll('[data-method-panel]').forEach(el => { el.hidden = el.dataset.methodPanel !== m; });
+  try { localStorage.setItem('lidar.method', m); } catch (e) { /* sin almacenamiento */ }
+}
+
+/* Clasificar zonas con el método elegido: Calibrado (suelo) o Machine Learning (suelo, edificios, vegetación).
+ * Los productos (MDT, DSM, CHM, vegetación) se generan después desde la nube clasificada, con cualquiera de los dos. */
 function lidarProcess(list) {
   const G = lidarGlobal, src = lidarSource();
   if (!src) return toast('Elige una nube primero', true);
+  if (lidarMethod() === 'ml') { G.products = null; lidarRenderProducts(); return lidarZonesRun(list); }
   if (!G.auto || G.auto.source !== src) return toast('Primero calibra: marca una zona representativa y pulsa «Calibrar en zona»', true);
   G.products = null; lidarRenderProducts();
   lidarZonesRun(list, {
     method: 'ground-auto', params: JSON.stringify(G.auto.best), resolution: lidarRes(),
-    mdt: ($('#lidar-opt-mdt') || {}).checked === false ? '0' : '1', dsm: ($('#lidar-opt-dsm') || {}).checked ? '1' : '0',
+    mdt: '0', dsm: '0', keep_top: '1',                 // solo clasifica; MDT/DSM/CHM se piden después (paso 4)
+    full: ($('#lidar-opt-full') || {}).checked ? '1' : '0',
   });
 }
 
@@ -438,9 +450,17 @@ function bindLidarAuto() {
   });
 }
 
+/* Nube sobre la que trabajan los botones: la que se ve, o —si se está viendo un MDT/DSM— el resultado clasificado (o el original). */
+function lidarWorkCloud() {
+  const G = lidarGlobal;
+  if (/\.(las|laz)$/i.test(G.current || '')) return G.current;
+  return G.resultOf.get(lidarSource()) || lidarSource() || G.current;
+}
+
 async function lidarRunJob(btn) {
   const G = lidarGlobal;
   if (!G.current) return toast('Elige una nube primero', true);
+  const cloud = lidarWorkCloud();
   const params = JSON.parse(btn.dataset.params || '{}');
   const res = ($('#lidar-res') || {}).value, cell = ($('#lidar-cell') || {}).value;
   if (res) { params.resolution = res; }
@@ -459,8 +479,8 @@ async function lidarRunJob(btn) {
     if (lidarView && lidarView.hidden.size) params.classes = vis.join(',');
   }
   const raster = btn.dataset.lidarJob === 'lidar-generate-dem' || btn.dataset.lidarJob === 'lidar-chm';
-  await lidarPending(G.current, btn.dataset.suffix || '', params.stage === '1', raster ? '.tif' : '');
-  startJob(btn.dataset.lidarJob, { path: G.current, ...params });
+  await lidarPending(cloud, btn.dataset.suffix || '', params.stage === '1', raster ? '.tif' : '');
+  startJob(btn.dataset.lidarJob, { path: cloud, ...params });
 }
 
 /* Barra de vista previa: el resultado de clasificar se ve ANTES de guardarse. */
@@ -901,6 +921,9 @@ function bindLidarZones() {
   const G = lidarGlobal;
   const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', fn); };
   on('#lidar-zones-toggle', () => lidarSetZoneMode(!G.zoneMode));
+  document.querySelectorAll('#lidar-method button').forEach(b => b.addEventListener('click', () => lidarSetMethod(b.dataset.method)));
+  let m0 = 'cal'; try { m0 = localStorage.getItem('lidar.method') || 'cal'; } catch (e) { /* sin almacenamiento */ }
+  lidarSetMethod(m0 === 'ml' ? 'ml' : 'cal');
   on('#lidar-zone-clear', () => { if (G.zoneRunning) return; G.zones.set(lidarSource(), []); lidarRenderZones(); });
   on('#lidar-zone-reset', async () => {
     if (G.zoneRunning) return toast('Detén el proceso antes de reiniciar', true);
@@ -923,9 +946,8 @@ function bindLidarZones() {
   });
   on('#lidar-zone-all',() => { const l = lidarZonesNow(), all = l.length && l.every(z => z.sel); l.forEach(z => { z.sel = !all; }); lidarRenderZones(); });
   on('#lidar-zone-run', () => lidarProcess(lidarZonesNow().filter(z => z.sel)));
-  on('#lidar-zone-run-ml', () => lidarZonesRun(lidarZonesNow().filter(z => z.sel)));
   on('#lidar-zone-grid', lidarZoneGrid);
-  on('#lidar-zone-pending', () => lidarZonesRun(lidarZonesNow().filter(z => z.status !== 'hecho')));
+  on('#lidar-zone-pending', () => lidarProcess(lidarZonesNow().filter(z => z.status !== 'hecho')));
   on('#lidar-zone-stop', async () => {
     if (!G.zoneJob) return;
     try { await lidarPost('/api/jobs/' + G.zoneJob + '/cancel', {}); toast('Deteniendo… termina la etapa en curso'); }

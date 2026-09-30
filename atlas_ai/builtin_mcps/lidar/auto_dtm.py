@@ -22,13 +22,14 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 from typing import Any, Callable
 
 import numpy as np
 
 from atlas_ai.builtin_mcps.lidar import pdal_cli
-from atlas_ai.builtin_mcps.lidar.ml_classify import Cancelled
+from atlas_ai.builtin_mcps.lidar.ml_classify import Cancelled, lowest_per_cell  # noqa: F401  (lowest_per_cell se reexporta)
 
 Progress = Callable[[str], None]
 
@@ -54,19 +55,6 @@ def _pct(progress: Progress, span: tuple[int, int], frac: float, msg: str) -> No
 def thin_cell_for(resolution: float) -> float:
     """Celda (m) del adelgazado previo: ¼ de la resolución del MDT, entre 10 y 50 cm."""
     return float(min(max(resolution / 4.0, 0.10), 0.50))
-
-
-def lowest_per_cell(x: np.ndarray, y: np.ndarray, z: np.ndarray, cell: float, x0: float, y0: float) -> np.ndarray:
-    """Índices (ordenados) del punto MÁS BAJO de cada celda de `cell` m. Es el adelgazado habitual para filtros de suelo:
-    conserva el suelo bajo la vegetación y descarta la redundancia (en nubes de cientos de pts/m² es un 98 %+)."""
-    ix = np.floor((x - x0) / cell).astype(np.int64)
-    iy = np.floor((y - y0) / cell).astype(np.int64)
-    key = ix * (1 << 31) + iy
-    order = np.lexsort((z, key))
-    ks = key[order]
-    first = np.ones(ks.size, dtype=bool)
-    first[1:] = ks[1:] != ks[:-1]
-    return np.sort(order[first])
 
 
 def _thin_file(path: str, cell: float, x0: float, y0: float) -> None:
@@ -492,6 +480,7 @@ class ZoneProducts:
                  smooth: float = 0.7, fill_cells: int = 3):
         self.folder, self.mdt_path, self.dsm_path = folder, mdt_path, dsm_path
         self.res, self.origin, self.smooth, self.fill_cells = float(resolution), origin, float(smooth), int(fill_cells)
+        self._lock = threading.Lock()                  # el mosaico se reescribe una zona a la vez aunque varias se procesen en paralelo
         os.makedirs(folder, exist_ok=True)
 
     @staticmethod
@@ -575,6 +564,10 @@ class ZoneProducts:
         import rasterio
         from rasterio.merge import merge
 
+        with self._lock:
+            self._mosaic_locked(glob, rasterio, merge, prefix, out_path)
+
+    def _mosaic_locked(self, glob, rasterio, merge, prefix: str, out_path: str) -> None:
         files = sorted(glob.glob(os.path.join(self.folder, prefix + "*.tif")))
         if not files:
             return
@@ -601,8 +594,19 @@ class ZoneProducts:
                 pass
 
 
+def _in_ground_set(las, gx: np.ndarray, gy: np.ndarray, gz: np.ndarray) -> np.ndarray:
+    """Máscara de los puntos de `las` que son EXACTAMENTE alguno de los puntos de suelo (x, y, z), comparando las
+    coordenadas enteras del LAS (sin interpolar ninguna superficie: mucho más rápido en nubes adelgazadas)."""
+    sc, of = las.header.scales, las.header.offsets
+    ks = np.c_[np.rint((gx - of[0]) / sc[0]), np.rint((gy - of[1]) / sc[1]), np.rint((gz - of[2]) / sc[2])].astype(np.int64)
+    kp = np.c_[np.asarray(las.X), np.asarray(las.Y), np.asarray(las.Z)].astype(np.int64)
+    dt = np.dtype((np.void, 24))
+    return np.isin(np.ascontiguousarray(kp).view(dt).ravel(), np.ascontiguousarray(ks).view(dt).ravel())
+
+
 def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus: bool = True, consensus_tol: float = 0.3,
-                         progress: Progress = _noop, adaptive: bool = True, products: ZoneProducts | None = None):
+                         progress: Progress = _noop, adaptive: bool = True, products: ZoneProducts | None = None,
+                         membership: bool = False):
     """Devuelve `f(las, nombre, núcleo) -> (clases, info)` para `ml_classify.classify_zones(zone_classifier=...)`.
 
     Por zona: adelgaza (punto más bajo por celda) -> [si el terreno de la zona es de otro tipo que el de la calibración,
@@ -614,6 +618,7 @@ def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus
     prof0 = cfg.get("_profile")
     key0 = (prof0["label"], bool(prof0["objects_dense"])) if prof0 else None
     configs: dict[tuple[str, bool], dict[str, Any]] = {key0: cfg} if key0 else {}
+    cfg_lock = threading.Lock()                     # varias zonas pueden procesarse a la vez (hilos): una calibración por tipo
     quiet = lambda m: progress(re.sub(r"^\[\s*\d+%\]\s*", "", m))  # noqa: E731  (sin porcentajes internos)
 
     def classify(las, name: str, core: list[float] | None = None):
@@ -633,10 +638,11 @@ def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus
                 pr = terrain_profile(np.asarray(th.x), np.asarray(th.y), np.asarray(th.z))
                 key = (pr["label"], bool(pr["objects_dense"]))
                 if key != key0:
-                    if key not in configs:
-                        quiet(f"{name}: terreno {pr['label']}, distinto de la calibración ({prof0['label']}): calibrando su propia configuración")
-                        c2 = calibrate_las(th, zbox, quiet, resolution, (0, 100), name)
-                        configs[key] = {**c2["best"], "_profile": c2["profile"]} if "error" not in c2 else cfg
+                    with cfg_lock:
+                        if key not in configs:
+                            quiet(f"{name}: terreno {pr['label']}, distinto de la calibración ({prof0['label']}): calibrando su propia configuración")
+                            c2 = calibrate_las(th, zbox, quiet, resolution, (0, 100), name)
+                            configs[key] = {**c2["best"], "_profile": c2["profile"]} if "error" not in c2 else cfg
                     use = configs[key]
                     note = f"config propia: {use['name']}" if use is not cfg else ""
             uprof = use.get("_profile") or prof0 or {"label": "ondulado", "objects_dense": False}
@@ -653,17 +659,21 @@ def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus
                         note = (note + " · " if note else "") + f"coinciden {round(100 * st['cells_agree'] / max(st['cells_both'], 1))}% con {cfg2['method'].upper()}"
             if len(gx) < 50:
                 raise RuntimeError("casi sin suelo en la zona (¿vegetación muy densa o zona vacía?)")
-            cell = max(thin, 0.25)
-            nx, ny = int(np.ceil((x.max() - x0) / cell)) + 2, int(np.ceil((y.max() - y0) / cell)) + 2
-            gxs, gys = (np.arange(nx) + 0.5) * cell, (np.arange(ny) + 0.5) * cell
-            xx, yy = np.meshgrid(gxs, gys, indexing="ij")
-            pts = np.c_[gx - x0, gy - y0]
-            surf = LinearNDInterpolator(pts, gz)(np.c_[xx.ravel(), yy.ravel()]).reshape(nx, ny)
-            hole = np.isnan(surf)
-            if hole.any():
-                surf[hole] = NearestNDInterpolator(pts, gz)(np.c_[xx[hole], yy[hole]])
-            s_at = ndimage.map_coordinates(surf, [(x - x0) / cell - 0.5, (y - y0) / cell - 0.5], order=1, mode="nearest")
-            ground = np.abs(z - s_at) <= tol
+            if membership:
+                # nube ya adelgazada: suelo = los propios puntos que sobrevivieron al filtro (sin interpolar superficie)
+                ground = _in_ground_set(las, gx, gy, gz)
+            else:
+                cell = max(thin, 0.25)
+                nx, ny = int(np.ceil((x.max() - x0) / cell)) + 2, int(np.ceil((y.max() - y0) / cell)) + 2
+                gxs, gys = (np.arange(nx) + 0.5) * cell, (np.arange(ny) + 0.5) * cell
+                xx, yy = np.meshgrid(gxs, gys, indexing="ij")
+                pts = np.c_[gx - x0, gy - y0]
+                surf = LinearNDInterpolator(pts, gz)(np.c_[xx.ravel(), yy.ravel()]).reshape(nx, ny)
+                hole = np.isnan(surf)
+                if hole.any():
+                    surf[hole] = NearestNDInterpolator(pts, gz)(np.c_[xx[hole], yy[hole]])
+                s_at = ndimage.map_coordinates(surf, [(x - x0) / cell - 0.5, (y - y0) / cell - 0.5], order=1, mode="nearest")
+                ground = np.abs(z - s_at) <= tol
             old = np.asarray(las.classification)
             new = np.where(ground, 2, np.where(old == 2, 1, old)).astype(old.dtype)
             if products is not None:
