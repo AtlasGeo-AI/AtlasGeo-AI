@@ -76,15 +76,17 @@ def test_workspaces_registry_not_in_config():
     NO dentro de atlas_config.json (que guarda solo configuracion del sistema)."""
     import json
 
-    from atlas_ai.paths import user_home, workspace_dir
+    from atlas_ai.paths import user_home
+    from atlas_ai.tools import config_store
     from atlas_ai.tools.config_store import AtlasConfig
 
     config = AtlasConfig()
-    reg_path = workspace_dir() / "workspaces.json"
-    # El archivo de registro existe (o se crea al listar).
+    # El registro es un archivo propio (workspaces.json); el conftest lo aísla del perfil real, así que aquí se escribe
+    # uno de prueba en lugar de depender de que exista en ~/.atlasai (que en un perfil recién creado no está).
+    assert config_store.WORKSPACES_PATH.name == "workspaces.json"
+    config_store.WORKSPACES_PATH.write_text(json.dumps({"workspaces": {}}), encoding="utf-8")
     config.list_workspaces()
-    assert reg_path.is_file(), f"falta registro en {reg_path}"
-    reg = json.loads(reg_path.read_text(encoding="utf-8"))
+    reg = json.loads(config_store.WORKSPACES_PATH.read_text(encoding="utf-8"))
     assert "workspaces" in reg
     # atlas_config.json no debe contener la clave workspaces.
     cfg_path = user_home() / "atlas_config.json"

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -739,14 +741,64 @@ def read_region(path: str, bbox: list[float], cancel_tick: Progress = _noop):
     return las
 
 
+def _split_zone_files(input_path: str, boxes: dict[int, list[float]], tmp_dir: str, progress: Progress = _noop,
+                      batch: int = 60) -> dict[int, str]:
+    """Reparte la nube en un archivo LAS temporal por zona (con su margen) recorriendo el archivo UNA vez por lote de
+    `batch` zonas, en lugar de recorrerlo entero por cada zona. Devuelve {índice de zona: ruta} (sin entrada = sin puntos)."""
+    files: dict[int, str] = {}
+    keys = sorted(boxes)
+    n_batches = max(1, -(-len(keys) // batch))
+    for bi in range(n_batches):
+        group = keys[bi * batch:(bi + 1) * batch]
+        with laspy.open(input_path) as r:
+            h = r.header
+            total = max(int(h.point_count), 1)
+            writers: dict[int, Any] = {}
+            seen = 0
+            try:
+                for chunk in r.chunk_iterator(2_000_000):
+                    progress("")
+                    x, y = np.asarray(chunk.x), np.asarray(chunk.y)
+                    cx0, cx1, cy0, cy1 = x.min(), x.max(), y.min(), y.max()
+                    for k in group:
+                        bx = boxes[k]
+                        if bx[0] > cx1 or bx[2] < cx0 or bx[1] > cy1 or bx[3] < cy0:
+                            continue
+                        m = (x >= bx[0]) & (x <= bx[2]) & (y >= bx[1]) & (y <= bx[3])
+                        if not m.any():
+                            continue
+                        w = writers.get(k)
+                        if w is None:
+                            hdr = laspy.LasHeader(version=h.version, point_format=h.point_format)
+                            hdr.scales, hdr.offsets = h.scales, h.offsets
+                            hdr.vlrs.extend(h.vlrs)
+                            files[k] = os.path.join(tmp_dir, f"zone_{k}.las")
+                            w = writers[k] = laspy.open(files[k], mode="w", header=hdr)
+                        w.write_points(chunk[m])
+                    prev = seen
+                    seen += len(chunk)
+                    if int(seen * 10 / total) != int(prev * 10 / total) or seen >= total:
+                        progress(f"repartiendo {len(keys)} zona(s) en una pasada"
+                                 + (f" (lote {bi + 1}/{n_batches})" if n_batches > 1 else "")
+                                 + f": {seen:,} de {total:,} puntos")
+            finally:
+                for w in writers.values():
+                    w.close()
+    return files
+
+
 def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]], model: str = "auto", *,
                    buffer_m: float = 15.0, min_building_height: float = 2.5, smooth: bool = True, device: str = "auto",
-                   merge_existing: bool = True, progress: Progress = _noop, on_zone: Callable[[str, str, dict[str, Any]], None] | None = None) -> dict[str, Any]:
+                   merge_existing: bool = True, progress: Progress = _noop, on_zone: Callable[[str, str, dict[str, Any]], None] | None = None,
+                   zone_classifier: Callable[[Any, str, list[float]], tuple[Any, dict[str, Any]]] | None = None) -> dict[str, Any]:
     """Clasifica cada zona `{"name", "bbox": [minx, miny, maxx, maxy]}` por separado y las escribe en UN solo LAS.
 
     Cada zona se lee con `buffer_m` de margen (para que los bordes no pierdan contexto vecino) y solo se guardan
     los puntos de dentro del rectángulo; los solapes entre zonas no se duplican. Si el usuario detiene el proceso
     (`progress("")` lanza `Cancelled`) el archivo queda con las zonas ya terminadas.
+
+    `zone_classifier(las, nombre, [minx, miny, maxx, maxy]) -> (clases, info)`: si se da, sustituye al ML (p. ej. el suelo calibrado de `auto_dtm`);
+    `info` puede traer "metrics" y "mean_confidence". El resto del flujo (buffer, acumulado, avance parcial) es el mismo.
 
     `merge_existing`: si `output_path` ya existe (corridas anteriores sobre otras zonas de la misma nube) su contenido
     se conserva —copiado por bloques, sin cargarlo entero— salvo lo que caiga dentro de las zonas que se re-procesan.
@@ -768,10 +820,36 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
         hdr = laspy.LasHeader(version=src.version, point_format=src.point_format)
         hdr.scales, hdr.offsets = src.scales, src.offsets
         hdr.vlrs.extend(src.vlrs)
+        live_rate = min(1.0, 150_000 / max(int(src.point_count), 1))
     os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
     totals: dict[str, int] = {}
     done: list[dict[str, Any]] = []
     cancelled = False
+    # Instantánea ligera (~150 000 pts si todo termina) del avance, para verla en la WebUI sin esperar al final.
+    live_file = os.path.splitext(output_path)[0] + ".live.las"
+    live_parts: list[Any] = []
+    live_rng = np.random.default_rng()
+
+    def _live_add(rec: Any) -> None:
+        if live_rate < 1.0:
+            idx = np.flatnonzero(live_rng.random(len(rec)) < live_rate)
+            if idx.size == 0:
+                return
+            rec = rec[idx]
+        live_parts.append(rec)
+
+    def _live_flush() -> None:
+        if not live_parts:
+            return
+        tmp_live = os.path.splitext(output_path)[0] + ".live.tmp.las"
+        try:
+            with laspy.open(tmp_live, mode="w", header=hdr) as lw:
+                for part in live_parts:
+                    lw.write_points(part)
+            os.replace(tmp_live, live_file)
+        except Exception:  # noqa: BLE001  (el visor puede tener el archivo abierto; se omite esta instantánea)
+            _rm(tmp_live)
+
     written = 0
     copied = 0
     device_info: dict[str, Any] = {}
@@ -785,8 +863,23 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
                 new_boxes.append(bx)
         except (KeyError, TypeError, ValueError, IndexError):
             pass
+    zone_boxes: dict[int, list[float]] = {}
+    for zi, z in enumerate(zones, 1):                                      # zonas válidas, con su margen
+        try:
+            zb = [float(v) for v in z["bbox"]]
+            if zb[2] > zb[0] and zb[3] > zb[1]:
+                zone_boxes[zi] = [zb[0] - buffer_m, zb[1] - buffer_m, zb[2] + buffer_m, zb[3] + buffer_m]
+        except (KeyError, TypeError, ValueError, IndexError):
+            pass
+    split_dir = tempfile.mkdtemp(prefix="atlas_zones_")
     writer = laspy.open(tmp_path, mode="w", header=hdr)
     try:
+        zone_files: dict[int, str] = {}
+        try:
+            if zone_boxes:
+                zone_files = _split_zone_files(input_path, zone_boxes, split_dir, progress)
+        except Cancelled:                                                  # Detener durante el reparto: no se procesa ninguna zona
+            cancelled = True
         if merge_existing and os.path.isfile(output_path):
             progress("conservando lo ya clasificado…")
             with laspy.open(output_path) as prev_r:
@@ -797,11 +890,16 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
                     for bx in new_boxes:                              # lo que se vuelve a procesar se reemplaza
                         keep &= ~((px >= bx[0]) & (px <= bx[2]) & (py >= bx[1]) & (py <= bx[3]))
                     if keep.any():
-                        writer.write_points(chunk[keep])
+                        sel = chunk[keep]
+                        writer.write_points(sel)
+                        _live_add(sel)
                         copied += int(keep.sum())
                         for k, v in _counts(np.asarray(chunk.classification)[keep]).items():
                             totals[k] = totals.get(k, 0) + v
+            _live_flush()
         for i, z in enumerate(zones, 1):
+            if cancelled:
+                break
             name = str(z.get("name") or f"Zona {i}")
             try:
                 minx, miny, maxx, maxy = (float(v) for v in z["bbox"])
@@ -814,15 +912,19 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
             try:
                 progress("")
                 notify(name, "procesando", {"index": i, "of": len(zones)})
-                b = buffer_m
-                las = read_region(input_path, [minx - b, miny - b, maxx + b, maxy + b], progress)
-                if len(las.points) < 500:
-                    notify(name, "vacía", {"points": int(len(las.points))})
+                zf = zone_files.get(i)
+                las = laspy.read(zf) if zf else None
+                if las is None or len(las.points) < 500:
+                    notify(name, "vacía", {"points": int(len(las.points)) if las is not None else 0, "index": i})
                     done.append({"name": name, "status": "vacía"})
                     continue
                 t1 = time.time()
-                new, info = _classify_las(las, model, min_building_height=min_building_height, smooth=smooth, save_model="",
-                                          only_unclassified=False, progress=progress, label=name, device=device)
+                if zone_classifier is not None:
+                    new, info = zone_classifier(las, name, [minx, miny, maxx, maxy])
+                    info = {"metrics": {}, "mean_confidence": None, **info}
+                else:
+                    new, info = _classify_las(las, model, min_building_height=min_building_height, smooth=smooth, save_model="",
+                                              only_unclassified=False, progress=progress, label=name, device=device)
                 x, y = np.asarray(las.x), np.asarray(las.y)
                 core = (x >= minx) & (x <= maxx) & (y >= miny) & (y <= maxy)
                 for prev in done:                                       # no duplicar puntos en solapes
@@ -830,30 +932,39 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
                     if pb:
                         core &= ~((x >= pb[0]) & (x <= pb[2]) & (y >= pb[1]) & (y <= pb[3]))
                 las.classification = new.astype(np.asarray(las.classification).dtype)
-                writer.write_points(las.points[core])
+                sel = las.points[core]
+                writer.write_points(sel)
+                _live_add(sel)
+                _live_flush()
                 written += int(core.sum())
                 counts = _counts(new[core])
                 for k, v in counts.items():
                     totals[k] = totals.get(k, 0) + v
-                rec = {"name": name, "status": "hecho", "points": int(core.sum()), "bbox": [minx, miny, maxx, maxy],
+                rec = {"name": name, "index": i, "status": "hecho", "points": int(core.sum()), "bbox": [minx, miny, maxx, maxy],
                        "seconds": round(time.time() - t1, 1), "class_counts": counts, "metrics": info["metrics"],
                        "mean_confidence": info["mean_confidence"]}
                 done.append(rec)
                 device_info = device_info or info.get("device", {})
                 notify(name, "hecho", rec)
                 del las, new
+                if zf:
+                    _rm(zf)                                                  # libera el disco a medida que avanza
             except Cancelled:
                 cancelled = True
                 notify(name, "cancelada", {})
                 break
             except Exception as exc:  # noqa: BLE001
                 done.append({"name": name, "status": "error"})
-                notify(name, "error", {"error": str(exc)})
+                notify(name, "error", {"error": str(exc), "index": i})
     except BaseException:
         writer.close()
         _rm(tmp_path)
+        _rm(live_file)
+        shutil.rmtree(split_dir, ignore_errors=True)
         raise
     writer.close()
+    _rm(live_file)
+    shutil.rmtree(split_dir, ignore_errors=True)
     if written == 0:                                                     # nada nuevo: el resultado anterior (si había) queda intacto
         _rm(tmp_path)
         return {"error": "Detenido antes de terminar ninguna zona." if cancelled else "Ninguna zona produjo puntos (revisa los rectángulos y los errores)."}

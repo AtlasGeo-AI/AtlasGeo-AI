@@ -19,9 +19,17 @@ import os
 import re
 import shutil
 import sys
+import warnings
 import webbrowser
 from pathlib import Path
 from typing import Any
+
+# Aviso inocuo de la libreria `mcp` (FastMCP Settings.lifespan con referencia
+# adelantada); no afecta al comportamiento. Debe filtrarse antes de importarla.
+warnings.filterwarnings(
+    "ignore",
+    message=r".*Field 'lifespan' has an incomplete definition.*",
+)
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -906,6 +914,43 @@ async def api_lidar_preview(payload: dict[str, Any]) -> JSONResponse:
     return JSONResponse(rep)
 
 
+@app.post("/api/lidar/dem-preview")
+async def api_lidar_dem_preview(payload: dict[str, Any]) -> JSONResponse:
+    """Superficie (DTM/DSM/CHM GeoTIFF) reducida a una rejilla ligera para verla en 3D en el visor, antes de guardarla."""
+    path = _abs((payload.get("path") or "").strip().strip('"'))
+    if not path.is_file():
+        return JSONResponse({"error": f"archivo no encontrado: {path}"}, status_code=404)
+    if not (_within(path) or lidar_stage.is_staged(path)):
+        return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
+    from atlas_ai.builtin_mcps.lidar.server import _dem_preview_impl
+
+    rep = await asyncio.to_thread(_dem_preview_impl, str(path), int(payload.get("max_side") or 300))
+    if "error" in rep:
+        return JSONResponse(rep, status_code=400)
+    rep["staged"] = lidar_stage.is_staged(path)
+    rep["source"] = lidar_stage.source_of(path)
+    return JSONResponse(rep)
+
+
+@app.post("/api/lidar/live-preview")
+async def api_lidar_live_preview(payload: dict[str, Any]) -> JSONResponse:
+    """Muestra del resultado PARCIAL de un Job de zonas en curso (`<salida>.live.las`, se reescribe tras cada zona)."""
+    out = _abs((payload.get("path") or "").strip().strip('"'))
+    if not lidar_stage.is_staged(out):
+        return JSONResponse({"error": "no es un resultado en vista previa"}, status_code=403)
+    live = lidar_stage.live_path(out)
+    if not live.is_file():
+        return JSONResponse({"error": "Aún no hay zonas terminadas para mostrar"}, status_code=404)
+    src = lidar_stage.source_of(out)
+    from atlas_ai.builtin_mcps.lidar.server import _las_preview_impl
+
+    rep = await asyncio.to_thread(_las_preview_impl, str(live), int(payload.get("max_points") or 30000), src)
+    if "error" in rep:
+        return JSONResponse(rep, status_code=400)
+    rep.update(staged=False, live=True, source=src)
+    return JSONResponse(rep)
+
+
 @app.post("/api/lidar/stage-path")
 async def api_lidar_stage_path(payload: dict[str, Any]) -> JSONResponse:
     """Dónde quedará en la vista previa el resultado de aplicar `suffix` a `path` (el visor lo abre al terminar el Job)."""
@@ -915,7 +960,7 @@ async def api_lidar_stage_path(payload: dict[str, Any]) -> JSONResponse:
     src = _abs(raw)
     if not (_within(src) or lidar_stage.is_staged(src)):
         return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
-    out = lidar_stage.stage_path(str(src), str(payload.get("suffix") or "_ml"))
+    out = lidar_stage.stage_path(str(src), str(payload.get("suffix") or "_ml"), str(payload.get("ext") or "") or None)
     return JSONResponse({"path": out})
 
 
@@ -951,7 +996,7 @@ async def api_lidar_discard(payload: dict[str, Any]) -> JSONResponse:
 async def api_lidar_download(path: str) -> FileResponse:
     """Descarga un LAS/LAZ (resultado en vista previa o nube del workspace) como archivo adjunto."""
     p = _abs(path.strip().strip('"'))
-    if not (_within(p) or lidar_stage.is_staged(p)) or p.suffix.lower() not in (".las", ".laz") or not p.is_file():
+    if not (_within(p) or lidar_stage.is_staged(p)) or p.suffix.lower() not in (".las", ".laz", ".tif", ".tiff") or not p.is_file():
         raise HTTPException(status_code=404, detail="archivo no disponible")
     return FileResponse(p, media_type="application/octet-stream", filename=p.name)
 
