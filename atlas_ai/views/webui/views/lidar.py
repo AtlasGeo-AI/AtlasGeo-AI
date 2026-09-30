@@ -2,8 +2,8 @@
 # SCRIPT_ID: views_webui_lidar
 # DESCRIPTION: Vista LiDAR de la WebUI: visor 3D ligero de la nube (muestra
 #   submuestreada, coloreada por clase o altura) y barra de botones para
-#   clasificar (suelo SMRF/PMF/CSF, ruido, vegetación) y generar productos (DTM,
-#   DSM, CHM, densidad, info). Cada botón lanza un Job determinista (sin LLM) via
+#   clasificar (ML, ruido, vegetación; el suelo va por el flujo calibrado) y generar productos (MDT,
+#   DSM, CHM, vegetación; densidad e info en Avanzado). Cada botón lanza un Job determinista (sin LLM) via
 #   atlas_ai/tools/console.py (h_lidar_*); la lógica vive en
 #   builtin_mcps/lidar/server.py. La interacción está en static/js/lidar3d.js.
 # INPUTS: {"state": "dict"}
@@ -25,27 +25,25 @@ from atlas_ai.views.webui.registry import view
 # (etiqueta, tipo de job, params, sufijo del archivo que produce, glifo)
 # stage=1: el resultado va a la vista previa (no al workspace); en el visor el usuario
 # elige Guardar / Descargar / Descartar.
+# Clasificación de toda la nube sin zonas (Avanzado). El suelo se clasifica en el paso «Método» (Calibrado o ML).
 _CLASSIFY = [
     ("ML auto", "lidar-classify-ml", {"stage": "1"}, "_ml",
      '<circle cx="6" cy="7" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="14" cy="12" r="2"/><circle cx="20" cy="12" r="1.4"/><path d="M8 7l4 4M8 17l4-4M16 12h2.6"/>'),
-    ("Suelo", "lidar-classify-ground", {"pdal_method": "smrf", "stage": "1"}, "_ground",
-     '<path d="M3 17c4-6 7-2 10-5s5-3 8-1v9H3z"/>'),
-    ("Suelo PMF", "lidar-classify-ground", {"pdal_method": "pmf", "stage": "1"}, "_ground",
-     '<path d="M3 17c4-4 7-1 10-4s5-2 8 0v8H3z"/><path d="M3 12h18" stroke-dasharray="2 3"/>'),
-    ("Suelo CSF", "lidar-classify-ground", {"pdal_method": "csf", "stage": "1"}, "_ground",
-     '<path d="M3 18c4-5 7-1 10-4s5-3 8-1"/><path d="M3 8c4 3 7-1 10 2s5 1 8-1" stroke-dasharray="3 2"/>'),
     ("Ruido", "lidar-classify-noise", {"stage": "1"}, "_sinruido",
      '<circle cx="6" cy="16" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="18" cy="17" r="1.4"/><circle cx="15" cy="5" r="1.4"/><path d="M4 20h16"/>'),
-    ("Vegetación", "lidar-classify-vegetation", {"stage": "1"}, "_veg",
-     '<path d="M12 21v-7M12 14c-4 0-6-3-6-7 4 0 6 3 6 7ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/>'),
 ]
+# Productos: se generan de la nube YA clasificada (por Calibrado o por ML), sea cual sea el método.
 _PRODUCTS = [
-    ("DTM", "lidar-generate-dem", {"surface": "dtm", "stage": "1"}, "_dtm",
+    ("MDT", "lidar-generate-dem", {"surface": "dtm", "stage": "1"}, "_dtm",
      '<path d="M3 18l5-7 4 4 4-8 5 11z"/>'),
     ("DSM", "lidar-generate-dem", {"surface": "dsm", "stage": "1"}, "_dsm",
      '<path d="M3 18l3-5 2 2 3-7 3 8 2-3 3 5z"/>'),
     ("CHM", "lidar-chm", {"stage": "1"}, "_chm",
      '<path d="M12 21V9M12 9c-3 0-5-2-5-5 3 0 5 2 5 5ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/><path d="M4 21h16"/>'),
+    ("Vegetación", "lidar-classify-vegetation", {"stage": "1"}, "_veg",
+     '<path d="M12 21v-7M12 14c-4 0-6-3-6-7 4 0 6 3 6 7ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/>'),
+]
+_TOOLS = [
     ("Densidad", "lidar-point-density", {}, "",
      '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/>'),
     ("Info", "lidar-info", {}, "",
@@ -153,30 +151,26 @@ def render(state: dict[str, Any]) -> str:
       <div id="lidar-zone-list" class="lidar-zones"></div>
       <div id="lidar-zone-msg" class="zempty" hidden></div>
 
-      <div class="lstep"><span>2</span> Calibrar</div>
-      <div class="zempty">Marca UNA zona representativa (≈200×200 m) y calibra el filtro de suelo. Sin puntos de control: prueba varias configuraciones y elige la de menor error.</div>
-      <div class="lidar-zone-actions">
-        <button type="button" class="btn" id="lidar-auto-cal" title="Prueba varias configuraciones del filtro de suelo en la zona marcada y elige la de menor error (validación cruzada)">Calibrar en zona</button>
-      </div>
-      <div id="lidar-auto-report" class="zempty" hidden></div>
-
-      <div class="lstep"><span>3</span> Procesar</div>
-      <div class="lopt">
-        <label><input type="checkbox" id="lidar-opt-mdt" checked> MDT</label>
-        <label><input type="checkbox" id="lidar-opt-dsm"> DSM</label>
-        <input id="lidar-res" placeholder="resolución m (1.0)">
-      </div>
-      <div class="lidar-zone-actions">
-        <button type="button" class="btn primary" id="lidar-zone-run" disabled title="Aplica la calibración a las zonas marcadas (una tras otra): clasifica el suelo y genera el MDT (y DSM) de cada zona. Se ve en «Resultado» mientras avanza">Procesar marcadas</button>
-        <button type="button" class="btn danger" id="lidar-zone-stop" hidden>Detener</button>
-        <button type="button" class="btn" id="lidar-zone-reset" title="Descarta el resultado en vista previa (nube, MDT y DSM) y deja las zonas como pendientes">Reiniciar resultado</button>
+      <div class="lstep"><span>2</span> Método</div>
+      <div class="seg" id="lidar-method">
+        <button type="button" data-method="cal" class="on" title="Filtro de suelo calibrado en una zona de muestra">Calibrado</button>
+        <button type="button" data-method="ml" title="Clasifica suelo, edificios y vegetación con un modelo que aprende de la propia nube">Machine Learning</button>
       </div>
 
-      <details class="lidar-more"><summary>Avanzado</summary>
-        <div class="lidar-tools-head"><b>Clasificar (toda la nube)</b></div>
-        <div class="lgrid">{''.join(_btn(i) for i in _CLASSIFY)}</div>
-      <details class="lidar-more" id="lidar-ml-box"><summary>Modelo ML…</summary>
-        <select id="lidar-model" title="Modelo para 'ML auto'">
+      <div data-method-panel="cal">
+        <div class="zempty">Marca UNA zona representativa (≈200×200 m) y calibra el filtro de suelo. Sin puntos de control: prueba varias configuraciones y elige la de menor error. Clasifica el suelo de cada zona; los productos (MDT, DSM…) se generan después, en el paso 4.</div>
+        <div class="lidar-zone-actions">
+          <button type="button" class="btn" id="lidar-auto-cal" title="Prueba varias configuraciones del filtro de suelo en la zona marcada y elige la de menor error (validación cruzada)">Calibrar en zona</button>
+        </div>
+        <div id="lidar-auto-report" class="zempty" hidden></div>
+        <div class="lopt">
+          <label title="Desmarcado (recomendado): la nube se adelgaza (rápido, poca RAM) conservando el punto más bajo y el más alto de cada celda. Marcado: se clasifican TODOS los puntos de cada zona (lento; en zonas muy densas puede agotar la RAM)"><input type="checkbox" id="lidar-opt-full"> Nube completa (lento)</label>
+        </div>
+      </div>
+
+      <div data-method-panel="ml" hidden>
+        <div class="zempty">Clasifica suelo, edificios y vegetación aprendiendo de la propia nube (no usa la calibración). Con «Auto» cada zona entrena su modelo; con un modelo guardado se aplica sin reentrenar (más rápido y consistente).</div>
+        <select id="lidar-model" title="Modelo a aplicar">
           <option value="auto">Auto (aprende de esta nube, sin calibrar)</option>
         </select>
         <select id="lidar-device" title="Dónde entrenar/predecir">
@@ -185,16 +179,31 @@ def render(state: dict[str, Any]) -> str:
           <option value="cpu">Solo CPU / RAM del equipo</option>
         </select>
         <div id="lidar-device-note" class="zempty"></div>
-        <input id="lidar-model-name" placeholder="nombre del modelo (guardar / entrenar)">
-        <button type="button" class="btn wide" id="lidar-train" disabled
-                title="Aprende de esta nube YA clasificada (p.ej. la oficial) y guarda el modelo">Entrenar con esta nube</button>
-      </details>
-        <div class="lidar-zone-actions">
-          <button type="button" class="btn" id="lidar-zone-run-ml" title="Clasifica con ML las zonas marcadas (vegetación, edificios...)">Procesar marcadas con ML</button>
-          <button type="button" class="btn" id="lidar-zone-pending" disabled title="Procesa con ML las zonas que aún no están hechas">Procesar pendientes (ML)</button>
-        </div>
-        <div class="lidar-tools-head"><b>Productos (toda la nube)</b></div>
-        <div class="lgrid">{''.join(_btn(i) for i in _PRODUCTS)}</div>
+        <details class="lidar-more" id="lidar-ml-box"><summary>Entrenar un modelo propio…</summary>
+          <input id="lidar-model-name" placeholder="nombre del modelo (guardar / entrenar)">
+          <button type="button" class="btn wide" id="lidar-train" disabled
+                  title="Aprende de esta nube YA clasificada (p.ej. la oficial) y guarda el modelo">Entrenar con esta nube</button>
+        </details>
+      </div>
+
+      <div class="lstep"><span>3</span> Clasificar</div>
+      <div class="lopt"><input id="lidar-res" placeholder="resolución m (1.0)" title="Resolución de trabajo: en Calibrado define el adelgazado de la nube y es la resolución de los productos del paso 4"></div>
+      <div class="lidar-zone-actions">
+        <button type="button" class="btn primary" id="lidar-zone-run" disabled title="Clasifica las zonas marcadas con el método elegido, una tras otra. Se ve en «Resultado» mientras avanza">Procesar marcadas</button>
+        <button type="button" class="btn" id="lidar-zone-pending" disabled title="Clasifica con el método elegido las zonas que aún no están hechas">Procesar pendientes</button>
+        <button type="button" class="btn danger" id="lidar-zone-stop" hidden>Detener</button>
+        <button type="button" class="btn" id="lidar-zone-reset" title="Descarta el resultado en vista previa (nube y productos) y deja las zonas como pendientes">Reiniciar resultado</button>
+      </div>
+
+      <div class="lstep"><span>4</span> Productos</div>
+      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning. Necesitan el suelo clasificado (clase 2).</div>
+      <div class="lgrid">{''.join(_btn(i) for i in _PRODUCTS)}</div>
+
+      <details class="lidar-more"><summary>Avanzado</summary>
+        <div class="lidar-tools-head"><b>Clasificar toda la nube (sin zonas)</b></div>
+        <div class="lgrid">{''.join(_btn(i) for i in _CLASSIFY)}</div>
+        <div class="lidar-tools-head"><b>Diagnóstico</b></div>
+        <div class="lgrid">{''.join(_btn(i) for i in _TOOLS)}</div>
         <div class="lidar-zone-actions">
           <button type="button" class="btn" id="lidar-auto-run" title="MDT automático de TODA la nube sin dibujar zonas (teselas internas). No guarda la nube clasificada">MDT de toda la nube</button>
         </div>

@@ -741,10 +741,45 @@ def read_region(path: str, bbox: list[float], cancel_tick: Progress = _noop):
     return las
 
 
+def lowest_per_cell(x: "np.ndarray", y: "np.ndarray", z: "np.ndarray", cell: float, x0: float, y0: float,
+                    both: bool = False) -> "np.ndarray":
+    """Índices (ordenados) del punto MÁS BAJO de cada celda de `cell` m; con `both`, también el MÁS ALTO.
+    Es el adelgazado habitual para filtros de suelo: conserva el suelo bajo la vegetación y descarta la redundancia
+    (en nubes de cientos de pts/m² quita un 98 %+). `both` sirve cuando además se necesita la superficie (DSM)."""
+    ix = np.floor((x - x0) / cell).astype(np.int64)
+    iy = np.floor((y - y0) / cell).astype(np.int64)
+    key = ix * (1 << 31) + iy
+    order = np.lexsort((z, key))
+    ks = key[order]
+    first = np.ones(ks.size, dtype=bool)
+    first[1:] = ks[1:] != ks[:-1]
+    sel = order[first]
+    if both:
+        last = np.ones(ks.size, dtype=bool)
+        last[:-1] = ks[1:] != ks[:-1]
+        sel = np.concatenate([sel, order[last]])
+    return np.unique(sel)
+
+
+def _thin_zone_file(path: str, cell: float, x0: float, y0: float, both: bool) -> None:
+    """Adelgaza el archivo de una zona en el sitio (quita los duplicados entre bloques del archivo de entrada)."""
+    las = laspy.read(path)
+    n = len(las.points)
+    if n < 1000:
+        return
+    idx = lowest_per_cell(np.asarray(las.x), np.asarray(las.y), np.asarray(las.z), cell, x0, y0, both)
+    if idx.size < 0.85 * n:
+        las.points = las.points[idx]
+        las.write(path)
+
+
 def _split_zone_files(input_path: str, boxes: dict[int, list[float]], tmp_dir: str, progress: Progress = _noop,
-                      batch: int = 60) -> dict[int, str]:
+                      batch: int = 60, thin_cell: float | None = None, keep_top: bool = False) -> dict[int, str]:
     """Reparte la nube en un archivo LAS temporal por zona (con su margen) recorriendo el archivo UNA vez por lote de
-    `batch` zonas, en lugar de recorrerlo entero por cada zona. Devuelve {índice de zona: ruta} (sin entrada = sin puntos)."""
+    `batch` zonas, en lugar de recorrerlo entero por cada zona. Devuelve {índice de zona: ruta} (sin entrada = sin puntos).
+
+    Con `thin_cell` cada bloque se adelgaza (punto más bajo por celda; más el más alto con `keep_top`) ANTES de repartirlo:
+    las zonas quedan con una fracción de los puntos y su procesado no depende de la densidad de la nube."""
     files: dict[int, str] = {}
     keys = sorted(boxes)
     n_batches = max(1, -(-len(keys) // batch))
@@ -758,6 +793,9 @@ def _split_zone_files(input_path: str, boxes: dict[int, list[float]], tmp_dir: s
             try:
                 for chunk in r.chunk_iterator(2_000_000):
                     progress("")
+                    if thin_cell:
+                        chunk = chunk[lowest_per_cell(np.asarray(chunk.x), np.asarray(chunk.y), np.asarray(chunk.z), thin_cell,
+                                                      float(h.mins[0]), float(h.mins[1]), keep_top)]
                     x, y = np.asarray(chunk.x), np.asarray(chunk.y)
                     cx0, cx1, cy0, cy1 = x.min(), x.max(), y.min(), y.max()
                     for k in group:
@@ -784,18 +822,30 @@ def _split_zone_files(input_path: str, boxes: dict[int, list[float]], tmp_dir: s
             finally:
                 for w in writers.values():
                     w.close()
+            if thin_cell:
+                for k in group:
+                    if k in files and os.path.isfile(files[k]):
+                        progress("")
+                        _thin_zone_file(files[k], thin_cell, float(h.mins[0]), float(h.mins[1]), keep_top)
     return files
 
 
 def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]], model: str = "auto", *,
                    buffer_m: float = 15.0, min_building_height: float = 2.5, smooth: bool = True, device: str = "auto",
                    merge_existing: bool = True, progress: Progress = _noop, on_zone: Callable[[str, str, dict[str, Any]], None] | None = None,
-                   zone_classifier: Callable[[Any, str, list[float]], tuple[Any, dict[str, Any]]] | None = None) -> dict[str, Any]:
+                   zone_classifier: Callable[[Any, str, list[float]], tuple[Any, dict[str, Any]]] | None = None,
+                   thin_cell: float | None = None, keep_top: bool = False, workers: int = 1) -> dict[str, Any]:
     """Clasifica cada zona `{"name", "bbox": [minx, miny, maxx, maxy]}` por separado y las escribe en UN solo LAS.
 
     Cada zona se lee con `buffer_m` de margen (para que los bordes no pierdan contexto vecino) y solo se guardan
     los puntos de dentro del rectángulo; los solapes entre zonas no se duplican. Si el usuario detiene el proceso
     (`progress("")` lanza `Cancelled`) el archivo queda con las zonas ya terminadas.
+
+    `thin_cell`: adelgaza la nube al repartirla (un punto por celda de ese tamaño; `keep_top` conserva además el más alto
+    por celda, necesario para un DSM). El resultado trae entonces la nube adelgazada, no todos los puntos: a cambio el
+    tiempo y la memoria por zona no dependen de la densidad. Sin `thin_cell` se procesan todos los puntos (lento).
+
+    `workers`: zonas procesadas a la vez (solo con `zone_classifier` y `thin_cell`; la escritura sigue en orden).
 
     `zone_classifier(las, nombre, [minx, miny, maxx, maxy]) -> (clases, info)`: si se da, sustituye al ML (p. ej. el suelo calibrado de `auto_dtm`);
     `info` puede traer "metrics" y "mean_confidence". El resto del flujo (buffer, acumulado, avance parcial) es el mismo.
@@ -877,7 +927,7 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
         zone_files: dict[int, str] = {}
         try:
             if zone_boxes:
-                zone_files = _split_zone_files(input_path, zone_boxes, split_dir, progress)
+                zone_files = _split_zone_files(input_path, zone_boxes, split_dir, progress, thin_cell=thin_cell, keep_top=keep_top)
         except Cancelled:                                                  # Detener durante el reparto: no se procesa ninguna zona
             cancelled = True
         if merge_existing and os.path.isfile(output_path):
@@ -897,65 +947,94 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
                         for k, v in _counts(np.asarray(chunk.classification)[keep]).items():
                             totals[k] = totals.get(k, 0) + v
             _live_flush()
-        for i, z in enumerate(zones, 1):
-            if cancelled:
-                break
+        valid_idx = [i for i in range(1, len(zones) + 1) if i in zone_boxes]
+
+        def _compute_zone(i: int, z: dict[str, Any]) -> dict[str, Any]:
+            """Parte pesada de una zona (puede correr en un hilo): lee su archivo y obtiene las clases de sus puntos."""
             name = str(z.get("name") or f"Zona {i}")
-            try:
-                minx, miny, maxx, maxy = (float(v) for v in z["bbox"])
-                if not (maxx > minx and maxy > miny):
-                    raise ValueError("rectángulo vacío")
-            except (KeyError, TypeError, ValueError) as exc:
-                notify(name, "error", {"error": f"bbox inválido: {exc}"})
-                done.append({"name": name, "status": "error"})
-                continue
-            try:
-                progress("")
-                notify(name, "procesando", {"index": i, "of": len(zones)})
-                zf = zone_files.get(i)
-                las = laspy.read(zf) if zf else None
-                if las is None or len(las.points) < 500:
-                    notify(name, "vacía", {"points": int(len(las.points)) if las is not None else 0, "index": i})
-                    done.append({"name": name, "status": "vacía"})
+            minx, miny, maxx, maxy = (float(v) for v in z["bbox"])
+            progress("")
+            notify(name, "procesando", {"index": i, "of": len(zones)})
+            zf = zone_files.get(i)
+            las = laspy.read(zf) if zf else None
+            if las is None or len(las.points) < 500:
+                return {"empty": int(len(las.points)) if las is not None else 0, "zf": zf}
+            t1 = time.time()
+            if zone_classifier is not None:
+                new, info = zone_classifier(las, name, [minx, miny, maxx, maxy])
+                info = {"metrics": {}, "mean_confidence": None, **info}
+            else:
+                new, info = _classify_las(las, model, min_building_height=min_building_height, smooth=smooth, save_model="",
+                                          only_unclassified=False, progress=progress, label=name, device=device)
+            return {"las": las, "new": new, "info": info, "t1": t1, "zf": zf}
+
+        # Con el suelo calibrado y la nube adelgazada cada zona es liviana: varias se procesan a la vez (los filtros de PDAL
+        # son procesos aparte). La escritura sigue siendo ordenada y de un solo hilo.
+        pool = None
+        futs: dict[int, Any] = {}
+        n_workers = max(1, int(workers or 1))
+        if zone_classifier is not None and thin_cell and n_workers > 1 and len(valid_idx) > 1 and not cancelled:
+            from concurrent.futures import ThreadPoolExecutor
+
+            pool = ThreadPoolExecutor(max_workers=min(n_workers, len(valid_idx)))
+            futs = {i: pool.submit(_compute_zone, i, zones[i - 1]) for i in valid_idx}
+            progress(f"procesando {len(valid_idx)} zona(s) con {min(n_workers, len(valid_idx))} en paralelo")
+        try:
+            for i, z in enumerate(zones, 1):
+                if cancelled:
+                    break
+                name = str(z.get("name") or f"Zona {i}")
+                try:
+                    minx, miny, maxx, maxy = (float(v) for v in z["bbox"])
+                    if not (maxx > minx and maxy > miny):
+                        raise ValueError("rectángulo vacío")
+                except (KeyError, TypeError, ValueError) as exc:
+                    notify(name, "error", {"error": f"bbox inválido: {exc}"})
+                    done.append({"name": name, "status": "error"})
                     continue
-                t1 = time.time()
-                if zone_classifier is not None:
-                    new, info = zone_classifier(las, name, [minx, miny, maxx, maxy])
-                    info = {"metrics": {}, "mean_confidence": None, **info}
-                else:
-                    new, info = _classify_las(las, model, min_building_height=min_building_height, smooth=smooth, save_model="",
-                                              only_unclassified=False, progress=progress, label=name, device=device)
-                x, y = np.asarray(las.x), np.asarray(las.y)
-                core = (x >= minx) & (x <= maxx) & (y >= miny) & (y <= maxy)
-                for prev in done:                                       # no duplicar puntos en solapes
-                    pb = prev.get("bbox")
-                    if pb:
-                        core &= ~((x >= pb[0]) & (x <= pb[2]) & (y >= pb[1]) & (y <= pb[3]))
-                las.classification = new.astype(np.asarray(las.classification).dtype)
-                sel = las.points[core]
-                writer.write_points(sel)
-                _live_add(sel)
-                _live_flush()
-                written += int(core.sum())
-                counts = _counts(new[core])
-                for k, v in counts.items():
-                    totals[k] = totals.get(k, 0) + v
-                rec = {"name": name, "index": i, "status": "hecho", "points": int(core.sum()), "bbox": [minx, miny, maxx, maxy],
-                       "seconds": round(time.time() - t1, 1), "class_counts": counts, "metrics": info["metrics"],
-                       "mean_confidence": info["mean_confidence"]}
-                done.append(rec)
-                device_info = device_info or info.get("device", {})
-                notify(name, "hecho", rec)
-                del las, new
-                if zf:
-                    _rm(zf)                                                  # libera el disco a medida que avanza
-            except Cancelled:
-                cancelled = True
-                notify(name, "cancelada", {})
-                break
-            except Exception as exc:  # noqa: BLE001
-                done.append({"name": name, "status": "error"})
-                notify(name, "error", {"error": str(exc), "index": i})
+                try:
+                    res = futs[i].result() if i in futs else _compute_zone(i, z)
+                    if "empty" in res:
+                        notify(name, "vacía", {"points": res["empty"], "index": i})
+                        done.append({"name": name, "status": "vacía"})
+                        if res["zf"]:
+                            _rm(res["zf"])
+                        continue
+                    las, new, info, t1, zf = res["las"], res["new"], res["info"], res["t1"], res["zf"]
+                    x, y = np.asarray(las.x), np.asarray(las.y)
+                    core = (x >= minx) & (x <= maxx) & (y >= miny) & (y <= maxy)
+                    for prev in done:                                       # no duplicar puntos en solapes
+                        pb = prev.get("bbox")
+                        if pb:
+                            core &= ~((x >= pb[0]) & (x <= pb[2]) & (y >= pb[1]) & (y <= pb[3]))
+                    las.classification = new.astype(np.asarray(las.classification).dtype)
+                    sel = las.points[core]
+                    writer.write_points(sel)
+                    _live_add(sel)
+                    _live_flush()
+                    written += int(core.sum())
+                    counts = _counts(new[core])
+                    for k, v in counts.items():
+                        totals[k] = totals.get(k, 0) + v
+                    rec = {"name": name, "index": i, "status": "hecho", "points": int(core.sum()), "bbox": [minx, miny, maxx, maxy],
+                           "seconds": round(time.time() - t1, 1), "class_counts": counts, "metrics": info["metrics"],
+                           "mean_confidence": info["mean_confidence"]}
+                    done.append(rec)
+                    device_info = device_info or info.get("device", {})
+                    notify(name, "hecho", rec)
+                    del las, new, res
+                    if zf:
+                        _rm(zf)                                                  # libera el disco a medida que avanza
+                except Cancelled:
+                    cancelled = True
+                    notify(name, "cancelada", {})
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    done.append({"name": name, "status": "error"})
+                    notify(name, "error", {"error": str(exc), "index": i})
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
     except BaseException:
         writer.close()
         _rm(tmp_path)

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
 import platform
 import shutil
@@ -694,6 +695,9 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
     model = (p.get("model") or "auto").strip() or "auto"
     ground_auto = str(p.get("method") or "").strip().lower() == "ground-auto"
     zone_classifier = None
+    thin_cell: float | None = None
+    keep_top = False
+    want_dsm = False
     if ground_auto:
         from atlas_ai.builtin_mcps.lidar import auto_dtm
 
@@ -710,6 +714,10 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
         products = None
         want_mdt = str(p.get("mdt") or "1").strip().lower() not in ("0", "false", "no", "off")
         want_dsm = str(p.get("dsm") or "0").strip().lower() in ("1", "true", "yes", "on")
+        full_cloud = str(p.get("full") or "0").strip().lower() in ("1", "true", "yes", "on")
+        if not full_cloud:                       # por defecto la nube se adelgaza al repartirla (rápido y con poca RAM)
+            thin_cell = auto_dtm.thin_cell_for(res_m)
+            keep_top = want_dsm or str(p.get("keep_top") or "0").strip().lower() in ("1", "true", "yes", "on")
         if want_mdt or want_dsm:
             base_out = _lidar_out(p, input_path, "_suelo_zonas")
             mdt_path = (lidar_stage.stage_path(input_path, "_mdt", ".tif") if _lidar_stage_on(p)
@@ -719,15 +727,20 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
             products = auto_dtm.ZoneProducts(str(Path(base_out).with_name(Path(base_out).stem + "_zonas")), mdt_path, dsm_path,
                                              res_m, auto_dtm.grid_origin(input_path, res_m),
                                              float(p.get("smooth") or 0.7), int(float(p.get("fill_cells") or 3)))
-        zone_classifier = auto_dtm.make_zone_classifier(cfg, res_m, progress=_lidar_progress(job), products=products)
+        zone_classifier = auto_dtm.make_zone_classifier(cfg, res_m, progress=_lidar_progress(job), products=products,
+                                                        membership=bool(thin_cell))
     output_path = _lidar_out(p, input_path, "_suelo_zonas" if ground_auto else "_zonas_ml")
     job.emit("sys", f"{len(zones)} zona(s) de {Path(input_path).name}: se procesan una a una "
                     + (f"(suelo con la calibración: {cfg.get('name')}; MDT{' y DSM' if want_dsm else ''} por zona)" if ground_auto else f"(modelo: {model})"))
     if ground_auto:
+        job.emit("sys", (f"Nube adelgazada a 1 punto por celda de {thin_cell} m" + (" (más el más alto, para DSM/CHM)" if keep_top else "")
+                         + ": rápido y con poca RAM; marca «Nube completa» para clasificar todos los puntos (lento)")
+                 if thin_cell else "Nube completa: se clasifican TODOS los puntos de cada zona (lento y con más RAM)")
         job.emit("out", "[productos] " + json.dumps({"cloud": output_path, "mdt": products.mdt_path if products else None,
                                                       "dsm": products.dsm_path if products else None}))
     loop = asyncio.get_running_loop()
     n_zones = len(zones)
+    finished = [0]                                     # con zonas en paralelo el avance es «zonas terminadas / total»
 
     def on_zone(name: str, status: str, info: dict[str, Any]) -> None:
         extra = ""
@@ -738,15 +751,18 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
             extra = f" · {info.get('error')}"
         loop.call_soon_threadsafe(job.emit, "ok" if status == "hecho" else "sys", f"[zona {name}] {status}{extra}")
         if status == "procesando" and idx:
-            loop.call_soon_threadsafe(job.emit, "sys", f"[{int(100 * (idx - 1) / n_zones):3d}%] zona {idx}/{n_zones}: {name}…")
+            loop.call_soon_threadsafe(job.emit, "sys", f"[{int(100 * finished[0] / n_zones):3d}%] zona {idx}/{n_zones}: {name}…")
         elif status in ("hecho", "vacía", "error") and idx:
-            loop.call_soon_threadsafe(job.emit, "sys", f"[{int(100 * idx / n_zones):3d}%] zona {idx}/{n_zones} {status}")
+            finished[0] += 1
+            loop.call_soon_threadsafe(job.emit, "sys", f"[{int(100 * finished[0] / n_zones):3d}%] zona {idx}/{n_zones} {status} "
+                                                        f"({finished[0]}/{n_zones} terminadas)")
 
     progress = _lidar_progress(job)
     rep = await asyncio.to_thread(lambda: ml_classify.classify_zones(
         input_path, output_path, zones, model, buffer_m=float(p.get("buffer_m") or 15.0),
         min_building_height=float(p.get("min_building_height") or 2.5), device=(p.get("device") or "auto"),
-        progress=progress, on_zone=on_zone, zone_classifier=zone_classifier))
+        progress=progress, on_zone=on_zone, zone_classifier=zone_classifier, thin_cell=thin_cell, keep_top=keep_top,
+        workers=(int(float(p.get("workers") or 0)) or min(4, max(1, (os.cpu_count() or 2) - 1))) if thin_cell else 1))
     if "error" in rep:
         if job.cancelled:
             raise JobCancelled()
@@ -935,8 +951,26 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
     if not output_path:
         output_path = (lidar_stage.stage_path(input_path, "_chm", ".tif") if _lidar_stage_on(p)
                        else str(Path(input_path).with_suffix("")) + "_chm.tif")
-    job.emit("sys", f"Generando CHM (resolución {resolution}m) desde {input_path}")
-    rep = await asyncio.to_thread(_canopy_height_impl, input_path, output_path, resolution, 120.0, threshold)
+    # Si «Procesar» ya generó el MDT y el DSM de esta nube, el CHM es su diferencia (no se vuelve a leer la nube)
+    from atlas_ai.builtin_mcps.lidar.server import _chm_from_rasters_impl
+
+    def _sib(suffix: str) -> str:
+        return (lidar_stage.stage_path(input_path, suffix, ".tif") if _lidar_stage_on(p)
+                else str(Path(input_path).with_suffix("")) + suffix + ".tif")
+
+    dsm_p = _sib("_dsm")
+    mdt_p = next((c for c in (_sib("_dtm"), _sib("_mdt")) if Path(c).is_file()), _sib("_dtm"))   # MDT del botón o del flujo por zonas
+    rep = None
+    if Path(mdt_p).is_file() and Path(dsm_p).is_file():
+        job.emit("sys", "Generando CHM = DSM − MDT con los rasters ya generados (paso Productos)")
+        rep = await asyncio.to_thread(_chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
+        if "error" in rep:
+            job.emit("warn", f"{rep['error']} Se calcula desde la nube.")
+            rep = None
+    if rep is None:
+        job.emit("sys", f"Generando CHM (resolución {resolution}m) desde {input_path}"
+                        + " (sin MDT/DSM previos: genera antes el MDT y el DSM para reutilizarlos)")
+        rep = await asyncio.to_thread(_canopy_height_impl, input_path, output_path, resolution, 120.0, threshold)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit("ok", f"CHM -> {rep['output_path']} · altura máx {rep['height_max']} m · media {rep['height_mean']} m")
