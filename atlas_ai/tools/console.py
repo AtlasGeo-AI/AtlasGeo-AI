@@ -521,6 +521,10 @@ def _lidar_out(p: dict[str, Any], input_path: str, suffix: str) -> str:
     return _lidar_output_path(input_path, suffix)
 
 
+def _lidar_stage_on(p: dict[str, Any]) -> bool:
+    return str(p.get("stage") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _lidar_progress(job: "Job"):
     """Callback de progreso seguro para hilos (los impl corren en asyncio.to_thread)."""
     from atlas_ai.builtin_mcps.lidar.ml_classify import Cancelled
@@ -688,23 +692,61 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
     if not zones:
         raise SystemExit("Dibuja al menos una zona")
     model = (p.get("model") or "auto").strip() or "auto"
-    output_path = _lidar_out(p, input_path, "_zonas_ml")
-    job.emit("sys", f"{len(zones)} zona(s) de {Path(input_path).name}: se procesan una a una (modelo: {model})")
+    ground_auto = str(p.get("method") or "").strip().lower() == "ground-auto"
+    zone_classifier = None
+    if ground_auto:
+        from atlas_ai.builtin_mcps.lidar import auto_dtm
+
+        try:
+            cfg = json.loads(p["params"]) if isinstance(p.get("params"), str) else dict(p.get("params") or {})
+        except ValueError:
+            raise SystemExit("'params' inválido (JSON)") from None
+        if not cfg.get("method"):
+            raise SystemExit("Calibra primero en una zona («Calibrar en zona»): no hay configuración de suelo que aplicar")
+        err = auto_dtm.deps_error()
+        if err:
+            raise SystemExit(err)
+        res_m = float(p.get("resolution") or 1.0)
+        products = None
+        want_mdt = str(p.get("mdt") or "1").strip().lower() not in ("0", "false", "no", "off")
+        want_dsm = str(p.get("dsm") or "0").strip().lower() in ("1", "true", "yes", "on")
+        if want_mdt or want_dsm:
+            base_out = _lidar_out(p, input_path, "_suelo_zonas")
+            mdt_path = (lidar_stage.stage_path(input_path, "_mdt", ".tif") if _lidar_stage_on(p)
+                        else str(Path(input_path).with_suffix("")) + "_mdt.tif") if want_mdt else None
+            dsm_path = (lidar_stage.stage_path(input_path, "_dsm", ".tif") if _lidar_stage_on(p)
+                        else str(Path(input_path).with_suffix("")) + "_dsm.tif") if want_dsm else None
+            products = auto_dtm.ZoneProducts(str(Path(base_out).with_name(Path(base_out).stem + "_zonas")), mdt_path, dsm_path,
+                                             res_m, auto_dtm.grid_origin(input_path, res_m),
+                                             float(p.get("smooth") or 0.7), int(float(p.get("fill_cells") or 3)))
+        zone_classifier = auto_dtm.make_zone_classifier(cfg, res_m, progress=_lidar_progress(job), products=products)
+    output_path = _lidar_out(p, input_path, "_suelo_zonas" if ground_auto else "_zonas_ml")
+    job.emit("sys", f"{len(zones)} zona(s) de {Path(input_path).name}: se procesan una a una "
+                    + (f"(suelo con la calibración: {cfg.get('name')}; MDT{' y DSM' if want_dsm else ''} por zona)" if ground_auto else f"(modelo: {model})"))
+    if ground_auto:
+        job.emit("out", "[productos] " + json.dumps({"cloud": output_path, "mdt": products.mdt_path if products else None,
+                                                      "dsm": products.dsm_path if products else None}))
     loop = asyncio.get_running_loop()
+    n_zones = len(zones)
 
     def on_zone(name: str, status: str, info: dict[str, Any]) -> None:
         extra = ""
+        idx = int(info.get("index") or 0)
         if status == "hecho":
             extra = f" · {info['points']:,} pts · {info['seconds']} s"
         elif status == "error":
             extra = f" · {info.get('error')}"
         loop.call_soon_threadsafe(job.emit, "ok" if status == "hecho" else "sys", f"[zona {name}] {status}{extra}")
+        if status == "procesando" and idx:
+            loop.call_soon_threadsafe(job.emit, "sys", f"[{int(100 * (idx - 1) / n_zones):3d}%] zona {idx}/{n_zones}: {name}…")
+        elif status in ("hecho", "vacía", "error") and idx:
+            loop.call_soon_threadsafe(job.emit, "sys", f"[{int(100 * idx / n_zones):3d}%] zona {idx}/{n_zones} {status}")
 
     progress = _lidar_progress(job)
     rep = await asyncio.to_thread(lambda: ml_classify.classify_zones(
         input_path, output_path, zones, model, buffer_m=float(p.get("buffer_m") or 15.0),
         min_building_height=float(p.get("min_building_height") or 2.5), device=(p.get("device") or "auto"),
-        progress=progress, on_zone=on_zone))
+        progress=progress, on_zone=on_zone, zone_classifier=zone_classifier))
     if "error" in rep:
         if job.cancelled:
             raise JobCancelled()
@@ -795,19 +837,92 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
     input_path = _lidar_path(p)
     surface = (p.get("surface") or "dtm").strip().lower()
     resolution = float(p.get("resolution") or 1.0)
-    output_path = (p.get("output_path") or "").strip() or str(Path(input_path).with_suffix("")) + f"_{surface}.tif"
+    output_path = (p.get("output_path") or "").strip()
+    if not output_path:
+        output_path = (lidar_stage.stage_path(input_path, f"_{surface}", ".tif") if _lidar_stage_on(p)
+                       else str(Path(input_path).with_suffix("")) + f"_{surface}.tif")
     job.emit("sys", f"Generando {surface.upper()} (resolución {resolution}m) desde {input_path}")
-    rep = await asyncio.to_thread(_generate_dem_impl, input_path, output_path, resolution, surface)
+    classes = _lidar_int_list(p.get("classes"))
+    if not classes and surface == "dtm":
+        classes = [2]                      # WebUI: un DTM es SOLO suelo (sin caer en «todos los puntos» si no hay clasificación)
+    job.emit("sys", "Clases usadas: " + (", ".join(map(str, classes)) if classes else "todas") + f" · nube: {Path(input_path).name}")
+    rep = await asyncio.to_thread(_generate_dem_impl, input_path, output_path, resolution, surface, classes)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit(
         "ok",
-        f"{rep['surface'].upper()} generado -> {rep['output_path']} "
+        f"{rep['surface'].upper()} generado ({'malla TIN (PDAL)' if rep.get('method') == 'tin-pdal' else 'promedio por celda'}) -> {rep['output_path']} "
         f"(forma {rep['shape']}, elevación {rep['elevation_min']}..{rep['elevation_max']})",
     )
     await _rescan_after(job, rep["output_path"])
     if rep.get("crs_warning"):
         job.emit("warn", rep["crs_warning"])
+
+
+async def h_lidar_auto_dtm(job: "Job", p: dict[str, Any]) -> None:
+    """MDT automático sin puntos de control: calibra el filtro de suelo en una ventana pequeña (validación cruzada) y,
+    si no es `calibrate_only`, genera el MDT de TODA la nube por teselas con malla TIN limpia + informe de calidad.
+    Emite líneas `[autodtm] {json}` que la WebUI usa para mostrar y reutilizar la calibración."""
+    from atlas_ai.builtin_mcps.lidar import auto_dtm
+    from atlas_ai.builtin_mcps.lidar.ml_classify import Cancelled
+
+    input_path = _lidar_path(p)
+    resolution = float(p.get("resolution") or 1.0)
+    progress = _lidar_progress(job)
+    bbox = None
+    raw_bbox = str(p.get("bbox") or "").replace(";", ",")
+    if raw_bbox.strip():
+        try:
+            bbox = [float(v) for v in raw_bbox.split(",") if v.strip()]
+        except ValueError:
+            raise SystemExit("bbox inválido: usa minx,miny,maxx,maxy") from None
+        if len(bbox) != 4 or not (bbox[2] > bbox[0] and bbox[3] > bbox[1]):
+            raise SystemExit("bbox inválido: usa minx,miny,maxx,maxy")
+    params = None
+    if str(p.get("params") or "").strip():
+        try:
+            params = json.loads(p["params"]) if isinstance(p["params"], str) else dict(p["params"])
+        except ValueError:
+            raise SystemExit("'params' inválido (JSON)") from None
+    calibrate_only = str(p.get("calibrate_only") or "").strip().lower() in ("1", "true", "yes", "on")
+    try:
+        if calibrate_only:
+            if bbox is None:
+                raise SystemExit("Dibuja una zona pequeña (≈200×200 m) sobre terreno representativo para calibrar")
+            job.emit("sys", f"Calibrando en la zona {[round(v) for v in bbox]} (sin puntos de control: validación cruzada)")
+            rep = await asyncio.to_thread(auto_dtm.calibrate, input_path, bbox, progress, resolution)
+            if "error" in rep:
+                raise SystemExit(rep["error"])
+            b = rep["best_metrics"]
+            job.emit("ok", f"Mejor: {rep['best']['name']} · RMSE {b.get('rmse')} m · P95 {b.get('p95')} m · cobertura {b.get('cover_pct')}% · {rep['seconds']} s")
+            job.emit("out", "[autodtm] " + json.dumps({"calibration": rep}, default=float))
+            return
+        output_path = (p.get("output_path") or "").strip() or (
+            lidar_stage.stage_path(input_path, "_mdt_auto", ".tif") if _lidar_stage_on(p)
+            else str(Path(input_path).with_suffix("")) + "_mdt_auto.tif")
+        job.emit("sys", f"MDT automático de {Path(input_path).name} (resolución {resolution} m)"
+                        + (" con la calibración elegida" if params else " · se calibra primero en una ventana automática"))
+        rep = await asyncio.to_thread(auto_dtm.run_auto_dtm, input_path, output_path, resolution, params, bbox,
+                                      float(p.get("smooth") or 0.7), int(float(p.get("fill_cells") or 3)), progress, True,
+                                      str(p.get("consensus") or "1").strip().lower() not in ("0", "false", "no", "off"))
+    except Cancelled:
+        raise JobCancelled() from None
+    if "error" in rep:
+        if job.cancelled:
+            raise JobCancelled()
+        raise SystemExit(rep["error"])
+    qc = rep["qc"]
+    job.emit("ok", f"MDT -> {rep['output_path']} · elevación {rep['elevation_min']}..{rep['elevation_max']} m · {rep['seconds']} s")
+    job.emit("out", f"Calidad (validación cruzada): RMSE {qc['rmse_m']} m · P95 {qc['p95_m']} m · picos eliminados {qc['spikes_removed']:,} · "
+                    f"huecos rellenados {qc['filled_pct']}% · suavizado {qc['smooth_sigma_cells']} celdas")
+    cons = qc.get("consensus")
+    if cons:
+        job.emit("out", f"Consenso entre métodos (SMRF y CSF): coinciden {cons['agree_pct']}% de las celdas · discrepan {cons['disagree_pct']}% "
+                        f"(fuerte {cons['disagree_big_pct']}%) · mapa: {cons['map']}")
+    if qc["tiles_to_review"]:
+        job.emit("warn", f"Revisar teselas {qc['tiles_to_review']}: error muy superior a la mediana (poco suelo o vegetación densa)")
+    job.emit("out", "[autodtm] " + json.dumps({"qc": qc, "params": rep["params"], "output_path": rep["output_path"]}, default=float))
+    await _rescan_after(job, rep["output_path"])
 
 
 async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
@@ -816,7 +931,10 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
     input_path = _lidar_path(p)
     resolution = float(p.get("resolution") or 1.0)
     threshold = float(p.get("vegetation_threshold") or 2.0)
-    output_path = (p.get("output_path") or "").strip() or str(Path(input_path).with_suffix("")) + "_chm.tif"
+    output_path = (p.get("output_path") or "").strip()
+    if not output_path:
+        output_path = (lidar_stage.stage_path(input_path, "_chm", ".tif") if _lidar_stage_on(p)
+                       else str(Path(input_path).with_suffix("")) + "_chm.tif")
     job.emit("sys", f"Generando CHM (resolución {resolution}m) desde {input_path}")
     rep = await asyncio.to_thread(_canopy_height_impl, input_path, output_path, resolution, 120.0, threshold)
     if "error" in rep:
@@ -1191,6 +1309,7 @@ HANDLERS: dict[str, Any] = {
     "lidar-filter-points": h_lidar_filter_points,
     "lidar-point-density": h_lidar_point_density,
     "lidar-generate-dem": h_lidar_generate_dem,
+    "lidar-auto-dtm": h_lidar_auto_dtm,
     "lidar-chm": h_lidar_chm,
     "lidar-clip-points": h_lidar_clip_points,
 }
@@ -1243,6 +1362,7 @@ TITLES: dict[str, str] = {
     "lidar-filter-points": "Filtrar puntos (LiDAR)",
     "lidar-point-density": "Densidad de puntos (LiDAR)",
     "lidar-generate-dem": "Generar DEM (LiDAR)",
+    "lidar-auto-dtm": "MDT automático calibrado (LiDAR)",
     "lidar-chm": "Altura del dosel CHM (LiDAR)",
     "lidar-clip-points": "Recortar nube de puntos (LiDAR)",
 }
@@ -1264,7 +1384,7 @@ class Job:
         self.created_at = datetime.now().isoformat(timespec="seconds")
         self.finished_at: str | None = None
         self.lines: deque[dict[str, str]] = deque(maxlen=500)
-        self._queue: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+        self._seq = 0                            # nº de línea (creciente): el stream SSE lo usa para no perder ni repetir líneas
         self.cancel_event = threading.Event()
         self.task: asyncio.Task | None = None
 
@@ -1273,13 +1393,14 @@ class Job:
         return self.cancel_event.is_set()
 
     def emit(self, stream: str, text: str) -> None:
+        self._seq += 1
         row = {
             "ts": datetime.now().strftime("%H:%M:%S"),
             "stream": stream,
             "text": text,
+            "n": self._seq,
         }
         self.lines.append(row)
-        self._queue.put_nowait(row)
         self._write_log(row)
 
     @staticmethod
@@ -1313,7 +1434,7 @@ class Job:
 
 
 # Jobs que miran job.cancelled ellos mismos (hilos): no se les hace task.cancel() para que cierren limpio.
-COOPERATIVE = {"lidar-classify-zones", "lidar-classify-ml", "lidar-train-model"}
+COOPERATIVE = {"lidar-classify-zones", "lidar-classify-ml", "lidar-train-model", "lidar-auto-dtm"}
 
 
 class JobRunner:
@@ -1384,21 +1505,24 @@ class JobRunner:
         if job is None:
             yield {"event": "error", "data": json.dumps({"error": "job no encontrado"})}
             return
-        sent = 0
+        sent_n = 0
+        idle = 0.0
         while True:
-            lines = list(job.lines)
-            while sent < len(lines):
-                yield {"event": "line", "data": json.dumps(lines[sent])}
-                sent += 1
-            if job.status != "running":
-                yield {"event": "done", "data": json.dumps(
-                    {"status": job.status, "error": job.error})}
-                return
-            try:
-                row = await asyncio.wait_for(job._queue.get(), timeout=15)
+            fresh = [r for r in list(job.lines) if r["n"] > sent_n]      # por nº de línea: no se pierde la cola final
+            for row in fresh:
                 yield {"event": "line", "data": json.dumps(row)}
-                sent = max(sent, len(job.lines))
-            except asyncio.TimeoutError:
+                sent_n = row["n"]
+            if job.status != "running":
+                # última pasada: líneas emitidas justo antes de terminar (p. ej. el resultado `[autodtm]`)
+                for row in [r for r in list(job.lines) if r["n"] > sent_n]:
+                    yield {"event": "line", "data": json.dumps(row)}
+                    sent_n = row["n"]
+                yield {"event": "done", "data": json.dumps({"status": job.status, "error": job.error})}
+                return
+            await asyncio.sleep(0.2)
+            idle = 0.0 if fresh else idle + 0.2
+            if idle >= 15:
+                idle = 0.0
                 yield {"event": "ping", "data": ""}
 
 

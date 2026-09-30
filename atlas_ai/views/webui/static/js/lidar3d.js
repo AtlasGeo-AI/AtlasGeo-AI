@@ -20,7 +20,7 @@ const LIDAR_CLASS_NAMES = {
 const LIDAR_MAX_POINTS = 60000;
 
 const lidarGlobal = { current: localStorage.getItem('lidar.current') || '', pendingOut: '', cache: new Map(),
-                      cam: { yaw: -0.7, pitch: 0.75, dist: 2.6 }, mode: 'class', zx: 2 };
+                      cam: { yaw: -0.7, pitch: 0.75, dist: 2.6, panx: 0, pany: 0 }, mode: 'class', zx: 2 };
 let lidarView = null;
 
 function lidarClassColor(cls) {
@@ -73,25 +73,46 @@ class LidarViewer {
     const c = this.canvas, cam = lidarGlobal.cam;
     let drag = null;
     const local = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+    // Mover la nube (como QGIS): botón derecho/central, Mayús+clic, o clic izquierdo en planta (fuera del modo Zonas).
     c.addEventListener('pointerdown', e => {
-      drag = { x: e.clientX, y: e.clientY }; c.setPointerCapture(e.pointerId);
-      if (lidarGlobal.zoneMode) { lidarZoneDown(this, local(e)); return; }
+      const p = local(e), k = this.compass;
+      if (k && e.button === 0 && Math.hypot(p[0] - k.x, p[1] - k.y) <= k.r) { cam.yaw = 0; this.dirty = true; return; }   // clic en la brújula: norte arriba
+      const pan = e.button === 1 || e.button === 2 || e.shiftKey || (this.ortho && !lidarZoneActive());
+      drag = { x: e.clientX, y: e.clientY, pan }; c.setPointerCapture(e.pointerId);
+      if (pan) { c.style.cursor = 'grabbing'; return; }
+      if (lidarZoneActive()) { lidarZoneDown(this, p); return; }
       this.orbit = false; this.syncOrbitBtn();
     });
     c.addEventListener('pointermove', e => {
-      if (lidarGlobal.zoneMode) { lidarZoneMove(this, local(e), !!drag); return; }
+      if (drag && drag.pan) {
+        const r = c.getBoundingClientRect();
+        cam.panx += (e.clientX - drag.x) * c.width / r.width; cam.pany += (e.clientY - drag.y) * c.height / r.height;
+        drag.x = e.clientX; drag.y = e.clientY; this.dirty = true; return;
+      }
+      if (lidarZoneActive()) { lidarZoneMove(this, local(e), !!drag); return; }
       if (!drag) return;
       cam.yaw -= (e.clientX - drag.x) * 0.008;
       cam.pitch = Math.min(Math.max(cam.pitch + (e.clientY - drag.y) * 0.008, -0.05), 1.55);
-      drag = { x: e.clientX, y: e.clientY }; this.dirty = true;
+      drag = { x: e.clientX, y: e.clientY, pan: false }; this.dirty = true;
     });
-    const end = () => { drag = null; if (lidarGlobal.zoneMode) lidarZoneUp(this); };
+    const end = () => {
+      const wasPan = drag && drag.pan;
+      drag = null;
+      if (wasPan) { c.style.cursor = ''; return; }
+      if (lidarZoneActive()) lidarZoneUp(this);
+    };
     c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+    c.addEventListener('contextmenu', e => e.preventDefault());
     c.addEventListener('wheel', e => {
       e.preventDefault();
-      cam.dist = Math.min(Math.max(cam.dist * (e.deltaY > 0 ? 1.1 : 0.9), 0.8), 8); this.dirty = true;
+      const old = cam.dist, p = local(e);
+      cam.dist = Math.min(Math.max(old * (e.deltaY > 0 ? 1.1 : 0.9), 0.8), 8);
+      // el zoom se acerca al puntero: el punto bajo el cursor no se mueve
+      const k = Math.pow(old / cam.dist, this.ortho ? 2 : 1), ox = p[0] - c.width / 2, oy = p[1] - c.height / 2;
+      cam.panx = ox - (ox - cam.panx) * k; cam.pany = oy - (oy - cam.pany) * k;
+      this.dirty = true;
     }, { passive: false });
-    c.addEventListener('dblclick', () => this.reset());
+    c.addEventListener('dblclick', () => this.orient());
     this.ro = new ResizeObserver(() => { this.resize(); });
     this.ro.observe(c.parentElement);
     this.resize();
@@ -109,7 +130,44 @@ class LidarViewer {
     this.dirty = true;
   }
 
-  reset() { Object.assign(lidarGlobal.cam, { yaw: -0.7, pitch: 0.75, dist: 2.6 }); this.dirty = true; }
+  reset() { Object.assign(lidarGlobal.cam, { yaw: -0.7, pitch: 0.75, dist: 2.6, panx: 0, pany: 0 }); this.dirty = true; }
+
+  /* Reorientar: encuadra la nube y pone el norte arriba (en planta se conserva la vista cenital). */
+  orient() {
+    if (this.ortho) Object.assign(lidarGlobal.cam, { yaw: 0, pitch: Math.PI / 2, dist: 2.6, panx: 0, pany: 0 });
+    else this.reset();
+    this.dirty = true;
+  }
+
+  /* Brújula: la flecha roja «N» apunta al norte proyectado según la rotación actual; clic = norte arriba. */
+  drawCompass() {
+    const { ctx, canvas } = this, cam = lidarGlobal.cam;
+    const k = canvas.width / (canvas.clientWidth || canvas.width), r = 30 * k;
+    const x = canvas.width - r - 16 * k, y = r + 16 * k;
+    this.compass = { x, y, r };
+    const sp = Math.sin(cam.pitch), dir = (vx, vy) => {           // vector unitario en pantalla + cuánto se ve (0..1)
+      const l = Math.hypot(vx, vy) || 1e-9;
+      return [vx / l, -vy / l, Math.min(l, 1)];
+    };
+    const n = dir(-Math.sin(cam.yaw), Math.cos(cam.yaw) * sp);
+    const e = dir(Math.cos(cam.yaw), Math.sin(cam.yaw) * sp);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(6,14,32,0.65)'; ctx.fill();
+    ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(154,164,178,0.7)'; ctx.stroke();
+    ctx.lineCap = 'round'; ctx.font = `bold ${Math.round(12 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const arm = (v, len, col, w) => {
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + v[0] * len * Math.max(v[2], 0.3), y + v[1] * len * Math.max(v[2], 0.3));
+      ctx.strokeStyle = col; ctx.lineWidth = w * k; ctx.stroke();
+    };
+    arm([-n[0], -n[1], n[2]], r * 0.55, 'rgba(154,164,178,0.8)', 2);                 // sur
+    arm(e, r * 0.6, 'rgba(154,164,178,0.8)', 2);                                      // este
+    arm(n, r * 0.7, '#ff4d4d', 3.5);                                                  // norte
+    const m = Math.max(n[2], 0.3);
+    ctx.fillStyle = '#ff4d4d'; ctx.fillText('N', x + n[0] * (r * 0.7 * m + 8 * k), y + n[1] * (r * 0.7 * m + 8 * k));
+    ctx.fillStyle = '#c9d1dc'; ctx.fillText('E', x + e[0] * (r * 0.6 * Math.max(e[2], 0.3) + 8 * k), y + e[1] * (r * 0.6 * Math.max(e[2], 0.3) + 8 * k));
+    ctx.restore();
+  }
 
   setData(d) {
     const n = d.points.length;
@@ -143,7 +201,7 @@ class LidarViewer {
     zbuf.fill(1e9);
     const cam = lidarGlobal.cam, zx = lidarGlobal.zx * this.sz;
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-    const f = Math.min(W, H) * 0.95 * (1 / cam.dist) * 3.4, cx = W / 2, cyy = H / 2;
+    const f = Math.min(W, H) * 0.95 * (1 / cam.dist) * 3.4, cx = W / 2 + cam.panx, cyy = H / 2 + cam.pany;
     const byHeight = lidarGlobal.mode === 'height';
     const size = Math.max(2, Math.round(W / 420));
     const zc = this.sz * lidarGlobal.zx / 2;
@@ -172,6 +230,7 @@ class LidarViewer {
     }
     ctx.putImageData(img, 0, 0);
     this.drawZones();
+    this.drawCompass();
   }
 }
 
@@ -190,11 +249,12 @@ function bindLidarView() {
     $('#lidar-mode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   }));
   const orbit = $('#lidar-orbit');
-  orbit.addEventListener('click', () => { if (G.zoneMode) return; lidarView.orbit = !lidarView.orbit; lidarView.syncOrbitBtn(); });
-  $('#lidar-top').addEventListener('click', () => { Object.assign(G.cam, { pitch: 1.55, yaw: 0 }); lidarView.dirty = true; });
+  orbit.addEventListener('click', () => { if (lidarZoneActive()) return; lidarView.orbit = !lidarView.orbit; lidarView.syncOrbitBtn(); });
+  $('#lidar-top').addEventListener('click', () => { Object.assign(G.cam, { pitch: 1.55, yaw: 0, panx: 0, pany: 0 }); lidarView.dirty = true; });
+  $('#lidar-orient').addEventListener('click', () => { lidarView.orbit = false; lidarView.syncOrbitBtn(); lidarView.orient(); });
   const zx = $('#lidar-zx');
   zx.textContent = 'Z×' + G.zx;
-  zx.addEventListener('click', () => { G.zx = G.zx >= 4 ? 1 : G.zx + 1; zx.textContent = 'Z×' + G.zx; lidarView.dirty = true; });
+  zx.addEventListener('click', () => { G.zx = G.zx >= 8 ? 1 : G.zx * 2; zx.textContent = 'Z×' + G.zx; lidarView.dirty = true; });
   $('#lidar-mode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.mode === G.mode));
 
   document.querySelectorAll('[data-lidar-job]').forEach(b => b.addEventListener('click', () => lidarRunJob(b)));
@@ -209,6 +269,7 @@ function bindLidarView() {
 
   bindLidarStage();
   bindLidarZones();
+  bindLidarAuto();
   const refresh = $('#lidar-refresh');
   if (refresh) refresh.addEventListener('click', () => lidarRefreshFiles(true));
   lidarRefreshFiles(false);
@@ -238,10 +299,10 @@ async function lidarRefreshFiles(manual) {
   if (fresh.length && known.size) toast(fresh.length === 1 ? 'Nube nueva: ' + fresh[0].name : fresh.length + ' nubes nuevas');
 }
 
-async function lidarPending(path, suffix, stage) {
+async function lidarPending(path, suffix, stage, ext) {
   if (stage && suffix) {                       // el servidor dice dónde quedará en la vista previa
     try {
-      const r = await lidarPost('/api/lidar/stage-path', { path, suffix });
+      const r = await lidarPost('/api/lidar/stage-path', { path, suffix, ext: ext || '' });
       lidarGlobal.pendingOut = r.path; return;
     } catch (e) { toast(e.message, true); }
   }
@@ -251,6 +312,7 @@ async function lidarPending(path, suffix, stage) {
 
 function lidarJobDone(status, error) {
   const G = lidarGlobal;
+  if (G.autoBusy) { G.autoBusy = false; if (status === 'error' || status === 'cancelled') lidarAutoReport(status === 'error' ? 'El MDT automático falló (revisa la consola)' : 'Detenido'); }
   const zone = G.zoneRunning, src = lidarSource();
   if (zone) {
     G.zoneRunning = false; G.zoneJob = '';
@@ -263,11 +325,117 @@ function lidarJobDone(status, error) {
   // éxito, o zonas detenidas con al menos una terminada (el archivo parcial existe): el visor pasa al resultado
   const usable = status === true || status === 'success' || (status === 'cancelled' && zone && G.zoneDone > 0);
   if (usable && G.pendingOut) {
-    if (zone) G.resultOf.set(src, G.pendingOut);
+    G.resultOf.set(src, G.pendingOut);
     G.current = G.pendingOut; localStorage.setItem('lidar.current', G.current); G.cache.delete(G.current);
   }
   G.pendingOut = '';
   lidarRenderZones();
+  lidarUpdateResultToggle();
+}
+
+const lidarRes = () => (($('#lidar-res') || {}).value || '').trim() || '1.0';
+
+/* Procesar zonas marcadas con la calibración: clasifica el suelo Y genera el MDT (y DSM) de cada zona. */
+function lidarProcess(list) {
+  const G = lidarGlobal, src = lidarSource();
+  if (!src) return toast('Elige una nube primero', true);
+  if (!G.auto || G.auto.source !== src) return toast('Primero calibra: marca una zona representativa y pulsa «Calibrar en zona»', true);
+  G.products = null; lidarRenderProducts();
+  lidarZonesRun(list, {
+    method: 'ground-auto', params: JSON.stringify(G.auto.best), resolution: lidarRes(),
+    mdt: ($('#lidar-opt-mdt') || {}).checked === false ? '0' : '1', dsm: ($('#lidar-opt-dsm') || {}).checked ? '1' : '0',
+  });
+}
+
+/* Selector Nube / MDT / DSM (aparece al procesar zonas; se puede usar mientras avanza) */
+function lidarRenderProducts() {
+  const G = lidarGlobal, box = $('#lidar-products');
+  if (!box) return;
+  const pr = G.products;
+  if (!pr || pr.source !== lidarSource()) { box.hidden = true; box.innerHTML = ''; return; }
+  const items = [['Nube', pr.cloud], ['MDT', pr.mdt], ['DSM', pr.dsm]].filter(x => x[1]);
+  box.hidden = false;
+  box.innerHTML = items.map(([n, path]) => `<button type="button" data-path="${esc(path)}" class="${G.current === path ? 'on' : ''}">${n}</button>`).join('');
+  box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => lidarSelect(b.dataset.path, true)));
+}
+
+/* Divide la nube en una cuadrícula de zonas (solo donde hay puntos, según la muestra del visor) */
+function lidarZoneGrid() {
+  const G = lidarGlobal, view = lidarView;
+  if (G.zoneRunning) return;
+  if (!view || !view.data || !view.data.bbox) return toast('Carga una nube primero', true);
+  if (G.current !== lidarSource()) return toast('Vuelve al original («Original») para dividir en zonas', true);
+  const { min, max } = view.data.bbox, W = max[0] - min[0], H = max[1] - min[1];
+  let size = Number((($('#lidar-zone-size') || {}).value || '').replace(',', '.'));
+  if (!(size > 0)) size = Math.max(20, Math.round(Math.sqrt(W * H / 30) / 10) * 10 || 20);
+  const nx = Math.max(1, Math.ceil(W / size)), ny = Math.max(1, Math.ceil(H / size));
+  if (nx * ny > 400) return toast(`Serían ${nx * ny} zonas: usa un tamaño mayor`, true);
+  const occ = new Set();
+  for (const p of view.data.points) occ.add(Math.min(nx - 1, Math.floor(p[0] * W / size)) * ny + Math.min(ny - 1, Math.floor(p[1] * H / size)));
+  const list = lidarZonesNow();
+  let n = list.reduce((m, z) => Math.max(m, Number((/^Zona (\d+)$/.exec(z.name) || [])[1] || 0)), 0), made = 0;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    if (!occ.has(i * ny + j)) continue;
+    const bb = [min[0] + i * size, min[1] + j * size, Math.min(min[0] + (i + 1) * size, max[0]), Math.min(min[1] + (j + 1) * size, max[1])]
+      .map(v => Math.round(v * 100) / 100);
+    if (list.some(z => zoneOverlaps(bb, z.bbox))) continue;
+    list.push({ name: 'Zona ' + (++n), bbox: bb, status: 'pendiente', sel: false }); made++;
+  }
+  lidarRenderZones();
+  if (made) lidarSetZoneMode(true);                                  // las zonas se ven sobre la nube en planta
+  toast(made ? `${made} zonas de ${size} m creadas` : 'No se crearon zonas nuevas (ya hay zonas encima)', !made);
+}
+
+/* MDT automático: calibra en la zona marcada (validación cruzada, sin puntos de control) y genera el MDT completo. */
+function lidarAutoReport(lines) {
+  lidarGlobal.autoLines = lines || null;                       // la vista se redibuja al terminar un Job: se restaura al volver a enlazarla
+  const box = $('#lidar-auto-report');
+  if (!box) return;
+  box.hidden = !lines;
+  box.innerHTML = lines ? (Array.isArray(lines) ? lines : [lines]).map(esc).join('<br>') : '';
+}
+
+function lidarAutoData(d) {
+  const G = lidarGlobal;
+  if (d.calibration) {
+    const c = d.calibration, m = c.best_metrics || {}, pr = c.profile || {};
+    G.auto = { source: lidarSource(), best: { ...c.best, _profile: c.profile } };   // el perfil permite adaptar cada tesela
+    lidarAutoReport([`Terreno: ${pr.label} (pendiente mediana ${pr.slope_p50_deg}°, P90 ${pr.slope_p90_deg}°, relieve ${pr.relief_m} m)`,
+      `Elegida: ${c.best.name}`,
+      `RMSE ${m.rmse} m · P95 ${m.p95} m · cobertura ${m.cover_pct}% (de ${c.table.length} probadas)`,
+      'Listo: marca las zonas a procesar y pulsa «Procesar marcadas».']);
+  } else if (d.qc) {
+    const q = d.qc;
+    lidarAutoReport([`MDT listo · RMSE ${q.rmse_m} m · P95 ${q.p95_m} m (validación cruzada interna)`,
+      `Picos eliminados ${Number(q.spikes_removed).toLocaleString()} · huecos rellenados ${q.filled_pct}% · suavizado ${q.smooth_sigma_cells} celdas`,
+      q.consensus ? `Consenso SMRF/CSF: coinciden ${q.consensus.agree_pct}% · discrepan ${q.consensus.disagree_pct}% (fuerte ${q.consensus.disagree_big_pct}%)` : 'Sin contraste entre métodos.',
+      q.tiles_to_review.length ? `Revisar teselas: ${q.tiles_to_review.join(', ')} (poco suelo o vegetación densa)` : 'Sin teselas sospechosas.']);
+  }
+}
+
+function bindLidarAuto() {
+  const G = lidarGlobal;
+  if (G.autoLines) lidarAutoReport(G.autoLines);
+  const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', fn); };
+  const res = () => (($('#lidar-res') || {}).value || '').trim() || '1.0';
+  on('#lidar-auto-cal', async () => {
+    const src = lidarSource();
+    if (!src) return toast('Elige una nube primero', true);
+    if (G.current !== src) return toast('Vuelve al original («Original») para elegir la zona de calibración', true);
+    const zs = lidarZonesNow(), z = zs.filter(q => q.sel)[0] || zs[zs.length - 1];
+    if (!z) return toast('Activa «Zonas» y dibuja un rectángulo pequeño (≈200×200 m) sobre terreno representativo', true);
+    G.pendingOut = ''; G.auto = null; G.autoBusy = true; lidarAutoReport('0% · Calibrando en la zona marcada…');
+    await startJob('lidar-auto-dtm', { path: src, bbox: z.bbox.join(','), calibrate_only: '1', resolution: res() });
+  });
+  on('#lidar-auto-run', async () => {
+    const src = lidarSource();
+    if (!src) return toast('Elige una nube primero', true);
+    const extra = G.auto && G.auto.source === src ? { params: JSON.stringify(G.auto.best) } : {};
+    if (!extra.params) lidarAutoReport('Sin calibración: se calibra sola en una ventana automática (mejor: usa «Calibrar en zona»).');
+    G.autoBusy = true; lidarAutoReport('0% · Iniciando el MDT automático…');
+    await lidarPending(src, '_mdt_auto', true, '.tif');
+    await startJob('lidar-auto-dtm', { path: src, stage: '1', resolution: res(), ...extra });
+  });
 }
 
 async function lidarRunJob(btn) {
@@ -283,7 +451,15 @@ async function lidarRunJob(btn) {
     const nm = (($('#lidar-model-name') || {}).value || '').trim();
     if (nm && params.model === 'auto') params.save_model = nm;
   }
-  await lidarPending(G.current, btn.dataset.suffix || '', params.stage === '1');
+  if (btn.dataset.lidarJob === 'lidar-generate-dem') {
+    // clases desactivadas en la leyenda = fuera de la superficie (p. ej. dejar solo Suelo para un MDT limpio)
+    const counts = Object.keys((lidarView && lidarView.data || {}).classification_counts || {});
+    const vis = counts.filter(c => !lidarView.hidden.has(Number(c)));
+    if (lidarView && lidarView.hidden.size && !vis.length) return toast('No hay clases visibles', true);
+    if (lidarView && lidarView.hidden.size) params.classes = vis.join(',');
+  }
+  const raster = btn.dataset.lidarJob === 'lidar-generate-dem' || btn.dataset.lidarJob === 'lidar-chm';
+  await lidarPending(G.current, btn.dataset.suffix || '', params.stage === '1', raster ? '.tif' : '');
   startJob(btn.dataset.lidarJob, { path: G.current, ...params });
 }
 
@@ -304,7 +480,16 @@ function bindLidarStage() {
     try {
       const r = await lidarPost('/api/lidar/commit', { path: G.current });
       G.cache.delete(G.current);
-      toast('Guardado en ' + (r.workspace || 'el workspace') + ': ' + basename(r.path));
+      let extra = 0;
+      const pr = G.products;
+      if (pr && [pr.cloud, pr.mdt, pr.dsm].includes(G.current)) {            // guarda también el resto de productos de la corrida
+        for (const other of [pr.cloud, pr.mdt, pr.dsm]) {
+          if (!other || other === G.current) continue;
+          try { await lidarPost('/api/lidar/commit', { path: other }); extra++; } catch (e) { /* ese producto no existe */ }
+        }
+        G.products = null;
+      }
+      toast('Guardado en ' + (r.workspace || 'el workspace') + ': ' + basename(r.path) + (extra ? ` (+${extra} producto${extra > 1 ? 's' : ''})` : ''));
       await lidarRefreshFiles(false);
       lidarSelect(r.path, true);
     } catch (e) { toast(e.message, true); }
@@ -319,6 +504,13 @@ function bindLidarStage() {
     try {
       const r = await lidarPost('/api/lidar/discard', { path: G.current });
       G.cache.delete(G.current);
+      const pr = G.products;
+      if (pr && [pr.cloud, pr.mdt, pr.dsm].includes(G.current)) {
+        for (const other of [pr.cloud, pr.mdt, pr.dsm]) {
+          if (other && other !== G.current) { try { await lidarPost('/api/lidar/discard', { path: other }); } catch (e) { /* no existía */ } }
+        }
+        G.products = null; lidarRenderProducts();
+      }
       if (r.source) G.resultOf.delete(r.source);
       lidarSelect(r.source || '', true);
       toast('Vista previa descartada');
@@ -365,32 +557,45 @@ async function lidarSelect(path, quiet) {
   document.querySelectorAll('#view input.sync-path').forEach(i => { i.value = G.current; });
   const empty = $('#lidar-empty'), meta = $('#lidar-meta');
   const enable = (on) => document.querySelectorAll('[data-lidar-job],#lidar-keep,#lidar-train').forEach(b => { b.disabled = !on; });
+  let live = false;
+  const isDem = /\.tiff?$/i.test(G.current);
   lidarStageBar(null);
   if (!G.current) G.source = '';
   lidarRenderZones();
   if (!G.current) { enable(false); if (empty) { empty.style.display = 'flex'; empty.textContent = 'Elige o sube una nube de puntos'; } return; }
-  enable(true);
-  if (empty) { empty.style.display = 'flex'; empty.textContent = 'Cargando nube…'; }
+  enable(!isDem);                                   // los Jobs trabajan sobre nubes, no sobre el raster
+  if (empty) { empty.style.display = 'flex'; empty.textContent = isDem ? 'Cargando superficie…' : 'Cargando nube…'; }
   try {
-    let d = G.cache.get(G.current);
+    // Job de zonas en curso: «Resultado» muestra el avance parcial (instantánea ligera), sin esperar al final
+    live = !!(G.zoneRunning && G.pendingOut && G.current === G.pendingOut);
+    let d = (live || isDem) ? null : G.cache.get(G.current);
     if (!d) {
-      d = await api('/api/lidar/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      if (lidarView) { lidarView.data = null; lidarView.dirty = true; }   // no dejar dibujada la nube anterior mientras carga
+      d = await api(live ? '/api/lidar/live-preview' : (isDem ? '/api/lidar/dem-preview' : '/api/lidar/preview'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: G.current, max_points: LIDAR_MAX_POINTS }) });
-      G.cache.set(G.current, d);
+      if (!live && !isDem) G.cache.set(G.current, d);
     }
     if (G.current !== path && path) return;               // el usuario ya eligió otra
     if (!lidarView) return;
     lidarView.hidden = new Set();
     lidarView.setData(d);
     if (empty) empty.style.display = 'none';
-    if (meta) meta.textContent = `${basename(G.current)} · ${Number(d.total_points).toLocaleString()} pts` + (d.sampled ? ` · muestra ${Number(d.sample_size).toLocaleString()}` : '');
+    if (d.dem) {
+      G.mode = 'height';                              // el relieve se lee por altura
+      $('#lidar-mode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.mode === 'height'));
+    }
+    if (meta) meta.textContent = d.dem ? `${basename(G.current)} · ${d.extent.z_min.toFixed(2)} – ${d.extent.z_max.toFixed(2)} m (desnivel ${d.extent.z.toFixed(2)} m) · vista reducida ${d.grid[0]}×${d.grid[1]}; el .tif guardado es completo`
+      : d.live ? `${basename(G.current)} · avance parcial (se actualiza tras cada zona)`
+      : `${basename(G.current)} · ${Number(d.total_points).toLocaleString()} pts` + (d.sampled ? ` · muestra ${Number(d.sample_size).toLocaleString()}` : '');
     lidarLegend(d.classification_counts);
-    G.source = d.staged ? (d.source || G.current) : G.current;
+    G.source = d.live ? (d.source || G.source) : (d.staged ? (d.source || G.current) : G.current);
     lidarStageBar(d);
     lidarRenderZones();
     lidarUpdateResultToggle();
+    lidarRenderProducts();
     if (!quiet) toast(d.staged ? 'Vista previa lista: revisa y guarda o descarta' : 'Nube cargada');
   } catch (e) {
+    if (live || (isDem && G.zoneRunning)) { toast(live ? e.message : 'Aún no hay MDT/DSM: termina la primera zona', true); return lidarSelect(lidarSource(), true); }   // aún sin zonas terminadas: vuelve al original
     lidarView && (lidarView.data = null, lidarView.dirty = true);
     if (empty) { empty.style.display = 'flex'; empty.textContent = 'No se pudo cargar: ' + e.message; }
     if (meta) meta.textContent = '';
@@ -439,15 +644,17 @@ LidarViewer.prototype.orthoScale = function () {
 LidarViewer.prototype.screenToReal = function (px, py) {
   const d = this.data; if (!d || !d.bbox) return null;
   const sc = this.orthoScale();
-  const n0 = ((px - this.canvas.width / 2) / sc) / this.sx + 0.5;
-  const n1 = ((this.canvas.height / 2 - py) / sc) / this.sy + 0.5;
+  const cam = lidarGlobal.cam;
+  const n0 = ((px - this.canvas.width / 2 - cam.panx) / sc) / this.sx + 0.5;
+  const n1 = ((this.canvas.height / 2 + cam.pany - py) / sc) / this.sy + 0.5;
   const { min, max } = d.bbox;
   return [min[0] + n0 * (max[0] - min[0]), min[1] + n1 * (max[1] - min[1])];
 };
 LidarViewer.prototype.realToScreen = function (x, y) {
   const { min, max } = this.data.bbox, sc = this.orthoScale();
   const n0 = (x - min[0]) / ((max[0] - min[0]) || 1), n1 = (y - min[1]) / ((max[1] - min[1]) || 1);
-  return [this.canvas.width / 2 + (n0 - 0.5) * this.sx * sc, this.canvas.height / 2 - (n1 - 0.5) * this.sy * sc];
+  const cam = lidarGlobal.cam;
+  return [this.canvas.width / 2 + cam.panx + (n0 - 0.5) * this.sx * sc, this.canvas.height / 2 + cam.pany - (n1 - 0.5) * this.sy * sc];
 };
 LidarViewer.prototype.metersPerPx = function () {
   const { min, max } = this.data.bbox;
@@ -455,7 +662,7 @@ LidarViewer.prototype.metersPerPx = function () {
 };
 LidarViewer.prototype.drawZones = function () {
   const G = lidarGlobal;
-  if (!G.zoneMode || !this.data || !this.data.bbox) return;
+  if (!lidarZoneActive() || !this.data || !this.data.bbox) return;
   const ctx = this.ctx, dpr = this.canvas.width / (this.canvas.clientWidth || this.canvas.width);
   ctx.save();
   ctx.font = `600 ${Math.round(12 * dpr)}px sans-serif`; ctx.textBaseline = 'top';
@@ -629,7 +836,7 @@ function lidarRenderZones() {
     lidarRenderZones();
   }));
   box.querySelectorAll('button[data-zdel]').forEach(b => b.addEventListener('click', () => { list.splice(Number(b.dataset.zdel), 1); lidarRenderZones(); }));
-  box.querySelectorAll('button[data-zrun]').forEach(b => b.addEventListener('click', () => lidarZonesRun([list[Number(b.dataset.zrun)]])));
+  box.querySelectorAll('button[data-zrun]').forEach(b => b.addEventListener('click', () => lidarProcess([list[Number(b.dataset.zrun)]])));
   const marked = list.filter(z => z.sel), pending = list.filter(z => z.status !== 'hecho');
   const set = (id, fn) => { const el = $(id); if (el) fn(el); };
   set('#lidar-zone-run', el => { el.textContent = `Procesar marcadas (${marked.length})`; el.disabled = busy || !marked.length; el.hidden = busy; });
@@ -645,36 +852,49 @@ function lidarZoneMsg(text) {
   el.hidden = !text; el.textContent = text || '';
 }
 
+/* «Dibujando zonas» solo aplica sobre el ORIGINAL (planta fija). Al ver un resultado el visor es 3D libre:
+ * rotar, mover y zoom. */
+function lidarZoneActive() { const G = lidarGlobal; return !!G.zoneMode && G.current === lidarSource(); }
+
+function lidarSyncView() {
+  const G = lidarGlobal;
+  if (!lidarView) return;
+  const want = lidarZoneActive();
+  if (want && !lidarView.ortho) {
+    if (Math.abs(G.cam.pitch - Math.PI / 2) > 1e-6) G.camSaved = { ...G.cam };
+    Object.assign(G.cam, { pitch: Math.PI / 2, yaw: 0 }); lidarView.orbit = false; lidarView.syncOrbitBtn();
+  } else if (!want && lidarView.ortho) {
+    if (G.camSaved) Object.assign(G.cam, G.camSaved);
+    lidarView.canvas.style.cursor = '';
+  }
+  lidarView.ortho = want; lidarView.dirty = true;
+}
+
 function lidarSetZoneMode(on) {
   const G = lidarGlobal;
   G.zoneMode = on;
   const t = $('#lidar-zones-toggle'); if (t) t.classList.toggle('on', on);
   const stage = $('#lidar-stage'); if (stage) stage.classList.toggle('zoning', on);
-  if (lidarView) {
-    if (on) {
-      if (Math.abs(G.cam.pitch - Math.PI / 2) > 1e-6) G.camSaved = { ...G.cam };
-      Object.assign(G.cam, { pitch: Math.PI / 2, yaw: 0 }); lidarView.orbit = false; lidarView.syncOrbitBtn();
-    } else { if (G.camSaved) Object.assign(G.cam, G.camSaved); lidarView.canvas.style.cursor = ''; }
-    lidarView.ortho = on; lidarView.dirty = true;
-  }
+  lidarSyncView();
   if (on && G.current && G.current !== lidarSource()) lidarSelect(lidarSource(), true);    // dibujar siempre sobre el original
 }
 
 function lidarDevice() { return ($('#lidar-device') || {}).value || 'auto'; }
 
-async function lidarZonesRun(list) {
+async function lidarZonesRun(list, extra) {
   const G = lidarGlobal, src = lidarSource();
   if (G.zoneRunning) return;
   if (!src || !list.length) return toast('Nada que procesar: marca zonas (o usa ▶ / «pendientes»)', true);
   list.forEach(z => { z.status = 'pendiente'; });
   G.runNames = new Set(list.map(z => z.name)); G.zoneDone = 0; lidarZoneMsg('');
-  await lidarPending(src, '_zonas_ml', true);
+  if (extra && extra.method === 'ground-auto') { G.autoBusy = true; lidarAutoReport('0% · Iniciando el procesamiento por zonas…'); }
+  await lidarPending(src, extra && extra.method === 'ground-auto' ? '_suelo_zonas' : '_zonas_ml', true);
   const res = await startJob('lidar-classify-zones', {
     path: src, stage: '1', model: ($('#lidar-model') || {}).value || 'auto', device: lidarDevice(),
-    zones: JSON.stringify(list.map(z => ({ name: z.name, bbox: z.bbox }))),
+    zones: JSON.stringify(list.map(z => ({ name: z.name, bbox: z.bbox }))), ...(extra || {}),
   });
   if (!res) { G.runNames = new Set(); return; }
-  G.zoneJob = res.job_id; G.zoneRunning = true; lidarRenderZones();
+  G.zoneJob = res.job_id; G.zoneRunning = true; lidarRenderZones(); lidarUpdateResultToggle();
 }
 
 function bindLidarZones() {
@@ -682,8 +902,29 @@ function bindLidarZones() {
   const on = (id, fn) => { const b = $(id); if (b) b.addEventListener('click', fn); };
   on('#lidar-zones-toggle', () => lidarSetZoneMode(!G.zoneMode));
   on('#lidar-zone-clear', () => { if (G.zoneRunning) return; G.zones.set(lidarSource(), []); lidarRenderZones(); });
-  on('#lidar-zone-all', () => { const l = lidarZonesNow(), all = l.length && l.every(z => z.sel); l.forEach(z => { z.sel = !all; }); lidarRenderZones(); });
-  on('#lidar-zone-run', () => lidarZonesRun(lidarZonesNow().filter(z => z.sel)));
+  on('#lidar-zone-reset', async () => {
+    if (G.zoneRunning) return toast('Detén el proceso antes de reiniciar', true);
+    const src = lidarSource(), res = G.resultOf.get(src);
+    try {
+      if (res) { await lidarPost('/api/lidar/discard', { path: res }); G.cache.delete(res); }
+      const pr = G.products;
+      if (pr) {
+        for (const other of [pr.cloud, pr.mdt, pr.dsm]) {
+          if (other && other !== res) { try { await lidarPost('/api/lidar/discard', { path: other }); } catch (e) { /* no existía */ } }
+        }
+        G.products = null; lidarRenderProducts();
+      }
+    } catch (e) { return toast(e.message, true); }
+    G.resultOf.delete(src); G.zoneDone = 0;
+    lidarZonesOf(src).forEach(z => { z.status = 'pendiente'; });
+    lidarZoneMsg('');
+    await lidarSelect(src, true);
+    toast('Resultado descartado: zonas pendientes');
+  });
+  on('#lidar-zone-all',() => { const l = lidarZonesNow(), all = l.length && l.every(z => z.sel); l.forEach(z => { z.sel = !all; }); lidarRenderZones(); });
+  on('#lidar-zone-run', () => lidarProcess(lidarZonesNow().filter(z => z.sel)));
+  on('#lidar-zone-run-ml', () => lidarZonesRun(lidarZonesNow().filter(z => z.sel)));
+  on('#lidar-zone-grid', lidarZoneGrid);
   on('#lidar-zone-pending', () => lidarZonesRun(lidarZonesNow().filter(z => z.status !== 'hecho')));
   on('#lidar-zone-stop', async () => {
     if (!G.zoneJob) return;
@@ -691,7 +932,7 @@ function bindLidarZones() {
     catch (e) { toast(e.message, true); }
   });
   on('#lidar-result-toggle', () => {
-    const src = lidarSource(), res = G.resultOf.get(src);
+    const src = lidarSource(), res = lidarResultPath();
     if (!res) return;
     lidarSelect(G.current === res ? src : res, true);
   });
@@ -699,22 +940,39 @@ function bindLidarZones() {
   lidarRenderZones();
 }
 
+/* Resultado a mostrar: el terminado, o (con un Job de zonas en curso) el avance parcial. */
+function lidarResultPath() {
+  const G = lidarGlobal;
+  return G.resultOf.get(lidarSource()) || (G.zoneRunning && G.pendingOut ? G.pendingOut : '');
+}
+
 function lidarUpdateResultToggle() {
   const G = lidarGlobal, b = $('#lidar-result-toggle');
   if (!b) return;
-  const res = G.resultOf.get(lidarSource());
+  const res = lidarResultPath();
   b.hidden = !res;
   if (res) b.textContent = G.current === res ? 'Original' : 'Resultado';
 }
 
 /* estado por zona a partir de las líneas del Job: "[zona Zona 1] hecho · ..." */
 function lidarJobLine(text) {
+  const pr = /^\[productos\] (\{.*\})$/.exec(text || '');
+  if (pr) { try { lidarGlobal.products = { ...JSON.parse(pr[1]), source: lidarSource() }; lidarRenderProducts(); } catch (e) { /* ignora */ } return; }
+  const pm = /^\[\s*(\d+)%\]\s*(.*)$/.exec(text || '');
+  if (pm && lidarGlobal.autoBusy) lidarAutoReport(`${pm[1]}% · ${pm[2]}`);
+  const am = /^\[autodtm\] (\{.*\})$/.exec(text || '');
+  if (am) { try { lidarAutoData(JSON.parse(am[1])); } catch (e) { /* línea truncada: se ignora */ } return; }
   const m = /^\[zona (.+?)\] (procesando|hecho|error|vacía|cancelada)(.*)$/.exec(text || '');
   if (!m) return;
   const z = lidarZonesNow().find(q => q.name === m[1]);
   if (!z) return;
   z.status = m[2] === 'cancelada' ? 'detenida' : m[2];
-  if (m[2] === 'hecho') lidarGlobal.zoneDone++;
+  if (m[2] === 'hecho') {
+    lidarGlobal.zoneDone++;
+    const G = lidarGlobal;
+    const pr = G.products, viewing = G.current === G.pendingOut || (pr && (G.current === pr.mdt || G.current === pr.dsm));
+    if (G.zoneRunning && viewing) setTimeout(() => lidarSelect(G.current, true), 600);   // refresca el avance
+  }
   if (m[2] === 'error') lidarZoneMsg(`${z.name}: ${m[3].replace(/^ · /, '')}`);
   lidarRenderZones();
 }

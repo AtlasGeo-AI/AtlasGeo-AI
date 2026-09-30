@@ -112,7 +112,7 @@ function openConsole(jobId) {
   activeJob = jobId;
   const stopBtn = $('#console-stop'); if (stopBtn) stopBtn.hidden = false;
   es = new EventSource('/api/jobs/' + jobId + '/stream');
-  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); addLine(d.stream, d.ts, d.text, 'job');
+  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); if (!/^\[(autodtm|productos)\] /.test(d.text || '')) addLine(d.stream, d.ts, d.text, 'job');   // JSON interno: no se muestra
       if (typeof lidarJobLine === 'function') lidarJobLine(d.text); });
   es.addEventListener('done', ev => {
     const d = JSON.parse(ev.data);
@@ -124,7 +124,8 @@ function openConsole(jobId) {
     $('#console-status').textContent = d.status;
     if (dot) dot.style.background = d.status === 'error' ? 'var(--err)' : 'var(--brand)';
     setTimeout(refresh, 350);
-    setTimeout(openLiveLog, 900); // vuelve al registro en vivo
+    // La salida del proceso se queda en pantalla (antes se sustituía a los 0,9 s por el registro en vivo). El registro en
+    // vivo se abre con el botón de terminal.
   });
 }
 
@@ -132,7 +133,11 @@ function openLiveLog() {
   // Registro CENTRALIZADO en vivo (~/.atlasai/logs/*.log): la consola queda
   // abierta mostrando TODO lo que ocurre en Atlas (jobs, gateway, conexiones
   // MCP, errores, advertencias, procesos que ejecuta cada MCP).
-  if (es) { es.close(); es = null; }
+  if (es) {                                    // hay un Job en curso: solo se vuelve a mostrar su consola (no se corta su stream)
+    $('#console').classList.add('open');
+    document.body.classList.add('console-open');
+    return;
+  }
   if (liveEs) { liveEs.close(); liveEs = null; }
   $('#console').classList.add('open');
   document.body.classList.add('console-open');

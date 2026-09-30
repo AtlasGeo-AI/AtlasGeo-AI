@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 
 from atlas_ai.paths import lidar_staging_dir
@@ -48,11 +49,12 @@ def source_of(path: str | Path) -> str | None:
         return None
 
 
-def stage_path(input_path: str, suffix: str) -> str:
-    """Ruta en staging para el resultado de aplicar `suffix` a `input_path` (registra el origen)."""
+def stage_path(input_path: str, suffix: str, ext: str | None = None) -> str:
+    """Ruta en staging para el resultado de aplicar `suffix` a `input_path` (registra el origen).
+    `ext` fuerza otra extensión (p. ej. '.tif' para un DTM/CHM generado desde una nube)."""
     src = Path(input_path)
     origin = source_of(src) or str(src)
-    out = staging_dir() / f"{src.stem}{suffix}{src.suffix or '.las'}"
+    out = staging_dir() / f"{src.stem}{suffix}{ext or src.suffix or '.las'}"
     _meta(out).write_text(json.dumps({"source": origin}), encoding="utf-8")
     return str(out)
 
@@ -84,4 +86,28 @@ def discard(path: str) -> str | None:
     origin = source_of(p)
     p.unlink(missing_ok=True)
     _meta(p).unlink(missing_ok=True)
+    shutil.rmtree(p.with_name(p.stem + "_zonas"), ignore_errors=True)        # recortes de MDT/DSM por zona, si los hubo
+    purge_orphans()
     return origin
+
+
+def live_path(out: str | Path) -> Path:
+    """Instantánea ligera del resultado parcial de un Job de zonas (mismo directorio, se borra al terminar)."""
+    p = Path(out)
+    return p.with_name(p.stem + ".live.las")
+
+
+def purge_orphans(max_age_s: float = 3600.0) -> int:
+    """Borra metadatos `.json` sin nube (Jobs cancelados o fallidos). Respeta los recientes: pueden ser de un Job en curso."""
+    now = time.time()
+    n = 0
+    for meta in staging_dir().glob("*.json"):
+        if meta.with_name(meta.name[:-5]).exists():
+            continue
+        try:
+            if now - meta.stat().st_mtime > max_age_s:
+                meta.unlink()
+                n += 1
+        except OSError:
+            pass
+    return n

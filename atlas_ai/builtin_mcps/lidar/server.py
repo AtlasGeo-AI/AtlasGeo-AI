@@ -578,15 +578,73 @@ async def point_density(path: str, cell_size: float = 1.0) -> dict[str, Any]:
     return await asyncio.to_thread(_point_density_impl, path, cell_size)
 
 
+def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, classes: list[int]) -> dict[str, Any]:
+    """MDT por MALLA: PDAL filtra las clases pedidas, triangula (Delaunay/TIN) y rasteriza la malla a `resolution` m.
+    Interpola de verdad entre puntos de suelo (sin huecos por celdas sin puntos), sin cargar la nube en RAM de Python."""
+    limits = ",".join(f"Classification[{int(c)}:{int(c)}]" for c in classes)
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+    spec = {"pipeline": [
+        {"type": "readers.las", "filename": input_path},
+        {"type": "filters.range", "limits": limits},
+        {"type": "filters.delaunay"},
+        {"type": "filters.faceraster", "resolution": float(resolution)},
+        {"type": "writers.raster", "filename": output_path, "gdaldriver": "GTiff", "data_type": "float32", "nodata": -9999.0},
+    ]}
+    try:
+        pdal_cli.run_pipeline(_PDAL_EXE, spec)
+        try:                                     # el borde exterior de la malla se interpola sin vecinos: se recorta 1 celda
+            from scipy import ndimage
+
+            with rasterio.open(output_path) as ds0:
+                b0, prof0 = ds0.read(1), ds0.profile
+                if not prof0.get("tiled"):
+                    prof0.pop("blockxsize", None)
+                    prof0.pop("blockysize", None)
+                nod = ds0.nodata if ds0.nodata is not None else -9999.0
+            ok0 = b0 != nod
+            trimmed = ndimage.binary_erosion(ok0, iterations=1, border_value=0)
+            if trimmed.sum() > 0:
+                b0 = np.where(trimmed, b0, nod).astype(b0.dtype)
+                with rasterio.open(output_path, "w", **prof0) as dst0:
+                    dst0.write(b0, 1)
+        except ImportError:
+            pass
+        with rasterio.open(output_path) as ds:
+            band = ds.read(1, masked=True)
+            valid = band.compressed()
+            if not valid.size:
+                raise RuntimeError("la malla no produjo celdas con datos")
+            epsg = ds.crs.to_epsg() if ds.crs else None
+            return {
+                "input_path": input_path, "output_path": output_path, "surface": "dtm", "method": "tin-pdal",
+                "resolution": resolution, "shape": [ds.height, ds.width], "epsg": epsg,
+                "crs_warning": None if epsg else "El GeoTIFF no tiene CRS asignado (revisa el CRS de la nube).",
+                "elevation_min": round(float(valid.min()), 3), "elevation_max": round(float(valid.max()), 3),
+                "points_used": None,
+            }
+    except Exception as exc:  # noqa: BLE001
+        try:
+            os.remove(output_path)
+        except OSError:
+            pass
+        return {"error": f"TIN con PDAL falló: {exc}"}
+
+
 def _generate_dem_impl(
     input_path: str,
     output_path: str,
     resolution: float = 1.0,
     surface: str = "dtm",
+    classes: list[int] | None = None,
+    method: str = "auto",
 ) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `generate_dem`, reutilizable por la WebUI.
 
     Ver docstring de la tool `generate_dem` para el contrato completo.
+    `method`: "tin" = malla Delaunay + rasterizado con PDAL (solo DTM; error si no hay PDAL o puntos), "mean" = promedio por
+    celda (sin interpolar), "auto" (defecto) = TIN si PDAL está disponible y hay puntos, si no promedio por celda.
+    `classes`: si se indica, SOLO esas clases ASPRS entran en la superficie (estricto: sin fallback a todos los puntos;
+    error si ninguna existe). Con None se mantiene el comportamiento clásico (DTM = clase 2, o todo si no hay suelo).
     """
     missing = _missing_deps()
     if missing:
@@ -597,6 +655,18 @@ def _generate_dem_impl(
         return {"error": "surface debe ser 'dtm' o 'dsm'."}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
+    if method not in ("auto", "tin", "mean"):
+        return {"error": "method debe ser 'auto', 'tin' o 'mean'."}
+
+    if surface == "dtm" and method != "mean":
+        if _PDAL_EXE is None:
+            if method == "tin":
+                return {"error": "method='tin' requiere PDAL. " + _PDAL_ERROR}
+        else:
+            tin = _dem_tin_pdal_impl(input_path, output_path, resolution, list(classes) if classes else [2])
+            if "error" not in tin or method == "tin":
+                return tin
+            log.warning(f"[lidar] {tin['error']}; se usa el promedio por celda")
 
     try:
         las = _read_las(input_path)
@@ -604,7 +674,13 @@ def _generate_dem_impl(
         y_all = np.asarray(las.y, dtype=np.float64)
         z_all = np.asarray(las.z, dtype=np.float64)
 
-        if surface == "dtm":
+        if classes:
+            sel_mask = np.isin(np.asarray(las.classification), list(classes))
+            if not sel_mask.any():
+                return {"error": f"La nube no tiene puntos de las clases {sorted(classes)}. "
+                                 "Clasifica el suelo primero o elige otras clases visibles."}
+            x, y, z = x_all[sel_mask], y_all[sel_mask], z_all[sel_mask]
+        elif surface == "dtm":
             ground_mask = np.asarray(las.classification) == 2
             if not ground_mask.any():
                 log.warning(
@@ -944,7 +1020,50 @@ async def filter_points(
 # ------------------------------------------------------------------------------
 
 
-def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
+def _dem_preview_impl(path: str, max_side: int = 300) -> dict[str, Any]:
+    """Rejilla LIGERA de un GeoTIFF (DTM/DSM/CHM) para verla en 3D en la WebUI: se remuestrea (promedio) a <= `max_side`
+    celdas por lado y se devuelve como puntos [x_norm, y_norm, 0, z_norm] igual que `_las_preview_impl`, con el rango real
+    de alturas en `extent` para medir el relieve. El GeoTIFF original no se toca."""
+    if not _RASTERIO_AVAILABLE:
+        return {"error": "No se puede leer el GeoTIFF. " + _RASTERIO_ERROR}
+    if not os.path.isfile(path):
+        return {"error": f"No existe el archivo: {path}"}
+    try:
+        import numpy as _np
+        from rasterio.enums import Resampling
+
+        with rasterio.open(path) as ds:
+            big = max(ds.width, ds.height, 1)
+            k = max(1.0, big / max(int(max_side), 16))
+            out_w, out_h = max(1, round(ds.width / k)), max(1, round(ds.height / k))
+            arr = ds.read(1, out_shape=(out_h, out_w), resampling=Resampling.average, masked=True)
+            left, bottom, right, top = ds.bounds
+            res = ds.res
+            crs = ds.crs.to_string() if ds.crs else ""
+            full_cells = int(ds.width * ds.height)
+        data = _np.ma.filled(arr.astype("float64"), _np.nan)
+        valid = _np.isfinite(data)
+        if not valid.any():
+            return {"error": "El raster no tiene celdas con datos."}
+        zmin, zmax = float(data[valid].min()), float(data[valid].max())
+        rows, cols = _np.nonzero(valid)
+        zn = (data[rows, cols] - zmin) / ((zmax - zmin) or 1.0)
+        xn = (cols + 0.5) / out_w
+        yn = 1.0 - (rows + 0.5) / out_h
+        points = [[round(float(a), 5), round(float(b), 5), 0, round(float(c), 4)] for a, b, c in zip(xn, yn, zn)]
+        return {
+            "path": path, "dem": True, "points": points, "classification_counts": {},
+            "sampled": True, "total_points": full_cells, "sample_size": len(points),
+            "grid": [out_w, out_h], "cell_size": [float(res[0]), float(res[1])], "crs": crs,
+            "bbox": {"min": [left, bottom], "max": [right, top]},
+            "extent": {"x": right - left, "y": top - bottom, "z": zmax - zmin, "z_min": zmin, "z_max": zmax},
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[lidar] error en dem_preview({path}): {exc}")
+        return {"error": f"No se pudo leer el raster '{path}': {exc}"}
+
+
+def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None = None) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `las_preview`, reutilizable por la WebUI.
 
     Lee la nube, y si supera `max_points` toma una muestra ALEATORIA (nunca se
@@ -982,6 +1101,11 @@ def _las_preview_impl(path: str, max_points: int = 30000) -> dict[str, Any]:
                 zs_l.append(np.asarray(chunk.z)[pick]); cs_l.append(cls_c[pick])
             minx, miny, minz = (float(v) for v in h.mins)
             maxx, maxy, maxz = (float(v) for v in h.maxs)
+        if ref_path and os.path.isfile(ref_path):
+            # resultado PARCIAL: se normaliza con la extensión de la nube completa para que encaje con el original
+            with laspy.open(ref_path) as ref_reader:
+                minx, miny, minz = (float(v) for v in ref_reader.header.mins)
+                maxx, maxy, maxz = (float(v) for v in ref_reader.header.maxs)
         xs, ys, zs, cls = (np.concatenate(v) for v in (xs_l, ys_l, zs_l, cs_l))
         if xs.shape[0] > max_points:
             keep = np.sort(rng.choice(xs.shape[0], size=max_points, replace=False))
