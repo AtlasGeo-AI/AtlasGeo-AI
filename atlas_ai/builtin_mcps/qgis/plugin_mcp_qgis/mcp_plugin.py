@@ -344,30 +344,30 @@ class QgisMCPServer(QObject):
         )
 
         try:
+            # `qgis.processing` (QGIS >= 3.x con el complemento Processing activo) o el módulo clásico `processing`.
+            try:
+                from qgis import processing
+            except ImportError:
+                import processing
+
             params = parameter or {}
 
-            # Get the algorithm
-            alg = QgsApplication.processingRegistry().algorithmById(algorithm)
-            if not alg:
+            # Comprueba que el algoritmo exista para dar un error claro antes de ejecutarlo
+            if not QgsApplication.processingRegistry().algorithmById(algorithm):
                 raise Exception(f"Algorithm '{algorithm}' not found")
 
-            # Create context and feedback
             context = QgsProcessingContext()
             feedback = QgsProcessingFeedback()
-
             if QgsProject.instance():
                 context.setProject(QgsProject.instance())
 
-            # Execute synchronously without nested event loops
-            results, success = QgsApplication.processingRegistry().run(
-                alg, params, context, feedback
-            )
-
-            if not success:
-                error_msg = (
-                    feedback.htmlLog() or "Processing failed without error message"
-                )
-                raise Exception(error_msg)
+            # NOTA: `QgsProcessingRegistry` NO tiene método `run` (era el error «object has no attribute 'run'»);
+            # la ejecución síncrona correcta es `processing.run`, que lanza QgsProcessingException si falla.
+            try:
+                results = processing.run(algorithm, params, context=context, feedback=feedback)
+            except Exception as exc:  # noqa: BLE001
+                detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
+                raise Exception(f"{exc}" + (f" | log: {detail}" if detail else ""))
 
             return {
                 "algorithm": algorithm,
