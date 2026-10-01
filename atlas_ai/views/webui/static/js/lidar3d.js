@@ -284,6 +284,7 @@ async function lidarRefreshFiles(manual) {
   if (!sel) return;
   let d;
   try { d = await api('/api/lidar/files'); } catch (e) { if (manual) toast(e.message, true); return; }
+  lidarGlobal.trainFiles = d.files; lidarRenderTrainList();
   const known = new Set([...sel.querySelectorAll('option')].map(o => o.value).filter(Boolean));
   const fresh = d.files.filter(f => !known.has(f.path));
   const cur = lidarGlobal.current;
@@ -446,7 +447,7 @@ function bindLidarAuto() {
     if (!extra.params) lidarAutoReport('Sin calibración: se calibra sola en una ventana automática (mejor: usa «Calibrar en zona»).');
     G.autoBusy = true; lidarAutoReport('0% · Iniciando el MDT automático…');
     await lidarPending(src, '_mdt_auto', true, '.tif');
-    await startJob('lidar-auto-dtm', { path: src, stage: '1', resolution: res(), ...extra });
+    await startJob('lidar-auto-dtm', { path: src, stage: '1', resolution: (($('#lidar-prod-res') || {}).value || '').trim() || res(), ...extra });
   });
 }
 
@@ -462,7 +463,7 @@ async function lidarRunJob(btn) {
   if (!G.current) return toast('Elige una nube primero', true);
   const cloud = lidarWorkCloud();
   const params = JSON.parse(btn.dataset.params || '{}');
-  const res = ($('#lidar-res') || {}).value, cell = ($('#lidar-cell') || {}).value;
+  const res = ($('#lidar-prod-res') || {}).value, cell = ($('#lidar-cell') || {}).value;
   if (res) { params.resolution = res; }
   if (cell) { params.cell_size = cell; }
   if (btn.dataset.lidarJob === 'lidar-classify-ml') {
@@ -479,6 +480,11 @@ async function lidarRunJob(btn) {
     if (lidarView && lidarView.hidden.size) params.classes = vis.join(',');
   }
   const raster = btn.dataset.lidarJob === 'lidar-generate-dem' || btn.dataset.lidarJob === 'lidar-chm';
+  if (raster && !(($('#lidar-prod-clean') || {}).checked)) params.clean = '0';       // por defecto se alisan las huellas de edificios
+  if (raster && (($('#lidar-prod-tiled') || {}).checked)) {      // opcional: menos RAM, con diferencias mínimas en los bordes
+    params.tiled = '1';
+    params.tile_size = (($('#lidar-tile-size') || {}).value || '').trim() || '500';
+  }
   await lidarPending(cloud, btn.dataset.suffix || '', params.stage === '1', raster ? '.tif' : '');
   startJob(btn.dataset.lidarJob, { path: cloud, ...params });
 }
@@ -538,12 +544,48 @@ function bindLidarStage() {
   });
   on('#lidar-train', async () => {
     const name = (($('#lidar-model-name') || {}).value || '').trim();
-    if (!G.current) return toast('Elige una nube ya clasificada', true);
+    const paths = [...(G.trainSel || [])];
+    if (!paths.length) return toast('Marca al menos una nube ya clasificada', true);
     if (!name) return toast('Escribe un nombre para el modelo', true);
-    await startJob('lidar-train-model', { path: G.current, name, device: lidarDevice() });
-    setTimeout(lidarLoadModels, 4000);
+    const replace = !!(($('#lidar-train-replace') || {}).checked);
+    await startJob('lidar-train-model', { paths, name, device: lidarDevice(), replace });
+    G.trainedName = name;                       // al terminar, el selector de «Clasificar» queda en este modelo
   });
+  const mn = $('#lidar-model-name');             // la vista se repinta al terminar un Job: el nombre se recuerda
+  if (mn) {
+    try { mn.value = localStorage.getItem('lidar.modelName') || mn.value; } catch (e) { /* sin almacenamiento */ }
+    mn.addEventListener('input', () => { try { localStorage.setItem('lidar.modelName', mn.value); } catch (e) { /* sin almacenamiento */ } lidarModelInfo(); });
+  }
   lidarLoadModels();
+}
+
+function lidarRenderTrainList() {
+  const G = lidarGlobal, box = $('#lidar-train-files');
+  if (!box) return;
+  G.trainSel = G.trainSel || new Set();
+  const files = (G.trainFiles || []).filter(f => /\.la[sz]$/i.test(f.path));
+  box.innerHTML = files.length ? files.map(f => `<label class="lopt"><input type="checkbox" data-train="${esc(f.path)}"${G.trainSel.has(f.path) ? ' checked' : ''}> ${esc(f.name)}</label>`).join('')
+    : '<div class="zempty">No hay nubes en los workspaces.</div>';
+  box.querySelectorAll('input[data-train]').forEach(c => c.addEventListener('change', () => {
+    c.checked ? G.trainSel.add(c.dataset.train) : G.trainSel.delete(c.dataset.train);
+    lidarTrainBtn();
+  }));
+  lidarTrainBtn();
+}
+
+function lidarTrainBtn() {
+  const b = $('#lidar-train'); if (b) b.disabled = !(lidarGlobal.trainSel && lidarGlobal.trainSel.size);
+}
+
+function lidarModelInfo() {
+  const G = lidarGlobal, dl = $('#lidar-model-names'), info = $('#lidar-model-info');
+  const models = (G.models || []).filter(m => !m.error);
+  if (dl) dl.innerHTML = models.map(m => `<option value="${esc(m.name)}">`).join('');
+  if (!info) return;
+  const nm = (($('#lidar-model-name') || {}).value || '').trim();
+  const m = models.find(x => x.name === nm);
+  info.textContent = m ? `El modelo «${nm}» ya existe (${m.n_clouds || 1} nube(s), ${(m.n_train || 0).toLocaleString()} puntos de muestra${m.macro_f1 ? ', F1 ' + m.macro_f1 : ''}): las nubes marcadas se le AÑADIRÁN.`
+    : (nm ? `Se creará un modelo nuevo «${nm}».` : '');
 }
 
 async function lidarLoadModels() {
@@ -552,11 +594,22 @@ async function lidarLoadModels() {
   try {
     const d = await api('/api/lidar/models');
     const keep = sel.value;
-    sel.innerHTML = '<option value="auto">Auto (aprende de esta nube, sin calibrar)</option>' +
+    sel.innerHTML = '<option value="auto">Auto (sin modelo: entrena en cada zona, no se guarda)</option>' +
       d.models.filter(m => !m.error).map(m => `<option value="${esc(m.name)}">${esc(m.name)}` +
-        (m.macro_f1 ? ` · F1 ${m.macro_f1}` : '') + '</option>').join('');
-    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+        (m.macro_f1 ? ` · F1 ${m.macro_f1}` : '') + (m.spacing_m ? '' : ' · reentrenar (no guarda la densidad)') + '</option>').join('');
+    // Prioridad: el elegido ahora > el recordado (localStorage) > el modelo entrenado más reciente > Auto
+    let saved = ''; try { saved = localStorage.getItem('lidar.model') || ''; } catch (e) { /* sin almacenamiento */ }
+    const has = v => v && [...sel.options].some(o => o.value === v);
+    const newest = d.models.filter(m => !m.error).sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
+    const want = (has(lidarGlobal.trainedName) && lidarGlobal.trainedName) || (has(keep) && keep !== 'auto' && keep) || (has(saved) && saved) || (newest && newest.name) || 'auto';
+    sel.value = has(want) ? want : 'auto';
+    if (has(lidarGlobal.trainedName)) lidarGlobal.trainedName = '';   // se conserva hasta que el modelo exista (el Job aún puede estar corriendo)
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = '1';
+      sel.addEventListener('change', () => { try { localStorage.setItem('lidar.model', sel.value); } catch (e) { /* sin almacenamiento */ } });
+    }
     if (d.error) { const b = $('[data-lidar-job="lidar-classify-ml"]'); if (b) b.title = d.error; }
+    lidarGlobal.models = d.models || []; lidarModelInfo();
     const note = $('#lidar-device-note');
     if (note && d.gpu) note.textContent = d.gpu.available ? `GPU lista: ${d.gpu.name} (${d.gpu.free_mb} MB libres)` : `Se usará la CPU/RAM del equipo — ${d.gpu.reason || 'sin GPU'}`;
   } catch (e) { /* sin modelos: queda solo "Auto" */ }
@@ -576,7 +629,7 @@ async function lidarSelect(path, quiet) {
   const hid = $('#lidar-path'); if (hid) hid.value = G.current;
   document.querySelectorAll('#view input.sync-path').forEach(i => { i.value = G.current; });
   const empty = $('#lidar-empty'), meta = $('#lidar-meta');
-  const enable = (on) => document.querySelectorAll('[data-lidar-job],#lidar-keep,#lidar-train').forEach(b => { b.disabled = !on; });
+  const enable = (on) => document.querySelectorAll('[data-lidar-job],#lidar-keep').forEach(b => { b.disabled = !on; });
   let live = false;
   const isDem = /\.tiff?$/i.test(G.current);
   lidarStageBar(null);

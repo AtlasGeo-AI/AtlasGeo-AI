@@ -193,7 +193,8 @@ def list_models() -> list[dict[str, Any]]:
             m = b.get("meta", {})
             out.append({"name": f.stem, "path": str(f), "created": m.get("created"), "classes": m.get("classes"),
                         "macro_f1": (m.get("metrics") or {}).get("macro_f1"), "source": m.get("source"),
-                        "n_train": m.get("n_train")})
+                        "n_train": m.get("n_train"), "n_clouds": m.get("n_clouds") or 1, "spacing_m": m.get("spacing_m"),
+                        "sources": m.get("sources") or ([m["source"]] if m.get("source") else [])})
         except Exception:  # noqa: BLE001
             out.append({"name": f.stem, "path": str(f), "error": "no se pudo leer"})
     return out
@@ -408,11 +409,15 @@ def pseudo_labels(F, tol: float, min_building_h: float = 2.5) -> "np.ndarray":
 
 
 def _block_split(pts, frac_blocks=5) -> "np.ndarray":
-    """True = test. Bloques espaciales (no puntos sueltos) para que la métrica no sea optimista por vecindad."""
-    ext = max(float(pts[:, 0].max()), float(pts[:, 1].max()), 1.0)
+    """True = test. Bloques espaciales (no puntos sueltos) para que la métrica no sea optimista por vecindad.
+    Varias nubes entrenadas juntas llegan desplazadas 1e5 m entre sí: los bloques se arman POR nube (si no, una nube
+    entera caía en un solo bloque y la validación quedaba vacía)."""
+    cid = np.floor(pts[:, 0] / 1e5).astype(np.int64)
+    loc = pts[:, :2] - cid[:, None] * 1e5
+    ext = max(float(loc[:, 0].max()), float(loc[:, 1].max()), 1.0)
     b = ext / 12.0
-    bx, by = (pts[:, 0] // b).astype(np.int64), (pts[:, 1] // b).astype(np.int64)
-    return ((bx * 7 + by * 13) % frac_blocks) == 0
+    bx, by = (loc[:, 0] // b).astype(np.int64), (loc[:, 1] // b).astype(np.int64)
+    return ((bx * 7 + by * 13 + cid * 3) % frac_blocks) == 0
 
 
 class RasgoModel:
@@ -570,11 +575,36 @@ def _extras(las) -> dict[str, Any]:
     return {k: _dim(las, k) for k in ("intensity", "return_number", "number_of_returns", "red", "green", "blue")}
 
 
-def _prepare(las, progress: Progress):
-    """Coordenadas + rasgos de un LAS (núcleo si es enorme). Devuelve dict con todo lo necesario."""
+def _voxel_thin(x, y, z, s: float) -> "np.ndarray":
+    """Índices (ordenados) de un punto por voxel 3D de lado `s` m: baja la densidad conservando la estructura vertical."""
+    ix = np.floor((x - x.min()) / s).astype(np.int64)
+    iy = np.floor((y - y.min()) / s).astype(np.int64)
+    iz = np.floor((z - z.min()) / s).astype(np.int64)
+    ny, nz = int(iy.max()) + 1, int(iz.max()) + 1
+    return np.sort(np.unique((ix * ny + iy) * nz + iz, return_index=True)[1])
+
+
+def _prepare(las, progress: Progress, match_spacing: float | None = None):
+    """Coordenadas + rasgos de un LAS (núcleo si es enorme). Devuelve dict con todo lo necesario.
+
+    `match_spacing`: espaciado (m) de las nubes con que se entrenó el modelo. Los rasgos (distancias a vecinos, densidad)
+    dependen de la densidad: una nube mucho más densa que la de entrenamiento se adelgaza a ese espaciado, se clasifica
+    ese subconjunto y el resto hereda la etiqueta de su vecino 3D más cercano."""
     x, y, z = (np.asarray(v, dtype=np.float64) for v in (las.x, las.y, las.z))
     n = x.shape[0]
-    core = _core_subset(n)
+    core = None
+    if match_spacing:
+        own = estimate_params(x, y)["spacing_m"]
+        if own < 0.7 * match_spacing:
+            core = _voxel_thin(x, y, z, match_spacing)
+            progress(f"la nube es más densa (espaciado {own} m) que la del entrenamiento ({match_spacing} m): "
+                     f"se adelgaza a {core.size:,} puntos para clasificar y el resto hereda la etiqueta")
+            if core.size > MAX_CORE_POINTS:
+                core = np.sort(np.random.default_rng(0).choice(core, MAX_CORE_POINTS, replace=False))
+            if core.size >= n:
+                core = None
+    if core is None:
+        core = _core_subset(n)
     sel = slice(None) if core is None else core
     xs, ys, zs = x[sel], y[sel], z[sel]
     extras = {k: (None if v is None else v[sel]) for k, v in _extras(las).items()}
@@ -619,7 +649,8 @@ def _classify_las(las, model: str, *, min_building_height: float, smooth: bool, 
     """Clasifica un LasData YA cargado (toda la nube o una zona). Devuelve (clases nuevas, info)."""
     dev, dev_note = resolve_device(device)
     progress(f"dispositivo: {dev_note}")
-    prep = _prepare(las, progress)
+    bundle, mf = (None, None) if model in ("", "auto") else _load_bundle(model)
+    prep = _prepare(las, progress, ((bundle or {}).get("meta") or {}).get("spacing_m"))
     F, pts, tree, params = prep["F"], prep["pts"], prep["tree"], prep["params"]
     metrics: dict[str, Any] = {}
     noise_rule = np.zeros(F.shape[0], dtype=bool)
@@ -635,7 +666,6 @@ def _classify_las(las, model: str, *, min_building_height: float, smooth: bool, 
         if save_model:
             _save(clf, metrics, "auto:" + label, save_model, int((trainable > 0).sum()))
     else:
-        bundle, mf = _load_bundle(model)
         clf, metrics = bundle["model"], (bundle.get("meta") or {}).get("metrics", {})
         if hasattr(clf, "use_device"):
             clf.use_device(device)
@@ -655,8 +685,15 @@ def _classify_las(las, model: str, *, min_building_height: float, smooth: bool, 
     if prep["core"] is not None:                                        # nubes enormes: propaga del núcleo al resto
         from scipy.spatial import cKDTree
 
-        t2 = cKDTree(np.column_stack([prep["x"][prep["core"]], prep["y"][prep["core"]]]))
-        _, j = t2.query(np.column_stack([prep["x"], prep["y"]]), k=1, workers=-1)
+        # Vecino más cercano en 3D (X,Y,Z), NO solo en XY: en bosque el suelo y el dosel comparten XY, y con XY
+        # un punto de copa heredaba la etiqueta «suelo» de un punto del suelo (≈28 % del suelo quedaba a >3 m del terreno).
+        c_xyz = np.column_stack([prep["x"][prep["core"]], prep["y"][prep["core"]], prep["z"][prep["core"]]])
+        t2 = cKDTree(c_xyz)
+        j = np.empty(prep["x"].shape[0], dtype=np.int64)
+        for i in range(0, j.size, CHUNK * 10):
+            progress("")
+            sl = slice(i, i + CHUNK * 10)
+            j[sl] = t2.query(np.column_stack([prep["x"][sl], prep["y"][sl], prep["z"][sl]]), k=1, workers=-1)[1]
         full, fconf = pred[j], conf[j]
         full[prep["core"]], fconf[prep["core"]] = pred, conf
         pred, conf = full, fconf
@@ -1060,19 +1097,48 @@ def _rm(path: str) -> None:
         pass
 
 
-def _save(clf, metrics, source: str, name: str, n_train: int) -> Path:
+def _save(clf, metrics, source: str, name: str, n_train: int, *, sample: dict | None = None,
+          sources: list[str] | None = None, n_clouds: int = 1, spacings: list[float] | None = None) -> Path:
+    """`sample` (X/y/pts submuestreados) viaja dentro del modelo para poder AÑADIR nubes después sin releer las viejas."""
     import joblib
 
     f = _model_file(name)
     f.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": clf, "feature_names": FEATURE_NAMES,
-                 "meta": {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "classes": [int(c) for c in clf.classes_],
-                          "metrics": metrics, "source": source, "n_train": int(n_train)}}, f)
+    bundle = {"model": clf, "feature_names": FEATURE_NAMES,
+              "meta": {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "classes": [int(c) for c in clf.classes_],
+                       "metrics": metrics, "source": source, "n_train": int(n_train),
+                       "sources": sources or [source], "n_clouds": int(n_clouds),
+                       "spacings": [float(v) for v in (spacings or [])],
+                       "spacing_m": float(np.median(spacings)) if spacings else None}}
+    if sample is not None:
+        bundle["sample"] = sample
+    joblib.dump(bundle, f)
     return f
 
 
-def train_model(training_paths: list[str], name: str, *, device: str = "auto", progress: Progress = _noop) -> dict[str, Any]:
-    """Aprende de nubes YA clasificadas (etiquetas ASPRS reales). El modelo queda en ~/.atlasai/lidar/models/."""
+def _load_sample(name: str) -> tuple[dict | None, dict]:
+    """Muestra acumulada de un modelo existente (None si no hay o sus features ya no coinciden) + sus metadatos."""
+    f = _model_file(name)
+    if not f.is_file():
+        return None, {}
+    import joblib
+
+    try:
+        b = joblib.load(f)
+    except Exception:  # noqa: BLE001
+        return None, {}
+    sample = b.get("sample")
+    if b.get("feature_names") != FEATURE_NAMES:
+        sample = None
+    return sample, b.get("meta", {})
+
+
+def train_model(training_paths: list[str], name: str, *, add: bool = True, device: str = "auto",
+                progress: Progress = _noop) -> dict[str, Any]:
+    """Aprende de nubes YA clasificadas (etiquetas ASPRS reales). El modelo queda en ~/.atlasai/lidar/models/.
+
+    `add=True` (defecto): si `name` ya existe, el modelo ACUMULA — combina la muestra que guardó con las nubes nuevas
+    y reentrena, así un solo modelo crece con cada nube. `add=False` lo reemplaza desde cero."""
     err = deps_error()
     if err:
         return {"error": err}
@@ -1083,7 +1149,16 @@ def train_model(training_paths: list[str], name: str, *, device: str = "auto", p
     progress(f"dispositivo: {resolve_device(device)[1]}")
     try:
         Fs, ys, ps = [], [], []
-        for path in training_paths:
+        prev_sample, prev_meta = _load_sample(name) if add else (None, {})
+        k0 = int(prev_meta.get("n_clouds", 0)) if prev_sample is not None else 0
+        prev_sources = list(prev_meta.get("sources") or []) if prev_sample is not None else []
+        spacings = list(prev_meta.get("spacings") or []) if prev_sample is not None else []
+        if prev_sample is not None:
+            Fs.append(prev_sample["X"]); ys.append(prev_sample["y"]); ps.append(prev_sample["pts"])
+            progress(f"añadiendo al modelo '{name}' ({k0} nube(s), {len(prev_sample['y']):,} puntos guardados)")
+        elif add and _model_file(name).is_file():
+            progress(f"el modelo '{name}' no guarda muestra (es anterior o de otra versión): se reentrena solo con las nubes nuevas")
+        for i, path in enumerate(training_paths):
             if not os.path.isfile(path):
                 return {"error": f"No existe el archivo: {path}"}
             las = _read(path)
@@ -1091,15 +1166,21 @@ def train_model(training_paths: list[str], name: str, *, device: str = "auto", p
             if len(np.unique(lab[lab > 1])) < 2:
                 return {"error": f"'{os.path.basename(path)}' no trae clasificación útil (necesita al menos 2 clases distintas de 0/1)."}
             prep = _prepare(las, progress)
+            spacings.append(float(prep["params"]["spacing_m"]))
             lab_core = lab if prep["core"] is None else lab[prep["core"]]
             m = lab_core > 1
-            Fs.append(prep["F"][m]); ys.append(lab_core[m]); ps.append(prep["pts"][m] + len(ps) * 1e5)
+            Fs.append(prep["F"][m]); ys.append(lab_core[m]); ps.append(prep["pts"][m] + (k0 + i) * 1e5)
         F, y, pts = np.vstack(Fs), np.concatenate(ys), np.vstack(ps)
         clf, metrics, ids = _fit(F, y, pts, progress, resolve_device(device)[0])
-        f = _save(clf, metrics, ", ".join(os.path.basename(p) for p in training_paths), name, int(ids.size))
+        names = [os.path.basename(p) for p in training_paths]
+        sources = prev_sources + names
+        sample = {"X": F[ids].astype(np.float32), "y": y[ids].astype(np.int16), "pts": pts[ids]}
+        f = _save(clf, metrics, ", ".join(sources), name, int(ids.size), sample=sample, sources=sources,
+                  n_clouds=k0 + len(training_paths), spacings=spacings)
         vals, cnt = np.unique(y, return_counts=True)
         return {"model_path": str(f), "name": f.stem, "classes": {str(int(v)): int(c) for v, c in zip(vals, cnt)},
-                "metrics": metrics, "trained_on": [os.path.basename(p) for p in training_paths],
+                "metrics": metrics, "trained_on": names, "added_to_existing": prev_sample is not None,
+                "n_clouds": k0 + len(training_paths), "n_train": int(ids.size),
                 "seconds": round(time.time() - t0, 1)}
     except Exception as exc:  # noqa: BLE001
         return {"error": f"Falló el entrenamiento: {exc}"}

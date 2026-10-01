@@ -169,9 +169,10 @@ def render(state: dict[str, Any]) -> str:
       </div>
 
       <div data-method-panel="ml" hidden>
-        <div class="zempty">Clasifica suelo, edificios y vegetación aprendiendo de la propia nube (no usa la calibración). Con «Auto» cada zona entrena su modelo; con un modelo guardado se aplica sin reentrenar (más rápido y consistente).</div>
+        <div class="lstep-sub"><b>A · Clasificar con un modelo</b></div>
+        <div class="zempty">Clasifica suelo, edificios y vegetación en las zonas marcadas (paso 3). Elige un modelo ya entrenado: se aplica sin reentrenar (rápido y consistente). «Auto» no usa modelo guardado: entrena uno nuevo en cada zona, es más lento y no deja nada guardado; úsalo solo si aún no tienes un modelo.</div>
         <select id="lidar-model" title="Modelo a aplicar">
-          <option value="auto">Auto (aprende de esta nube, sin calibrar)</option>
+          <option value="auto">Auto (sin modelo: entrena en cada zona, no se guarda)</option>
         </select>
         <select id="lidar-device" title="Dónde entrenar/predecir">
           <option value="auto">Dispositivo: auto (GPU si funciona, si no CPU)</option>
@@ -179,15 +180,18 @@ def render(state: dict[str, Any]) -> str:
           <option value="cpu">Solo CPU / RAM del equipo</option>
         </select>
         <div id="lidar-device-note" class="zempty"></div>
-        <details class="lidar-more" id="lidar-ml-box"><summary>Entrenar un modelo propio…</summary>
-          <input id="lidar-model-name" placeholder="nombre del modelo (guardar / entrenar)">
-          <button type="button" class="btn wide" id="lidar-train" disabled
-                  title="Aprende de esta nube YA clasificada (p.ej. la oficial) y guarda el modelo">Entrenar con esta nube</button>
-        </details>
+        <div class="lstep-sub" id="lidar-ml-box"><b>B · Entrenar un modelo nuevo</b></div>
+        <div class="zempty">Marca nubes que YA vengan clasificadas (p. ej. la oficial o una que corregiste). El modelo aprende de sus etiquetas. Usa siempre el MISMO nombre: si ya existe, las nubes nuevas se le AÑADEN y el modelo crece; no hace falta elegir entre versiones.</div>
+        <div id="lidar-train-files" class="lidar-zones"></div>
+        <input id="lidar-model-name" list="lidar-model-names" value="mi_modelo" placeholder="nombre del modelo">
+        <datalist id="lidar-model-names"></datalist>
+        <div id="lidar-model-info" class="zempty"></div>
+        <label class="lopt" title="Descarta lo que el modelo ya aprendió y entrena solo con las nubes marcadas"><input type="checkbox" id="lidar-train-replace"> Empezar de cero (reemplaza el modelo)</label>
+        <button type="button" class="btn wide" id="lidar-train" disabled
+                title="Entrena (o añade al modelo) con las nubes marcadas">Entrenar con las marcadas</button>
       </div>
 
       <div class="lstep"><span>3</span> Clasificar</div>
-      <div class="lopt"><input id="lidar-res" placeholder="resolución m (1.0)" title="Resolución de trabajo: en Calibrado define el adelgazado de la nube y es la resolución de los productos del paso 4"></div>
       <div class="lidar-zone-actions">
         <button type="button" class="btn primary" id="lidar-zone-run" disabled title="Clasifica las zonas marcadas con el método elegido, una tras otra. Se ve en «Resultado» mientras avanza">Procesar marcadas</button>
         <button type="button" class="btn" id="lidar-zone-pending" disabled title="Clasifica con el método elegido las zonas que aún no están hechas">Procesar pendientes</button>
@@ -196,7 +200,16 @@ def render(state: dict[str, Any]) -> str:
       </div>
 
       <div class="lstep"><span>4</span> Productos</div>
-      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning. Necesitan el suelo clasificado (clase 2).</div>
+      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning. Necesitan el suelo clasificado (clase 2). Elige la resolución antes de generar: más grande (p. ej. 2–5 m) es mucho más rápido; más pequeña (0.5 m) da más detalle y tarda más.</div>
+      <div class="lopt"><input id="lidar-prod-res" placeholder="resolución del producto m (1.0)" title="Tamaño de celda del MDT/DSM/CHM. Menor = más detalle y más lento"></div>
+      <div class="lopt">
+        <label title="Donde había edificios u otros objetos el MDT queda con mesetas y escalones. Se detectan esos huecos y se rellenan interpolando desde el terreno vecino (plano si los vecinos son planos, rampa pareja si un lado está más alto) y se corrigen solo los puntos anómalos del borde. El resto del MDT no se toca"><input type="checkbox" id="lidar-prod-clean" checked> Alisar huellas de edificios (MDT)</label>
+      </div>
+      <div class="lopt">
+        <label title="Por defecto el producto se calcula con TODA la nube a la vez (resultado más fiel). Por teselas lee y calcula de a una: usa mucho menos RAM, útil si el equipo se satura o se congela, pero pueden aparecer diferencias mínimas en los bordes entre teselas"><input type="checkbox" id="lidar-prod-tiled"> Generar por teselas (poca RAM)</label>
+        <input id="lidar-tile-size" placeholder="tamaño de tesela m (500)" title="Lado de cada tesela en metros. Más pequeña = menos RAM, más teselas y más bordes">
+      </div>
+      <div class="zempty">Por defecto se procesa toda la nube a la vez. «Por teselas» sirve si tu equipo tiene poca RAM; puede dejar diferencias mínimas en los bordes de las teselas.</div>
       <div class="lgrid">{''.join(_btn(i) for i in _PRODUCTS)}</div>
 
       <details class="lidar-more"><summary>Avanzado</summary>

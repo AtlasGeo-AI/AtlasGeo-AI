@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: tools_lidar_stage
 # DESCRIPTION: Área de vista previa (staging) de LiDAR. Los resultados de clasificar
-#   se escriben primero en ~/.atlasai/lidar/staging/ para verlos en el visor de la
+#   se escriben primero en una carpeta TEMPORAL del sistema (no en el perfil) para verlos en el visor de la
 #   WebUI SIN tocar el workspace; el usuario decide después: guardarlos en el
 #   workspace del original (nunca sobrescribe), descargarlos o descartarlos.
 # INPUTS: {"path": "str ruta de una nube (original o en staging)"}
@@ -108,6 +108,25 @@ def purge_orphans(max_age_s: float = 3600.0) -> int:
             if now - meta.stat().st_mtime > max_age_s:
                 meta.unlink()
                 n += 1
+        except OSError:
+            pass
+    return n
+
+
+def purge_stale(max_age_s: float = 3600.0) -> int:
+    """Borra de la vista previa todo lo que lleva más de `max_age_s` sin tocarse (nubes, MDT, .tmp, carpetas de zonas).
+    Se llama al arrancar la WebUI: lo no guardado por el usuario no debe acumularse. Respeta lo reciente (Jobs en curso)."""
+    now = time.time()
+    n = 0
+    for item in staging_dir().iterdir():
+        try:
+            if now - item.stat().st_mtime <= max_age_s:
+                continue
+            if item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+            else:
+                item.unlink()
+            n += 1
         except OSError:
             pass
     return n

@@ -494,6 +494,7 @@ body.console-open main{padding-bottom:340px}
 .btn[hidden],.seg[hidden]{display:none}
 .lstep{display:flex;align-items:center;gap:8px;margin-top:14px;font:700 12px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
 .lstep>span:first-child{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-size:11px}
+.lstep-sub{margin-top:12px;font:600 12px var(--body);color:var(--ink)}
 .lopt{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0;font:600 12px var(--body);color:var(--muted)}
 .lopt input[type=checkbox]{accent-color:var(--brand)}
 .lopt input:not([type=checkbox]){flex:1;min-width:110px}

@@ -11,13 +11,49 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+# Cancelación cooperativa: el Job fija aquí «¿lo detuvo el usuario?». Los hilos (asyncio.to_thread) heredan el
+# contexto, así que run_pipeline y los bucles pesados lo ven sin pasar parámetros.
+cancel_check: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar("lidar_cancel_check", default=None)
+
+
+class PipelineCancelled(Exception):
+    """El usuario detuvo el Job mientras PDAL (o un cálculo pesado) corría."""
+
+
+def check_cancel() -> None:
+    fn = cancel_check.get()
+    if fn is not None and fn():
+        raise PipelineCancelled("detenido por el usuario")
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Mata pdal y sus hijos (taskkill /T en Windows): si no, sigue consumiendo RAM/CPU tras cancelar."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=20)
+        else:
+            proc.kill()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=10)
+    except subprocess.SubprocessError:
+        pass
 
 _CANDIDATE_DIRS = (
     r"C:\OSGeo4W\bin",
@@ -78,17 +114,30 @@ def pdal_version(exe: str) -> str:
 
 
 def run_pipeline(exe: str, spec: dict[str, Any], timeout: int = 3600) -> dict[str, Any]:
-    """Ejecuta un pipeline y devuelve su metadata. Lanza RuntimeError con el stderr de PDAL si falla."""
+    """Ejecuta un pipeline y devuelve su metadata. Lanza RuntimeError con el stderr de PDAL si falla y
+    PipelineCancelled (matando el proceso) si el Job se detiene. Corre con prioridad baja para no congelar el equipo."""
     with tempfile.TemporaryDirectory(prefix="atlas_pdal_") as tmp:
         pipe = Path(tmp) / "pipeline.json"
         meta = Path(tmp) / "metadata.json"
         pipe.write_text(json.dumps(spec), encoding="utf-8")
-        proc = subprocess.run(
-            [exe, "pipeline", str(pipe), f"--metadata={meta}"],
-            capture_output=True, text=True, timeout=timeout, env=_geo_env(exe),
-        )
+        flags = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if os.name == "nt" else 0
+        with open(Path(tmp) / "out.txt", "w+", encoding="utf-8", errors="replace") as fout,                 open(Path(tmp) / "err.txt", "w+", encoding="utf-8", errors="replace") as ferr:
+            proc = subprocess.Popen([exe, "pipeline", str(pipe), f"--metadata={meta}"], stdout=fout, stderr=ferr,
+                                    env=_geo_env(exe), creationflags=flags)
+            t0 = time.time()
+            try:
+                while proc.poll() is None:
+                    check_cancel()
+                    if time.time() - t0 > timeout:
+                        raise RuntimeError(f"PDAL superó el tiempo máximo ({timeout} s) y se detuvo")
+                    time.sleep(0.3)
+            except BaseException:
+                _kill_tree(proc)
+                raise
+            fout.seek(0); ferr.seek(0)
+            out, err = fout.read(), ferr.read()
         if proc.returncode != 0:
-            raise RuntimeError((proc.stderr or proc.stdout or f"pdal terminó con código {proc.returncode}").strip()[-800:])
+            raise RuntimeError((err or out or f"pdal terminó con código {proc.returncode}").strip()[-800:])
         if meta.is_file():
             try:
                 return json.loads(meta.read_text(encoding="utf-8"))

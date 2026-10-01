@@ -87,10 +87,11 @@ def lidar_train(args) -> None:
     from atlas_ai.builtin_mcps.lidar import ml_classify
 
     print(ux.rule("LiDAR · entrenar modelo"))
-    rep = ml_classify.train_model([str(Path(p)) for p in args.inputs], args.name, device=args.device, progress=lambda m: m and print(ux.dim(f"  {m}")))
+    rep = ml_classify.train_model([str(Path(p)) for p in args.inputs], args.name, add=not args.replace, device=args.device, progress=lambda m: m and print(ux.dim(f"  {m}")))
     if "error" in rep:
         _fail(rep["error"])
     print(ux.ok(f"Modelo '{rep['name']}' guardado -> {rep['model_path']}"))
+    print(ux.dim(f"  {'añadido al existente · ' if rep.get('added_to_existing') else ''}{rep['n_clouds']} nube(s) acumuladas · {rep['n_train']:,} puntos de muestra"))
     m = rep.get("metrics") or {}
     if m:
         print(ux.dim(f"  validación ({m.get('validation')}): F1 macro {m['macro_f1']} · exactitud {m['accuracy']}"))

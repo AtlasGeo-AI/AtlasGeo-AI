@@ -1268,6 +1268,10 @@ def pick_port(host: str, preferred: int, tries: int = 20) -> int:
 def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:
     import uvicorn
 
+    try:
+        lidar_stage.purge_stale()        # vista previa LiDAR sin guardar: no se acumula entre sesiones
+    except OSError:
+        pass
     chosen = pick_port(host, port)
     code_dir = Path(__file__).resolve().parents[3]
     url = f"http://{host}:{chosen}/"

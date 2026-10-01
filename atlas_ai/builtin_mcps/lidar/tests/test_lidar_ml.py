@@ -100,6 +100,20 @@ def test_saved_model_is_reusable_on_another_tile(tmp_path):
     assert (pred[truth_b == 2] == 2).mean() > 0.95
 
 
+def test_training_accumulates_into_same_model_and_replace_resets(tmp_path):
+    truth = _make_las(tmp_path / "a.las")
+    a = laspy.read(str(tmp_path / "a.las")); a.classification = truth.astype(np.uint8); a.write(str(tmp_path / "a_lab.las"))
+    r1 = ml_classify.train_model([str(tmp_path / "a_lab.las")], "acum")
+    assert "error" not in r1 and r1["n_clouds"] == 1 and not r1["added_to_existing"]
+    r2 = ml_classify.train_model([str(tmp_path / "a_lab.las")], "acum")                 # mismo nombre: AÑADE
+    assert r2["added_to_existing"] and r2["n_clouds"] == 2
+    assert r2["metrics"].get("macro_f1", 0) > 0.8                      # la validación sigue existiendo al acumular nubes
+    models = ml_classify.list_models()
+    assert [m["name"] for m in models] == ["acum"] and models[0]["n_clouds"] == 2 and len(models[0]["sources"]) == 2
+    r3 = ml_classify.train_model([str(tmp_path / "a_lab.las")], "acum", add=False)       # reemplaza
+    assert not r3["added_to_existing"] and r3["n_clouds"] == 1
+
+
 def test_unknown_model_gives_clear_error(tmp_path):
     _make_las(tmp_path / "a.las")
     rep = ml_classify.classify_ml(str(tmp_path / "a.las"), str(tmp_path / "o.las"), model="no_existe")
@@ -292,3 +306,181 @@ def test_memory_tuning_shrinks_batches_when_ram_is_low(monkeypatch):
     monkeypatch.setattr(ml_classify, "_avail_ram", lambda: 32 * 1024**3)
     ml_classify._tune_memory()
     assert small[0] < ml_classify.CHUNK and small[1] < ml_classify.MAX_CORE_POINTS
+
+
+def test_pdal_pipeline_is_killed_when_job_is_cancelled(tmp_path):
+    """Cancelar un Job debe MATAR el proceso de PDAL (antes quedaba huérfano consumiendo RAM/CPU)."""
+    import os
+    import time
+
+    from atlas_ai.builtin_mcps.lidar import pdal_cli
+
+    if os.name == "nt":
+        exe = tmp_path / "fakepdal.cmd"
+        exe.write_text("@echo off\r\nping -n 60 127.0.0.1 >nul\r\n")
+    else:
+        exe = tmp_path / "fakepdal"
+        exe.write_text("#!/bin/sh\nsleep 60\n")
+        exe.chmod(0o755)
+    t0 = time.time()
+    token = pdal_cli.cancel_check.set(lambda: time.time() - t0 > 1.0)
+    try:
+        with pytest.raises(pdal_cli.PipelineCancelled):
+            pdal_cli.run_pipeline(str(exe), {"pipeline": []})
+    finally:
+        pdal_cli.cancel_check.reset(token)
+    assert time.time() - t0 < 45            # no esperó los 60 s del «pdal» falso
+
+
+def _ground_cloud(path, n=60000, size=240.0):
+    rng = np.random.default_rng(7)
+    x, y = rng.uniform(1000, 1000 + size, n), rng.uniform(2000, 2000 + size, n)
+    h = laspy.LasHeader(point_format=3, version="1.4")
+    h.scales, h.offsets = [0.001] * 3, [1000, 2000, 0]
+    las = laspy.LasData(h)
+    las.x, las.y, las.z = x, y, 0.05 * (x - 1000) + 0.02 * (y - 2000)
+    las.classification = np.full(n, 2, dtype=np.uint8)
+    las.write(str(path))
+
+
+def test_tiled_dsm_equals_whole_cloud_and_tiled_dtm_is_close(tmp_path):
+    """El modo por teselas (opcional) coincide con el de toda la nube: idéntico en DSM, casi idéntico en el TIN del MDT."""
+    import rasterio
+
+    from atlas_ai.builtin_mcps.lidar import server
+
+    src = tmp_path / "g.las"
+    _ground_cloud(src)
+    whole = server._generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
+    tiled = server._generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
+    assert "error" not in whole and "error" not in tiled, (whole, tiled)
+    assert tiled["tiles"] > 1 and tiled["tiles_with_data"] > 1
+    with rasterio.open(whole["output_path"]) as a, rasterio.open(tiled["output_path"]) as b:
+        assert a.shape == b.shape and a.transform == b.transform
+        assert np.array_equal(a.read(1), b.read(1))
+    if server._PDAL_EXE is None:
+        return
+    w2 = server._generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
+    t2 = server._generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
+    assert "error" not in w2 and "error" not in t2, (w2, t2)
+    with rasterio.open(w2["output_path"]) as a, rasterio.open(t2["output_path"]) as b:
+        A, B = a.read(1, masked=True), b.read(1, masked=True)
+        rr, cc = np.mgrid[0:b.height, 0:b.width]
+        xs, ys = b.transform * (cc + 0.5, rr + 0.5)                 # centro de cada celda de la rejilla por teselas
+        ia = np.floor((a.bounds.top - ys) / a.res[1]).astype(int)    # celda equivalente en el TIN de toda la nube
+        ja = np.floor((xs - a.bounds.left) / a.res[0]).astype(int)
+        ok = (ia >= 0) & (ia < a.height) & (ja >= 0) & (ja < a.width)
+        va, vb = A[ia.clip(0, a.height - 1), ja.clip(0, a.width - 1)], B
+        both = ok & ~np.ma.getmaskarray(va) & ~np.ma.getmaskarray(vb)
+        assert both.sum() > 0.9 * b.height * b.width
+        assert np.abs(va.data[both] - vb.data[both]).max() < 0.2
+
+
+def test_core_propagation_does_not_leak_ground_into_canopy(tmp_path, monkeypatch):
+    """Bosque: suelo y copas comparten XY. Al propagar desde el núcleo, una copa no debe heredar la etiqueta «suelo»."""
+    rng = np.random.default_rng(3)
+    n = 40000
+    gx, gy = rng.uniform(0, 80, n), rng.uniform(0, 80, n)
+    gz = 0.03 * gx
+    cx, cy = rng.uniform(0, 80, n), rng.uniform(0, 80, n)        # copas: mismo rango XY que el suelo
+    cz = 0.03 * cx + rng.uniform(8, 14, n)
+    x, y, z = np.r_[gx, cx], np.r_[gy, cy], np.r_[gz, cz]
+    h = laspy.LasHeader(point_format=3, version="1.4")
+    h.scales, h.offsets = [0.001] * 3, [0, 0, 0]
+    las = laspy.LasData(h)
+    las.x, las.y, las.z = x, y, z
+    las.classification = np.zeros(x.size, dtype=np.uint8)
+    las.write(str(tmp_path / "bosque.las"))
+    calls = []
+
+    def core(nn):                                                # fuerza la ruta «núcleo + propagación» (nube «enorme»)
+        calls.append(nn)
+        return np.sort(np.random.default_rng(0).choice(nn, nn // 3, replace=False))
+
+    monkeypatch.setattr(ml_classify, "_core_subset", core)
+    rep = ml_classify.classify_ml(str(tmp_path / "bosque.las"), str(tmp_path / "bosque_ml.las"), model="auto")
+    assert "error" not in rep, rep
+    assert calls, "no se usó la ruta del núcleo"
+    out = laspy.read(str(tmp_path / "bosque_ml.las"))
+    cls, oz = np.asarray(out.classification), np.asarray(out.z)
+    ground = cls == 2
+    assert ground.sum() > 10000
+    above = oz[ground] - 0.03 * np.asarray(out.x)[ground]
+    assert (above > 3).mean() < 0.02                             # antes (propagación solo XY): ≈ 30 % del «suelo» estaba en las copas
+
+
+def test_model_remembers_training_spacing_and_thins_denser_clouds(tmp_path):
+    """Una nube más densa que la de entrenamiento se adelgaza al espaciado del modelo (los rasgos dependen de la densidad)."""
+    truth = _make_las(tmp_path / "ref.las")
+    ref = laspy.read(str(tmp_path / "ref.las"))
+    ref.classification = truth.astype(np.uint8)
+    ref.write(str(tmp_path / "ref_lab.las"))
+    rep = ml_classify.train_model([str(tmp_path / "ref_lab.las")], "dens")
+    assert "error" not in rep, rep
+    assert ml_classify.list_models()[0]["spacing_m"] > 0
+    # misma escena pero ~9 veces más densa (copias con jitter de 1 cm)
+    rng = np.random.default_rng(1)
+    x, y, z = (np.asarray(v, dtype=np.float64) for v in (ref.x, ref.y, ref.z))
+    reps = 9
+    dense = laspy.LasData(ref.header)
+    dense.x = np.concatenate([x + rng.normal(0, 0.01, x.size) for _ in range(reps)])
+    dense.y = np.concatenate([y + rng.normal(0, 0.01, y.size) for _ in range(reps)])
+    dense.z = np.concatenate([z + rng.normal(0, 0.01, z.size) for _ in range(reps)])
+    dense.classification = np.zeros(x.size * reps, dtype=np.uint8)
+    dense.write(str(tmp_path / "denso.las"))
+    msgs: list[str] = []
+    out = ml_classify.classify_ml(str(tmp_path / "denso.las"), str(tmp_path / "denso_ml.las"), model="dens", progress=msgs.append)
+    assert "error" not in out, out
+    assert any("más densa" in m for m in msgs), msgs[:5]
+    pred = np.asarray(laspy.read(str(tmp_path / "denso_ml.las")).classification)
+    assert (pred == 2).any() and pred.size == x.size * reps          # todos los puntos quedan clasificados (heredan del vecino 3D)
+
+
+def test_dem_clean_flattens_building_traces_and_leaves_the_rest_untouched():
+    """Huella de una casa: sin suelo adentro + anillo de alero/muro «suelo» alrededor -> el MDT queda liso (el plano real)."""
+    from atlas_ai.builtin_mcps.lidar import dem_clean
+
+    res, n = 0.5, 200
+    yy, xx = np.mgrid[0:n, 0:n] * res
+    plane = (0.05 * xx + 0.02 * yy).astype(np.float64)
+    hole = (xx > 40) & (xx < 50) & (yy > 46) & (yy < 54)                 # casa de 10 x 8 m, sin puntos de suelo
+    ring = ((xx > 39) & (xx < 51) & (yy > 45) & (yy < 55)) & ~hole        # ~1 m alrededor: puntos de alero/muro
+    dem = plane.copy()
+    dem[ring] += 0.8                                                      # escalón/borde levantado
+    dem[hole] += 0.3                                                      # meseta plana del TIN
+    count = np.ones((n, n), dtype=np.int32)
+    count[hole] = 0
+    count[ring] = 1
+    fixed, st = dem_clean.clean_object_traces(dem, count, res)
+    assert st["objects"] == 1
+    zone = ndi_mask = hole | ring
+    assert np.abs(fixed - plane)[hole].max() < 0.05                       # dentro de la huella: el plano real
+    assert np.abs(fixed - plane)[ring].max() < 0.05                       # el escalón del borde también desaparece
+    far = ~((xx > 36) & (xx < 54) & (yy > 42) & (yy < 58))
+    band = (fixed != dem.astype(np.float32)) & ~(hole | ring)
+    assert not band.any()                                                 # nada fuera de la huella+alero cambia (sin desenfoque)
+    assert np.array_equal(fixed[far], dem[far].astype(np.float32))        # el resto del MDT no cambia
+
+
+def test_dem_clean_keeps_detail_on_slopes_and_still_fixes_the_house():
+    """Ladera de ~14° con relieve fino (±3 cm): el alero se corrige, pero NINGUNA celda coherente fuera de la huella cambia."""
+    from atlas_ai.builtin_mcps.lidar import dem_clean
+
+    res, n = 0.5, 200
+    rng = np.random.default_rng(5)
+    yy, xx = np.mgrid[0:n, 0:n] * res
+    terrain = 0.25 * xx + 0.08 * yy + rng.normal(0, 0.03, (n, n))        # pendiente real + micro-relieve
+    hole = (xx > 40) & (xx < 50) & (yy > 46) & (yy < 54)
+    ring = ((xx > 39) & (xx < 51) & (yy > 45) & (yy < 55)) & ~hole
+    dem = terrain.copy()
+    dem[ring] += 0.8
+    dem[hole] += 0.3
+    count = np.ones((n, n), dtype=np.int32)
+    count[hole] = 0
+    fixed, st = dem_clean.clean_object_traces(dem, count, res)
+    assert np.abs(fixed - terrain)[hole | ring].max() < 0.40                # el escalón de 0.8 m desaparece; en ladera un resalto <~0.35 m cuenta como relieve
+    assert (np.abs(fixed - terrain)[ring] < 0.15).mean() > 0.9
+    untouched = ~(hole | ring)
+    changed = np.abs(fixed - dem.astype(np.float32))[untouched] > 0.02
+    assert changed.mean() < 0.15                                           # fuera de la huella casi nada cambia (sin desenfoque)
+    assert np.array_equal(fixed[:, :30], dem[:, :30].astype(np.float32))   # lejos de la casa: idéntico
