@@ -578,7 +578,27 @@ async def point_density(path: str, cell_size: float = 1.0) -> dict[str, Any]:
     return await asyncio.to_thread(_point_density_impl, path, cell_size)
 
 
-def _clean_dem_file(input_path: str, output_path: str, classes: list[int], resolution: float) -> dict[str, Any]:
+def _has_class_sample(path: str, classes: list[int], windows: int = 100, n: int = 20000) -> bool | None:
+    """¿Hay puntos de esas clases? Revisa `windows` tramos repartidos por el archivo (≈2 M de puntos, segundos incluso en 7 GB)
+    en vez de leerlo entero. None = no se pudo comprobar (no bloquea)."""
+    import laspy
+
+    try:
+        with laspy.open(path) as r:
+            total = int(r.header.point_count)
+            if total <= windows * n:
+                return bool(np.isin(np.asarray(r.read().classification), classes).any())
+            for k in range(windows):
+                r.seek(int(total * (k + 0.5) / windows) - n // 2)
+                if np.isin(np.asarray(r.read_points(n).classification), classes).any():
+                    return True
+            return False
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _clean_dem_file(input_path: str, output_path: str, classes: list[int], resolution: float,
+                    max_slope_deg: float = 8.0) -> dict[str, Any]:
     """Alisa en el sitio las «huellas» de edificios/objetos del MDT (ver dem_clean). Cuenta los puntos de suelo por celda
     recorriendo la nube por bloques (poca RAM) y respeta la cancelación del Job."""
     import laspy
@@ -600,7 +620,8 @@ def _clean_dem_file(input_path: str, output_path: str, classes: list[int], resol
             row = np.floor((tr.f - np.asarray(ch.y)[m]) / resolution).astype(np.int64)
             ok = (col >= 0) & (col < w) & (row >= 0) & (row < h)
             count += np.bincount(row[ok] * w + col[ok], minlength=h * w).astype(np.int32)
-    fixed, stats = dem_clean.clean_object_traces(dem, count.reshape(h, w), resolution, nod, tick=pdal_cli.check_cancel)
+    fixed, stats = dem_clean.clean_object_traces(dem, count.reshape(h, w), resolution, nod, max_slope_deg=max_slope_deg,
+                                                 tick=pdal_cli.check_cancel)
     prof.update(dtype="float32", nodata=nod)
     if not prof.get("tiled"):
         prof.pop("blockxsize", None)
@@ -611,7 +632,7 @@ def _clean_dem_file(input_path: str, output_path: str, classes: list[int], resol
 
 
 def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, classes: list[int],
-                       clean_objects: bool = True) -> dict[str, Any]:
+                       clean_objects: bool = True, clean_max_slope: float = 8.0) -> dict[str, Any]:
     """MDT por MALLA: PDAL filtra las clases pedidas, triangula (Delaunay/TIN) y rasteriza la malla a `resolution` m.
     Interpola de verdad entre puntos de suelo (sin huecos por celdas sin puntos), sin cargar la nube en RAM de Python."""
     limits = ",".join(f"Classification[{int(c)}:{int(c)}]" for c in classes)
@@ -642,7 +663,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
                     dst0.write(b0, 1)
         except ImportError:
             pass
-        traces = _clean_dem_file(input_path, output_path, classes, resolution) if clean_objects else None
+        traces = _clean_dem_file(input_path, output_path, classes, resolution, clean_max_slope) if clean_objects else None
         with rasterio.open(output_path) as ds:
             band = ds.read(1, masked=True)
             valid = band.compressed()
@@ -674,6 +695,7 @@ def _generate_dem_impl(
     classes: list[int] | None = None,
     method: str = "auto",
     clean_objects: bool = True,
+    clean_max_slope: float = 8.0,
 ) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `generate_dem`, reutilizable por la WebUI.
     `clean_objects` (solo MDT con malla TIN): alisa las huellas de edificios/objetos (ver dem_clean).
@@ -701,7 +723,8 @@ def _generate_dem_impl(
             if method == "tin":
                 return {"error": "method='tin' requiere PDAL. " + _PDAL_ERROR}
         else:
-            tin = _dem_tin_pdal_impl(input_path, output_path, resolution, list(classes) if classes else [2], clean_objects)
+            tin = _dem_tin_pdal_impl(input_path, output_path, resolution, list(classes) if classes else [2], clean_objects,
+                                   clean_max_slope)
             if "error" not in tin or method == "tin":
                 return tin
             log.warning(f"[lidar] {tin['error']}; se usa el promedio por celda")
@@ -810,6 +833,7 @@ def _generate_dem_tiled_impl(
     tile_m: float = 500.0,
     progress: Any = None,
     clean_objects: bool = True,
+    clean_max_slope: float = 8.0,
 ) -> dict[str, Any]:
     """MDT/DSM POR TESELAS (opcional): usa poca RAM porque cada tesela se lee, se calcula, se escribe en su ventana del
     GeoTIFF final y se libera. La rejilla es global (las teselas encajan exactas); cada tesela se calcula con un margen de
@@ -898,7 +922,8 @@ def _generate_dem_tiled_impl(
                             row = np.floor((oy + bh * resolution - np.asarray(tl.y)[tm]) / resolution).astype(np.int64)
                             okc = (col >= 0) & (col < bw) & (row >= 0) & (row < bh)
                             cnt = np.bincount(row[okc] * bw + col[okc], minlength=bh * bw).reshape(bh, bw)
-                            arr, _st = dem_clean.clean_object_traces(arr, cnt, resolution, -9999.0, tick=pdal_cli.check_cancel)
+                            arr, _st = dem_clean.clean_object_traces(arr, cnt, resolution, -9999.0, max_slope_deg=clean_max_slope,
+                                                            tick=pdal_cli.check_cancel)
                         if mg:
                             arr = arr[mg:mg + nr, mg:mg + nc]
                     except pdal_cli.PipelineCancelled:

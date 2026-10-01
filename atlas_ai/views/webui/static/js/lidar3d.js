@@ -454,7 +454,11 @@ function bindLidarAuto() {
 /* Nube sobre la que trabajan los botones: la que se ve, o —si se está viendo un MDT/DSM— el resultado clasificado (o el original). */
 function lidarWorkCloud() {
   const G = lidarGlobal;
-  if (/\.(las|laz)$/i.test(G.current || '')) return G.current;
+  if (/\.(las|laz)$/i.test(G.current || '')) {
+    // viendo el ORIGINAL pero ya clasificado en este flujo: los productos salen del resultado (el original no trae suelo y es enorme)
+    const res = G.current === lidarSource() ? G.resultOf.get(G.current) : '';
+    return res || G.current;
+  }
   return G.resultOf.get(lidarSource()) || lidarSource() || G.current;
 }
 
@@ -481,6 +485,7 @@ async function lidarRunJob(btn) {
   }
   const raster = btn.dataset.lidarJob === 'lidar-generate-dem' || btn.dataset.lidarJob === 'lidar-chm';
   if (raster && !(($('#lidar-prod-clean') || {}).checked)) params.clean = '0';       // por defecto se alisan las huellas de edificios
+  { const cs = (($('#lidar-clean-slope') || {}).value || '').trim(); if (raster && cs) params.clean_slope = cs; }   // pendiente máx. donde se corrige
   if (raster && (($('#lidar-prod-tiled') || {}).checked)) {      // opcional: menos RAM, con diferencias mínimas en los bordes
     params.tiled = '1';
     params.tile_size = (($('#lidar-tile-size') || {}).value || '').trim() || '500';

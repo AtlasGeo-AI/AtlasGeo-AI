@@ -872,18 +872,31 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
     if not classes and surface == "dtm":
         classes = [2]                      # WebUI: un DTM es SOLO suelo (sin caer en «todos los puntos» si no hay clasificación)
     job.emit("sys", "Clases usadas: " + (", ".join(map(str, classes)) if classes else "todas") + f" · nube: {Path(input_path).name}")
+    if classes:                                       # fallar en segundos (no tras leer 7 GB) si la nube no trae esas clases
+        from atlas_ai.builtin_mcps.lidar.server import _has_class_sample
+
+        job.emit("sys", "Comprobando que la nube tenga suelo clasificado…")
+        if await asyncio.to_thread(_has_class_sample, input_path, classes) is False:
+            raise SystemExit(f"'{Path(input_path).name}' no tiene puntos de la(s) clase(s) {', '.join(map(str, classes))} "
+                             "(¿es la nube original sin clasificar?). Abre el RESULTADO clasificado y genera el producto desde ahí, "
+                             "o clasifica primero (paso 3).")
     clean = str(p.get("clean") if p.get("clean") is not None else "1").strip().lower() not in ("0", "false", "no", "off")
     if surface == "dtm" and clean:
-        job.emit("sys", "Se corrigen las huellas de edificios/objetos del MDT: interpola desde el terreno vecino y solo toca lo anómalo (desactívalo con «Alisar huellas» si no lo quieres)")
+        job.emit("sys", "Se corrigen las huellas de edificios/objetos del MDT: interpola desde el terreno vecino y solo en terreno llano y solo lo anómalo (desactívalo con «Alisar huellas» si no lo quieres)")
+    try:
+        clean_slope = float(p.get("clean_slope") or 8.0)
+    except ValueError:
+        clean_slope = 8.0
     if _lidar_flag(p.get("tiled")):
         tile_m = float(p.get("tile_size") or 500)
         job.emit("sys", f"Modo POR TESELAS ({tile_m:g} m): usa menos RAM, pero pueden aparecer diferencias mínimas en los bordes de las teselas")
         rep = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, output_path, resolution, surface, classes, tile_m,
-                                      _lidar_progress(job), clean)
+                                      _lidar_progress(job), clean, clean_slope)
         for w in rep.get("tiles_skipped") or []:
             job.emit("warn", f"Tesela omitida ({w})")
     else:
-        rep = await asyncio.to_thread(lambda: _generate_dem_impl(input_path, output_path, resolution, surface, classes, clean_objects=clean))
+        rep = await asyncio.to_thread(lambda: _generate_dem_impl(input_path, output_path, resolution, surface, classes, clean_objects=clean,
+                                                                  clean_max_slope=clean_slope))
     if "error" in rep:
         raise SystemExit(rep["error"])
     method = {"tin-pdal": "malla TIN (PDAL)", "tin-pdal-tiles": "malla TIN (PDAL) por teselas",
@@ -891,6 +904,7 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
     tr = rep.get("object_traces")
     if tr and tr.get("objects"):
         job.emit("out", f"Huellas corregidas: {tr['objects']} objeto(s) · {tr.get('changed_pct', tr['filled_pct'])} % del MDT modificado (el resto no se toca)"
+                        + (f" · {tr['skipped_hills']} hueco(s) en cerro/pie de cerro sin tocar" if tr.get("skipped_hills") else "")
                         + (f" · {tr['skipped_large']} hueco(s) enormes sin tocar" if tr.get("skipped_large") else ""))
     job.emit(
         "ok",
@@ -1002,7 +1016,8 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
         progress = _lidar_progress(job)
         for surf, outp in (("dsm", dsm_p), ("dtm", mdt_p)):
             r = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, outp, resolution, surf, None, tile_m, progress,
-                                       str(p.get("clean") if p.get("clean") is not None else "1").strip().lower() not in ("0", "false", "no", "off"))
+                                       str(p.get("clean") if p.get("clean") is not None else "1").strip().lower() not in ("0", "false", "no", "off"),
+                                       float(p.get("clean_slope") or 8.0))
             if "error" in r:
                 raise SystemExit(r["error"])
         rep = await asyncio.to_thread(_chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
