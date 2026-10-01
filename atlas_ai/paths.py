@@ -113,8 +113,8 @@ def gateway_lock_path() -> Path:
 
 def lidar_dir() -> Path:
     """Runtime de LiDAR (~/.atlasai/lidar/), se crea bajo demanda (no versionado):
-    `models/` guarda los modelos de clasificación ML entrenados y `staging/` los
-    resultados de clasificar que el usuario aún no guardó (vista previa)."""
+    `models/` guarda los modelos de clasificación ML entrenados. Las nubes/MDT no
+    viven aquí: la vista previa va a la carpeta temporal (ver `lidar_staging_dir`)."""
     return user_home() / "lidar"
 
 
@@ -123,7 +123,12 @@ def lidar_models_dir() -> Path:
 
 
 def lidar_staging_dir() -> Path:
-    return lidar_dir() / "staging"
+    """Vista previa de LiDAR (resultados aún no guardados). Es TEMPORAL: vive en la
+    carpeta temporal del sistema, no en el perfil; el usuario decide guardar (en su
+    workspace) o descargar. Se limpia al arrancar la WebUI."""
+    import tempfile
+
+    return Path(tempfile.gettempdir()) / "atlasai_lidar_staging"
 
 
 def workspace_dir() -> Path:

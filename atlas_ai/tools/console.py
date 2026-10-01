@@ -541,6 +541,10 @@ def _lidar_progress(job: "Job"):
     return progress
 
 
+def _lidar_flag(raw: Any) -> bool:
+    return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _lidar_int_list(raw: Any) -> list[int] | None:
     """Convierte '2,3, 4' o [2,3,4] a [2,3,4]; cadena vacía/None -> None."""
     if raw is None:
@@ -731,7 +735,8 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
                                                         membership=bool(thin_cell))
     output_path = _lidar_out(p, input_path, "_suelo_zonas" if ground_auto else "_zonas_ml")
     job.emit("sys", f"{len(zones)} zona(s) de {Path(input_path).name}: se procesan una a una "
-                    + (f"(suelo con la calibración: {cfg.get('name')}; MDT{' y DSM' if want_dsm else ''} por zona)" if ground_auto else f"(modelo: {model})"))
+                    + (f"(suelo con la calibración: {cfg.get('name')}; MDT{' y DSM' if want_dsm else ''} por zona)" if ground_auto else (f"(modelo guardado: {model})" if model not in ("", "auto")
+                                                                  else "(modelo: AUTO — sin modelo guardado: se entrena en cada zona con pseudo-etiquetas; no es tu modelo entrenado)")))
     if ground_auto:
         job.emit("sys", (f"Nube adelgazada a 1 punto por celda de {thin_cell} m" + (" (más el más alto, para DSM/CHM)" if keep_top else "")
                          + ": rápido y con poca RAM; marca «Nube completa» para clasificar todos los puntos (lento)")
@@ -772,7 +777,8 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
     if rep.get("kept_points"):
         job.emit("out", f"Se conservaron {rep['kept_points']:,} puntos de zonas procesadas antes; nuevos: {rep['new_points']:,}")
     ok = sum(1 for z in rep["zones"] if z["status"] == "hecho")
-    job.emit("ok", f"{ok}/{len(zones)} zonas clasificadas · {rep['total_points']:,} puntos -> {rep['output_path']}")
+    used = (f" · modelo: {model}" if model not in ("", "auto") else " · modelo: auto") if not ground_auto else ""
+    job.emit("ok", f"{ok}/{len(zones)} zonas clasificadas · {rep['total_points']:,} puntos{used} -> {rep['output_path']}")
     await _rescan_after(job, rep["output_path"])
     if rep["cancelled"]:
         raise JobCancelled()
@@ -786,15 +792,18 @@ async def h_lidar_train_model(job: "Job", p: dict[str, Any]) -> None:
     name = (p.get("name") or "").strip()
     if not name:
         raise SystemExit("'name' requerido (nombre del modelo)")
-    job.emit("sys", f"Entrenando el modelo '{name}' con {len(paths)} nube(s) ya clasificadas")
+    replace = str(p.get("replace") or "").lower() in ("1", "true", "yes")
+    job.emit("sys", f"Entrenando el modelo '{name}' con {len(paths)} nube(s) ya clasificadas"
+             + ("" if replace else " (si el modelo ya existe, se le AÑADEN: acumula lo aprendido)"))
     progress = _lidar_progress(job)
-    rep = await asyncio.to_thread(lambda: ml_classify.train_model(paths, name, device=(p.get("device") or "auto"), progress=progress))
+    rep = await asyncio.to_thread(lambda: ml_classify.train_model(paths, name, add=not replace, device=(p.get("device") or "auto"), progress=progress))
     if "error" in rep:
         raise SystemExit(rep["error"])
     m = rep["metrics"]
     if m:
         job.emit("out", f"Validación ({m.get('validation')}): F1 macro {m['macro_f1']} · exactitud {m['accuracy']}")
-    job.emit("ok", f"Modelo '{rep['name']}' guardado ({rep['seconds']} s) -> {rep['model_path']}")
+    job.emit("ok", f"Modelo '{rep['name']}' guardado ({rep['seconds']} s): {rep['n_clouds']} nube(s) acumuladas, "
+                   f"{rep['n_train']:,} puntos de muestra -> {rep['model_path']}")
 
 
 async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
@@ -846,7 +855,8 @@ async def h_lidar_point_density(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
-    from atlas_ai.builtin_mcps.lidar.server import _RASTERIO_AVAILABLE, _RASTERIO_ERROR, _generate_dem_impl
+    from atlas_ai.builtin_mcps.lidar.server import (
+        _RASTERIO_AVAILABLE, _RASTERIO_ERROR, _generate_dem_impl, _generate_dem_tiled_impl)
 
     if not _RASTERIO_AVAILABLE:
         raise SystemExit("No se puede generar el DEM (GeoTIFF). " + _RASTERIO_ERROR)
@@ -862,12 +872,29 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
     if not classes and surface == "dtm":
         classes = [2]                      # WebUI: un DTM es SOLO suelo (sin caer en «todos los puntos» si no hay clasificación)
     job.emit("sys", "Clases usadas: " + (", ".join(map(str, classes)) if classes else "todas") + f" · nube: {Path(input_path).name}")
-    rep = await asyncio.to_thread(_generate_dem_impl, input_path, output_path, resolution, surface, classes)
+    clean = str(p.get("clean") if p.get("clean") is not None else "1").strip().lower() not in ("0", "false", "no", "off")
+    if surface == "dtm" and clean:
+        job.emit("sys", "Se corrigen las huellas de edificios/objetos del MDT: interpola desde el terreno vecino y solo toca lo anómalo (desactívalo con «Alisar huellas» si no lo quieres)")
+    if _lidar_flag(p.get("tiled")):
+        tile_m = float(p.get("tile_size") or 500)
+        job.emit("sys", f"Modo POR TESELAS ({tile_m:g} m): usa menos RAM, pero pueden aparecer diferencias mínimas en los bordes de las teselas")
+        rep = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, output_path, resolution, surface, classes, tile_m,
+                                      _lidar_progress(job), clean)
+        for w in rep.get("tiles_skipped") or []:
+            job.emit("warn", f"Tesela omitida ({w})")
+    else:
+        rep = await asyncio.to_thread(lambda: _generate_dem_impl(input_path, output_path, resolution, surface, classes, clean_objects=clean))
     if "error" in rep:
         raise SystemExit(rep["error"])
+    method = {"tin-pdal": "malla TIN (PDAL)", "tin-pdal-tiles": "malla TIN (PDAL) por teselas",
+              "mean-tiles": "promedio por celda por teselas"}.get(rep.get("method"), "promedio por celda")
+    tr = rep.get("object_traces")
+    if tr and tr.get("objects"):
+        job.emit("out", f"Huellas corregidas: {tr['objects']} objeto(s) · {tr.get('changed_pct', tr['filled_pct'])} % del MDT modificado (el resto no se toca)"
+                        + (f" · {tr['skipped_large']} hueco(s) enormes sin tocar" if tr.get("skipped_large") else ""))
     job.emit(
         "ok",
-        f"{rep['surface'].upper()} generado ({'malla TIN (PDAL)' if rep.get('method') == 'tin-pdal' else 'promedio por celda'}) -> {rep['output_path']} "
+        f"{rep['surface'].upper()} generado ({method}) -> {rep['output_path']} "
         f"(forma {rep['shape']}, elevación {rep['elevation_min']}..{rep['elevation_max']})",
     )
     await _rescan_after(job, rep["output_path"])
@@ -967,6 +994,20 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
         if "error" in rep:
             job.emit("warn", f"{rep['error']} Se calcula desde la nube.")
             rep = None
+    if rep is None and _lidar_flag(p.get("tiled")):
+        from atlas_ai.builtin_mcps.lidar.server import _generate_dem_tiled_impl
+
+        tile_m = float(p.get("tile_size") or 500)
+        job.emit("sys", f"CHM por TESELAS ({tile_m:g} m): se generan primero el DSM y el MDT por teselas (pueden aparecer diferencias mínimas en los bordes)")
+        progress = _lidar_progress(job)
+        for surf, outp in (("dsm", dsm_p), ("dtm", mdt_p)):
+            r = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, outp, resolution, surf, None, tile_m, progress,
+                                       str(p.get("clean") if p.get("clean") is not None else "1").strip().lower() not in ("0", "false", "no", "off"))
+            if "error" in r:
+                raise SystemExit(r["error"])
+        rep = await asyncio.to_thread(_chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
+        if "error" in rep:
+            raise SystemExit(rep["error"])
     if rep is None:
         job.emit("sys", f"Generando CHM (resolución {resolution}m) desde {input_path}"
                         + " (sin MDT/DSM previos: genera antes el MDT y el DSM para reutilizarlos)")
@@ -1507,6 +1548,12 @@ class JobRunner:
         return True
 
     async def _run(self, job: Job, handler: Any, params: dict[str, Any]) -> None:
+        try:
+            from atlas_ai.builtin_mcps.lidar import pdal_cli
+
+            pdal_cli.cancel_check.set(lambda: job.cancelled)   # los hilos del Job lo heredan: PDAL se mata al cancelar
+        except ImportError:
+            pass
         try:
             await handler(job, params)
             job.emit("ok", "Proceso completado correctamente")

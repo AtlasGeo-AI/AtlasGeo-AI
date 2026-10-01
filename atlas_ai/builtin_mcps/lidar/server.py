@@ -578,7 +578,40 @@ async def point_density(path: str, cell_size: float = 1.0) -> dict[str, Any]:
     return await asyncio.to_thread(_point_density_impl, path, cell_size)
 
 
-def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, classes: list[int]) -> dict[str, Any]:
+def _clean_dem_file(input_path: str, output_path: str, classes: list[int], resolution: float) -> dict[str, Any]:
+    """Alisa en el sitio las «huellas» de edificios/objetos del MDT (ver dem_clean). Cuenta los puntos de suelo por celda
+    recorriendo la nube por bloques (poca RAM) y respeta la cancelación del Job."""
+    import laspy
+
+    from atlas_ai.builtin_mcps.lidar import dem_clean
+
+    with rasterio.open(output_path) as ds:
+        dem, prof, tr = ds.read(1), ds.profile, ds.transform
+        nod = ds.nodata if ds.nodata is not None else -9999.0
+    h, w = dem.shape
+    count = np.zeros(h * w, dtype=np.int32)
+    with laspy.open(input_path) as r:
+        for ch in r.chunk_iterator(4_000_000):
+            pdal_cli.check_cancel()
+            m = np.isin(np.asarray(ch.classification), classes)
+            if not m.any():
+                continue
+            col = np.floor((np.asarray(ch.x)[m] - tr.c) / resolution).astype(np.int64)
+            row = np.floor((tr.f - np.asarray(ch.y)[m]) / resolution).astype(np.int64)
+            ok = (col >= 0) & (col < w) & (row >= 0) & (row < h)
+            count += np.bincount(row[ok] * w + col[ok], minlength=h * w).astype(np.int32)
+    fixed, stats = dem_clean.clean_object_traces(dem, count.reshape(h, w), resolution, nod, tick=pdal_cli.check_cancel)
+    prof.update(dtype="float32", nodata=nod)
+    if not prof.get("tiled"):
+        prof.pop("blockxsize", None)
+        prof.pop("blockysize", None)
+    with rasterio.open(output_path, "w", **prof) as dst:
+        dst.write(fixed, 1)
+    return stats
+
+
+def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, classes: list[int],
+                       clean_objects: bool = True) -> dict[str, Any]:
     """MDT por MALLA: PDAL filtra las clases pedidas, triangula (Delaunay/TIN) y rasteriza la malla a `resolution` m.
     Interpola de verdad entre puntos de suelo (sin huecos por celdas sin puntos), sin cargar la nube en RAM de Python."""
     limits = ",".join(f"Classification[{int(c)}:{int(c)}]" for c in classes)
@@ -609,6 +642,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
                     dst0.write(b0, 1)
         except ImportError:
             pass
+        traces = _clean_dem_file(input_path, output_path, classes, resolution) if clean_objects else None
         with rasterio.open(output_path) as ds:
             band = ds.read(1, masked=True)
             valid = band.compressed()
@@ -620,13 +654,15 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
                 "resolution": resolution, "shape": [ds.height, ds.width], "epsg": epsg,
                 "crs_warning": None if epsg else "El GeoTIFF no tiene CRS asignado (revisa el CRS de la nube).",
                 "elevation_min": round(float(valid.min()), 3), "elevation_max": round(float(valid.max()), 3),
-                "points_used": None,
+                "points_used": None, "object_traces": traces,
             }
     except Exception as exc:  # noqa: BLE001
         try:
             os.remove(output_path)
         except OSError:
             pass
+        if isinstance(exc, pdal_cli.PipelineCancelled):
+            raise                                # cancelado por el usuario: no caer al promedio por celda
         return {"error": f"TIN con PDAL falló: {exc}"}
 
 
@@ -637,8 +673,10 @@ def _generate_dem_impl(
     surface: str = "dtm",
     classes: list[int] | None = None,
     method: str = "auto",
+    clean_objects: bool = True,
 ) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `generate_dem`, reutilizable por la WebUI.
+    `clean_objects` (solo MDT con malla TIN): alisa las huellas de edificios/objetos (ver dem_clean).
 
     Ver docstring de la tool `generate_dem` para el contrato completo.
     `method`: "tin" = malla Delaunay + rasterizado con PDAL (solo DTM; error si no hay PDAL o puntos), "mean" = promedio por
@@ -663,16 +701,18 @@ def _generate_dem_impl(
             if method == "tin":
                 return {"error": "method='tin' requiere PDAL. " + _PDAL_ERROR}
         else:
-            tin = _dem_tin_pdal_impl(input_path, output_path, resolution, list(classes) if classes else [2])
+            tin = _dem_tin_pdal_impl(input_path, output_path, resolution, list(classes) if classes else [2], clean_objects)
             if "error" not in tin or method == "tin":
                 return tin
             log.warning(f"[lidar] {tin['error']}; se usa el promedio por celda")
 
     try:
+        pdal_cli.check_cancel()
         las = _read_las(input_path)
         x_all = np.asarray(las.x, dtype=np.float64)
         y_all = np.asarray(las.y, dtype=np.float64)
         z_all = np.asarray(las.z, dtype=np.float64)
+        pdal_cli.check_cancel()
 
         if classes:
             sel_mask = np.isin(np.asarray(las.classification), list(classes))
@@ -701,6 +741,7 @@ def _generate_dem_impl(
         row_idx = np.clip(((maxy - y) / resolution).astype(np.int64), 0, rows - 1)  # fila 0 = norte
         cell_id = row_idx * cols + col_idx
 
+        pdal_cli.check_cancel()
         arr = np.full(rows * cols, -9999.0, dtype=np.float64)
         if surface == "dsm":
             np.maximum.at(arr, cell_id, z)
@@ -753,9 +794,178 @@ def _generate_dem_impl(
             "elevation_max": round(float(valid.max()), 3) if valid.size else None,
             "points_used": int(len(x)),
         }
+    except pdal_cli.PipelineCancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
         log.error(f"[lidar] error en generate_dem({input_path}): {exc}")
         return {"error": f"Falló la generación del DEM: {exc}"}
+
+
+def _generate_dem_tiled_impl(
+    input_path: str,
+    output_path: str,
+    resolution: float = 1.0,
+    surface: str = "dtm",
+    classes: list[int] | None = None,
+    tile_m: float = 500.0,
+    progress: Any = None,
+    clean_objects: bool = True,
+) -> dict[str, Any]:
+    """MDT/DSM POR TESELAS (opcional): usa poca RAM porque cada tesela se lee, se calcula, se escribe en su ventana del
+    GeoTIFF final y se libera. La rejilla es global (las teselas encajan exactas); cada tesela se calcula con un margen de
+    puntos para que la malla TIN no se «corte» en el borde. Puede dejar diferencias mínimas en los bordes de las teselas
+    respecto al cálculo de toda la nube (por eso NO es el modo por defecto)."""
+    import shutil
+    import tempfile
+
+    from rasterio.windows import Window
+
+    progress = progress or (lambda _m: None)
+    missing = _missing_deps()
+    if missing:
+        return {"error": "No se puede generar el DEM. " + " ".join(missing)}
+    if surface not in ("dtm", "dsm"):
+        return {"error": "surface debe ser 'dtm' o 'dsm'."}
+    if not os.path.isfile(input_path):
+        return {"error": f"No existe el archivo: {input_path}"}
+
+    import laspy
+
+    from atlas_ai.builtin_mcps.lidar import ml_classify
+
+    classes = list(classes) if classes else ([2] if surface == "dtm" else None)
+    use_pdal = surface == "dtm" and _PDAL_EXE is not None
+    with laspy.open(input_path) as r:
+        h = r.header
+        minx, miny, maxx, maxy = float(h.mins[0]), float(h.mins[1]), float(h.maxs[0]), float(h.maxs[1])
+        try:
+            crs = h.parse_crs()
+        except Exception:  # noqa: BLE001
+            crs = None
+    epsg = crs.to_epsg() if crs is not None else None
+    cols = max(1, int(np.ceil((maxx - minx) / resolution)))
+    rows = max(1, int(np.ceil((maxy - miny) / resolution)))
+    tile_cells = max(50, int(round(float(tile_m) / resolution)))
+    wins = []
+    for r0 in range(0, rows, tile_cells):
+        for c0 in range(0, cols, tile_cells):
+            nc, nr = min(tile_cells, cols - c0), min(tile_cells, rows - r0)
+            wins.append((c0, r0, nc, nr, minx + c0 * resolution, maxy - (r0 + nr) * resolution,
+                         minx + (c0 + nc) * resolution, maxy - r0 * resolution))
+    buf = max(10.0, 10.0 * resolution)
+    boxes = {i: [w[4] - buf, w[5] - buf, w[6] + buf, w[7] + buf] for i, w in enumerate(wins)}
+    tmp = tempfile.mkdtemp(prefix="atlas_dem_tiles_")
+    done = 0
+    skipped: list[str] = []
+    lo, hi = float("inf"), float("-inf")
+    try:
+        progress(f"Por teselas: {len(wins)} tesela(s) de ≈{tile_cells * resolution:g} m (malla {cols}×{rows})")
+        files = ml_classify._split_zone_files(input_path, boxes, tmp, progress=progress)
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        with rasterio.open(output_path, "w", driver="GTiff", height=rows, width=cols, count=1, dtype="float32", crs=crs,
+                           transform=from_origin(minx, maxy, resolution, resolution), nodata=-9999.0, tiled=True,
+                           blockxsize=256, blockysize=256, compress="deflate") as dst:
+            for i, (c0, r0, nc, nr, x0, y0, x1, y1) in enumerate(wins):
+                pdal_cli.check_cancel()
+                progress("")
+                path = files.get(i)
+                if not path or not os.path.isfile(path):
+                    continue
+                arr = None
+                if use_pdal:
+                    tif = os.path.join(tmp, f"tile_{i}.tif")
+                    limits = ",".join(f"Classification[{int(c)}:{int(c)}]" for c in classes)
+                    mg = int(np.ceil(min(buf, 8.0) / resolution)) if clean_objects else 0     # margen para ver el objeto entero
+                    ox, oy, bw, bh = x0 - mg * resolution, y0 - mg * resolution, nc + 2 * mg, nr + 2 * mg
+                    spec = {"pipeline": [
+                        {"type": "readers.las", "filename": path},
+                        {"type": "filters.range", "limits": limits},
+                        {"type": "filters.delaunay"},
+                        {"type": "filters.faceraster", "resolution": float(resolution), "origin_x": ox, "origin_y": oy,
+                         "width": bw, "height": bh},
+                        {"type": "writers.raster", "filename": tif, "gdaldriver": "GTiff", "data_type": "float32", "nodata": -9999.0},
+                    ]}
+                    try:
+                        pdal_cli.run_pipeline(_PDAL_EXE, spec)
+                        with rasterio.open(tif) as ds:
+                            arr = ds.read(1)
+                        if clean_objects and arr.shape == (bh, bw):
+                            from atlas_ai.builtin_mcps.lidar import dem_clean
+
+                            tl = _read_las(path)
+                            tm = np.isin(np.asarray(tl.classification), classes)
+                            col = np.floor((np.asarray(tl.x)[tm] - ox) / resolution).astype(np.int64)
+                            row = np.floor((oy + bh * resolution - np.asarray(tl.y)[tm]) / resolution).astype(np.int64)
+                            okc = (col >= 0) & (col < bw) & (row >= 0) & (row < bh)
+                            cnt = np.bincount(row[okc] * bw + col[okc], minlength=bh * bw).reshape(bh, bw)
+                            arr, _st = dem_clean.clean_object_traces(arr, cnt, resolution, -9999.0, tick=pdal_cli.check_cancel)
+                        if mg:
+                            arr = arr[mg:mg + nr, mg:mg + nc]
+                    except pdal_cli.PipelineCancelled:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        skipped.append(f"tesela {i + 1}: {str(exc)[:120]}")     # p. ej. sin suficiente suelo para triangular
+                    finally:
+                        try:
+                            os.remove(tif)
+                        except OSError:
+                            pass
+                else:
+                    las = _read_las(path)
+                    xs, ys, zs = (np.asarray(las.x, dtype=np.float64), np.asarray(las.y, dtype=np.float64),
+                                  np.asarray(las.z, dtype=np.float64))
+                    m = (xs >= x0) & (xs < x1) & (ys > y0) & (ys <= y1)
+                    if classes:
+                        m &= np.isin(np.asarray(las.classification), classes)
+                    if m.any():
+                        ci = np.clip(((xs[m] - minx) / resolution).astype(np.int64) - c0, 0, nc - 1)
+                        ri = np.clip(((maxy - ys[m]) / resolution).astype(np.int64) - r0, 0, nr - 1)
+                        cell = ri * nc + ci
+                        acc = np.full(nr * nc, -9999.0, dtype=np.float64)
+                        ids = np.unique(cell)
+                        if surface == "dsm":
+                            np.maximum.at(acc, cell, zs[m])
+                        else:
+                            sums = np.zeros(nr * nc)
+                            cnt = np.zeros(nr * nc, dtype=np.int64)
+                            np.add.at(sums, cell, zs[m])
+                            np.add.at(cnt, cell, 1)
+                            acc[ids] = sums[ids] / cnt[ids]
+                        arr = acc.reshape(nr, nc).astype(np.float32)
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                if arr is None:
+                    continue
+                valid = arr[arr != -9999.0]
+                if valid.size:
+                    dst.write(arr.astype(np.float32), 1, window=Window(c0, r0, nc, nr))
+                    done += 1
+                    lo, hi = min(lo, float(valid.min())), max(hi, float(valid.max()))
+                progress(f"{surface.upper()} por teselas: {i + 1} de {len(wins)}")
+        if not done:
+            try:
+                os.remove(output_path)
+            except OSError:
+                pass
+            why = f" ({skipped[0]})" if skipped else ""
+            return {"error": "Ninguna tesela produjo datos: ¿la nube tiene suelo clasificado (clase 2)?" + why}
+        return {
+            "input_path": input_path, "output_path": output_path, "surface": surface,
+            "method": "tin-pdal-tiles" if use_pdal else "mean-tiles", "resolution": resolution, "shape": [rows, cols],
+            "epsg": epsg, "crs_warning": None if epsg else "El GeoTIFF no tiene CRS asignado (revisa el CRS de la nube).",
+            "elevation_min": round(lo, 3), "elevation_max": round(hi, 3), "points_used": None,
+            "tiles": len(wins), "tiles_with_data": done, "tiles_skipped": skipped,
+        }
+    except pdal_cli.PipelineCancelled:
+        try:
+            os.remove(output_path)
+        except OSError:
+            pass
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @mcp.tool()
@@ -1524,12 +1734,14 @@ async def classify_ml(
 
 
 @mcp.tool()
-async def train_lidar_model(training_paths: list[str], name: str) -> dict[str, Any]:
+async def train_lidar_model(training_paths: list[str], name: str, add: bool = True) -> dict[str, Any]:
     """Entrena un modelo de clasificación con nubes YA clasificadas (etiquetas ASPRS reales, p.ej. las oficiales de la
-    zona). Se guarda en ~/.atlasai/lidar/models y se aplica con classify_ml(model=name) a otras hojas."""
+    zona). Se guarda en ~/.atlasai/lidar/models y se aplica con classify_ml(model=name) a otras hojas. Con `add=True`
+    (defecto) y un `name` existente, el modelo ACUMULA: suma las nubes nuevas a lo que ya aprendió; `add=False` lo
+    reemplaza desde cero."""
     from atlas_ai.builtin_mcps.lidar import ml_classify
 
-    return await asyncio.to_thread(lambda: ml_classify.train_model(training_paths, name))
+    return await asyncio.to_thread(lambda: ml_classify.train_model(training_paths, name, add=add))
 
 
 @mcp.tool()
