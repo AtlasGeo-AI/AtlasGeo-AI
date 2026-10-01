@@ -60,7 +60,8 @@ def _solve_component(sub: np.ndarray, m: np.ndarray, maxiter: int) -> np.ndarray
 
 def clean_object_traces(dem: np.ndarray, count: np.ndarray, res: float, nodata: float = NODATA, *,
                         hole_m: float | None = None, rim_m: float | None = None, min_area_m2: float = 9.0,
-                        tol_m: float = 0.12, maxiter: int = 1500, tick: Any = None) -> tuple[np.ndarray, dict[str, Any]]:
+                        tol_m: float = 0.12, max_slope_deg: float = 8.0, maxiter: int = 1500,
+                        tick: Any = None) -> tuple[np.ndarray, dict[str, Any]]:
     """Devuelve (MDT limpio float32, estadísticas). `count` = nº de puntos de suelo por celda (misma rejilla que `dem`).
 
     Es una corrección QUIRÚRGICA, no un suavizado:
@@ -68,13 +69,15 @@ def clean_object_traces(dem: np.ndarray, count: np.ndarray, res: float, nodata: 
       vecinos son planos queda plano; si un lado está más alto, queda una rampa pareja.
     - En la franja de ~2 m alrededor del hueco (donde quedan puntos de alero/muro) se corrige SOLO la celda que queda POR
       ENCIMA de esa superficie más de `tol_m` (+ un margen que crece con la pendiente); lo demás conserva su detalle.
-    - Fuera de ahí el MDT no cambia."""
+    - Fuera de ahí el MDT no cambia.
+    - SOLO en terreno llano o de poca pendiente: los edificios están en zonas bajas. Si el terreno que rodea el hueco
+      supera `max_slope_deg` (cerros y pies de cerro, donde los huecos son árboles y no casas) NO se toca."""
     from scipy import ndimage as ndi
 
     dem = np.asarray(dem)
     valid = dem != nodata
     if not valid.any():
-        return dem.astype(np.float32), {"filled_pct": 0.0, "changed_pct": 0.0, "objects": 0}
+        return dem.astype(np.float32), {"filled_pct": 0.0, "changed_pct": 0.0, "objects": 0, "skipped_hills": 0}
     dist = ndi.distance_transform_edt(count <= 0) * res           # distancia al punto de suelo más cercano
     typ = float(np.median(dist[valid]))                           # espaciado típico del suelo (nubes ralas: huecos naturales mayores)
     hole_m = float(hole_m if hole_m is not None else max(1.0, 1.5 * res, 6.0 * typ))
@@ -82,14 +85,22 @@ def clean_object_traces(dem: np.ndarray, count: np.ndarray, res: float, nodata: 
     holes = (dist > hole_m) & valid
     lab, n = ndi.label(holes)
     if n == 0:
-        return dem.astype(np.float32), {"filled_pct": 0.0, "changed_pct": 0.0, "objects": 0}
+        return dem.astype(np.float32), {"filled_pct": 0.0, "changed_pct": 0.0, "objects": 0, "skipped_hills": 0}
     area = ndi.sum(np.ones(lab.shape, dtype=np.uint8), lab, index=np.arange(1, n + 1)) * res * res
     holes = np.isin(lab, 1 + np.flatnonzero(area >= min_area_m2))
     mask = (ndi.distance_transform_edt(~holes) * res <= rim_m) & valid       # hueco + franja (círculo, cubre esquinas)
     work = np.where(valid, dem, np.nan).astype(np.float64)
     surf = work.copy()
     lab2, _ = ndi.label(mask)
-    done = skipped = 0
+    # pendiente REGIONAL (escala ~3 m) del terreno medido: sirve para dejar en paz cerros y pies de cerro
+    wv = valid.astype(np.float64)
+    sg = max(1.5, 3.0 / res)
+    reg = ndi.gaussian_filter(np.where(valid, dem, float(np.mean(dem[valid]))) * wv, sg) / np.maximum(ndi.gaussian_filter(wv, sg), 1e-6)
+    gyr, gxr = np.gradient(reg, res)
+    slope_deg = np.degrees(np.arctan(np.hypot(gxr, gyr)))
+    pad = int(np.ceil(8.0 / res)) + 2
+    active = np.zeros(dem.shape, dtype=bool)
+    done = skipped = hills = 0
     for i, sl in enumerate(ndi.find_objects(lab2), start=1):
         if tick is not None:
             tick()
@@ -99,8 +110,17 @@ def clean_object_traces(dem: np.ndarray, count: np.ndarray, res: float, nodata: 
         if int(m.sum()) > MAX_COMPONENT_CELLS:
             skipped += 1
             continue
+        # ¿terreno llano alrededor? (anillo de ~8 m fuera del hueco y su franja, donde no hay contaminación)
+        R0, R1 = max(sl[0].start - pad, 0), min(sl[0].stop + pad, dem.shape[0])
+        C0, C1 = max(sl[1].start - pad, 0), min(sl[1].stop + pad, dem.shape[1])
+        comp = lab2[R0:R1, C0:C1] == i
+        ring = (ndi.distance_transform_edt(~comp) * res <= 8.0) & ~mask[R0:R1, C0:C1] & valid[R0:R1, C0:C1]
+        if int(ring.sum()) >= 30 and float(np.percentile(slope_deg[R0:R1, C0:C1][ring], 80)) > max_slope_deg:
+            hills += 1
+            continue
         x = _solve_component(surf[r0:r1, c0:c1].copy(), m, maxiter)
         surf[r0:r1, c0:c1].flat[np.flatnonzero(m.ravel())] = x           # .flat escribe sobre la vista (ravel() daría una copia)
+        active[R0:R1, C0:C1] |= comp
         done += 1
     # Tolerancia que CRECE con la pendiente (en ladera el terreno real se aparta de la interpolación más que en plano) y de un
     # solo sentido: el alero/muro contamina HACIA ARRIBA; una celda más baja es relieve legítimo (zanja, cuneta) y no se toca.
@@ -113,9 +133,9 @@ def clean_object_traces(dem: np.ndarray, count: np.ndarray, res: float, nodata: 
     gy, gx = np.gradient(sm, res)
     tol_arr = tol_m + (res + 0.5) * np.hypot(gx, gy)                      # tan(pendiente) x (error de posición de la celda + 0.5 m)
     anomalous = (work - surf) > tol_arr
-    replace = holes | (mask & anomalous)                                  # hueco entero + celdas anómalas de la franja
+    replace = (holes | (mask & anomalous)) & active                       # hueco entero + celdas anómalas de la franja (solo zonas llanas)
     out = np.where(replace, surf, work)
     res_dem = np.where(valid, out, nodata).astype(np.float32)
     changed = valid & (np.abs(out - work) > 0.02)
     return res_dem, {"filled_pct": round(100.0 * float(replace.mean()), 2), "changed_pct": round(100.0 * float(changed.mean()), 2),
-                     "objects": int(done), "skipped_large": int(skipped)}
+                     "objects": int(done), "skipped_large": int(skipped), "skipped_hills": int(hills)}

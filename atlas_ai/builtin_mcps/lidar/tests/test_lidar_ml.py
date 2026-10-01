@@ -462,14 +462,11 @@ def test_dem_clean_flattens_building_traces_and_leaves_the_rest_untouched():
     assert np.array_equal(fixed[far], dem[far].astype(np.float32))        # el resto del MDT no cambia
 
 
-def test_dem_clean_keeps_detail_on_slopes_and_still_fixes_the_house():
-    """Ladera de ~14° con relieve fino (±3 cm): el alero se corrige, pero NINGUNA celda coherente fuera de la huella cambia."""
-    from atlas_ai.builtin_mcps.lidar import dem_clean
-
+def _house_on_slope(slope: float):
     res, n = 0.5, 200
     rng = np.random.default_rng(5)
     yy, xx = np.mgrid[0:n, 0:n] * res
-    terrain = 0.25 * xx + 0.08 * yy + rng.normal(0, 0.03, (n, n))        # pendiente real + micro-relieve
+    terrain = slope * xx + 0.08 * yy * (slope / 0.25) + rng.normal(0, 0.03, (n, n))     # pendiente real + micro-relieve
     hole = (xx > 40) & (xx < 50) & (yy > 46) & (yy < 54)
     ring = ((xx > 39) & (xx < 51) & (yy > 45) & (yy < 55)) & ~hole
     dem = terrain.copy()
@@ -477,10 +474,45 @@ def test_dem_clean_keeps_detail_on_slopes_and_still_fixes_the_house():
     dem[hole] += 0.3
     count = np.ones((n, n), dtype=np.int32)
     count[hole] = 0
+    return res, terrain, dem, count, hole, ring
+
+
+def test_dem_clean_keeps_detail_on_gentle_slopes_and_still_fixes_the_house():
+    """Terreno de poca pendiente (~7°) con relieve fino: el alero se corrige y fuera de la huella casi nada cambia."""
+    from atlas_ai.builtin_mcps.lidar import dem_clean
+
+    res, terrain, dem, count, hole, ring = _house_on_slope(0.12)
     fixed, st = dem_clean.clean_object_traces(dem, count, res)
-    assert np.abs(fixed - terrain)[hole | ring].max() < 0.40                # el escalón de 0.8 m desaparece; en ladera un resalto <~0.35 m cuenta como relieve
+    assert st["objects"] == 1 and st["skipped_hills"] == 0
+    assert np.abs(fixed - terrain)[hole | ring].max() < 0.40                # el escalón de 0.8 m desaparece
     assert (np.abs(fixed - terrain)[ring] < 0.15).mean() > 0.9
     untouched = ~(hole | ring)
-    changed = np.abs(fixed - dem.astype(np.float32))[untouched] > 0.02
-    assert changed.mean() < 0.15                                           # fuera de la huella casi nada cambia (sin desenfoque)
+    assert (np.abs(fixed - dem.astype(np.float32))[untouched] > 0.02).mean() < 0.15
     assert np.array_equal(fixed[:, :30], dem[:, :30].astype(np.float32))   # lejos de la casa: idéntico
+
+
+def test_dem_clean_leaves_hills_untouched():
+    """Cerro (~17°): ahí los huecos son árboles, no casas. La limpieza NO debe tocar nada (ni cerros ni pies de cerro)."""
+    from atlas_ai.builtin_mcps.lidar import dem_clean
+
+    res, terrain, dem, count, hole, ring = _house_on_slope(0.30)
+    fixed, st = dem_clean.clean_object_traces(dem, count, res)
+    assert st["objects"] == 0 and st["skipped_hills"] >= 1
+    assert np.array_equal(fixed, dem.astype(np.float32))
+
+
+def test_class_probe_fails_fast_on_unclassified_cloud(tmp_path):
+    """Una nube sin suelo (p. ej. la original) se detecta en segundos sin leerla entera; una clasificada pasa."""
+    from atlas_ai.builtin_mcps.lidar import server
+
+    raw = tmp_path / "raw.las"
+    _ground_cloud(raw, n=500000, size=200.0)
+    L = laspy.read(str(raw))
+    L.classification = np.zeros(len(L.points), dtype=np.uint8)
+    L.write(str(raw))
+    assert server._has_class_sample(str(raw), [2]) is False
+    # suelo solo en una parte pequeña del archivo: el muestreo repartido igual lo encuentra
+    L.classification = np.where(np.arange(len(L.points)) % 40 == 0, 2, 0).astype(np.uint8)
+    L.write(str(tmp_path / "parcial.las"))
+    assert server._has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
+    assert server._has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
