@@ -32,7 +32,8 @@ dependencies = [
     "fastapi>=0.115.0",
     "fastmcp>=3.4.6,<4",
     "sse-starlette>=2.1.0",
-    "markitdown>=0.1.7",
+    # Sin extras MarkItDown NO convierte Word/Excel/PowerPoint/PDF (MissingDependencyException).
+    "markitdown[pdf,docx,xlsx,xls,pptx]>=0.1.7",
     "mcp[cli]>=1.29.0,<2",
     "python-dotenv>=1.0.0",
     "uvicorn[standard]>=0.52.1",

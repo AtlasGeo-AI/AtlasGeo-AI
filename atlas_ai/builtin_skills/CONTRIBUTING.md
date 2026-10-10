@@ -16,7 +16,7 @@ preguntar, qué hacer, qué no hacer y qué entregar. Lee primero [skills.md](sk
 ## Estándares de calidad
 
 - **Global**: no asumas un país. Los datos regionales van como ejemplos y con la indicación de confirmar con el usuario.
-- **Neutral respecto al software**: describe método y criterios; el LLM busca la herramienta con `find_tool_for_task`.
+- **Neutral respecto al software**: describe método y criterios; el LLM busca la herramienta con `find_tool_for_task`. Qué programa usar y cuándo se decide en `gis-seleccion-de-software-y-motor`.
 - **Sin cifras sin respaldo**: `[F#]` o `(criterio práctico)`; nunca una cifra "de memoria".
 - **Sin ambigüedad**: pasos numerados, decisiones explícitas, umbrales con unidad.
 - **Honesta**: di qué no cubre y cuándo derivar a otra skill.

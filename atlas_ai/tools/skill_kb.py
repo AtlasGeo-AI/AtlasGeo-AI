@@ -156,7 +156,7 @@ def validate_skill(path: Path, today: date | None = None) -> list[Issue]:
             warn("falta_seccion_recomendada", f"falta la seccion '## {sec}' (formato de instruccion para el LLM)")
     prose = sk.body.replace(sk.sections.get("Fuentes", ""), "")
     named = sorted({m.group(1) for m in _SOFTWARE_RE.finditer(prose)})
-    if named:
+    if named and str(sk.meta.get("menciona_software", "")).lower() != "true":
         warn("software_especifico", f"nombra software concreto ({', '.join(named)}); describe el metodo, no el programa")
 
     # fuentes

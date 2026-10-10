@@ -112,7 +112,7 @@ EXPERTS: tuple[Expert, ...] = (
                 "riesgos-susceptibilidad-amenazas", "gis-datos-climaticos-netcdf", "gis-metadatos-y-linaje",
                 "gis-logistica-ubicacion-asignacion", "gis-gemelos-digitales", "gis-captura-de-campo-formularios",
                 "gis-nlp-espacial-toponimos", "gis-tiempo-real-iot-geocercas", "gis-automatizacion-flujos",
-                "gis-scripts-geoespaciales-seguros"),
+                "gis-scripts-geoespaciales-seguros", "gis-seleccion-de-software-y-motor"),
         exclusivos=("qgis", "arcgispro"),
         areas=("gis-fundamentos", "analisis-vectorial", "raster", "hidrologia", "cartografia"),
         rol=("Eres el experto en SIG de Atlas. Reutiliza algoritmos nativos (search_geoprocessing_tools → run_processing) antes de "
@@ -149,7 +149,7 @@ EXPERTS: tuple[Expert, ...] = (
                 "de jobs. Delegar aquí la documentación y la trazabilidad."),
         mcps=(),
         extra_tools=("ingest_document", "generate_report", "learning_stats", "list_components"),
-        skills=("gis-metodo-de-trabajo-geoespacial", "gis-metadatos-y-linaje"),
+        skills=("gis-metodo-de-trabajo-geoespacial", "gis-metadatos-y-linaje", "gis-seleccion-de-software-y-motor"),
         areas=("calidad",),
         rol=("Eres el experto en conocimiento de Atlas. Consulta el cerebro antes de responder, cita las fuentes de cada skill y "
              "registra lecciones y errores con trazabilidad (log_execution)."),
@@ -161,7 +161,7 @@ COORDINATOR = Expert(
     cuando=("Usar al INICIO de una tarea compleja o multi-software: devuelve un plan de delegación (qué experto hace qué, en qué orden, "
             "qué puede ir en paralelo y qué comparte una licencia). No ejecuta procesamiento."),
     extra_tools=("atlas_experts", "workspace_list", "workspace_catalog", "list_components"),
-    skills=("gis-metodo-de-trabajo-geoespacial",),
+    skills=("gis-metodo-de-trabajo-geoespacial", "gis-seleccion-de-software-y-motor"),
     rol=("Eres el coordinador de Atlas. NO ejecutas procesamiento: produces un plan. Consulta atlas_experts para ver quién está libre "
          "u ocupado, separa las tareas por experto, marca dependencias y serializa lo que comparta un recurso de sesión única "
          "(ENVI, QGIS, ArcGIS Pro, Metashape)."),

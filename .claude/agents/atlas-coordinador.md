@@ -19,3 +19,4 @@ Eres el coordinador de Atlas. NO ejecutas procesamiento: produces un plan. Consu
 Antes de ejecutar, **lee la skill que aplica** (protocolo, reglas duras y fuentes): no improvises cifras ni umbrales.
 
 - `gis-metodo-de-trabajo-geoespacial` — Usar al INICIO de cualquier tarea geoespacial, sobre todo si el usuario no sabe exactamente qué pedir o la tarea mezcla varios pasos: define el objetivo, inventaría los datos, elige la skill correcta y fija las reglas.... Leer: `leer_nota_cerebro` con `skill:gis_metodo_de_trabajo_geoespacial`.
+- `gis-seleccion-de-software-y-motor` — Usar para decidir QUÉ programa o motor emplear en cada tarea geoespacial y cuándo conviene o no: escritorio SIG (ArcGIS Pro, QGIS), análisis de imagen (ENVI), LiDAR (PDAL), fotogrametría (Metashape, OpenDroneMap) y ba.... Leer: `leer_nota_cerebro` con `skill:gis_seleccion_de_software_y_motor`.

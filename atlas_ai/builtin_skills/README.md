@@ -13,7 +13,7 @@
 
 Conocimiento geoespacial **para que el LLM no invente**. Cada skill es una instrucción verificable: qué comprobar, qué preguntar
 al usuario, qué hacer paso a paso, qué no hacer y qué entregar. Son **globales** (válidas para cualquier país) y **neutrales
-respecto al software** (el LLM localiza la herramienta con `find_tool_for_task`).
+respecto al software**: describen el método; la decisión de *qué programa usar y cuándo* vive en `gis-seleccion-de-software-y-motor`.
 
 - Cada cifra lleva su fuente (`[F#]`) o la marca `(criterio práctico)`; cada fuente, URL y fecha de verificación.
 - `atlas-ai skill validate` las comprueba; `atlas-ai skill sync-brain` sube al cerebro las que pasan.
@@ -23,7 +23,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 
 ---
 
-## Catálogo (63 skills)
+## Catálogo (64 skills)
 
 ### Fundamentos y datos — `gis_fundamentos/`
 - [gis-metodo-de-trabajo-geoespacial](gis_fundamentos/metodo_de_trabajo_geoespacial.md) — enrutador: de la petición a la skill correcta
@@ -38,6 +38,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 - [gis-geopackage-spatialite](gis_fundamentos/geopackage_spatialite.md) — bases espaciales en archivo
 - [gis-scripts-geoespaciales-seguros](gis_fundamentos/scripts_geoespaciales_seguros.md) — cuando hay que programar
 - [gis-automatizacion-flujos](gis_fundamentos/automatizacion_de_flujos.md) — flujos repetibles y por lotes
+- [gis-seleccion-de-software-y-motor](gis_fundamentos/seleccion_de_software_y_motor.md) — qué programa usar y cuándo (única skill que nombra software)
 - [gis-modelado-de-geodatabases](gis_fundamentos/modelado_de_geodatabases.md) — esquemas, dominios, integridad
 - [gis-captura-de-campo-formularios](gis_fundamentos/captura_de_campo_formularios.md) — formularios móviles
 - [gis-tiempo-real-iot-geocercas](gis_fundamentos/tiempo_real_iot_geocercas.md) — sensores, alertas, tableros
