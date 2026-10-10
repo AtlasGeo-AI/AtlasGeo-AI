@@ -41,6 +41,7 @@ la zona de trabajo) y **exactitud vertical** de cada una (según el estándar de
 | Incertidumbre del volumen | Proporcional al área y al error vertical combinado [F1] |
 
 ## Reglas duras
+- **Nunca** calcules volúmenes con un modelo de elevación global gratuito (resolución de decenas de metros y error vertical de varios metros [F4]): exige LiDAR o fotogrametría con puntos de control.
 - **Nunca** reportes un volumen sin su **incertidumbre** o al menos el error vertical de los datos.
 - **Nunca** restes superficies de tipo distinto (MDS − MDT) como si fuese cambio de terreno.
 - **Nunca** mezcles CRS o datum vertical.
@@ -68,4 +69,5 @@ Diferencia con álgebra raster (`raster-algebra-reclasificacion-zonales`); super
 ## Fuentes
 - [F1] Wheaton, J. M., Brasington, J., Darby, S. E. y Sear, D. A. (2010). Accounting for uncertainty in DEMs from repeat topographic surveys: improved sediment budgets. Earth Surface Processes and Landforms 35(2):136–156. https://doi.org/10.1002/esp.1886 — verificado: 2026-10-10 — tipo: paper
 - [F2] ASPRS (2023). Positional Accuracy Standards for Digital Geospatial Data, Edition 2: exactitud vertical y evaluación. https://publicdocuments.asprs.org/PositionalAccuracyStd-Ed2-V1 — verificado: 2026-10-10 — tipo: estandar
+- [F4] Farr, T. G. et al. (2007). The Shuttle Radar Topography Mission. Reviews of Geophysics 45:RG2004. https://doi.org/10.1029/2005RG000183 — verificado: 2026-10-10 — tipo: paper
 - [F3] GDAL (vigente). gdal_calc: operaciones entre rasters para diferencias de superficies. https://gdal.org/en/stable/programs/gdal_calc.html — verificado: 2026-10-10 — tipo: doc-oficial

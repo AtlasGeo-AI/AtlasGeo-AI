@@ -71,7 +71,7 @@ EXPERTS: tuple[Expert, ...] = (
         mcps=("lidar",),
         skills=("lidar-filtrado-suelo-calidad", "lidar-terreno-dosel", "lidar-clasificacion-ml",
                 "gis-crs-datums-proyecciones", "gis-gnss-y-datos-de-campo", "terreno-caracterizacion-superficie",
-                "terreno-volumenes-diferencias-mdt", "gis-scripts-geoespaciales-seguros"),
+                "terreno-volumenes-diferencias-mdt", "lidar-inventario-biomasa-forestal", "gis-scripts-geoespaciales-seguros"),
         areas=("lidar", "calidad", "terreno"),
         rol=("Eres el experto en LiDAR de Atlas. Antes de clasificar: inspecciona (las_info), verifica CRS horizontal y vertical, "
              "quita ruido y recién entonces suelo. Reporta densidad, parámetros usados y la métrica de calidad contra puntos de control."),
@@ -89,7 +89,8 @@ EXPERTS: tuple[Expert, ...] = (
                 "ml-espacial-clasificacion-no-supervisada", "ml-espacial-segmentacion-obia",
                 "ml-espacial-regresion-prediccion", "ml-espacial-aprendizaje-profundo",
                 "aplicaciones-cobertura-y-deforestacion", "aplicaciones-agricultura-cultivos",
-                "gis-muestreo-espacial", "raster-mosaico-recorte-remuestreo", "gis-crs-datums-proyecciones"),
+                "teledeteccion-insar-subsidencia", "teledeteccion-gases-atmosfericos", "teledeteccion-suelo-y-urbano",
+                "teledeteccion-ortorrectificacion-corregistro", "gis-muestreo-espacial", "raster-mosaico-recorte-remuestreo", "gis-crs-datums-proyecciones"),
         exclusivos=("envi",),
         areas=("teledeteccion", "indices-espectrales", "radar", "ml-espacial"),
         rol=("Eres el experto en teledetección de Atlas. Convierte a reflectancia con la escala y el offset del producto, enmascara nubes "
@@ -109,6 +110,8 @@ EXPERTS: tuple[Expert, ...] = (
                 "terreno-caracterizacion-superficie", "terreno-visibilidad-perfiles", "terreno-volumenes-diferencias-mdt",
                 "hidrologia-dem-acondicionamiento-cuencas", "hidrologia-morfometria-cuencas",
                 "riesgos-susceptibilidad-amenazas", "gis-datos-climaticos-netcdf", "gis-metadatos-y-linaje",
+                "gis-logistica-ubicacion-asignacion", "gis-gemelos-digitales", "gis-captura-de-campo-formularios",
+                "gis-nlp-espacial-toponimos", "gis-tiempo-real-iot-geocercas", "gis-automatizacion-flujos",
                 "gis-scripts-geoespaciales-seguros"),
         exclusivos=("qgis", "arcgispro"),
         areas=("gis-fundamentos", "analisis-vectorial", "raster", "hidrologia", "cartografia"),
@@ -122,7 +125,7 @@ EXPERTS: tuple[Expert, ...] = (
         extra_tools=SPATIAL_DB_TOOLS,
         skills=("gis-postgis-bases-de-datos-espaciales", "gis-geopackage-spatialite", "gis-crs-datums-proyecciones",
                 "gis-calidad-y-limpieza-de-datos", "gis-formatos-y-conversion-de-datos", "gis-metadatos-y-linaje",
-                "gis-geoprocesamiento-vectorial"),
+                "gis-geoprocesamiento-vectorial", "gis-modelado-de-geodatabases", "gis-tiempo-real-iot-geocercas"),
         areas=("bases-de-datos", "gis-fundamentos"),
         rol=("Eres el experto en datos espaciales de Atlas. Inspecciona el esquema y los SRID antes de consultar, valida geometrías, "
              "usa índices y nunca ejecutes DROP DATABASE/SCHEMA sin confirmación explícita del usuario."),

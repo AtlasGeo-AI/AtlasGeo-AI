@@ -23,7 +23,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 
 ---
 
-## Catálogo (51 skills)
+## Catálogo (63 skills)
 
 ### Fundamentos y datos — `gis_fundamentos/`
 - [gis-metodo-de-trabajo-geoespacial](gis_fundamentos/metodo_de_trabajo_geoespacial.md) — enrutador: de la petición a la skill correcta
@@ -37,11 +37,19 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 - [gis-postgis-bases-de-datos-espaciales](gis_fundamentos/postgis_bases_de_datos_espaciales.md) — PostGIS
 - [gis-geopackage-spatialite](gis_fundamentos/geopackage_spatialite.md) — bases espaciales en archivo
 - [gis-scripts-geoespaciales-seguros](gis_fundamentos/scripts_geoespaciales_seguros.md) — cuando hay que programar
+- [gis-automatizacion-flujos](gis_fundamentos/automatizacion_de_flujos.md) — flujos repetibles y por lotes
+- [gis-modelado-de-geodatabases](gis_fundamentos/modelado_de_geodatabases.md) — esquemas, dominios, integridad
+- [gis-captura-de-campo-formularios](gis_fundamentos/captura_de_campo_formularios.md) — formularios móviles
+- [gis-tiempo-real-iot-geocercas](gis_fundamentos/tiempo_real_iot_geocercas.md) — sensores, alertas, tableros
+- [gis-nlp-espacial-toponimos](gis_fundamentos/nlp_espacial_toponimos.md) — de textos a mapas
 
 ### Análisis vectorial y de decisión — `analisis_vectorial/`
 - [gis-geoprocesamiento-vectorial](analisis_vectorial/geoprocesamiento_vectorial.md) · [gis-proximidad-y-redes](analisis_vectorial/proximidad_y_redes.md) · [gis-geocodificacion](analisis_vectorial/geocodificacion.md)
 - [gis-interpolacion-espacial](analisis_vectorial/interpolacion_espacial.md) · [gis-estadistica-espacial](analisis_vectorial/estadistica_espacial.md) · [gis-muestreo-espacial](analisis_vectorial/muestreo_espacial.md)
-- [gis-analisis-multicriterio](analisis_vectorial/analisis_multicriterio.md)
+- [gis-analisis-multicriterio](analisis_vectorial/analisis_multicriterio.md) · [gis-logistica-ubicacion-asignacion](analisis_vectorial/logistica_y_ubicacion_asignacion.md)
+
+### GIS 3D y gemelos digitales — `gis_3d/`
+- [gis-gemelos-digitales](gis_3d/modelado_3d_y_gemelos_digitales.md) — modelos urbanos, sombras, BIM-GIS
 
 ### Raster — `raster/`
 - [raster-algebra-reclasificacion-zonales](raster/algebra_reclasificacion_zonales.md) · [raster-mosaico-recorte-remuestreo](raster/mosaico_recorte_remuestreo.md)
@@ -57,7 +65,9 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 - [teledeteccion-fusion-y-mosaicos](Spectral_analysis/fusion_y_mosaicos.md) — pansharpening y compuestos
 - [teledeteccion-series-temporales-cambios](Spectral_analysis/series_temporales_y_cambios.md) — cambios y tendencias
 - [teledeteccion-vegetacion](Spectral_analysis/vegetacion_indices_y_salud.md) · [teledeteccion-agua](Spectral_analysis/agua_superficial.md) · [teledeteccion-severidad-incendios](Spectral_analysis/severidad_incendios.md) · [teledeteccion-temperatura-superficial](Spectral_analysis/temperatura_superficial.md)
+- [teledeteccion-suelo-y-urbano](Spectral_analysis/suelo_y_urbano_indices.md) · [teledeteccion-ortorrectificacion-corregistro](Spectral_analysis/ortorrectificacion_y_corregistro.md)
 - [sar-sentinel1-preproceso-inundaciones](Spectral_analysis/sar_sentinel1_preproceso_e_inundaciones.md) — radar
+- [teledeteccion-insar-subsidencia](Spectral_analysis/insar_subsidencia.md) · [teledeteccion-gases-atmosfericos](Spectral_analysis/gases_atmosfericos.md)
 
 ### Clasificación y aprendizaje automático — `spatial_machine_learning/`
 - [ml-espacial-clasificacion-exactitud](spatial_machine_learning/clasificacion_supervisada_y_exactitud.md) — supervisada y exactitud
@@ -71,7 +81,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 - [riesgos-susceptibilidad-amenazas](riesgos_y_amenazas/susceptibilidad_a_amenazas.md)
 
 ### LiDAR y fotogrametría
-- [lidar-filtrado-suelo-calidad](lidar_pointclouds/lidar_filtrado_suelo_y_calidad.md) · [lidar-terreno-dosel](lidar_pointclouds/lidar_terreno_y_dosel.md) · [lidar-clasificacion-ml](lidar_pointclouds/lidar_clasificacion_ml.md)
+- [lidar-filtrado-suelo-calidad](lidar_pointclouds/lidar_filtrado_suelo_y_calidad.md) · [lidar-terreno-dosel](lidar_pointclouds/lidar_terreno_y_dosel.md) · [lidar-clasificacion-ml](lidar_pointclouds/lidar_clasificacion_ml.md) · [lidar-inventario-biomasa-forestal](lidar_pointclouds/lidar_biomasa_forestal.md)
 - [fotogrametria-drones-planificacion-calidad](photogrammetry/fotogrametria_drones_planificacion_y_calidad.md) · [fotogrametria-procesamiento](photogrammetry/fotogrametria_procesamiento.md)
 
 ### Aplicaciones (orquestan las anteriores) — `aplicaciones/`

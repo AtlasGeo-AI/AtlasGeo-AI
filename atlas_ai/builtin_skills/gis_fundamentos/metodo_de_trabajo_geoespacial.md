@@ -72,12 +72,31 @@ Tabla de enrutamiento (tarea → skill):
 | Bases de datos espaciales | `gis-postgis-bases-de-datos-espaciales`, `gis-geopackage-spatialite` |
 | Documentar datos y procesos | `gis-metadatos-y-linaje` |
 | Datos de campo con GPS/GNSS, puntos de control | `gis-gnss-y-datos-de-campo` |
+| Formularios móviles y levantamiento de campo | `gis-captura-de-campo-formularios` |
+| Diseñar el esquema de una base de datos espacial | `gis-modelado-de-geodatabases` |
+| Rutas de flota, ubicación de instalaciones, redes de servicios | `gis-logistica-ubicacion-asignacion` |
+| Modelos tridimensionales, gemelos digitales, sombras y energía solar, BIM | `gis-gemelos-digitales` |
+| Datos en vivo, sensores, geocercas y alertas | `gis-tiempo-real-iot-geocercas` |
+| Ubicar lugares mencionados en textos | `gis-nlp-espacial-toponimos` |
+| Automatizar un flujo repetible | `gis-automatizacion-flujos` |
+| Subsidencia y deformación del terreno (InSAR) | `teledeteccion-insar-subsidencia` |
+| Gases atmosféricos (NO2, SO2, CH4, CO) | `teledeteccion-gases-atmosfericos` |
+| Suelo desnudo y área construida | `teledeteccion-suelo-y-urbano` |
+| Imágenes desplazadas, ortorrectificación, coregistro | `teledeteccion-ortorrectificacion-corregistro` |
+| Biomasa y carbono forestal con LiDAR | `lidar-inventario-biomasa-forestal` |
 | Clima, precipitación, temperatura en NetCDF | `gis-datos-climaticos-netcdf` |
 | Cobertura del suelo y deforestación (flujo completo) | `aplicaciones-cobertura-y-deforestacion` |
 | Cultivos, parcelas, vigor y estrés agrícola | `aplicaciones-agricultura-cultivos` |
 | No hay herramienta y hay que escribir un script | `gis-scripts-geoespaciales-seguros` |
 
 ## Reglas duras
+Reglas de decisión previas (elige el insumo y el motor **antes** de procesar):
+- **Sensor**: si la zona tiene nubosidad persistente o se necesita observar de noche, **no uses imágenes ópticas**: usa radar (`sar-sentinel1-preproceso-inundaciones`, `teledeteccion-insar-subsidencia`).
+- **Volumen y edición**: si los datos vectoriales superan cientos de miles de filas o varias personas editan a la vez, **no uses archivos sueltos** (Shapefile, GeoJSON): recomienda una base espacial multiusuario (`gis-postgis-bases-de-datos-espaciales`) (criterio práctico).
+- **Elevación**: para volúmenes de tierra, obras o ver estructuras bajo árboles, **no uses un modelo de elevación global gratuito**: pide LiDAR o fotogrametría con control (`terreno-volumenes-diferencias-mdt`).
+- **Motor**: para pocos usuarios y un solo archivo basta una base en archivo (`gis-geopackage-spatialite`); para concurrencia o gran volumen, un servidor.
+- **Escala de la herramienta**: elige la tecnología por el problema (volumen, concurrencia, física de la imagen, licencia), no por costumbre.
+
 - **Nunca inventes** coordenadas, códigos EPSG, valores de un índice, fechas de imagen ni resultados. Si no lo mediste o no está en el dato, dilo.
 - **Nunca midas áreas ni distancias en grados**; pasa a un CRS proyectado adecuado.
 - **Nunca mezcles capas con CRS distinto** sin transformar de forma explícita y documentada.

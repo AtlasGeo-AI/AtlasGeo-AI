@@ -36,7 +36,7 @@ Cambios posteriores al borrador v3 (verificados con la suite de tests):
   con ENVI/ArcGIS/QGIS/PDAL/GPU, `webui/server.py` dividido en `routes/`.
 - **PostGIS**: `DROP DATABASE/SCHEMA/ROLE/EXTENSION`, `ALTER SYSTEM` y `TRUNCATE … CASCADE` exigen
   `confirm_destructive=true`.
-- **Skills con respaldo** (`builtin_skills/`, español): 51 skills en formato de *instrucción para el LLM* (antes de empezar,
+- **Skills con respaldo** (`builtin_skills/`, español): 63 skills en formato de *instrucción para el LLM* (antes de empezar,
   flujo, reglas duras, qué reportar), **globales** (sin país fijo) y **neutrales respecto al software**; cada cifra con fuente
   citada, fecha de revisión y nivel de confianza. Cubren fundamentos (CRS, formatos, calidad, georreferenciación, GNSS, clima),
   análisis vectorial y de decisión, raster, cartografía, teledetección (corrección atmosférica/topográfica, análisis espectral,
