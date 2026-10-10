@@ -10,7 +10,8 @@
 2. **Global, no regional.** Una skill no debe asumir un país. Si hay datos regionales (CRS oficiales, normas), preséntalos como
    **ejemplos** y manda al LLM a confirmar con el usuario.
 3. **Neutral respecto al software.** Describe el método y los criterios; el LLM localiza la herramienta con `find_tool_for_task`.
-   No nombres un programa de escritorio (el validador lo avisa). Las herramientas propias de Atlas sí pueden citarse en `## Herramientas`.
+   No ates la skill a un programa (el validador lo avisa). La decisión de *qué software usar y cuándo* vive en
+   `gis-seleccion-de-software-y-motor` (única con `menciona_software: true`). Las herramientas propias de Atlas sí pueden citarse en `## Herramientas`.
 4. **Nada inventado.** Cada cifra de `## Parámetros y criterios` lleva `[F#]` o la marca `(criterio práctico)`. Cada fuente lleva URL,
    `verificado: AAAA-MM-DD` y `tipo:`.
 5. **Pregunta antes de suponer.** Define en `## Antes de empezar` qué datos son obligatorios y qué hacer si el usuario no los conoce.

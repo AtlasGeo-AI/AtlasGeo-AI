@@ -593,3 +593,56 @@ def test_dashboard_muestra_el_plantel_de_expertos(monkeypatch):
     assert "Agentes expertos" in html
     for eid in ("atlas-lidar", "atlas-teledeteccion", "atlas-sig", "atlas-datos", "atlas-fotogrametria"):
         assert eid in html
+
+
+# ---- Documentos -> Markdown (MarkItDown, sin LLM) ------------------------------
+def _client():
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui.server import app
+
+    return TestClient(app)
+
+
+def test_documentos_se_convierten_a_markdown_sin_workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "home"))
+    client = _client()
+    files = [
+        ("files", ("tabla.csv", b"zona,area\nA,10\nB,20\n", "text/csv")),
+        ("files", ("nota.html", b"<h1>Norma</h1><p>Texto de la norma.</p>", "text/html")),
+        ("files", ("virus.exe", b"MZ", "application/octet-stream")),
+    ]
+    r = client.post("/api/documents/upload", files=files, data={"modo": "convertir"})
+    assert r.status_code == 200
+    res = {x["file"]: x for x in r.json()["results"]}
+    assert res["tabla.csv"]["ok"] and res["tabla.csv"]["path"].endswith(".md")
+    assert "zona" in res["tabla.csv"]["preview"]
+    assert res["nota.html"]["ok"] and res["nota.html"]["tokens_aprox"] >= 1
+    assert not res["virus.exe"]["ok"]                              # formato no soportado
+    listed = client.get("/api/documents").json()["documents"]
+    assert {d["filename"] for d in listed} >= {"tabla.md", "nota.md"}
+    assert client.get("/api/documents/tabla.md").status_code == 200
+    assert client.get("/api/documents/..%2Fsecreto.md").status_code in (404, 400)
+
+
+def test_documentos_xlsx_y_docx_tienen_extras_de_markitdown(tmp_path):
+    """Sin los extras [xlsx,docx,pptx,pdf] MarkItDown falla con MissingDependencyException."""
+    import openpyxl
+
+    from atlas_ai.tools.ingest import convert_to_markdown
+
+    wb = openpyxl.Workbook()
+    wb.active.append(["capa", "ha"])
+    wb.active.append(["bosque", 12])
+    x = tmp_path / "datos.xlsx"
+    wb.save(x)
+    r = convert_to_markdown(x, tmp_path / "out")
+    assert "bosque" in Path(r["path"]).read_text(encoding="utf-8")
+    import importlib
+
+    for mod in ("mammoth", "pptx", "pdfminer"):
+        importlib.import_module(mod)
+
+
+def test_vista_documentos_registrada():
+    assert "documents" in [v["key"] for v in registry.all_views()]

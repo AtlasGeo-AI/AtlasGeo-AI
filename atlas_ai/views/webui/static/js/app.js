@@ -394,6 +394,7 @@ function bindView() {
     if (wsel) wsel.addEventListener('change', () => searchFiles());
   }
   bindFileActions();
+  if ($('#view').querySelector('#doc-dropzone')) initDocuments();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-3d')) { bindBrainControls(); startBrainView(); }
   if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
@@ -586,6 +587,57 @@ function initDropzone(dz) {
   };
   bindSel(filesInput, f => f.name);
   bindSel(folderInput, f => f.webkitRelativePath || f.name);
+}
+
+/* ----------------------- Documentos -> Markdown (MarkItDown) --------------- */
+async function initDocuments() {
+  const dz = $('#doc-dropzone'), input = $('#doc-input'), out = $('#doc-results');
+  const destRow = $('#doc-destino-row');
+  const modo = () => (document.querySelector('input[name="doc-modo"]:checked') || {}).value || 'convertir';
+  document.querySelectorAll('input[name="doc-modo"]').forEach(r => r.addEventListener('change', () => {
+    if (destRow) destRow.classList.toggle('hidden', modo() !== 'cerebro');
+  }));
+  const send = async files => {
+    if (!files.length) return;
+    const fd = new FormData();
+    files.forEach(f => fd.append('files', f));
+    fd.append('modo', modo());
+    fd.append('destino', ($('#doc-destino') || {}).value || 'auto');
+    out.innerHTML = '<span class="sub">Convirtiendo ' + files.length + ' documento(s) en tu equipo…</span>';
+    try {
+      const d = await api('/api/documents/upload', { method: 'POST', body: fd });
+      if (d.error) throw new Error(d.error);
+      out.innerHTML = d.results.map(r => r.ok
+        ? '<div class="sub">✓ <b>' + esc(r.file) + '</b> → ' +
+          esc(r.destino === 'markdown' ? 'Markdown' : (r.destino === 'skill' ? 'skill' : 'Docs del cerebro')) +
+          ' · ' + esc(String(r.caracteres)) + ' caracteres (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)' +
+          (r.path ? ' · <code>' + esc(r.path) + '</code>' : '') + '</div>'
+        : '<div class="sub" style="color:#dc2626">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('');
+      toast(d.ok ? 'Documentos convertidos' : 'Algunos documentos fallaron', !d.ok);
+      loadDocList();
+    } catch (e) { out.innerHTML = ''; toast(e.message, true); }
+  };
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+  dz.addEventListener('drop', e => send(Array.from(e.dataTransfer.files || [])));
+  dz.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => { const fs = Array.from(input.files || []); input.value = ''; send(fs); });
+  loadDocList();
+}
+async function loadDocList() {
+  const box = $('#doc-list'); if (!box) return;
+  try {
+    const d = await api('/api/documents');
+    const docs = d.documents || [];
+    box.innerHTML = docs.length ? docs.map(x =>
+      '<div class="sub"><a href="#" data-doc="' + esc(x.filename) + '">' + esc(x.filename) + '</a> · ' +
+      Math.round(x.size / 1024) + ' KB</div>').join('') : '<div class="empty">Aún no hay documentos convertidos.</div>';
+    box.querySelectorAll('a[data-doc]').forEach(a => a.addEventListener('click', async ev => {
+      ev.preventDefault();
+      const r = await fetch('/api/documents/' + encodeURIComponent(a.dataset.doc));
+      openModalMd(a.dataset.doc, (await r.text()).slice(0, 60000));
+    }));
+  } catch (e) { box.innerHTML = '<div class="empty">No se pudo cargar la lista.</div>'; }
 }
 
 async function uploadFiles(items) {

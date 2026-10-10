@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 INGESTIBLE_EXTS = frozenset(
-    {".pdf", ".docx", ".pptx", ".xlsx", ".xls", ".html", ".htm", ".csv", ".epub"}
+    {".pdf", ".docx", ".pptx", ".xlsx", ".xls", ".html", ".htm", ".csv", ".epub", ".txt", ".md", ".json", ".xml"}
 )
 VALID_DESTINOS = ("auto", "docs", "skill")
 
@@ -167,6 +167,40 @@ def ingest_file(
         "modo": mode,
         "caracteres": len(markdown),
         **out,
+    }
+
+
+def convert_to_markdown(
+    path: str | Path,
+    out_dir: str | Path,
+    *,
+    name: str | None = None,
+    converter: Callable[[Path], str] | None = None,
+) -> dict[str, Any]:
+    """Convierte UN documento a Markdown y lo guarda en `out_dir` SIN tocar el cerebro.
+
+    Para cuando el usuario solo quiere el texto (el LLM lee el .md, no el binario). Lanza IngestError."""
+    src = Path(path)
+    if not src.is_file():
+        raise IngestError(f"archivo no encontrado: {src}")
+    if not is_ingestible(src):
+        raise IngestError(f"formato '{src.suffix}' no soportado (soportados: {', '.join(sorted(INGESTIBLE_EXTS))})")
+    try:
+        markdown = (converter or _default_converter)(src)
+    except IngestError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise IngestError(f"no se pudo convertir '{src.name}': {type(exc).__name__}: {exc}") from exc
+    if not markdown or not markdown.strip():
+        raise IngestError(f"'{src.name}' no produjo texto (¿PDF escaneado sin OCR?)")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    dest = out / f"{_slug(name or src.stem)}.md"
+    dest.write_text(markdown, encoding="utf-8")
+    return {
+        "file": src.name, "destino": "markdown", "path": str(dest), "caracteres": len(markdown),
+        "tokens_aprox": len(markdown) // 4,   # criterio practico: ~4 caracteres por token
+        "preview": markdown[:3000],
     }
 
 
