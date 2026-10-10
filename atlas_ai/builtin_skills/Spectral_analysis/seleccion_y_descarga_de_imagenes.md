@@ -63,8 +63,11 @@ Necesitas: **área** (bbox o polígono, en longitud/latitud), **fechas o estaci�
 Escenas elegidas (fecha, sensor, nubosidad en el AOI), por qué se eligieron, qué quedó fuera, ruta de descarga y siguiente paso.
 
 ## Herramientas
-Atlas: `search_stac(bbox, date_start, date_end, max_cloud_cover)` busca en el catálogo; `download_assets(assets, output_dir, bbox)` baja solo la ventana; `apply_cloud_mask(band_path, scl_path, output_path)`
+Atlas: `search_stac(bbox, date_start, date_end, max_cloud_cover, collection, stac_url)` busca en el catálogo; `download_assets(assets, output_dir, bbox)` baja solo la ventana; `apply_cloud_mask(band_path, scl_path, output_path)`
 aplica la máscara; `clip_raster` recorta lo ya descargado. El `bbox` es `[minx, miny, maxx, maxy]` en longitud/latitud.
+Catálogos (`stac_url`), ambos abiertos y sin cuenta: `earth-search` (por defecto) y `planetary-computer` (añade MODIS, Landsat nivel 1, Sentinel-3 y Sentinel-5P, HLS y ASTER).
+Con `list_stac_collections(stac_url, query)` se ve qué colecciones hay antes de elegir `collection`. Las URL de `planetary-computer` ya vienen firmadas.
+En colecciones sin nubes (radar, DEM, MODIS) el filtro `max_cloud_cover` se ignora. Los productos netCDF de Sentinel-3 y Sentinel-5P no son rásteres COG: no se recortan con `download_assets`.
 
 ## Fuentes
 - [F1] ESA / Copernicus (vigente). Sentinel-2 mission: MSI, bandas, resoluciones y revisita. https://sentiwiki.copernicus.eu/web/s2-mission — verificado: 2026-10-10 — tipo: doc-oficial

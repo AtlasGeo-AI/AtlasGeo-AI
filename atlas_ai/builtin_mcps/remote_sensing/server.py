@@ -70,8 +70,81 @@ _RASTERIO_ERROR = "Falta instalar 'rasterio': pip install rasterio (en Windows, 
 _NUMPY_ERROR = "Falta instalar 'numpy': pip install numpy."
 
 DEFAULT_STAC_URL = "https://earth-search.aws.element84.com/v1"
+PLANETARY_STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
+_PC_API = "https://planetarycomputer.microsoft.com/api"
+
+# Nombres cortos para `stac_url` (tambien se acepta cualquier URL de catalogo STAC).
+STAC_CATALOGS = {
+    "earth-search": DEFAULT_STAC_URL,
+    "planetary-computer": PLANETARY_STAC_URL,
+    "pc": PLANETARY_STAC_URL,
+}
+
+# Colecciones sin `eo:cloud_cover` (radar, DEM, termico/MODIS, atmosfera): el filtro de nubes las vaciaria.
+_NO_CLOUD_PREFIXES = ("modis", "sentinel-1", "sentinel-3", "sentinel-5p", "cop-dem", "nasadem", "alos-dem", "naip", "aster")
 
 _SUPPORTED_INDICES = {"ndvi", "savi"}
+
+# Token de lectura (SAS) de Planetary Computer por contenedor de Azure: anonimo y gratuito; dura ~45 min.
+_PC_TOKEN_TTL_S = 20 * 60
+_pc_token_cache: dict[str, tuple[float, str]] = {}
+
+
+def _resolve_stac_url(stac_url: str) -> str:
+    """Acepta un alias (`earth-search`, `planetary-computer`, `pc`) o una URL completa."""
+    return STAC_CATALOGS.get((stac_url or "").strip().lower(), (stac_url or "").strip() or DEFAULT_STAC_URL)
+
+
+def _is_planetary(stac_url: str) -> bool:
+    return "planetarycomputer.microsoft.com" in stac_url
+
+
+def _http_get_json(url: str, timeout: float = 20.0) -> dict[str, Any]:
+    import json
+    import urllib.request
+
+    with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 - URL fija de Planetary Computer
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _append_query(href: str, token: str) -> str:
+    return href + ("&" if "?" in href else "?") + token
+
+
+def _needs_pc_signing(href: str) -> bool:
+    """Blobs de Azure (donde vive Planetary Computer) sin firma SAS."""
+    return (isinstance(href, str) and href.startswith("https://") and ".blob.core.windows.net" in href
+            and "sig=" not in href)
+
+
+def _pc_token_for(href: str) -> str | None:
+    """Token SAS del contenedor de Azure de `href` (cacheado). None si el servicio no responde."""
+    import time
+    import urllib.parse
+
+    parts = urllib.parse.urlsplit(href)
+    account = parts.netloc.split(".")[0]
+    container = parts.path.lstrip("/").split("/")[0]
+    key = f"{account}/{container}"
+    hit = _pc_token_cache.get(key)
+    if hit and time.time() - hit[0] < _PC_TOKEN_TTL_S:
+        return hit[1]
+    try:
+        token = _http_get_json(f"{_PC_API}/sas/v1/token/{key}").get("token")
+    except Exception as exc:  # noqa: BLE001
+        log.warning(f"[remote_sensing] no se pudo obtener token de Planetary Computer ({key}): {exc}")
+        return None
+    if token:
+        _pc_token_cache[key] = (time.time(), token)
+    return token or None
+
+
+def _sign_pc_href(href: str) -> str:
+    """Firma una URL de Azure Blob de Planetary Computer; si no se puede, la devuelve intacta."""
+    if not _needs_pc_signing(href):
+        return href
+    token = _pc_token_for(href)
+    return _append_query(href, token) if token else href
 
 
 @mcp.tool()
@@ -79,16 +152,23 @@ async def search_stac(
     bbox: list[float],
     date_start: str,
     date_end: str,
-    max_cloud_cover: float = 15.0,
+    max_cloud_cover: float | None = 15.0,
     collection: str = "sentinel-2-l2a",
     stac_url: str = DEFAULT_STAC_URL,
 ) -> list[dict[str, Any]]:
-    """Busca escenas satelitales en un catálogo STAC público (Earth Search por defecto).
+    """Busca escenas satelitales en un catálogo STAC público. Sin credenciales.
 
-    NO requiere credenciales (Earth Search/Element84 es un catálogo abierto).
+    `stac_url`: `earth-search` (default: Sentinel-2 L1C/L2A, Landsat C2 L2, Sentinel-1, DEM,
+    NAIP) o `planetary-computer` (Sentinel-2 L2A, Landsat C2 L1/L2, HLS, MODIS, Sentinel-3,
+    Sentinel-5P, ASTER, DEM...). También acepta la URL de cualquier catálogo STAC. Con
+    Planetary Computer las URLs de los assets ya vienen FIRMADAS (token anónimo y gratuito),
+    listas para `download_assets`/`clip_raster`. Para ver qué colecciones hay en un catálogo
+    usa `list_stac_collections`.
+
     `bbox` es [minx, miny, maxx, maxy] en WGS84 (EPSG:4326, orden lon/lat).
     `date_start`/`date_end` en formato ISO 8601 (ej. "2024-01-01"). Filtra por
-    `eo:cloud_cover` menor a `max_cloud_cover`. Devuelve una lista de items con
+    `eo:cloud_cover` menor a `max_cloud_cover` (se ignora en colecciones sin nubes: radar,
+    DEM, MODIS, Sentinel-3/5P; pasa `null` para no filtrar). Devuelve una lista de items con
     id, fecha, cobertura de nubes y las URLs de sus assets (bandas) — usa esas
     URLs como entrada de `download_assets` (recorta al área de interés) y luego
     `compute_spectral_index`.
@@ -98,34 +178,72 @@ async def search_stac(
     if len(bbox) != 4:
         return [{"error": "bbox debe tener 4 valores: [minx, miny, maxx, maxy]."}]
 
+    stac_url = _resolve_stac_url(stac_url)
+    use_cloud = max_cloud_cover is not None and not collection.lower().startswith(_NO_CLOUD_PREFIXES)
     try:
         client = _StacClient.open(stac_url)
+        kwargs: dict[str, Any] = {}
+        if use_cloud:
+            kwargs["query"] = {"eo:cloud_cover": {"lt": max_cloud_cover}}
         search = client.search(
             collections=[collection],
             bbox=bbox,
             datetime=f"{date_start}/{date_end}",
-            query={"eo:cloud_cover": {"lt": max_cloud_cover}},
+            **kwargs,
         )
         items = list(search.items())
     except Exception as exc:  # noqa: BLE001
         log.error(f"[remote_sensing] error consultando STAC ({stac_url}): {exc}")
         return [{"error": f"No se pudo consultar el catálogo STAC en '{stac_url}': {exc}"}]
 
+    planetary = _is_planetary(stac_url)
     results: list[dict[str, Any]] = []
     for item in items:
         props = item.properties or {}
+        assets: dict[str, str] = {}
+        for name, asset in item.assets.items():
+            # El token se cachea por contenedor: una sola consulta de firma por catalogo/contenedor.
+            assets[name] = _sign_pc_href(asset.href) if planetary else asset.href
         results.append(
             {
                 "id": item.id,
                 "collection": item.collection_id,
                 "datetime": props.get("datetime"),
                 "cloud_cover": props.get("eo:cloud_cover"),
+                "platform": props.get("platform"),
                 "bbox": item.bbox,
-                "assets": {name: asset.href for name, asset in item.assets.items()},
+                "assets": assets,
             }
         )
     log.info(f"[remote_sensing] search_stac({collection}, {stac_url}) -> {len(results)} items")
     return results
+
+
+@mcp.tool()
+async def list_stac_collections(stac_url: str = DEFAULT_STAC_URL, query: str = "") -> list[dict[str, Any]]:
+    """Lista las colecciones de un catálogo STAC (id, título y descripción corta) para elegir
+    el `collection` de `search_stac`. `stac_url`: `earth-search`, `planetary-computer` o una URL.
+    `query` filtra por texto en el id o título (ej. "modis", "landsat", "sentinel")."""
+    if not _PYSTAC_AVAILABLE:
+        return [{"error": "No se puede consultar STAC. " + _PYSTAC_ERROR}]
+    stac_url = _resolve_stac_url(stac_url)
+
+    def _list() -> list[dict[str, Any]]:
+        client = _StacClient.open(stac_url)
+        needle = query.strip().lower()
+        out = []
+        for col in client.get_collections():
+            text = f"{col.id} {col.title or ''}".lower()
+            if needle and needle not in text:
+                continue
+            out.append({"id": col.id, "title": col.title, "description": (col.description or "")[:160]})
+        return out
+
+    try:
+        return await asyncio.to_thread(_list)
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[remote_sensing] error listando colecciones STAC ({stac_url}): {exc}")
+        return [{"error": f"No se pudo consultar el catálogo STAC en '{stac_url}': {exc}"}]
 
 
 @mcp.tool()
@@ -266,6 +384,7 @@ def _compute_spectral_index_impl(
     output_path: str = "",
     scale: float = 1.0,
     offset: float = 0.0,
+    nodata: float | None = None,
 ) -> dict[str, Any]:
     err = _deps_error()
     if err:
@@ -283,18 +402,25 @@ def _compute_spectral_index_impl(
 
     try:
         arrays: dict[str, Any] = {}
+        masks: list[Any] = []  # True donde la banda es NoData: ahi el indice es NoData
         profile = None
         for name in required:
             with rasterio.open(bands[name]) as src:
-                arrays[name] = src.read(1).astype("float32") * scale + offset
+                raw = src.read(1)
+                bad = src.read_masks(1) == 0
+                if nodata is not None:
+                    bad = bad | (raw == nodata)
+                arrays[name] = raw.astype("float32") * scale + offset
+                masks.append(bad)
                 if profile is None:
                     profile = src.profile.copy()
         shapes = {n: a.shape for n, a in arrays.items()}
         if len(set(shapes.values())) != 1:
             return {"error": f"Las bandas tienen tamaños distintos: {shapes}. Recórtalas a la misma grilla."}
+        invalid = np.logical_or.reduce(masks)
 
         result = _evaluate_index(idx, arrays).astype("float32")
-        result = np.where(np.isfinite(result), result, np.nan).astype("float32")
+        result = np.where(np.isfinite(result) & ~invalid, result, np.nan).astype("float32")
 
         first = bands[required[0]]
         out_path = output_path or _default_index_output(
@@ -329,6 +455,7 @@ async def compute_spectral_index(
     output_path: str = "",
     scale: float = 1.0,
     offset: float = 0.0,
+    nodata: float | None = None,
 ) -> dict[str, Any]:
     """Calcula un índice espectral con las bandas que necesite y lo guarda como GeoTIFF.
 
@@ -337,9 +464,12 @@ async def compute_spectral_index(
     cada banda a su ruta (o URL COG), p. ej. {"nir": "B08.tif", "red": "B04.tif"}.
     Todas deben compartir grilla (usa clip_raster/download_assets con el mismo bbox).
     `scale`/`offset` convierten DN a reflectancia si hace falta (Sentinel-2 L2A
-    posterior a 2022: scale=0.0001, offset=-0.1) — importante para EVI/SAVI.
+    baseline 04.00 o posterior, o sea desde 2022: scale=0.0001, offset=-0.1; el asset lo declara en
+    `raster:bands`) — importante para EVI/SAVI. Los píxeles NoData (máscara o valor declarado en
+    el archivo) salen como NoData y NO reciben scale/offset; si el archivo no declara NoData,
+    indícalo con `nodata` (en Sentinel-2 es 0).
     """
-    return await asyncio.to_thread(_compute_spectral_index_impl, index, bands, output_path, scale, offset)
+    return await asyncio.to_thread(_compute_spectral_index_impl, index, bands, output_path, scale, offset, nodata)
 
 
 def _clip_to_bbox(src_path: str, out_path: str, bbox: list[float] | None, bbox_crs: str) -> dict[str, Any]:
@@ -348,6 +478,7 @@ def _clip_to_bbox(src_path: str, out_path: str, bbox: list[float] | None, bbox_c
     from rasterio.windows import Window
     from rasterio.windows import transform as window_transform
 
+    src_path = _sign_pc_href(src_path)  # URLs de Planetary Computer sin firmar (p. ej. pegadas a mano)
     with rasterio.open(src_path) as src:
         if bbox is None:
             window = Window(0, 0, src.width, src.height)

@@ -83,6 +83,39 @@ def test_scale_offset_aplican_reflectancia(tmp_path):
     assert res["mean"] == pytest.approx(((0.5 - 0.1) / (0.5 + 0.1 + 0.5)) * 1.5, abs=1e-3)
 
 
+def _write_dn(path: Path, arr, nodata=None) -> str:
+    arr = np.asarray(arr, dtype="uint16")
+    with rasterio.open(
+        path, "w", driver="GTiff", height=arr.shape[0], width=arr.shape[1], count=1, dtype="uint16",
+        crs="EPSG:32718", transform=from_origin(500000.0, 8600000.0, 10.0, 10.0), nodata=nodata,
+    ) as dst:
+        dst.write(arr, 1)
+    return str(path)
+
+
+def test_nodata_declarado_no_recibe_scale_offset(tmp_path):
+    # Sentinel-2: DN 0 es NoData; con offset=-0.1 ese 0 contaminaba el indice si se leia como reflectancia.
+    red = np.full((2, 3), 1500); red[0, 0] = 0
+    nir = np.full((2, 3), 4000); nir[0, 0] = 0
+    r = _write_dn(tmp_path / "red.tif", red, nodata=0)
+    n = _write_dn(tmp_path / "nir.tif", nir, nodata=0)
+    res = rs._compute_spectral_index_impl("ndvi", {"red": r, "nir": n}, str(tmp_path / "ndvi.tif"),
+                                          scale=0.0001, offset=-0.1)
+    arr, _ = _read(res["output_path"])
+    assert np.isnan(arr[0, 0]) and res["nodata_pixel_count"] == 1
+    assert res["mean"] == pytest.approx((0.3 - 0.05) / (0.3 + 0.05), abs=1e-3)
+
+
+def test_nodata_indicado_por_parametro_cuando_el_archivo_no_lo_declara(tmp_path):
+    red = np.full((2, 2), 1500); red[1, 1] = 0
+    nir = np.full((2, 2), 4000); nir[1, 1] = 0
+    r = _write_dn(tmp_path / "red.tif", red)
+    n = _write_dn(tmp_path / "nir.tif", nir)
+    res = rs._compute_spectral_index_impl("ndvi", {"red": r, "nir": n}, str(tmp_path / "o.tif"),
+                                          scale=0.0001, offset=-0.1, nodata=0)
+    assert res["nodata_pixel_count"] == 1
+
+
 def test_clip_raster_con_bbox_wgs84(tmp_path):
     grid = np.arange(100, dtype="float32").reshape(10, 10)
     src = _write(tmp_path / "full.tif", grid)
