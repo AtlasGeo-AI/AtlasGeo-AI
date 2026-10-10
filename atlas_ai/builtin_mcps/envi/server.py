@@ -732,6 +732,33 @@ def _prepare_landsat_impl(mtl_path: str) -> dict[str, Any]:
 
 
 _CODE_CALLS = {"n": 0}
+_RASTER_EXT = {".dat", ".tif", ".tiff", ".img", ".jp2"}
+_PATH_RE = re.compile(r"[A-Za-z]:[\\/][^\s'\"<>|]+?\.(?:dat|tif|tiff|img|hdr|jp2)", re.IGNORECASE)
+
+
+def _rasters_from_result(outputs: dict[str, Any], text_lines: list[str]) -> list[str]:
+    """Rasters que el codigo produjo (salidas OUT o rutas impresas) y que existen en disco, para mostrarlos al final."""
+    cands: list[str] = []
+    for v in outputs.values():
+        for o in (v if isinstance(v, list) else [v]):
+            if isinstance(o, dict) and o.get("path"):
+                cands.append(str(o["path"]))
+            elif isinstance(o, str):
+                cands.append(o)
+    for line in text_lines:
+        cands += _PATH_RE.findall(line)
+    found: list[str] = []
+    for c in cands:
+        path = Path(c.strip())
+        if path.suffix.lower() == ".hdr":      # el header acompana al binario .dat/.img
+            for ext in (".dat", ".img", ""):
+                alt = path.with_suffix(ext)
+                if alt != path and alt.is_file():
+                    path = alt
+                    break
+        if path.suffix.lower() in _RASTER_EXT and path.is_file() and str(path) not in found:
+            found.append(str(path))
+    return found
 
 
 def _code_hint(code: str, cat: dict[str, dict[str, Any]]) -> list[str]:
@@ -751,7 +778,7 @@ def _code_hint(code: str, cat: dict[str, dict[str, Any]]) -> list[str]:
     return hints
 
 
-def _run_code_impl(code: str, timeout: float, gui: bool = False) -> dict[str, Any]:
+def _run_code_impl(code: str, timeout: float, gui: bool = False, show: bool = True) -> dict[str, Any]:
     exe, err = _need_exe()
     if err:
         return err
@@ -771,7 +798,17 @@ def _run_code_impl(code: str, timeout: float, gui: bool = False) -> dict[str, An
     extra = {"hints": hints} if hints else {}
     if error or not done:
         return {"status": "error", "error": error or "El codigo IDL no termino.", "output": text, "elapsed_s": res["elapsed_s"], **extra}
-    return {"status": "ok", "output": text, "outputs": outputs, "elapsed_s": res["elapsed_s"], **extra}
+    result = {"status": "ok", "output": text, "outputs": outputs, "elapsed_s": res["elapsed_s"], **extra}
+    # Al final, lo producido se carga en la vista de ENVI para que el usuario vea como quedo y continue.
+    if show and not gui and _persistent():
+        rasters = _rasters_from_result(outputs, text)
+        if rasters:
+            shown = _display_impl(rasters)
+            result["displayed"] = shown.get("status") == "ok"
+            result["displayed_paths"] = rasters
+            if shown.get("error"):
+                result["display_error"] = shown["error"]
+    return result
 
 
 def _display_impl(paths: list[str]) -> dict[str, Any]:
@@ -868,7 +905,7 @@ async def prepare_landsat_for_envi(mtl_path: str) -> dict[str, Any]:
 
 
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
-async def run_idl_code(code: str, timeout: float = 900.0, gui: bool = False) -> dict[str, Any]:
+async def run_idl_code(code: str, timeout: float = 900.0, gui: bool = False, show: bool = True) -> dict[str, Any]:
     """ÚLTIMO RECURSO: antes usa search_envi_tasks / get_envi_task_details / run_envi_task (hay ~240 tareas).
     Ejecuta codigo IDL/ENVI arbitrario para lo que no cubre una ENVITask (ROIs, clasificadores, API
     de objetos, rutinas clasicas). El codigo corre dentro de un procedimiento con `e` (ENVI headless) y
@@ -877,8 +914,10 @@ async def run_idl_code(code: str, timeout: float = 900.0, gui: bool = False) -> 
     El codigo corre en un proceso de calculo (la ventana de ENVI no se congela); `e` ahi es headless y no
     tiene vista. Usa `gui=true` solo para tocar la vista/ventana (CreateLayer, Zoom): corre en el hilo de la
     ventana y la bloquea mientras dura, asi que debe ser codigo corto.
+    Al terminar, los rasters que el codigo produjo (rutas en salidas o impresas con printf) se cargan solos en
+    la vista de ENVI (`show=false` para no mostrarlos): imprime la ruta de cada salida con printf.
     No sobrescribas datos originales (escribe en una carpeta de salida)."""
-    return await asyncio.to_thread(_run_code_impl, code, timeout, gui)
+    return await asyncio.to_thread(_run_code_impl, code, timeout, gui, show)
 
 
 @mcp.tool()

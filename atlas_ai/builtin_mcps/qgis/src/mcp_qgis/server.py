@@ -275,18 +275,167 @@ async def get_algorithm_details(alg_id: str) -> dict[str, Any]:
     return await _send("get_algorithm_details", {"alg_id": alg_id})
 
 
+_LOADABLE_EXT = {".tif", ".tiff", ".gpkg", ".shp", ".geojson", ".json", ".vrt", ".img", ".dat", ".jp2", ".nc", ".asc", ".kml", ".csv"}
+
+
+async def _load_outputs(response: Any, algorithm: str, limit: int = 6) -> list[dict]:
+    """Carga en el proyecto los archivos que produjo el algoritmo (para que el usuario VEA el resultado)."""
+    out = response.get("output") if isinstance(response, dict) else None
+    loaded: list[dict] = []
+    if not isinstance(out, dict):
+        return loaded
+    base = algorithm.split(":")[-1]
+    for key, value in out.items():
+        if len(loaded) >= limit:
+            break
+        path = str(value)
+        if os.path.isfile(path) and os.path.splitext(path)[1].lower() in _LOADABLE_EXT:
+            try:
+                res = await _send("load_layer_from_path", {"path": path, "name": f"{base}_{key}"})
+            except Exception as exc:  # noqa: BLE001 - cargar es un extra: nunca rompe el resultado
+                res = {"error": str(exc)}
+            loaded.append({"output": key, "path": path, **({"layer_id": res.get("layer_id")} if isinstance(res, dict) and res.get("layer_id") else {"load_error": str(res)[:160]})})
+    return loaded
+
+
 @mcp.tool()
-async def run_processing(algorithm: str, parameter: dict = {}) -> dict:
+async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: bool = True) -> dict:
     """
-    Execute a QGIS processing algorithm.
+    Execute a QGIS processing algorithm (the FIRST choice: hundreds of native, GDAL, GRASS and SAGA algorithms).
 
     * Requires valid `algorithm` ID (find via `search_geoprocessing_tools`).
     * Requires `parameter` dict (discover exact keys via `get_algorithm_details`).
     * Returns a dictionary with generated layer IDs or output paths.
+    * `load_outputs` (default true): the generated files are loaded into the project so the user SEES the result.
     """
-    return await _send(
+    _CODE_CALLS["n"] = 0
+    response = await _send(
         "run_processing", {"algorithm": algorithm, "parameter": parameter}
     )
+    if load_outputs:
+        loaded = await _load_outputs(response, algorithm)
+        if loaded and isinstance(response, dict):
+            response["loaded_layers"] = loaded
+    return response
+
+
+# --- Herramientas curadas (sin que el LLM tenga que programar PyQGIS) -----------------------------------------
+
+
+async def _run_snippet(code: str) -> dict:
+    """Ejecuta un fragmento PyQGIS FIJO y revisado (no del LLM) y devuelve su `_result`."""
+    res = await _send("execute_code", {"code": code})
+    if isinstance(res, dict):
+        for key in ("result", "_result", "output"):
+            if isinstance(res.get(key), dict):
+                return res[key]
+    return res if isinstance(res, dict) else {"result": res}
+
+
+@mcp.tool()
+async def zoom_to_layer(layer_id: str) -> dict:
+    """Centra el mapa de QGIS en una capa (usa el id de `get_project_context`)."""
+    code = (
+        f"lyr = QgsProject.instance().mapLayer({json.dumps(layer_id)})\n"
+        "if lyr is None:\n    _result = {'error': 'capa no encontrada'}\n"
+        "else:\n"
+        "    canvas.setExtent(canvas.mapSettings().layerExtentToOutputExtent(lyr, lyr.extent()))\n"
+        "    canvas.refresh()\n    _result = {'status': 'ok', 'layer': lyr.name()}\n"
+    )
+    return await _run_snippet(code)
+
+
+@mcp.tool()
+async def set_raster_style(
+    layer_id: str, mode: str = "rgb", bands: list[int] | None = None,
+    min_value: float | None = None, max_value: float | None = None, color_ramp: str = "Viridis",
+) -> dict:
+    """Aplica simbologia a un raster sin programar: `mode` = 'rgb' (bands=[R,G,B]), 'gray' (bands=[B]) o
+    'pseudocolor' (bands=[B], `color_ramp` de QGIS: Viridis, Spectral, RdYlGn...). Sin min/max usa un estiramiento
+    del 2 al 98 % de la capa. Ideal para ver composiciones y resultados de indices."""
+    if mode not in ("rgb", "gray", "pseudocolor"):
+        return {"error": "mode debe ser rgb, gray o pseudocolor"}
+    code = (
+        "from qgis.core import (QgsRasterLayer, QgsMultiBandColorRenderer, QgsSingleBandGrayRenderer,\n"
+        "    QgsSingleBandPseudoColorRenderer, QgsContrastEnhancement, QgsRasterShader, QgsColorRampShader, QgsStyle)\n"
+        f"lid, mode, bands = {json.dumps(layer_id)}, {json.dumps(mode)}, {json.dumps(bands or [])}\n"
+        f"lo, hi, ramp = {json.dumps(min_value)}, {json.dumps(max_value)}, {json.dumps(color_ramp)}\n"
+        "lyr = QgsProject.instance().mapLayer(lid)\n"
+        "if not isinstance(lyr, QgsRasterLayer):\n    _result = {'error': 'la capa no es un raster'}\n"
+        "else:\n"
+        "    prov = lyr.dataProvider()\n"
+        "    def rng(b):\n"
+        "        if lo is not None and hi is not None:\n            return float(lo), float(hi)\n"
+        "        try:\n            a, z = prov.cumulativeCut(b, 0.02, 0.98, lyr.extent(), 0)\n            return a, z\n"
+        "        except Exception:\n            st = prov.bandStatistics(b)\n            return st.minimumValue, st.maximumValue\n"
+        "    def ce(b):\n"
+        "        a, z = rng(b)\n        c = QgsContrastEnhancement(prov.dataType(b))\n"
+        "        c.setContrastEnhancementAlgorithm(QgsContrastEnhancement.StretchToMinimumMaximum)\n"
+        "        c.setMinimumValue(a)\n        c.setMaximumValue(z)\n        return c\n"
+        "    n = lyr.bandCount()\n"
+        "    if mode == 'rgb':\n"
+        "        r, g, b = (bands + [1, 2, 3])[:3] if len(bands) < 3 else bands[:3]\n"
+        "        rend = QgsMultiBandColorRenderer(prov, r, g, b)\n"
+        "        rend.setRedContrastEnhancement(ce(r))\n        rend.setGreenContrastEnhancement(ce(g))\n        rend.setBlueContrastEnhancement(ce(b))\n"
+        "    elif mode == 'gray':\n"
+        "        b = bands[0] if bands else 1\n        rend = QgsSingleBandGrayRenderer(prov, b)\n        rend.setContrastEnhancement(ce(b))\n"
+        "    else:\n"
+        "        b = bands[0] if bands else 1\n        a, z = rng(b)\n"
+        "        cr = QgsStyle.defaultStyle().colorRamp(ramp)\n"
+        "        shader = QgsColorRampShader(a, z, cr)\n        shader.classifyColorRamp(5, b)\n"
+        "        rs = QgsRasterShader()\n        rs.setRasterShaderFunction(shader)\n"
+        "        rend = QgsSingleBandPseudoColorRenderer(prov, b, rs)\n"
+        "    lyr.setRenderer(rend)\n    lyr.triggerRepaint()\n"
+        "    _result = {'status': 'ok', 'layer': lyr.name(), 'mode': mode, 'bands': n}\n"
+    )
+    return await _run_snippet(code)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def get_raster_info(layer_id: str) -> dict:
+    """Informacion de un raster cargado (tamano, bandas, CRS, resolucion, NoData y estadisticas por banda)
+    sin programar. Usa el id de `get_project_context`."""
+    code = (
+        "from qgis.core import QgsRasterLayer, QgsRasterBandStats\n"
+        f"lyr = QgsProject.instance().mapLayer({json.dumps(layer_id)})\n"
+        "if not isinstance(lyr, QgsRasterLayer):\n    _result = {'error': 'la capa no es un raster'}\n"
+        "else:\n"
+        "    prov = lyr.dataProvider()\n    bands = []\n"
+        "    for b in range(1, min(lyr.bandCount(), 12) + 1):\n"
+        "        st = prov.bandStatistics(b, QgsRasterBandStats.All, lyr.extent(), 0)\n"
+        "        bands.append({'band': b, 'min': st.minimumValue, 'max': st.maximumValue, 'mean': st.mean, 'std': st.stdDev,\n"
+        "                      'nodata': prov.sourceNoDataValue(b) if prov.sourceHasNoDataValue(b) else None})\n"
+        "    e = lyr.extent()\n"
+        "    _result = {'name': lyr.name(), 'width': lyr.width(), 'height': lyr.height(), 'bands': lyr.bandCount(),\n"
+        "               'crs': lyr.crs().authid(), 'pixel_x': lyr.rasterUnitsPerPixelX(), 'pixel_y': lyr.rasterUnitsPerPixelY(),\n"
+        "               'extent': [e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()], 'source': lyr.source(),\n"
+        "               'band_stats': bands}\n"
+    )
+    return await _run_snippet(code)
+
+
+@mcp.tool()
+async def load_layers(items: list[dict]) -> dict:
+    """Carga varias capas de una vez: items = [{"path": "...", "name": "..."}]. Para ver resultados al terminar."""
+    loaded, errors = [], []
+    for it in items[:30]:
+        try:
+            res = await _send("load_layer_from_path", {"path": str(it["path"]), "name": str(it.get("name") or os.path.basename(str(it["path"])))})
+        except Exception as exc:  # noqa: BLE001
+            res = {"error": str(exc)}
+        (loaded if isinstance(res, dict) and res.get("layer_id") else errors).append({"path": it.get("path"), **(res if isinstance(res, dict) else {})})
+    return {"loaded": loaded, "errors": errors}
+
+
+@mcp.tool()
+async def export_map_image(path: str, ) -> dict:
+    """Guarda en PNG lo que se ve ahora en el lienzo de QGIS (para revisar un resultado o adjuntarlo a un informe)."""
+    code = (
+        f"p = {json.dumps(path)}\n"
+        "import os\nos.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)\n"
+        "canvas.saveAsImage(p)\n_result = {'status': 'ok', 'path': p, 'exists': os.path.isfile(p)}\n"
+    )
+    return await _run_snippet(code)
 
 
 @mcp.tool()
@@ -403,10 +552,38 @@ async def show_message(
         "show_message", {"text": text, "level": level, "duration": duration}
     )
 
+_CODE_CALLS = {"n": 0}
+_HINT_RULES = (
+    (r"processing\.run\(\s*['\"]([\w:]+)['\"]", "Ese algoritmo se ejecuta con run_processing('{0}', parameter) (carga el resultado solo); no hace falta codigo."),
+    (r"addMapLayer|QgsRasterLayer\(|QgsVectorLayer\(", "Para cargar capas usa load_layer_from_path / load_layers (o deja que run_processing cargue sus salidas)."),
+    (r"setRenderer|QgsSingleBandPseudoColorRenderer|QgsMultiBandColorRenderer|QgsSingleBandGrayRenderer", "Para simbologia de raster usa set_raster_style (rgb, gray o pseudocolor)."),
+    (r"setExtent|zoomToFeatureExtent|zoomToLayer|zoomToFullExtent", "Para centrar el mapa usa zoom_to_layer."),
+    (r"bandStatistics|rasterUnitsPerPixel|\.bandCount\(", "Para tamano, bandas y estadisticas de un raster usa get_raster_info."),
+    (r"saveAsImage|QgsMapRendererParallelJob", "Para guardar lo que se ve usa export_map_image."),
+)
+
+
+def _code_hints(code: str) -> list[str]:
+    import re
+
+    hints = []
+    for pattern, text in _HINT_RULES:
+        m = re.search(pattern, code)
+        if m:
+            hints.append(text.format(*(m.groups() or ("",))))
+    _CODE_CALLS["n"] += 1
+    if _CODE_CALLS["n"] >= 4:
+        hints.append(f"Llevas {_CODE_CALLS['n']} llamadas de codigo: revisa search_geoprocessing_tools y las herramientas "
+                     "curadas; probablemente ya existen para lo que sigues programando.")
+    return hints
+
+
 @mcp.tool()
 async def execute_code(code: str) -> dict:
     """
-    IMPORTANT: Do not use this tool without first validating the parameters with 'get_algorithm_tool', search_geoprocessing_tools.
+    LAST RESORT. Before writing PyQGIS use: search_geoprocessing_tools -> get_algorithm_details -> run_processing
+    (loads results automatically), load_layer_from_path / load_layers, set_raster_style, zoom_to_layer,
+    get_raster_info, export_map_image. Only when none of them covers the task.
 
     Execute arbitrary Python code inside the live QGIS environment.
     """
@@ -423,10 +600,13 @@ async def execute_code(code: str) -> dict:
         saved_msg = f" [Error guardando script en disco: {err}]"
 
     response = await _send("execute_code", {"code": code})
-    
+
     if isinstance(response, dict):
         response["_file_saved_status"] = saved_msg
-    
+        hints = _code_hints(code)
+        if hints:
+            response["hints"] = hints
+
     return response
 
 

@@ -153,3 +153,48 @@ def test_las_tools_conservan_su_descripcion():
     tools = {t.name: t for t in run(q.mcp.list_tools())}
     for name in ("execute_code", "run_processing", "remove_layer", "delete_file"):
         assert name in tools and (tools[name].description or "").strip(), name
+
+
+# ---- herramientas curadas, carga automatica de salidas y avisos de "ya existe una tool" ------------------
+def test_code_hints_detectan_lo_que_ya_es_una_tool():
+    q._CODE_CALLS["n"] = 0
+    hints = q._code_hints("processing.run('gdal:cliprasterbymasklayer', {})\nQgsProject.instance().addMapLayer(l)\nl.setRenderer(r)")
+    text = " ".join(hints)
+    assert "run_processing('gdal:cliprasterbymasklayer'" in text
+    assert "load_layer_from_path" in text and "set_raster_style" in text
+
+
+def test_run_processing_carga_las_salidas_en_el_proyecto(monkeypatch, tmp_path):
+    out = tmp_path / "ndvi.tif"
+    out.write_bytes(b"x")
+    calls = []
+
+    async def fake_send(cmd, params=None):
+        calls.append(cmd)
+        if cmd == "run_processing":
+            return {"algorithm": "gdal:rastercalculator", "output": {"OUTPUT": str(out), "NOTA": "texto"}}
+        return {"status": "success", "layer_id": "lyr_1", "name": params["name"]}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    res = run(q.run_processing("gdal:rastercalculator", {"EXPRESSION": "A"}))
+    assert res["loaded_layers"][0]["layer_id"] == "lyr_1"
+    assert calls == ["run_processing", "load_layer_from_path"]
+    calls.clear()
+    res = run(q.run_processing("gdal:rastercalculator", {}, load_outputs=False))
+    assert "loaded_layers" not in res and calls == ["run_processing"]
+
+
+def test_herramientas_curadas_estan_registradas_y_envian_codigo_fijo(monkeypatch):
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append((cmd, params))
+        return {"result": {"status": "ok"}}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    for name in ("zoom_to_layer", "set_raster_style", "get_raster_info", "load_layers", "export_map_image"):
+        assert hasattr(q, name)
+    assert run(q.set_raster_style("abc", mode="rgb", bands=[4, 3, 2])) == {"status": "ok"}
+    cmd, params = sent[-1]
+    assert cmd == "execute_code" and "QgsMultiBandColorRenderer" in params["code"] and '"abc"' in params["code"]
+    assert "error" in run(q.set_raster_style("abc", mode="otro"))
