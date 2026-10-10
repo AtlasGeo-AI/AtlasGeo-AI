@@ -65,6 +65,20 @@ def _from_events(
         p = evt.get("payload") or {}
         ts = str(evt.get("ts", "")).replace("T", " ")
 
+        if name in ("backend_up", "backend_down"):
+            # Si el backend se reinicio o cayo, sus llamadas pendientes ya no pueden terminar: no se quedan "pegadas".
+            for k, r in list(running.items()):
+                if r.get("server") == p.get("server"):
+                    running.pop(k, None)
+        if name == "tool_cancelled":
+            # Descartada por el usuario: una llamada concreta, todas las de un servidor o todas.
+            if p.get("call_id"):
+                running.pop(p["call_id"], None)
+            for k, r in list(running.items()):
+                if p.get("server") and r.get("server") == p["server"]:
+                    running.pop(k, None)
+                elif not p.get("call_id") and not p.get("server"):
+                    running.pop(k, None)
         if name == "backend_up":
             backends[p.get("server", "?")] = {"status": "up", "last_seen": ts, "tools": int(p.get("tools") or 0)}
         elif name == "backend_down":
