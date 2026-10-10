@@ -1,69 +1,30 @@
-# Contributing to Skills GIS
+# Contribuir a las skills de Atlas
 
-Thank you for your interest in contributing! This guide outlines how to help improve the project.
+Gracias por querer mejorar las skills. Una skill es una **instrucción verificable** para el LLM: le dice qué comprobar, qué
+preguntar, qué hacer, qué no hacer y qué entregar. Lee primero [skills.md](skills.md) (plantilla y principios).
 
-## How to Contribute
+## Cómo proponer una skill
 
-### Report Bugs
-- Open an issue with a clear title and description
-- Include steps to reproduce and expected behavior
-- Attach sample data or error messages if applicable
+1. Copia `skills.md`, ponle un nombre descriptivo y colócala en la carpeta del dominio (`gis_fundamentos/`, `analisis_vectorial/`,
+   `raster/`, `Spectral_analysis/`, `spatial_machine_learning/`, `geomorphology_terrain/`, `scientific_hydrology/`,
+   `lidar_pointclouds/`, `photogrammetry/`, `cartografia/`, `riesgos_y_amenazas/`, `aplicaciones/`).
+2. Completa **todas** las secciones en el orden de la plantilla.
+3. Verifica cada fuente (la URL abre y dice lo que citas; el DOI resuelve a ese artículo).
+4. Ejecuta `atlas-ai skill validate`: debe quedar sin errores ni avisos.
+5. Abre un pull request con: qué problema resuelve, qué fuentes usa y qué probaste.
 
-### Suggest Improvements
-- Use GitHub Issues to propose new features or enhancements
-- Explain the use case and expected benefits
-- Link to relevant scientific publications if available
+## Estándares de calidad
 
-### Submit New Skills
+- **Global**: no asumas un país. Los datos regionales van como ejemplos y con la indicación de confirmar con el usuario.
+- **Neutral respecto al software**: describe método y criterios; el LLM busca la herramienta con `find_tool_for_task`.
+- **Sin cifras sin respaldo**: `[F#]` o `(criterio práctico)`; nunca una cifra "de memoria".
+- **Sin ambigüedad**: pasos numerados, decisiones explícitas, umbrales con unidad.
+- **Honesta**: di qué no cubre y cuándo derivar a otra skill.
 
-New skills must follow the template structure:
+## Reportar errores o fuentes caídas
 
-1. **Create a folder** in `skills/` with the domain name
-2. **Document using the template** in `skills.md` format
-3. **Include all required sections:**
-   - YAML Frontmatter (metadata and keywords)
-   - Objective & Domain
-   - Input Requirements with validation rules
-   - Workflow (QGIS algorithm dictionary)
-   - Output Specifications
-   - Troubleshooting guide
+Abre un issue con el nombre de la skill, la cita afectada y la corrección propuesta (con la fuente que la respalda).
 
-4. **Test thoroughly** with multiple datasets and edge cases
-5. **Submit a Pull Request** with clear description of the skill
+## Código de conducta
 
-### Improve Documentation
-
-- Fix typos or unclear explanations
-- Add examples or use cases
-- Enhance troubleshooting sections
-- Update broken links or references
-
-## Pull Request Process
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/skill-name`
-3. Make your changes
-4. Commit with clear messages: `git commit -m "Add: [skill name] workflow"`
-5. Push to your fork: `git push origin feature/skill-name`
-6. Open a Pull Request with description and justification
-
-## Quality Standards
-
-- All skills must have complete, tested workflows
-- Documentation must be clear and scientifically accurate
-- Code examples must be functional and follow QGIS conventions
-- Validation checks must prevent common errors
-
-## Code of Conduct
-
-- Be respectful and constructive
-- Focus on technical merit
-- Help others learn and improve
-
-## Questions?
-
-Open a GitHub Issue with the label `question` or `discussion`.
-
----
-
-**Thank you for contributing!**
+Respeto y rigor técnico. Las críticas se dirigen al contenido, no a las personas.
