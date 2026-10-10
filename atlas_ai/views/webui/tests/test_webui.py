@@ -646,3 +646,17 @@ def test_documentos_xlsx_y_docx_tienen_extras_de_markitdown(tmp_path):
 
 def test_vista_documentos_registrada():
     assert "documents" in [v["key"] for v in registry.all_views()]
+
+
+def test_documentos_modo_destilar_va_al_cerebro_de_aprendizaje(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "home"))
+    html = (
+        "<h1>Norma</h1><h2>Agradecimientos</h2><p>Gracias a todos los que colaboraron en este documento.</p>"
+        "<h2>Requisitos</h2><p>El error máximo permitido en la posición horizontal es de 0.5 m en todo el proyecto.</p>"
+    ).encode("utf-8")
+    r = _client().post("/api/documents/upload", files=[("files", ("norma.html", html, "text/html"))],
+                       data={"modo": "destilar", "foco": "error posicion"})
+    assert r.status_code == 200
+    res = r.json()["results"][0]
+    assert res["ok"] and res["destino"] == "destilado" and res["layer"] == "learning"
+    assert "0.5 m" in res["preview"] and "Gracias a todos" not in res["preview"]

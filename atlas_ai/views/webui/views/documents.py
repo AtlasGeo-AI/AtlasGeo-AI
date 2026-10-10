@@ -29,7 +29,13 @@ def render(state: dict[str, Any]) -> str:
       <label style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px">¿Qué hacer con el documento?</label>
       <div style="margin-top:6px">
         <label><input type="radio" name="doc-modo" value="convertir" checked> Solo convertir a Markdown (se guarda en <code>~/.atlasai/documents</code>)</label><br>
-        <label><input type="radio" name="doc-modo" value="cerebro"> Guardar en el cerebro (normas/teoría → Docs; procedimientos → skill)</label>
+        <label><input type="radio" name="doc-modo" value="cerebro"> Guardar <b>todo</b> en el cerebro (normas/teoría → Docs; procedimientos → skill)</label><br>
+        <label><input type="radio" name="doc-modo" value="destilar"> <b>Extraer solo lo relevante</b> y volcarlo al cerebro de aprendizaje (cifras, requisitos, definiciones, procedimientos)</label>
+      </div>
+      <div id="doc-foco-row" class="hidden" style="margin-top:8px">
+        <label style="font-size:11px;color:var(--dim)">Foco (opcional): temas que más te importan</label>
+        <input id="doc-foco" placeholder="ej. umbrales de pendiente, tolerancias, parámetros de calidad" style="width:100%">
+        <p class="sub">Atlas descarta índices, agradecimientos, referencias y relleno; no gasta tokens del LLM. Si quieres que un experto revise y refine, pídele a <code>atlas-documentalista</code>.</p>
       </div>
       <div id="doc-destino-row" class="hidden" style="margin-top:8px">
         <label style="font-size:11px;color:var(--dim)">Destino en el cerebro</label>

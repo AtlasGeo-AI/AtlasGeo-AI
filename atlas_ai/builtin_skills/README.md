@@ -23,7 +23,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 
 ---
 
-## Catálogo (64 skills)
+## Catálogo (65 skills)
 
 ### Fundamentos y datos — `gis_fundamentos/`
 - [gis-metodo-de-trabajo-geoespacial](gis_fundamentos/metodo_de_trabajo_geoespacial.md) — enrutador: de la petición a la skill correcta
@@ -38,6 +38,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 - [gis-geopackage-spatialite](gis_fundamentos/geopackage_spatialite.md) — bases espaciales en archivo
 - [gis-scripts-geoespaciales-seguros](gis_fundamentos/scripts_geoespaciales_seguros.md) — cuando hay que programar
 - [gis-automatizacion-flujos](gis_fundamentos/automatizacion_de_flujos.md) — flujos repetibles y por lotes
+- [gis-destilado-de-documentos](gis_fundamentos/destilado_de_documentos.md) — extraer lo relevante de documentos al cerebro
 - [gis-seleccion-de-software-y-motor](gis_fundamentos/seleccion_de_software_y_motor.md) — qué programa usar y cuándo (única skill que nombra software)
 - [gis-modelado-de-geodatabases](gis_fundamentos/modelado_de_geodatabases.md) — esquemas, dominios, integridad
 - [gis-captura-de-campo-formularios](gis_fundamentos/captura_de_campo_formularios.md) — formularios móviles

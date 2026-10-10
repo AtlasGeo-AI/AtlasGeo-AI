@@ -48,6 +48,8 @@ from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extr
     LIST_COMPONENTS_SCHEMA,
     LOG_EXECUTION_SCHEMA,
     INGEST_DOCUMENT_SCHEMA,
+    DISTILL_DOCUMENT_SCHEMA,
+    SAVE_TO_BRAIN_SCHEMA,
     ENSURE_VAULT_SCHEMA,
     READ_MEMORY_SCHEMA,
     GATEWAY_HEALTH_SCHEMA,
@@ -537,6 +539,48 @@ async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> 
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] ingest_document falló: {exc}")
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_distill_document(args: dict[str, Any]) -> dict[str, Any]:
+    """Convierte (MarkItDown, local) y se queda solo con lo relevante; por defecto NO guarda (lo revisa el LLM)."""
+    from atlas_ai.tools.distill import distill_file
+    from atlas_ai.tools.ingest import IngestError
+
+    try:
+        res = await asyncio.to_thread(
+            distill_file, args["file_path"], focus=str(args.get("focus", "")),
+            max_chars=args.get("max_chars"), save=bool(args.get("save", False)),
+        )
+    except IngestError as exc:
+        return _error(f"[gateway] distill_document falló: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] distill_document falló: {exc}")
+    res.pop("preview", None)
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_save_to_brain(args: dict[str, Any]) -> dict[str, Any]:
+    """Guarda conocimiento curado en el cerebro de APRENDIZAJE (nunca en BASE)."""
+    from atlas_ai.brain import get_brain
+
+    title, body = str(args.get("title", "")).strip(), str(args.get("body", "")).strip()
+    if not title or not body:
+        return _error("[gateway] save_to_brain requiere 'title' y 'body'")
+    ntype = str(args.get("type", "note"))
+    if ntype not in ("note", "lesson", "doc", "concept"):
+        return _error("[gateway] save_to_brain: type debe ser note|lesson|doc|concept")
+    brain = get_brain()
+    node = brain.add(ntype, title, layer="learning", body=body, summary=body.splitlines()[0][:300],
+                     tags=[str(t) for t in args.get("tags") or []], source=str(args.get("source", "")))
+    linked = []
+    for rid in args.get("related") or []:
+        for layer in ("learning", "base"):
+            if brain.layer(layer).get_node(str(rid)) is not None:
+                brain.link(node["id"], str(rid), "related", layer="learning")
+                linked.append(str(rid))
+                break
+    out = {"id": node["id"], "layer": "learning", "related": linked}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
 
 
 async def _handle_read_memory(vault, args: dict[str, Any]) -> dict[str, Any]:
@@ -1135,6 +1179,30 @@ def build_local_tools(
                 inputSchema=INGEST_DOCUMENT_SCHEMA,
             ),
             lambda args: _handle_ingest_document(vault, args),
+        ),
+        (
+            Tool(
+                name="distill_document",
+                description=(
+                    "Extrae SOLO lo relevante de un documento grande (norma, informe, paper): lo convierte a "
+                    "Markdown en local y conserva tablas con cifras, requisitos, definiciones, parámetros y "
+                    "procedimientos, descartando índices, agradecimientos y relleno. Por defecto devuelve el "
+                    "destilado SIN guardar para que lo revises y lo vuelques con save_to_brain."
+                ),
+                inputSchema=DISTILL_DOCUMENT_SCHEMA,
+            ),
+            lambda args: _handle_distill_document(args),
+        ),
+        (
+            Tool(
+                name="save_to_brain",
+                description=(
+                    "Guarda en el cerebro de APRENDIZAJE un conocimiento ya curado (nota, lección, doc o "
+                    "concepto) con etiquetas y fuente. Úsala tras distill_document o al sintetizar un documento."
+                ),
+                inputSchema=SAVE_TO_BRAIN_SCHEMA,
+            ),
+            lambda args: _handle_save_to_brain(args),
         ),
         (
             Tool(

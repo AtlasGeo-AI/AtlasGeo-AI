@@ -71,6 +71,7 @@ Tabla de enrutamiento (tarea → skill):
 | Fotos de dron | `fotogrametria-drones-planificacion-calidad`, `fotogrametria-procesamiento` |
 | Bases de datos espaciales | `gis-postgis-bases-de-datos-espaciales`, `gis-geopackage-spatialite` |
 | Documentar datos y procesos | `gis-metadatos-y-linaje` |
+| Aprender de un documento largo (norma, informe) sin leerlo entero | `gis-destilado-de-documentos` |
 | Elegir con qué programa o motor ejecutar una tarea | `gis-seleccion-de-software-y-motor` |
 | Datos de campo con GPS/GNSS, puntos de control | `gis-gnss-y-datos-de-campo` |
 | Formularios móviles y levantamiento de campo | `gis-captura-de-campo-formularios` |

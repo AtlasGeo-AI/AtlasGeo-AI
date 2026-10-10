@@ -36,15 +36,19 @@ async def api_documents_upload(
     files: list[UploadFile] = File(...),
     modo: str = Form("cerebro"),
     destino: str = Form("auto"),
+    foco: str = Form(""),
 ) -> JSONResponse:
     """Convierte los archivos subidos a Markdown (local, sin LLM).
 
     - modo `convertir`: guarda el .md en ~/.atlasai/documents/ y devuelve ruta + vista previa.
-    - modo `cerebro`: lo ingiere (docs del cerebro o skill segun `destino`)."""
+    - modo `cerebro`: lo ingiere (docs del cerebro o skill segun `destino`).
+    - modo `destilar`: conserva SOLO lo relevante (cifras, requisitos, definiciones, procedimientos;
+      `foco` = temas de interes) y lo vuelca al cerebro de APRENDIZAJE."""
+    from atlas_ai.tools.distill import distill_file
     from atlas_ai.tools.ingest import IngestError, convert_to_markdown, ingest_file, is_ingestible
 
-    if modo not in ("convertir", "cerebro"):
-        return JSONResponse({"error": "modo invalido (convertir|cerebro)"}, status_code=400)
+    if modo not in ("convertir", "cerebro", "destilar"):
+        return JSONResponse({"error": "modo invalido (convertir|cerebro|destilar)"}, status_code=400)
     tmp = Path(tempfile.mkdtemp(prefix="atlas_doc_"))
     results: list[dict[str, Any]] = []
     try:
@@ -67,6 +71,8 @@ async def api_documents_upload(
             try:
                 if modo == "convertir":
                     r = await asyncio.to_thread(convert_to_markdown, dest, documents_dir())
+                elif modo == "destilar":
+                    r = await asyncio.to_thread(distill_file, dest, focus=foco)
                 else:
                     r = await asyncio.to_thread(ingest_file, dest, destino=destino)
                     r["tokens_aprox"] = int(r.get("caracteres", 0)) // 4
