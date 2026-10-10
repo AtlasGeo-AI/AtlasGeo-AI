@@ -17,6 +17,7 @@ from typing import Any
 from mcp.types import Tool
 
 from atlas_ai.core.metrics import MetricsCollector
+from atlas_ai.gateway.check_first import CheckFirst
 from atlas_ai.gateway.client import BackendClient, BackendDownError
 
 
@@ -120,6 +121,7 @@ class Router:
         # tool_name -> handler (solo tools locales del gateway)
         self._local_handlers: dict[str, Any] = {}
         self.circuit = circuit_breaker or CircuitBreaker()
+        self.check_first = CheckFirst()   # programar es el ultimo recurso (se aplica por codigo)
         self.event_bus = event_bus  # opcional (EventBus); None = sin notificar (tests, etc.)
         self.metrics = MetricsCollector()
 
@@ -136,7 +138,7 @@ class Router:
                     "Gana la última registrada."
                 )
             self.routes[tool.name] = client.name
-            self._schemas[tool.name] = tool
+            self._schemas[tool.name] = self._with_last_resort_notice(tool)
         self.logger.info(
             f"[gateway] router: {len(self.routes)} herramientas totales "
             f"({len(self._clients)} servidores)"
@@ -156,9 +158,20 @@ class Router:
                 f"[gateway] herramienta local '{tool.name}' sobreescribe la ruta existente"
             )
         self.routes[tool.name] = LOCAL
-        self._schemas[tool.name] = tool
+        self._schemas[tool.name] = self._with_last_resort_notice(tool)
         self._local_handlers[tool.name] = handler
         self.logger.info(f"[gateway] herramienta local registrada: '{tool.name}'")
+
+    @staticmethod
+    def _with_last_resort_notice(tool: Tool) -> Tool:
+        """Las tools que programan anuncian en su descripcion que son el ultimo recurso."""
+        new = CheckFirst.describe(tool.name, tool.description or "")
+        if new == (tool.description or ""):
+            return tool
+        try:
+            return tool.model_copy(update={"description": new})
+        except Exception:  # noqa: BLE001 - nunca romper el registro por un aviso
+            return tool
 
     # --------------------------------------------------------------- Salida
 
@@ -178,6 +191,12 @@ class Router:
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Any:
         """Reenvía una llamada entrante del cliente al MCP de origen."""
         call_id = uuid4().hex[:8]
+        self.check_first.note(name)
+        blocked = self.check_first.block_message(name)
+        if blocked:
+            self.logger.warning(f"[gateway] check-first: '{name}' rechazada (sin consulta previa de lo existente)")
+            await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="check-first", call_id=call_id)
+            return {"isError": True, "content": [{"type": "text", "text": blocked}]}
         handler = self._local_handlers.get(name)
         if handler is not None:
             started = time.monotonic()
