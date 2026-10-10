@@ -674,6 +674,13 @@ def _cmd_skill(args) -> None:
     handler(args)
 
 
+def _cmd_gee(args) -> None:
+    from atlas_ai.commands import gee_cmd
+
+    {"status": gee_cmd.cmd_status, "login": gee_cmd.cmd_login, "project": gee_cmd.cmd_project,
+     "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout}[args.action](args)
+
+
 def _cmd_experts(args) -> None:
     from atlas_ai.commands import experts_cmd
 

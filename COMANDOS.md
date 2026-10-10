@@ -402,6 +402,26 @@ atlas-ai setup --auto --client opencode   # luego escribirlo
 # 6. Panel web
 atlas-ai ui
 ```
+## Google Earth Engine (`gee`)
+
+Procesa en la nube de Google (composites sin nubes, índices, series de tiempo) y descarga solo el resultado.
+Dependencia incluida en Atlas (`earthengine-api`); si falta: `uv pip install "earthengine-api>=1.0"`.
+
+| Comando | Qué hace |
+|---|---|
+| `atlas-ai gee status` | Muestra si hay paquete, sesión de Google, proyecto y verificación, y el siguiente paso |
+| `atlas-ai gee login [--force]` | Abre la página de Google para iniciar sesión (la primera vez); `--force` cambia de cuenta |
+| `atlas-ai gee project <id>` | Guarda el ID del proyecto de Google Cloud (registrado en Earth Engine, uso no comercial) |
+| `atlas-ai gee verify [--project <id>]` | Comprueba la conexión con una operación mínima en los servidores de Google |
+| `atlas-ai gee logout` | Borra el token local (no toca tu cuenta de Google) |
+
+En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, «Procesar en GEE»). Si pulsas procesar sin sesión,
+se abre la página de Google. La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con filtro
+por nombre); «Vista previa» muestra el resultado en un mapa **antes** de descargar, con estadísticas y el código (JavaScript del Code Editor
+y Python), y cada análisis queda como receta en `~/.atlasai/gee/recipes`. Herramientas del LLM: `gee_status`, `gee_search`,
+`gee_preview`, `gee_composite`, `gee_timeseries`, `gee_script`, `gee_list_recipes`, `gee_task_status`.
+Configuración en `~/.atlasai/gee.json`; variable `ATLAS_GEE_PROJECT` la sobrescribe.
+
 ## ArcGIS Pro: puente en vivo
 
 ```

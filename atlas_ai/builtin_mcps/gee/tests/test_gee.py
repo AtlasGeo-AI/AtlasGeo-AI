@@ -1,0 +1,263 @@
+# ==============================================================================
+# SCRIPT_ID: gee_mcp_tests
+# DESCRIPTION: Tests offline del MCP de Google Earth Engine y de su autenticacion: validaciones,
+#   estimacion de descarga, mensajes accionables y el flujo de composite con `ee` simulado.
+#   El comportamiento contra los servidores reales de Google requiere sesion del usuario y se
+#   prueba en vivo aparte.
+# INPUTS: {}
+# OUTPUTS: {"asserts": "estado, login, proyecto, verificacion, composite, serie, descarga"}
+# DEPENDENCIES: [pytest]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from atlas_ai.builtin_mcps.gee import server as gs  # noqa: E402
+from atlas_ai.tools import gee_auth  # noqa: E402
+
+BBOX = [-76.30, -10.80, -76.20, -10.70]
+
+
+@pytest.fixture(autouse=True)
+def _perfil(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("ATLAS_GEE_PROJECT", raising=False)
+    monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
+    monkeypatch.setattr(gee_auth, "installed", lambda: True)
+    gs._state["ee"] = None
+    yield
+    gs._state["ee"] = None
+
+
+# ----------------------------- autenticacion -----------------------------
+
+def test_status_guia_paso_a_paso(tmp_path):
+    assert "Inicia sesion" in gee_auth.status()["next_step"] and not gee_auth.status()["ready"]
+    (tmp_path / "cred").write_text("{}")
+    assert "ID de tu proyecto" in gee_auth.status()["next_step"]
+    assert gee_auth.set_project("mi-proyecto-gee")["status"] == "ok"
+    st = gee_auth.status()
+    assert st["project"] == "mi-proyecto-gee" and not st["verified"] and "Verifica" in st["next_step"]
+
+
+def test_status_sin_paquete(monkeypatch):
+    monkeypatch.setattr(gee_auth, "installed", lambda: False)
+    assert "earthengine-api" in gee_auth.status()["next_step"]
+
+
+@pytest.mark.parametrize("bad", ["", "ab", "Mi Proyecto", "UPPER-case-123", "-lleva", "x" * 40])
+def test_project_id_invalido(bad):
+    assert "error" in gee_auth.set_project(bad)
+
+
+def test_login_abre_proceso_aparte_y_no_repite_si_ya_hay_sesion(tmp_path):
+    llamadas = []
+
+    def fake_popen(cmd, **kw):
+        llamadas.append(cmd)
+        return SimpleNamespace(pid=4321)
+
+    res = gee_auth.login(popen=fake_popen)
+    assert res["status"] == "started" and res["pid"] == 4321
+    assert "Authenticate" in llamadas[0][2] and "localhost" in llamadas[0][2]
+    assert gee_auth.status()["login_pending"]
+    (tmp_path / "cred").write_text("{}")
+    again = gee_auth.login(popen=fake_popen)
+    assert again.get("already_logged_in") and len(llamadas) == 1
+    assert gee_auth.login(force=True, popen=fake_popen)["status"] == "started" and len(llamadas) == 2
+
+
+def test_verify_ok_y_errores_explicados(tmp_path):
+    (tmp_path / "cred").write_text("{}")
+    assert "error" in gee_auth.verify("")                                   # sin proyecto
+    ok = SimpleNamespace(stdout=json.dumps({"ok": True}) + "\n", stderr="")
+    res = gee_auth.verify("mi-proyecto-gee", run=lambda *a, **k: ok)
+    assert res["status"] == "ok" and res["ready"] and res["verified"]
+    noreg = SimpleNamespace(stdout=json.dumps({"ok": False, "error": "Project is not registered to use Earth Engine"}), stderr="")
+    assert "register" in gee_auth.verify("mi-proyecto-gee", run=lambda *a, **k: noreg)["error"]
+    # cambiar de proyecto invalida la verificacion
+    gee_auth.set_project("otro-proyecto-gee")
+    assert not gee_auth.status()["verified"]
+
+
+def test_logout_borra_token(tmp_path):
+    (tmp_path / "cred").write_text("{}")
+    assert gee_auth.logout()["logged_in"] is False and not (tmp_path / "cred").exists()
+
+
+# ----------------------------- validaciones -----------------------------
+
+def test_get_ee_mensajes_accionables(tmp_path, monkeypatch):
+    ee, err = gs._get_ee()
+    assert ee is None and "iniciado sesion" in err
+    (tmp_path / "cred").write_text("{}")
+    assert "ID de tu proyecto" in gs._get_ee()[1]
+    monkeypatch.setattr(gee_auth, "installed", lambda: False)
+    assert "earthengine-api" in gs._get_ee()[1]
+
+
+def test_bbox_y_fechas():
+    assert gs._check_bbox(BBOX) is None
+    assert gs._check_bbox([-76.3, -100.0, -76.2, -95.0]) is not None        # latitud fuera de rango
+    assert gs._check_bbox([-76.2, -10.8, -76.3, -10.7]) is not None         # min > max
+    assert gs._check_bbox([1, 2, 3]) is not None
+    assert gs._check_dates("2024-01-01", "2024-02-01") is None
+    assert gs._check_dates("2024-02-01", "2024-01-01") is not None
+    assert gs._check_dates("ayer", "hoy") is not None
+
+
+def test_estimacion_de_descarga():
+    chico = gs.estimate_download(BBOX, 10, 4)
+    assert chico["fits"] and chico["cols"] > 1000
+    grande = gs.estimate_download([-77, -11, -75, -9], 10, 4)
+    assert not grande["fits"] and grande["min_scale_m"] > 10
+    assert gs.estimate_download([-77, -11, -75, -9], grande["min_scale_m"], 4)["fits"]
+
+
+def test_bandas_e_indices_por_sensor():
+    s2, l8, s1 = gs.PRESETS["sentinel2"], gs.PRESETS["landsat8"], gs.PRESETS["sentinel1"]
+    assert gs._bands_for(s2, "ndvi", None) == (["ndvi"], None)
+    assert gs._bands_for(s2, "", None)[0] == ["blue", "green", "red", "nir"]
+    assert "opticos" in gs._bands_for(s1, "ndvi", None)[1]
+    assert "no soportado" in gs._bands_for(s2, "foo", None)[1]
+    assert "no validas" in gs._bands_for(l8, "", ["rededge"])[1]
+    assert gs._bands_for(l8, "nbr", None)[0] == ["nbr"]
+    assert gs._bands_for(l8, "ndre", None)[1]                               # ndre no esta soportado
+
+
+def test_sensor_y_reducer_invalidos():
+    assert "no soportado" in gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "spot", "", None, "median",
+                                                30, True, 0, "", False, "")["error"]
+    assert "reducer" in gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "modo",
+                                           30, True, 0, "", False, "")["error"]
+
+
+def test_area_grande_se_rechaza_antes_de_tocar_google(monkeypatch):
+    monkeypatch.setattr(gs, "_get_ee", lambda: (_ for _ in ()).throw(AssertionError("no debe llamar a Google")))
+    res = gs._composite_impl([-77, -11, -75, -9], "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None,
+                             "median", 30, True, 0, "", False, "")
+    assert "to_drive" in res["error"] and res["estimate"]["min_scale_m"] > 10
+
+
+# ----------------------------- flujo con ee simulado -----------------------------
+
+def _fake_ee(n=3, url="https://ee.test/dl"):
+    ee = MagicMock()
+    col = MagicMock()
+    col.size.return_value.getInfo.return_value = n
+    comp = ee.ImageCollection.return_value  # no se usa: _collection se parchea
+    comp.size.return_value.getInfo.return_value = n
+    return ee, col
+
+
+def _patch_ee(monkeypatch, n=3):
+    ee, col = _fake_ee(n)
+    monkeypatch.setattr(gs, "_get_ee", lambda: (ee, None))
+    monkeypatch.setattr(gs, "_collection", lambda *a, **k: col)
+    return ee, col
+
+
+def _zip_tif(names):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for n in names:
+            zf.writestr(n, b"II*\x00fake-tif")
+    return buf.getvalue()
+
+
+def _urlopen(payload):
+    class R:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return payload
+
+    return lambda url, timeout=0: R()
+
+
+def test_composite_descarga_el_recorte(tmp_path, monkeypatch):
+    ee, col = _patch_ee(monkeypatch, n=5)
+    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp.getDownloadURL.return_value = "https://ee.test/dl"
+    monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["a.ndvi.tif"])))
+    out = tmp_path / "ndvi.tif"
+    res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "median",
+                             20, True, 0, str(out), False, "")
+    assert res["status"] == "ok" and res["scenes_used"] == 5 and res["bands"] == ["ndvi"]
+    assert out.read_bytes().startswith(b"II*") and res["output_path"] == str(out)
+    args = comp.getDownloadURL.call_args[0][0]
+    assert args["scale"] == 10 and args["format"] == "GEO_TIFF" and args["crs"] == "EPSG:4326"
+
+
+def test_composite_multibanda_en_carpeta(tmp_path, monkeypatch):
+    ee, col = _patch_ee(monkeypatch)
+    comp = col.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp.getDownloadURL.return_value = "https://ee.test/dl"
+    monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["x.B.tif", "x.G.tif"])))
+    res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "", None, "median",
+                             20, True, 0, str(tmp_path / "rgb.tif"), False, "")
+    assert res["status"] == "ok" and len(res["files"]) == 2 and Path(res["output_dir"]).is_dir()
+
+
+def test_composite_sin_escenas(monkeypatch):
+    _patch_ee(monkeypatch, n=0)
+    res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "median",
+                             5, True, 0, "", False, "")
+    assert res["count"] == 0 and "No hay escenas" in res["error"]
+
+
+def test_composite_a_drive(monkeypatch):
+    ee, col = _patch_ee(monkeypatch)
+    ee.batch.Export.image.toDrive.return_value.id = "TASK123"
+    res = gs._composite_impl([-77, -11, -75, -9], "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None,
+                             "median", 30, True, 0, "", True, "MiCarpeta")
+    assert res["status"] == "exportando" and res["task_id"] == "TASK123" and res["drive_folder"] == "MiCarpeta"
+    ee.batch.Export.image.toDrive.return_value.start.assert_called_once()
+
+
+def test_error_de_google_se_explica(monkeypatch):
+    ee, col = _patch_ee(monkeypatch)
+    col.size.return_value.getInfo.side_effect = RuntimeError("Earth Engine client library not initialized: project is not registered")
+    res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "median",
+                             20, True, 0, "", False, "")
+    assert "registrado" in res["error"] or "register" in res["error"]
+
+
+def test_timeseries_ordena_y_resume(monkeypatch):
+    ee, col = _patch_ee(monkeypatch)
+    feats = [{"properties": {"date": "2024-02-01", "value": 0.6}}, {"properties": {"date": "2024-01-01", "value": 0.4}}]
+    ee.FeatureCollection.return_value.filter.return_value.limit.return_value.getInfo.return_value = {"features": feats}
+    res = gs._timeseries_impl(BBOX, "2024-01-01", "2024-03-01", "sentinel2", "ndvi", "", 30, True, 0, 100)
+    assert [r["date"] for r in res["series"]] == ["2024-01-01", "2024-02-01"]
+    assert res["mean"] == 0.5 and res["min"] == 0.4 and res["max"] == 0.6 and res["scale_m"] == 100
+
+
+def test_search_formatea_escenas(monkeypatch):
+    ee, col = _patch_ee(monkeypatch, n=2)
+    lista = [{"system:index": "A", "system:time_start": 1704067200000, "CLOUDY_PIXEL_PERCENTAGE": 3.5},
+             {"system:index": "B", "system:time_start": 1704844800000, "CLOUDY_PIXEL_PERCENTAGE": 11.0}]
+    col.sort.return_value.limit.return_value.toList.return_value.map.return_value.getInfo.return_value = lista
+    res = gs._search_impl(BBOX, "2024-01-01", "2024-01-31", "sentinel2", 30, 10)
+    assert res["count"] == 2 and res["scenes"][0]["id"] == "A" and res["scenes"][1]["cloud"] == 11.0
+
+
+def test_download_directo_sin_zip(tmp_path, monkeypatch):
+    monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(b"II*\x00solo-tif"))
+    out = gs._download("https://ee.test/x", str(tmp_path / "a" / "b.tif"))
+    assert Path(out["output_path"]).read_bytes().startswith(b"II*")

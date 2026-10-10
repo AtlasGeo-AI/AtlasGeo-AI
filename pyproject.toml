@@ -41,6 +41,7 @@ dependencies = [
     "scikit-learn>=1.9.1",
     "joblib>=1.6.0",
     "pyproj>=3.8.0",
+    "earthengine-api>=1.7.47",
 ]
 
 [project.optional-dependencies]
