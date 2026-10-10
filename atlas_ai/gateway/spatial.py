@@ -414,13 +414,19 @@ async def layer_extent(db_path: str, table: str, geom_column: str = "geom") -> d
     (no 4 veces, una por cada Mbr*) para no recorrer la tabla 4 veces."""
     safe_table = _safe_identifier(table)
     safe_col = _safe_identifier(geom_column)
-    res = await query(
-        db_path,
-        f"WITH e AS (SELECT Extent({safe_col}) AS ext FROM {safe_table}) "
-        f"SELECT ST_AsText(ext), MbrMinX(ext), MbrMinY(ext), MbrMaxX(ext), MbrMaxY(ext) FROM e",
-        is_select=True,
-        limit=1,
-    )
+    try:
+        res = await query(
+            db_path,
+            f"WITH e AS (SELECT Extent({safe_col}) AS ext FROM {safe_table}) "
+            f"SELECT ST_AsText(ext), MbrMinX(ext), MbrMinY(ext), MbrMaxX(ext), MbrMaxY(ext) FROM e",
+            is_select=True,
+            limit=1,
+        )
+    except sqlite3.OperationalError as exc:  # sin mod_spatialite: "no such function: Extent"
+        raise ValueError(
+            f"No se pudo calcular el extent de '{table}.{geom_column}': {exc} "
+            "(mod_spatialite no disponible o columna inexistente)."
+        ) from exc
     rows = res.get("rows") or []
     if not rows or rows[0][0] is None:
         raise ValueError(
