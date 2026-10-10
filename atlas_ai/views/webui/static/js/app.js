@@ -596,6 +596,7 @@ async function initDocuments() {
   const modo = () => (document.querySelector('input[name="doc-modo"]:checked') || {}).value || 'convertir';
   document.querySelectorAll('input[name="doc-modo"]').forEach(r => r.addEventListener('change', () => {
     if (destRow) destRow.classList.toggle('hidden', modo() !== 'cerebro');
+    const fr = $('#doc-foco-row'); if (fr) fr.classList.toggle('hidden', modo() !== 'destilar');
   }));
   const send = async files => {
     if (!files.length) return;
@@ -603,14 +604,17 @@ async function initDocuments() {
     files.forEach(f => fd.append('files', f));
     fd.append('modo', modo());
     fd.append('destino', ($('#doc-destino') || {}).value || 'auto');
+    fd.append('foco', ($('#doc-foco') || {}).value || '');
     out.innerHTML = '<span class="sub">Convirtiendo ' + files.length + ' documento(s) en tu equipo…</span>';
     try {
       const d = await api('/api/documents/upload', { method: 'POST', body: fd });
       if (d.error) throw new Error(d.error);
       out.innerHTML = d.results.map(r => r.ok
         ? '<div class="sub">✓ <b>' + esc(r.file) + '</b> → ' +
-          esc(r.destino === 'markdown' ? 'Markdown' : (r.destino === 'skill' ? 'skill' : 'Docs del cerebro')) +
-          ' · ' + esc(String(r.caracteres)) + ' caracteres (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)' +
+          esc(r.destino === 'markdown' ? 'Markdown' : (r.destino === 'skill' ? 'skill' : (r.destino === 'destilado' ? 'cerebro de aprendizaje (destilado)' : 'Docs del cerebro'))) +
+          ' · ' + esc(String(r.caracteres)) + ' caracteres' +
+          (r.destino === 'destilado' ? ' → conservó ' + esc(String(r.bloques_conservados)) + ' de ' + esc(String(r.bloques_totales)) + ' bloques (' + Math.round((r.ratio || 0) * 100) + '%)' : '') +
+          ' (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)' +
           (r.path ? ' · <code>' + esc(r.path) + '</code>' : '') + '</div>'
         : '<div class="sub" style="color:#dc2626">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('');
       toast(d.ok ? 'Documentos convertidos' : 'Algunos documentos fallaron', !d.ok);

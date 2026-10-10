@@ -97,3 +97,17 @@ def test_la_tool_atlas_experts_esta_registrada_en_el_gateway():
 
     src = open(local_tools.__file__, encoding="utf-8").read()
     assert 'name="atlas_experts"' in src and "atlas_experts" in experts.BASE_TOOLS
+
+
+def test_documentalista_destila_y_guarda_con_tools_locales():
+    e = experts.get_expert("atlas-documentalista")
+    tools = experts.expert_tools(e)
+    assert {"distill_document", "save_to_brain", "ingest_document"} <= set(tools)
+    assert e.mcps == ()                                    # no toca MCPs de procesamiento
+
+
+def test_distill_y_save_to_brain_estan_registrados_en_el_gateway():
+    from atlas_ai.gateway import local_tools
+
+    src = open(local_tools.__file__, encoding="utf-8").read()
+    assert 'name="distill_document"' in src and 'name="save_to_brain"' in src

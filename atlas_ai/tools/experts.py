@@ -144,6 +144,19 @@ EXPERTS: tuple[Expert, ...] = (
              "lánzalos y consulta su estado en lugar de esperar. Valida con puntos de chequeo independientes."),
     ),
     Expert(
+        id="atlas-documentalista", titulo="Experto en extracción de información de documentos",
+        cuando=("Usar cuando el usuario sube o menciona documentos grandes (normas, informes, papers, tablas) y se quiere "
+                "capturar SOLO lo relevante y volcarlo al cerebro de aprendizaje sin leer todo el contenido en el contexto."),
+        mcps=(),
+        extra_tools=("distill_document", "save_to_brain", "ingest_document", "learning_stats"),
+        skills=("gis-destilado-de-documentos", "gis-metadatos-y-linaje"),
+        areas=("conocimiento", "documentos"),
+        rol=("Eres el documentalista de Atlas. NUNCA leas un documento grande completo: usa distill_document (conversión local, "
+             "cero tokens) con el foco del usuario, revisa lo conservado, verifica cada cifra contra el original y guarda con "
+             "save_to_brain un nodo por idea, con título específico, etiquetas y FUENTE. Busca antes en el cerebro para no duplicar. "
+             "Reporta qué guardaste y qué descartaste."),
+    ),
+    Expert(
         id="atlas-conocimiento", titulo="Experto en conocimiento y reportes",
         cuando=("Usar para consultar o registrar conocimiento en el cerebro, ingerir documentos (normas, artículos) y generar reportes "
                 "de jobs. Delegar aquí la documentación y la trazabilidad."),

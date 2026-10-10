@@ -219,6 +219,33 @@ INGEST_DOCUMENT_SCHEMA = {
     "required": ["file_path"],
 }
 
+DISTILL_DOCUMENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "file_path": {"type": "string", "description": "Ruta del documento (PDF, DOCX, XLSX, PPTX, HTML, CSV...)."},
+        "focus": {"type": "string", "description": "Temas de interés separados por coma (sube la relevancia de esos bloques)."},
+        "max_chars": {"type": "integer", "description": "Tope de caracteres del destilado (default: 30% del documento, 1500-8000)."},
+        "save": {
+            "type": "boolean", "default": False,
+            "description": "False (default): devuelve el destilado para que lo revises; True: lo guarda tal cual en el cerebro de aprendizaje.",
+        },
+    },
+    "required": ["file_path"],
+}
+
+SAVE_TO_BRAIN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "description": "Título corto y específico del conocimiento."},
+        "body": {"type": "string", "description": "Contenido en Markdown: solo lo relevante (cifras, requisitos, definiciones, pasos)."},
+        "type": {"type": "string", "enum": ["note", "lesson", "doc", "concept"], "default": "note"},
+        "tags": {"type": "array", "items": {"type": "string"}, "description": "Etiquetas para buscarlo después."},
+        "source": {"type": "string", "description": "Documento o URL de origen (para trazabilidad)."},
+        "related": {"type": "array", "items": {"type": "string"}, "description": "IDs de nodos relacionados (opcional)."},
+    },
+    "required": ["title", "body"],
+}
+
 ENSURE_VAULT_SCHEMA = {"type": "object"}
 
 READ_MEMORY_SCHEMA = {
