@@ -65,6 +65,7 @@ _security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultim
 
 from atlas_ai.views.webui.routes import connections as _r_conn  # noqa: E402
 from atlas_ai.views.webui.routes import documents as _r_docs  # noqa: E402
+from atlas_ai.views.webui.routes import gee as _r_gee  # noqa: E402
 from atlas_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
 from atlas_ai.views.webui.routes import logs as _r_logs  # noqa: E402
 from atlas_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
@@ -72,7 +73,7 @@ from atlas_ai.views.webui.routes import processes as _r_proc  # noqa: E402
 from atlas_ai.views.webui.routes import reports as _r_reports  # noqa: E402
 from atlas_ai.views.webui.routes.common import _abs, _within, runner  # noqa: E402,F401
 
-for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_reports, _r_docs, _r_proc):
+for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_reports, _r_docs, _r_proc, _r_gee):
     app.include_router(_r.router)
 # Nombres que los tests y otros modulos siguen importando desde `server`.
 from atlas_ai.views.webui.routes.connections import _parse_ini_conn, _parse_kv_conn, _parse_pgpass  # noqa: E402,F401

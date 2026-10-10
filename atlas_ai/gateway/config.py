@@ -196,6 +196,7 @@ def get_server_registry() -> list[ServerSpec]:
     lidar_src = _server_dir("lidar", "server.py")
     remote_sensing_src = _server_dir("remote_sensing", "server.py")
     odm_src = _server_dir("odm", "server.py")
+    gee_src = _server_dir("gee", "server.py")
     obsidian_url, obsidian_token = _obsidian_creds()
     postgis_ready = _postgis_configured()
 
@@ -246,6 +247,15 @@ def get_server_registry() -> list[ServerSpec]:
             env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("odm"))},
             description="Fotogrametría: cliente NodeODM/WebODM (stdlib, sin deps nuevas)",
             entry_check=odm_src,
+        ),
+        ServerSpec(
+            name="gee",
+            command=python,
+            args=(str(gee_src),),
+            cwd=_server_dir("gee"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("gee"))},
+            description="Google Earth Engine: composites, indices y series calculados en la nube (earthengine-api; pide login con Google)",
+            entry_check=gee_src,
         ),
     ]
     # MCP de PostGIS: solo si el usuario define credenciales en .env.

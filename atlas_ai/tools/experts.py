@@ -43,6 +43,7 @@ MCP_SERVERS: dict[str, str] = {
     "envi": "envi/server.py",
     "remote_sensing": "remote_sensing/server.py",
     "odm": "odm/server.py",
+    "gee": "gee/server.py",
     "metashape": "metashape/server.py",
     "qgis": "qgis/src/mcp_qgis/server.py",
     "postgis": "postgis/src/postgis/server.py",
@@ -80,8 +81,8 @@ EXPERTS: tuple[Expert, ...] = (
         id="atlas-teledeteccion", titulo="Experto en teledetección",
         cuando=("Usar para imágenes Sentinel-2/Landsat/Sentinel-1 y ENVI: preproceso, máscaras de nubes, índices, clasificación, "
                 "cambios, inundaciones por radar y evaluación de exactitud."),
-        mcps=("envi", "remote_sensing"),
-        skills=("teledeteccion-seleccion-y-descarga", "teledeteccion-optica-preproceso-indices",
+        mcps=("envi", "remote_sensing", "gee"),
+        skills=("teledeteccion-seleccion-y-descarga", "teledeteccion-procesamiento-en-la-nube", "teledeteccion-optica-preproceso-indices",
                 "teledeteccion-correccion-atmosferica-topografica", "teledeteccion-analisis-espectral",
                 "teledeteccion-fusion-y-mosaicos", "teledeteccion-series-temporales-cambios", "teledeteccion-vegetacion",
                 "teledeteccion-agua", "teledeteccion-severidad-incendios", "teledeteccion-temperatura-superficial",

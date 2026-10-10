@@ -395,6 +395,7 @@ function bindView() {
   }
   bindFileActions();
   if ($('#view').querySelector('#doc-dropzone')) initDocuments();
+  if ($('#view').querySelector('#gee-run')) initGee();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-3d')) { bindBrainControls(); startBrainView(); }
   if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
@@ -587,6 +588,298 @@ function initDropzone(dz) {
   };
   bindSel(filesInput, f => f.name);
   bindSel(folderInput, f => f.webkitRelativePath || f.name);
+}
+
+/* ----------------------- Google Earth Engine (procesar en la nube) --------- */
+let _geeTimer = null;
+let _geeMap = null;
+function loadLeaflet() {                              // Leaflet vendorizado, se carga solo al abrir la vista GEE
+  if (window.L) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = '/static/js/vendor/leaflet.css';
+    document.head.appendChild(css);
+    const s = document.createElement('script');
+    s.src = '/static/js/vendor/leaflet.js';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('No se pudo cargar el visor de mapas'));
+    document.head.appendChild(s);
+  });
+}
+
+async function initGee() {
+  const root = $('#view');
+  const q = id => root.querySelector(id);
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, status: r.status, d };
+  };
+  const yn = (ok, t) => `<span style="color:${ok ? 'var(--ok,#3fb950)' : 'var(--dim)'}">${ok ? '●' : '○'}</span> ${t}`;
+  let current = null;                                 // último resultado con código {js, python, recipe}
+  let codeTab = 'js';
+
+  /* ---------------- conexión ---------------- */
+  const render = st => {
+    q('#gee-status').innerHTML = [
+      yn(st.installed, 'earthengine-api instalado'),
+      yn(st.logged_in, st.login_pending ? 'Sesión con Google (esperando que termines en el navegador…)' : 'Sesión con Google'),
+      yn(!!st.project, 'Proyecto: ' + esc(st.project || 'sin definir')),
+      yn(st.verified, 'Conexión verificada'),
+      `<div style="margin-top:6px"><b>Siguiente paso:</b> ${esc(st.next_step)}</div>`,
+    ].join('<br>');
+    const inp = q('#gee-project');
+    if (inp && !inp.value && st.project) inp.value = st.project;
+    const g = q('#gee-guard');
+    g.classList.toggle('hidden', !!st.ready);
+    g.textContent = st.ready ? '' : 'Para calcular en GEE: ' + st.next_step + ' (la vista del código funciona sin sesión).';
+  };
+  const refresh = async () => {
+    try { const st = await api('/api/gee/status'); render(st); return st; }
+    catch (e) { q('#gee-status').textContent = 'No se pudo leer el estado: ' + e.message; return null; }
+  };
+  const watchLogin = () => {                          // sondea hasta que aparezca la sesión (máx. 3 min)
+    clearInterval(_geeTimer);
+    const t0 = Date.now();
+    _geeTimer = setInterval(async () => {
+      if (!q('#gee-status') || Date.now() - t0 > 180000) { clearInterval(_geeTimer); return; }
+      const st = await refresh();
+      if (st && st.logged_in) { clearInterval(_geeTimer); toast('Sesión de Google iniciada'); }
+    }, 2500);
+  };
+  const login = async force => {
+    const { ok, d } = await post('/api/gee/login', { force });
+    if (!ok) { toast(d.error || 'No se pudo iniciar sesión', true); return false; }
+    if (d.already_logged_in) { toast('Ya hay una sesión de Google'); await refresh(); return true; }
+    toast('Se abrió la página de Google en tu navegador');
+    await refresh(); watchLogin();
+    return true;
+  };
+  q('#gee-login').addEventListener('click', () => login(false));
+  q('#gee-relogin').addEventListener('click', () => login(true));
+  q('#gee-logout').addEventListener('click', async () => {
+    const { ok, d } = await post('/api/gee/logout');
+    toast(ok ? 'Sesión cerrada' : (d.error || 'Error'), !ok); refresh();
+  });
+  q('#gee-save-project').addEventListener('click', async () => {
+    const project = q('#gee-project').value.trim();
+    const s = await post('/api/gee/project', { project });
+    if (!s.ok) { toast(s.d.error || 'Proyecto no válido', true); return; }
+    toast('Verificando con Google…');
+    const v = await post('/api/gee/verify', { project });
+    toast(v.ok ? 'Earth Engine listo' : (v.d.error || 'No se pudo verificar'), !v.ok);
+    refresh();
+  });
+
+  /* ---------------- región ---------------- */
+  let regionPath = '';
+  let regionGeojson = '';                              // al cargar una receta cuyo archivo ya no existe
+  const regMode = () => (root.querySelector('input[name="gee-reg"]:checked') || {}).value || 'bbox';
+  root.querySelectorAll('input[name="gee-reg"]').forEach(r => r.addEventListener('change', () => {
+    q('#gee-reg-bbox').classList.toggle('hidden', regMode() !== 'bbox');
+    q('#gee-reg-file').classList.toggle('hidden', regMode() !== 'file');
+  }));
+  const showRegion = d => {
+    q('#gee-region-info').innerHTML = d.error
+      ? `<span style="color:var(--err,#f85149)">${esc(d.error)}</span>`
+      : `<b>${esc(d.name)}</b>: ${d.features} polígono(s)` + (d.area_km2 ? ` · ${d.area_km2} km²` : '') +
+        (d.simplified ? ' · simplificado para enviarlo a GEE' : '') +
+        `<br>Columnas: ${esc((d.columns || []).slice(0, 8).join(', ') || '—')}`;
+  };
+  const loadSavedRegions = async () => {
+    try {
+      const d = await api('/api/gee/regions');
+      const sel = q('#gee-saved-regions');
+      sel.innerHTML = '<option value="">— o elige un archivo ya cargado —</option>' +
+        (d.regions || []).map(r => `<option value="${esc(r.path)}">${esc(r.name)}</option>`).join('');
+    } catch (e) { /* noop */ }
+  };
+  q('#gee-saved-regions').addEventListener('change', e => {
+    regionPath = e.target.value; regionGeojson = '';
+    if (regionPath) q('#gee-region-info').textContent = 'Archivo: ' + regionPath;
+  });
+  q('#gee-upload').addEventListener('click', async () => {
+    const files = Array.from(q('#gee-file').files || []);
+    if (!files.length) { toast('Elige el archivo de polígonos', true); return; }
+    const fd = new FormData();
+    files.forEach(f => fd.append('files', f));
+    fd.append('region_filter', q('#gee-filter').value.trim());
+    const r = await fetch('/api/gee/region/upload', { method: 'POST', body: fd });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    showRegion(d);
+    if (r.ok) {
+      regionPath = d.path; regionGeojson = '';
+      if (d.bbox) q('#gee-bbox').value = d.bbox.join(', ');
+      toast('Región cargada'); loadSavedRegions();
+    } else toast(d.error || 'No se pudo leer el archivo', true);
+  });
+
+  /* ---------------- formulario -> payload ---------------- */
+  const payload = () => {
+    const p = {
+      mode: q('#gee-mode').value, date_start: q('#gee-d0').value, date_end: q('#gee-d1').value,
+      sensor: q('#gee-sensor').value, asset: q('#gee-asset').value.trim(), index: q('#gee-index').value,
+      max_cloud_cover: q('#gee-cloud').value, scale: q('#gee-scale').value, to_drive: q('#gee-drive').checked,
+    };
+    if (regMode() === 'file') {
+      p.region = regionGeojson || regionPath;
+      p.region_filter = q('#gee-filter').value.trim();
+      if (!p.region) { toast('Carga o elige el archivo de polígonos', true); return null; }
+    } else {
+      p.bbox = q('#gee-bbox').value.split(',').map(s => parseFloat(s.trim()));
+      if (p.bbox.length !== 4 || p.bbox.some(Number.isNaN)) { toast('Indica el área: oeste, sur, este, norte', true); return null; }
+    }
+    if (!p.date_start || !p.date_end) { toast('Indica las fechas', true); return null; }
+    return p;
+  };
+  const show = html => { q('#gee-result').innerHTML = html; };
+
+  /* ---------------- mapa y código ---------------- */
+  const showCode = d => {
+    current = d;
+    q('#gee-code-box').classList.remove('hidden');
+    const pre = q('#gee-code-pre');
+    pre.textContent = codeTab === 'js' ? (d.js || '') : (d.python || '');
+    q('#gee-code-hint').textContent = codeTab === 'js'
+      ? 'Pégalo en code.earthengine.google.com y pulsa Run. Atlas lo guardó en ~/.atlasai/gee/recipes para reutilizarlo.'
+      : 'Requiere earthengine-api y ee.Initialize(project=...). Guardado también en ~/.atlasai/gee/recipes.';
+    if (d.recipe) {
+      q('#gee-llm-box').classList.remove('hidden');
+      q('#gee-llm').value = `Usa la receta GEE guardada "${d.recipe}" (gee_list_recipes) con gee_composite y descarga el resultado; ` +
+        `cuando termine, cárgalo en QGIS (o ArcGIS Pro / ENVI) para revisarlo.`;
+    }
+  };
+  root.querySelectorAll('[data-gee-tab]').forEach(b => b.addEventListener('click', () => {
+    codeTab = b.dataset.geeTab; if (current) showCode(current);
+  }));
+  q('#gee-copy').addEventListener('click', async () => {
+    const t = q('#gee-code-pre').textContent;
+    try { await navigator.clipboard.writeText(t); toast('Código copiado'); }
+    catch (e) { toast('No se pudo copiar: selecciónalo manualmente', true); }
+  });
+  q('#gee-save-code').addEventListener('click', () => {
+    if (!current) return;
+    const isJs = codeTab === 'js';
+    const blob = new Blob([isJs ? current.js : current.python], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (current.recipe || 'atlas_gee') + (isJs ? '.js' : '.py');
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  const drawMap = async d => {
+    const box = q('#gee-map');
+    box.classList.remove('hidden');
+    try { await loadLeaflet(); } catch (e) { box.textContent = e.message; return; }
+    if (_geeMap) { _geeMap.remove(); _geeMap = null; }
+    _geeMap = L.map(box);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(_geeMap);
+    if (d.tile_url) L.tileLayer(d.tile_url, { maxZoom: 19, opacity: 0.9, attribution: 'Google Earth Engine' }).addTo(_geeMap);
+    if (d.region_geojson) L.geoJSON(d.region_geojson, { style: { color: '#ffffff', weight: 2, fill: false } }).addTo(_geeMap);
+    if (d.bounds) _geeMap.fitBounds(d.bounds, { padding: [20, 20] });
+    setTimeout(() => _geeMap && _geeMap.invalidateSize(), 150);
+  };
+  const needLogin = async d => {
+    show(`<p class="sub">${esc(d.error || 'Falta conectar con Google.')}</p>`);
+    if (d.needs_login) { toast('Primero inicia sesión con Google'); await login(false); }
+    refresh();
+  };
+
+  q('#gee-preview').addEventListener('click', async () => {
+    const p = payload(); if (!p) return;
+    show('<p class="sub">Calculando en los servidores de Google… (no se descarga nada)</p>');
+    const { ok, status, d } = await post('/api/gee/preview', p);
+    if (status === 401) return needLogin(d);
+    if (!ok) { show(`<p style="color:var(--err,#f85149)">${esc(d.error || 'Error')}</p>`); return; }
+    const s = d.stats || {};
+    show(`<p><b>${esc(d.variable || '')}</b> · ${d.scenes_used} escenas combinadas · escala ${esc(d.scale_m)} m` +
+         (d.region && d.region.area_km2 ? ` · ${d.region.area_km2} km²` : '') + `</p>` +
+         `<p class="sub">media <b>${esc(s.mean)}</b> · mín ${esc(s.min)} · máx ${esc(s.max)} &nbsp;|&nbsp; ` +
+         `receta guardada: <code>${esc(d.recipe || '—')}</code></p>` +
+         `<p class="sub">${esc(d.note || '')} Si te gusta, pulsa «Descargar / procesar».</p>`);
+    drawMap(d); showCode(d); loadRecipes();
+  });
+
+  q('#gee-code').addEventListener('click', async () => {
+    const p = payload(); if (!p) return;
+    const { ok, d } = await post('/api/gee/script', p);
+    if (!ok) { show(`<p style="color:var(--err,#f85149)">${esc(d.error || 'Error')}</p>`); return; }
+    show(`<p class="sub">Código generado y guardado como receta <code>${esc(d.recipe)}</code> (sin calcular nada en Google).</p>`);
+    showCode(d); loadRecipes();
+  });
+
+  q('#gee-run').addEventListener('click', async () => {
+    const p = payload(); if (!p) return;
+    show('<p class="sub">Procesando en los servidores de Google… (puede tardar un par de minutos)</p>');
+    const { ok, status, d } = await post('/api/gee/process', p);
+    if (status === 401) return needLogin(d);
+    if (!ok) { show(`<p style="color:var(--err,#f85149)">${esc(d.error || 'Error')}</p>`); return; }
+    if (d.series) {
+      const rows = d.series.map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.value)}</td></tr>`).join('');
+      show(`<p class="sub">${d.count} fechas · media ${esc(d.mean)} · mín ${esc(d.min)} · máx ${esc(d.max)}</p>` +
+           `<div style="max-height:260px;overflow:auto"><table><tr><th>Fecha</th><th>${esc(d.variable)}</th></tr>${rows}</table></div>`);
+    } else if (d.task_id) {
+      show(`<p>Exportación iniciada. Tarea <code>${esc(d.task_id)}</code>; aparecerá en tu Drive, carpeta <b>${esc(d.drive_folder)}</b>.</p>` +
+           `<p class="sub">Cuando termine, descárgalo de Drive y ábrelo en QGIS, ArcGIS Pro o ENVI.</p>`);
+    } else {
+      const where = d.output_path || d.output_dir || '';
+      show(`<p><b>Listo.</b> ${d.scenes_used} escenas combinadas en Google.</p><p>Archivo: <code>${esc(where)}</code></p>` +
+           `<p class="sub">Ábrelo en QGIS, ArcGIS Pro o ENVI (o pídele al LLM que lo cargue). Receta guardada: <code>${esc(d.recipe || '—')}</code></p>`);
+    }
+    loadRecipes();
+  });
+
+  /* ---------------- recetas ---------------- */
+  const fillFromRecipe = r => {
+    const s = r.spec || {};
+    if (s.sensor && s.sensor.startsWith('asset:')) { q('#gee-asset').value = s.sensor.slice(6); }
+    else { q('#gee-asset').value = ''; if (s.sensor) q('#gee-sensor').value = s.sensor; }
+    q('#gee-index').value = s.index || '';
+    q('#gee-d0').value = (s.date_start || '').slice(0, 10);
+    q('#gee-d1').value = (s.date_end || '').slice(0, 10);
+    if (s.max_cloud_cover != null) q('#gee-cloud').value = s.max_cloud_cover;
+    q('#gee-scale').value = s.scale || 0;
+    const geom = r.region && r.region.geometry;
+    if (geom) {
+      regionGeojson = JSON.stringify(geom); regionPath = '';
+      root.querySelector('input[name="gee-reg"][value="file"]').checked = true;
+      q('#gee-reg-bbox').classList.add('hidden'); q('#gee-reg-file').classList.remove('hidden');
+      q('#gee-filter').value = '';
+      q('#gee-region-info').innerHTML = `Región de la receta <b>${esc((r.region && r.region.name) || r.name)}</b> (guardada con la receta)`;
+    }
+  };
+  const loadRecipes = async () => {
+    const box = q('#gee-recipes');
+    if (!box) return;
+    let d = {};
+    try { d = await api('/api/gee/recipes'); } catch (e) { box.textContent = e.message; return; }
+    const rows = d.recipes || [];
+    if (!rows.length) { box.innerHTML = '<div class="empty">Aún no hay análisis guardados.</div>'; return; }
+    box.innerHTML = '<table><tr><th>Receta</th><th>Sensor</th><th>Índice</th><th>Periodo</th><th></th></tr>' +
+      rows.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.sensor)}</td><td>${esc(r.index || 'bandas')}</td>` +
+        `<td>${esc((r.date_start || '').slice(0, 10))} → ${esc((r.date_end || '').slice(0, 10))}</td>` +
+        `<td><button class="btn sm" data-r-load="${esc(r.name)}">Cargar</button> ` +
+        `<button class="btn sm" data-r-del="${esc(r.name)}">Borrar</button></td></tr>`).join('') + '</table>';
+    box.querySelectorAll('[data-r-load]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/gee/recipes/' + encodeURIComponent(b.dataset.rLoad));
+        fillFromRecipe(r); showCode({ js: r.js, python: r.py, recipe: r.name });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        toast('Receta cargada: ajusta lo que quieras y pulsa Vista previa');
+      } catch (e) { toast(e.message, true); }
+    }));
+    box.querySelectorAll('[data-r-del]').forEach(b => b.addEventListener('click', async () => {
+      if (!window.confirm('¿Borrar la receta ' + b.dataset.rDel + '?')) return;
+      try { await api('/api/gee/recipes/' + encodeURIComponent(b.dataset.rDel), { method: 'DELETE' }); loadRecipes(); }
+      catch (e) { toast(e.message, true); }
+    }));
+  };
+
+  const st = await refresh();
+  if (st && st.login_pending) watchLogin();
+  loadSavedRegions(); loadRecipes();
 }
 
 /* ----------------------- Documentos -> Markdown (MarkItDown) --------------- */
