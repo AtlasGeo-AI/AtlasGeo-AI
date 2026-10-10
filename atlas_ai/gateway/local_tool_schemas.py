@@ -1,0 +1,528 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_local_tool_schemas
+# DESCRIPTION: JSON Schemas de las herramientas locales del gateway (validate_script,
+#   log_execution, spatial_db_*, postgis_*, workspace_*, ...). Extraido de
+#   local_tools.py para separar contratos (datos) de handlers (logica).
+# INPUTS: {}
+# OUTPUTS: {"*_SCHEMA": "dict JSON Schema"}
+# DEPENDENCIES: [stdlib]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+from atlas_ai.gateway import workspace
+
+ALLOWED_SERVERS = ("qgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
+
+# ---------------------------------------------------------------------------
+# Schemas JSON de las herramientas locales
+# ---------------------------------------------------------------------------
+
+VALIDATE_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "script": {
+            "type": "string",
+            "description": "Código Python completo a validar en el sandbox.",
+        },
+        "script_id": {
+            "type": "string",
+            "description": "Identificador snake_case del script (ej. ndvi_landsat).",
+        },
+        "server": {
+            "type": "string",
+            "enum": list(ALLOWED_SERVERS),
+            "default": "executor",
+            "description": "Servidor destino. 'qgis' valida contra el entorno QGIS vivo (execute_code).",
+        },
+        "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300,
+            "default": 60,
+            "description": "Tiempo máximo de ejecución en segundos.",
+        },
+        "args": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Argumentos de línea de comandos para sys.argv.",
+        },
+        "env": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": "Variables de entorno extra para el subproceso (no acepta secrets).",
+        },
+        "save": {
+            "type": "boolean",
+            "default": False,
+            "description": "Si exit_code == 0, persiste el script en generated_scripts/<server>/ y sus salidas en outputs/.",
+        },
+        "keep_sandbox": {
+            "type": "boolean",
+            "default": False,
+            "description": "Conserva el directorio temporal del sandbox para inspección (default: se limpia).",
+        },
+        "report": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Con save=true: el sistema genera solo un reporte profesional (PDF) del script y sus "
+                "productos, sin que tú lo redactes. Devuelve su ruta."
+            ),
+        },
+    },
+    "required": ["script", "script_id"],
+}
+
+RUN_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "script_id": {"type": "string", "description": "Id del script guardado (ver list_generated_scripts)."},
+        "server": {"type": "string", "enum": list(ALLOWED_SERVERS), "description": "Opcional: servidor donde se guardó."},
+        "args": {"type": "array", "items": {"type": "string"}, "description": "Argumentos de línea de comandos del script."},
+        "timeout": {"type": "number", "description": "Segundos máximos (default del sandbox)."},
+        "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Variables de entorno extra (sin secretos)."},
+    },
+    "required": ["script_id"],
+}
+
+FIND_TOOL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "La tarea en lenguaje natural (ej. 'calcular NDVI', 'recortar nube LiDAR', 'buffer').",
+        },
+        "limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
+    },
+    "required": ["query"],
+}
+
+GENERATE_JOB_REPORT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {
+            "type": "string",
+            "description": "Id del job (ver workflow/gateway status). Omítelo o 'latest' = el último trabajo.",
+        },
+        "formato": {"type": "string", "enum": ["pdf", "html"], "default": "pdf"},
+        "template": {"type": "string", "enum": ["default", "cartographic"], "default": "default"},
+    },
+}
+
+LIST_SCRIPTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "server": {
+            "type": "string",
+            "enum": list(ALLOWED_SERVERS),
+            "description": "Filtrar por servidor. Si se omite, lista todos.",
+        },
+        "query": {
+            "type": "string",
+            "description": (
+                "Palabras clave (check-first): devuelve solo scripts cuyo id, descripción, "
+                "entradas o dependencias las contengan, ordenados por coincidencia."
+            ),
+        },
+    },
+}
+
+LIST_COMPONENTS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tipo": {
+            "type": "string",
+            "enum": ["mcps", "skills", "todos"],
+            "default": "todos",
+            "description": "Tipo de componente a listar. 'todos' devuelve ambos.",
+        },
+        "origen": {
+            "type": "string",
+            "enum": ["builtin", "user", "todos"],
+            "default": "todos",
+            "description": "Filtrar por origen: fábrica (builtin) o usuario (user).",
+        },
+    },
+}
+
+LOG_EXECUTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "task": {
+            "type": "string",
+            "description": "Nombre corto de la tarea ejecutada (ej. ndvi_landsat).",
+        },
+        "status": {
+            "type": "string",
+            "enum": ["ok", "error", "en_progreso"],
+            "default": "ok",
+            "description": "Estado final de la ejecución.",
+        },
+        "summary": {
+            "type": "string",
+            "description": "Resumen de lo realizado: entradas, procesamiento y resultado.",
+        },
+        "sources": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Archivos y fuentes de origen utilizados (lineage).",
+        },
+        "params": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "Parámetros aplicados (buffers, umbrales, bandas, EPSG, ...).",
+        },
+        "script": {
+            "type": "string",
+            "description": "Script o consulta SQL exacta ejecutada.",
+        },
+        "duration_seconds": {
+            "type": "number",
+            "description": "Tiempo total de procesamiento en segundos.",
+        },
+        "tags": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Etiquetas para categorizar la ejecución.",
+        },
+        "memory_note": {
+            "type": "string",
+            "description": "Lección/contexto a recordar entre sesiones (se guarda en AtlasAI/Memoria/).",
+        },
+    },
+    "required": ["task", "summary"],
+}
+
+INGEST_DOCUMENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "file_path": {
+            "type": "string",
+            "description": "Ruta absoluta (o relativa al repo) del documento a ingerir.",
+        },
+        "doc_name": {
+            "type": "string",
+            "description": "Nombre opcional del documento (default: nombre del archivo).",
+        },
+        "destino": {
+            "type": "string",
+            "enum": ["auto", "docs", "skill"],
+            "default": "auto",
+            "description": (
+                "auto (recomendado): clasifica solo — procedimiento ejecutable -> skill, "
+                "normas/teoría -> Docs del cerebro. También puedes forzar docs o skill."
+            ),
+        },
+    },
+    "required": ["file_path"],
+}
+
+ENSURE_VAULT_SCHEMA = {"type": "object"}
+
+READ_MEMORY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Número máximo de entradas a devolver por índice.",
+        },
+    },
+}
+
+GATEWAY_HEALTH_SCHEMA = {"type": "object", "properties": {}}
+
+GENERATE_REPORT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "description": "Título del reporte."},
+        "sections": {
+            "type": "array",
+            "description": (
+                "Bloques del reporte en orden. Cada uno es un objeto con UNA de estas formas: "
+                "{\"heading\": str, \"body\": str} (texto), "
+                "{\"map\": geojson_o_ruta, \"title\": str} (mapa), "
+                "{\"table\": [ {col: val, ...}, ... ], \"headers\": [str, ...]?} (tabla), "
+                "{\"chart\": {\"type\": str, \"data\": {\"labels\": [...], \"datasets\": [...]}}} (gráfico), "
+                "{\"lineage\": {\"sources\": [...], \"params\": {...}, \"script\": str, "
+                "\"duration_seconds\": num}} (linaje de datos)."
+            ),
+            "items": {"type": "object"},
+        },
+        "output_format": {"type": "string", "enum": ["pdf", "html"], "default": "pdf"},
+        "template": {"type": "string", "enum": ["default", "cartographic"], "default": "default"},
+    },
+    "required": ["title", "sections"],
+}
+
+MEMORY_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "Palabras clave de la consulta (ej. 'reconexion backend circuit breaker').",
+        },
+        "sources": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["scripts", "logs", "memoria", "docs", "skills", "learning"]},
+            "description": "Subconjunto de fuentes donde buscar. Omite el campo para buscar en todas.",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Número máximo de resultados a devolver, ordenados por relevancia.",
+        },
+    },
+    "required": ["query"],
+}
+
+BRAIN_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {
+            "type": "string",
+            "description": "Palabras clave de la consulta (ej. 'errores frecuentes spatialite').",
+        },
+        "brain": {
+            "type": "string",
+            "enum": ["base", "learning", "ambos"],
+            "default": "ambos",
+            "description": "Cerebro donde buscar: 'base' (conocimiento del desarrollador, incrustado en producción), 'learning' (aprendizaje del usuario) o 'ambos'.",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "default": 10,
+            "description": "Número máximo de resultados.",
+        },
+    },
+    "required": ["query"],
+}
+
+BRAIN_READ_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "nota": {
+            "type": "string",
+            "description": "Nombre/ruta relativa de la nota (ej. 'Memoria/errores_frecuentes').",
+        },
+        "brain": {
+            "type": "string",
+            "enum": ["base", "learning", "ambos"],
+            "default": "ambos",
+            "description": "Cerebro donde buscar la nota.",
+        },
+    },
+    "required": ["nota"],
+}
+
+BRAIN_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "brain": {
+            "type": "string",
+            "enum": ["base", "learning", "ambos"],
+            "default": "ambos",
+            "description": "Cerebro cuyas notas listar.",
+        },
+    },
+}
+
+SPATIAL_DB_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "detail": {
+            "type": "boolean",
+            "default": True,
+            "description": "Si true, incluye tablas y capas vectoriales por BD.",
+        },
+    },
+}
+
+SPATIAL_DB_SCHEMA_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado (atlas-cli add-spatial-db) o ruta a la BD.",
+        },
+        "table": {
+            "type": "string",
+            "description": "Tabla a inspeccionar. Si se omite, devuelve tablas y capas.",
+        },
+    },
+    "required": ["db"],
+}
+
+SPATIAL_DB_QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado o ruta a la BD.",
+        },
+        "sql": {
+            "type": "string",
+            "description": (
+                "Consulta de LECTURA (SELECT/WITH/PRAGMA). Para geometrias usa "
+                "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
+            ),
+        },
+        "params": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Parámetros posicionales de la consulta (todas como texto).",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20,
+            "description": "Número máximo de filas devueltas (aplicado en SQL, no trae la tabla entera a memoria).",
+        },
+        "attach": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": (
+                "Para JOIN entre varias BDs en una sola consulta: mapa {alias: nombre_registrado_o_ruta}. "
+                "Cada BD queda disponible como '<alias>.<tabla>' dentro del SQL. "
+                "Ej: attach={'ref': 'catastro'} y luego 'SELECT a.*, r.nombre FROM main.parcelas a "
+                "JOIN ref.distritos r ON ST_Intersects(a.geom, r.geom)'."
+            ),
+        },
+    },
+    "required": ["db", "sql"],
+}
+
+SPATIAL_DB_CREATE_INDEX_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {"type": "string", "description": "Nombre registrado o ruta a la BD."},
+        "table": {"type": "string", "description": "Tabla a indexar."},
+        "column": {"type": "string", "description": "Columna a indexar."},
+        "spatial": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Si true, crea un indice espacial R-Tree (critico para ST_Intersects/ST_Contains/etc. "
+                "en tablas grandes) sobre 'column' como columna de geometria. Si false, crea un indice "
+                "B-Tree normal (para WHERE/JOIN/ORDER BY sobre columnas alfanumericas)."
+            ),
+        },
+    },
+    "required": ["db", "table", "column"],
+}
+
+SPATIAL_DB_EXTENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {"type": "string", "description": "Nombre registrado o ruta a la BD."},
+        "table": {"type": "string", "description": "Tabla/capa a inspeccionar."},
+        "geom_column": {
+            "type": "string",
+            "default": "geom",
+            "description": "Columna de geometria (default 'geom').",
+        },
+    },
+    "required": ["db", "table"],
+}
+
+POSTGIS_LIST_SCHEMA = {"type": "object"}
+
+POSTGIS_SCHEMA_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conn": {
+            "type": "string",
+            "description": "Nombre de la conexión PostGIS registrada (atlas-ai add-postgis).",
+        },
+        "schema": {
+            "type": "string",
+            "default": "public",
+            "description": "Esquema de Postgres (default public).",
+        },
+        "table": {
+            "type": "string",
+            "description": "Tabla a inspeccionar. Si se omite, devuelve tablas y capas vectoriales.",
+        },
+    },
+    "required": ["conn"],
+}
+
+POSTGIS_QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conn": {
+            "type": "string",
+            "description": "Nombre de la conexión PostGIS registrada (atlas-ai add-postgis).",
+        },
+        "sql": {
+            "type": "string",
+            "description": (
+                "Consulta de LECTURA (SELECT/WITH). Para geometrias usa "
+                "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
+            ),
+        },
+        "params": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Parámetros posicionales de la consulta (todas como texto).",
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 20,
+            "description": "Número máximo de filas devueltas.",
+        },
+    },
+    "required": ["conn", "sql"],
+}
+
+ATLAS_PATHS_SCHEMA = {"type": "object"}
+
+ATLAS_EXPERTS_SCHEMA = {"type": "object", "properties": {}}
+
+RELOAD_SCHEMA = {"type": "object"}
+
+WORKSPACE_LIST_SCHEMA = {"type": "object"}
+
+WORKSPACE_CATALOG_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "description": "Nombre del workspace cargado (atlas-ai add-workspace). OPcional: si se omite usa el workspace ACTIVO.",
+        },
+        "category": {
+            "type": "string",
+            "enum": list(workspace.CATEGORY_ORDER),
+            "description": "Filtrar por categoría (default: todas).",
+        },
+        "max_files": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 2000,
+            "default": 200,
+            "description": "Máximo de archivos por categoría en la respuesta.",
+        },
+    },
+}
+
+WORKSPACE_REFRESH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace": {
+            "type": "string",
+            "description": "Nombre del workspace a re-escanear (catálogo en disco se actualiza).",
+        },
+    },
+    "required": ["workspace"],
+}

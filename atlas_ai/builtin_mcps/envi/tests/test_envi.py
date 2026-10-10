@@ -70,3 +70,66 @@ def test_run_isodata_real(tmp_path):
     raster = Path(envi._envi_home(envi._find_exe())) / "data" / "qb_boulder_msi"
     res = envi._run_task_impl("ISODATAClassification", {"input_raster": str(raster), "number_of_classes": 3, "iterations": 2}, str(tmp_path), False, 600)
     assert res["status"] == "ok" and Path(res["outputs"]["output_raster"]["path"]).exists()
+
+
+# ---- Sesion persistente ------------------------------------------------------
+def test_session_pro_estructura():
+    src = envi._session_pro("req_abc", ["  printf, u, 'x'"])
+    assert src.startswith("pro req_abc, e, u\n")
+    assert "tab = string(9b)" in src and src.rstrip().endswith("end")
+
+
+def test_loop_pro_atiende_mostrar_y_calculo():
+    assert "dsp_*.pro" in envi._LOOP_PRO and "req_*.pro" in envi._LOOP_PRO
+    assert "widget_control, ev.id, timer" in envi._LOOP_PRO      # temporizador: la ventana no se congela
+    assert "while 1" not in envi._LOOP_PRO                       # sin bucle bloqueante
+
+
+def test_other_envi_instances_parsea_tasklist(monkeypatch):
+    class R:
+        stdout = '"envi_idl.exe","4242","Console","1","200,000 K"\n"notepad.exe","7","Console","1","1 K"\n'
+
+    monkeypatch.setattr(envi.os, "name", "nt")
+    monkeypatch.setattr(envi.subprocess, "run", lambda *a, **k: R())
+    found = envi._other_envi_instances()
+    assert found == [{"name": "envi_idl.exe", "pid": 4242}]
+
+
+def test_ensure_falla_rapido_si_hay_otra_instancia(monkeypatch):
+    monkeypatch.setattr(envi, "_other_envi_instances", lambda: [{"name": "envi.exe", "pid": 99}])
+    err = envi._Session().ensure(Path("no-importa.exe"))
+    assert err and "otra instancia" in err and "99" in err
+
+
+def test_persistente_por_defecto_y_desactivable(monkeypatch):
+    monkeypatch.delenv("ENVI_PERSISTENT", raising=False)
+    assert envi._persistent() is True
+    monkeypatch.setenv("ENVI_PERSISTENT", "0")
+    assert envi._persistent() is False
+
+
+def test_bucle_recrea_envi_si_el_objeto_es_invalido():
+    """Regresion: la ventana cerrada dejaba el proceso vivo con `e` invalido (already_open + OBJ_VALID(e)=0)."""
+    assert "if not obj_valid(e) then e = ENVI()" in envi._LOOP_PRO
+
+
+def test_la_comprobacion_de_validez_devuelve_texto_1_no_un_byte():
+    src = Path(envi.__file__).read_text(encoding="utf-8")
+    assert "strtrim(string(fix(obj_valid(e))),2)" in src       # strtrim(byte) daria '\x01'
+
+
+def test_run_body_reabre_y_reintenta_si_la_sesion_se_cerro(monkeypatch):
+    calls = {"n": 0}
+
+    class FakeSession:
+        def ensure(self, exe):
+            return None
+
+        def request(self, name, src, timeout):
+            calls["n"] += 1
+            return "La sesion de ENVI se cerro durante la tarea." if calls["n"] == 1 else ["DONE"]
+
+    monkeypatch.setattr(envi, "_SESSION", FakeSession())
+    monkeypatch.setattr(envi, "_persistent", lambda: True)
+    res = envi._run_body(Path("x.exe"), "req_t", ["  printf, u, 'x'"], 5.0)
+    assert res.get("lines") == ["DONE"] and calls["n"] == 2

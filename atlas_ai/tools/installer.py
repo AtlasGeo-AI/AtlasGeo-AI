@@ -413,7 +413,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
                 )
                 if res.returncode == 0:
                     return
-            except Exception:
+            except (OSError, subprocess.SubprocessError):   # herramienta ausente/rota: pasa al siguiente metodo
                 pass
 
         # Prioridad 2: tar nativo de Windows (bsdtar)
@@ -426,7 +426,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
                 )
                 if res.returncode == 0:
                     return
-            except Exception:
+            except (OSError, subprocess.SubprocessError):   # herramienta ausente/rota: pasa al siguiente metodo
                 pass
 
         # Prioridad 3: fallback con py7zr

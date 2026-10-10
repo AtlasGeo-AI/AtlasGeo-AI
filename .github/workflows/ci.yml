@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [master, "feat/**", "fix/**"]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: ruff
+        run: uvx ruff check atlas_ai
+      - name: JS syntax
+        run: |
+          for f in atlas_ai/views/webui/static/js/app.js atlas_ai/views/webui/static/js/flow.js \
+                   atlas_ai/views/webui/static/js/ui.js atlas_ai/views/webui/static/js/brain3d.js \
+                   atlas_ai/views/webui/static/js/lidar3d.js; do node --check "$f"; done
+
+  tests:
+    runs-on: windows-latest   # plataforma principal (ArcGIS/ENVI/QGIS en Windows)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync --extra lidar --extra lidar-ml --extra reporting --extra remote_sensing --extra geo
+      - run: uv run pytest -q -p no:cacheprovider

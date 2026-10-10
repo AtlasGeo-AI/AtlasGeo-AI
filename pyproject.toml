@@ -86,3 +86,14 @@ artifacts = [
 [tool.hatch.build.hooks.custom]
 path = "atlas_ai/_build_hook.py"
 
+[tool.ruff]
+line-length = 140
+target-version = "py312"
+extend-exclude = ["obsidian", "graphify-out", "build_embed", "atlas_ai/views/webui/static/js/vendor"]
+
+[tool.ruff.lint]
+# Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso). Estilo: sin imponer.
+select = ["E9", "F"]
+
+[tool.pytest.ini_options]
+filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]

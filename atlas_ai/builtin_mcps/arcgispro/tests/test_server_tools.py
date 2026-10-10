@@ -281,7 +281,6 @@ def _fake_bridge(monkeypatch, tmp_path, *, alive=True, result=None):
 
 
 def test_con_puente_activo_las_capas_van_a_la_sesion_abierta_sin_proyecto(monkeypatch, allowed_root, tmp_path):
-    import json
 
     calls: list = []
     _install_fake_run_job(monkeypatch, calls, result={})
@@ -294,7 +293,6 @@ def test_con_puente_activo_las_capas_van_a_la_sesion_abierta_sin_proyecto(monkey
 
 
 def test_la_peticion_al_puente_lleva_rutas_validadas_y_nombres(monkeypatch, allowed_root, tmp_path):
-    import json
 
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []

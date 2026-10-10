@@ -21,7 +21,7 @@ from typing import Any
 
 from datetime import datetime
 
-from atlas_ai.core.activity_store import read_events
+from atlas_ai.core.activity_store import read_events, read_tool_usage
 from atlas_ai.paths import logs_dir
 
 _LINE_RE = re.compile(
@@ -157,11 +157,13 @@ def gateway_activity(tail_lines: int = 1000) -> dict[str, Any]:
     if events:
         data = _from_events(events)
         if data["backends"] or data["activity"] or data["running"] or data["jobs"]:
+            data["usage"] = read_tool_usage()
             return data
     data = _from_log(tail_lines)
     data.setdefault("running", [])
     data.setdefault("jobs", [])
     data.setdefault("source", "log")
+    data["usage"] = read_tool_usage()
     return data
 
 

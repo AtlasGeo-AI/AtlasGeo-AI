@@ -504,7 +504,6 @@ def curated_resolve_datasets(arcpy_module: Any, params: dict) -> Any:
 
 
 def curated_add_layers_to_project(arcpy_module: Any, params: dict) -> Any:
-    import os as _os
 
     project_path = params["project_path"]
     data_paths = params.get("data_paths") or []

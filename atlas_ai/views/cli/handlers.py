@@ -668,8 +668,16 @@ def _cmd_skill(args) -> None:
         "list": skill_cmd.cmd_list,
         "remove": skill_cmd.cmd_remove,
         "update": skill_cmd.cmd_update,
+        "validate": skill_cmd.cmd_validate,
+        "sync-brain": skill_cmd.cmd_sync_brain,
     }[args.action]
     handler(args)
+
+
+def _cmd_experts(args) -> None:
+    from atlas_ai.commands import experts_cmd
+
+    {"list": experts_cmd.cmd_list, "show": experts_cmd.cmd_show, "install": experts_cmd.cmd_install}[args.action](args)
 
 
 def _cmd_spatialite(args) -> None:
@@ -875,7 +883,6 @@ def _cmd_memory(args) -> None:
 
 
 def _cmd_memory_search(args) -> None:
-    import asyncio
 
     from atlas_ai.brain.hooks import SOURCE_TYPES, search_memory_sync
 
@@ -1216,6 +1223,14 @@ def _cmd_doctor(_args) -> None:
     print(ux.ok(f"psql (PostGIS)  {psql}") if psql else ux.warn("psql (PostGIS)  no encontrado en PATH"))
     print(ux.ok("mod_spatialite  detectado") if spatialite_enabled()
           else ux.warn("mod_spatialite  no detectado"))
+
+    # --- Software GIS y puertos ---
+    from atlas_ai.commands import doctor_cmd
+
+    print(f"\n  {ux.bold('Software GIS y servicios')}")
+    for level, label, detail in doctor_cmd.run_checks():
+        line = f"{label:<18} {detail}"
+        print({"ok": ux.ok, "warn": ux.warn, "err": ux.err}[level](line))
 
     # --- Vault (Obsidian) ---
     print(f"\n  {ux.bold('Vault (Obsidian)')}")

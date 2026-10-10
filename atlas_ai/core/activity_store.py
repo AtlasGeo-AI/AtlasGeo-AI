@@ -22,6 +22,7 @@ from typing import Any
 from atlas_ai.paths import logs_dir
 
 EVENTS_FILENAME = "workflow_events.jsonl"
+USAGE_FILENAME = "tool_usage.json"   # contadores por herramienta; sobreviven a la rotacion del JSONL
 
 
 def events_path() -> Path:
@@ -36,11 +37,36 @@ class ActivityStore:
         self.max_bytes = max_bytes
         self._lock = threading.Lock()
 
+    @property
+    def usage_path(self) -> Path:
+        return self.path.with_name(USAGE_FILENAME)
+
+    def _bump_usage(self, event: dict[str, Any]) -> None:
+        """Acumula llamadas/ok/error/latencia por `servidor/tool` (llamar con el lock tomado)."""
+        p = event.get("payload") or {}
+        if event.get("name") != "tool_called" or not p.get("tool"):
+            return
+        key = f"{p.get('server', '?')}/{p['tool']}"
+        data: dict[str, Any] = {}
+        with contextlib.suppress(OSError, ValueError):
+            data = json.loads(self.usage_path.read_text(encoding="utf-8"))
+        row = data.setdefault(key, {"server": p.get("server", "?"), "tool": p["tool"],
+                                    "calls": 0, "ok": 0, "fail": 0, "total_ms": 0.0, "last": None})
+        row["calls"] += 1
+        row["ok" if p.get("success") else "fail"] += 1
+        row["total_ms"] = round(row["total_ms"] + float(p.get("duration_ms") or 0), 1)
+        row["last"] = str(event.get("ts", ""))
+        tmp = self.usage_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(self.usage_path)
+
     def append(self, event: dict[str, Any]) -> None:
         """Nunca lanza: la telemetria no debe romper una llamada de tool."""
         with contextlib.suppress(Exception):
             line = json.dumps(event, ensure_ascii=False, default=str)
             with self._lock:
+                with contextlib.suppress(Exception):
+                    self._bump_usage(event)
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with self.path.open("a", encoding="utf-8") as fh:
                     fh.write(line + "\n")
@@ -71,3 +97,20 @@ def read_events(path: Path | None = None, tail: int = 3000) -> list[dict[str, An
             if isinstance(obj, dict) and "name" in obj:
                 events.append(obj)
     return events
+
+
+def read_tool_usage(path: Path | None = None, limit: int = 40) -> list[dict[str, Any]]:
+    """Uso acumulado por herramienta (mas usadas primero). Nunca lanza."""
+    p = (Path(path) if path else events_path()).with_name(USAGE_FILENAME)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows = []
+    for row in data.values():
+        if not isinstance(row, dict):
+            continue
+        calls = int(row.get("calls") or 0)
+        rows.append({**row, "avg_ms": round(float(row.get("total_ms") or 0) / calls, 1) if calls else 0.0})
+    rows.sort(key=lambda r: (-r["calls"], r["tool"]))
+    return rows[:limit]

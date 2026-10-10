@@ -16,6 +16,17 @@ if not os.environ.get("ATLAS_AI_HOME"):
     atexit.register(shutil.rmtree, _PERFIL_TESTS, ignore_errors=True)
 
 
+# El cerebro BASE esta versionado en el repo y el modo "development" escribe ahi: sin esto, cada corrida de la
+# suite dejaba fixtures de tests (fuente_ok, skill_mala2...) en atlas_ai/brain_base/nodes.jsonl.
+if not os.environ.get("ATLAS_AI_BRAIN_BASE"):
+    _BASE_TESTS = tempfile.mkdtemp(prefix="atlas_brain_base_tests_")
+    _real = os.path.join(os.path.dirname(os.path.abspath(__file__)), "atlas_ai", "brain_base")
+    if os.path.isdir(_real):
+        shutil.copytree(_real, _BASE_TESTS, dirs_exist_ok=True)
+    os.environ["ATLAS_AI_BRAIN_BASE"] = _BASE_TESTS
+    atexit.register(shutil.rmtree, _BASE_TESTS, ignore_errors=True)
+
+
 @pytest.fixture(autouse=True)
 def _aislar_registro_de_workspaces(tmp_path_factory, monkeypatch):
     from atlas_ai.tools import config_store

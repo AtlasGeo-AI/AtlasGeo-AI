@@ -405,12 +405,13 @@ async def show_message(
 
 @mcp.tool()
 async def execute_code(code: str) -> dict:
-    from datetime import datetime
     """
     IMPORTANT: Do not use this tool without first validating the parameters with 'get_algorithm_tool', search_geoprocessing_tools.
 
     Execute arbitrary Python code inside the live QGIS environment.
     """
+    from datetime import datetime
+
     saved_msg = ""
     try:
         GENERATED_SCRIPTS_PATH.mkdir(parents=True, exist_ok=True)

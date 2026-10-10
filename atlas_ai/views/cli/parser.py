@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     mc_up = mc_sub.add_parser("update", help="Actualiza el repositorio clonado del MCP")
     mc_up.add_argument("name")
 
-    sk = sub.add_parser("skill", help="Gestiona skills: add/list/remove/update")
+    sk = sub.add_parser("skill", help="Gestiona skills: add/list/remove/update/validate/sync-brain")
     sk_sub = sk.add_subparsers(dest="action", required=True)
     sk_add = sk_sub.add_parser("add", help="Registra/copia una skill en ~/.atlasai/skills/")
     sk_add.add_argument("source", help="https://github.com/..., carpeta con SKILL.md o archivo .md")
@@ -96,10 +96,24 @@ def build_parser() -> argparse.ArgumentParser:
     sk_add.add_argument("--allow-risky", dest="allow_risky", action="store_true",
                         help="Permitir skills con hallazgos sospechosos (prompt-injection, scripts)")
     sk_sub.add_parser("list", help="Muestra skills de fábrica y personalizadas")
+    sk_val = sk_sub.add_parser("validate", help="Valida las skills de fabrica (fuentes, fechas, cifras citadas)")
+    sk_val.add_argument("path", nargs="?", default=None, help="Carpeta de skills (default: builtin_skills)")
+    sk_sub.add_parser("sync-brain", help="Sube las skills validas al cerebro (BASE en modo development)")
     sk_rm = sk_sub.add_parser("remove", help="Elimina la skill del perfil de usuario")
     sk_rm.add_argument("name")
     sk_up = sk_sub.add_parser("update", help="Sincroniza/actualiza la skill")
     sk_up.add_argument("name")
+
+    ex = sub.add_parser("experts", help="Agentes expertos por software/area: list | install | show")
+    ex_sub = ex.add_subparsers(dest="action", required=True)
+    ex_sub.add_parser("list", help="Plantel de expertos con estado y MCPs/skills")
+    ex_show = ex_sub.add_parser("show", help="Muestra el agente generado de un experto")
+    ex_show.add_argument("id", help="p. ej. atlas-lidar")
+    ex_inst = ex_sub.add_parser("install", help="Genera los agentes para el cliente LLM")
+    ex_inst.add_argument("--client", choices=["claude", "generic"], default="claude")
+    ex_inst.add_argument("--scope", choices=["project", "user"], default="project",
+                         help="claude: .claude/agents del repo (project) o ~/.claude/agents (user)")
+    ex_inst.add_argument("--only", default=None, help="ids separados por coma")
 
     sp = sub.add_parser("spatialite", help="Gestiona archivos SpatiaLite/GeoPackage: add/list/remove")
     sp_sub = sp.add_subparsers(dest="action", required=True)
@@ -222,10 +236,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     mem = sub.add_parser("memory", help="Busca y guarda notas en el cerebro de AtlasAI")
     mem_sub = mem.add_subparsers(dest="action", required=True)
-    mem_search = mem_sub.add_parser("search", help="Busca en la memoria (scripts/logs/memoria/docs/learning)")
+    mem_search = mem_sub.add_parser("search", help="Busca en la memoria (scripts/logs/memoria/docs/skills/learning)")
     mem_search.add_argument("query", help="Texto a buscar")
     mem_search.add_argument("--sources", default=None,
-                            help="Fuentes separadas por coma: scripts,logs,memoria,docs,learning (default: todas)")
+                            help="Fuentes separadas por coma: scripts,logs,memoria,docs,skills,learning (default: todas)")
     mem_search.add_argument("--limit", type=int, default=10, help="Número máximo de resultados (default 10)")
     mem_save = mem_sub.add_parser("save", help="Guarda una nota libre en AtlasAI/Memoria/ del vault activo")
     mem_save.add_argument("nota", help="Texto de la nota")

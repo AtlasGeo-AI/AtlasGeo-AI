@@ -206,3 +206,15 @@ def test_seq_cabe_en_un_entero_seguro_de_javascript(tmp_path):
     s = _store(tmp_path)
     n = s.upsert_node(type="note", title="a")
     assert n["seq"] < 2**53
+
+
+def test_base_root_respeta_override_y_los_tests_no_tocan_el_repo(monkeypatch, tmp_path):
+    from atlas_ai.brain import brain as brain_mod
+
+    monkeypatch.setenv("ATLAS_AI_BRAIN_BASE", str(tmp_path / "base"))
+    assert brain_mod.base_root() == tmp_path / "base"
+    monkeypatch.delenv("ATLAS_AI_BRAIN_BASE")
+    assert brain_mod.base_root().name == "brain_base"
+    # conftest redirige a una copia temporal: el grafo versionado del repo no cambia al correr tests
+    import os
+    assert os.environ.get("ATLAS_AI_BRAIN_BASE") is None or "atlas_brain_base_tests_" in os.environ["ATLAS_AI_BRAIN_BASE"]

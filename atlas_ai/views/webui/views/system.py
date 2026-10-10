@@ -114,6 +114,10 @@ def render(state: dict[str, Any]) -> str:
 
 <div class="grid">
   <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
+</div>
+<details class="card fold" style="margin-top:16px">
+  <summary><h3>Integraciones opcionales · notas externas y Obsidian</h3></summary>
+<div class="grid" style="margin-top:12px">
   <div class="card"><h3>Notas externas (opcional)</h3>
     <p class="sub">Conecta una carpeta de tus apuntes en Markdown (p. ej. tu bóveda de Obsidian) para que Atlas
        pueda <b>consultarla</b>. Es solo lectura: Atlas nunca la modifica ni la copia. El cerebro de Atlas
@@ -132,6 +136,7 @@ def render(state: dict[str, Any]) -> str:
     </form>
     <div class="wrap-gap" style="margin-top:14px">{ob_html}</div></div>
 </div>
+</details>
 <div class="card" style="margin-top:16px"><h3>Mantenimiento</h3>
   <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
     <button class="primary" data-job="install-deps">Instalar dependencias (uv sync)</button>

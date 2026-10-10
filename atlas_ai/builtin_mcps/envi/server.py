@@ -282,6 +282,7 @@ _LOOP_PRO = """pro atlas_envi_gui, nm
     catch, /cancel
     printf, u, 'ERR' + string(9b) + !error_state.msg + ' ' + !error_state.sys_msg
   endif else begin
+    if not obj_valid(e) then e = ENVI()
     path_cache, /clear
     resolve_routine, nm
     call_procedure, nm, e, u
@@ -362,6 +363,11 @@ class _Session:
         if self.alive():
             return None
         self.stop()
+        others = _other_envi_instances()
+        if others:
+            pids = ", ".join(f"{o['name']} (PID {o['pid']})" for o in others)
+            return (f"Ya hay otra instancia de ENVI abierta: {pids}. ENVI solo admite una sesion por licencia: "
+                    "cierrala (o usa esa sesion) y vuelve a intentar.")
         box = Path(tempfile.mkdtemp(prefix="atlas_envi_session_"))
         bx = str(box).replace("\\", "/")
         (box / "atlas_envi_loop.pro").write_text(_LOOP_PRO.replace("{box}", bx), encoding="utf-8")
@@ -412,6 +418,28 @@ class _Session:
             self.box = None
 
 
+_ENVI_PROCS = ("envi.exe", "envi_idl.exe", "envi_classic.exe")
+
+
+def _other_envi_instances() -> list[dict[str, Any]]:
+    """Procesos de ENVI que NO son los de esta sesion (ENVI solo admite una sesion por licencia)."""
+    if os.name != "nt":
+        return []
+    try:
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                             errors="replace", timeout=15,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    mine = {_SESSION.gui.pid} if _SESSION.gui is not None and _SESSION.gui.poll() is None else set()
+    found = []
+    for line in out.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) >= 2 and parts[0].lower() in _ENVI_PROCS and parts[1].isdigit() and int(parts[1]) not in mine:
+            found.append({"name": parts[0], "pid": int(parts[1])})
+    return found
+
+
 _SESSION = _Session()
 atexit.register(_SESSION.stop)
 
@@ -438,10 +466,15 @@ def _run_body(exe: Path, pro_name: str, body: list[str], timeout: float, gui: bo
         pro_name = "dsp_" + pro_name.split("_", 1)[1]
     t0 = time.time()
     with _RUN_LOCK:
-        err = _SESSION.ensure(exe)
-        if err:
-            return {"error": err}
-        res = _SESSION.request(pro_name, _session_pro(pro_name, body), timeout)
+        for attempt in (1, 2):
+            err = _SESSION.ensure(exe)
+            if err:
+                return {"error": err}
+            res = _SESSION.request(pro_name, _session_pro(pro_name, body), timeout)
+            if isinstance(res, str) and "se cerro durante la tarea" in res and attempt == 1:
+                log.warning("[envi] la sesion se cerro durante el pedido; se reabre y se reintenta una vez")
+                continue
+            break
     if isinstance(res, str):
         return {"error": res}
     return {"lines": res, "elapsed_s": round(time.time() - t0, 1), "stderr": ""}
@@ -492,7 +525,10 @@ def _check_impl() -> dict[str, Any]:
         "runner": str(exe),
         "tasks_in_catalog": len(cat),
         "task_dirs": [str(d) for d in _task_dirs(exe)],
-        "note": "Cada ejecucion arranca ENVI headless (~25-30 s). Si falla, revisa la licencia en Harris License Administrator.",
+        "session_open": _SESSION.alive(),
+        "other_instances": _other_envi_instances(),
+        "note": "ENVI se abre una vez (~30 s) y se reutiliza; solo admite una sesion por licencia. "
+                "Si falla, revisa la licencia en Harris License Administrator.",
     }
 
 
@@ -767,7 +803,20 @@ async def envi_open_session() -> dict[str, Any]:
         with _RUN_LOCK:
             was = _SESSION.alive()
             e = _SESSION.ensure(exe)
-        return {"error": e} if e else {"status": "ok", "already_open": was}
+        if e:
+            return {"error": e}
+        # Comprobacion real: el proceso puede estar vivo con la ventana cerrada (objeto ENVI invalido);
+        # el bucle lo recrea antes de ejecutar, asi que esta llamada tambien lo repara.
+        probe = _run_body(exe, f"req_{uuid.uuid4().hex[:10]}",
+                          ["  printf, u, 'OUT'+tab+'valid'+tab+strtrim(string(fix(obj_valid(e))),2)"], 120.0, gui=True)
+        if "error" in probe:
+            return {"status": "error", **probe}
+        outs, err, done = _parse_lines(probe["lines"])
+        valid = str(outs.get("valid", "0")) == "1"
+        if err or not done or not valid:
+            return {"status": "error", "error": err or "ENVI esta abierto pero su objeto no es valido; "
+                    "usa envi_close_session y vuelve a abrir."}
+        return {"status": "ok", "already_open": was, "envi_valid": True}
 
     return await asyncio.to_thread(_open)
 
