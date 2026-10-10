@@ -21,6 +21,7 @@ from atlas_ai.views.cli import ux  # noqa: E402
 from atlas_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_add_workspace,
     _cmd_arcgis,
+    _cmd_experts,
     _cmd_brains,
     _cmd_detect,
     _cmd_doctor,
@@ -71,6 +72,7 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "workspace": _cmd_workspace,
         "lidar": _cmd_lidar,
         "arcgis": _cmd_arcgis,
+        "experts": _cmd_experts,
         "update": _cmd_update,
         "ui": _cmd_ui,
         "memory": _cmd_memory,

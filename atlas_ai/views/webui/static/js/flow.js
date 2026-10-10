@@ -57,52 +57,96 @@ class FlowView {
 
   label(n) { return n === '__local__' ? 'gateway·local' : n; }
 
-  build(names) {
+  // ---- posiciones (arrastrables, guardadas por nombre en localStorage) ----
+  loadPos() {
+    try { return JSON.parse(localStorage.getItem('flow:pos') || '{}') || {}; } catch (e) { return {}; }
+  }
+  savePos() {
+    try { localStorage.setItem('flow:pos', JSON.stringify(this.saved)); } catch (e) { /* noop */ }
+  }
+  linkPaths(name) {
+    const g = this.geo, h = g.hub, n = g.nodes[name], cy = n.y + g.cardH / 2;
+    return {
+      out: `M${h.x + 62},${h.y} C${h.x + 150},${h.y} ${n.x - 90},${cy} ${n.x},${cy}`,
+      back: `M${n.x},${cy} C${n.x - 90},${cy} ${h.x + 150},${h.y} ${h.x + 62},${h.y}`,
+    };
+  }
+  llmPaths() {
+    const g = this.geo;
+    return { go: `M${g.llm.x + 46},${g.llm.y} L${g.hub.x - 62},${g.hub.y}`, back: `M${g.hub.x - 62},${g.hub.y} L${g.llm.x + 46},${g.llm.y}` };
+  }
+  applyPaths(name) {
+    const set = (id, d) => { const el = this.svg.querySelector('#' + id); if (el) el.setAttribute('d', d); };
+    if (name === undefined) {            // todo (se movio el hub)
+      const l = this.llmPaths(); set('e-lg', l.go); set('e-gl', l.back);
+      this.names.forEach((nm, i) => { const q = this.linkPaths(nm); set('e-g-' + i, q.out); set('e-b-' + i, q.back); });
+    } else if (name === '__llm__') {
+      const l = this.llmPaths(); set('e-lg', l.go); set('e-gl', l.back);
+    } else {
+      const i = this.names.indexOf(name), q = this.linkPaths(name);
+      set('e-g-' + i, q.out); set('e-b-' + i, q.back);
+    }
+  }
+
+  build(names, entering) {
     const W = 850, slot = 78, H = Math.max(380, names.length * slot + 60);
     const lx = 90, gx = 350, sx = 560, cy = H / 2;
     const cardW = 250, cardH = 58;
-    this.geo = { W, H, lx, gx, sx, cy, cardW, cardH, ys: {} };
+    this.saved = this.loadPos();
+    const clampX = (x) => Math.max(8, Math.min(W - cardW - 8, x));
+    const clampY = (y) => Math.max(8, Math.min(H - cardH - 8, y));
+    const nodes = {};
+    names.forEach((name, i) => {
+      const dy = names.length === 1 ? cy - cardH / 2 : 60 + i * slot + (H - 60 - names.length * slot) / 2 - 8;
+      const sv = this.saved['n:' + name];
+      nodes[name] = sv ? { x: clampX(sv.x), y: clampY(sv.y) } : { x: sx, y: dy };
+    });
+    const sl = this.saved.llm, sh = this.saved.hub;
+    this.geo = {
+      W, H, cardW, cardH, nodes,
+      llm: sl ? { x: Math.max(50, Math.min(W - 50, sl.x)), y: Math.max(50, Math.min(H - 50, sl.y)) } : { x: lx, y: cy },
+      hub: sh ? { x: Math.max(80, Math.min(W - 80, sh.x)), y: Math.max(80, Math.min(H - 80, sh.y)) } : { x: gx, y: cy },
+    };
+    const g = this.geo;
     let defs = `
       <defs>
         <filter id="fglow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
         <filter id="fsoft" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
-        <linearGradient id="fcard" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1c2540"/><stop offset="1" stop-color="#121a2e"/></linearGradient>
-        <radialGradient id="fhub" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#1f3a5f"/><stop offset="1" stop-color="#0f1a30"/></radialGradient>
-        <pattern id="fgrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="rgba(137,206,255,.05)" stroke-width="1"/></pattern>
+        <linearGradient id="fcard" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d2250"/><stop offset="1" stop-color="#10142b"/></linearGradient>
+        <radialGradient id="fhub" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#33307a"/><stop offset="1" stop-color="#0f1230"/></radialGradient>
+        <pattern id="fgrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="rgba(157,140,255,.07)" stroke-width="1"/></pattern>
       </defs>`;
     let body = `<rect width="${W}" height="${H}" fill="url(#fgrid)"/>`;
 
     // enlaces (visibles + rutas invisibles de vuelta para los paquetes)
-    const lg = `M${lx + 46},${cy} L${gx - 62},${cy}`, gl = `M${gx - 62},${cy} L${lx + 46},${cy}`;
-    body += `<path id="e-lg" d="${lg}" class="flow-beam" data-edge="llm"/><path id="e-gl" d="${gl}" fill="none" stroke="none"/>`;
+    const lp = this.llmPaths();
+    body += `<path id="e-lg" d="${lp.go}" class="flow-beam" data-edge="llm"/><path id="e-gl" d="${lp.back}" fill="none" stroke="none"/>`;
     names.forEach((name, i) => {
-      const y = names.length === 1 ? cy : 60 + i * slot + cardH / 2 - 8 + (H - 60 - names.length * slot) / 2;
-      this.geo.ys[name] = y;
-      const out = `M${gx + 62},${cy} C${gx + 150},${cy} ${sx - 90},${y} ${sx},${y}`;
-      const back = `M${sx},${y} C${sx - 90},${y} ${gx + 150},${cy} ${gx + 62},${cy}`;
-      body += `<path id="e-g-${i}" d="${out}" class="flow-beam" data-edge="${i}"/><path id="e-b-${i}" d="${back}" fill="none" stroke="none"/>`;
+      const q = this.linkPaths(name);
+      body += `<path id="e-g-${i}" d="${q.out}" class="flow-beam" data-edge="${i}"/><path id="e-b-${i}" d="${q.back}" fill="none" stroke="none"/>`;
     });
 
     // LLM
-    body += `<g class="flow-llm" transform="translate(${lx},${cy})">
+    body += `<g class="flow-llm fdrag" data-drag="__llm__" transform="translate(${g.llm.x},${g.llm.y})">
       <circle r="46" class="flow-llm-halo" filter="url(#fsoft)"/>
-      <circle r="40" fill="url(#fhub)" stroke="#89ceff" stroke-width="2"/>
-      <g transform="translate(-14,-22) scale(1.15)" class="flow-glyph" stroke="#89ceff">${FLOW_GLYPHS.llm}</g>
+      <circle r="40" fill="url(#fhub)" stroke="#3dd9f5" stroke-width="2"/>
+      <g transform="translate(-14,-22) scale(1.15)" class="flow-glyph" stroke="#3dd9f5">${FLOW_GLYPHS.llm}</g>
       <text y="30" text-anchor="middle" class="flow-t1">LLM</text></g>`;
 
     // Gateway (hexágono con anillo giratorio)
     const hex = (r) => [0, 1, 2, 3, 4, 5].map(k => `${(Math.cos(Math.PI / 3 * k + Math.PI / 6) * r).toFixed(1)},${(Math.sin(Math.PI / 3 * k + Math.PI / 6) * r).toFixed(1)}`).join(' ');
-    body += `<g class="flow-hub" transform="translate(${gx},${cy})">
+    body += `<g class="flow-hub fdrag" data-drag="__hub__" transform="translate(${g.hub.x},${g.hub.y})">
       <polygon points="${hex(66)}" class="flow-hub-halo" filter="url(#fsoft)"/>
       <polygon points="${hex(70)}" class="flow-hub-ring"/>
-      <polygon points="${hex(58)}" fill="url(#fhub)" stroke="#4be277" stroke-width="2.2"/>
+      <polygon points="${hex(58)}" fill="url(#fhub)" stroke="#9d8cff" stroke-width="2.2"/>
       <text y="-4" text-anchor="middle" class="flow-t1">GATEWAY</text>
       <text y="14" text-anchor="middle" class="flow-t3" id="flow-hub-sub">Atlas</text></g>`;
 
     // MCP
     names.forEach((name, i) => {
-      const y = this.geo.ys[name], kind = flowKind(name), accent = FLOW_ACCENT[kind];
-      body += `<g class="fnode idle" id="n-${i}" transform="translate(${sx},${y - cardH / 2})" style="--acc:${accent}">
+      const n = nodes[name], kind = flowKind(name), accent = FLOW_ACCENT[kind];
+      const enter = entering && entering.has(name) ? ' enter' : '';
+      body += `<g class="fnode idle fdrag${enter}" data-drag="${esc(name)}" id="n-${i}" transform="translate(${n.x},${n.y})" style="--acc:${accent}">
         <rect width="${cardW}" height="${cardH}" rx="14" class="fnode-halo" filter="url(#fsoft)"/>
         <rect width="${cardW}" height="${cardH}" rx="14" class="fnode-card"/>
         <rect x="10" y="10" width="38" height="38" rx="10" class="fnode-badge"/>
@@ -120,11 +164,63 @@ class FlowView {
     });
     streams += `</g><g id="flow-shots"></g>`;
 
-    this.box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="flow-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo LLM, gateway y MCP">${defs}${body}${streams}</svg>` +
+    this.box.innerHTML =
+      `<div class="flow-tools"><span class="flow-hint">Arrastra cualquier nodo · un MCP nuevo aparece solo</span>` +
+      `<button class="ghost sm" data-flow="reset" title="Volver a la disposición automática">Reordenar</button></div>` +
+      `<svg viewBox="0 0 ${W} ${H}" class="flow-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo LLM, gateway y MCP">${defs}${body}${streams}</svg>` +
       `<div class="flow-legend"><span><i style="background:${FLOW_COLORS.run}"></i>ejecutando</span><span><i style="background:${FLOW_COLORS.ok}"></i>respuesta ok</span><span><i style="background:${FLOW_COLORS.fail}"></i>error</span><span><i style="background:${FLOW_COLORS.down}"></i>caído</span></div>`;
     this.svg = this.box.querySelector('svg');
     this.names = names;
     this.state = {};
+    this.bindDrag();
+    const rb = this.box.querySelector('[data-flow="reset"]');
+    if (rb) rb.addEventListener('click', () => {
+      this.saved = {}; this.savePos(); this.build(names, null); this.seen = null;
+    });
+  }
+
+  bindDrag() {
+    const svg = this.svg, g = this.geo;
+    let cur = null;
+    const toSvg = (e) => {
+      const m = svg.getScreenCTM();
+      if (!m) return { x: 0, y: 0 };
+      const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+      return pt.matrixTransform(m.inverse());
+    };
+    svg.addEventListener('pointerdown', (e) => {
+      const el = e.target.closest('.fdrag');
+      if (!el) return;
+      const id = el.dataset.drag, p = toSvg(e);
+      const pos = id === '__llm__' ? g.llm : id === '__hub__' ? g.hub : g.nodes[id];
+      if (!pos) return;
+      cur = { id, el, dx: p.x - pos.x, dy: p.y - pos.y, pos };
+      el.classList.add('dragging');
+      try { svg.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+      e.preventDefault();
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!cur) return;
+      const p = toSvg(e);
+      let x = p.x - cur.dx, y = p.y - cur.dy;
+      if (cur.id === '__llm__') { x = Math.max(50, Math.min(g.W - 50, x)); y = Math.max(50, Math.min(g.H - 50, y)); }
+      else if (cur.id === '__hub__') { x = Math.max(80, Math.min(g.W - 80, x)); y = Math.max(80, Math.min(g.H - 80, y)); }
+      else { x = Math.max(8, Math.min(g.W - g.cardW - 8, x)); y = Math.max(8, Math.min(g.H - g.cardH - 8, y)); }
+      cur.pos.x = x; cur.pos.y = y;
+      cur.el.setAttribute('transform', `translate(${x},${y})`);
+      this.applyPaths(cur.id === '__hub__' ? undefined : cur.id);
+    });
+    const end = (e) => {
+      if (!cur) return;
+      cur.el.classList.remove('dragging');
+      const key = cur.id === '__llm__' ? 'llm' : cur.id === '__hub__' ? 'hub' : 'n:' + cur.id;
+      this.saved[key] = { x: Math.round(cur.pos.x), y: Math.round(cur.pos.y) };
+      this.savePos();
+      try { svg.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+      cur = null;
+    };
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
   }
 
   shot(pathIds, color, delayStep = 0.95) {
@@ -147,7 +243,13 @@ class FlowView {
     const names = Object.keys(d.backends || {}).sort();
     if (!names.length) { this.box.innerHTML = ''; this.key = ''; return; }
     const key = names.join('|');
-    if (key !== this.key) { this.build(names); this.key = key; this.seen = null; }
+    if (key !== this.key) {
+      const prev = this.key ? new Set(this.key.split('|')) : null;
+      const fresh = prev ? new Set(names.filter(n => !prev.has(n))) : null;
+      this.build(names, fresh);
+      this.key = key; this.seen = null;
+      if (fresh && fresh.size && typeof toast === 'function') toast('Nuevo MCP conectado: ' + [...fresh].join(', '));
+    }
 
     const running = {};
     for (const r of (d.running || [])) (running[r.server] = running[r.server] || []).push(r);
@@ -181,7 +283,7 @@ class FlowView {
       if (run) anyRun = true;
       totalCalls += (info.calls && info.calls.total) || 0;
       const g = this.svg.querySelector('#n-' + i);
-      if (g && this.state[name] !== st) { g.setAttribute('class', 'fnode ' + st); this.state[name] = st; }
+      if (g && this.state[name] !== st) { g.classList.remove('idle', 'run', 'ok', 'fail', 'down'); g.classList.add(st); this.state[name] = st; }
       const sub = this.svg.querySelector('#ns-' + i);
       if (sub) {
         let txt;

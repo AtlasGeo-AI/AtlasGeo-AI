@@ -27,7 +27,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 def test_all_views_registered():
     keys = [v["key"] for v in registry.all_views()]
     for expected in ("dashboard", "skills", "mcps", "databases", "files",
-                     "workspaces", "projects", "graphify", "system"):
+                     "workspaces", "graphify", "system"):
         assert expected in keys
 
 
@@ -400,14 +400,13 @@ def test_views_include_filters_and_edit_buttons():
 
     state = console.state()
     for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills"),
-                       ("mcps", "tbl-mcps"), ("databases", "tbl-sdbs"),
-                       ("projects", "tbl-projects")):
+                       ("mcps", "tbl-mcps"), ("databases", "tbl-sdbs")):
         html = registry.render(key, state)
         assert f'data-filter="#{table}"' in html
     # Databases también tiene el filtro de PostGIS
     assert 'data-filter="#tbl-pgs"' in registry.render("databases", state)
     for key, tpl in (("workspaces", "edit-workspace"), ("databases", "edit-spatial-db"),
-                     ("databases", "edit-postgis"), ("projects", "edit-project")):
+                     ("databases", "edit-postgis")):
         html = registry.render(key, state)
         assert f'data-edit-tpl="{tpl}"' in html
     # Skills y MCPs NO exponen botón/plantilla de edición
@@ -537,3 +536,60 @@ def test_estaticos_se_revalidan_siempre():
 
     r = TestClient(server.app).get("/static/js/app.js")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
+# ---- Seguridad local (Host / Origin) ---------------------------------------
+def test_security_check_request_unit():
+    from atlas_ai.views.webui.security import check_request
+
+    assert check_request("127.0.0.1:8787", "GET") is None
+    assert check_request("localhost:8787", "POST", origin="http://localhost:8787") is None
+    assert check_request("[::1]:8787", "GET") is None
+    assert "Host" in check_request("evil.example.com", "GET")             # DNS rebinding
+    assert "Host" in check_request("127.0.0.1.evil.com:8787", "GET")
+    assert "Origin" in check_request("127.0.0.1:8787", "POST", origin="https://evil.example.com")
+    assert "cross-site" in check_request("127.0.0.1:8787", "POST", sec_fetch_site="cross-site")
+    assert check_request("127.0.0.1:8787", "POST") is None                 # curl/CLI sin Origin
+
+
+def test_server_rechaza_host_y_origin_ajenos():
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui.server import app
+
+    c = TestClient(app)
+    assert c.get("/api/views").status_code == 200
+    assert c.get("/api/views", headers={"host": "evil.example.com"}).status_code == 403
+    r = c.post("/api/action", json={"kind": "x"}, headers={"origin": "https://evil.example.com"})
+    assert r.status_code == 403
+
+
+def test_dashboard_ofrece_perfil_de_mcps_y_ya_no_duplica_acciones(monkeypatch):
+    from atlas_ai.views.webui.views import dashboard
+
+    monkeypatch.setattr(dashboard, "gateway_activity",
+                        lambda: {"backends": {"qgis": {"status": "up"}, "envi": {"status": "down"}}})
+    html = registry.render("dashboard", {"use_mcps": ["qgis"], "skills": [], "mcps": []})
+    assert 'data-kind="use-mcps"' in html and 'value="qgis" checked' in html
+    assert 'value="envi"' in html and 'value="envi" checked' not in html      # solo qgis activo
+    assert "graphify-update" not in html and "install-deps" not in html        # sin acciones repetidas
+    assert "Proyectos" not in html
+
+
+def test_gateway_activity_incluye_uso(monkeypatch, tmp_path):
+    from atlas_ai.tools import gateway_activity as ga
+
+    monkeypatch.setattr(ga, "read_events", lambda: [])
+    monkeypatch.setattr(ga, "read_tool_usage", lambda: [{"tool": "ping", "server": "qgis", "calls": 3}])
+    monkeypatch.setattr(ga, "_from_log", lambda n=1000: {"backends": {}, "activity": []})
+    assert ga.gateway_activity()["usage"][0]["tool"] == "ping"
+
+
+def test_dashboard_muestra_el_plantel_de_expertos(monkeypatch):
+    from atlas_ai.views.webui.views import dashboard
+
+    monkeypatch.setattr(dashboard, "gateway_activity", lambda: {"backends": {}})
+    html = registry.render("dashboard", {"skills": [], "mcps": []})
+    assert "Agentes expertos" in html
+    for eid in ("atlas-lidar", "atlas-teledeteccion", "atlas-sig", "atlas-datos", "atlas-fotogrametria"):
+        assert eid in html

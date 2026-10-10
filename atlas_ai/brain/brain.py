@@ -19,13 +19,22 @@
 from __future__ import annotations
 
 import time
+import os
 from pathlib import Path
 from typing import Any, Iterable
 
 from atlas_ai.brain.store import GraphStore, slugify
 
 
+ENV_BRAIN_BASE = "ATLAS_AI_BRAIN_BASE"
+
+
 def base_root() -> Path:
+    """Raiz del grafo BASE. `ATLAS_AI_BRAIN_BASE` la redirige (los tests usan una copia temporal
+    para no ensuciar el cerebro versionado del repo)."""
+    override = os.environ.get(ENV_BRAIN_BASE, "").strip()
+    if override:
+        return Path(override)
     return Path(__file__).resolve().parent.parent / "brain_base"
 
 

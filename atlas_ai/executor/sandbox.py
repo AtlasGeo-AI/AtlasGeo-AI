@@ -108,12 +108,12 @@ def _posix_preexec_fn(cpu_seconds: float, memory_mb: int):
         try:
             cpu = max(1, int(cpu_seconds))
             resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-        except Exception:
+        except (ValueError, OSError):   # limite no soportado por el SO: el script corre sin ese tope
             pass
         try:
             mem_bytes = max(1, memory_mb) * 1024 * 1024
             resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-        except Exception:
+        except (ValueError, OSError):
             pass
 
     return _apply

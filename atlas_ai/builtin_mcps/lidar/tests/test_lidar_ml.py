@@ -453,7 +453,6 @@ def test_dem_clean_flattens_building_traces_and_leaves_the_rest_untouched():
     count[ring] = 1
     fixed, st = dem_clean.clean_object_traces(dem, count, res)
     assert st["objects"] == 1
-    zone = ndi_mask = hole | ring
     assert np.abs(fixed - plane)[hole].max() < 0.05                       # dentro de la huella: el plano real
     assert np.abs(fixed - plane)[ring].max() < 0.05                       # el escalón del borde también desaparece
     far = ~((xx > 36) & (xx < 54) & (yy > 42) & (yy < 58))

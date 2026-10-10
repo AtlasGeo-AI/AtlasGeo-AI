@@ -45,8 +45,13 @@ def render(state: dict[str, Any]) -> str:
   <p class="sub">Validación de scripts, reportes y demás trabajos con seguimiento paso a paso.</p>
   <div id="workflow-jobs"></div>
 </div>
-<div class="card">
+<div class="card" style="margin-bottom:16px">
   <h3>Actividad reciente</h3>
   <div id="workflow-activity"></div>
+</div>
+<div class="card">
+  <h3>Uso de herramientas</h3>
+  <p class="sub">Acumulado desde que el gateway empezó a registrar: qué se usa de verdad, cuánto tarda y cuánto falla.</p>
+  <div id="workflow-usage"></div>
 </div>
 """

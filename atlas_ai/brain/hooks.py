@@ -21,6 +21,7 @@ SOURCE_TYPES: dict[str, list[str]] = {
     "logs": ["job", "report"],
     "memoria": ["lesson", "error", "note", "concept"],
     "docs": ["doc", "note"],
+    "skills": ["skill"],
     "learning": [],
     "external": [],
 }

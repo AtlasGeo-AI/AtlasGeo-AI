@@ -9,8 +9,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
 </head>
 <body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 <!-- SideNavBar (Shared Component) -->
 <aside>
   <div class="brand">
@@ -29,7 +31,7 @@
   <header class="topbar">
     <div class="search-wrap">
       <span class="material-symbols-outlined">search</span>
-      <input id="global-search" placeholder="Search systems..." autocomplete="off">
+      <input id="global-search" placeholder="Buscar en Atlas…  ( / )" autocomplete="off">
       <div class="search-drop" id="search-drop" hidden></div>
     </div>
     <!-- Telemetry -->
@@ -55,6 +57,7 @@
       <p class="crumb" id="view-crumb">System / Overview</p>
       <h1 class="view-title" id="view-title">Panel de control</h1>
     </div>
+    <div class="tabs" id="tabs" role="tablist" hidden></div>
     <div id="view">Cargando…</div>
   </main>
 </div>
@@ -87,5 +90,6 @@
 <script src="/static/js/flow.js"></script>
 <script src="/static/js/lidar3d.js"></script>
 <script src="/static/js/app.js"></script>
+<script src="/static/js/ui.js"></script>
 </body>
 </html>

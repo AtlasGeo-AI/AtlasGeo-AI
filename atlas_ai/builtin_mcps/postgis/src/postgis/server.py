@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any, Dict, List, Literal, Optional
 
 import asyncpg
@@ -84,15 +85,37 @@ async def execute_read_query(query: str, limit: int = 50) -> str:
     return json.dumps(res, default=str, ensure_ascii=False)
 
 
+# Operaciones que destruyen bases/esquemas enteros o cambian la configuracion del servidor:
+# requieren confirmacion explicita (AGENTS.md: nada de DROP DATABASE sin confirmacion del usuario).
+_DESTRUCTIVE = re.compile(
+    r"\b(DROP\s+(DATABASE|SCHEMA|OWNED|ROLE|USER|EXTENSION)|ALTER\s+SYSTEM|TRUNCATE\s+.*?\bCASCADE\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def destructive_operation(query: str) -> Optional[str]:
+    """Devuelve la operacion destructiva detectada en `query` (sin comentarios), o None."""
+    clean = re.sub(r"--[^\n]*|/\*.*?\*/", " ", query, flags=re.DOTALL)
+    m = _DESTRUCTIVE.search(clean)
+    return " ".join(m.group(0).split()).upper() if m else None
+
+
 @mcp.tool()
-async def execute_write_query(query: str) -> str:
+async def execute_write_query(query: str, confirm_destructive: bool = False) -> str:
     """
     Permite al agente ejecutar cualquier consulta de ESCRITURA o DDL
     (INSERT, UPDATE, DELETE, CREATE TABLE, ALTER TABLE, DROP TABLE).
+
+    DROP DATABASE/SCHEMA/ROLE/EXTENSION, ALTER SYSTEM y TRUNCATE ... CASCADE solo se ejecutan con
+    `confirm_destructive=true`, y unicamente despues de que el USUARIO lo haya confirmado en el chat.
     """
     _query = query.strip().upper()
     if _query.startswith("SELECT") or _query.startswith("WITH"):
         return "Error: Usa 'execute_read_query' para operaciones de lectura."
+    op = destructive_operation(query)
+    if op and not confirm_destructive:
+        return (f"Error: operacion destructiva ({op}). Pidele confirmacion explicita al usuario y repite la "
+                "llamada con confirm_destructive=true.")
 
     res = await pg_execute(query, fetch_mode="status")
     return f"Resultado de ejecución: {res}"

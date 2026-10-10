@@ -163,18 +163,18 @@ class VaultManager:
         note_path.parent.mkdir(parents=True, exist_ok=True)
 
         lines = [
-            f"---",
+            "---",
             f"fecha: {_now()}",
             f"tarea: {task}",
             f"estado: {status}",
             f"tags: [{', '.join(tags or [])}]",
-            f"---",
-            f"",
+            "---",
+            "",
             f"# {task}",
-            f"",
-            f"## Resumen",
+            "",
+            "## Resumen",
             f"{summary}",
-            f"",
+            "",
         ]
         if sources:
             lines += ["## Fuentes", ""] + [f"- {s}" for s in sources] + [""]
@@ -235,13 +235,13 @@ class VaultManager:
 
         lines = [
             f"# {script_id}",
-            f"",
+            "",
             f"- servidor: `{server}`",
             f"- fecha: {_now()}",
             f"- ruta: `{script_path}`",
             f"- descripción: {description}",
             f"- dependencias: {', '.join(dependencies or [])}",
-            f"",
+            "",
         ]
         if code:
             lines += ["## Código", "", "```python", code.rstrip(), "```", ""]
@@ -302,7 +302,7 @@ class VaultManager:
         index = doc_dir / "_indice.md"
         idx_lines = [
             f"# {stem} — notas",
-            f"",
+            "",
             f"- [[{stem}]] — documento completo",
         ] + [f"- [[{i:02d}_{_slugify(t)[:48]}]] — {t}" for i, (t, _) in enumerate(sections, start=1)]
         index.write_text("\n".join(idx_lines) + "\n", encoding="utf-8")

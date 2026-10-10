@@ -58,20 +58,79 @@ function setPickLabel(el, path) {
 }
 
 /* ----------------------------- Navegación -------------------------------- */
+// 14 pestañas -> pocos grupos con sub-pestañas. Las vistas siguen siendo las del
+// servidor (/api/views); un MCP/vista nueva que no esté aquí cae solo en "Otros".
+const NAV_GROUPS = [
+  { id: 'home', label: 'Inicio', views: ['dashboard', 'workflow'] },
+  { id: 'know', label: 'Conocimiento',      views: ['brain', 'graphify', 'skills'] },
+  { id: 'work', label: 'Trabajo',           views: ['workspaces', 'files'] },
+  { id: 'data', label: 'Datos',  views: ['databases', 'lidar', 'reports'] },
+  { id: 'infra', label: 'Infraestructura',  views: ['mcps', 'system'] },
+];
+const TAB_LABELS = {
+  dashboard: 'Panel', workflow: 'Workflow en vivo', brain: 'Cerebro', graphify: 'Grafo',
+  skills: 'Skills', workspaces: 'Workspaces', files: 'Archivos',
+  databases: 'Bases de datos', lidar: 'LiDAR', reports: 'Reportes', mcps: 'Servidores MCP', system: 'Sistema',
+};
+let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
+
+function resolveGroups() {
+  const byKey = Object.fromEntries(views.map(v => [v.key, v]));
+  const used = new Set();
+  navGroups = NAV_GROUPS.map(g => {
+    const vs = g.views.map(k => byKey[k]).filter(Boolean);
+    vs.forEach(v => used.add(v.key));
+    return { ...g, views: vs, icon: vs[0] ? vs[0].icon : '' };
+  }).filter(g => g.views.length);
+  const rest = views.filter(v => !used.has(v.key));
+  if (rest.length) navGroups.push({ id: 'other', label: 'Otros', views: rest, icon: rest[0].icon });
+}
+function groupOf(key) { return navGroups.find(g => g.views.some(v => v.key === key)); }
+
 async function buildNav() {
   views = await api('/api/views');
-  $('#nav').innerHTML = views.map(v =>
-    `<button class="nav-item" data-v="${esc(v.key)}">${v.icon}<span>${esc(v.label)}</span></button>`).join('');
+  resolveGroups();
+  $('#nav').innerHTML = navGroups.map(g =>
+    `<button class="nav-item" data-g="${esc(g.id)}" title="${esc(g.views.map(v => TAB_LABELS[v.key] || v.label).join(' · '))}">` +
+    `${g.icon}<span>${esc(g.label)}</span><em class="nav-count">${g.views.length > 1 ? g.views.length : ''}</em></button>`).join('');
   document.querySelectorAll('nav .nav-item').forEach(b => b.addEventListener('click', () => {
-    loadView(b.dataset.v);
+    const g = navGroups.find(x => x.id === b.dataset.g);
+    if (!g) return;
+    const cur = localStorage.getItem('view');
+    // vuelve a la última pestaña usada de ese grupo; si no, a la primera
+    const last = localStorage.getItem('tab:' + g.id);
+    const key = g.views.some(v => v.key === last) ? last : g.views[0].key;
+    loadView(g.views.some(v => v.key === cur) ? cur : key);
   }));
+}
+
+function renderTabs(key) {
+  const bar = $('#tabs');
+  if (!bar) return;
+  const g = groupOf(key);
+  if (!g || g.views.length < 2) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.hidden = false;
+  bar.innerHTML = g.views.map(v =>
+    `<button class="tab${v.key === key ? ' on' : ''}" data-v="${esc(v.key)}">${esc(TAB_LABELS[v.key] || v.label)}</button>`).join('') +
+    '<i class="tab-ink"></i>';
+  bar.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => loadView(t.dataset.v)));
+  const on = bar.querySelector('.tab.on'), ink = bar.querySelector('.tab-ink');
+  if (on && ink) { ink.style.width = on.offsetWidth + 'px'; ink.style.transform = `translateX(${on.offsetLeft}px)`; }
 }
 
 function setViewMeta(key, crumb) {
   const v = views.find(x => x.key === key) || {};
+  const g = groupOf(key);
   $('#view-title').textContent = v.title || key;
-  $('#view-crumb').textContent = v.crumb || '';
-  $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', n.dataset.v === key));
+  $('#view-crumb').textContent = (g && g.views.length > 1 ? g.label + ' / ' : '') + (v.crumb || '');
+  $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', !!g && n.dataset.g === g.id));
+  if (g) localStorage.setItem('tab:' + g.id, key);
+  renderTabs(key);
+}
+
+function savedView() {
+  const k = localStorage.getItem('view');
+  return views.some(v => v.key === k) ? k : 'dashboard';   // vistas retiradas (map, projects) -> dashboard
 }
 
 async function loadView(key, silent) {
@@ -567,7 +626,7 @@ async function uploadFiles(items) {
 
 /* ----------------------------- Estado / chips ---------------------------- */
 async function refresh() {
-  try { state = await api('/api/state'); await loadView(localStorage.getItem('view') || 'dashboard', 'silent'); }
+  try { state = await api('/api/state'); await loadView(savedView(), 'silent'); }
   catch (e) { toast('No se pudo refrescar estado', true); }
 }
 function bindChips() {
@@ -577,7 +636,7 @@ function bindChips() {
     `<span class="chip ${s.uv ? 'ok' : 'no'}">uv ${s.uv ? 'ok' : 'no'}</span>` +
     `<span class="chip ${g.available ? 'ok' : 'no'}">graphify ${g.available ? 'ok' : 'no'}</span>` +
     `<span class="chip ${s.git ? 'ok' : 'no'}">git ${s.git ? 'ok' : 'no'}</span>` +
-    `<span class="chip ${ext.length ? 'ok' : 'no'}">notas externas ${ext.length || 'no'}</span>`;
+    (ext.length ? `<span class="chip ok">notas externas ${ext.length}</span>` : '');
 }
 
 /* ----------------------------- Modal ------------------------------------- */
@@ -713,11 +772,11 @@ function pickDirBrowser() {
 /* ----------------------------- Bootstrap --------------------------------- */
 document.addEventListener('DOMContentLoaded', async () => {
   await buildNav();
-  const saved = localStorage.getItem('view') || 'dashboard';
+  const saved = savedView();
   await loadView(saved, 'silent');
   state = await api('/api/state');
   bindChips();
-  openLiveLog(); // consola abierta con el registro en vivo desde el inicio
+  // la consola de registro ya no se abre sola (tapaba el contenido): botón de terminal o al lanzar un job
   initGlobalSearch();
   startTelemetry();
 });
@@ -864,11 +923,26 @@ function startWorkflowPolling() {
     el.innerHTML = `<table><thead><tr><th>Hora</th><th>Tool</th><th>Backend</th><th>Estado</th><th>Latencia</th></tr></thead><tbody>${rows}</tbody></table>`;
   };
 
+  const renderUsage = (d) => {
+    const el = $('#view').querySelector('#workflow-usage');
+    if (!el) return;
+    const rows = d.usage || [];
+    if (!rows.length) { el.innerHTML = '<p class="empty">Aún sin llamadas registradas.</p>'; return; }
+    const max = Math.max(...rows.map(r => r.calls));
+    el.innerHTML = '<table><thead><tr><th>Herramienta</th><th>Backend</th><th>Llamadas</th><th>Fallos</th><th>Latencia media</th><th>Última</th></tr></thead><tbody>' +
+      rows.map(r => `<tr><td><b>${esc(r.tool)}</b></td><td>${esc(label(r.server))}</td>` +
+        `<td><span class="usage-bar" style="--w:${Math.max(4, Math.round(100 * r.calls / max))}%"></span>${r.calls}</td>` +
+        `<td>${r.fail ? `<span style="color:var(--err)">${r.fail}</span>` : '0'}</td>` +
+        `<td>${Math.round(r.avg_ms)} ms</td><td class="sub">${esc((r.last || '').replace('T', ' ').slice(0, 19))}</td></tr>`).join('') +
+      '</tbody></table>';
+  };
+
   const tick = async () => {
     let d;
     try { d = await api('/api/gateway/activity'); } catch (e) { return; }
     renderDiagram(d);
     renderRunning(d);
+    renderUsage(d);
     renderJobs(d);
     renderActivity(d);
   };

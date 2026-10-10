@@ -1,2 +1,0 @@
-﻿# Índice de documentos ingeridos
-

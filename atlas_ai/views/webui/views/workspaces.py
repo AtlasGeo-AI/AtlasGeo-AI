@@ -41,6 +41,7 @@ def render(state: dict[str, Any]) -> str:
             <td>{esc(w.get('scanned_at') or '-')}</td>
             <td>{active_cell(w)}</td>
             <td><div class="row-actions">
+              <button class="primary sm" data-resume="{esc(w['name'])}" title="Retomar sin re-escanear">Retomar</button>
               <button class="ghost sm" data-job="rescan-workspace" data-name="{esc(w['name'])}">Rescanear</button>
               <button class="ghost sm" data-catalog="{esc(w['name'])}">Catálogo</button>
               {edit_btn('edit-workspace', w['name'])}
@@ -78,28 +79,15 @@ def render(state: dict[str, Any]) -> str:
     </form>
   </div>
 
-  <div class="card"><h3>Registrar espacio de trabajo</h3>
-    <p class="sub">¿Ya tienes tu carpeta de workspace (te la compartieron o ya existe)?
-      Haz clic, busca la carpeta y Atlas la mapea en su lugar + <code>.atlas/</code>.</p>
+  <div class="card"><h3>Registrar carpeta existente</h3>
+    <p class="sub">¿Ya tienes la carpeta (te la compartieron o ya existe), con o sin mapeo?
+      Elígela y Atlas crea su <code>.atlas/</code> en su lugar y la registra con el nombre de la carpeta.</p>
     <div class="dropzone" data-pick-map data-pick-label="Buscar carpeta y mapear">
       <div class="big">Elegir carpeta</div>
       <small>haz clic para buscar tu carpeta de workspace</small>
     </div>
   </div>
 
-  <div class="card"><h3>Cargar workspace sin mapeo</h3>
-    <p class="sub">Si tu workspace aún no tiene sus archivos mapeados, Atlas crea el mapeo
-      <code>.atlas/</code> ahí mismo dentro de su carpeta y luego lo registra en tu perfil.
-      El nombre del workspace se toma de la carpeta elegida.</p>
-    <form data-kind="add-workspace">
-      <div class="dropzone" data-pick="#ws-load-path" data-pick-label="Elegir carpeta (su carpeta)">
-        <div class="big">Elegir carpeta</div>
-        <small>haz clic para buscar la carpeta del workspace (su nombre será el del workspace)</small>
-      </div>
-      <input type="hidden" name="path" id="ws-load-path">
-      <button class="primary">Cargar y mapear</button>
-    </form>
-  </div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Mis espacios de trabajo</h3>
   {banner}

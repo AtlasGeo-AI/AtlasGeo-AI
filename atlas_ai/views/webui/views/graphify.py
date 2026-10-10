@@ -1,10 +1,11 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_graphify
-# DESCRIPTION: Vista Graphify de la WebUI: estado del binario, instalar el
-#   skill en clientes LLM, listar plataformas y actualizar grafo. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry]
+# DESCRIPTION: Vista "Grafo" de la WebUI: mapa de conocimiento (graphify) en un
+#   iframe + actualizar el grafo + instalar/quitar el skill en clientes LLM.
+#   Une las antiguas vistas "Mapa" y "Conocimiento" (mostraban lo mismo).
+# INPUTS: {"state": "dict estado de la consola"}
+# OUTPUTS: {"html": "str fragmento"}
+# DEPENDENCIES: [stdlib]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 
@@ -12,40 +13,65 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlas_ai.paths import graphify_out_dir
 from atlas_ai.views.webui.helpers import empty, esc
 from atlas_ai.views.webui.registry import view
 
 
-@view("graphify", "Conocimiento", "graphify", "Conocimiento (graphify)",
-      "Grafo de conocimiento y skill en clientes LLM", order=60)
+@view("graphify", "Grafo", "graphify", "Grafo de conocimiento",
+      "Mapa del código y skill de graphify en tus clientes LLM", order=60)
 def render(state: dict[str, Any]) -> str:
     g = state.get("graphify") or {}
+    graph_path = graphify_out_dir() / "graph.html"
 
-    status = (f'<p class="sub">Binary detectado en <code>{esc(g.get("bin"))}</code></p>'
-              if g.get("available")
-              else '<p class="sub">Binary no detectado (instálalo con <code>uv tool install graphifyy</code>).</p>')
+    if graph_path.exists():
+        status = f'<p class="sub">Grafo en <code>{esc(graph_path)}</code></p>'
+        iframe = (
+            '<div class="map-frame-wrap">'
+            '<iframe class="map-frame" src="/api/graph" title="grafo de conocimiento" '
+            'sandbox="allow-scripts allow-same-origin"></iframe></div>'
+        )
+    else:
+        status = ('<p class="sub">Aún no hay grafo generado. Pulsa "Actualizar grafo" para crear '
+                  '<code>graphify-out/graph.html</code> en el perfil (~/.atlasai/graphify/).</p>')
+        iframe = '<div class="empty">Sin grafo — pulsa "Actualizar grafo" para generarlo.</div>'
 
-    def plats() -> str:
-        installed = g.get("installed") or []
-        if not installed:
-            return empty("Sin plataformas con el skill instalado.")
+    bin_line = (f'<p class="sub">Binario: <code>{esc(g.get("bin"))}</code></p>' if g.get("available")
+                else '<p class="sub">Binario no detectado (instálalo con <code>uv tool install graphifyy</code>).</p>')
+
+    installed = g.get("installed") or []
+    if installed:
         trs = "".join(
             f"""<tr><td><b>{esc(p)}</b></td><td>
               <button class="danger sm" data-job="graphify-uninstall" data-platform="{esc(p)}">Desinstalar</button>
             </td></tr>"""
             for p in installed
         )
-        return f'<table><tr><th>Plataforma</th><th></th></tr>{trs}</table>'
+        plats = f'<table><tr><th>Plataforma</th><th></th></tr>{trs}</table>'
+    else:
+        plats = empty("Sin plataformas con el skill instalado.")
 
     return f"""
-<div class="grid">
-  <div class="card"><h3>Estado</h3>{status}</div>
-  <div class="card"><h3>Instalar skill en cliente</h3>
-    <p class="sub">Instala el skill de graphify en el cliente LLM (claude, antigravity, opencode...).</p>
-    <form data-kind="graphify-install">
-      <input name="platforms" placeholder="claude, antigravity, opencode" value="claude, antigravity, opencode">
-      <button class="primary">Instalar graphify</button>
-    </form></div>
+<div class="card map-card">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+    <div style="flex:1;min-width:260px">
+      <h3>Mapa · Grafo de conocimiento</h3>
+      {status}{bin_line}
+    </div>
+    <div class="row-actions">
+      <button class="primary" data-job="graphify-update">Actualizar grafo</button>
+      <button class="ghost" data-graph-open>Abrir en pestaña</button>
+    </div>
+  </div>
 </div>
-<div class="card" style="margin-top:16px"><h3>Plataformas instaladas</h3><div class="wrap-gap">{plats()}</div></div>
+{iframe}
+<details class="card fold">
+  <summary><h3>Skill de graphify en clientes LLM</h3></summary>
+  <p class="sub">Instala el skill en el cliente LLM (claude, antigravity, opencode…).</p>
+  <form data-kind="graphify-install">
+    <input name="platforms" placeholder="claude, antigravity, opencode" value="claude, antigravity, opencode">
+    <button class="primary">Instalar graphify</button>
+  </form>
+  <div class="wrap-gap" style="margin-top:12px">{plats}</div>
+</details>
 """
