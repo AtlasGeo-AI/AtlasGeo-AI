@@ -18,6 +18,7 @@ areas: [analisis-vectorial, redes, urbano]
 - Medir distancia o tiempo hasta servicios (hospitales, escuelas, agua, emergencias).
 - Calcular rutas, áreas de servicio, matrices origen-destino, cobertura poblacional.
 - Para solo "zona a X metros en línea recta" basta un buffer (`gis-geoprocesamiento-vectorial`).
+- Para flotas con varios vehículos, ubicación de instalaciones o redes de servicios: `gis-logistica-ubicacion-asignacion`.
 
 ## Antes de empezar
 Define: **orígenes y destinos**, **modo de viaje** (a pie, bicicleta, vehículo), **medida de coste** (distancia o tiempo), **fuente de la red** (red vial oficial, OpenStreetMap, red propia) y su
