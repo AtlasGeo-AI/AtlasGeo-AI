@@ -38,5 +38,4 @@ workspace_index/*
 
 # Server no runtime
 **/metashape/*
-**/envi/*
 **/Pix4D/*
