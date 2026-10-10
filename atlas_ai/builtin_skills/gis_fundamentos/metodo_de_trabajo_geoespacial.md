@@ -58,6 +58,7 @@ Tabla de enrutamiento (tarea → skill):
 | Diseñar o exportar un mapa; publicar servicios | `cartografia-diseno-de-mapas`, `cartografia-publicacion-servicios-ogc` |
 | Conseguir imágenes de satélite | `teledeteccion-seleccion-y-descarga` |
 | Imagen óptica lista para analizar, índices | `teledeteccion-optica-preproceso-indices`, `teledeteccion-correccion-atmosferica-topografica` |
+| Corrección atmosférica con el motor de análisis de imagen (FLAASH, QUAC, Landsat reciente) | `teledeteccion-envi-correccion-atmosferica` |
 | Firmas espectrales, PCA, mezcla de materiales | `teledeteccion-analisis-espectral` |
 | Vegetación, agua, incendios, temperatura | `teledeteccion-vegetacion`, `teledeteccion-agua`, `teledeteccion-severidad-incendios`, `teledeteccion-temperatura-superficial` |
 | Cambios entre fechas, series temporales | `teledeteccion-series-temporales-cambios` |

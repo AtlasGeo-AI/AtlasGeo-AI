@@ -23,7 +23,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 
 ---
 
-## Catálogo (65 skills)
+## Catálogo (66 skills)
 
 ### Fundamentos y datos — `gis_fundamentos/`
 - [gis-metodo-de-trabajo-geoespacial](gis_fundamentos/metodo_de_trabajo_geoespacial.md) — enrutador: de la petición a la skill correcta
@@ -63,6 +63,7 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 - [teledeteccion-seleccion-y-descarga](Spectral_analysis/seleccion_y_descarga_de_imagenes.md) — sensores, catálogos STAC
 - [teledeteccion-optica-preproceso-indices](Spectral_analysis/optica_preproceso_e_indices.md) — reflectancia, máscaras, índices
 - [teledeteccion-correccion-atmosferica-topografica](Spectral_analysis/correccion_atmosferica_topografica.md) — Landsat/Sentinel y otros sensores
+- [teledeteccion-envi-correccion-atmosferica](Spectral_analysis/envi_correccion_atmosferica_landsat.md) — qué existe en ENVI y Landsat 9
 - [teledeteccion-analisis-espectral](Spectral_analysis/analisis_espectral.md) — firmas, PCA, desmezcla
 - [teledeteccion-fusion-y-mosaicos](Spectral_analysis/fusion_y_mosaicos.md) — pansharpening y compuestos
 - [teledeteccion-series-temporales-cambios](Spectral_analysis/series_temporales_y_cambios.md) — cambios y tendencias

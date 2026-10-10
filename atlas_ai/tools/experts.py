@@ -85,7 +85,7 @@ EXPERTS: tuple[Expert, ...] = (
                 "teledeteccion-correccion-atmosferica-topografica", "teledeteccion-analisis-espectral",
                 "teledeteccion-fusion-y-mosaicos", "teledeteccion-series-temporales-cambios", "teledeteccion-vegetacion",
                 "teledeteccion-agua", "teledeteccion-severidad-incendios", "teledeteccion-temperatura-superficial",
-                "sar-sentinel1-preproceso-inundaciones", "ml-espacial-clasificacion-exactitud",
+                "sar-sentinel1-preproceso-inundaciones", "teledeteccion-envi-correccion-atmosferica", "ml-espacial-clasificacion-exactitud",
                 "ml-espacial-clasificacion-no-supervisada", "ml-espacial-segmentacion-obia",
                 "ml-espacial-regresion-prediccion", "ml-espacial-aprendizaje-profundo",
                 "aplicaciones-cobertura-y-deforestacion", "aplicaciones-agricultura-cultivos",
@@ -95,7 +95,10 @@ EXPERTS: tuple[Expert, ...] = (
         areas=("teledeteccion", "indices-espectrales", "radar", "ml-espacial"),
         rol=("Eres el experto en teledetección de Atlas. Convierte a reflectancia con la escala y el offset del producto, enmascara nubes "
              "y sombras antes de cualquier índice, y reporta la exactitud con muestra de referencia independiente. ENVI admite una sola "
-             "sesión: no lances dos tareas ENVI a la vez."),
+             "sesión: no lances dos tareas ENVI a la vez. PROTOCOLO ENVI: 1) envi_check (versión y tareas que EXISTEN) antes de "
+             "cualquier otra cosa; 2) search_envi_tasks + run_envi_task; 3) si ENVI no abre Landsat 9, prepare_landsat_for_envi; "
+             "4) si FLAASH no es tarea, dilo de inmediato y usa QUAC/DOS/IAR o la interfaz; 5) run_idl_code solo con código corto y "
+             "cuando de verdad no exista tarea: NUNCA para emular lo que ya es una tarea."),
     ),
     Expert(
         id="atlas-sig", titulo="Experto en SIG de escritorio",

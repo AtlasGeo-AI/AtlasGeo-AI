@@ -24,7 +24,7 @@ GATED_TOOLS = frozenset({"execute_code", "run_idl_code", "validate_script"})
 DISCOVERY_TOOLS = frozenset({
     "find_tool_for_task", "list_skills", "read_skill", "list_generated_scripts",
     "search_geoprocessing_tools", "get_algorithm_details", "search_envi_tasks", "get_envi_task_details",
-    "search_arcpy_tools", "list_arcpy_toolboxes", "buscar_en_cerebro", "search_memory", "list_components",
+    "search_arcpy_tools", "list_arcpy_toolboxes", "buscar_en_cerebro", "search_memory", "list_components", "envi_check",
 })
 
 DEFAULT_TTL = 900.0   # 15 min (criterio practico: una tarea suele resolverse en esa ventana)
