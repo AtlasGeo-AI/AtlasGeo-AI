@@ -513,6 +513,32 @@ def _coerce(val: str) -> Any:
     return val
 
 
+# Tareas clave por flujo; si falta una (p. ej. FLAASH) el LLM debe saberlo ANTES de empezar a programar.
+_KEY_TASKS = {
+    "atmosferica": ["flaash", "quac", "darksubtractioncorrection", "iarreflectancecorrection"],
+    "calibracion": ["radiometriccalibration", "calculatequacgainoffset"],
+    "relieve": ["topographicmodeling", "topographicfeatures"],
+}
+_FLOW_HELP = (
+    "Correccion atmosferica sin FLAASH: RadiometricCalibration (reflectancia TOA) + DarkSubtractionCorrection (DOS) "
+    "o QUAC o IARReflectanceCorrection. FLAASH, si no hay tarea, solo se usa desde la interfaz (envi_open_session) "
+    "o con la API clasica; NO escribas cientos de lineas de IDL para emularlo."
+)
+
+
+def _version_from_home(home: Path) -> str | None:
+    m = re.search(r"ENVI(\d)(\d+)", home.name, re.IGNORECASE)
+    return f"{m.group(1)}.{m.group(2)}" if m else None
+
+
+def _capabilities(cat: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    flows = {flow: {t: (t in cat) for t in tasks} for flow, tasks in _KEY_TASKS.items()}
+    notes = []
+    if "flaash" not in cat:
+        notes.append("FLAASH no tiene ENVITask en esta instalacion. " + _FLOW_HELP)
+    return {"tareas_clave": flows, "notas": notes}
+
+
 def _check_impl() -> dict[str, Any]:
     exe, err = _need_exe()
     if err:
@@ -521,6 +547,10 @@ def _check_impl() -> dict[str, Any]:
     home = _envi_home(exe)
     return {
         "available": True,
+        "envi_version": _version_from_home(home),
+        "capabilities": _capabilities(cat),
+        "landsat9": "Si ENVI no abre Landsat 9 (versiones anteriores a su lanzamiento), usa prepare_landsat_for_envi(mtl_path): "
+                    "crea una copia del _MTL.txt declarada como Landsat 8 sin tocar el original.",
         "envi_home": str(home),
         "runner": str(exe),
         "tasks_in_catalog": len(cat),
@@ -649,6 +679,7 @@ def _run_task_impl(task_name: str, params: dict[str, Any] | None, output_dir: st
     for p in task["parameters"]:
         if str(p.get("direction", "INPUT")).upper() == "OUTPUT":
             body += _idl_output_lines(p["name"], p["type"])
+    _CODE_CALLS["n"] = 0   # se uso una tarea nativa: el contador de "programando" vuelve a cero
     log.info(f"[envi] run_envi_task {task['name']} params={list(given)}")
     res = _run_body(exe, pro_name, body, timeout)
     if "error" in res:
@@ -669,6 +700,57 @@ def _run_task_impl(task_name: str, params: dict[str, Any] | None, output_dir: st
     return result
 
 
+_SPACECRAFT_RE = re.compile(r'^(\s*SPACECRAFT_ID\s*=\s*")LANDSAT_9(")', re.MULTILINE | re.IGNORECASE)
+
+
+def _prepare_landsat_impl(mtl_path: str) -> dict[str, Any]:
+    """Copia el _MTL.txt de Landsat 9 declarandolo como Landsat 8 (misma OLI/TIRS) para versiones de ENVI que no
+    lo reconocen. La copia queda JUNTO al original (las bandas se resuelven por nombre); el original no se toca."""
+    src = Path(mtl_path)
+    if not src.is_file():
+        return {"error": f"No existe el archivo: {src}"}
+    if "MTL" not in src.name.upper():
+        return {"error": "Se espera el archivo de metadatos *_MTL.txt de la escena Landsat."}
+    text = src.read_text(encoding="utf-8", errors="replace")
+    if not re.search(r'SPACECRAFT_ID\s*=\s*"LANDSAT_9"', text, re.IGNORECASE):
+        m = re.search(r'SPACECRAFT_ID\s*=\s*"([^"]+)"', text)
+        return {"status": "ok", "changed": False, "mtl_path": str(src),
+                "note": f"No es Landsat 9 (SPACECRAFT_ID={m.group(1) if m else 'desconocido'}): usa el MTL original."}
+    patched = _SPACECRAFT_RE.sub(r"\1LANDSAT_8\2", text)
+    dest = src.with_name(src.stem.replace("_MTL", "") + "_L8compat_MTL" + src.suffix)
+    dest.write_text(patched, encoding="utf-8", newline="")
+    bands = sorted({m.group(1) for m in re.finditer(r'FILE_NAME_BAND_\w+\s*=\s*"([^"]+)"', text)})
+    missing = [b for b in bands if not (src.parent / b).exists()]
+    out: dict[str, Any] = {
+        "status": "ok", "changed": True, "mtl_path": str(dest), "original": str(src),
+        "change": 'SPACECRAFT_ID "LANDSAT_9" -> "LANDSAT_8"',
+        "next": "Abre con envi: run_envi_task(...) usando mtl_path como entrada raster (o e.OpenRaster).",
+    }
+    if missing:
+        out["warning"] = f"Faltan {len(missing)} banda(s) referenciadas junto al MTL: {missing[:4]}"
+    return out
+
+
+_CODE_CALLS = {"n": 0}
+
+
+def _code_hint(code: str, cat: dict[str, dict[str, Any]]) -> list[str]:
+    """Avisos cuando se programa lo que ya existe como tarea (para no reinventarlo en IDL)."""
+    hints = []
+    used = {m.group(1).lower() for m in re.finditer(r"ENVITask\(\s*['\"](\w+)['\"]", code)}
+    known = sorted(t for t in used if t in cat)
+    if known:
+        hints.append(f"Las tareas {known} existen: run_envi_task(task_name, params) las ejecuta sin escribir IDL.")
+    if "flaash" in code.lower() and "flaash" not in cat:
+        hints.append("FLAASH no tiene ENVITask en esta instalacion: prueba RadiometricCalibration + DarkSubtractionCorrection/"
+                     "QUAC, o la interfaz (envi_open_session). Emularlo en IDL es lento y propenso a errores.")
+    _CODE_CALLS["n"] += 1
+    if _CODE_CALLS["n"] >= 4:
+        hints.append(f"Llevas {_CODE_CALLS['n']} llamadas de codigo IDL: revisa search_envi_tasks / get_envi_task_details; "
+                     "probablemente ya hay tarea para lo que sigues programando.")
+    return hints
+
+
 def _run_code_impl(code: str, timeout: float, gui: bool = False) -> dict[str, Any]:
     exe, err = _need_exe()
     if err:
@@ -682,9 +764,14 @@ def _run_code_impl(code: str, timeout: float, gui: bool = False) -> dict[str, An
         return {"status": "error", **res}
     outputs, error, done = _parse_lines(res["lines"])
     text = [l for l in res["lines"] if l.split("\t")[0] not in ("OUT", "DONE", "ERR")]
+    try:
+        hints = _code_hint(code, _catalog(str(exe)))
+    except Exception:  # noqa: BLE001 - un aviso nunca debe romper la ejecucion
+        hints = []
+    extra = {"hints": hints} if hints else {}
     if error or not done:
-        return {"status": "error", "error": error or "El codigo IDL no termino.", "output": text, "elapsed_s": res["elapsed_s"]}
-    return {"status": "ok", "output": text, "outputs": outputs, "elapsed_s": res["elapsed_s"]}
+        return {"status": "error", "error": error or "El codigo IDL no termino.", "output": text, "elapsed_s": res["elapsed_s"], **extra}
+    return {"status": "ok", "output": text, "outputs": outputs, "elapsed_s": res["elapsed_s"], **extra}
 
 
 def _display_impl(paths: list[str]) -> dict[str, Any]:
@@ -772,9 +859,18 @@ async def run_envi_task(
     return await asyncio.to_thread(_run_task_impl, task_name, params, output_dir, overwrite, timeout, show)
 
 
+@mcp.tool()
+async def prepare_landsat_for_envi(mtl_path: str) -> dict[str, Any]:
+    """Prepara una escena Landsat 9 para ENVI que no la reconoce: crea junto al original una copia del *_MTL.txt
+    declarada como Landsat 8 (SPACECRAFT_ID) y devuelve su ruta. No modifica el original. Usala cuando ENVI falle
+    al abrir un Landsat 9 (LC09_*). Para Landsat 8 y otros sensores devuelve el MTL tal cual."""
+    return await asyncio.to_thread(_prepare_landsat_impl, mtl_path)
+
+
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
 async def run_idl_code(code: str, timeout: float = 900.0, gui: bool = False) -> dict[str, Any]:
-    """Ejecuta codigo IDL/ENVI arbitrario para lo que no cubre una ENVITask (ROIs, clasificadores, API
+    """ÚLTIMO RECURSO: antes usa search_envi_tasks / get_envi_task_details / run_envi_task (hay ~240 tareas).
+    Ejecuta codigo IDL/ENVI arbitrario para lo que no cubre una ENVITask (ROIs, clasificadores, API
     de objetos, rutinas clasicas). El codigo corre dentro de un procedimiento con `e` (ENVI headless) y
     `u` (unidad de salida) ya definidos: escribe resultados con `printf, u, 'texto'`; `print` NO se
     captura. Ej.: `r = e.OpenRaster('C:/img.dat') & printf, u, r.NBANDS`. Devuelve las lineas escritas.

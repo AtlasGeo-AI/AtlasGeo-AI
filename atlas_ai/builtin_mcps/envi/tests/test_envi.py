@@ -133,3 +133,40 @@ def test_run_body_reabre_y_reintenta_si_la_sesion_se_cerro(monkeypatch):
     monkeypatch.setattr(envi, "_persistent", lambda: True)
     res = envi._run_body(Path("x.exe"), "req_t", ["  printf, u, 'x'"], 5.0)
     assert res.get("lines") == ["DONE"] and calls["n"] == 2
+
+
+# ---- Capacidades reales, Landsat 9 y avisos de "programando lo que ya es tarea" ------------------
+def test_capacidades_avisan_que_flaash_no_es_tarea():
+    from atlas_ai.builtin_mcps.envi import server as s
+
+    caps = s._capabilities({"quac": {}, "radiometriccalibration": {}})
+    assert caps["tareas_clave"]["atmosferica"]["flaash"] is False
+    assert caps["tareas_clave"]["atmosferica"]["quac"] is True
+    assert any("FLAASH" in n and "QUAC" in n for n in caps["notas"])
+    assert s._version_from_home(Path("C:/Program Files/Harris/ENVI56")) == "5.6"
+
+
+def test_prepare_landsat_copia_el_mtl_como_landsat8_sin_tocar_el_original(tmp_path):
+    from atlas_ai.builtin_mcps.envi import server as s
+
+    mtl = tmp_path / "LC09_L1TP_007066_20240101_20240101_02_T1_MTL.txt"
+    mtl.write_text('GROUP = M\n  SPACECRAFT_ID = "LANDSAT_9"\n  FILE_NAME_BAND_1 = "B1.TIF"\nEND_GROUP\n', encoding="utf-8")
+    (tmp_path / "B1.TIF").write_bytes(b"x")
+    r = s._prepare_landsat_impl(str(mtl))
+    assert r["changed"] and "warning" not in r
+    assert 'SPACECRAFT_ID = "LANDSAT_8"' in Path(r["mtl_path"]).read_text(encoding="utf-8")
+    assert 'LANDSAT_9' in mtl.read_text(encoding="utf-8")            # original intacto
+    again = s._prepare_landsat_impl(r["mtl_path"])
+    assert again["changed"] is False                                  # ya no es Landsat 9
+
+
+def test_codigo_idl_con_tarea_existente_o_flaash_devuelve_avisos():
+    from atlas_ai.builtin_mcps.envi import server as s
+
+    s._CODE_CALLS["n"] = 0
+    hints = s._code_hint("t = ENVITask('QUAC')\nflaash_params = 1", {"quac": {}})
+    assert any("run_envi_task" in h for h in hints)
+    assert any("FLAASH" in h for h in hints)
+    for _ in range(4):
+        hints = s._code_hint("a=1", {})
+    assert any("llamadas de codigo IDL" in h for h in hints)
