@@ -938,6 +938,7 @@ function startWorkflowPolling() {
     flowView.update(d);
   };
 
+  const KILLABLE = ['envi', 'qgis', 'metashape', 'arcgispro'];
   const renderRunning = (d) => {
     const el = $('#view').querySelector('#workflow-running');
     if (!el) return;
@@ -946,8 +947,29 @@ function startWorkflowPolling() {
     el.innerHTML = rows.map(r =>
       `<div class="wf-run"><span class="wf-dot"></span><b>${esc(r.tool)}</b> ` +
       `<span class="sub">en ${esc(label(r.server))} · ${Math.round(r.elapsed_s)}s` +
-      `${(r.arg_keys || []).length ? ' · args: ' + esc(r.arg_keys.join(', ')) : ''}</span></div>`
-    ).join('');
+      `${(r.arg_keys || []).length ? ' · args: ' + esc(r.arg_keys.join(', ')) : ''}</span> ` +
+      `<button class="btn sm" data-wf-cancel="${esc(r.call_id || '')}" data-wf-server="${esc(r.server || '')}">Descartar</button>` +
+      (KILLABLE.includes(r.server) ? ` <button class="btn sm danger" data-wf-kill="${esc(r.server)}">Matar ${esc(r.server)}</button>` : '') +
+      `</div>`
+    ).join('') + '<div style="margin-top:8px"><button class="btn sm" data-wf-cancel-all>Limpiar todo</button></div>';
+    const post = async (url, body) => {
+      try {
+        const res = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (res.error) throw new Error(res.error);
+        return res;
+      } catch (e) { toast(e.message, true); return null; }
+    };
+    el.querySelectorAll('button[data-wf-cancel]').forEach(b => b.addEventListener('click', async () => {
+      const cid = b.dataset.wfCancel;
+      if (await post('/api/running/cancel', { call_id: cid, server: cid ? '' : b.dataset.wfServer })) toast('Llamada descartada');
+    }));
+    el.querySelectorAll('button[data-wf-kill]').forEach(b => b.addEventListener('click', async () => {
+      if (!window.confirm('¿Matar ' + b.dataset.wfKill + '? Se cerrará el programa y se perderá lo no guardado.')) return;
+      const r = await post('/api/processes/kill', { software: b.dataset.wfKill, confirm: true });
+      if (r) toast('Cerrado: ' + ((r.killed || []).join(', ') || 'no estaba en ejecución'));
+    }));
+    const all = el.querySelector('button[data-wf-cancel-all]');
+    if (all) all.addEventListener('click', async () => { if (await post('/api/running/cancel', {})) toast('Lista limpiada'); });
   };
 
   const renderJobs = (d) => {
