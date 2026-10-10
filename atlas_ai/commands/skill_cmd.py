@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from atlas_ai.paths import builtin_skills_dir, user_skills_dir
 from atlas_ai.tools import resources
 from atlas_ai.tools.config_store import AtlasConfig
@@ -120,3 +122,38 @@ def cmd_update(args) -> None:
 
 
 __all__ = ["cmd_add", "cmd_list", "cmd_remove", "cmd_update"]
+
+
+# --------------------------------------------------------- skills con respaldo
+
+
+def cmd_validate(args) -> None:
+    """`atlas-ai skill validate [ruta]`: comprueba fuentes, fechas y cifras citadas de las skills de fabrica."""
+    from atlas_ai.tools import skill_kb
+
+    root = Path(getattr(args, "path", None) or builtin_skills_dir())
+    files = skill_kb.iter_skill_files(root)
+    if not files:
+        print(f"Sin skills con formato de respaldo en {root}")
+        return
+    issues = skill_kb.validate_dir(root)
+    errors = [i for i in issues if i.level == "error"]
+    for i in issues:
+        print(f"  {i}")
+    print(f"{len(files)} skill(s): {len(errors)} error(es), {len(issues) - len(errors)} aviso(s)")
+    if errors:
+        raise SystemExit(1)
+
+
+def cmd_sync_brain(args) -> None:
+    """`atlas-ai skill sync-brain`: sube las skills validas al cerebro (BASE en modo development)."""
+    from atlas_ai.tools import skill_kb
+
+    rep = skill_kb.sync_to_brain(builtin_skills_dir())
+    for name in rep["synced"]:
+        print(f"  + {name}")
+    for s in rep["skipped"]:
+        print(f"  - {s['file']}: NO sincronizada")
+        for e in s["errors"]:
+            print(f"      {e}")
+    print(f"{len(rep['synced'])} sincronizada(s), {len(rep['skipped'])} omitida(s)")

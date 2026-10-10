@@ -22,6 +22,33 @@ falta una tool -> LLM escribe script -> sandbox valida (AST, contrato, CRS)
 - **Producción:** BASE es solo lectura; lo aprendido va al cerebro de APRENDIZAJE (`~/.atlasai/brain_learning/`); Graphify rastrea los scripts que crea el LLM.
 - Un script que se promueve a herramienta estable del MCP correspondiente deja de ser "script" y pasa a ser parte del catálogo (§F4).
 
+## 2b. Actualización 2026-10-10
+
+Cambios posteriores al borrador v3 (verificados con la suite de tests):
+
+- **JobOrchestrator cableado** y **auto-reporte** de jobs (`report=True`): el reporte PDF se arma sin LLM.
+- **ENVI** con sesión persistente (una ventana que se abre una vez; ENVI solo admite una sesión por licencia).
+- **WebUI** reorganizada en 5 grupos con sub-pestañas (Mapa+Conocimiento → Grafo; Proyectos → Workspaces),
+  workflow con nodos arrastrables, tabla de **uso de herramientas** (contadores persistentes en
+  `~/.atlasai/logs/tool_usage.json`) y selector de **MCPs que ve el LLM** en el Dashboard.
+- **Seguridad local de la WebUI**: validación de `Host`/`Origin` (anti DNS-rebinding y CSRF).
+- **Calidad**: README, CI (ruff + pytest en Windows), tests para QGIS/PostGIS/front, `atlas-ai doctor`
+  con ENVI/ArcGIS/QGIS/PDAL/GPU, `webui/server.py` dividido en `routes/`.
+- **PostGIS**: `DROP DATABASE/SCHEMA/ROLE/EXTENSION`, `ALTER SYSTEM` y `TRUNCATE … CASCADE` exigen
+  `confirm_destructive=true`.
+- **Skills con respaldo** (`builtin_skills/`, español): 51 skills en formato de *instrucción para el LLM* (antes de empezar,
+  flujo, reglas duras, qué reportar), **globales** (sin país fijo) y **neutrales respecto al software**; cada cifra con fuente
+  citada, fecha de revisión y nivel de confianza. Cubren fundamentos (CRS, formatos, calidad, georreferenciación, GNSS, clima),
+  análisis vectorial y de decisión, raster, cartografía, teledetección (corrección atmosférica/topográfica, análisis espectral,
+  fusión, series y cambios, vegetación, agua, incendios, LST, SAR), ML (supervisada, no supervisada, OBIA, regresión, profunda),
+  terreno e hidrología, riesgos, LiDAR, fotogrametría y aplicaciones. Validador `atlas-ai skill validate` (avisa si una skill
+  nombra un programa de escritorio o le faltan secciones) y sincronización al cerebro BASE (`atlas-ai skill sync-brain`).
+  El enrutador `gis-metodo-de-trabajo-geoespacial` dirige cualquier tarea a la skill correcta.
+- **Agentes expertos** por software/área (`atlas-ai experts install`): LiDAR, teledetección, SIG, datos, fotogrametría,
+  conocimiento y coordinador; tool `atlas_experts` con estado por licencia y uso por experto.
+- Pendiente: `executor/sql_guard.py` no está cableado a ningún servidor (heurística con falsos positivos
+  en comentarios SQL): cablearlo con cuidado o retirarlo; partir `console.py` y `lidar/server.py`.
+
 ## 3. Estado real (verificado en código el 2026-09-18)
 
 | Área | Estado |

@@ -9,87 +9,83 @@
 
 ```
 
-# Skills GIS
+# Skills GIS de Atlas
 
-Collection of advanced geospatial analysis workflows for QGIS.
+Conocimiento geoespacial **para que el LLM no invente**. Cada skill es una instrucción verificable: qué comprobar, qué preguntar
+al usuario, qué hacer paso a paso, qué no hacer y qué entregar. Son **globales** (válidas para cualquier país) y **neutrales
+respecto al software** (el LLM localiza la herramienta con `find_tool_for_task`).
 
----
+- Cada cifra lleva su fuente (`[F#]`) o la marca `(criterio práctico)`; cada fuente, URL y fecha de verificación.
+- `atlas-ai skill validate` las comprueba; `atlas-ai skill sync-brain` sube al cerebro las que pasan.
+- Punto de entrada: [`gis-metodo-de-trabajo-geoespacial`](gis_fundamentos/metodo_de_trabajo_geoespacial.md) (enruta cualquier tarea).
 
-## Objective
-
-**Skills GIS** is a set of specialized tools for geospatial analysis optimized for remote sensing, hydrology, geomorphology, and spatial machine learning. Each skill is a complete scientific workflow with data validation and detailed documentation.
-
----
-
-## Features
-
-- 9 specialized skills across 4 scientific domains
-- QGIS integration with GDAL, SAGA, and GRASS
-- Multi-scale analysis from local to regional data
-- Standard formats: GeoTIFF, GeoJSON, Shapefile
-- Complete documentation with methodology and validation
-- MCP Ready for AI integration
+Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ---
 
-## Available Skills
+## Catálogo (51 skills)
 
-### Geomorphology & Terrain
-- [Surface Characterization](skills/geomorphology_terrain/surface_characterization.md) — Extract terrain attributes (slope, aspect, curvature)
+### Fundamentos y datos — `gis_fundamentos/`
+- [gis-metodo-de-trabajo-geoespacial](gis_fundamentos/metodo_de_trabajo_geoespacial.md) — enrutador: de la petición a la skill correcta
+- [gis-crs-datums-proyecciones](gis_fundamentos/crs_datums_proyecciones.md) — CRS, datums y proyecciones (cualquier país)
+- [gis-formatos-y-conversion-de-datos](gis_fundamentos/formatos_y_conversion_de_datos.md) — Shapefile, GeoPackage, COG, Parquet, NetCDF
+- [gis-calidad-y-limpieza-de-datos](gis_fundamentos/calidad_y_limpieza_de_datos.md) — geometrías, topología, atributos
+- [gis-georreferenciacion](gis_fundamentos/georreferenciacion.md) — puntos de control y transformaciones
+- [gis-gnss-y-datos-de-campo](gis_fundamentos/gnss_y_datos_de_campo.md) — GNSS, RTK/PPK, alturas
+- [gis-datos-climaticos-netcdf](gis_fundamentos/datos_climaticos_netcdf.md) — rejillas climáticas, anomalías
+- [gis-metadatos-y-linaje](gis_fundamentos/metadatos_y_linaje.md) — metadatos y procedencia
+- [gis-postgis-bases-de-datos-espaciales](gis_fundamentos/postgis_bases_de_datos_espaciales.md) — PostGIS
+- [gis-geopackage-spatialite](gis_fundamentos/geopackage_spatialite.md) — bases espaciales en archivo
+- [gis-scripts-geoespaciales-seguros](gis_fundamentos/scripts_geoespaciales_seguros.md) — cuando hay que programar
 
-### Scientific Hydrology
-- [Morphometric Delineation of Basins](skills/scientific_hydrology/morphometric_delineation_of_basins.md) — Automated watershed delineation with morphometric parameters
+### Análisis vectorial y de decisión — `analisis_vectorial/`
+- [gis-geoprocesamiento-vectorial](analisis_vectorial/geoprocesamiento_vectorial.md) · [gis-proximidad-y-redes](analisis_vectorial/proximidad_y_redes.md) · [gis-geocodificacion](analisis_vectorial/geocodificacion.md)
+- [gis-interpolacion-espacial](analisis_vectorial/interpolacion_espacial.md) · [gis-estadistica-espacial](analisis_vectorial/estadistica_espacial.md) · [gis-muestreo-espacial](analisis_vectorial/muestreo_espacial.md)
+- [gis-analisis-multicriterio](analisis_vectorial/analisis_multicriterio.md)
 
-### Spatial machine learning (coming soon)
-- [Object Segmentation](skills/spatial_machine_learning/object_segmentation.md) — Semantic segmentation of satellite imagery
-- [Supervised Classification](skills/spatial_machine_learning/supervised%20classification.md) — Classification based on training samples
-- [Unsupervised Classification](skills/spatial_machine_learning/unsupervised_classification.md) — Automated cluster detection
+### Raster — `raster/`
+- [raster-algebra-reclasificacion-zonales](raster/algebra_reclasificacion_zonales.md) · [raster-mosaico-recorte-remuestreo](raster/mosaico_recorte_remuestreo.md)
 
-### Spectral Analysis
-- [Fire Severity](skills/Spectral_analysis/fire_severity.md) — Calculate burn severity indices
-- [Vegetation Health](skills/Spectral_analysis/vegetation_health.md) — Vegetation indices (NDVI, MSAVI, EVI)
-- [Water Dynamics](skills/Spectral_analysis/water_dynamics.md) — Detection of water bodies and hydrological changes
+### Cartografía — `cartografia/`
+- [cartografia-diseno-de-mapas](cartografia/diseno_de_mapas.md) · [cartografia-publicacion-servicios-ogc](cartografia/publicacion_servicios_ogc.md)
+
+### Teledetección — `Spectral_analysis/`
+- [teledeteccion-seleccion-y-descarga](Spectral_analysis/seleccion_y_descarga_de_imagenes.md) — sensores, catálogos STAC
+- [teledeteccion-optica-preproceso-indices](Spectral_analysis/optica_preproceso_e_indices.md) — reflectancia, máscaras, índices
+- [teledeteccion-correccion-atmosferica-topografica](Spectral_analysis/correccion_atmosferica_topografica.md) — Landsat/Sentinel y otros sensores
+- [teledeteccion-analisis-espectral](Spectral_analysis/analisis_espectral.md) — firmas, PCA, desmezcla
+- [teledeteccion-fusion-y-mosaicos](Spectral_analysis/fusion_y_mosaicos.md) — pansharpening y compuestos
+- [teledeteccion-series-temporales-cambios](Spectral_analysis/series_temporales_y_cambios.md) — cambios y tendencias
+- [teledeteccion-vegetacion](Spectral_analysis/vegetacion_indices_y_salud.md) · [teledeteccion-agua](Spectral_analysis/agua_superficial.md) · [teledeteccion-severidad-incendios](Spectral_analysis/severidad_incendios.md) · [teledeteccion-temperatura-superficial](Spectral_analysis/temperatura_superficial.md)
+- [sar-sentinel1-preproceso-inundaciones](Spectral_analysis/sar_sentinel1_preproceso_e_inundaciones.md) — radar
+
+### Clasificación y aprendizaje automático — `spatial_machine_learning/`
+- [ml-espacial-clasificacion-exactitud](spatial_machine_learning/clasificacion_supervisada_y_exactitud.md) — supervisada y exactitud
+- [ml-espacial-clasificacion-no-supervisada](spatial_machine_learning/clasificacion_no_supervisada.md)
+- [ml-espacial-segmentacion-obia](spatial_machine_learning/segmentacion_y_obia.md)
+- [ml-espacial-regresion-prediccion](spatial_machine_learning/regresion_y_prediccion_espacial.md) · [ml-espacial-aprendizaje-profundo](spatial_machine_learning/aprendizaje_profundo_geoespacial.md)
+
+### Terreno, hidrología y riesgos
+- [terreno-caracterizacion-superficie](geomorphology_terrain/caracterizacion_de_superficie.md) · [terreno-visibilidad-perfiles](geomorphology_terrain/visibilidad_y_perfiles.md) · [terreno-volumenes-diferencias-mdt](geomorphology_terrain/volumenes_y_diferencias_de_mdt.md)
+- [hidrologia-dem-acondicionamiento-cuencas](scientific_hydrology/hidrologia_dem_acondicionamiento_y_cuencas.md) · [hidrologia-morfometria-cuencas](scientific_hydrology/morfometria_de_cuencas.md)
+- [riesgos-susceptibilidad-amenazas](riesgos_y_amenazas/susceptibilidad_a_amenazas.md)
+
+### LiDAR y fotogrametría
+- [lidar-filtrado-suelo-calidad](lidar_pointclouds/lidar_filtrado_suelo_y_calidad.md) · [lidar-terreno-dosel](lidar_pointclouds/lidar_terreno_y_dosel.md) · [lidar-clasificacion-ml](lidar_pointclouds/lidar_clasificacion_ml.md)
+- [fotogrametria-drones-planificacion-calidad](photogrammetry/fotogrametria_drones_planificacion_y_calidad.md) · [fotogrametria-procesamiento](photogrammetry/fotogrametria_procesamiento.md)
+
+### Aplicaciones (orquestan las anteriores) — `aplicaciones/`
+- [aplicaciones-cobertura-y-deforestacion](aplicaciones/cobertura_del_suelo_y_deforestacion.md) · [aplicaciones-agricultura-cultivos](aplicaciones/agricultura_y_cultivos.md)
 
 ---
 
-## Documentation
+## Estructura de cada skill
 
-Each skill includes:
-- YAML Metadata — Keywords and automatic activation
-- Objective & Domain — Scientific context
-- Required Inputs — Layers, format, resolution, and validation
-- Workflow — QGIS algorithms and execution sequence
-- Output Specification — Layer types and interpretation
-- Troubleshooting — Common errors and solutions
+`Cuándo usar` → `Antes de empezar` → `Flujo recomendado` → `Parámetros y criterios` → `Reglas duras` → `Errores frecuentes`
+→ `Validación` → `Qué reportar al usuario` → `Herramientas` → `Fuentes`.
 
-All documentation is available in: `/skills/`
+## Licencia
 
----
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for:
-- Submit new skills
-- Report bugs
-- Suggestions
-- Improve documentation
-
----
-
-## Project Statistics
-
-| Metric | Value |
-|--------|-------|
-| **Total Skills** | 9 |
-| **Documented Workflows** | 9/9 (100%) |
-| **Scientific Domains** | 4 |
-| **Documentation Lines** | 1000+ |
-| **Last Updated** | April 2026 |
-
----
-
-## License
-
-MIT License — See [LICENCE](LICENCE)
+MIT License — ver [LICENCE](LICENCE).
 
 Copyright (c) 2026 Isaias Quintana
