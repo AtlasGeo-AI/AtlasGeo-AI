@@ -35,8 +35,9 @@ Si falta un dato, pregúntalo; no lo supongas.
 2. **Landsat 9**: si ENVI no lo abre, llama `prepare_landsat_for_envi(mtl_path)`: crea una **copia** `*_L8compat_MTL.txt` declarada como Landsat 8 (OLI/TIRS compatibles) junto al original, que no se modifica. Usa esa ruta como entrada [F1].
 3. **Elegir método según lo que exista** (tabla): primero reflectancia TOA con `RadiometricCalibration`, luego corrección atmosférica.
 4. **Ejecutar con `run_envi_task`** (parámetros: ver `get_envi_task_details`); salidas en carpeta nueva; no sobrescribir.
-5. **Validar** (agua profunda y sombras cerca de cero en NIR/SWIR; rango 0–1) y registrar el trabajo.
-6. **Solo si no hay tarea** y es imprescindible, usa `run_idl_code` con código **corto y puntual**; nunca para emular FLAASH.
+5. **Cargar el resultado en ENVI** para que el usuario lo vea y continúe: `run_envi_task` y `run_idl_code` muestran solos los rasters producidos; si no, `envi_display(paths)`.
+6. **Validar** (agua profunda y sombras cerca de cero en NIR/SWIR; rango 0–1) y registrar el trabajo.
+7. **Solo si no hay tarea** y es imprescindible, usa `run_idl_code` con código **corto y puntual**; nunca para emular FLAASH.
 
 ## Parámetros y criterios
 | Necesidad | Método en ENVI | Cuándo | Fuente |

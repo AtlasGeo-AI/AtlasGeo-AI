@@ -404,14 +404,21 @@ class QgisMCPServer(QObject):
         if not os.path.exists(path):
             return {"error": f"The path {path} does not exist"}
 
-        # Detectar si es raster o vector por extensión
+        # Detectar si es raster o vector por extensión; si no se reconoce, se prueba raster y luego vector.
         ext = os.path.splitext(path)[1].lower()
-        if ext in [".shp", ".gpkg", ".geojson", ".kml", ".csv"]:
+        raster_ext = {".tif", ".tiff", ".asc", ".img", ".vrt", ".dat", ".jp2", ".nc", ".hgt", ".bil", ".envi"}
+        vector_ext = {".shp", ".gpkg", ".geojson", ".json", ".kml", ".csv", ".sqlite", ".gml", ".dxf"}
+        layer = None
+        if ext in vector_ext:
             layer = QgsVectorLayer(path, name, "ogr")
-        elif ext in [".tif", ".tiff", ".asc", ".img"]:
+        elif ext in raster_ext:
             layer = QgsRasterLayer(path, name, "gdal")
         else:
-            return {"error": "Format not supported"}
+            layer = QgsRasterLayer(path, name, "gdal")
+            if not layer.isValid():
+                layer = QgsVectorLayer(path, name, "ogr")
+            if not layer.isValid():
+                return {"error": "Format not supported"}
 
         if not layer.isValid():
             return {"error": "The layer is invalid or corrupt"}

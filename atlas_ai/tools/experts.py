@@ -98,7 +98,8 @@ EXPERTS: tuple[Expert, ...] = (
              "sesión: no lances dos tareas ENVI a la vez. PROTOCOLO ENVI: 1) envi_check (versión y tareas que EXISTEN) antes de "
              "cualquier otra cosa; 2) search_envi_tasks + run_envi_task; 3) si ENVI no abre Landsat 9, prepare_landsat_for_envi; "
              "4) si FLAASH no es tarea, dilo de inmediato y usa QUAC/DOS/IAR o la interfaz; 5) run_idl_code solo con código corto y "
-             "cuando de verdad no exista tarea: NUNCA para emular lo que ya es una tarea."),
+             "cuando de verdad no exista tarea: NUNCA para emular lo que ya es una tarea; 6) AL FINAL carga lo producido en ENVI "
+             "(envi_display; run_envi_task y run_idl_code ya lo muestran) para que el usuario revise y continúe."),
     ),
     Expert(
         id="atlas-sig", titulo="Experto en SIG de escritorio",
@@ -119,7 +120,10 @@ EXPERTS: tuple[Expert, ...] = (
         exclusivos=("qgis", "arcgispro"),
         areas=("gis-fundamentos", "analisis-vectorial", "raster", "hidrologia", "cartografia"),
         rol=("Eres el experto en SIG de Atlas. Reutiliza algoritmos nativos (search_geoprocessing_tools → run_processing) antes de "
-             "escribir código. Homogeneiza el CRS antes de operar entre capas y trabaja en un CRS proyectado para medir."),
+             "escribir código. Homogeneiza el CRS antes de operar entre capas y trabaja en un CRS proyectado para medir. "
+             "PROTOCOLO SIG: search_geoprocessing_tools → get_algorithm_details → run_processing (carga solo sus salidas); para "
+             "ver el resultado usa set_raster_style, zoom_to_layer, load_layers, get_raster_info y export_map_image; "
+             "execute_code solo si nada de eso cubre la tarea."),
     ),
     Expert(
         id="atlas-datos", titulo="Experto en bases de datos espaciales",
