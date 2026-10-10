@@ -71,7 +71,8 @@ CATALOG: tuple[_T, ...] = (
     ("lidar", "Recortar una nube de puntos por rectángulo", ("recortar", "clip", "nube", "bbox"), "lidar", "clip_points", ""),
     ("lidar", "Previsualizar una nube de puntos", ("previsualizar", "preview", "ver nube"), "lidar", "las_preview", ""),
     # --- Teledetección
-    ("teledeteccion", "Buscar escenas Sentinel-2/Landsat por área, fecha y nubes", ("buscar", "escenas", "sentinel", "landsat", "stac", "imagenes"), "remote_sensing", "search_stac", ""),
+    ("teledeteccion", "Buscar escenas Sentinel-2/Landsat/MODIS por área, fecha y nubes", ("buscar", "escenas", "sentinel", "landsat", "modis", "stac", "imagenes"), "remote_sensing", "search_stac", "stac_url: earth-search (default) o planetary-computer (MODIS, Landsat L1, Sentinel-3/5P, HLS)"),
+    ("teledeteccion", "Listar colecciones de un catálogo STAC (MODIS, Landsat, DEM...)", ("colecciones", "catalogo", "stac", "modis", "que imagenes hay"), "remote_sensing", "list_stac_collections", "elige el collection de search_stac"),
     ("teledeteccion", "Descargar bandas de una escena recortadas al área de interés", ("descargar", "bandas", "sentinel", "assets"), "remote_sensing", "download_assets", "assets salen de search_stac"),
     ("teledeteccion", "Calcular NDVI, NDWI, NBR, EVI, SAVI, NDRE...", ("ndvi", "ndwi", "nbr", "evi", "savi", "indice espectral", "vegetacion", "agua", "incendio"), "remote_sensing", "compute_spectral_index", ""),
     ("teledeteccion", "Detectar cambios entre dos fechas (deforestación, pérdida/ganancia)", ("cambios", "deforestacion", "multitemporal", "diferencia", "antes y despues"), "remote_sensing", "change_detection", ""),

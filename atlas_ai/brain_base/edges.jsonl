@@ -173,3 +173,4 @@
 {"src":"skill:teledeteccion_envi_correccion_atmosferica","dst":"concept:area_teledeteccion","rel":"part_of","weight":3.0,"seq":1791651368216252}
 {"src":"skill:teledeteccion_envi_correccion_atmosferica","dst":"concept:area_radiometria","rel":"part_of","weight":3.0,"seq":1791651368232287}
 {"src":"skill:teledeteccion_envi_correccion_atmosferica","dst":"concept:area_envi","rel":"part_of","weight":3.0,"seq":1791651368241019}
+{"src":"lesson:leccion_test_remote_sensing_huancabamba","dst":"job:20261010_150027_test_remote_sensing_huancabamba","rel":"learned_from","weight":1.0,"seq":1791662427693905}
