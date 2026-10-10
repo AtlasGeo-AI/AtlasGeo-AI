@@ -467,38 +467,33 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
 def _detect_qgis_profile_dirs() -> list[Path]:
     """Devuelve el/los directorio(s) de perfil de QGIS donde copiar el plugin.
 
-    Multiplataforma: busca la carpeta `QGIS3/profiles/` del perfil de usuario
-    (Windows: %APPDATA%\\QGIS; Linux: ~/.local/share/QGIS; macOS: ~/Library/
-    Application Support/QGIS) y devuelve, dentro de ella, el o los perfiles
-    a usar:
-      - Si existe un perfil "default", se usa solo ese (el más común).
-      - Si no existe "default" pero hay un único perfil, se usa ese.
-      - Si hay varios perfiles y ninguno se llama "default", se devuelven
-        TODOS (mejor copiar de más que dejar al usuario sin el plugin en el
-        perfil que realmente usa).
-    Si no se encuentra `QGIS3/profiles/` (QGIS no instalado o nunca se abrió),
-    devuelve una lista vacía.
+    Multiplataforma: busca las carpetas `QGIS3/profiles/` y `QGIS4/profiles/` del perfil de usuario
+    (Windows: %APPDATA%/QGIS; Linux: ~/.local/share/QGIS; macOS: ~/Library/Application Support/QGIS)
+    y devuelve, dentro de cada una, el o los perfiles a usar:
+      - Si existe un perfil "default", se usa solo ese (el mas comun).
+      - Si no existe "default" pero hay un unico perfil, se usa ese.
+      - Si hay varios y ninguno es "default", se devuelven TODOS.
+    Se cubren QGIS 3 y QGIS 4: antes solo se copiaba a QGIS3 y el plugin de QGIS4 quedaba obsoleto
+    (error "QgsProcessingRegistry has no attribute run"). Lista vacia si QGIS no esta instalado.
     """
     if _is_win():
-        base = Path(os.environ.get("APPDATA", "")) / "QGIS" / "QGIS3" / "profiles"
+        root = Path(os.environ.get("APPDATA", "")) / "QGIS"
     elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "QGIS" / "QGIS3" / "profiles"
+        root = Path.home() / "Library" / "Application Support" / "QGIS"
     else:  # Linux / *BSD
-        base = Path.home() / ".local" / "share" / "QGIS" / "QGIS3" / "profiles"
+        root = Path.home() / ".local" / "share" / "QGIS"
 
-    if not base.is_dir():
-        return []
-
-    perfiles = [p for p in base.iterdir() if p.is_dir()]
-    if not perfiles:
-        return []
-
-    default = next((p for p in perfiles if p.name == "default"), None)
-    if default:
-        return [default]
-    if len(perfiles) == 1:
-        return perfiles
-    return perfiles
+    result: list[Path] = []
+    for major in ("QGIS3", "QGIS4"):
+        base = root / major / "profiles"
+        if not base.is_dir():
+            continue
+        perfiles = [p for p in base.iterdir() if p.is_dir()]
+        if not perfiles:
+            continue
+        default = next((p for p in perfiles if p.name == "default"), None)
+        result += [default] if default else perfiles
+    return result
 
 
 def _install_qgis_plugin(yes: bool = False) -> dict[str, Any]:
