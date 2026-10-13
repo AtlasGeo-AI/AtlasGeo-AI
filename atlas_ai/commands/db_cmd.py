@@ -30,6 +30,7 @@ from atlas_ai.tools.resources import (
 try:  # rich es opcional (fallback a texto plano)
     from rich.console import Console
     from rich.table import Table
+    from rich.text import Text
 
     _HAS_RICH = True
 except Exception:  # noqa: BLE001
@@ -40,11 +41,13 @@ _SPATIAL_EXT = (".sqlite", ".sqlite3", ".db", ".gpkg", ".spatialite")
 
 def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
     if _HAS_RICH:
-        table = Table(title=title, title_justify="left")
+        table = Table(title=Text(title), title_justify="left")
         for col in columns:
             table.add_column(col)
         for row in rows:
-            table.add_row(*row)
+            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
+            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
+            table.add_row(*(Text(str(cell)) for cell in row))
         Console().print(table)
     else:
         print(title)
@@ -59,11 +62,14 @@ def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
 # ---------------------------------------------------------------------------
 
 def spatialite_add(args) -> None:
-    path = Path(args.path)
+    path = Path(args.path).expanduser()
     if not path.is_absolute():
         from atlas_ai.paths import repo_root
 
-        path = (repo_root() / path).resolve()
+        # Primero relativa a la carpeta actual (lo que el usuario espera al teclear
+        # `atlas-ai spatialite add datos.gpkg`); si no existe, relativa al repo.
+        cwd_path = (Path.cwd() / path).resolve()
+        path = cwd_path if cwd_path.is_file() else (repo_root() / path).resolve()
     if not path.is_file():
         print(f"Error: '{path}' no existe o no es un archivo.")
         return
@@ -80,8 +86,11 @@ def spatialite_add(args) -> None:
 
 def spatialite_list(_args) -> None:
     dbs = list_spatial_dbs(AtlasConfig())
-    rows = [[name, info.get("path", ""), "ok" if Path(info.get("path", "")).exists() else "faltante"]
-            for name, info in sorted(dbs.items())]
+    rows = []
+    for name, info in sorted(dbs.items()):
+        raw = str(info.get("path", "")) if isinstance(info, dict) else ""
+        # Path("") == "." existe siempre: una ruta vacia no es una BD presente.
+        rows.append([name, raw, "ok" if raw and Path(raw).exists() else "faltante"])
     _table("Bases espaciales registradas (SpatiaLite/GeoPackage)",
            ["alias", "ruta", "estado"], rows)
 

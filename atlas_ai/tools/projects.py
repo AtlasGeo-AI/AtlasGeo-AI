@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlas_ai.paths import user_home
+from atlas_ai.paths import human_size, user_home
 from atlas_ai.tools.config_store import AtlasConfig
 
 ATLAS_DIR = ".atlas"
@@ -32,7 +32,14 @@ ATLAS_MD = "ATLAS.md"
 ATLAS_JSON = "atlas.json"
 # Legacy: registro maestro duplicado (~/.atlasai/projects.json). Ya no se
 # escribe; si existe se migra una sola vez a workspaces.json y se elimina.
-LEGACY_PROJECTS_JSON = user_home() / "projects.json"
+# Perezoso: la ruta se calcula al usarla (no al importar). `LEGACY_PROJECTS_JSON` es solo un
+# override opcional (tests); None = ~/.atlasai/projects.json del perfil actual.
+LEGACY_PROJECTS_JSON: Path | None = None
+MAX_FILES_PER_CATEGORY = 200      # tope de lineas por categoria en ATLAS.md (el catalogo completo vive en catalog.json)
+
+
+def legacy_projects_json() -> Path:
+    return Path(LEGACY_PROJECTS_JSON) if LEGACY_PROJECTS_JSON else user_home() / "projects.json"
 
 CATEGORY_LABELS = {
     "bases_datos_espaciales": "Bases de datos espaciales",
@@ -58,7 +65,7 @@ def _slugify(name: str) -> str:
 def _migrate_legacy_projects_register() -> None:
     """Migración única: si existe ~/.atlasai/projects.json (registro duplicado
     de la versión anterior), se fusiona en workspaces.json y se elimina."""
-    old = LEGACY_PROJECTS_JSON
+    old = legacy_projects_json()
     if not old.exists():
         return
     try:
@@ -107,8 +114,16 @@ def render_atlas_md(name: str, path: str, catalog: dict[str, list[dict[str, Any]
         f"- **Ruta:** `{path}`",
         f"- **Escaneado:** `{scanned_at or _now()}`",
         f"- **Atlas:** `{atlas_directory(path)}`",
-        "",
     ]
+    try:
+        from atlas_ai.gateway.workspace import read_workspace_meta
+
+        wm = read_workspace_meta(path)
+        if wm.get("utm_zone"):
+            lines.append(f"- **Zona UTM de trabajo:** `{wm['utm_zone']}` (EPSG:{wm.get('epsg')}) — usa este CRS para áreas y distancias")
+    except Exception:  # noqa: BLE001 - dato opcional
+        pass
+    lines.append("")
     total = 0
     for cat, files in catalog.items():
         if files:
@@ -128,20 +143,13 @@ def render_atlas_md(name: str, path: str, catalog: dict[str, list[dict[str, Any]
             continue
         lines.append(f"## {CATEGORY_LABELS.get(cat, cat)}")
         lines.append("")
-        for f in files:
+        for f in files[:MAX_FILES_PER_CATEGORY]:
             size = int(f.get("size", 0))
-            size_str = _human(size)
-            lines.append(f"- `{f.get('path', '')}` ({size_str})")
+            lines.append(f"- `{f.get('path', '')}` ({human_size(size)})")
+        if len(files) > MAX_FILES_PER_CATEGORY:
+            lines.append(f"- ... y {len(files) - MAX_FILES_PER_CATEGORY} mas (ver .atlas/catalog.json)")
         lines.append("")
     return "\n".join(lines)
-
-
-def _human(size: int) -> str:
-    for unit in ("B", "KB", "MB", "GB"):
-        if size < 1024 or unit == "GB":
-            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return str(size)
 
 
 def _meta(name: str, entry: dict[str, Any]) -> dict[str, Any]:

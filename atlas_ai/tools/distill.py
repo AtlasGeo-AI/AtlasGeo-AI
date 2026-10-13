@@ -214,7 +214,7 @@ def save_distilled(
         title = f"{name} · {b['heading'] or b['kind']} ({i})"
         note = brain.add("note", title, layer="learning", body=b["text"], summary=b["text"].splitlines()[0][:300],
                          tags=["destilado", slug], source=source)
-        brain.link(note["id"], doc["id"], "part_of", layer="learning")
+        brain.link(note["id"], doc["id"], "part_of", layer="learning", accumulate=False)
         nodes.append(note["id"])
     return {"doc": doc["id"], "nodes": nodes, "layer": "learning"}
 

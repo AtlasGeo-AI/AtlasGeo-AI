@@ -35,15 +35,34 @@ def config_path() -> Path:
 
 def read_config() -> dict[str, Any]:
     try:
-        return json.loads(config_path().read_text(encoding="utf-8"))
+        data = json.loads(config_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}      # un gee.json con una lista o un texto no debe tumbar el estado
 
 
 def _write_config(data: dict[str, Any]) -> None:
+    """Escritura atomica: archivo temporal + os.replace (un corte no deja gee.json a medias)."""
     p = config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def update_config(**changes: Any) -> dict[str, Any]:
+    """Lee-modifica-escribe atomico de ~/.atlasai/gee.json. Devuelve la config resultante."""
+    cfg = read_config()
+    cfg.update(changes)
+    _write_config(cfg)
+    return cfg
 
 
 def project_id() -> str:
@@ -125,11 +144,11 @@ def login(*, force: bool = False, popen: Callable[..., Any] | None = None) -> di
     log_dir = user_home() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     try:
-        out = open(log_dir / "gee_login.log", "w", encoding="utf-8")  # noqa: SIM115 - lo hereda el proceso hijo
-        kwargs: dict[str, Any] = {"stdout": out, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
-        if sys.platform.startswith("win"):
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = popen([sys.executable, "-c", code], **kwargs)
+        with open(log_dir / "gee_login.log", "w", encoding="utf-8") as out:
+            kwargs: dict[str, Any] = {"stdout": out, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+            if sys.platform.startswith("win"):
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = popen([sys.executable, "-c", code], **kwargs)   # el hijo hereda su propio handle
     except OSError as exc:
         return {"error": f"No se pudo iniciar el inicio de sesion: {exc}"}
     cfg = read_config()

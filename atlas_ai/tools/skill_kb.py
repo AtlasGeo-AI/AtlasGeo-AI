@@ -28,7 +28,15 @@ REQUIRED_SECTIONS = (
 # Formato "instruccion para el LLM": no bloquean, pero una skill nueva debe traerlas.
 RECOMMENDED_SECTIONS = ("Antes de empezar", "Reglas duras", "Qué reportar al usuario")
 # Las skills describen el METODO, no un programa: nombrar un software las ata a el.
-_SOFTWARE_RE = re.compile(r"\b(QGIS|PyQGIS|ArcGIS|ArcPy|ArcMap|ENVI|IDL|SNAP|Metashape|Global Mapper)\b")
+# Nombres de software que una skill no deberia mencionar (heuristica; amplia la lista aqui, no la regex).
+SOFTWARE_NAMES: tuple[str, ...] = (
+    "QGIS", "PyQGIS", "ArcGIS", "ArcPy", "ArcMap", "ENVI", "IDL", "SNAP", "Metashape", "Global Mapper",
+)
+# Unidades que convierten un numero en "cifra" que exige fuente [F#] o la marca de criterio practico.
+NUMBER_UNITS: tuple[str, ...] = (
+    "%", "m", "cm", "mm", "km", "°", "px", "pts?", "puntos", "veces", "x", "×", "iteraciones", "MB", "GB",
+)
+_SOFTWARE_RE = re.compile(r"\b(" + "|".join(re.escape(n) for n in SOFTWARE_NAMES) + r")\b")
 SOURCE_TYPES = ("estandar", "paper", "doc-oficial", "libro", "guia")
 STRONG_TYPES = {"estandar", "paper", "doc-oficial", "libro"}   # una skill necesita al menos una fuente fuerte
 MIN_SOURCES = 3
@@ -39,7 +47,10 @@ _REF_RE = re.compile(r"\[F(\d+)\]")
 _SRC_LINE_RE = re.compile(
     r"^\s*-?\s*\[F(?P<n>\d+)\]\s*(?P<text>.+?)\s*$", re.MULTILINE)
 _SECTION_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
-_NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)?\s*(?:%|m|cm|mm|km|°|px|pts?|puntos|veces|x|×|iteraciones|MB|GB)?", re.IGNORECASE)
+_NUMBER_RE = re.compile(
+    r"(?<![\w.])\d+(?:[.,]\d+)?\s*(?:" + "|".join(u if u == "pts?" else re.escape(u) for u in NUMBER_UNITS) + r")?",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -81,13 +92,29 @@ def _parse_frontmatter(raw: str) -> dict[str, Any]:
                 meta[key] = [v.strip().strip("'\"") for v in val[1:-1].split(",") if v.strip()]
             else:
                 meta[key] = val.strip("'\"")
-        elif key is not None and isinstance(meta.get(key), str):
-            meta[key] = (meta[key] + " " + line.strip()).strip()
+        elif key is not None:
+            item = line.strip()
+            cur = meta.get(key)
+            # Lista de bloque ("areas:" y debajo "- a"): cada "- x" es un elemento, no texto a concatenar.
+            if item.startswith("- ") or item == "-":
+                if cur == "" or isinstance(cur, list):
+                    meta[key] = [*(cur or []), item[1:].strip().strip("'\"")]
+                    continue
+            if isinstance(cur, str):
+                meta[key] = (cur + " " + item).strip()
     return meta
 
 
+def _as_list(value: Any) -> list[str]:
+    """Normaliza un campo del frontmatter a lista de textos (acepta 'a, b' o ['a', 'b'])."""
+    if value is None or value == "":
+        return []
+    items = value if isinstance(value, list) else re.split(r"[,;]", str(value))
+    return [str(v).strip() for v in items if str(v).strip() and str(v).strip() != "-"]
+
+
 def parse_skill(path: Path) -> Skill:
-    raw = Path(path).read_text(encoding="utf-8")
+    raw = Path(path).read_text(encoding="utf-8-sig")   # tolera BOM (editores de Windows)
     m = _FRONT_RE.match(raw)
     meta = _parse_frontmatter(m.group(1)) if m else {}
     body = raw[m.end():] if m else raw
@@ -210,8 +237,13 @@ def iter_skill_files(root: Path) -> list[Path]:
     for p in sorted(Path(root).rglob("*.md")):
         if p.name.upper() in {"README.MD", "CONTRIBUTING.MD", "SKILLS.MD"}:
             continue
-        head = p.read_text(encoding="utf-8", errors="replace")[:1500]
-        if _FRONT_RE.match(head + "\n---\n") and "revisar_antes" in head:
+        # Archivo completo: un frontmatter largo (>1500 chars) ya no deja la skill fuera.
+        try:
+            text = p.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        m = _FRONT_RE.match(text)
+        if m and "revisar_antes" in m.group(1):
             files.append(p)
     return files
 
@@ -236,7 +268,8 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
     brain = brain or get_brain()
     synced: list[str] = []
     skipped: list[dict[str, Any]] = []
-    for p in iter_skill_files(root):
+    files = iter_skill_files(root)
+    for p in files:
         issues = validate_skill(p, today)
         errors = [i for i in issues if i.level == "error"]
         if errors:
@@ -244,8 +277,8 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
             continue
         sk = parse_skill(p)
         name = sk.meta["name"]
-        areas = sk.meta.get("areas") or []
-        software = sk.meta.get("software") or []
+        areas = _as_list(sk.meta.get("areas"))
+        software = _as_list(sk.meta.get("software"))
         rel = p.relative_to(root).as_posix()
         node = brain.add(
             "skill", name, node_id=f"skill:{slugify(name)}", summary=sk.meta.get("description", "")[:300],
@@ -259,6 +292,29 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
             cid = f"concept:{slugify('area_' + area)}"
             if brain.write_store.get_node(cid) is None:
                 brain.add("concept", f"Área: {area}", node_id=cid, summary=f"Conocimiento de {area}", tags=["area", area])
-            brain.link(node["id"], cid, "part_of")
+            brain.link(node["id"], cid, "part_of", accumulate=False)
         synced.append(name)
-    return {"synced": synced, "skipped": skipped}
+    pruned = _prune_missing_skills(root, brain) if files else []
+    return {"synced": synced, "skipped": skipped, "pruned": pruned}
+
+
+def _prune_missing_skills(root: Path, brain: Any) -> list[str]:
+    """Borra del cerebro los nodos `skill` cuyo archivo origen ya no existe.
+
+    Solo actua sobre la capa BASE (el desarrollador que entrena): en produccion la capa de
+    escritura es APRENDIZAJE y ahi no se toca nada. Una skill que sigue existiendo pero hoy no
+    valida NO se poda (su archivo existe)."""
+    store = brain.write_store
+    if getattr(store, "layer", "") != "base":
+        return []
+    prefix = "builtin_skills/"
+    pruned: list[str] = []
+    for node in list(store.nodes(type="skill")):
+        src = str(node.get("source", ""))
+        if not src.startswith(prefix):
+            continue
+        if (Path(root) / src[len(prefix):]).is_file():
+            continue
+        if store.delete_node(node["id"]):
+            pruned.append(node["id"])
+    return pruned

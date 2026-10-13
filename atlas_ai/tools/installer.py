@@ -16,6 +16,7 @@ import asyncio
 import getpass
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -275,14 +276,15 @@ async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
     # exista: a un .dll le pueden faltar dependencias -- ver spatial.py,
     # spatialite_enabled() hace una prueba de carga real, no solo os.path).
     cfg_val = AtlasConfig().get_mod_spatialite()
-    if cfg_val and Path(cfg_val).exists() and spatial.spatialite_enabled():
+    cfg_lib = _find_spatialite_lib_in(cfg_val) if cfg_val else None
+    if cfg_lib and _verify_loads_subprocess(cfg_lib):
         return {"estado": "ya_instalado", "ruta": cfg_val}
 
     # 2) Binario ya presente en ~/.atlasai/binarios o rutas del SO -> verificar que
     # cargue de verdad antes de registrarlo (un .dll puede existir con dependencias
     # rotas/faltantes -- ver verify_extension_loads) y, si no, seguir buscando/descargar.
     found = _find_spatialite_lib()
-    if found and spatial.verify_extension_loads(found):
+    if found and _verify_loads_subprocess(found):
         saved = AtlasConfig().set_mod_spatialite(str(Path(found).parent))
         spatial.reset_spatialite_check_cache()
         return {"estado": "detectado", "ruta": found, "dir": str(Path(found).parent), "config": saved}
@@ -341,6 +343,149 @@ def _package_manager() -> dict[str, str] | None:
     return None
 
 
+# --- Descarga verificada de mod_spatialite (Windows) -------------------------
+_SPATIALITE_WIN_URL = (
+    "https://www.gaia-gis.it/gaia-sins/windows-bin-amd64/"
+    "mod_spatialite-5.1.0-win-amd64.7z"
+)
+# SHA256 del .7z oficial. Obtenido el 2026-10-13 descargando desde el sitio del
+# autor (Gaia-SINS) por HTTPS (confianza en primer uso). Se puede sobrescribir
+# con la variable ATLAS_SPATIALITE_SHA256 (p. ej. al subir de versión).
+# Si queda VACÍO el instalador falla cerrado, salvo ATLAS_ALLOW_UNVERIFIED_DOWNLOADS=1.
+_SPATIALITE_WIN_SHA256 = "34b0829f59e6f77be68d9342c2d2a568a4af7776aa65d597b93f24d0c87b0070"
+
+
+def _expected_spatialite_sha256() -> str:
+    return (os.environ.get("ATLAS_SPATIALITE_SHA256") or _SPATIALITE_WIN_SHA256).strip().lower()
+
+
+def _sha256_file(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1024 * 1024):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _check_download_integrity(path: Path) -> str | None:
+    """None si el archivo descargado es el esperado; si no, el motivo del rechazo."""
+    expected = _expected_spatialite_sha256()
+    if not expected:
+        if os.environ.get("ATLAS_ALLOW_UNVERIFIED_DOWNLOADS") == "1":
+            return None
+        return ("sin SHA256 configurado: define ATLAS_SPATIALITE_SHA256 o, bajo tu "
+                "responsabilidad, ATLAS_ALLOW_UNVERIFIED_DOWNLOADS=1")
+    got = _sha256_file(path)
+    if got != expected:
+        return f"SHA256 no coincide (esperado {expected[:12]}..., obtenido {got[:12]}...)"
+    return None
+
+
+def _unsafe_member(name: str) -> bool:
+    p = name.replace("\\", "/")
+    return p.startswith("/") or ".." in p.split("/") or bool(re.match(r"^[A-Za-z]:", p))
+
+
+def _safe_extract_7z(archive: Path, dest_dir: Path) -> None:
+    """Extrae un .7z validando que ningún miembro escape de ``dest_dir``.
+
+    Con py7zr se valida la lista de nombres ANTES de extraer. Sin py7zr se extrae
+    con 7z/tar a una carpeta de staging y se comprueba (sin enlaces simbólicos ni
+    rutas fuera) antes de moverlo a ``dest_dir``.
+    """
+    import tempfile
+
+    try:
+        import py7zr
+    except ImportError:
+        py7zr = None
+
+    if py7zr is not None:
+        with py7zr.SevenZipFile(str(archive), mode="r") as z:
+            bad = [n for n in z.getnames() if _unsafe_member(n)]
+            if bad:
+                raise ValueError(f"el archivo contiene rutas inseguras: {bad[:3]}")
+            z.extractall(path=str(dest_dir))
+        return
+
+    staging = Path(tempfile.mkdtemp(prefix="atlas_spl_", dir=str(dest_dir)))
+    try:
+        done = False
+        for cmd in (["7z", "x", str(archive), f"-o{staging}", "-y"],
+                    ["tar", "-xf", str(archive), "-C", str(staging)]):
+            if shutil.which(cmd[0]):
+                try:
+                    if subprocess.run(cmd, capture_output=True, check=False).returncode == 0:
+                        done = True
+                        break
+                except (OSError, subprocess.SubprocessError):
+                    continue
+        if not done:
+            raise RuntimeError("no hay py7zr, 7z ni tar para descomprimir")
+        root = staging.resolve()
+        for item in staging.rglob("*"):
+            if item.is_symlink() or not item.resolve().is_relative_to(root):
+                raise ValueError(f"miembro inseguro tras extraer: {item.name}")
+        for item in staging.iterdir():
+            target = dest_dir / item.name
+            if target.exists():
+                if target.is_dir():
+                    shutil.rmtree(target, ignore_errors=True)
+                else:
+                    target.unlink()
+            shutil.move(str(item), str(target))
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+_LOAD_PROBE = (
+    "import os, sqlite3, sys\n"
+    "p = sys.argv[1]\n"
+    "d = os.path.dirname(p)\n"
+    "if hasattr(os, 'add_dll_directory') and d:\n"
+    "    os.add_dll_directory(d)\n"
+    "c = sqlite3.connect(':memory:')\n"
+    "c.enable_load_extension(True)\n"
+    "c.load_extension(p)\n"
+    "c.execute('SELECT spatialite_version()')\n"
+    "print('OK')\n"
+)
+
+
+def _verify_loads_subprocess(ext_path: str, timeout: float = 30.0) -> bool:
+    """Prueba REAL de ``load_extension`` en un SUBPROCESO.
+
+    Cargar un .dll/.so en el proceso del gateway lo expondría a un crash nativo
+    (o a código del binario recién descargado) dentro del servidor: aquí un fallo
+    solo mata al proceso hijo.
+    """
+    env = dict(os.environ)
+    d = str(Path(ext_path).parent)
+    env["PATH"] = d + os.pathsep + env.get("PATH", "")
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-I", "-c", _LOAD_PROBE, ext_path],
+            capture_output=True, text=True, timeout=timeout, env=env, cwd=d,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0 and "OK" in proc.stdout
+
+
+def _find_spatialite_lib_in(location: str) -> str | None:
+    """Biblioteca mod_spatialite dentro de ``location`` (archivo o carpeta), o None."""
+    p = Path(location)
+    if p.is_file():
+        return str(p)
+    if p.is_dir():
+        for cand in sorted(p.glob("mod_spatialite.*")):
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
 async def _download_spatialite_windows_async() -> dict[str, Any]:
     """Descarga el binario oficial de Gaia-SINS (solo Windows) a ~/.atlasai/binarios/.
 
@@ -365,7 +510,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
          and p.name.lower().startswith("mod_spatialite")),
         None,
     )
-    if existing_dll and spatial.verify_extension_loads(str(existing_dll)):
+    if existing_dll and _verify_loads_subprocess(str(existing_dll)):
         saved = AtlasConfig().set_mod_spatialite(str(existing_dll.parent))
         spatial.reset_spatialite_check_cache()
         return {
@@ -375,10 +520,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
             "config": saved,
         }
 
-    url = (
-        "https://www.gaia-gis.it/gaia-sins/windows-bin-amd64/"
-        "mod_spatialite-5.1.0-win-amd64.7z"
-    )
+    url = _SPATIALITE_WIN_URL
     zip_path = dest_dir / "mod_spatialite.7z"
 
     def _download() -> None:
@@ -402,38 +544,15 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         return {"estado": "fallo_descarga", "detalle": str(exc), "url": url}
 
+    # Integridad ANTES de descomprimir: un binario nativo sin verificar acaba cargado
+    # en el proceso (load_extension) con los permisos del usuario.
+    problem = await asyncio.to_thread(_check_download_integrity, zip_path)
+    if problem:
+        zip_path.unlink(missing_ok=True)
+        return {"estado": "fallo_integridad", "detalle": problem, "url": url}
+
     def _extract() -> None:
-        # Prioridad 1: 7z nativo (ultrarrápido, <0.5s)
-        if shutil.which("7z"):
-            try:
-                res = subprocess.run(
-                    ["7z", "x", str(zip_path), f"-o{dest_dir}", "-y"],
-                    capture_output=True,
-                    check=False,
-                )
-                if res.returncode == 0:
-                    return
-            except (OSError, subprocess.SubprocessError):   # herramienta ausente/rota: pasa al siguiente metodo
-                pass
-
-        # Prioridad 2: tar nativo de Windows (bsdtar)
-        if shutil.which("tar"):
-            try:
-                res = subprocess.run(
-                    ["tar", "-xf", str(zip_path), "-C", str(dest_dir)],
-                    capture_output=True,
-                    check=False,
-                )
-                if res.returncode == 0:
-                    return
-            except (OSError, subprocess.SubprocessError):   # herramienta ausente/rota: pasa al siguiente metodo
-                pass
-
-        # Prioridad 3: fallback con py7zr
-        import py7zr
-
-        with py7zr.SevenZipFile(str(zip_path), mode="r") as z:
-            z.extractall(path=str(dest_dir))
+        _safe_extract_7z(zip_path, dest_dir)
 
     try:
         await asyncio.to_thread(_extract)
@@ -451,7 +570,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     )
     if dll is None:
         return {"estado": "sin_binario", "dir": str(dest_dir)}
-    if not spatial.verify_extension_loads(str(dll)):
+    if not _verify_loads_subprocess(str(dll)):
         return {
             "estado": "descarga_no_carga",
             "ruta": str(dll),
@@ -638,27 +757,29 @@ def _detect_arcgis_pro() -> dict[str, Any]:
 def _write_env_var(env_path: Path, key: str, value: str) -> None:
     """Escribe/actualiza UNA sola variable en un archivo .env sin tocar el resto.
 
-    Si el archivo no existe, lo crea. Si la clave ya está definida (con o sin
-    comillas), reemplaza esa línea; si no, la añade al final.
+    Si el archivo no existe, lo crea. Reconoce ``KEY=v``, ``KEY = v``,
+    ``export KEY=v`` y valores entre comillas; reemplaza esa línea o añade al
+    final. Conserva el fin de línea original.
     """
-    linea = f"{key}={value}"
+    linea = f'{key}="{value}"' if re.search(r'\s|#|"', value) else f"{key}={value}"
     if not env_path.is_file():
+        env_path.parent.mkdir(parents=True, exist_ok=True)
         env_path.write_text(linea + "\n", encoding="utf-8")
         return
 
-    texto = env_path.read_text(encoding="utf-8")
-    lineas = texto.splitlines()
-    prefijo = f"{key}="
+    raw = env_path.read_bytes().decode("utf-8", errors="replace")
+    eol = "\r\n" if "\r\n" in raw else "\n"
+    lineas = raw.splitlines()
+    patron = re.compile(r"^\s*(?:export\s+)?" + re.escape(key) + r"\s*=")
     reemplazado = False
     for i, existente in enumerate(lineas):
-        if existente.strip().startswith(prefijo):
+        if patron.match(existente):
             lineas[i] = linea
             reemplazado = True
             break
     if not reemplazado:
         lineas.append(linea)
-    nuevo_texto = "\n".join(lineas) + "\n"
-    env_path.write_text(nuevo_texto, encoding="utf-8")
+    env_path.write_text(eol.join(lineas) + eol, encoding="utf-8", newline="")
 
 
 def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
@@ -679,14 +800,17 @@ def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
             }
         arcpy_importable = _check_arcpy_importable(candidato)
 
-    env_path = REPO_ROOT / ".env"
+    # El .env del REPO no se toca (puede ser un paquete instalado, solo lectura o
+    # versionado): la configuración del usuario vive en su perfil (~/.atlasai/.env).
+    env_path = user_home() / ".env"
     _write_env_var(env_path, "ARCPY_PYTHON_PATH", str(python_path))
+    os.environ["ARCPY_PYTHON_PATH"] = str(python_path)   # efecto inmediato en este proceso
 
     mensaje = (
-        "ARCPY_PYTHON_PATH configurado en .env. Ya puedes usar el gateway con ArcGIS Pro."
+        "ARCPY_PYTHON_PATH configurado en ~/.atlasai/.env. Ya puedes usar el gateway con ArcGIS Pro."
         if arcpy_importable
         else (
-            "ARCPY_PYTHON_PATH configurado en .env, pero 'import arcpy' falló en ese "
+            "ARCPY_PYTHON_PATH configurado en ~/.atlasai/.env, pero 'import arcpy' falló en ese "
             "intérprete (verifica que ArcGIS Pro tenga una licencia activada)."
         )
     )
@@ -750,10 +874,15 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
     credenciales y ejecuta la activación con autocommit=True:
 
         CREATE EXTENSION IF NOT EXISTS postgis;
-        CREATE EXTENSION IF NOT EXISTS postgis_topology;
+        CREATE EXTENSION IF NOT EXISTS postgis_topology;   -- solo si el usuario lo confirma
 
     Si la conexión es exitosa, registra la conexión en atlas_config.json
     (postgis_conns) para que el LLM pueda consultarla por nombre.
+
+    Sin terminal interactiva (sin TTY: gateway, CI, pipes) NO pregunta nada y devuelve
+    ``{"estado": "requiere_interactivo"}`` -- antes input()/getpass colgaban el proceso.
+    No sobrescribe un alias ``postgis_local`` ya registrado sin confirmacion explicita
+    (``yes`` NO cuenta como confirmacion: puede venir de un ``init --yes`` en lote).
     """
     import asyncio
     import getpass
@@ -769,51 +898,90 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
             ),
         }
 
-    print(f"  PostgreSQL detectado: {det['psql']} ({det['origen']})")
-    host = input("  Host [localhost]: ").strip() or "localhost"
-    port = input("  Puerto [5432]: ").strip() or "5432"
-    user = input("  Usuario [postgres]: ").strip() or "postgres"
-    dbname = input("  Base de datos [postgres]: ").strip() or "postgres"
-    password = getpass.getpass("  Contraseña (no se muestra): ").strip()
-
-    async def _activar() -> str:
-        import asyncpg
-
-        dsn = f"postgresql://{user}:{password}@{host}:{port}/{dbname}"
-        conn = await asyncpg.connect(dsn, timeout=20)
-        try:
-            # asyncpg ejecuta fuera de transacción (autocommit por defecto);
-            # CREATE EXTENSION exige autocommit en la sesión.
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
-            await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis_topology;")
-            return await conn.fetchval("SELECT postgis_version();") or ""
-        finally:
-            await conn.close()
-
-    try:
-        version = asyncio.run(_activar())
-    except Exception as exc:  # noqa: BLE001
-        return {"estado": "fallo_conexion", "detalle": str(exc)}
+    if not sys.stdin.isatty():
+        return {
+            "estado": "requiere_interactivo",
+            "detalle": (
+                "Activar PostGIS pide credenciales y no hay terminal interactiva. Ejecuta "
+                "'atlas-ai install postgis' en una consola, o registra la conexión con "
+                "'atlas-ai postgis add <alias> --host ... --user ... --password ... --db ...'."
+            ),
+        }
 
     alias = "postgis_local"
     from atlas_ai.tools.config_store import AtlasConfig
 
-    AtlasConfig().add_postgis_conn(
+    cfg = AtlasConfig()
+    if alias in cfg.list_postgis_conns() and not ask_yes(
+        f"  La conexión '{alias}' ya existe; ¿sobrescribirla con los datos nuevos?", default=False
+    ):
+        return {
+            "estado": "alias_existente",
+            "conn": alias,
+            "detalle": f"La conexión '{alias}' ya estaba registrada y no se modificó.",
+        }
+
+    print(f"  PostgreSQL detectado: {det['psql']} ({det['origen']})")
+    try:
+        host = input("  Host [localhost]: ").strip() or "localhost"
+        port = input("  Puerto [5432]: ").strip() or "5432"
+        user = input("  Usuario [postgres]: ").strip() or "postgres"
+        dbname = input("  Base de datos [postgres]: ").strip() or "postgres"
+        password = getpass.getpass("  Contraseña (no se muestra): ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return {"estado": "requiere_interactivo", "detalle": "Entrada cancelada o terminal cerrada."}
+    try:
+        port_n = int(port)
+    except ValueError:
+        return {"estado": "fallo_conexion", "detalle": f"Puerto no válido: {port!r}"}
+    with_topology = ask_yes("  ¿Activar también postgis_topology (opcional)?", default=False)
+
+    async def _activar() -> tuple[str, str]:
+        import asyncpg
+
+        # Parametros por separado (no DSN): una contraseña con @ : / # % rompe un DSN armado a mano.
+        conn = await asyncpg.connect(
+            host=host, port=port_n, user=user, password=password, database=dbname, timeout=20
+        )
+        try:
+            # asyncpg ejecuta fuera de transacción (autocommit por defecto);
+            # CREATE EXTENSION exige autocommit en la sesión.
+            await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
+            topo = ""
+            if with_topology:
+                try:
+                    await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis_topology;")
+                    topo = "postgis_topology activada"
+                except Exception as exc:  # noqa: BLE001 - opcional: no tumba la activacion de PostGIS
+                    topo = f"postgis_topology no se pudo activar: {exc}"
+            return (await conn.fetchval("SELECT postgis_version();") or ""), topo
+        finally:
+            await conn.close()
+
+    try:
+        version, topo = asyncio.run(_activar())
+    except Exception as exc:  # noqa: BLE001
+        return {"estado": "fallo_conexion", "detalle": str(exc)}
+
+    cfg.add_postgis_conn(
         alias,
         host=host,
-        port=int(port or 5432),
+        port=port_n,
         user=user,
         password=password,
         dbname=dbname,
     )
-    return {
+    out = {
         "estado": "activado",
         "conn": alias,
         "version": version,
         "host": host,
-        "port": int(port or 5432),
+        "port": port_n,
         "dbname": dbname,
     }
+    if topo:
+        out["topology"] = topo
+    return out
 
 
 def install_component(
@@ -940,6 +1108,11 @@ def _setup_obsidian(ask: bool = True, yes: bool = False) -> dict[str, Any]:
     if not ok:
         return {"estado": "omitido"}
 
+    if not sys.stdin.isatty():
+        # Sin terminal no hay a quién preguntar: input()/getpass colgarían o fallarían.
+        return {"estado": "requiere_terminal",
+                "detalle": "Sin terminal interactiva: configura Obsidian desde la WebUI "
+                           "o con el comando de configuración en una terminal."}
     url = input("URL del plugin MCP Obsidian [http://127.0.0.1:27200/mcp]: ").strip() or "http://127.0.0.1:27200/mcp"
     token = getpass.getpass("API key del plugin Obsidian (no se muestra): ").strip()
     if not token:

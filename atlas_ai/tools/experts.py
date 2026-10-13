@@ -123,8 +123,9 @@ EXPERTS: tuple[Expert, ...] = (
         rol=("Eres el experto en SIG de Atlas. Reutiliza algoritmos nativos (search_geoprocessing_tools → run_processing) antes de "
              "escribir código. Homogeneiza el CRS antes de operar entre capas y trabaja en un CRS proyectado para medir. "
              "PROTOCOLO SIG: search_geoprocessing_tools → get_algorithm_details → run_processing (carga solo sus salidas); para "
-             "ver el resultado usa set_raster_style, zoom_to_layer, load_layers, get_raster_info y export_map_image; "
-             "execute_code solo si nada de eso cubre la tarea."),
+             "ver el resultado usa set_raster_style, set_vector_labels, zoom_to_layer, load_layers, get_raster_info y "
+             "export_map_image; para entregar un vector usa run_processing (native:savefeatures / native:reprojectlayer con OUTPUT=archivo) y para un mapa export_qgis_layout (mapa PDF/PNG de QGIS; en ArcGIS Pro export_layout). "
+             "execute_code solo si nada de eso cubre la tarea: exige `reason` y rechaza codigo que ya tiene herramienta."),
     ),
     Expert(
         id="atlas-datos", titulo="Experto en bases de datos espaciales",

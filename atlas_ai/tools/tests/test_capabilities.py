@@ -70,7 +70,7 @@ def test_find_tool_for_task():
 
 
 def test_gap_se_reporta_como_gap():
-    res = cap.find_tool_for_task("exportar mapa layout a pdf")
+    res = cap.find_tool_for_task("correccion atmosferica dos1 sen2cor l1c")
     assert any(m["status"] == "gap" for m in res)
 
 

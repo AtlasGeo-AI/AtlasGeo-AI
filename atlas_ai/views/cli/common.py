@@ -18,7 +18,8 @@ import sys
 
 def _print(obj) -> None:
     if isinstance(obj, dict) or isinstance(obj, list):
-        print(json.dumps(obj, indent=2, ensure_ascii=False))
+        # default=str: Path/datetime/set no deben tumbar la salida con TypeError.
+        print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
     else:
         print(obj)
 

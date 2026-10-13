@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
@@ -36,28 +37,88 @@ def _git_available() -> bool:
     return shutil.which("git") is not None
 
 
-def _clone(url: str, dest: Path) -> tuple[int, str]:
-    proc = subprocess.run(
-        ["git", "clone", "--depth", "1", url, str(dest)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+GIT_TIMEOUT = 120
+_HTTP_URL_RE = re.compile(r"^https?://[^\s\x00-\x1f]+$", re.IGNORECASE)
+
+
+def is_http_url(url: str) -> bool:
+    """True solo para URLs http(s) sin espacios ni caracteres de control."""
+    return bool(_HTTP_URL_RE.match(url or ""))
+
+
+def git_clone(url: str, dest: Path) -> tuple[int, str]:
+    """``git clone --depth 1`` no interactivo y con timeout (fuente única de clonado).
+
+    Valida el esquema http(s) (rechaza ``file://``, ``ext::``, rutas y opciones),
+    usa ``--`` para que la URL nunca se interprete como opción y
+    ``GIT_TERMINAL_PROMPT=0`` para que no se cuelgue pidiendo credenciales.
+    """
+    if not is_http_url(url):
+        return 2, f"URL no permitida (solo http/https): {url[:80]}"
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        proc = subprocess.run(
+            ["git", "clone", "--depth", "1", "--", url, str(dest)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=GIT_TIMEOUT,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"git clone excedió {GIT_TIMEOUT}s"
+    except OSError as exc:
+        return 127, f"no se pudo ejecutar git: {exc}"
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
-def _clean_copies(src: Path) -> None:
-    """Copia recursiva omitiendo carpetas/archivos de conflicto."""
-    dest = Path(str(src) + ".atlas_tmp")
+_clone = git_clone  # alias histórico
+
+
+def swap_dir(new: Path, dest: Path) -> None:
+    """Reemplaza ``dest`` por ``new`` de forma (casi) atómica.
+
+    ``new`` debe estar en el mismo volumen (carpeta hermana). Renombra ``dest`` a
+    ``<dest>.atlas_bak``, mueve ``new`` a ``dest`` y solo entonces borra el backup;
+    si algo falla restaura el original, así nunca queda la skill/MCP sin instalar.
+    Lanza OSError si no pudo reemplazar (p. ej. carpeta en uso en Windows).
+    """
+    bak = dest.with_name(dest.name + ".atlas_bak")
+    if bak.exists():
+        _rmtree_robust(bak, attempts=3)
+    had_old = dest.exists()
+    if had_old:
+        os.replace(dest, bak)
+    try:
+        os.replace(new, dest)
+    except OSError:
+        if had_old and not dest.exists():
+            with contextlib.suppress(OSError):
+                os.replace(bak, dest)
+        raise
+    if had_old:
+        _rmtree_robust(bak, attempts=3)
+
+
+def _clean_copies(src: Path) -> Path:
+    """Copia ``src`` omitiendo carpetas/archivos de conflicto y devuelve la copia.
+
+    La copia vive en una carpeta temporal DENTRO del perfil (``~/.atlasai/mcps``),
+    nunca junto al origen del usuario. No sigue symlinks (se copian como enlaces).
+    """
+    dest = MCP_DEST / f".{sanitize_name(src.name)}_incoming"
     if dest.exists():
         _rmtree_robust(dest, attempts=3)
     dest.mkdir(parents=True)
     for item in src.iterdir():
         if item.name in CLEAN_DIRS or any(item.match(g) for g in CLEAN_GLOBS):
             continue
-        shutil.copytree(item, dest / item.name) if item.is_dir() else shutil.copy2(item, dest / item.name)
-    return dest  # type: ignore[return-value]
+        if item.is_dir() and not item.is_symlink():
+            shutil.copytree(item, dest / item.name, symlinks=True)
+        else:
+            shutil.copy2(item, dest / item.name, follow_symlinks=False)
+    return dest
 
 
 def _flatten_nested_clone(root: Path) -> None:
@@ -145,7 +206,15 @@ def _install_repo_deps(prepared: Path, yes: bool) -> dict[str, Any]:
     cmd = (["uv", "sync"] if shutil.which("uv") else [python_(), "-m", "pip", "install", "-r", str(manifest)])
     if manifest.name == "requirements.txt" and cmd and cmd[0] == "uv":
         cmd = ["uv", "pip", "install", "-r", str(manifest)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # cwd=prepared: `uv sync` opera sobre el proyecto del CWD (antes sincronizaba el del llamador);
+    # timeout para que un build colgado no bloquee la instalacion.
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              cwd=str(prepared), timeout=900)
+    except subprocess.TimeoutExpired:
+        return {"deps": "fallo", "salida": "la instalacion de dependencias excedio 900s"}
+    except OSError as exc:
+        return {"deps": "fallo", "salida": f"no se pudo ejecutar el instalador: {exc}"}
     return {"deps": "instaladas" if proc.returncode == 0 else "fallo", "salida": (proc.stdout + proc.stderr)[:400]}
 
 
@@ -204,9 +273,13 @@ def add_mcp(
         return {"mcp": prep["name"], "estado": "cancelado"}
 
     final = MCP_DEST / prep["name"]
-    if final.exists():
-        _rmtree_robust(final, attempts=3)
-    shutil.move(str(prepared), str(final))
+    try:
+        # Reemplazo con backup (si falla se restaura el MCP anterior).
+        swap_dir(prepared, final)
+    except OSError as exc:
+        _rmtree_robust(prepared, attempts=3)
+        return {"mcp": prep["name"], "estado": "en_uso",
+                "error": f"no se pudo reemplazar la carpeta (¿en uso?): {exc}"}
     report["path"] = str(final)
 
     # Auto-reparacion: si el clon quedo anidado en .<name>_download, aplanarlo.
@@ -235,17 +308,22 @@ def add_mcp(
                     body="Tools: " + ", ".join(health.get("tools", [])))
     if health["ok"] and (yes or ask_yes("¿Activar este MCP en todos los clientes ('use mcp')?", default=True)):
         data = config.load()
-        if "*" not in data["use_mcps"]:
-            data["use_mcps"].append("*")
+        use = data.get("use_mcps", [])
+        # lista vacia o "*" ya cargan todos; con lista concreta agregar SOLO este MCP
+        if use and "*" not in use and prep["name"] not in use:
+            use.append(prep["name"])
+        data["use_mcps"] = use
         config.save(data)
     return report
 
 
 def remove_mcp(name: str, yes: bool = False, delete_folder: bool = False) -> dict[str, Any]:
     config = AtlasConfig()
+    registered = config.list_mcps().get(name) or {}
     if not config.unregister_mcp(name):
         return {"mcp": name, "estado": "no_registrado"}
-    path = MCP_DEST / name
+    # carpeta REGISTRADA (puede no estar bajo MCP_DEST); fallback al destino por defecto
+    path = Path(registered["path"]) if registered.get("path") else MCP_DEST / name
     if not (path.exists() and (delete_folder is True or ask_yes(f"¿Eliminar la carpeta {path}? [s/N]", default=False))):
         return {"mcp": name, "estado": "desregistrado", "carpeta": str(path)}
     # Windows no borra un directorio que es el cwd de un proceso en marcha, y el
@@ -311,11 +389,17 @@ def _kill_mcp_processes(path: Path) -> None:
         if os.name == "nt":
             # Escapa comillas simples (literal PowerShell '' ) para que una ruta
             # con apostrofe no cierre el string e inyecte comandos.
-            safe_root = root.lower().replace("'", "''")
+            # Regex escapada + limite de ruta: `mcps\gis` NO coincide con `mcps\gis_tools`.
+            safe_root = root.replace("'", "''")
+            boundary = r"(?=$|[\/\"'']|\s)"  # fin de cadena, separador o comilla
+            script = (
+                f"$r = [regex]::Escape('{safe_root}') + '{boundary}'; "
+                "Get-CimInstance Win32_Process | "
+                "Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $r } | "
+                "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+            )
             subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 f"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{safe_root}*' }} | "
-                 "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                ["powershell", "-NoProfile", "-Command", script],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
         else:
@@ -323,7 +407,7 @@ def _kill_mcp_processes(path: Path) -> None:
                 return
             # pgrep -f lista pids por cmdline; pkill -f mata por cmdline.
             subprocess.run(
-                ["pkill", "-f", str(root)],
+                ["pkill", "-f", re.escape(root) + r"(/|[[:space:]]|$)"],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
     except (OSError, subprocess.SubprocessError):
@@ -331,7 +415,17 @@ def _kill_mcp_processes(path: Path) -> None:
     time.sleep(0.4)
 
 
-def update_mcp(name: str) -> dict[str, Any]:
+def update_mcp(name: str, allow_risky: bool = False) -> dict[str, Any]:
+    """Actualiza un MCP instalado desde su origen git.
+
+    En vez de ``git pull`` en sitio (que dejaba entrar sin revisión un upstream que
+    se vuelve malicioso), clona a una carpeta temporal, limpia, RE-VETEA con
+    ``vetting.vet_mcp`` y solo si pasa la misma política que ``add_mcp``
+    (bloqueado = rechazo; riesgo = rechazo salvo ``allow_risky``) reemplaza la
+    carpeta instalada con backup. Si se rechaza, la versión instalada no cambia.
+    """
+    from atlas_ai.tools import vetting
+
     config = AtlasConfig()
     entry = config.list_mcps().get(name)
     if entry is None:
@@ -339,20 +433,39 @@ def update_mcp(name: str) -> dict[str, Any]:
     path = Path(entry["path"])
     if not path.exists():
         return {"mcp": name, "estado": "carpeta_faltante"}
-    if entry.get("source", "").startswith(("http://", "https://")):
-        if not _git_available():
-            return {
-                "mcp": name,
-                "estado": "sin_git",
-                "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
-            }
-        proc = subprocess.run(
-            ["git", "-C", str(path), "pull"], capture_output=True, text=True, encoding="utf-8", errors="replace"
-        )
-        _flatten_nested_clone(path)
-        return {"mcp": name, "estado": "pull_ok" if proc.returncode == 0 else "pull_fallo",
-                "salida": (proc.stdout + proc.stderr)[:400]}
-    return {"mcp": name, "estado": "sin_origen_git_remoto"}
+    source = entry.get("source", "")
+    if not is_http_url(source):
+        return {"mcp": name, "estado": "sin_origen_git_remoto"}
+    if not _git_available():
+        return {
+            "mcp": name,
+            "estado": "sin_git",
+            "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
+        }
+    tmp = MCP_DEST / f".{sanitize_name(name)}_update"
+    if tmp.exists():
+        _rmtree_robust(tmp, attempts=3)
+    code, out = git_clone(source, tmp)
+    if code != 0:
+        _rmtree_robust(tmp, attempts=3)
+        return {"mcp": name, "estado": "pull_fallo", "salida": out[:400]}
+    _clean_tree(tmp)
+    _flatten_nested_clone(tmp)
+    review = vetting.vet_mcp(tmp, name)
+    revision = {"verdict": review["verdict"], "reasons": review["reasons"]}
+    if review["verdict"] == "blocked" or (review["verdict"] == "review" and not allow_risky):
+        _rmtree_robust(tmp, attempts=3)
+        return {
+            "mcp": name, "revision": revision, "revision_lines": vetting.format_report(review),
+            "estado": "bloqueado" if review["verdict"] == "blocked" else "rechazado_riesgo",
+        }
+    try:
+        swap_dir(tmp, path)
+    except OSError as exc:
+        _rmtree_robust(tmp, attempts=3)
+        return {"mcp": name, "estado": "en_uso",
+                "salida": f"no se pudo reemplazar la carpeta (¿en uso?; detén el gateway): {exc}"}
+    return {"mcp": name, "estado": "pull_ok", "revision": revision, "salida": f"reclonado y revisado desde {source}"}
 
 
 def list_mcps(config: AtlasConfig) -> dict[str, Any]:

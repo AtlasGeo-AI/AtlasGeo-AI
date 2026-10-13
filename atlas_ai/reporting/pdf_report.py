@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import html as html_lib
 import json
+import math
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,66 @@ from typing import Any
 TEMPLATES: tuple[str, ...] = ("default", "cartographic")
 _IMAGE_MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 _MAX_IMAGE_BYTES = 4 * 1024 * 1024
+_MAX_TABLE_ROWS = 5000        # una tabla mayor revienta el PDF (memoria/tiempo): se trunca con aviso
+_MAX_PDF_CELL_CHARS = 1000    # reportlab: celda gigante = LayoutError ("too large")
+_MAX_PDF_SCRIPT_CHARS = 60_000
+_MAX_WALK_DEPTH = 12          # profundidad maxima de coordenadas GeoJSON (anidamiento hostil)
+_KNOWN_EXT = (".html", ".htm", ".pdf")
+
+
+def _force_ext(path: Path, ext: str) -> Path:
+    """Fuerza la extension sin truncar el nombre: `reporte v1.2` -> `reporte v1.2.pdf`
+    (with_suffix lo habria convertido en `reporte v1.pdf`, pisando otro archivo)."""
+    suffix = path.suffix.lower()
+    if suffix == ext:
+        return path
+    if suffix in _KNOWN_EXT:
+        return path.with_suffix(ext)
+    return path.with_name(path.name + ext)
+
+
+def _cell(value: Any) -> str:
+    text = str(value)
+    return text if len(text) <= _MAX_PDF_CELL_CHARS else text[:_MAX_PDF_CELL_CHARS] + "…"
+
+# Caché del import de weasyprint: si falla (no instalado o sin GTK/Pango nativos) el
+# fallo se recuerda y no se reintenta el import pesado en cada exportación.
+_WEASY_STATE: dict[str, Any] = {"module": None, "error": None}
+
+
+def _weasyprint_module() -> Any:
+    if _WEASY_STATE["error"] is not None:
+        raise ImportError(_WEASY_STATE["error"])
+    if _WEASY_STATE["module"] is None:
+        try:
+            import weasyprint  # noqa: PLC0415
+        except (ImportError, OSError) as exc:   # OSError: faltan librerías nativas
+            _WEASY_STATE["error"] = f"{type(exc).__name__}: {exc}"
+            raise
+        _WEASY_STATE["module"] = weasyprint
+    return _WEASY_STATE["module"]
+
+
+_JS_ESCAPES = {
+    "<": "\\u003c",
+    ">": "\\u003e",
+    "&": "\\u0026",
+    "\u2028": "\\u2028",
+    "\u2029": "\\u2029",
+}
+
+
+def _js_json(obj: Any) -> str:
+    """``json.dumps`` seguro para incrustar dentro de un ``<script>`` HTML.
+
+    Escapa ``<``, ``>``, ``&`` (evita cerrar el script con ``</script>`` o abrir
+    ``<!--``) y los separadores U+2028/U+2029 (terminadores de línea de JS). El
+    resultado sigue siendo JSON válido y JS equivalente.
+    """
+    text = json.dumps(obj, ensure_ascii=False, default=str)
+    for ch, esc in _JS_ESCAPES.items():
+        text = text.replace(ch, esc)
+    return text
 
 
 class ReportingDependencyError(RuntimeError):
@@ -48,9 +111,13 @@ def _geojson_summary(geojson: dict[str, Any]) -> dict[str, Any]:
     Usado tanto en el fallback PDF (weasyprint no ejecuta JS, así que un mapa
     Leaflet embebido no se renderiza) como en el motor reportlab.
     """
+    if not isinstance(geojson, dict):
+        return {"feature_count": 0, "geom_types": [], "bbox": None}
     gtype = geojson.get("type")
     if gtype == "FeatureCollection":
         features = geojson.get("features") or []
+        if not isinstance(features, list):
+            features = []
     elif gtype == "Feature":
         features = [geojson]
     elif gtype in (
@@ -65,22 +132,37 @@ def _geojson_summary(geojson: dict[str, Any]) -> dict[str, Any]:
     xs: list[float] = []
     ys: list[float] = []
 
-    def _walk(coords: Any) -> None:
-        if not coords:
-            return
-        if isinstance(coords[0], (int, float)):
-            xs.append(coords[0])
-            ys.append(coords[1])
-        else:
-            for c in coords:
-                _walk(c)
+    def _num(v: Any) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
-    for feat in features:
-        geom = feat.get("geometry") or {}
+    def _walk(coords: Any, depth: int = 0) -> None:
+        # Entrada hostil: strings (recursion infinita sobre "a"), listas de 1 numero,
+        # None, dicts o anidamiento extremo no deben tumbar el reporte.
+        if depth > _MAX_WALK_DEPTH or not isinstance(coords, (list, tuple)) or not coords:
+            return
+        if _num(coords[0]):
+            if len(coords) >= 2 and _num(coords[1]):
+                xs.append(float(coords[0]))
+                ys.append(float(coords[1]))
+            return
+        for c in coords:
+            _walk(c, depth + 1)
+
+    def _geom(geom: Any, depth: int = 0) -> None:
+        if not isinstance(geom, dict) or depth > _MAX_WALK_DEPTH:
+            return
         gt = geom.get("type")
-        if gt:
+        if isinstance(gt, str) and gt:
             geom_types.add(gt)
         _walk(geom.get("coordinates"))
+        subs = geom.get("geometries")
+        if isinstance(subs, list):
+            for sub in subs:
+                _geom(sub, depth + 1)
+
+    for feat in features:
+        if isinstance(feat, dict):
+            _geom(feat.get("geometry"))
 
     bbox = [min(xs), min(ys), max(xs), max(ys)] if xs and ys else None
     return {"feature_count": len(features), "geom_types": sorted(geom_types), "bbox": bbox}
@@ -160,7 +242,11 @@ class ReportBuilder:
 
     def add_section(self, heading: str, body: str) -> "ReportBuilder":
         """Agrega una sección de texto libre (párrafos separados por '\\n\\n')."""
-        self._blocks.append({"type": "section", "heading": heading, "body": body or ""})
+        self._blocks.append({
+            "type": "section",
+            "heading": "" if heading is None else str(heading),
+            "body": "" if body is None else str(body),
+        })
         return self
 
     def add_map(self, geojson_or_path: str | dict[str, Any], title: str = "") -> "ReportBuilder":
@@ -178,9 +264,22 @@ class ReportBuilder:
     def add_table(self, rows: list[dict[str, Any]], headers: list[str] | None = None) -> "ReportBuilder":
         """Agrega una tabla. Si headers es None, se infiere de las claves de la primera fila."""
         rows = list(rows or [])
+        norm: list[dict[str, Any]] = []
+        for r in rows:
+            if isinstance(r, dict):
+                norm.append(r)
+            elif isinstance(r, (list, tuple)):
+                names = list(headers) if headers is not None else [f"col{i + 1}" for i in range(len(r))]
+                norm.append(dict(zip(names, r)))
+            else:
+                norm.append({"valor": r})
+        extra = max(0, len(norm) - _MAX_TABLE_ROWS)
+        norm = norm[:_MAX_TABLE_ROWS]
         if headers is None:
-            headers = list(rows[0].keys()) if rows else []
-        self._blocks.append({"type": "table", "rows": rows, "headers": headers})
+            headers = list(norm[0].keys()) if norm else []
+        self._blocks.append({
+            "type": "table", "rows": norm, "headers": [str(h) for h in headers], "truncated": extra,
+        })
         return self
 
     def add_chart(self, chart_type: str, data: dict[str, Any]) -> "ReportBuilder":
@@ -188,7 +287,17 @@ class ReportBuilder:
         {"labels": [...], "datasets": [{"label": str, "data": [...]}, ...]}.
         En PDF se renderiza como tabla de valores (ver docstring de la clase).
         """
-        self._blocks.append({"type": "chart", "chart_type": chart_type, "data": data or {}})
+        if not isinstance(data, dict):
+            data = {}
+        # datasets/labels mal formados (strings, None, elementos no-dict) -> se descartan.
+        labels = data.get("labels")
+        datasets = data.get("datasets")
+        data = {
+            **data,
+            "labels": list(labels) if isinstance(labels, (list, tuple)) else [],
+            "datasets": [d for d in (datasets if isinstance(datasets, (list, tuple)) else []) if isinstance(d, dict)],
+        }
+        self._blocks.append({"type": "chart", "chart_type": str(chart_type), "data": data})
         return self
 
     def add_image(self, path: str | Path, caption: str = "") -> "ReportBuilder":
@@ -210,13 +319,19 @@ class ReportBuilder:
     ) -> "ReportBuilder":
         """Agrega una sección de linaje (mismo espíritu que VaultManager.log_execution):
         fuentes, parámetros aplicados, script/consulta exacta y duración."""
+        if isinstance(sources, (str, os.PathLike)):
+            sources = [sources]
+        try:
+            duration = None if duration_seconds is None else float(duration_seconds)
+        except (TypeError, ValueError):
+            duration = None
         self._blocks.append(
             {
                 "type": "lineage",
-                "sources": sources or [],
-                "params": params or {},
-                "script": script,
-                "duration_seconds": duration_seconds,
+                "sources": [str(s) for s in (sources or [])],
+                "params": params if isinstance(params, dict) else ({"valor": params} if params else {}),
+                "script": None if script is None else str(script),
+                "duration_seconds": duration,
             }
         )
         return self
@@ -225,9 +340,7 @@ class ReportBuilder:
 
     async def export_html(self, output_path: str | Path) -> Path:
         """Escribe el reporte como HTML autocontenido (mapas/gráficos interactivos vía CDN)."""
-        path = Path(output_path)
-        if path.suffix.lower() != ".html":
-            path = path.with_suffix(".html")
+        path = _force_ext(Path(output_path), ".html")
         content = self._build_html(for_pdf=False)
 
         def _write() -> None:
@@ -243,33 +356,48 @@ class ReportBuilder:
 
         Lanza ReportingDependencyError si ningún motor está disponible/funcional.
         """
-        path = Path(output_path)
-        if path.suffix.lower() != ".pdf":
-            path = path.with_suffix(".pdf")
+        path = _force_ext(Path(output_path), ".pdf")
         content = self._build_html(for_pdf=True)
+        # Se renderiza a un temporal y se publica con os.replace: un fallo a medias
+        # (disco lleno, motor que revienta) no deja un PDF corrupto en `path` ni
+        # pisa un reporte anterior valido.
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
 
         def _write_weasyprint() -> None:
-            import weasyprint  # noqa: PLC0415
+            weasyprint = _weasyprint_module()
 
             path.parent.mkdir(parents=True, exist_ok=True)
-            weasyprint.HTML(string=content, base_url=str(path.parent)).write_pdf(str(path))
+            weasyprint.HTML(string=content, base_url=str(path.parent)).write_pdf(str(tmp))
+
+        def _publish() -> None:
+            try:
+                os.replace(tmp, path)
+            except OSError as exc:  # p. ej. PDF abierto en el visor (Windows)
+                raise ReportingDependencyError(
+                    f"No se pudo guardar el PDF en '{path}': {exc}. "
+                    "Cierra el archivo si está abierto en otro programa y reintenta."
+                ) from exc
 
         try:
-            await asyncio.to_thread(_write_weasyprint)
-            return path
-        except Exception as weasy_exc:  # noqa: BLE001 - fallback intencional
             try:
-                await asyncio.to_thread(self._write_reportlab, path)
-                return path
-            except Exception as report_exc:  # noqa: BLE001
-                raise ReportingDependencyError(
-                    "No se pudo generar el PDF: instala weasyprint o reportlab en el entorno "
-                    "de AtlasAI.\n"
-                    "  pip install weasyprint   (requiere GTK/Pango nativos en Windows)\n"
-                    "  pip install reportlab    (puro Python, recomendado en Windows)\n"
-                    f"weasyprint -> {type(weasy_exc).__name__}: {weasy_exc}\n"
-                    f"reportlab  -> {type(report_exc).__name__}: {report_exc}"
-                ) from report_exc
+                await asyncio.to_thread(_write_weasyprint)
+            except Exception as weasy_exc:  # noqa: BLE001 - fallback intencional
+                try:
+                    await asyncio.to_thread(self._write_reportlab, tmp)
+                except Exception as report_exc:  # noqa: BLE001
+                    raise ReportingDependencyError(
+                        "No se pudo generar el PDF: instala weasyprint o reportlab en el entorno "
+                        "de AtlasAI.\n"
+                        "  pip install weasyprint   (requiere GTK/Pango nativos en Windows)\n"
+                        "  pip install reportlab    (puro Python, recomendado en Windows)\n"
+                        f"weasyprint -> {type(weasy_exc).__name__}: {weasy_exc}\n"
+                        f"reportlab  -> {type(report_exc).__name__}: {report_exc}"
+                    ) from report_exc
+            await asyncio.to_thread(_publish)
+            return path
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
 
     # ------------------------------------------------------------- GeoJSON
 
@@ -280,21 +408,32 @@ class ReportBuilder:
         text = str(geojson_or_path)
         candidate = Path(text)
         try:
-            if candidate.is_file():
+            if len(text) < 4096 and candidate.is_file():
                 text = candidate.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, ValueError):  # ruta invalida / bytes nulos / sin permisos
             pass
         try:
-            return json.loads(text)
-        except json.JSONDecodeError as exc:
+            parsed = json.loads(text)
+        except (json.JSONDecodeError, RecursionError) as exc:
             raise ValueError(
                 "geojson_or_path no es un GeoJSON válido ni una ruta de archivo existente: "
                 f"{exc}"
             ) from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("geojson_or_path debe ser un objeto GeoJSON (dict), no una lista o valor suelto")
+        return parsed
 
     # ------------------------------------------------------------- HTML build
 
     def _head(self, for_pdf: bool, has_maps: bool, has_charts: bool) -> str:
+        """Cabecera HTML.
+
+        AVISO (CDN): el HTML interactivo (no el PDF) carga Leaflet y Chart.js desde
+        unpkg/jsDelivr SIN integridad de subrecurso (SRI) y los mosaicos desde
+        openstreetmap.org: abrir el informe contacta a esos terceros y depende de su
+        integridad. Para entornos sensibles hay que vendorizar los scripts junto al
+        informe o añadir ``integrity=`` con el hash de la versión fijada.
+        """
         leaflet = ""
         if has_maps and not for_pdf:
             leaflet = (
@@ -352,7 +491,10 @@ class ReportBuilder:
     @staticmethod
     def _render_image(block: dict[str, Any]) -> str:
         path = Path(block["path"])
-        data = base64.b64encode(path.read_bytes()).decode("ascii")
+        try:
+            data = base64.b64encode(path.read_bytes()).decode("ascii")
+        except OSError:  # la imagen desaparecio entre add_image y la exportacion
+            return ""
         mime = _IMAGE_MIME[path.suffix.lower()]
         return (
             '<section class="block image-block"><figure>'
@@ -362,7 +504,7 @@ class ReportBuilder:
 
     def _render_section(self, block: dict[str, Any]) -> str:
         heading = html_lib.escape(block["heading"])
-        paragraphs = [p for p in block["body"].split("\n\n") if p.strip()]
+        paragraphs = [p for p in str(block["body"]).split("\n\n") if p.strip()]
         body_html = "".join(
             f"<p>{html_lib.escape(p).replace(chr(10), '<br/>')}</p>" for p in paragraphs
         ) or "<p></p>"
@@ -385,7 +527,7 @@ class ReportBuilder:
                 "</div>"
             )
         else:
-            geojson_json = json.dumps(block["geojson"], ensure_ascii=False)
+            geojson_json = _js_json(block["geojson"])
             map_id = f"atlasai-map-{idx}"
             # Nota: los literales sin prefijo f no interpretan '{'/'}', así que las
             # llaves de la plantilla de tiles de Leaflet ({s}/{z}/{x}/{y}) van sin
@@ -412,10 +554,14 @@ class ReportBuilder:
         for row in rows:
             tds = "".join(f"<td>{html_lib.escape(str(row.get(h, '')))}</td>" for h in headers)
             trs.append(f"<tr>{tds}</tr>")
+        note = ""
+        if block.get("truncated"):
+            note = (f'<p class="chart-summary">Tabla truncada: se omitieron {block["truncated"]} '
+                    f"fila(s) por encima del máximo de {_MAX_TABLE_ROWS}.</p>")
         return (
             '<section class="block table-block">'
             f'<table class="report-table"><thead><tr>{thead}</tr></thead>'
-            f'<tbody>{"".join(trs)}</tbody></table></section>'
+            f'<tbody>{"".join(trs)}</tbody></table>{note}</section>'
         )
 
     @staticmethod
@@ -433,6 +579,7 @@ class ReportBuilder:
                 cells = [html_lib.escape(str(label))]
                 for ds in datasets:
                     vals = ds.get("data", [])
+                    vals = vals if isinstance(vals, (list, tuple)) else []
                     cells.append(html_lib.escape(str(vals[row_i])) if row_i < len(vals) else "")
                 rows_html.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
             table = (
@@ -442,7 +589,7 @@ class ReportBuilder:
             body = f'<div class="chart-summary">Representación tabular del gráfico ({chart_type}):</div>{table}'
         else:
             chart_id = f"atlasai-chart-{idx}"
-            config = json.dumps({"type": block["chart_type"], "data": data}, ensure_ascii=False)
+            config = _js_json({"type": block["chart_type"], "data": data})
             body = (
                 f'<canvas id="{chart_id}" height="280"></canvas>'
                 f'<script>new Chart(document.getElementById("{chart_id}"), {config});</script>'
@@ -453,11 +600,12 @@ class ReportBuilder:
     def _render_lineage(block: dict[str, Any]) -> str:
         parts = ['<section class="block lineage-block"><h2>Linaje de datos</h2>']
         if block["sources"]:
-            items = "".join(f"<li>{html_lib.escape(s)}</li>" for s in block["sources"])
+            items = "".join(f"<li>{html_lib.escape(str(s))}</li>" for s in block["sources"])
             parts.append(f"<strong>Fuentes</strong><ul>{items}</ul>")
         if block["params"]:
             dl = "".join(
-                f"<dt>{html_lib.escape(str(k))}</dt><dd>{html_lib.escape(json.dumps(v, ensure_ascii=False))}</dd>"
+                f"<dt>{html_lib.escape(str(k))}</dt>"
+                f"<dd>{html_lib.escape(json.dumps(v, ensure_ascii=False, default=str))}</dd>"
                 for k, v in block["params"].items()
             )
             parts.append(f"<strong>Parámetros</strong><dl>{dl}</dl>")
@@ -586,7 +734,11 @@ class ReportBuilder:
                 story.append(Spacer(1, 0.4 * cm))
             elif btype == "table":
                 headers = block["headers"]
-                data = [headers] + [[str(row.get(h, "")) for h in headers] for row in block["rows"]]
+                data = [[_cell(h) for h in headers]] + [
+                    [_cell(row.get(h, "")) for h in headers] for row in block["rows"]
+                ]
+                if not headers:
+                    continue  # Table([[]]) lanza IndexError en reportlab
                 tbl = Table(data, repeatRows=1)
                 tbl.setStyle(table_header_style)
                 story.append(tbl)
@@ -600,14 +752,15 @@ class ReportBuilder:
                 )
                 if labels and datasets:
                     headers = ["etiqueta"] + [
-                        str(ds.get("label", f"serie {i + 1}")) for i, ds in enumerate(datasets)
+                        _cell(ds.get("label", f"serie {i + 1}")) for i, ds in enumerate(datasets)
                     ]
                     rows = []
                     for i, label in enumerate(labels):
-                        row = [str(label)]
+                        row = [_cell(label)]
                         for ds in datasets:
                             vals = ds.get("data", [])
-                            row.append(str(vals[i]) if i < len(vals) else "")
+                            vals = vals if isinstance(vals, (list, tuple)) else []
+                            row.append(_cell(vals[i]) if i < len(vals) else "")
                         rows.append(row)
                     tbl = Table([headers] + rows, repeatRows=1)
                     tbl.setStyle(table_header_style)
@@ -616,9 +769,17 @@ class ReportBuilder:
             elif btype == "image":
                 from reportlab.lib.utils import ImageReader  # noqa: PLC0415
 
-                iw, ih = ImageReader(block["path"]).getSize()
-                width = min(16 * cm, iw)
-                story.append(Image(block["path"], width=width, height=width * ih / iw))
+                try:
+                    iw, ih = ImageReader(block["path"]).getSize()
+                    if iw <= 0 or ih <= 0:
+                        raise ValueError("imagen sin dimensiones")
+                    width = min(16 * cm, iw)
+                    img = Image(block["path"], width=width, height=width * ih / iw)
+                except Exception:  # noqa: BLE001 - imagen corrupta/borrada: se omite, el reporte sigue
+                    story.append(Paragraph(
+                        f"[imagen no disponible: {html_lib.escape(block['caption'])}]", styles["Italic"]))
+                    continue
+                story.append(img)
                 story.append(Paragraph(html_lib.escape(block["caption"]), styles["Italic"]))
                 story.append(Spacer(1, 0.4 * cm))
             elif btype == "lineage":
@@ -626,20 +787,23 @@ class ReportBuilder:
                 if block["sources"]:
                     story.append(
                         Paragraph(
-                            "<b>Fuentes:</b> " + ", ".join(html_lib.escape(s) for s in block["sources"]),
+                            "<b>Fuentes:</b> " + ", ".join(html_lib.escape(str(s)) for s in block["sources"]),
                             styles["Normal"],
                         )
                     )
                 if block["params"]:
                     params_txt = "; ".join(
-                        f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in block["params"].items()
+                        f"{k}={json.dumps(v, ensure_ascii=False, default=str)}" for k, v in block["params"].items()
                     )
                     story.append(
                         Paragraph(f"<b>Parámetros:</b> {html_lib.escape(params_txt)}", styles["Normal"])
                     )
                 if block["script"]:
                     story.append(Paragraph("<b>Script / consulta exacta:</b>", styles["Normal"]))
-                    escaped_script = html_lib.escape(block["script"]).replace("\n", "<br/>")
+                    script_txt = block["script"]
+                    if len(script_txt) > _MAX_PDF_SCRIPT_CHARS:
+                        script_txt = script_txt[:_MAX_PDF_SCRIPT_CHARS] + "\n... (script truncado en el PDF)"
+                    escaped_script = html_lib.escape(script_txt).replace("\n", "<br/>")
                     story.append(Paragraph(escaped_script, styles["Code"]))
                 if block["duration_seconds"] is not None:
                     story.append(

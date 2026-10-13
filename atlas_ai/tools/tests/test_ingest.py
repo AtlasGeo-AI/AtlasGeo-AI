@@ -156,9 +156,14 @@ def test_upload_webui_convierte_documentos_automaticamente(tmp_path, monkeypatch
     monkeypatch.setattr("atlas_ai.tools.ingest.ingest_many", fake_ingest_many)
     client = TestClient(server.app)
     target = tmp_path / "proyecto_nuevo"
+    target.mkdir()
+    from atlas_ai.tools import resources
+
+    monkeypatch.setattr(resources, "list_workspaces", lambda cfg: {"demo": {"path": str(target)}})
+    monkeypatch.setattr(resources, "rescan_workspace", lambda name: None)
     r = client.post(
         "/api/upload",
-        data={"project": "demo", "target_path": str(target), "rels": '["norma.docx","datos.shp"]'},
+        data={"workspace": "demo", "rels": '["norma.docx","datos.shp"]'},
         files=[("files", ("norma.docx", b"x")), ("files", ("datos.shp", b"y"))],
     )
     body = r.json()

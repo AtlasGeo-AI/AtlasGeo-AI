@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from atlas_ai.paths import repo_root
+from atlas_ai.tools.config_store import atomic_write_text, file_lock
 
 REPO_ROOT = repo_root()
 GATEWAY_PATH = REPO_ROOT / "atlas_ai" / "main.py"
@@ -296,7 +297,7 @@ def _json_has_gateway(path: Path, key: str = "mcpServers") -> bool:
     if not path.is_file():
         return False
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(_read_text(path))
     except (json.JSONDecodeError, OSError):
         return False
     return GATEWAY_NAME in data.get(key, {})
@@ -312,7 +313,7 @@ def _gateway_configured(name: str) -> bool:
         return False
     fmt = spec.get("format", "json")
     try:
-        text = path.read_text(encoding="utf-8")
+        text = _read_text(path)
     except OSError:
         return False
     if fmt == "toml":
@@ -527,11 +528,14 @@ def _json_upsert(text: str, container: str, server: dict[str, Any],
         return "{\n" + f'  "{container}": {{\n' + "\n".join(inner) + "\n  }\n}\n"
 
     if "\n" not in text:
-        data: dict[str, Any] = {}
         try:
             data = json.loads(text)
-        except json.JSONDecodeError:
-            data = {}
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"El archivo de configuracion no es JSON valido ({exc}); no se modifica"
+            ) from None
+        if not isinstance(data, dict) or not isinstance(data.get(container, {}), dict):
+            raise ValueError("El archivo de configuracion tiene una estructura inesperada; no se modifica")
         if render is _render_opencode_block:
             data.setdefault(container, {})[GATEWAY_NAME] = _opencode_server_entry(server)
         else:
@@ -625,6 +629,38 @@ def _json_server_names(text: str, container: str) -> list[str]:
     return list(data.get(container, {}))
 
 
+def _read_text(path: Path) -> str:
+    """Lee conservando los fines de linea originales (read_text los normaliza)."""
+    return path.read_bytes().decode("utf-8")
+
+
+def _safe_write(path: Path, text: str) -> None:
+    """Escritura segura de configs AJENAS: `.bak` previo (una vez por contenido),
+    escritura atomica y fines de linea originales (CRLF/LF) preservados."""
+    eol = "\n"
+    if path.exists():
+        try:
+            original = path.read_bytes()
+        except OSError:
+            original = b""
+        if b"\r\n" in original:
+            eol = "\r\n"
+        elif b"\n" in original:
+            eol = "\n"
+        elif os.name == "nt" and not original:
+            eol = "\n"
+        bak = path.with_name(path.name + ".bak")
+        try:
+            shutil.copy2(path, bak)
+        except OSError as exc:
+            raise OSError(f"No se pudo crear la copia de respaldo {bak}: {exc}") from exc
+    text = text.replace("\r\n", "\n")
+    if eol == "\r\n":
+        text = text.replace("\n", "\r\n")
+    with file_lock(path):
+        atomic_write_text(path, text, newline="")
+
+
 def write_client_config(client: str, payload: dict[str, Any], path: Path) -> dict[str, Any]:
     """Inserta/crea el MCP del gateway en la config del cliente (formato real)."""
     spec = CLIENTS[client]
@@ -640,14 +676,28 @@ def write_client_config(client: str, payload: dict[str, Any], path: Path) -> dic
     return _write_json(path, payload)
 
 
+def _check_json_result(original: str, new_text: str, path: Path) -> None:
+    """Si el original era JSON valido, el resultado tambien debe serlo (JSONC se tolera)."""
+    if not original.strip():
+        return
+    try:
+        json.loads(original)
+    except json.JSONDecodeError:
+        return  # JSONC/ajeno: edicion quirurgica por lineas, no se puede validar estricto
+    try:
+        json.loads(new_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"La edicion habria dejado {path} con JSON invalido ({exc}); abortado") from None
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """JSON con mcpServers top-level (claude, gemini, qwen, cline, copilot...).
     Solo inserta/actualiza atlas-gateway; el resto queda byte a byte intacto."""
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = _read_text(path) if path.exists() else ""
     server = _json_payload_server(payload)
     new_text = _json_upsert(text, "mcpServers", server)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(new_text, encoding="utf-8")
+    _check_json_result(text, new_text, path)
+    _safe_write(path, new_text)
     return _report(path, [GATEWAY_NAME])
 
 
@@ -655,11 +705,11 @@ def _write_opencode(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """JSON con clave mcp: (esquema propio de opencode: type local + command array +
     environment + enabled). Solo agrega atlas-gateway; no reformatea ni modifica
     las demás entradas (graphify, supabase, ...)."""
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = _read_text(path) if path.exists() else ""
     server = _json_payload_server(payload)
     new_text = _json_upsert(text, "mcp", server, render=_render_opencode_block)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(new_text, encoding="utf-8")
+    _check_json_result(text, new_text, path)
+    _safe_write(path, new_text)
     merged = sorted({GATEWAY_NAME, *_json_server_names(text, "mcp")})
     return _report(path, merged)
 
@@ -674,7 +724,13 @@ def _write_toml(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     import tomllib
 
     server = _json_payload_server(payload)
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    original = _read_text(path) if path.exists() else ""
+    if original.strip():
+        try:
+            tomllib.loads(original)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"{path} no es TOML valido ({exc}); no se modifica") from None
+    lines = original.splitlines()
     lines = _drop_toml_server(lines, GATEWAY_NAME)
 
     block = [f"[mcp_servers.{GATEWAY_NAME}]"]
@@ -692,12 +748,11 @@ def _write_toml(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     lines.extend(block)
 
     text = "\n".join(lines).rstrip() + "\n"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
     try:
-        tomllib.loads(text)
+        tomllib.loads(text)  # validar ANTES de escribir
     except Exception:  # noqa: BLE001
-        raise ValueError(f"config TOML inválido tras escribir {path}") from None
+        raise ValueError(f"config TOML invalido; no se escribe {path}") from None
+    _safe_write(path, text)
     return _report(path, [GATEWAY_NAME])
 
 
@@ -750,7 +805,7 @@ def _yaml_server_lines(name: str, server: dict[str, Any]) -> list[str]:
 def _write_hermes(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """YAML con clave mcp_servers: en ~/.hermes/config.yaml."""
     server = _json_payload_server(payload)
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = _read_text(path) if path.exists() else ""
     lines = text.splitlines() if text else []
     top = "mcp_servers"
     top_idx = next(
@@ -792,8 +847,7 @@ def _write_hermes(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
             kept.pop()
         kept.extend(entry)
         lines = lines[:top_idx + 1] + kept + lines[end:]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    _safe_write(path, "\n".join(lines).rstrip() + "\n")
     return _report(path, [GATEWAY_NAME])
 
 
@@ -814,7 +868,7 @@ def _write_aider(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _upsert_yaml_scalar(path: Path, key: str, value: str) -> None:
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    text = _read_text(path) if path.exists() else ""
     lines = text.splitlines() if text else []
     found = False
     for i, line in enumerate(lines):
@@ -826,8 +880,7 @@ def _upsert_yaml_scalar(path: Path, key: str, value: str) -> None:
         if lines and lines[-1].strip():
             lines.append("")
         lines.append(f"{key}: {value}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    _safe_write(path, "\n".join(lines).rstrip() + "\n")
 
 
 # ---------------------------------------------------------------------------
@@ -857,28 +910,28 @@ def remove_client_config(client: str, target: str | None = None) -> dict[str, An
 
 def _remove_json(client: str, path: Path) -> dict[str, Any]:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = _read_text(path)
     except OSError:
         return {"estado": "no_json", "client": client, "path": str(path)}
     new_text = _json_remove(text, "mcpServers")
     if new_text is None:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    path.write_text(new_text, encoding="utf-8")
+    _safe_write(path, new_text)
     return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_toml(client: str, path: Path) -> dict[str, Any]:
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = _read_text(path).splitlines()
     cleaned = _drop_toml_server(lines, GATEWAY_NAME)
     if cleaned == lines:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    path.write_text("\n".join(cleaned).rstrip() + "\n", encoding="utf-8")
+    _safe_write(path, "\n".join(cleaned).rstrip() + "\n")
     return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_hermes(client: str, path: Path) -> dict[str, Any]:
     top = "mcp_servers"
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = _read_text(path).splitlines()
     top_idx = next(
         (i for i, line in enumerate(lines)
          if not line.startswith((" ", "\t")) and line.strip() == f"{top}:"),
@@ -917,19 +970,19 @@ def _remove_hermes(client: str, path: Path) -> dict[str, Any]:
     new_lines = lines[:top_idx + 1] + kept + lines[end:]
     if not kept:
         new_lines = lines[:top_idx] + lines[end:]
-    path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
+    _safe_write(path, "\n".join(new_lines).rstrip() + "\n")
     return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
 def _remove_opencode(client: str, path: Path) -> dict[str, Any]:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = _read_text(path)
     except OSError:
         return {"estado": "no_json", "client": client, "path": str(path)}
     new_text = _json_remove(text, "mcp")
     if new_text is None:
         return {"estado": "no_registrado", "client": client, "path": str(path)}
-    path.write_text(new_text, encoding="utf-8")
+    _safe_write(path, new_text)
     return {"estado": "eliminado", "client": client, "path": str(path)}
 
 
