@@ -16,7 +16,6 @@ import asyncio
 import contextlib
 import os
 import subprocess
-import sys
 import time
 from typing import Any, Callable
 

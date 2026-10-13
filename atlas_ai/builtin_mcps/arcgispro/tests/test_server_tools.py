@@ -568,7 +568,6 @@ def test_timeout_en_vivo_respeta_el_pedido_con_tope_por_entorno(monkeypatch):
 
 
 def test_timeout_del_puente_cancela_la_peticion_en_cola(monkeypatch, tmp_path):
-    import json
 
     folder = _fake_bridge(monkeypatch, tmp_path)
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: None)

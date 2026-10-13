@@ -449,7 +449,7 @@ def _hard_reject(toks: list[_Tok], dialect: str, sql: str) -> None:
         raise SQLGuardError("SET/RESET ROLE|SESSION AUTHORIZATION estan bloqueados.", sql)
     for i in range(n):
         w = at(i)
-        nxt, nxt2 = at(i + 1), at(i + 2)
+        nxt = at(i + 1)
         if w == "ALTER" and nxt in ("SYSTEM", "ROLE", "USER", "GROUP", "EXTENSION", "DEFAULT", "LANGUAGE"):
             raise SQLGuardError(f"ALTER {nxt} esta bloqueado.", sql)
         if w == "CREATE":

@@ -59,7 +59,6 @@ def thin_cell_for(resolution: float) -> float:
 
 def _thin_file(path: str, cell: float, x0: float, y0: float) -> None:
     """Adelgaza un archivo de tesela en el sitio (quita duplicados entre bloques) si aún sobra redundancia."""
-    import laspy
 
     las = pdal_cli.read_las(path)
     n = len(las.points)
@@ -335,7 +334,6 @@ def consensus_merge(a: tuple[np.ndarray, np.ndarray, np.ndarray], b: tuple[np.nd
 
 
 def _read_ground(path: str):
-    import laspy
 
     if not os.path.isfile(path):
         return np.empty(0), np.empty(0), np.empty(0)
@@ -419,7 +417,6 @@ def calibrate_las(las, bbox: list[float], progress: Progress = _noop, resolution
 
 def auto_window(input_path: str, side: float = 250.0, progress: Progress = _noop, span: tuple[int, int] = (0, 100)) -> list[float] | None:
     """Ventana de calibración automática: en UNA pasada cuenta puntos en el centro y los cuartos de la nube y elige la primera con datos."""
-    import laspy
 
     with pdal_cli.open_las(input_path) as r:
         h = r.header
@@ -464,7 +461,6 @@ def _ground_points(src: str, cfg: dict[str, Any], tmp: str, tag: str, progress: 
 def grid_origin(input_path: str, resolution: float) -> tuple[float, float]:
     """Esquina superior izquierda de la rejilla GLOBAL del MDT (alineada a `resolution`): todas las zonas comparten
     celdas exactas, así se pueden unir en un mosaico sin costuras ni remuestreo."""
-    import laspy
 
     with pdal_cli.open_las(input_path) as r:
         mn, mx = r.header.mins, r.header.maxs

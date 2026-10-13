@@ -101,5 +101,9 @@ extend-exclude = ["obsidian", "graphify-out", "build_embed", "atlas_ai/views/web
 # Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso). Estilo: sin imponer.
 select = ["E9", "F"]
 
+[tool.ruff.lint.per-file-ignores]
+# Fragmentos que el servidor ejecuta en QGIS anteponiendo `P = {...}` (parametros inyectados).
+"atlas_ai/builtin_mcps/qgis/src/mcp_qgis/snippets/*.py" = ["F821"]
+
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]

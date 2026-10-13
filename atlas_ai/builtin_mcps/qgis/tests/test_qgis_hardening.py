@@ -16,7 +16,9 @@ from unittest.mock import MagicMock as _MagicMock
 import pytest
 
 import test_qgis_server as base  # noqa: E402  (pytest agrega tests/ a sys.path)
-from test_qgis_server import _plugin, _server_with_socket, perfil  # noqa: F401  (perfil es fixture)
+from test_qgis_server import _plugin, _server_with_socket
+
+perfil = base.perfil   # reexporta la fixture sin importarla por nombre (evita F811 al usarla como parametro)
 
 q = base.q
 run = base.run

@@ -339,7 +339,7 @@ def test_scripts_propios_guardar_editar_y_borrar(client):
     assert client.post("/api/gee/scripts", json={"name": name, "lang": "py", "code": " "}).status_code == 400
     assert client.delete(f"/api/gee/scripts/py/{name}").status_code == 200
     assert client.delete(f"/api/gee/scripts/py/{name}").status_code == 404
-    assert client.get(f"/api/gee/scripts/js/..%2Fsecreto").status_code == 404
+    assert client.get("/api/gee/scripts/js/..%2Fsecreto").status_code == 404
     assert gee_recipes.scripts_dir().parent.name == "generated_scripts"
 
 

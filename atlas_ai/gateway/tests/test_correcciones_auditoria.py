@@ -13,9 +13,7 @@ from __future__ import annotations
 import asyncio
 import io
 import zipfile
-from pathlib import Path
 
-import pytest
 
 
 def test_workspace_en_carpeta_existente_no_queda_creado(tmp_path, monkeypatch):
@@ -26,7 +24,7 @@ def test_workspace_en_carpeta_existente_no_queda_creado(tmp_path, monkeypatch):
     datos = tmp_path / "mis_datos"
     datos.mkdir()
     (datos / "importante.txt").write_text("x", encoding="utf-8")
-    rep = workspace.add_workspace("mis_datos", str(datos), create=True, origen="creado")
+    workspace.add_workspace("mis_datos", str(datos), create=True, origen="creado")
     assert config_store.AtlasConfig().list_workspaces()["mis_datos"].get("origen") != "creado"
 
 
