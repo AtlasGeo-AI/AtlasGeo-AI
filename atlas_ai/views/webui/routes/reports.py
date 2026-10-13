@@ -49,9 +49,13 @@ async def api_report_download(filename: str, inline: int = 0) -> FileResponse | 
     if not path.is_file():
         return JSONResponse({"error": "reporte no encontrado"}, status_code=404)
     media_type = "application/pdf" if path.suffix.lower() == ".pdf" else "text/html"
+    from atlas_ai.views.webui.security import CSP_REPORT
+
+    # HTML inline: sandbox + sin red ni scripts (un reporte con <script> no debe ejecutarse en el origen de la WebUI).
     return FileResponse(
         str(path), media_type=media_type, filename=safe_name,
         content_disposition_type="inline" if inline else "attachment",
+        headers={"Content-Security-Policy": CSP_REPORT},
     )
 
 

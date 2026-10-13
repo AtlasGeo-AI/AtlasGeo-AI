@@ -61,7 +61,7 @@ def _compact(node: dict[str, Any]) -> dict[str, Any]:
 async def brain_graph() -> JSONResponse:
     brain = get_brain()
     stores = viewed_stores(brain)
-    nodes = sorted(_merged_nodes(stores).values(), key=lambda n: -int(n.get("seq", 0)))[:MAX_NODES]
+    nodes = sorted(_merged_nodes(stores).values(), key=lambda n: -int(n.get("seq") or 0))[:MAX_NODES]
     ids = {n["id"] for n in nodes}
     seen: set[tuple[str, str, str]] = set()
     edges = []

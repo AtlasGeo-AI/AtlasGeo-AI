@@ -66,9 +66,12 @@ def test_server_endpoints():
     assert client.get("/api/views").status_code == 200
     r = client.get("/api/search?q=.py")
     assert r.status_code == 200 and "files" in r.json()
-    # /api/open rechaza rutas fuera de workspaces/repo
+    # /api/open rechaza rutas fuera de workspaces
     r = client.post("/api/open", json={"path": "C:/Windows/System32/notepad.exe"})
     assert r.status_code in (403, 404)
+    # el cwd (repo) ya NO cuenta como zona permitida
+    r = client.post("/api/open", json={"path": str(Path(__file__).resolve())})
+    assert r.status_code == 403
 
 
 def test_workspaces_registry_not_in_config():
@@ -291,8 +294,12 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlas_config.json")
     dbs = tmp_path / "dbs"
     dbs.mkdir()
-    (dbs / "catastro.gpkg").write_text("x", encoding="utf-8")
-    (dbs / "predios.sqlite").write_text("x", encoding="utf-8")
+    import sqlite3
+    for nombre in ("catastro.gpkg", "predios.sqlite"):
+        con = sqlite3.connect(dbs / nombre)
+        con.execute("CREATE TABLE t (id INTEGER)")
+        con.commit()
+        con.close()
 
     job = console.Job("add-spatial-dbs", "Cargar BDs")
     asyncio.run(console.h_add_spatial_dbs(job, {"files": [
@@ -334,13 +341,26 @@ def test_parse_conn_endpoint(tmp_path):
     f = tmp_path / "pgpass.conf"
     f.write_text("localhost:5432:geo:admin:clave\n", encoding="utf-8")
     client = TestClient(server.app)
+    # sin haberla elegido en un selector nativo (ni estar en un workspace): rechazada
+    assert client.post("/api/parse-conn", json={"path": str(f)}).status_code == 403
+    from atlas_ai.views.webui.routes.common import remember_picked, take_secret
+
+    remember_picked([str(f)])
     r = client.post("/api/parse-conn", json={"path": str(f)})
     assert r.status_code == 200
     d = r.json()
     assert d["kind"] == "pgpass"
     assert d["fields"]["dbname"] == "geo" and d["fields"]["user"] == "admin"
+    assert d["fields"]["password"] == "" and d["fields"]["password_set"] is True   # la clave no viaja al navegador
+    assert "clave" not in r.text
+    assert take_secret(d["fields"]["conn_ref"]) == "clave"
+    assert client.post("/api/parse-conn", json={"path": str(f)}).status_code == 403   # un solo uso
     r2 = client.post("/api/parse-conn", json={"path": str(tmp_path / "no-existe.pgpass")})
     assert r2.status_code == 404
+    big = tmp_path / "grande.ini"
+    big.write_text("host=x\n" + "#" * 70_000, encoding="utf-8")
+    remember_picked([str(big)])
+    assert client.post("/api/parse-conn", json={"path": str(big)}).status_code == 413
 
 
 def test_job_emit_writes_system_log(monkeypatch, tmp_path):
@@ -543,13 +563,23 @@ def test_security_check_request_unit():
     from atlas_ai.views.webui.security import check_request
 
     assert check_request("127.0.0.1:8787", "GET") is None
-    assert check_request("localhost:8787", "POST", origin="http://localhost:8787") is None
+    from atlas_ai.views.webui.security import TOKEN as _T
+
+    assert check_request("localhost:8787", "POST", origin="http://localhost:8787", token=_T) is None
     assert check_request("[::1]:8787", "GET") is None
     assert "Host" in check_request("evil.example.com", "GET")             # DNS rebinding
     assert "Host" in check_request("127.0.0.1.evil.com:8787", "GET")
-    assert "Origin" in check_request("127.0.0.1:8787", "POST", origin="https://evil.example.com")
+    assert "Origin" in check_request("127.0.0.1:8787", "POST", origin="https://evil.example.com", token=_T)
     assert "cross-site" in check_request("127.0.0.1:8787", "POST", sec_fetch_site="cross-site")
-    assert check_request("127.0.0.1:8787", "POST") is None                 # curl/CLI sin Origin
+    from atlas_ai.views.webui.security import TOKEN
+
+    assert check_request("127.0.0.1:8787", "POST", token=TOKEN) is None     # curl/CLI sin Origin pero con token
+    assert "Token" in check_request("127.0.0.1:8787", "POST")               # sin token
+    assert "Token" in check_request("127.0.0.1:8787", "POST", token="otro")
+    assert check_request("localhost:8787", "POST", origin="http://localhost:8787", token=TOKEN) is None
+    # mismo host, OTRO puerto = otra app local: rechazado
+    assert "Origin" in check_request("localhost:8787", "POST", origin="http://localhost:9999", token=TOKEN)
+    assert "Origin" in check_request("127.0.0.1:8787", "POST", origin="null", token=TOKEN)
 
 
 def test_server_rechaza_host_y_origin_ajenos():
@@ -562,6 +592,136 @@ def test_server_rechaza_host_y_origin_ajenos():
     assert c.get("/api/views", headers={"host": "evil.example.com"}).status_code == 403
     r = c.post("/api/action", json={"kind": "x"}, headers={"origin": "https://evil.example.com"})
     assert r.status_code == 403
+    # origen con el mismo host pero otro puerto
+    r = c.post("/api/action", json={"kind": "nope"}, headers={"origin": "http://testserver:9999"})
+    assert r.status_code == 403 and "Origin" in r.json()["error"]
+    # sin token (o con uno falso): rechazado; con el del proceso: pasa
+    r = c.post("/api/action", json={"kind": "nope"}, headers={"x-atlas-token": ""})
+    assert r.status_code == 403 and "Token" in r.json()["error"]
+    r = c.post("/api/action", json={"kind": "nope"}, headers={"x-atlas-token": "falso"})
+    assert r.status_code == 403
+    assert c.post("/api/action", json={"kind": "nope"}).status_code == 400
+
+
+def test_index_inyecta_token_y_cabeceras_de_seguridad():
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui.security import TOKEN
+    from atlas_ai.views.webui.server import app
+
+    r = TestClient(app).get("/")
+    assert f'content="{TOKEN}"' in r.text and "__ATLAS_TOKEN__" not in r.text
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert r.headers["referrer-policy"] == "no-referrer"
+    assert r.headers["x-frame-options"] == "SAMEORIGIN"
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'self'" in csp
+    assert "unsafe-inline" not in csp.split("script-src")[1].split(";")[0]
+
+
+def test_testserver_solo_con_entorno_de_test(monkeypatch):
+    from atlas_ai.views.webui.security import check_request
+
+    monkeypatch.delenv("ATLAS_WEBUI_TESTING")
+    assert "Host" in check_request("testserver", "GET")
+
+
+def test_api_open_rechaza_ejecutables_y_abre_datos(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui import server
+
+    exe = tmp_path / "x.exe"
+    exe.write_bytes(b"MZ")
+    csv = tmp_path / "datos.csv"
+    csv.write_text("a,b\n", encoding="utf-8")
+    monkeypatch.setattr(server, "within_workspace", lambda p, allow_root=True: True)
+    opened: list[str] = []
+    monkeypatch.setattr(os, "startfile", lambda p: opened.append(p), raising=False)
+    monkeypatch.setattr(server, "_shell", lambda cmd: opened.append(cmd[-1]))
+    c = TestClient(server.app)
+    r = c.post("/api/open", json={"path": str(exe)})
+    assert r.status_code == 403 and not opened
+    assert c.post("/api/open", json={"path": str(csv)}).status_code == 200
+    assert len(opened) == 1
+    # 'En Explorador' solo abre la carpeta contenedora, nunca el ejecutable
+    opened.clear()
+    assert c.post("/api/open", json={"path": str(exe), "mode": "explorer"}).status_code == 200
+    assert opened and Path(opened[0]).resolve() == tmp_path.resolve()
+
+
+def test_upload_no_sobrescribe_ni_sale_del_workspace(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.tools import resources
+    from atlas_ai.views.webui import server
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.txt").write_text("original", encoding="utf-8")
+    monkeypatch.setattr(resources, "list_workspaces", lambda cfg: {"demo": {"path": str(ws)}})
+    monkeypatch.setattr(resources, "rescan_workspace", lambda name: None)
+    c = TestClient(server.app)
+    r = c.post("/api/upload", data={"workspace": "demo", "ingest": "0"},
+               files=[("files", ("a.txt", b"nuevo", "text/plain"))])
+    assert r.status_code == 200 and r.json()["saved"] == 1
+    assert (ws / "a.txt").read_text(encoding="utf-8") == "original"
+    assert (ws / "a (1).txt").read_text(encoding="utf-8") == "nuevo"
+    # traversal: nada guardado -> 400
+    r = c.post("/api/upload", data={"workspace": "demo", "ingest": "0", "rels": '["../fuera.txt"]'},
+               files=[("files", ("fuera.txt", b"x", "text/plain"))])
+    assert r.status_code == 400 and not (tmp_path / "fuera.txt").exists()
+    # ya no se crean proyectos desde /api/upload
+    r = c.post("/api/upload", data={"project": "nuevo", "target_path": str(tmp_path / "p"), "ingest": "0"},
+               files=[("files", ("a.txt", b"x", "text/plain"))])
+    assert r.status_code == 400
+    # tope de tamano
+    monkeypatch.setattr(server, "MAX_UPLOAD_MB", 0)
+    r = c.post("/api/upload", data={"workspace": "demo", "ingest": "0"},
+               files=[("files", ("grande.bin", b"x" * 10, "application/octet-stream"))])
+    assert r.status_code == 413 and not (ws / "grande.bin").exists()
+
+
+def test_picker_no_interpola_title_ni_filter(monkeypatch):
+    from atlas_ai.views.webui.routes import pickers
+
+    evil = '$(calc) `whoami` "; Remove-Item x'
+    script = pickers._windows_files_script(True)
+    assert "calc" not in script and "whoami" not in script
+    assert "$env:ATLAS_PICK_TITLE" in script and "$env:ATLAS_PICK_FILTER" in script
+    env = pickers._pick_env(title=evil, filter="Todos|*.*")
+    assert env["ATLAS_PICK_TITLE"] == evil
+
+    captured = {}
+
+    def fake_run(cmd, **kw):
+        captured["cmd"], captured["env"] = cmd, kw.get("env")
+
+        class P:
+            stdout = b""
+        return P()
+
+    monkeypatch.setattr(pickers.subprocess, "run", fake_run)
+    pickers._windows_folder_pick(evil)
+    assert evil not in captured["cmd"][-1] and captured["env"]["ATLAS_PICK_TITLE"] == evil
+    pickers._windows_files_pick(evil, evil, False)
+    assert evil not in captured["cmd"][-1] and captured["env"]["ATLAS_PICK_FILTER"] == evil
+
+
+def test_picker_un_dialogo_a_la_vez(monkeypatch):
+    import asyncio
+
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui.routes import pickers
+    from atlas_ai.views.webui.server import app
+
+    lock = asyncio.Lock()
+    monkeypatch.setattr(lock, "locked", lambda: True)
+    monkeypatch.setattr(pickers, "_files_picker", lambda: (lambda *a: []))
+    monkeypatch.setattr(pickers, "_PICK_LOCK", lock)
+    r = TestClient(app).post("/api/pick-files", json={})
+    assert r.status_code == 409
 
 
 def test_dashboard_ofrece_perfil_de_mcps_y_ya_no_duplica_acciones(monkeypatch):

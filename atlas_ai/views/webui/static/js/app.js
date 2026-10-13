@@ -12,6 +12,33 @@ let state = {};
 let views = [];            // [{key,label,icon,title,crumb}] de /api/views
 let activeJob = null, es = null, liveEs = null;
 
+/* Token de sesion: el servidor lo inyecta en <meta name="atlas-token"> y exige la cabecera X-Atlas-Token en toda
+ * peticion que cambia estado (POST/DELETE...). Se envuelve fetch UNA vez para cubrir api() y los fetch directos. */
+(function () {
+  try {
+    const meta = document.querySelector('meta[name="atlas-token"]');
+    const token = meta ? String(meta.content || '') : '';
+    const orig = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      try {
+        const isReq = typeof Request !== 'undefined' && input instanceof Request;
+        const method = String((init && init.method) || (isReq ? input.method : '') || 'GET').toUpperCase();
+        const url = new URL(isReq ? input.url : String(input), location.href);
+        if (token && !['GET', 'HEAD', 'OPTIONS'].includes(method) && url.origin === location.origin) {
+          const h = new Headers((init && init.headers) || (isReq ? input.headers : undefined));
+          h.set('X-Atlas-Token', token);
+          init = Object.assign({}, init, { headers: h });
+        }
+      } catch (e) { /* sin token: el servidor rechazara y api() mostrara el error */ }
+      return orig(input, init);
+    };
+  } catch (e) { /* entorno sin fetch (pruebas) */ }
+})();
+
+/* localStorage puede lanzar (modo privado, datos bloqueados): la UI no debe romperse por eso. */
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } }
+
 /* ----------------------------- Utilidades -------------------------------- */
 async function api(path, opts = {}) {
   const r = await fetch(path, opts);
@@ -24,7 +51,8 @@ function toast(m, err) {
   const t = $('#toast');
   t.textContent = m;
   t.className = 'toast' + (err ? ' show err' : ' show');
-  setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toast._t);                           // un toast nuevo no debe ocultarse por el temporizador del anterior
+  toast._t = setTimeout(() => t.classList.remove('show'), 2600);
 }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g,
@@ -96,9 +124,9 @@ async function buildNav() {
   document.querySelectorAll('nav .nav-item').forEach(b => b.addEventListener('click', () => {
     const g = navGroups.find(x => x.id === b.dataset.g);
     if (!g) return;
-    const cur = localStorage.getItem('view');
+    const cur = lsGet('view');
     // vuelve a la última pestaña usada de ese grupo; si no, a la primera
-    const last = localStorage.getItem('tab:' + g.id);
+    const last = lsGet('tab:' + g.id);
     const key = g.views.some(v => v.key === last) ? last : g.views[0].key;
     loadView(g.views.some(v => v.key === cur) ? cur : key);
   }));
@@ -124,22 +152,25 @@ function setViewMeta(key, crumb) {
   $('#view-title').textContent = v.title || key;
   $('#view-crumb').textContent = (g && g.views.length > 1 ? g.label + ' / ' : '') + (v.crumb || '');
   $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', !!g && n.dataset.g === g.id));
-  if (g) localStorage.setItem('tab:' + g.id, key);
+  if (g) lsSet('tab:' + g.id, key);
   renderTabs(key);
 }
 
 function savedView() {
-  const k = localStorage.getItem('view');
+  const k = lsGet('view');
   return views.some(v => v.key === k) ? k : 'dashboard';   // vistas retiradas (map, projects) -> dashboard
 }
 
+let _viewSeq = 0;                                   // la respuesta de una vista vieja no debe pisar a la elegida despues
 async function loadView(key, silent) {
+  const seq = ++_viewSeq;
   stopWorkflowPolling();
   if (typeof lidarView !== 'undefined' && lidarView) { lidarView.destroy(); lidarView = null; }
   if (typeof stopBrainView === 'function') stopBrainView();
-  localStorage.setItem('view', key);
-  const data = await api('/api/view/' + key);
-  $('#view').innerHTML = data.html;
+  lsSet('view', key);
+  const data = await api('/api/view/' + encodeURIComponent(key));
+  if (seq !== _viewSeq) return;
+  $('#view').innerHTML = (data && data.html != null) ? data.html : '';
   setViewMeta(key);
   bindView();
   if (!silent) { try { state = await api('/api/state'); bindChips(); } catch (e) {} }
@@ -171,6 +202,27 @@ function openConsole(jobId) {
   activeJob = jobId;
   const stopBtn = $('#console-stop'); if (stopBtn) stopBtn.hidden = false;
   es = new EventSource('/api/jobs/' + jobId + '/stream');
+  const thisEs = es;
+  // Conexión perdida (servidor reiniciado, job podado o evento `error` del stream): cerrar, avisar y
+  // reconsultar el estado real del job; sin esto la consola quedaba en "Ejecutando..." y LiDAR con botones bloqueados.
+  es.addEventListener('error', async () => {
+    if (es !== thisEs) return;                       // ya cerrado por 'done' o sustituido por otro job
+    thisEs.close(); es = null;
+    if (dot) dot.classList.remove('running');
+    const sb = $('#console-stop'); if (sb) sb.hidden = true;
+    let status = 'error', err = 'conexión perdida';
+    try {
+      const j = await api('/api/jobs/' + jobId);
+      if (j && j.status && j.status !== 'running') { status = j.status; err = j.error || null; }
+    } catch (_) { /* job inexistente o servidor caído: se queda en "conexión perdida" */ }
+    if (activeJob !== jobId) return;                  // el usuario ya abrió otro job
+    if (status === 'error' && err) addLine('err', new Date().toLocaleTimeString(), '[' + err + ']', 'job');
+    if (typeof lidarJobDone === 'function') lidarJobDone(status, err);
+    $('#console-title').textContent = status === 'success' ? 'Completado' : (status === 'cancelled' ? 'Detenido' : 'Conexión perdida');
+    $('#console-status').textContent = status === 'error' ? 'conexión perdida' : status;
+    if (dot) dot.style.background = status === 'success' || status === 'cancelled' ? 'var(--brand)' : 'var(--err)';
+    setTimeout(refresh, 350);
+  });
   es.addEventListener('line', ev => { const d = JSON.parse(ev.data); if (!/^\[(autodtm|productos)\] /.test(d.text || '')) addLine(d.stream, d.ts, d.text, 'job');   // JSON interno: no se muestra
       if (typeof lidarJobLine === 'function') lidarJobLine(d.text); });
   es.addEventListener('done', ev => {
@@ -224,12 +276,6 @@ function addLine(level, ts, text, src) {
   body.appendChild(div);
   body.scrollTop = body.scrollHeight;
 }
-function toggleConsole() {
-  const c = $('#console');
-  c.classList.toggle('open');
-  document.body.classList.toggle('console-open', c.classList.contains('open'));
-}
-
 /* ----------------------------- Bind de la vista --------------------------- */
 function bindView() {
   // Filtros en vivo por tabla (input[data-filter] -> selector de la tabla)
@@ -295,13 +341,16 @@ function bindView() {
     syncPathInputs(path);
   }));
   $('#view').querySelectorAll('[data-pick-map]').forEach(el => el.addEventListener('click', async () => {
+    const utmEl = $('#ws-map-utm');                   // la zona UTM es obligatoria al registrar
+    const utm = utmEl ? utmEl.value.trim() : '';
+    if (!utm) { toast('Indica primero la zona UTM de trabajo (ej. 18S)', true); if (utmEl) utmEl.focus(); return; }
     const path = await openDirPicker();
     if (!path) return;
     setPickLabel(el, path);
     const name = basename(path) || 'workspace';
-    await startJob('add-workspace', { name, path });
+    await startJob('add-workspace', { name, path, utm_zone: utm });
   }));
-  // Cargar archivos de BD espacial (uno o varios) desde Windows
+  // Cargar archivos de BD espacial (uno o varios) con el selector nativo del SO
   $('#view').querySelectorAll('button[data-pick-dbs]').forEach(b => b.addEventListener('click', async () => {
     const paths = await openFilePicker({
       title: b.dataset.pickLabel || 'Elegir archivos de BD',
@@ -430,16 +479,17 @@ function openEditModal(kind, name) {
       const v = item[key];
       if (v != null) {
         if (el.tagName === 'SELECT') {
-          const opt = el.querySelector('option[value="' + String(v) + '"]');
-          if (opt) el.value = String(v);
+          const sv = String(v);                    // sin interpolar en un selector: un valor con comillas lanzaba SyntaxError
+          if ([...el.options].some(o => o.value === sv)) el.value = sv;
         } else {
           el.value = String(v);
         }
       }
     });
   }
-  const html = '<h3>Editar ' + esc(name) + '</h3>' + node.firstElementChild.outerHTML;
-  openModal(html);
+  // outerHTML NO serializa `.value` asignado por JS (se perdían los valores pre-rellenados): se mueve el nodo.
+  openModal('<h3>Editar ' + esc(name) + '</h3>');
+  $('#modal-body').appendChild(node.firstElementChild);
   $('#modal').querySelector('form').addEventListener('submit', async e => {
     e.preventDefault();
     const kind = e.target.dataset.kind;
@@ -452,11 +502,8 @@ function openEditModal(kind, name) {
 function findEditItem(kind, name) {
   const map = {
     'edit-workspace': 'workspaces',
-    'edit-mcp': 'mcps',
-    'edit-skill': 'skills',
     'edit-spatial-db': 'spatial_dbs',
     'edit-postgis': 'postgis_conns',
-    'edit-project': 'projects',
   };
   const arr = state[map[kind]] || [];
   return arr.find(x => String(x.name) === String(name));
@@ -480,12 +527,23 @@ async function searchFiles() {
         <button class="ghost sm" data-rename-file="${esc(f.abs_path)}">Renombrar</button>
         <button class="danger sm" data-delete-file="${esc(f.abs_path)}">Eliminar</button>
       </div></td></tr>`).join('') + '</table>';
-  bindView();
+  bindSearchResults(el);       // acotado al contenedor: bindView() completo apilaba listeners en todo #view
+}
+
+function bindSearchResults(root) {
+  root.querySelectorAll('button[data-open]').forEach(b => b.addEventListener('click', async () => {
+    await openFile(b.dataset.open);
+  }));
+  root.querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
+    await openFile(b.dataset.reveal, 'explorer');
+  }));
+  bindFileActions(root);
 }
 
 /* ----------------------------- Acciones de archivos ----------------------- */
-function bindFileActions() {
-  $('#view').querySelectorAll('button[data-rename-file]').forEach(b => b.addEventListener('click', () => {
+function bindFileActions(root) {
+  root = root || $('#view');
+  root.querySelectorAll('button[data-rename-file]').forEach(b => b.addEventListener('click', () => {
     const path = b.dataset.renameFile;
     const base = basename(path);
     openModal(
@@ -502,7 +560,7 @@ function bindFileActions() {
       await startJob('rename-file', data);
     });
   }));
-  $('#view').querySelectorAll('button[data-delete-file]').forEach(b => b.addEventListener('click', () => {
+  root.querySelectorAll('button[data-delete-file]').forEach(b => b.addEventListener('click', () => {
     const path = b.dataset.deleteFile;
     openModal(
       '<h3>Eliminar archivo</h3>' +
@@ -891,6 +949,12 @@ async function initGee() {
     }
   };
   q('#gee-scripts-refresh').addEventListener('click', () => loadScripts(true));
+  const langSel = q('#gee-lang');                      // lenguaje en que Atlas guarda el codigo del LLM
+  api('/api/gee/prefs').then(d => { if (d.script_lang) langSel.value = d.script_lang; }).catch(() => {});
+  langSel.addEventListener('change', async () => {
+    const { ok, d } = await post('/api/gee/prefs', { script_lang: langSel.value });
+    toast(ok ? 'El código se guardará en: ' + langSel.options[langSel.selectedIndex].text : (d.error || 'No se pudo guardar'), !ok);
+  });
   clearInterval(_geeScriptsTimer);
   _geeScriptsTimer = setInterval(() => {              // el LLM puede escribir código mientras miras esta vista
     if (!q('#gee-scripts')) { clearInterval(_geeScriptsTimer); return; }
@@ -1001,12 +1065,11 @@ async function refresh() {
 }
 function bindChips() {
   const el = $('#chips'); if (!el) return;
-  const g = state.graphify || {}, s = state.system || {}, ext = state.external_notes || [];
+  const g = state.graphify || {}, s = state.system || {};
   el.innerHTML =
     `<span class="chip ${s.uv ? 'ok' : 'no'}">uv ${s.uv ? 'ok' : 'no'}</span>` +
     `<span class="chip ${g.available ? 'ok' : 'no'}">graphify ${g.available ? 'ok' : 'no'}</span>` +
-    `<span class="chip ${s.git ? 'ok' : 'no'}">git ${s.git ? 'ok' : 'no'}</span>` +
-    (ext.length ? `<span class="chip ok">notas externas ${ext.length}</span>` : '');
+    `<span class="chip ${s.git ? 'ok' : 'no'}">git ${s.git ? 'ok' : 'no'}</span>`;
 }
 
 /* ----------------------------- Modal ------------------------------------- */
@@ -1034,7 +1097,7 @@ function openModalCatalog(d) {
 
 /* ----------------------------- Selector de carpetas ---------------------- */
 async function openFilePicker(opts = {}) {
-  // Diálogo NATIVO de archivos de Windows abierto por el backend (/api/pick-files),
+  // Diálogo NATIVO de archivos del SO abierto por el backend (/api/pick-files),
   // con multiselección y filtro por extensión. Devuelve rutas absolutas o null.
   let r = {};
   try {
@@ -1049,7 +1112,7 @@ async function openFilePicker(opts = {}) {
     });
   } catch (e) { r = { error: e.message }; }
   if (r.paths) return r.paths;
-  if (r.error === 'unsupported') { toast('El selector de archivos solo está disponible en Windows', true); return null; }
+  if (r.error === 'unsupported') { toast('Este equipo no tiene selector nativo de archivos (instala zenity o kdialog en Linux)', true); return null; }
   if (r.error) { toast(r.error, true); return null; }
   return null;
 }
@@ -1064,11 +1127,20 @@ function fillPostgisForm(f) {
   set('host', f.host);
   set('port', f.port);
   set('user', f.user);
-  set('password', f.password);
+  // La contraseña del archivo nunca llega al navegador: solo una referencia (conn_ref) que el servidor
+  // resuelve al registrar la conexión.
+  const form = $('#view').querySelector('form[data-kind="add-postgis"]');
+  if (form) {
+    let ref = form.querySelector('input[name="conn_ref"]');
+    if (!ref) { ref = document.createElement('input'); ref.type = 'hidden'; ref.name = 'conn_ref'; form.appendChild(ref); }
+    ref.value = f.conn_ref || '';
+    const pw = form.querySelector('[name="password"]');
+    if (pw) pw.placeholder = f.password_set ? 'contraseña tomada del archivo (déjala vacía)' : 'contraseña (opcional)';
+  }
 }
 
 async function openDirPicker() {
-  // Diálogo NATIVO de Windows abierto por el backend (/api/pick-dir): el mismo
+  // Diálogo NATIVO del SO abierto por el backend (/api/pick-dir): el mismo
   // tipo de ventana que usa el dropzone de Archivos, pero devolviendo la ruta
   // absoluta real. El navegador (input file) nunca entrega rutas del sistema.
   let r = {};
@@ -1306,8 +1378,8 @@ function startWorkflowPolling() {
   const renderActivity = (d) => {
     const el = $('#view').querySelector('#workflow-activity');
     if (!el) return;
-    if (!d.activity.length) { el.innerHTML = '<p class="empty">Sin llamadas registradas todavía.</p>'; return; }
-    const rows = d.activity.map(a => {
+    if (!(d.activity || []).length) { el.innerHTML = '<p class="empty">Sin llamadas registradas todavía.</p>'; return; }
+    const rows = (d.activity || []).map(a => {
       const mark = a.state === 'ok' ? '✓' : (a.state === 'circuito abierto' ? '⛔' : '✗');
       return `<tr><td>${esc(a.ts)}</td><td>${esc(a.tool)}</td><td>${esc(label(a.server))}</td>` +
         `<td>${mark} ${esc(a.state)}</td><td>${Math.round(a.duration_ms)} ms</td></tr>`;
@@ -1320,7 +1392,7 @@ function startWorkflowPolling() {
     if (!el) return;
     const rows = d.usage || [];
     if (!rows.length) { el.innerHTML = '<p class="empty">Aún sin llamadas registradas.</p>'; return; }
-    const max = Math.max(...rows.map(r => r.calls));
+    const max = Math.max(1, ...rows.map(r => Number(r.calls) || 0));
     el.innerHTML = '<table><thead><tr><th>Herramienta</th><th>Backend</th><th>Llamadas</th><th>Fallos</th><th>Latencia media</th><th>Última</th></tr></thead><tbody>' +
       rows.map(r => `<tr><td><b>${esc(r.tool)}</b></td><td>${esc(label(r.server))}</td>` +
         `<td><span class="usage-bar" style="--w:${Math.max(4, Math.round(100 * r.calls / max))}%"></span>${r.calls}</td>` +
@@ -1329,15 +1401,21 @@ function startWorkflowPolling() {
       '</tbody></table>';
   };
 
+  let busy = false;                                   // sin solapar consultas si el servidor tarda mas de 1 s
   const tick = async () => {
-    let d;
-    try { d = await api('/api/gateway/activity'); } catch (e) { return; }
-    renderDiagram(d);
-    renderRunning(d);
-    renderUsage(d);
-    renderJobs(d);
-    renderActivity(d);
+    if (busy) return;
+    busy = true;
+    try {
+      let d;
+      try { d = await api('/api/gateway/activity'); } catch (e) { return; }
+      if (!d || workflowTimer === null) return;      // se salio de la vista mientras llegaba la respuesta
+      renderDiagram(d);
+      renderRunning(d);
+      renderUsage(d);
+      renderJobs(d);
+      renderActivity(d);
+    } finally { busy = false; }
   };
-  tick();
   workflowTimer = setInterval(tick, 1000);
+  tick();
 }

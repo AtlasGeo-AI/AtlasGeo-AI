@@ -93,6 +93,9 @@ def render(state: dict[str, Any]) -> str:
      Puedes editarlo, subir el tuyo, guardarlo o borrarlo; se guarda en tu perfil y se indexa en tu grafo.
      Atlas no ejecuta este texto.</p>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+    <label class="sub" title="Lenguaje en el que Atlas conserva el código que genera el LLM">Guardar código en
+      <select id="gee-lang"><option value="py">Python</option><option value="js">JavaScript</option>
+        <option value="both">Ambos</option></select></label>
     <button class="btn sm" data-gee-tab="js">JavaScript</button>
     <button class="btn sm" data-gee-tab="py">Python</button>
     <input id="gee-script-name" placeholder="nombre del script" style="width:200px">

@@ -18,6 +18,7 @@ const BRAIN_LABELS = {
   external: 'Externas',
 };
 
+let brainTok = 0;       // se invalida al salir de la vista: un arranque asincrono viejo no debe dejar timers vivos
 let brainState = null;   // { graph, nodes: Map, links: [], seq, timer, flash: Map, hidden: Set, query, orbit }
 
 function brainLoadLib() {
@@ -32,6 +33,7 @@ function brainLoadLib() {
 }
 
 function stopBrainView() {
+  brainTok++;
   if (!brainState) return;
   clearInterval(brainState.timer);
   clearInterval(brainState.flashTimer);
@@ -63,18 +65,23 @@ function brainSize(n) {
 
 async function startBrainView() {
   stopBrainView();
+  const tok = brainTok;
   const box = $('#brain-3d');
   if (!box) return;
   const empty = $('#brain-empty');
   try { await brainLoadLib(); } catch (e) { box.innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; return; }
+  if (tok !== brainTok) return;
   if (!window.WebGLRenderingContext) { box.innerHTML = '<p class="empty">Este navegador no soporta WebGL.</p>'; return; }
 
   const st = { nodes: new Map(), links: [], pending: [], seq: 0, flash: new Map(), hidden: new Set(), hiddenLayers: new Set(), mode: 'production', query: '', orbit: false, angle: 0 };
-  const data = await api('/api/brain/graph');
-  st.seq = data.seq;
+  let data;
+  try { data = await api('/api/brain/graph'); }
+  catch (e) { if (tok === brainTok) box.innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; return; }
+  if (tok !== brainTok || !box.isConnected) return;      // el usuario ya cambio de vista
+  st.seq = data.seq || 0;
   st.mode = data.mode;
-  for (const n of data.nodes) st.nodes.set(n.id, { ...n, degree: 0 });
-  for (const e of data.edges) { st.links.push({ source: e.src, target: e.dst, rel: e.rel, weight: e.weight }); }
+  for (const n of (data.nodes || [])) st.nodes.set(n.id, { ...n, degree: 0 });
+  for (const e of (data.edges || [])) { st.links.push({ source: e.src, target: e.dst, rel: e.rel, weight: e.weight }); }
   const deg = () => { st.nodes.forEach(n => { n.degree = 0; }); st.links.forEach(l => {
     const a = st.nodes.get(l.source.id || l.source), b = st.nodes.get(l.target.id || l.target);
     if (a) a.degree++; if (b) b.degree++; }); };
@@ -85,7 +92,7 @@ async function startBrainView() {
     .showNavInfo(false)
     .nodeId('id')
     .nodeLabel(n => `<div class="brain-tip"><b>${esc(n.title)}</b><br><span>${esc(BRAIN_LABELS[n.type] || n.type)}` +
-      `${n.uses ? ' · ' + n.uses + ' uso(s)' : ''}</span></div>`)
+      `${n.uses ? ' · ' + esc(n.uses) + ' uso(s)' : ''}</span></div>`)
     .nodeColor(n => {
       const f = st.flash.get(n.id);
       if (f && Date.now() - f < 2600) return '#ffffff';
@@ -146,6 +153,7 @@ async function brainPoll() {
   let ch;
   try { ch = await api('/api/brain/changes?since=' + st.seq); } catch (e) { return; }
   if (!brainState || brainState !== st) return;
+  ch.nodes = ch.nodes || []; ch.edges = ch.edges || [];
   if (ch.nodes.length || ch.edges.length) {
     for (const n of ch.nodes) {
       const prev = st.nodes.get(n.id);
@@ -198,8 +206,8 @@ function brainRenderStats(stats) {
   const el = $('#brain-stats');
   if (!el || !stats) return;
   const lay = stats.layers && Object.keys(stats.layers).length > 1
-    ? ` · <span class="sub">base ${stats.layers.base || 0} + aprendizaje ${stats.layers.learning || 0}</span>` : '';
-  el.innerHTML = `<b>${stats.nodes}</b> nodos · <b>${stats.edges}</b> conexiones${lay}`;
+    ? ` · <span class="sub">base ${esc(stats.layers.base || 0)} + aprendizaje ${esc(stats.layers.learning || 0)}</span>` : '';
+  el.innerHTML = `<b>${esc(stats.nodes)}</b> nodos · <b>${esc(stats.edges)}</b> conexiones${lay}`;
 }
 
 function brainRenderLegend() {
@@ -238,7 +246,7 @@ async function brainSelect(n) {
       `<span>${l.dir === 'out' ? '→' : '←'} ${esc(l.rel)}</span> ${esc(l.title)}</button>`).join('');
     panel.innerHTML =
       `<div class="brain-detail-head"><span class="brain-badge" style="background:${BRAIN_COLORS[d.type] || '#94a3b8'}">${esc(BRAIN_LABELS[d.type] || d.type)}</span>` +
-      `<h3>${esc(d.title)}</h3><p class="sub">${esc(d.updated || '')}${d.uses ? ' · ' + d.uses + ' uso(s)' : ''}</p></div>` +
+      `<h3>${esc(d.title)}</h3><p class="sub">${esc(d.updated || '')}${d.uses ? ' · ' + esc(d.uses) + ' uso(s)' : ''}</p></div>` +
       ((d.tags || []).length ? `<div class="brain-tags">${d.tags.map(t => '<span>' + esc(t) + '</span>').join('')}</div>` : '') +
       `<pre class="brain-body">${esc((d.body || d.summary || '').slice(0, 6000))}</pre>` +
       (links ? `<h4>Conexiones</h4><div class="brain-links">${links}</div>` : '');

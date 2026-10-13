@@ -29,7 +29,7 @@ def render(state: dict[str, Any]) -> str:
         iframe = (
             '<div class="map-frame-wrap">'
             '<iframe class="map-frame" src="/api/graph" title="grafo de conocimiento" '
-            'sandbox="allow-scripts allow-same-origin"></iframe></div>'
+            'sandbox="allow-scripts"></iframe></div>'
         )
     else:
         status = ('<p class="sub">Aún no hay grafo generado. Pulsa "Actualizar grafo" para crear '

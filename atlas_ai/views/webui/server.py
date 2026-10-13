@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import shutil
+import shutil  # noqa: F401  (los tests parchean server.shutil.which)
 import sys
 import warnings
 import webbrowser
@@ -31,7 +31,7 @@ warnings.filterwarnings(
 )
 
 from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
@@ -71,16 +71,21 @@ from atlas_ai.views.webui.routes import logs as _r_logs  # noqa: E402
 from atlas_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
 from atlas_ai.views.webui.routes import processes as _r_proc  # noqa: E402
 from atlas_ai.views.webui.routes import reports as _r_reports  # noqa: E402
-from atlas_ai.views.webui.routes.common import _abs, _within, runner  # noqa: E402,F401
+from atlas_ai.views.webui.routes.common import _abs, _within, runner, take_secret, within_workspace  # noqa: E402,F401
 
 for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_reports, _r_docs, _r_proc, _r_gee):
     app.include_router(_r.router)
 # Nombres que los tests y otros modulos siguen importando desde `server`.
 from atlas_ai.views.webui.routes.connections import _parse_ini_conn, _parse_kv_conn, _parse_pgpass  # noqa: E402,F401
 from atlas_ai.views.webui.routes.logs import _all_log_rows, _parse_log_line  # noqa: E402,F401
-@app.get("/", response_class=FileResponse)
-async def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index() -> HTMLResponse:
+    """index.html con el token de sesion inyectado (meta atlas-token): app.js lo envia en cada peticion no segura."""
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    html = html.replace(_security.TOKEN_PLACEHOLDER, _security.TOKEN)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/state")
@@ -103,7 +108,9 @@ async def api_graph() -> FileResponse:
     p = graphify_out_dir() / "graph.html"
     if not p.exists():
         return JSONResponse({"error": "grafo no generado"}, status_code=404)
-    return FileResponse(str(p), media_type="text/html")
+    # Documento ajeno (carga vis-network de un CDN): origen opaco, sin acceso a la API de Atlas.
+    return FileResponse(str(p), media_type="text/html",
+                        headers={"Content-Security-Policy": _security.CSP_GRAPH})
 
 
 @app.get("/api/telemetry")
@@ -136,7 +143,12 @@ async def api_action(payload: dict[str, Any]) -> JSONResponse:
     kind = payload.get("kind")
     params = dict(payload)
     params.pop("kind", None)
-    if kind not in console.HANDLERS:
+    ref = params.pop("conn_ref", None)       # contraseña leída de un .pgpass/.ini: vive solo del lado servidor
+    if ref and not params.get("password"):
+        secret = take_secret(str(ref))
+        if secret:
+            params["password"] = secret
+    if not isinstance(kind, str) or kind not in console.HANDLERS:
         return JSONResponse({"error": f"accion desconocida: {kind}"}, status_code=400)
     job_id = runner.start(kind, params)
     return JSONResponse({"job_id": job_id, "title": console.TITLES.get(kind, kind)})
@@ -192,39 +204,60 @@ async def api_project_resume(name: str) -> JSONResponse:
 # Navegador de carpetas del lado servidor (el navegador no expone rutas reales)
 # ---------------------------------------------------------------------------
 
+_SEARCH_LIMIT = 500
+
+
+def _search_files(roots: list[tuple[str, Path]], ql: str) -> list[dict[str, Any]]:
+    """Recorre los workspaces (sin descender a carpetas ocultas: .git, .atlas...) en orden determinista
+    y corta a _SEARCH_LIMIT. Sincrona: se invoca con asyncio.to_thread."""
+    results: list[dict[str, Any]] = []
+    for name, root in roots:
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+            for fname in sorted(filenames):
+                if fname.startswith("."):
+                    continue
+                p = Path(dirpath) / fname
+                rel = str(p.relative_to(root)).replace("\\", "/")
+                if ql and ql not in rel.lower():
+                    continue
+                try:
+                    size = p.stat().st_size
+                except OSError:
+                    size = 0
+                # abs_path lo usan las acciones Abrir/Renombrar/Eliminar de la vista Archivos.
+                results.append({"path": rel, "abs_path": str(p), "size": size, "workspace": name})
+                if len(results) >= _SEARCH_LIMIT:
+                    return results
+    return results
+
+
 @app.get("/api/search")
 async def api_search(q: str = "", workspace: str = "") -> JSONResponse:
     from atlas_ai.tools import resources
 
-    config = console.AtlasConfig()
-    workspaces = resources.list_workspaces(config)
-    ql = q.strip().lower()
-    results: list[dict[str, Any]] = []
-    for name, w in workspaces.items():
+    workspaces = resources.list_workspaces(console.AtlasConfig())
+    roots: list[tuple[str, Path]] = []
+    for name in sorted(workspaces):
         if workspace and name != workspace:
             continue
-        root = _abs(w["path"])
-        if not root.is_dir():
-            continue
-        for p in root.rglob("*"):
-            if p.is_dir() or p.name.startswith("."):
-                continue
-            rel = str(p.relative_to(root)).replace("\\", "/")
-            if ql and ql not in rel.lower():
-                continue
-            try:
-                size = p.stat().st_size
-            except OSError:
-                size = 0
-            results.append({
-                "path": rel, "abs_path": str(p), "size": size, "workspace": name,
-            })
-            if len(results) >= 500:
-                break
-        if len(results) >= 500:
-            break
+        root = _abs(workspaces[name]["path"])
+        if root.is_dir():
+            roots.append((name, root))
+    results = await asyncio.to_thread(_search_files, roots, q.strip().lower())
     results.sort(key=lambda f: f["path"].lower())
     return JSONResponse({"q": q, "count": len(results), "files": results})
+
+
+# Solo formatos de datos/documentos/imagen: abrir con el programa por defecto NUNCA debe ejecutar codigo
+# (.exe/.bat/.ps1/.lnk/.py/.js/.hta...). Cualquier otra extension solo se puede mostrar en el Explorador.
+OPEN_ALLOWED_EXT = frozenset({
+    ".las", ".laz", ".tif", ".tiff", ".gpkg", ".shp", ".shx", ".dbf", ".prj", ".cpg", ".geojson", ".json",
+    ".kml", ".kmz", ".gml", ".gpx", ".sqlite", ".sqlite3", ".db", ".csv", ".tsv", ".txt", ".md", ".log",
+    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".html", ".htm", ".xml", ".xlsx", ".xls",
+    ".docx", ".doc", ".pptx", ".ppt", ".odt", ".ods", ".zip", ".img", ".jp2", ".nc", ".hdf", ".h5", ".asc",
+    ".dxf", ".dwg", ".ply", ".e57", ".obj",
+})
 
 
 @app.post("/api/open")
@@ -232,19 +265,24 @@ async def api_open(payload: dict[str, Any]) -> JSONResponse:
     path = _abs(payload.get("path", ""))
     if not path.exists():
         return JSONResponse({"error": "archivo no encontrado"}, status_code=404)
-    if not _within(path):
-        return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
+    if not within_workspace(path):
+        return JSONResponse({"error": "ruta fuera de los workspaces registrados"}, status_code=403)
+    path = path.resolve()
     mode = payload.get("mode", "open")
+    if mode != "explorer" and path.is_file() and path.suffix.lower() not in OPEN_ALLOWED_EXT:
+        return JSONResponse(
+            {"error": f"no se abre {path.suffix or 'este tipo de archivo'} desde la WebUI "
+                      "(solo datos/documentos); usa 'En Explorador'"}, status_code=403)
     try:
         if os.name == "nt":
             if mode == "explorer":
-                os.startfile(str(path.parent))
+                os.startfile(str(path if path.is_dir() else path.parent))  # noqa: S606
             else:
-                os.startfile(str(path))
+                os.startfile(str(path))  # noqa: S606
         elif sys.platform == "darwin":
             _shell(["open"] + (["-R"] if mode == "explorer" else []) + [str(path)])
         else:
-            _shell(["xdg-open", str(path)])
+            _shell(["xdg-open", str(path.parent if mode == "explorer" else path)])
         return JSONResponse({"ok": True, "message": f"abierto: {path}"})
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
@@ -263,31 +301,65 @@ def _shell(cmd: list[str]) -> None:
 # patrón que /api/parse-conn), no un Job. Solo lectura, nunca escribe nada.
 # ---------------------------------------------------------------------------
 
+MAX_UPLOAD_MB = int(os.environ.get("ATLAS_WEBUI_MAX_UPLOAD_MB", "2048") or "2048")
+
+
+class _UploadTooLarge(Exception):
+    pass
+
+
+def _unique_dest(dest: Path) -> Path:
+    """Nunca sobrescribe (regla 3.2): `a.tif` -> `a (1).tif`, `a (2).tif`..."""
+    if not dest.exists():
+        return dest
+    for i in range(1, 10_000):
+        cand = dest.with_name(f"{dest.stem} ({i}){dest.suffix}")
+        if not cand.exists():
+            return cand
+    raise OSError(f"demasiadas copias de {dest.name}")
+
+
+def _copy_upload(src, dest: Path, budget: int) -> int:
+    """Copia por bloques; devuelve los bytes escritos o lanza _UploadTooLarge (borrando el parcial)."""
+    written = 0
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with dest.open("xb") as out:
+            while True:
+                chunk = src.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > budget:
+                    raise _UploadTooLarge()
+                out.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return written
+
+
 @app.post("/api/upload")
 async def api_upload(
     files: list[UploadFile] = File(...),
-    project: str = Form(""),
     workspace: str = Form(""),
-    target_path: str = Form(""),
     rels: str = Form(""),
     ingest: str = Form("1"),
     ingest_destino: str = Form("auto"),
 ) -> JSONResponse:
-    """Sube archivos/carpetas a un proyecto de Atlas (sin duplicar).
+    """Sube archivos/carpetas DENTRO de un workspace ya registrado (sin duplicar) y re-escanea su catalogo.
 
-    - `workspace` existente: se copian DENTRO de la carpeta ya registrada y se
-      re-escanea el catálogo. No se crea nada nuevo.
-    - `project` + `target_path`: crea el proyecto en la ruta que el USUARIO
-      elige (plantilla), copia los archivos allí y registra workspace +
-      .atlas/ + la ficha en el registro de workspaces. NUNCA copia a ~/.atlasai.
-    - `rels` es un JSON array con la ruta relativa de cada archivo.
+    El alta de un workspace nuevo pasa por el job `add-workspace` (exige zona UTM). Nunca sobrescribe:
+    si el nombre existe, se guarda como `nombre (1).ext`. Tope total: ATLAS_WEBUI_MAX_UPLOAD_MB (2048).
+    `rels` es un JSON array con la ruta relativa de cada archivo.
     """
     from atlas_ai.tools import resources
 
-    config = console.AtlasConfig()
-    workspaces = resources.list_workspaces(config)
+    workspaces = resources.list_workspaces(console.AtlasConfig())
+    if workspace not in workspaces:
+        return JSONResponse({"error": "indica un workspace registrado donde subir los archivos"}, status_code=400)
+    target = _abs(workspaces[workspace]["path"]).resolve()
 
-    # Lee rutas relativas (para respetar subcarpetas).
     try:
         rel_list = json.loads(rels) if rels else []
     except json.JSONDecodeError:
@@ -295,47 +367,37 @@ async def api_upload(
     if not isinstance(rel_list, list):
         rel_list = []
 
-    # Destino: workspace existente (copiar dentro de su carpeta).
-    if workspace in workspaces:
-        target = _abs(workspaces[workspace]["path"])
-        target_name = workspace
-        create_new = False
-    # Destino: proyecto nuevo en la ruta que elige el usuario.
-    elif project:
-        if not target_path:
-            return JSONResponse({"error": "para crear un proyecto indica la carpeta destino"}, status_code=400)
-        target = _abs(target_path)
-        try:
-            target.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            return JSONResponse({"error": f"no se pudo crear la carpeta: {exc}"}, status_code=400)
-        target_name = project
-        create_new = True
-    else:
-        return JSONResponse({"error": "indica un workspace existente o un proyecto nuevo con su carpeta"},
-                            status_code=400)
-
+    budget = MAX_UPLOAD_MB * 1024 * 1024
     saved = 0
     names: list[str] = []
     saved_paths: list[Path] = []
     for i, f in enumerate(files):
         rel = rel_list[i] if i < len(rel_list) and rel_list[i] else (f.filename or "")
-        safe = Path(rel.replace("\\", "/"))
+        safe = Path(str(rel).replace("\\", "/"))
         dest = (target / safe).resolve()
-        # Evita traversal fuera de la carpeta del proyecto.
-        try:
+        try:                                   # evita traversal fuera de la carpeta del workspace
             dest.relative_to(target)
         except ValueError:
             continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with dest.open("wb") as out:
-            shutil.copyfileobj(f.file, out)
-        names.append(rel)
+        if dest == target:
+            continue
+        try:
+            dest = _unique_dest(dest)
+            budget -= await asyncio.to_thread(_copy_upload, f.file, dest, budget)
+        except _UploadTooLarge:
+            return JSONResponse({"error": f"la subida supera el tope de {MAX_UPLOAD_MB} MB "
+                                          "(ATLAS_WEBUI_MAX_UPLOAD_MB)", "saved": saved}, status_code=413)
+        except OSError as exc:
+            return JSONResponse({"error": f"no se pudo guardar {rel}: {exc}", "saved": saved}, status_code=500)
+        names.append(str(dest.relative_to(target)).replace("\\", "/"))
         saved_paths.append(dest)
         saved += 1
 
-    # F2: los documentos (Word/PDF/Excel/...) se convierten solos a Markdown con
-    # MarkItDown, en local y sin LLM (cero tokens).
+    if saved == 0:
+        return JSONResponse({"error": "no se guardo ningun archivo (rutas no validas)", "saved": 0},
+                            status_code=400)
+
+    # Los documentos (Word/PDF/Excel/...) se convierten solos a Markdown con MarkItDown (local, sin LLM).
     ingested: list[dict[str, Any]] = []
     if ingest != "0":
         from atlas_ai.tools.ingest import ingest_many, is_ingestible
@@ -344,42 +406,12 @@ async def api_upload(
         if docs:
             ingested = await asyncio.to_thread(ingest_many, docs, destino=ingest_destino)
 
-    # Proyecto nuevo: registra el workspace + genera .atlas/ (catálogo + ATLAS.md).
-    if create_new:
-        try:
-            resources.add_workspace(target_name, str(target))
-        except Exception as exc:  # noqa: BLE001
-            return JSONResponse({
-                "ok": True, "saved": saved, "workspace": target_name,
-                "error": f"{type(exc).__name__}: {exc}", "files": names, "ingested": ingested,
-            })
-        return JSONResponse({"ok": True, "saved": saved, "workspace": target_name,
-                            "created": True, "files": names, "ingested": ingested})
     try:
-        resources.rescan_workspace(workspace)
+        await asyncio.to_thread(resources.rescan_workspace, workspace)
     except Exception:  # noqa: BLE001
         pass
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
-                        "created": False, "files": names, "ingested": ingested})
-
-
-@app.post("/api/ingest")
-async def api_ingest(payload: dict[str, Any]) -> JSONResponse:
-    """Convierte documentos ya en disco (rutas) a Markdown con MarkItDown.
-
-    Body: {"paths": [...], "destino": "auto|docs|skill", "name": "opcional"}.
-    Sin LLM: reutiliza atlas_ai.tools.ingest (mismo motor que la CLI).
-    """
-    from atlas_ai.tools.ingest import ingest_many
-
-    paths = payload.get("paths") or []
-    if not isinstance(paths, list) or not paths:
-        return JSONResponse({"error": "indica 'paths' (lista de rutas)"}, status_code=400)
-    kw: dict[str, Any] = {"destino": payload.get("destino", "auto")}
-    if payload.get("name") and len(paths) == 1:
-        kw["name"] = str(payload["name"])
-    results = await asyncio.to_thread(ingest_many, [str(p) for p in paths], **kw)
-    return JSONResponse({"results": results, "ok": all(r.get("ok") for r in results)})
+                         "created": False, "files": names, "ingested": ingested})
 
 
 # ---------------------------------------------------------------------------
@@ -442,7 +474,7 @@ def _telemetry() -> dict[str, Any]:
 
         mem = psutil.virtual_memory()
         return {
-            "cpu": round(psutil.cpu_percent(interval=0.2), 1),
+            "cpu": round(psutil.cpu_percent(interval=None), 1),
             "mem_used": round(mem.used / 1024 ** 3, 1),
             "mem_total": round(mem.total / 1024 ** 3, 1),
         }

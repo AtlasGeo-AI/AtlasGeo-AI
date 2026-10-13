@@ -17,32 +17,40 @@ from atlas_ai.views.webui.helpers import badge, code, empty, esc, pw_badge, rend
 from atlas_ai.views.webui.registry import view
 
 
+def _num(value: Any) -> float:
+    """Numero tolerante: los datos vienen de un log y pueden faltar o ser texto."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _gateway_html() -> str:
     """Tarjetas de estado por backend + feed de actividad reciente (Fase 2.3/7.2),
     reconstruidos de gateway.log (el gateway corre en otro proceso — ver nota en
     gateway_activity.py sobre por qué esto lee el log en vez de un canal en vivo)."""
     data = gateway_activity()
-    backends = data["backends"]
-    activity = data["activity"]
+    backends = data.get("backends") or {}
+    activity = data.get("activity") or []
 
     if not backends:
         backends_html = empty("Sin datos aún: arranca el gateway (atlas-gateway) para ver su estado aquí.")
     else:
         cards = []
         for name, info in sorted(backends.items()):
-            up = info["status"] == "up"
+            up = info.get("status") == "up"
             dot = "🟢" if up else "🔴"
             reason = f'<div class="sub">{esc(info.get("reason") or "")}</div>' if info.get("reason") else ""
             calls = info.get("calls")
             calls_html = (
-                f'<div class="sub">{calls["total"]} llamadas · {calls["success"]} ok / {calls["error"]} error '
-                f'· {calls["avg_latency_ms"]:.0f} ms prom.</div>'
+                f'<div class="sub">{esc(calls.get("total", 0))} llamadas · {esc(calls.get("success", 0))} ok / '
+                f'{esc(calls.get("error", 0))} error · {_num(calls.get("avg_latency_ms")):.0f} ms prom.</div>'
                 if calls else ""
             )
             cards.append(
                 f'<div class="card" style="padding:10px 14px">'
                 f'<div><strong>{dot} {esc(name)}</strong> — {"conectado" if up else "caído"}</div>'
-                f'<div class="sub">{info.get("tools", 0)} herramientas · visto {esc(info["last_seen"])}</div>'
+                f'<div class="sub">{esc(info.get("tools", 0))} herramientas · visto {esc(info.get("last_seen") or "-")}</div>'
                 f'{calls_html}{reason}</div>'
             )
         backends_html = f'<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">{"".join(cards)}</div>'
@@ -51,9 +59,9 @@ def _gateway_html() -> str:
         activity_html = empty("Sin llamadas registradas todavía.")
     else:
         rows = "".join(
-            f'<tr><td>{esc(a["ts"])}</td><td>{esc(a["tool"])}</td><td>{esc(a["server"])}</td>'
-            f'<td>{"✓" if a["state"] == "ok" else ("⛔" if a["state"] == "circuito abierto" else "✗")} {esc(a["state"])}</td>'
-            f'<td>{a["duration_ms"]:.0f} ms</td></tr>'
+            f'<tr><td>{esc(a.get("ts") or "")}</td><td>{esc(a.get("tool") or "")}</td><td>{esc(a.get("server") or "")}</td>'
+            f'<td>{"✓" if a.get("state") == "ok" else ("⛔" if a.get("state") == "circuito abierto" else "✗")} {esc(a.get("state") or "")}</td>'
+            f'<td>{_num(a.get("duration_ms")):.0f} ms</td></tr>'
             for a in activity
         )
         activity_html = f'<table><thead><tr><th>Hora</th><th>Tool</th><th>Backend</th><th>Estado</th><th>Latencia</th></tr></thead><tbody>{rows}</tbody></table>'
@@ -84,15 +92,6 @@ def render(state: dict[str, Any]) -> str:
         f"<tr><td>Resultados graphify</td><td>{code(str(s.get('graphify_out', '-')))}</td></tr>"
     )
 
-    ext = state.get("external_notes") or []
-    ext_html = (
-        "".join(
-            f'<div class="wrap-gap"><code>{esc(p)}</code> '
-            f'<button type="button" class="btn" data-job="disconnect-notes" data-path="{esc(p)}">Desconectar</button></div>'
-            for p in ext
-        )
-        or empty("Sin notas externas conectadas (opcional).")
-    )
     ob_html = (
         f'<p class="sub">URL: <code>{esc(ob.get("url") or "-")}</code><br>'
         f'Token: {pw_badge(ob.get("token_set"))}</p>'
@@ -116,17 +115,16 @@ def render(state: dict[str, Any]) -> str:
   <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
 </div>
 <details class="card fold" style="margin-top:16px">
-  <summary><h3>Integraciones opcionales · notas externas y Obsidian</h3></summary>
+  <summary><h3>Integraciones opcionales · importar notas y Obsidian</h3></summary>
 <div class="grid" style="margin-top:12px">
-  <div class="card"><h3>Notas externas (opcional)</h3>
-    <p class="sub">Conecta una carpeta de tus apuntes en Markdown (p. ej. tu bóveda de Obsidian) para que Atlas
-       pueda <b>consultarla</b>. Es solo lectura: Atlas nunca la modifica ni la copia. El cerebro de Atlas
-       no depende de Obsidian.</p>
-    <form data-kind="connect-notes">
+  <div class="card"><h3>Importar mis notas</h3>
+    <p class="sub">Importa una carpeta de apuntes en Markdown (p. ej. tu bóveda de Obsidian) al cerebro de
+       aprendizaje de Atlas. Tus archivos no se modifican y puedes repetir la importación sin duplicar.</p>
+    <form data-kind="import-notes">
       <input name="path" placeholder="carpeta de tus notas .md (ej. D:/Notas/MiBoveda)" required>
-      <button class="primary">Conectar notas</button>
+      <button class="primary">Importar notas</button>
     </form>
-    <div style="margin-top:12px">{ext_html}</div></div>
+  </div>
   <div class="card"><h3>Obsidian MCP (opcional)</h3>
     <p class="sub">Solo si quieres que Atlas use el plugin MCP de Obsidian (URL + API key opcional).</p>
     <form data-kind="set-obsidian">

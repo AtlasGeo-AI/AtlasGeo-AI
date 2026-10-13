@@ -98,4 +98,5 @@ async def api_documents_get(filename: str) -> FileResponse | JSONResponse:
     if not path.is_file() or path.suffix.lower() != ".md":
         return JSONResponse({"error": "documento no encontrado"}, status_code=404)
     return FileResponse(str(path), media_type="text/markdown; charset=utf-8", filename=path.name,
-                        content_disposition_type="inline")
+                        content_disposition_type="inline",
+                        headers={"Content-Security-Policy": "sandbox; default-src 'none'"})
