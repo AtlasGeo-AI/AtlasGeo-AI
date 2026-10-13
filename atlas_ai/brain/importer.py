@@ -25,8 +25,12 @@ from atlas_ai.brain.store import slugify
 
 _FOLDER_TYPES = {"memoria": "lesson", "scripts": "script", "docs": "doc", "logs": "job"}
 _WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
-_FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+_FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 MAX_FILE = 400_000
+MAX_FILES = 20_000         # tope de archivos por importacion (carpeta enorme o con bucles)
+# Carpetas de primer nivel que NO se importan por defecto (bitacoras de ejecucion del desarrollador).
+# Ademas se ignora toda carpeta o archivo oculto (.obsidian, .git, .trash...) y los que empiezan con "_".
+_SKIP_FOLDERS = {"logs"}
 
 
 def _front_matter(text: str) -> tuple[dict[str, str], str]:
@@ -62,9 +66,13 @@ def _split_errores(text: str) -> list[tuple[str, str]]:
 
 def import_markdown(
     root: str | Path, *, layer: str = "learning", brain: Brain | None = None,
-    include: tuple[str, ...] = ("Memoria", "Scripts", "Docs"),
+    include: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    """Importa los .md de `root` (subcarpetas `include`) a la capa indicada."""
+    """Importa los .md de `root` a la capa indicada.
+
+    Por defecto entra TODA la boveda (cualquier carpeta del usuario) salvo carpetas ocultas y `Logs`;
+    `include` permite limitar a ciertas carpetas de primer nivel (ej. ("Memoria", "Docs")).
+    """
     brain = brain or Brain()
     store = brain.layer(layer)
     if not store.writable:
@@ -73,7 +81,7 @@ def import_markdown(
     if not root.is_dir():
         return {"error": f"no existe la carpeta: {root}"}
 
-    wanted = {i.lower() for i in include}
+    wanted = {i.lower() for i in include} if include else None
     by_key: dict[str, str] = {}
     pending_links: list[tuple[str, str]] = []
     counts: dict[str, int] = {}
@@ -84,15 +92,28 @@ def import_markdown(
         counts[ntype] = counts.get(ntype, 0) + 1
         return node
 
+    root_real = root.resolve()
+    seen = 0
     for path in sorted(root.rglob("*.md")):
         rel = path.relative_to(root)
         parts = [p.lower() for p in rel.parts]
-        if path.name.startswith("_") or ".obsidian" in parts or path.stat().st_size > MAX_FILE:
+        if path.name.startswith("_") or any(p.startswith(".") for p in parts):
             continue
         folder = parts[0] if len(parts) > 1 else ""
-        if folder and folder not in wanted:
+        if folder and (folder in _SKIP_FOLDERS if wanted is None else folder not in wanted):
             continue
-        text = path.read_text(encoding="utf-8", errors="replace")
+        try:
+            # Un enlace simbolico que apunta FUERA de la carpeta no se sigue (exfiltraria archivos ajenos
+            # al cerebro); un enlace roto o ilegible se omite en vez de abortar toda la importacion.
+            path.resolve(strict=True).relative_to(root_real)
+            if not path.is_file() or path.stat().st_size > MAX_FILE:
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError, RuntimeError):
+            continue
+        seen += 1
+        if seen > MAX_FILES:
+            break
         meta, body = _front_matter(text)
         tags = [t.strip() for t in re.split(r"[,\[\]]", meta.get("tags", "")) if t.strip()]
         ntype = _FOLDER_TYPES.get(folder, "note")
@@ -114,6 +135,6 @@ def import_markdown(
     for src, target in pending_links:
         dst = by_key.get(slugify(target.split("/")[-1]))
         if dst and dst != src:
-            store.add_edge(src, dst, "related")
+            store.add_edge(src, dst, "related", accumulate=False)
             edges += 1
     return {"layer": layer, "nodos": sum(counts.values()), "por_tipo": counts, "aristas": edges}

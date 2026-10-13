@@ -6,7 +6,7 @@
 #   externas opcionales (conectar/desconectar, buscar, leer sin escapar de la
 #   carpeta, solo lectura). Todo en tmp_path con la config redirigida.
 # INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de brain.importer y brain.external"}
+# OUTPUTS: {"asserts": "cobertura de brain.importer (unica via para traer notas externas)"}
 # DEPENDENCIES: [pytest]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlas_ai.brain import Brain, GraphStore, external  # noqa: E402
+from atlas_ai.brain import Brain, GraphStore  # noqa: E402
 from atlas_ai.brain.importer import import_markdown  # noqa: E402
 from atlas_ai.tools import config_store  # noqa: E402
 
@@ -96,7 +96,7 @@ def test_import_errores_de_entrada(cfg):
     assert "no existe" in import_markdown(cfg / "nada", brain=_brain(cfg))["error"]
 
 
-# ------------------------------------------------------------------ externas
+# ------------------------------------------------------------------ importar notas
 
 
 def _notes(tmp_path: Path) -> Path:
@@ -110,60 +110,21 @@ def _notes(tmp_path: Path) -> Path:
     return root
 
 
-def test_conectar_buscar_y_leer_notas_externas(cfg):
-    notes = _notes(cfg)
-    assert external.connected() == []
-    assert external.search_external("cafe") == []                # sin conectar, Atlas no las ve
-    rep = external.connect(str(notes))
-    assert rep["estado"] == "conectada" and rep["notas"] == 2 and external.connected() == [str(notes.resolve())]
-    res = external.search_external("cafetales ndvi")
-    assert res[0]["title"] == "Ideas" and res[0]["layer"] == "external"
-    assert all(".obsidian" not in r["path"] for r in external.search_external("cafe"))
-    note = external.read_external(res[0]["id"])
-    assert "Probar NDVI" in note["body"]
-    assert external.read_external("external:zzzz/ideas.md") is None
-    assert external.read_external(res[0]["id"].replace("ideas.md", "../../secreto.md")) is None
-
-
-def test_no_escribe_en_las_notas_externas(cfg):
-    notes = _notes(cfg)
-    before = {p: p.read_text(encoding="utf-8") for p in notes.rglob("*.md")}
-    external.connect(str(notes))
-    external.search_external("oxapampa")
-    assert {p: p.read_text(encoding="utf-8") for p in notes.rglob("*.md")} == before
-
-
-def test_conectar_validaciones_y_desconectar(cfg):
-    assert external.connect(str(cfg / "no_existe"))["estado"] == "no_existe"
-    vacia = cfg / "vacia"
-    vacia.mkdir()
-    assert external.connect(str(vacia))["estado"] == "sin_notas"
-    notes = _notes(cfg)
-    external.connect(str(notes))
-    external.connect(str(notes))                                  # idempotente
-    assert len(external.connected()) == 1
-    assert external.disconnect(str(notes))["estado"] == "desconectada" and external.connected() == []
-    assert external.disconnect(str(notes))["estado"] == "no_conectada"
-
-
-def test_tools_del_gateway_incluyen_externas(cfg, monkeypatch):
+def test_tools_del_gateway_buscan_en_el_cerebro_y_rechazan_fuente_external(cfg, monkeypatch):
     from atlas_ai.gateway import local_tools
+    from atlas_ai.brain.hooks import search_memory_sync
 
     b = _brain(cfg)
     monkeypatch.setattr("atlas_ai.brain.get_brain", lambda: b)
     b.note("Cafetales y NDVI", "propia del cerebro")
-    external.connect(str(_notes(cfg)))
     res = asyncio.run(local_tools._handle_brain_search({"query": "cafetales ndvi"}))
     hits = json.loads(res["content"][0]["text"])["resultados"]
-    assert {h["capa"] for h in hits} == {"learning", "external"}
-    ext_id = next(h["id"] for h in hits if h["capa"] == "external")
-    read = asyncio.run(local_tools._handle_brain_read({"nota": ext_id}))
-    assert "Probar NDVI" in json.loads(read["content"][0]["text"])["body"]
-    only_learn = asyncio.run(local_tools._handle_brain_search({"query": "cafetales", "brain": "learning"}))
-    assert {h["capa"] for h in json.loads(only_learn["content"][0]["text"])["resultados"]} == {"learning"}
-    from atlas_ai.brain.hooks import search_memory_sync
-
-    assert {r["layer"] for r in search_memory_sync("cafetales ndvi")} == {"learning", "external"}
+    assert {h["capa"] for h in hits} == {"learning"}
+    read = asyncio.run(local_tools._handle_brain_read({"nota": hits[0]["id"]}))
+    assert "propia del cerebro" in json.loads(read["content"][0]["text"])["body"]
+    # "external" ya no existe como fuente: las notas del usuario se importan al cerebro.
+    with pytest.raises(ValueError, match="desconocidas"):
+        search_memory_sync("cafetales", sources=["external"])
     assert {r["layer"] for r in search_memory_sync("cafetales ndvi", sources=["learning"])} == {"learning"}
 
 
@@ -189,7 +150,7 @@ def test_export_import_del_grafo_base(cfg, monkeypatch):
     assert "Del desarrollador" in (graph2 / "nodes.jsonl").read_text(encoding="utf-8")
 
 
-def test_jobs_de_la_webui_conectan_y_desconectan_notas(cfg):
+def test_job_de_la_webui_importa_notas_al_cerebro(cfg, monkeypatch):
     from atlas_ai.tools import console
 
     class Job:
@@ -199,17 +160,19 @@ def test_jobs_de_la_webui_conectan_y_desconectan_notas(cfg):
         def emit(self, level, text):
             self.lines.append(text)
 
-    notes = _notes(cfg)
+    b = _brain(cfg)
+    monkeypatch.setattr("atlas_ai.brain.importer.Brain", lambda: b)   # import_markdown usa Brain() por defecto
     job = Job()
-    asyncio.run(console.h_connect_notes(job, {"path": str(notes)}))
-    assert any("solo lectura" in t for t in job.lines) and external.connected()
-    assert console.get_state()["external_notes"] == external.connected() if hasattr(console, "get_state") else True
+    asyncio.run(console.h_import_notes(job, {"path": str(_notes(cfg))}))
+    assert any("importadas" in t for t in job.lines)
+    assert any(n["title"] == "Ideas" for n in b.search("cafetales ndvi", layers=("learning",)))
+    # una nota dentro de una carpeta propia del usuario (no Memoria/Scripts/Docs) tambien entra
+    assert any(n["title"] == "Salida a Oxapampa" for n in b.search("oxapampa parcelas", layers=("learning",)))
+    # lo oculto (.obsidian) no se importa
+    assert not any("oculto" in n["title"] for n in b.search("oculto cafe", layers=("learning",)))
     with pytest.raises(SystemExit, match="indica la carpeta"):
-        asyncio.run(console.h_connect_notes(Job(), {"path": ""}))
-    asyncio.run(console.h_disconnect_notes(Job(), {"path": str(notes)}))
-    assert external.connected() == []
-    with pytest.raises(SystemExit, match="no_conectada"):
-        asyncio.run(console.h_disconnect_notes(Job(), {"path": str(notes)}))
+        asyncio.run(console.h_import_notes(Job(), {"path": ""}))
+    assert "external_notes" not in console.get_state() if hasattr(console, "get_state") else True
 
 
 def test_ya_no_se_exige_obsidian_en_las_alertas():
