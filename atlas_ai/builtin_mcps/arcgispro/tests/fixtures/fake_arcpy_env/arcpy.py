@@ -71,6 +71,7 @@ class _FakeLayer:
         self.name = name
         self.isFeatureLayer = is_feature_layer
         self.isBroken = is_broken
+        self.dataSource = "C:/old/" + name
 
     def supports(self, capability):
         return True
@@ -122,6 +123,7 @@ class _ArcGISProject:
             for layer in self._map.listLayers():
                 if layer.isBroken:
                     layer.isBroken = False
+                    layer.dataSource = layer.dataSource.replace(old_connection_info, new_connection_info)
 
     def save(self):
         self.saved = True

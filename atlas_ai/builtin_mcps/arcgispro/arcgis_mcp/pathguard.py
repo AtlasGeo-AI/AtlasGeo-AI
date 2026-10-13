@@ -55,7 +55,10 @@ class PathGuard:
         if raw_path is None or not str(raw_path).strip():
             raise PathAccessError("Se recibio una ruta vacia; se esperaba una ruta de archivo.")
 
-        candidate = Path(str(raw_path)).expanduser().resolve()
+        try:
+            candidate = Path(str(raw_path)).expanduser().resolve()
+        except (OSError, ValueError, RuntimeError) as exc:    # byte nulo, bucle de symlinks, ~usuario inexistente...
+            raise PathAccessError(f"Ruta invalida: {raw_path!r} ({exc})") from exc
 
         if not self._roots:
             raise PathAccessError(

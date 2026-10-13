@@ -25,13 +25,30 @@ pueda importar y probar con un modulo ``arcpy`` falso en cualquier maquina.
 
 from __future__ import annotations
 
+import inspect
 import json
+import os
 import re
+import shutil
 import sys
 import traceback
+from pathlib import Path
 from typing import Any, Callable
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+
+# Modulos de la libreria estandar que un toolbox/tool de arcpy NO debe ser (``arcpy.management.os`` etc.).
+_STDLIB_FALLBACK = frozenset({
+    "os", "sys", "subprocess", "shutil", "builtins", "importlib", "ctypes", "socket", "io", "pathlib", "posixpath",
+    "ntpath", "nt", "posix", "signal", "pickle", "marshal", "tempfile", "glob", "json", "re", "functools", "itertools",
+    "collections", "types", "inspect", "runpy", "code", "codeop", "webbrowser", "urllib", "http", "ftplib", "smtplib",
+    "multiprocessing", "threading", "asyncio", "operator", "typing", "copy", "warnings", "traceback", "logging",
+    "time", "datetime", "random", "math", "string", "platform", "getpass", "pty", "pdb", "winreg", "msvcrt",
+})
+_STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | _STDLIB_FALLBACK
+
+# Extension de licencia que exige cada toolbox (se pide antes y se devuelve en `finally`).
+_TOOLBOX_EXTENSIONS = {"sa": "Spatial", "3d": "3D", "ia": "ImageAnalyst", "na": "Network"}
 
 
 class ArcpyDispatchError(RuntimeError):
@@ -69,19 +86,32 @@ def validate_identifier(value: Any, label: str) -> str:
     return value
 
 
+def _owner_root(obj: Any) -> str:
+    """Modulo raiz que define `obj` (``__name__`` si es modulo; si no, ``__module__``). '' si no se sabe."""
+    name = obj.__name__ if inspect.ismodule(obj) else getattr(obj, "__module__", None)
+    return str(name or "").split(".")[0]
+
+
 def _resolve_toolbox(arcpy_module: Any, toolbox: str) -> Any:
     toolbox = validate_identifier(toolbox, "toolbox")
     submodule = getattr(arcpy_module, toolbox, None)
     if submodule is None:
         raise ArcpyDispatchError(f"El toolbox 'arcpy.{toolbox}' no existe.")
+    # Debe ser un modulo/namespace propio de arcpy, no un modulo del sistema reexportado (os, sys, subprocess...).
+    if _owner_root(submodule) in _STDLIB:
+        raise ArcpyDispatchError(f"'arcpy.{toolbox}' no es un toolbox de arcpy (es el modulo '{_owner_root(submodule)}').")
     return submodule
 
 
 def _resolve_tool(toolbox_module: Any, toolbox: str, tool_name: str) -> Callable[..., Any]:
     tool_name = validate_identifier(tool_name, "tool_name")
     fn = getattr(toolbox_module, tool_name, None)
-    if fn is None or not callable(fn):
+    if fn is None or not callable(fn) or inspect.ismodule(fn):
         raise ArcpyDispatchError(f"'arcpy.{toolbox}.{tool_name}' no existe o no es invocable.")
+    if _owner_root(fn) in _STDLIB:
+        raise ArcpyDispatchError(
+            f"'arcpy.{toolbox}.{tool_name}' no es una funcion de arcpy (viene de '{_owner_root(fn)}')."
+        )
     return fn
 
 
@@ -99,11 +129,35 @@ def coerce_result(result: Any) -> Any:
     return str(result)
 
 
+def _gp_messages(arcpy_module: Any, severity: int | None = None) -> str:
+    """Mensajes del ultimo geoproceso (``severity=2`` solo errores). '' si arcpy no los expone."""
+    getter = getattr(arcpy_module, "GetMessages", None)
+    if not callable(getter):
+        return ""
+    try:
+        return str((getter() if severity is None else getter(severity)) or "").strip()
+    except Exception:  # noqa: BLE001 - los mensajes son informativos
+        return ""
+
+
+def _extensions_for(toolbox: str, requested: Any) -> list[str]:
+    """Extensiones a pedir: las indicadas por el llamador + la que implica el toolbox (sa -> Spatial...)."""
+    names: list[str] = []
+    for ext in list(requested or []):
+        if isinstance(ext, str) and ext.strip() and ext.strip() not in names:
+            names.append(ext.strip())
+    implied = _TOOLBOX_EXTENSIONS.get(toolbox)
+    if implied and implied not in names:
+        names.append(implied)
+    return names
+
+
 def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
     """Despacha ``arcpy.<toolbox>.<tool_name>(**tool_params)``.
 
     ``params`` debe contener ``toolbox`` (str), ``tool_name`` (str) y
-    opcionalmente ``params`` (dict) con los argumentos de la funcion. Los
+    opcionalmente ``params`` (dict) con los argumentos de la funcion y ``extensions`` (list[str]) con
+    licencias a reservar (se deducen tambien del toolbox: sa->Spatial, 3d->3D, ia->ImageAnalyst). Los
     nombres se validan con :func:`validate_identifier` antes de usarse en
     ``getattr`` (nunca se pasa un valor crudo del usuario a ``getattr``).
     """
@@ -114,34 +168,88 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
     toolbox_module = _resolve_toolbox(arcpy_module, toolbox)
     fn = _resolve_tool(toolbox_module, toolbox, tool_name)
 
+    checked_out: list[str] = []
+    check_out = getattr(arcpy_module, "CheckOutExtension", None)
+    check_in = getattr(arcpy_module, "CheckInExtension", None)
     try:
-        result = fn(**tool_params)
-    except TypeError as exc:
-        raise ArcpyDispatchError(
-            f"Argumentos invalidos para arcpy.{toolbox}.{tool_name}: {exc}"
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
-        raise ArcpyExecutionError(f"arcpy.{toolbox}.{tool_name} fallo: {exc}") from exc
+        for ext in _extensions_for(toolbox, params.get("extensions")):
+            if not callable(check_out):
+                break
+            status = check_out(ext)
+            if str(status) not in ("CheckedOut", "AlreadyInitialized"):
+                raise ArcpyExecutionError(f"No se pudo reservar la extension '{ext}': {status}")
+            checked_out.append(ext)
 
-    return coerce_result(result)
+        try:
+            result = fn(**tool_params)
+        except TypeError as exc:
+            raise ArcpyDispatchError(
+                f"Argumentos invalidos para arcpy.{toolbox}.{tool_name}: {exc}"
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+            detail = _gp_messages(arcpy_module, 2)
+            raise ArcpyExecutionError(
+                f"arcpy.{toolbox}.{tool_name} fallo: {exc}" + (f" | GetMessages(2): {detail}" if detail else "")
+            ) from exc
+        messages = _gp_messages(arcpy_module)
+    finally:
+        if callable(check_in):
+            for ext in checked_out:
+                try:
+                    check_in(ext)
+                except Exception:  # noqa: BLE001 - devolver la licencia es best-effort
+                    pass
+
+    coerced = coerce_result(result)
+    if not messages:
+        return coerced
+    if isinstance(coerced, dict):
+        return {**coerced, "messages": messages}
+    return {"result": coerced, "messages": messages}
+
+
+def _safe_getattr(obj: Any, name: str) -> Any:
+    """getattr que nunca lanza: algunas propiedades de arcpy fallan segun licencia/entorno."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001 - una propiedad rota no debe abortar el listado/busqueda
+        return None
 
 
 def list_toolbox_members(arcpy_module: Any, params: dict) -> dict:
-    """Lista los submodulos de primer nivel de arcpy, o las funciones/tools
-    de un submodulo especifico, para que el LLM explore antes de invocar
-    ``run_generic_tool`` a ciegas."""
+    """Lista los toolboxes (submodulos de primer nivel de arcpy) o las funciones/tools de uno.
+
+    Por defecto, sin ``toolbox``, solo devuelve NOMBRES de toolboxes (modulos propios de arcpy). Con ``toolbox``
+    devuelve sus miembros; ``prefix`` filtra por prefijo (sin distinguir mayusculas) y ``limit`` acota la
+    cantidad (``total`` y ``truncated`` indican si hubo recorte).
+    """
     toolbox = params.get("toolbox")
+    prefix = str(params.get("prefix") or "").strip().lower()
+    try:
+        limit = int(params.get("limit") or 0)
+    except (TypeError, ValueError):
+        limit = 0
+
+    def _finish(names: list[str]) -> tuple[list[str], dict]:
+        if prefix:
+            names = [n for n in names if n.lower().startswith(prefix)]
+        total = len(names)
+        if limit > 0:
+            names = names[:limit]
+        return names, {"total": total, "truncated": total > len(names)}
+
     if not toolbox:
-        names = sorted(
-            name
-            for name in dir(arcpy_module)
-            if not name.startswith("_") and name[:1].isalpha()
-        )
-        return {"toolboxes": names}
+        candidates = [n for n in dir(arcpy_module) if not n.startswith("_") and n[:1].isalpha()]
+        modules = [
+            n for n in candidates
+            if inspect.ismodule(_safe_getattr(arcpy_module, n)) and n not in _STDLIB
+        ]
+        names, meta = _finish(sorted(modules or [n for n in candidates if n not in _STDLIB]))
+        return {"toolboxes": names, **meta}
 
     toolbox_module = _resolve_toolbox(arcpy_module, toolbox)
-    names = sorted(name for name in dir(toolbox_module) if not name.startswith("_"))
-    return {"toolbox": toolbox, "members": names}
+    names, meta = _finish(sorted(n for n in dir(toolbox_module) if not n.startswith("_")))
+    return {"toolbox": toolbox, "members": names, **meta}
 
 
 def ping(arcpy_module: Any, params: dict) -> dict:
@@ -261,48 +369,125 @@ def curated_export_layout(arcpy_module: Any, params: dict) -> Any:
     return {"exported_to": out_path, "format": out_format}
 
 
+def _index_cache_file(arcpy_module: Any) -> Path | None:
+    """Archivo de cache del indice de herramientas, por version de arcpy. None si no hay version."""
+    version = None
+    try:
+        version = (arcpy_module.GetInstallInfo() or {}).get("Version")
+    except Exception:  # noqa: BLE001
+        pass
+    if not version:
+        return None
+    override = os.environ.get("ATLAS_ARCPY_INDEX_CACHE_DIR", "").strip()
+    if override:
+        base = Path(override)
+    else:
+        home = os.environ.get("ATLAS_AI_HOME", "").strip()
+        base = (Path(home).expanduser() if home else Path.home() / ".atlasai") / "cache"
+    safe = re.sub(r"[^0-9A-Za-z._-]", "_", str(version))
+    return base / f"arcpy_tools_index_{safe}.json"
+
+
+def _build_tool_index(arcpy_module: Any) -> list[dict]:
+    """Indice plano [{toolbox, tool_name, doc}] de las funciones de los toolboxes de primer nivel."""
+    index: list[dict] = []
+    for toolbox_name in dir(arcpy_module):
+        if toolbox_name.startswith("_") or not toolbox_name[:1].isalpha() or toolbox_name in _STDLIB:
+            continue
+        toolbox_module = _safe_getattr(arcpy_module, toolbox_name)
+        if toolbox_module is None:
+            continue
+        try:
+            members = dir(toolbox_module)
+        except Exception:  # noqa: BLE001
+            continue
+        for tool_name in members:
+            if tool_name.startswith("_"):
+                continue
+            fn = _safe_getattr(toolbox_module, tool_name)
+            if fn is None or not callable(fn):
+                continue
+            try:
+                doc = (getattr(fn, "__doc__", "") or "").strip()
+            except Exception:  # noqa: BLE001
+                doc = ""
+            index.append({"toolbox": toolbox_name, "tool_name": tool_name, "doc": doc[:600]})
+    return index
+
+
+def _load_tool_index(arcpy_module: Any) -> list[dict]:
+    cache = _index_cache_file(arcpy_module)
+    if cache is not None and cache.is_file():
+        try:
+            data = json.loads(cache.read_text(encoding="utf-8"))
+            if isinstance(data, list) and data:
+                return data
+        except (OSError, ValueError):
+            pass
+    index = _build_tool_index(arcpy_module)
+    if cache is not None and index:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(cache)
+        except OSError:
+            pass
+    return index
+
+
 def curated_search_tools(arcpy_module: Any, params: dict) -> dict:
     """Busca herramientas de geoprocesamiento por nombre o por su docstring en todos los toolboxes de
-    primer nivel de arcpy (equivalente a ``search_geoprocessing_tools`` del MCP de QGIS)."""
+    primer nivel de arcpy (equivalente a ``search_geoprocessing_tools`` del MCP de QGIS). El indice se
+    cachea en disco por version de arcpy (la primera busqueda en frio es lenta)."""
     query = str(params.get("query") or "").strip().lower()
     if not query:
         raise ArcpyDispatchError("query es obligatorio.")
     matches: list[dict] = []
-    for toolbox_name in dir(arcpy_module):
-        if toolbox_name.startswith("_") or not toolbox_name[:1].isalpha():
+    for entry in _load_tool_index(arcpy_module):
+        # Cache en disco corrupta o de otra version: las entradas raras se saltan en vez de romper la busqueda.
+        if not isinstance(entry, dict) or not isinstance(entry.get("tool_name"), str) or not isinstance(entry.get("toolbox"), str):
             continue
-        toolbox_module = getattr(arcpy_module, toolbox_name, None)
-        if toolbox_module is None:
+        doc = entry.get("doc") if isinstance(entry.get("doc"), str) else ""
+        name_hit = query in entry["tool_name"].lower()
+        if not (name_hit or query in doc.lower()):
             continue
-        for tool_name in dir(toolbox_module):
-            if tool_name.startswith("_"):
-                continue
-            fn = getattr(toolbox_module, tool_name, None)
-            if not callable(fn):
-                continue
-            doc = getattr(fn, "__doc__", "") or ""
-            name_hit = query in tool_name.lower()
-            if not (name_hit or query in doc.lower()):
-                continue
-            snippet = doc.strip().splitlines()[0][:160] if doc.strip() else ""
-            matches.append({"toolbox": toolbox_name, "tool_name": tool_name, "doc": snippet, "name_match": name_hit})
+        snippet = doc.splitlines()[0][:160] if doc else ""
+        matches.append({"toolbox": entry["toolbox"], "tool_name": entry["tool_name"], "doc": snippet,
+                        "name_match": name_hit})
     matches.sort(key=lambda m: (not m.pop("name_match"), m["toolbox"], m["tool_name"]))
     return {"query": params.get("query"), "total": len(matches), "matches": matches[:50]}
+
+
+def _layer_sources(project: Any) -> dict[str, str]:
+    """{mapa/capa: dataSource} de las capas/tablas del proyecto (para detectar si el reemplazo cambio algo)."""
+    sources: dict[str, str] = {}
+    for m in project.listMaps():
+        for layer in m.listLayers():
+            try:
+                if layer.supports("DATASOURCE"):
+                    sources[f"{m.name}/{layer.name}"] = str(getattr(layer, "dataSource", ""))
+            except Exception:  # noqa: BLE001
+                continue
+    return sources
 
 
 def curated_repair_data_sources(arcpy_module: Any, params: dict) -> Any:
     """Repara rutas de datos rotas en un proyecto .aprx reemplazando ``old_path`` por ``new_path`` en
     todas las capas/tablas del proyecto (``ArcGISProject.updateConnectionProperties``), y reporta las
-    que sigan rotas tras el reemplazo."""
+    que sigan rotas tras el reemplazo. Guarda SOLO si alguna fuente de datos cambio."""
     project = arcpy_module.mp.ArcGISProject(params["project_path"])
+    before = _layer_sources(project)
     project.updateConnectionProperties(params["old_path"], params["new_path"])
     still_broken = []
     for m in project.listMaps():
         for layer in m.listLayers():
             if layer.supports("DATASOURCE") and getattr(layer, "isBroken", False):
                 still_broken.append({"map": m.name, "layer": layer.name})
-    project.save()
-    return {"still_broken": still_broken, "repaired": not still_broken}
+    changed = _layer_sources(project) != before
+    if changed:
+        project.save()
+    return {"still_broken": still_broken, "repaired": not still_broken, "changed": changed, "saved": changed}
 
 
 def curated_define_raster_projection(arcpy_module: Any, params: dict) -> Any:
@@ -341,18 +526,13 @@ def curated_georeference_raster(arcpy_module: Any, params: dict) -> Any:
 def _split_dataset_path(arcpy_module: Any, out_path: str) -> tuple[str, str]:
     """Divide una ruta completa de dataset en (carpeta/gdb, nombre), como lo
     exige ``arcpy.management.CreateFeatureclass``."""
-    describe = getattr(arcpy_module, "Describe", None)
-    import os as _os
-
     normalized = str(out_path).rstrip("/\\")
-    folder, name = _os.path.split(normalized)
+    folder, name = os.path.split(normalized)
     if not name:
         raise ArcpyDispatchError(f"out_path invalido, falta el nombre del dataset: {out_path!r}")
     if not folder:
         raise ArcpyDispatchError(f"out_path invalido, falta la carpeta/gdb destino: {out_path!r}")
-    del describe  # reservado para validaciones futuras del tipo de workspace
     return folder, name
-
 
 
 # ---------------------------------------------------------------------------
@@ -366,14 +546,12 @@ _LAS_EXTS = (".las", ".laz", ".zlas")
 
 def _blank_aprx(arcpy_module: Any) -> Any:
     """Blank.aprx que trae la propia instalacion de ArcGIS Pro (no hay plantillas .aptx)."""
-    from pathlib import Path as _Path
-
     info = {}
     try:
         info = arcpy_module.GetInstallInfo() or {}
     except Exception:  # noqa: BLE001
         pass
-    root = _Path(str(info.get("InstallDir") or ""))
+    root = Path(str(info.get("InstallDir") or ""))
     candidate = root / "Resources" / "ArcToolBox" / "Services" / "routingservices" / "data" / "Blank.aprx"
     if candidate.is_file():
         return candidate
@@ -384,23 +562,20 @@ def _blank_aprx(arcpy_module: Any) -> Any:
 
 
 def _open_or_create_project(arcpy_module: Any, project_path: str, create: bool = True) -> tuple[Any, bool]:
-    import os as _os
-    import shutil as _shutil
-
     if not str(project_path).lower().endswith(".aprx"):
         raise ArcpyDispatchError(f"project_path debe terminar en .aprx: {project_path!r}")
-    if _os.path.isfile(project_path):
+    if os.path.isfile(project_path):
         return arcpy_module.mp.ArcGISProject(project_path), False
     if not create:
         raise ArcpyDispatchError(f"No existe el proyecto: {project_path}")
-    folder = _os.path.dirname(project_path)
-    _os.makedirs(folder, exist_ok=True)
-    _shutil.copy2(str(_blank_aprx(arcpy_module)), project_path)
+    folder = os.path.dirname(project_path)
+    os.makedirs(folder, exist_ok=True)
+    shutil.copy2(str(_blank_aprx(arcpy_module)), project_path)
     project = arcpy_module.mp.ArcGISProject(project_path)
-    stem = _os.path.splitext(_os.path.basename(project_path))[0]
-    gdb = _os.path.join(folder, stem + ".gdb")
+    stem = os.path.splitext(os.path.basename(project_path))[0]
+    gdb = os.path.join(folder, stem + ".gdb")
     try:
-        if not _os.path.isdir(gdb):
+        if not os.path.isdir(gdb):
             arcpy_module.management.CreateFileGDB(folder, stem + ".gdb")
         project.defaultGeodatabase = gdb
         project.save()
@@ -411,14 +586,12 @@ def _open_or_create_project(arcpy_module: Any, project_path: str, create: bool =
 
 def _dataset_for_map(arcpy_module: Any, data_path: str, project_path: str) -> str:
     """LAS/LAZ no se anaden tal cual: ArcGIS Pro los usa como LAS dataset (.lasd)."""
-    import os as _os
-
     if not str(data_path).lower().endswith(_LAS_EXTS):
         return data_path
-    lasd_dir = _os.path.join(_os.path.dirname(project_path), "lasd")
-    _os.makedirs(lasd_dir, exist_ok=True)
-    lasd = _os.path.join(lasd_dir, _os.path.splitext(_os.path.basename(data_path))[0] + ".lasd")
-    if not _os.path.isfile(lasd):
+    lasd_dir = os.path.join(os.path.dirname(project_path), "lasd")
+    os.makedirs(lasd_dir, exist_ok=True)
+    lasd = os.path.join(lasd_dir, os.path.splitext(os.path.basename(data_path))[0] + ".lasd")
+    if not os.path.isfile(lasd):
         arcpy_module.management.CreateLasDataset(data_path, lasd)
     return lasd
 
@@ -441,9 +614,7 @@ def _split_container(path: str) -> tuple[str, str] | None:
 
 
 def _exists(arcpy_module: Any, path: str) -> bool:
-    import os as _os
-
-    if _os.path.exists(path):
+    if os.path.exists(path):
         return True
     try:
         return bool(arcpy_module.Exists(path))
@@ -453,11 +624,9 @@ def _exists(arcpy_module: Any, path: str) -> bool:
 
 def _container_datasets(arcpy_module: Any, container: str) -> list[str]:
     """Rutas de catalogo VALIDAS (las que acepta addDataFromPath, p. ej. '...\\a.gpkg\\main.capa') de las capas del contenedor."""
-    import os as _os
-
     found: list[str] = []
     for root, _dirs, names in arcpy_module.da.Walk(container, datatype=["FeatureClass", "RasterDataset"]):
-        found.extend(_os.path.join(root, n) for n in names)
+        found.extend(os.path.join(root, n) for n in names)
     return found
 
 
@@ -560,8 +729,10 @@ def process_job(arcpy_module: Any, job: dict) -> dict:
     """Ejecuta un job ya deserializado y devuelve el envelope de resultado
     (sin escribir a stdout). Separado de :func:`main` para poder probarse
     directamente con un modulo arcpy falso."""
+    if not isinstance(job, dict):
+        return {"ok": False, "error": {"type": "JobDecodeError", "message": "El job debe ser un objeto JSON."}}
     action = job.get("action")
-    handler = _ACTIONS.get(action)
+    handler = _ACTIONS.get(action) if isinstance(action, str) else None
     if handler is None:
         return {
             "ok": False,
@@ -572,6 +743,8 @@ def process_job(arcpy_module: Any, job: dict) -> dict:
         }
 
     params = job.get("params") or {}
+    if not isinstance(params, dict):
+        return {"ok": False, "error": {"type": "JobDecodeError", "message": "params debe ser un objeto JSON."}}
     try:
         result = handler(arcpy_module, params)
         return {"ok": True, "result": result}
@@ -595,6 +768,12 @@ def main() -> None:
     """Punto de entrada del subprocess: lee un job JSON de stdin, lo ejecuta
     y escribe el resultado JSON en stdout. Nunca deja escapar una excepcion
     sin convertirla antes en un envelope JSON (Regla 1.1 de captura de traza)."""
+    # Consola de Windows: sin esto stdin/stdout usan cp1252 y las rutas/atributos con acentos o enie se corrompen.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     raw = sys.stdin.read()
     try:
         job = json.loads(raw) if raw.strip() else {}

@@ -126,3 +126,51 @@ def test_run_job_without_fake_arcpy_reports_import_error(monkeypatch):
             run_job("ping", {}, interpreter=sys.executable, timeout=30.0)
         )
     assert excinfo.value.error["type"] == "ArcpyImportError"
+
+
+# ---------------------------------------------------------------- Tanda B: UTF-8 y procesos huerfanos
+def test_worker_env_fuerza_utf8():
+    from arcgis_mcp.bridge import _worker_env
+
+    env = _worker_env()
+    assert env["PYTHONUTF8"] == "1" and env["PYTHONIOENCODING"] == "utf-8"
+
+
+def test_cancelacion_mata_al_worker_y_su_arbol(monkeypatch):
+    """CancelledError durante communicate(): el subprocess se mata (no queda arcpy huerfano)."""
+    from arcgis_mcp import bridge
+
+    killed: list = []
+
+    class FakeProc:
+        pid = 4321
+        returncode = None
+
+        async def communicate(self, payload):
+            await asyncio.sleep(30)
+
+        def kill(self):
+            killed.append("kill")
+            self.returncode = -9
+
+        async def wait(self):
+            return self.returncode
+
+    async def fake_exec(*a, **k):
+        return FakeProc()
+
+    taskkills: list = []
+    monkeypatch.setattr(bridge.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(bridge.sys, "platform", "win32")
+    monkeypatch.setattr(bridge.subprocess, "run", lambda cmd, **k: taskkills.append(cmd))
+
+    async def scenario():
+        task = asyncio.ensure_future(bridge.run_job("ping", {}, interpreter="python.exe", timeout=60))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    assert killed == ["kill"]
+    assert taskkills == [["taskkill", "/T", "/F", "/PID", "4321"]]

@@ -14,6 +14,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +63,30 @@ def _worker_env() -> dict[str, str]:
     env = dict(os.environ)
     existing = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = str(_ARCGISPRO_DIR) + (os.pathsep + existing if existing else "")
+    # El protocolo es JSON UTF-8: sin esto Python usa la codificacion ANSI de la consola de Windows.
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
+
+
+async def _terminate(proc: "asyncio.subprocess.Process") -> None:
+    """Mata el worker y su arbol (arcpy lanza hijos). Seguro de llamar durante una cancelacion."""
+    if proc.returncode is None and sys.platform.startswith("win") and proc.pid:
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True, timeout=10, check=False,
+            )
+        except Exception:  # noqa: BLE001 - se intenta proc.kill() despues
+            pass
+    try:
+        proc.kill()
+    except (ProcessLookupError, OSError):
+        pass
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=5)
+    except BaseException:  # noqa: BLE001 - best-effort: nunca debe tapar la excepcion original
+        pass
 
 
 def _last_json_line(text: str) -> str | None:
@@ -106,14 +131,14 @@ async def run_job(
             proc.communicate(payload), timeout=timeout
         )
     except asyncio.TimeoutError as exc:
-        proc.kill()
-        try:
-            await proc.wait()
-        except Exception:  # noqa: BLE001 - best-effort cleanup
-            pass
+        await _terminate(proc)
         raise WorkerTimeoutError(
             f"El worker de arcpy no respondio en {timeout}s (accion={action!r})."
         ) from exc
+    except BaseException:
+        # CancelledError (el cliente MCP cancelo la llamada), KeyboardInterrupt...: no dejar arcpy huerfano.
+        await _terminate(proc)
+        raise
 
     stdout_text = stdout_data.decode("utf-8", "replace")
     stderr_text = stderr_data.decode("utf-8", "replace")
@@ -131,6 +156,11 @@ async def run_job(
         raise WorkerProtocolError(
             f"La ultima linea de stdout del worker no es JSON valido: {last_line[:500]!r}"
         ) from exc
+
+    if not isinstance(envelope, dict):
+        raise WorkerProtocolError(
+            f"El worker devolvio JSON que no es un objeto: {last_line[:500]!r}"
+        )
 
     if not envelope.get("ok"):
         raise WorkerFailure(envelope.get("error") or {"message": "Fallo desconocido."})

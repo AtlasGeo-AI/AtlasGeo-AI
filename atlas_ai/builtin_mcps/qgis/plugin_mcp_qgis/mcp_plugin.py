@@ -1,7 +1,11 @@
 import contextlib
+import hmac
 import json
+import os
+import secrets
 import struct
 import sys
+import traceback
 from pathlib import Path
 from typing import ClassVar
 
@@ -54,6 +58,86 @@ _PORT = 9876
 _RECV_CHUNK_SIZE = 65536
 _MAX_MESSAGE_SIZE = 10 * 1024 * 1024  # 10 MB
 _HEADER_STRUCT = struct.Struct(">I")
+_MENU_NAME = "QGIS MCP Server"
+_TRACEBACK_CHARS = 1500
+
+
+# ---------- Autenticacion y puerto compartidos con el cliente MCP ----------
+def _profile_dir() -> Path:
+    """~/.atlasai (atlas_ai.paths.user_home si esta importable desde QGIS; si no, ATLAS_AI_HOME o el home)."""
+    try:
+        from atlas_ai.paths import user_home
+
+        return Path(user_home())
+    except Exception:  # noqa: BLE001 - atlas_ai no siempre esta en el Python de QGIS
+        override = os.environ.get("ATLAS_AI_HOME", "").strip()
+        return Path(override).expanduser() if override else Path.home() / ".atlasai"
+
+
+def _auth_enabled() -> bool:
+    """QGIS_MCP_AUTH=0 desactiva el handshake (solo depuracion)."""
+    return os.environ.get("QGIS_MCP_AUTH", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _load_or_create_token() -> str:
+    """Token compartido: QGIS_MCP_TOKEN, o el archivo ~/.atlasai/qgis_mcp_token (se crea la primera vez, solo-usuario)."""
+    env = os.environ.get("QGIS_MCP_TOKEN", "").strip()
+    if env:
+        return env
+    path = _profile_dir() / "qgis_mcp_token"
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if token:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(token)
+    with contextlib.suppress(OSError):
+        os.chmod(path, 0o600)
+    return token
+
+
+def _write_port_file(port: int) -> None:
+    """Deja el puerto real donde el cliente MCP lo lee (si no hay QGIS_MCP_PORT)."""
+    try:
+        path = _profile_dir() / "qgis_mcp.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"port": int(port), "pid": os.getpid()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _remove_port_file() -> None:
+    with contextlib.suppress(OSError):
+        (_profile_dir() / "qgis_mcp.json").unlink()
+
+
+def _jsonable(value):
+    """Convierte a algo serializable (QVariant NULL, enums, CRS...) sin lanzar."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    try:
+        if value.isNull():  # QVariant / QDate NULL
+            return None
+    except Exception:  # noqa: BLE001
+        pass
+    return str(value)
+
+
+def _enum_value(value):
+    """int si el enum lo permite (QGIS 3), si no su nombre (QGIS 4)."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return getattr(value, "name", None) or str(value)
 
 # ---------- Message levels -----------------------
 try:
@@ -89,6 +173,11 @@ except AttributeError:
 # * ------- Qgis server -----------------
 
 
+_MAX_FEATURES_PER_CALL = 500
+_DEFERRED = object()  # sentinela: el handler respondera mas tarde
+_MAX_WKT_CHARS = 20000
+_MAX_UNAUTH_SIZE = 64 * 1024  # un cliente sin autenticar solo puede enviar el handshake
+
 class QgisMCPServer(QObject):
     """Server class to handle network connections and execute QGIS commands natively with Qt."""
 
@@ -103,6 +192,29 @@ class QgisMCPServer(QObject):
         self.running = False
         self.server = None
         self.clients = {}
+        self.authed = set()
+        self._jobs = {}          # socket -> [QgsProcessingFeedback] en curso (se cancelan al desconectar)
+        self._active_runs = {}   # id(task) -> (task, context, feedback): evita que el GC los libere
+        self.auth_required = _auth_enabled()
+        self.token = _load_or_create_token() if self.auth_required else ""
+
+    def _authenticate(self, client_sock, command) -> bool:
+        """Primer mensaje de cada conexion: {"auth": token}. Falla -> cierre inmediato (con log)."""
+        supplied = command.get("auth") if isinstance(command, dict) else None
+        if isinstance(supplied, str) and hmac.compare_digest(
+            supplied.encode("utf-8"), self.token.encode("utf-8")
+        ):
+            self.authed.add(client_sock)
+            self._send_response(client_sock, {"status": "success", "result": {"authenticated": True}})
+            return True
+        QgsMessageLog.logMessage(
+            "Conexion rechazada: falta o es invalido el token de autenticacion (QGIS_MCP_AUTH=0 lo desactiva)",
+            self.LOG_TAG,
+            MSG_WARNING,
+        )
+        self._send_response(client_sock, {"status": "error", "message": "unauthorized"})
+        client_sock.disconnectFromHost()
+        return False
 
     def start(self):
         """Start the async QTcpServer"""
@@ -115,6 +227,7 @@ class QgisMCPServer(QObject):
 
         if self.server.listen(address, self.port):
             self.running = True
+            _write_port_file(self.port)
             QgsMessageLog.logMessage(
                 f"QGIS MCP server (QtNative) started on {self.host}:{self.port}",
                 self.LOG_TAG,
@@ -162,6 +275,13 @@ class QgisMCPServer(QObject):
 
         buf = self.clients.get(client_sock, b"") + data_bytes
 
+        if self.auth_required and client_sock not in self.authed and len(buf) > _MAX_UNAUTH_SIZE:
+            # Sin autenticar solo cabe el handshake ({"auth": token}): nada de bufferes enormes.
+            QgsMessageLog.logMessage("Mensaje demasiado grande antes de autenticar", self.LOG_TAG, MSG_WARNING)
+            self.clients[client_sock] = b""
+            client_sock.disconnectFromHost()
+            return
+
         if len(buf) > _MAX_MESSAGE_SIZE:
             # Drop connection if buffer grows too huge
             client_sock.disconnectFromHost()
@@ -195,14 +315,25 @@ class QgisMCPServer(QObject):
                 )
                 continue
 
-            # Process command
-            response = self.execute_command(command)
-            self._send_response(client_sock, response)
+            if self.auth_required and client_sock not in self.authed:
+                if not self._authenticate(client_sock, command):
+                    self.clients[client_sock] = b""
+                    return
+                continue
+            if isinstance(command, dict) and "auth" in command and "type" not in command:
+                # Cliente con handshake y autenticacion desactivada: se acepta sin validar.
+                self._send_response(client_sock, {"status": "success", "result": {"authenticated": True}})
+                continue
+
+            # Process command (None = el handler responde despues, p. ej. run_processing en segundo plano)
+            response = self.execute_command(command, client_sock)
+            if response is not None:
+                self._send_response(client_sock, response)
 
         self.clients[client_sock] = buf
 
-    def execute_command(self, command):
-        """Execute a command"""
+    def execute_command(self, command, client_sock=None):
+        """Execute a command. Devuelve None si la respuesta se enviara de forma diferida."""
         try:
             cmd_type = command.get("type")
             params = command.get("params", {})
@@ -231,7 +362,12 @@ class QgisMCPServer(QObject):
                     QgsMessageLog.logMessage(
                         f"Executing: {cmd_type}", self.LOG_TAG, MSG_INFO
                     )
+                    if cmd_type == "run_processing" and client_sock is not None:
+                        params = {**params, "_reply": lambda resp, sock=client_sock: self._reply_later(sock, resp),
+                                  "_client": client_sock}
                     result = handler(**params)
+                    if result is _DEFERRED:
+                        return None
                     return {"status": "success", "result": result}
                 except Exception as e:
                     QgsMessageLog.logMessage(
@@ -253,15 +389,31 @@ class QgisMCPServer(QObject):
             )
             return {"status": "error", "message": str(e)}
 
+    def _reply_later(self, client_sock, response):
+        """Envia una respuesta diferida si el cliente sigue conectado."""
+        if client_sock in self.clients:
+            self._send_response(client_sock, response)
+
     def _send_response(self, client_sock, response):
         """Send length-prefixed JSON natively via QTcpSocket."""
-        resp_bytes = json.dumps(response).encode("utf-8")
+        try:
+            resp_bytes = json.dumps(response, default=str).encode("utf-8")
+        except Exception as e:  # noqa: BLE001 - un resultado raro no debe dejar al cliente esperando
+            QgsMessageLog.logMessage(
+                f"Respuesta no serializable: {e!s}", self.LOG_TAG, MSG_CRITICAL
+            )
+            resp_bytes = json.dumps(
+                {"status": "error", "message": f"Respuesta no serializable: {e!s}"}
+            ).encode("utf-8")
         header = _HEADER_STRUCT.pack(len(resp_bytes))
         client_sock.write(header + resp_bytes)
         client_sock.flush()
 
     def on_disconnected(self, client_sock):
         """Clean up when client closes the socket."""
+        self.authed.discard(client_sock)
+        for feedback in self._jobs.pop(client_sock, []):
+            feedback.cancel()
         if client_sock in self.clients:
             del self.clients[client_sock]
         client_sock.deleteLater()
@@ -272,6 +424,11 @@ class QgisMCPServer(QObject):
     def stop(self):
         """Stop the server natively."""
         self.running = False
+        for feedbacks in list(self._jobs.values()):
+            for feedback in feedbacks:
+                with contextlib.suppress(Exception):
+                    feedback.cancel()
+        self._jobs.clear()
         if self.server:
             self.server.close()
             self.server.deleteLater()
@@ -281,6 +438,8 @@ class QgisMCPServer(QObject):
             with contextlib.suppress(Exception):
                 client_sock.disconnectFromHost()
         self.clients.clear()
+        self.authed.clear()
+        _remove_port_file()
 
         QgsMessageLog.logMessage("QGIS MCP server stopped", self.LOG_TAG, MSG_INFO)
 
@@ -322,15 +481,19 @@ class QgisMCPServer(QObject):
                 {
                     "name": param.name(),
                     "description": param.description(),
-                    "type": str(type(param)),
-                    "default_value": param.defaultValue(),
+                    "type": param.type(),
+                    "default_value": _jsonable(param.defaultValue()),
                 }
             )
 
         return detalles
 
-    def run_processing(self, algorithm: str, parameter: dict = None, **kwargs) -> dict:
-        """Run a QGIS Processing algorithm synchronously without nested event loops.
+    def run_processing(self, algorithm: str, parameter: dict = None, _reply=None, _client=None, **kwargs):
+        """Run a QGIS Processing algorithm.
+
+        Con cliente socket se ejecuta en un QgsProcessingAlgRunnerTask (hilo de fondo: la UI de QGIS
+        no se congela) y la respuesta se envia al terminar. Si el algoritmo no admite hilos
+        (FlagNoThreading) o no hay canal de respuesta, corre de forma sincrona.
 
         Args:
             algorithm: Full algorithm ID (e.g. 'native:buffer').
@@ -339,36 +502,87 @@ class QgisMCPServer(QObject):
         """
         from qgis.core import (
             QgsApplication,
+            QgsProcessingAlgorithm,
+            QgsProcessingAlgRunnerTask,
             QgsProcessingContext,
             QgsProcessingFeedback,
         )
 
+        params = parameter or {}
+        alg = QgsApplication.processingRegistry().createAlgorithmById(algorithm)
+        if alg is None:
+            raise Exception(f"Processing error: Algorithm '{algorithm}' not found")
+
+        context = QgsProcessingContext()
+        feedback = QgsProcessingFeedback()
+        if QgsProject.instance():
+            context.setProject(QgsProject.instance())
+
+        no_threading = bool(alg.flags() & QgsProcessingAlgorithm.FlagNoThreading)
+        if _reply is None or _client is None or no_threading:
+            return self._run_processing_sync(algorithm, params, context, feedback)
+
+        ok, msg = alg.checkParameterValues(params, context)
+        if not ok:
+            raise Exception(f"Processing error: invalid parameters: {msg}")
+
+        task = QgsProcessingAlgRunnerTask(alg, params, context, feedback)
+        key = id(task)
+        self._active_runs[key] = (task, context, feedback)  # mantener vivos hasta terminar
+        self._jobs.setdefault(_client, []).append(feedback)
+
+        def _done(successful, results=None):
+            # Nunca debe lanzar (es un slot de Qt) y SIEMPRE debe liberar y responder: si no, el cliente espera.
+            self._active_runs.pop(key, None)
+            lst = self._jobs.get(_client)
+            if lst is not None:
+                if feedback in lst:
+                    lst.remove(feedback)
+                if not lst:
+                    self._jobs.pop(_client, None)
+            try:
+                if successful:
+                    resp = {"status": "success", "result": {
+                        "algorithm": algorithm,
+                        "output": {k: str(v) for k, v in dict(results or {}).items()},
+                    }}
+                else:
+                    detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
+                    resp = {"status": "error", "message": "Processing error: algorithm failed"
+                            + (f" | log: {detail}" if detail else "")}
+            except Exception as exc:  # noqa: BLE001
+                resp = {"status": "error", "message": f"Processing error: {exc!s}"}
+            try:
+                _reply(resp)
+            except Exception as exc:  # noqa: BLE001
+                QgsMessageLog.logMessage(f"No se pudo responder run_processing: {exc!s}",
+                                         self.LOG_TAG, MSG_WARNING)
+
         try:
-            # `qgis.processing` (QGIS >= 3.x con el complemento Processing activo) o el módulo clásico `processing`.
+            task.executed.connect(_done)
+            QgsApplication.taskManager().addTask(task)
+        except Exception:
+            # No se pudo encolar: no dejar la tarea ni el feedback colgados (el error llega al cliente).
+            self._active_runs.pop(key, None)
+            lst = self._jobs.get(_client, [])
+            if feedback in lst:
+                lst.remove(feedback)
+            if not lst:
+                self._jobs.pop(_client, None)
+            raise
+        return _DEFERRED
+
+    def _run_processing_sync(self, algorithm, params, context, feedback) -> dict:
+        try:
             try:
                 from qgis import processing
             except ImportError:
                 import processing
-
-            params = parameter or {}
-
-            # Comprueba que el algoritmo exista para dar un error claro antes de ejecutarlo
-            if not QgsApplication.processingRegistry().algorithmById(algorithm):
-                raise Exception(f"Algorithm '{algorithm}' not found")
-
-            context = QgsProcessingContext()
-            feedback = QgsProcessingFeedback()
-            if QgsProject.instance():
-                context.setProject(QgsProject.instance())
-
-            # NOTA: `QgsProcessingRegistry` NO tiene método `run` (era el error «object has no attribute 'run'»);
-            # la ejecución síncrona correcta es `processing.run`, que lanza QgsProcessingException si falla.
             try:
                 results = processing.run(algorithm, params, context=context, feedback=feedback)
             except Exception as exc:  # noqa: BLE001
                 detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
                 raise Exception(f"{exc}" + (f" | log: {detail}" if detail else ""))
-
             return {
                 "algorithm": algorithm,
                 "output": {key: str(value) for key, value in (results or {}).items()},
@@ -382,14 +596,17 @@ class QgisMCPServer(QObject):
         context = []
         for layer in layers:
             # Obtenemos los nombres de los campos si es vectorial
-            fields = [f.name() for f in layer.fields()] if layer.type() == 0 else []
+            is_vector = isinstance(layer, QgsVectorLayer)
+            fields = [f.name() for f in layer.fields()] if is_vector else []
 
             context.append(
                 {
                     "name": layer.name(),
                     "id": layer.id(),
-                    "type": "Vector" if layer.type() == 0 else "Raster",
-                    "geometry": layer.geometryType() if layer.type() == 0 else "N/A",
+                    "type": "Vector" if is_vector else (
+                        "Raster" if isinstance(layer, QgsRasterLayer) else "Other"
+                    ),
+                    "geometry": _enum_value(layer.geometryType()) if is_vector else "N/A",
                     "source": layer.source(),
                     "fields": fields,
                     "crs": layer.crs().authid(),
@@ -446,6 +663,11 @@ class QgisMCPServer(QObject):
                 }
             path = current
 
+        # Solo archivos de proyecto: no se puede usar para sobrescribir un archivo cualquiera.
+        ext = os.path.splitext(str(path))[1].lower()
+        if ext not in (".qgz", ".qgs"):
+            return {"error": f"save_project solo guarda proyectos .qgz o .qgs (recibido: '{ext}')"}
+
         directory = os.path.dirname(path)
         if directory and not os.path.exists(directory):
             try:
@@ -475,21 +697,22 @@ class QgisMCPServer(QObject):
             "message": f"Layer '{name}' removed from project (file on disk intact)",
         }
 
-    def delete_file(self, path: str, **kwargs) -> dict:
+    def delete_file(self, path: str, confirm: bool = False, **kwargs) -> dict:
         """Delete a project file (.qgz / .qgs) from disk permanently.
 
         Restricted to QGIS project file extensions for safety.
-        The confirmation dialog is handled on the server side before this executes.
+        The server asks the user first; the plugin also requires `confirm` to be literally True.
         """
-        import os
+        if confirm is not True:
+            return {"error": "delete_file requires confirm=true (explicit confirmation)"}
 
         allowed_ext = {".qgz", ".qgs"}
         ext = os.path.splitext(path)[1].lower()
         if ext not in allowed_ext:
             return {
                 "error": (
-                    "Only QGIS project files (.qgz, .qgs) can be deleted.",
-                    f"Received extension: '{ext}'",
+                    "Only QGIS project files (.qgz, .qgs) can be deleted. "
+                    f"Received extension: '{ext}'"
                 )
             }
 
@@ -524,9 +747,16 @@ class QgisMCPServer(QObject):
 
         fields = [f.name() for f in layer.fields()]
 
+        # Topes: un limit gigante o un WKT enorme no deben congelar QGIS ni inundar al LLM.
+        limit = max(1, min(int(limit), _MAX_FEATURES_PER_CALL))
+        offset = max(0, int(offset))
+
         request = QgsFeatureRequest()
         if filter_expression:
             request.setFilterExpression(filter_expression)
+        if not include_geometry:
+            request.setFlags(QgsFeatureRequest.NoGeometry)
+        request.setLimit(offset + limit)
 
         features_out = []
         skipped = 0
@@ -548,7 +778,12 @@ class QgisMCPServer(QObject):
             if include_geometry:
                 geom = feat.geometry()
                 if geom and not geom.isEmpty():
-                    feat_dict["geometry_wkt"] = geom.asWkt(precision=6)
+                    wkt = geom.asWkt(precision=6)
+                    if len(wkt) > _MAX_WKT_CHARS:
+                        feat_dict["geometry_wkt"] = wkt[:_MAX_WKT_CHARS]
+                        feat_dict["geometry_truncated"] = True
+                    else:
+                        feat_dict["geometry_wkt"] = wkt
 
             features_out.append(feat_dict)
             if len(features_out) >= limit:
@@ -687,8 +922,12 @@ class QgisMCPServer(QObject):
             if not output and result is None:
                 response["message"] = "Código ejecutado correctamente"
             return response
-        except Exception as e:
-            return {"error": f"Error de ejecución: {str(e)}"}
+        except (Exception, SystemExit) as e:
+            # SystemExit (sys.exit()/quit() en el codigo del LLM) no debe cerrar ni tumbar QGIS.
+            return {
+                "error": f"Error de ejecución: {(str(e) or type(e).__name__)}",
+                "traceback": traceback.format_exc()[-_TRACEBACK_CHARS:],
+            }
 
     def get_health_status(self, **kwargs):
         """Returns QGIS version, memory usage, and task manager status."""
@@ -807,8 +1046,8 @@ class QgisMCPPlugin:
         self.help_action = QAction("Help / Install MCP Server", self.iface.mainWindow())
         self.help_action.triggered.connect(self._show_help)
 
-        self.iface.addPluginToMenu("QGIS MCP Server", self.action)
-        self.iface.addPluginToMenu("QGIS MCP Server", self.help_action)
+        self.iface.addPluginToMenu(_MENU_NAME, self.action)
+        self.iface.addPluginToMenu(_MENU_NAME, self.help_action)
 
         # Restore saved port
         saved_port = settings.value(f"{self.SETTINGS_PREFIX}/port", _PORT, type=int)
@@ -895,11 +1134,11 @@ class QgisMCPPlugin:
             self.server = None
         if self.action:
             self.action.triggered.disconnect(self.toggle_server)
-            self.iface.removePluginMenu("QGIS MCP", self.action)
+            self.iface.removePluginMenu(_MENU_NAME, self.action)
             self.action = None
         if self.help_action:
             self.help_action.triggered.disconnect(self._show_help)
-            self.iface.removePluginMenu("QGIS MCP", self.help_action)
+            self.iface.removePluginMenu(_MENU_NAME, self.help_action)
             self.help_action = None
         if self._toolbar_action:
             self.iface.pluginToolBar().removeAction(self._toolbar_action)

@@ -1,9 +1,9 @@
 # ==============================================================================
 # SCRIPT_ID: arcgis_addin_build
 # DESCRIPTION: Compila el add-in de ArcGIS Pro (AtlasBridge) con `dotnet build` y lo empaqueta como
-#   .esriAddinX (zip: Config.daml + Images/ + Install/<dll>), una variante por .NET de Pro:
-#   net6.0-windows (Pro 3.0-3.4) y net8.0-windows (Pro 3.5+). Solo lo necesita quien compila; los
-#   usuarios reciben los .esriAddinX ya hechos en dist/.
+#   .esriAddinX (zip: Config.daml + Images/ + Install/<dll>), una variante por .NET de Pro. La matriz
+#   (net6 = Pro 3.1-3.4, net8 = Pro 3.5+) vive en variants.json. Solo lo necesita quien compila; los
+#   usuarios reciben los .esriAddinX ya hechos en dist/ (puede traer solo net8 si net6 no se compilo).
 # INPUTS: {"argv": "[--only net6|net8]"}
 # OUTPUTS: {"files": "dist/AtlasBridge_net6.esriAddinX, dist/AtlasBridge_net8.esriAddinX"}
 # DEPENDENCIES: [dotnet SDK 8+, ArcGIS Pro instalado (referencias)]
@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import struct
 import subprocess
@@ -21,7 +22,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-VARIANTS = {"net6": "net6.0-windows", "net8": "net8.0-windows"}
+VARIANTS = {v["name"]: v["tfm"] for v in json.loads((HERE / "variants.json").read_text(encoding="utf-8"))["variants"]}
 
 
 def _dotnet() -> str:
