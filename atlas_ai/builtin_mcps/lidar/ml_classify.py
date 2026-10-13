@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -26,6 +27,8 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
+
+from atlas_ai.builtin_mcps.lidar import pdal_cli
 
 try:
     import numpy as np
@@ -164,6 +167,13 @@ def _tune_memory() -> None:
     MAX_CORE_POINTS = int(min(max(avail * 0.35 / 450, 400_000), 4_000_000))  # ~450 B por punto (rasgos + árbol)
 
 
+def _same_file(a: str, b: str) -> bool:
+    """Misma ruta aunque difiera en mayúsculas (Windows), enlaces simbólicos o `..`."""
+    from atlas_ai.builtin_mcps.lidar.pdal_cli import same_file
+
+    return same_file(a, b)
+
+
 def models_dir() -> Path:
     from atlas_ai.paths import lidar_models_dir
 
@@ -171,26 +181,75 @@ def models_dir() -> Path:
 
 
 def _model_file(name_or_path: str) -> Path:
+    """Archivo del modelo. SOLO dentro de ``models_dir()``.
+
+    Un .joblib es un pickle: cargarlo ejecuta código. Por eso una ruta que apunte
+    fuera de la carpeta de modelos del perfil se rechaza (ValueError) en vez de
+    cargarse; un nombre simple se sanea y se resuelve dentro de ``models_dir()``.
+    """
     raw = str(name_or_path).strip().strip('"')
     p = Path(raw)
-    if p.suffix.lower() == ".joblib" and p.is_file():
-        return p
+    root = models_dir().resolve()
+    if p.suffix.lower() == ".joblib" and p.is_absolute():
+        rp = p.resolve()
+        if not rp.is_relative_to(root):
+            raise ValueError(
+                f"Solo se cargan modelos de la carpeta de modelos ({root}); "
+                f"'{raw}' queda fuera (un .joblib es código ejecutable)."
+            )
+        return rp
     safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw).strip("._") or "modelo"
-    return models_dir() / f"{safe}.joblib"
+    return root / f"{safe}.joblib"
+
+
+def _meta_path(f: Path) -> Path:
+    """Sidecar JSON con los metadatos del modelo (para listar sin des-serializar el pickle)."""
+    return f.with_suffix(".meta.json")
+
+
+def _write_meta(f: Path, meta: dict[str, Any]) -> None:
+    def _default(o: Any) -> Any:
+        if hasattr(o, "item"):
+            return o.item()
+        if hasattr(o, "tolist"):
+            return o.tolist()
+        return str(o)
+
+    try:
+        _meta_path(f).write_text(json.dumps(meta, default=_default, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass   # el sidecar es solo una caché; listar cae al bundle
+
+
+def _read_meta(f: Path) -> dict[str, Any] | None:
+    mp = _meta_path(f)
+    try:
+        if mp.is_file() and mp.stat().st_mtime >= f.stat().st_mtime - 2:
+            data = json.loads(mp.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def list_models() -> list[dict[str, Any]]:
-    """Modelos guardados (nombre, fecha, clases, métricas) leyendo solo sus metadatos."""
+    """Modelos guardados (nombre, fecha, clases, métricas) leyendo solo sus metadatos.
+
+    Lee el sidecar ``<modelo>.meta.json``; solo si falta (modelos antiguos) carga el
+    bundle UNA vez y escribe el sidecar, así listar no des-serializa pickles grandes.
+    """
     out: list[dict[str, Any]] = []
     d = models_dir()
     if not d.is_dir():
         return out
-    import joblib
-
     for f in sorted(d.glob("*.joblib")):
         try:
-            b = joblib.load(f)
-            m = b.get("meta", {})
+            m = _read_meta(f)
+            if m is None:
+                import joblib
+
+                m = joblib.load(f).get("meta", {})
+                _write_meta(f, m)
             out.append({"name": f.stem, "path": str(f), "created": m.get("created"), "classes": m.get("classes"),
                         "macro_f1": (m.get("metrics") or {}).get("macro_f1"), "source": m.get("source"),
                         "n_train": m.get("n_train"), "n_clouds": m.get("n_clouds") or 1, "spacing_m": m.get("spacing_m"),
@@ -203,7 +262,7 @@ def list_models() -> list[dict[str, Any]]:
 def _read(path: str):
     if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
         raise RuntimeError("No se puede leer un .laz: instala `uv pip install \"laspy[lazrs]\"`.")
-    return laspy.read(path)
+    return pdal_cli.read_las(path)
 
 
 def _dim(las, name: str):
@@ -733,7 +792,7 @@ def classify_ml(input_path: str, output_path: str, model: str = "auto", *, min_b
         return {"error": err}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
-    if os.path.abspath(input_path) == os.path.abspath(output_path):
+    if _same_file(input_path, output_path):
         return {"error": "input_path y output_path no pueden coincidir (no se sobrescribe el original)."}
     t0 = time.time()
     _tune_memory()
@@ -763,7 +822,7 @@ def read_region(path: str, bbox: list[float], cancel_tick: Progress = _noop):
     """Lee SOLO los puntos dentro de `bbox` (minx, miny, maxx, maxy) recorriendo el archivo por bloques:
     la RAM usada es la de la zona, no la de la nube completa."""
     minx, miny, maxx, maxy = bbox
-    with laspy.open(path) as reader:
+    with pdal_cli.open_las(path) as reader:
         h = reader.header
         parts = []
         for chunk in reader.chunk_iterator(2_000_000):
@@ -800,7 +859,7 @@ def lowest_per_cell(x: "np.ndarray", y: "np.ndarray", z: "np.ndarray", cell: flo
 
 def _thin_zone_file(path: str, cell: float, x0: float, y0: float, both: bool) -> None:
     """Adelgaza el archivo de una zona en el sitio (quita los duplicados entre bloques del archivo de entrada)."""
-    las = laspy.read(path)
+    las = pdal_cli.read_las(path)
     n = len(las.points)
     if n < 1000:
         return
@@ -822,7 +881,7 @@ def _split_zone_files(input_path: str, boxes: dict[int, list[float]], tmp_dir: s
     n_batches = max(1, -(-len(keys) // batch))
     for bi in range(n_batches):
         group = keys[bi * batch:(bi + 1) * batch]
-        with laspy.open(input_path) as r:
+        with pdal_cli.open_las(input_path) as r:
             h = r.header
             total = max(int(h.point_count), 1)
             writers: dict[int, Any] = {}
@@ -896,13 +955,13 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
         return {"error": err}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
-    if os.path.abspath(input_path) == os.path.abspath(output_path):
+    if _same_file(input_path, output_path):
         return {"error": "input_path y output_path no pueden coincidir (no se sobrescribe el original)."}
     if not zones:
         return {"error": "Dibuja al menos una zona."}
     notify = on_zone or (lambda *_: None)
     t0 = time.time()
-    with laspy.open(input_path) as r0:
+    with pdal_cli.open_las(input_path) as r0:
         src = r0.header
         hdr = laspy.LasHeader(version=src.version, point_format=src.point_format)
         hdr.scales, hdr.offsets = src.scales, src.offsets
@@ -969,7 +1028,7 @@ def classify_zones(input_path: str, output_path: str, zones: list[dict[str, Any]
             cancelled = True
         if merge_existing and os.path.isfile(output_path):
             progress("conservando lo ya clasificado…")
-            with laspy.open(output_path) as prev_r:
+            with pdal_cli.open_las(output_path) as prev_r:
                 for chunk in prev_r.chunk_iterator(2_000_000):
                     progress("")
                     px, py = np.asarray(chunk.x), np.asarray(chunk.y)
@@ -1112,7 +1171,17 @@ def _save(clf, metrics, source: str, name: str, n_train: int, *, sample: dict | 
                        "spacing_m": float(np.median(spacings)) if spacings else None}}
     if sample is not None:
         bundle["sample"] = sample
-    joblib.dump(bundle, f)
+    tmp = f.with_name(f.name + ".part")          # atómico: un fallo a medias no corrompe el modelo previo
+    try:
+        joblib.dump(bundle, tmp)
+        os.replace(tmp, f)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    _write_meta(f, bundle["meta"])
     return f
 
 

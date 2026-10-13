@@ -106,7 +106,16 @@ def _catalog(exe_str: str) -> dict[str, dict[str, Any]]:
                 data = json.loads(f.read_text(encoding="utf-8-sig"))
             except (OSError, json.JSONDecodeError):
                 continue
-            if isinstance(data, dict) and data.get("name") and data.get("parameters") is not None:
+            # Un .task corrupto/hostil (parametros que no son lista de dicts con name y type) se descarta:
+            # si no, rompe el catalogo entero con KeyError/AttributeError en cada busqueda.
+            params = data.get("parameters") if isinstance(data, dict) else None
+            if (
+                isinstance(data, dict)
+                and isinstance(data.get("name"), str)
+                and data["name"].strip()
+                and isinstance(params, list)
+                and all(isinstance(p, dict) and isinstance(p.get("name"), str) and "type" in p for p in params)
+            ):
                 data["_file"] = str(f)
                 cat[str(data["name"]).lower()] = data
     return cat
@@ -130,7 +139,16 @@ def _short(text: Any, n: int) -> str:
 
 
 def _q(value: Any) -> str:
-    return "'" + str(value).replace("'", "''") + "'"
+    text = str(value)
+    # Un salto de linea o NUL cortaria el literal IDL y dejaria texto suelto como codigo.
+    if any(c in text for c in "\r\n\x00"):
+        raise ValueError(f"valor con saltos de linea o caracteres de control no permitido: {text[:60]!r}")
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _sq(path: Any) -> str:
+    """Ruta (con '/') lista para ir DENTRO de un literal IDL entre comillas simples (O'Brien -> O''Brien)."""
+    return str(path).replace("\\", "/").replace("'", "''")
 
 
 def _path(value: Any) -> str:
@@ -143,6 +161,10 @@ def _scalar(value: Any) -> str:
     if isinstance(value, int):
         return f"{value}L"
     if isinstance(value, float):
+        if value != value:
+            return "!values.d_nan"
+        if value in (float("inf"), float("-inf")):
+            return "!values.d_infinity" if value > 0 else "-!values.d_infinity"
         return f"{value!r}d"
     return _q(value)
 
@@ -250,7 +272,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 def _execute_pro(exe: Path, pro_name: str, pro_src: str, workdir: Path, out_file: Path, timeout: float) -> dict[str, Any]:
     """Ejecuta un .pro con envi_idl.exe y devuelve {"lines": [...], "elapsed_s", "stderr"} o {"error"}."""
     (workdir / f"{pro_name}.pro").write_text(pro_src, encoding="utf-8")
-    wd = str(workdir).replace("\\", "/")
+    wd = _sq(workdir)
     cmd = [str(exe), "-e", f"!path=!path+';{wd}' & {pro_name} & exit"]
     t0 = time.time()
     with _RUN_LOCK:
@@ -344,7 +366,7 @@ class _Session:
         return self.gui is not None and self.gui.poll() is None
 
     def _spawn(self, exe: Path, box: Path, who: str, entry: str) -> subprocess.Popen:
-        bx = str(box).replace("\\", "/")
+        bx = _sq(box)
         (box / f"atlas_envi_start_{who}.pro").write_text(
             "pro atlas_envi_start_%s\n" % who + _START_PRO.split("\n", 1)[1].replace("{box}", bx).replace("{who}", who).replace("{entry}", entry),
             encoding="utf-8",
@@ -369,7 +391,7 @@ class _Session:
             return (f"Ya hay otra instancia de ENVI abierta: {pids}. ENVI solo admite una sesion por licencia: "
                     "cierrala (o usa esa sesion) y vuelve a intentar.")
         box = Path(tempfile.mkdtemp(prefix="atlas_envi_session_"))
-        bx = str(box).replace("\\", "/")
+        bx = _sq(box)
         (box / "atlas_envi_loop.pro").write_text(_LOOP_PRO.replace("{box}", bx), encoding="utf-8")
         log.info("[envi] abriendo sesion persistente de ENVI")
         self.box = box
@@ -668,13 +690,34 @@ def _run_task_impl(task_name: str, params: dict[str, Any] | None, output_dir: st
             return {"error": f"La salida ya existe: {target}. Usa overwrite=true o cambia la ruta."}
         target.parent.mkdir(parents=True, exist_ok=True)
 
-    pro_name = f"req_{uuid.uuid4().hex[:10]}"
-    body = [f"  t = ENVITask({_q(task['name'])})"]
+    # Regla 3.2: una salida nunca puede apuntar a un archivo de entrada (ni siquiera con overwrite=true).
+    inputs = set()
     for key, val in given.items():
-        expr = _idl_input(defs[key]["type"], val)
-        if expr is None:
-            return {"error": f"El tipo '{defs[key]['type']}' del parametro '{defs[key]['name']}' no se puede pasar desde aqui; usa run_idl_code."}
-        body.append(f"  t.{defs[key]['name']} = {expr}")
+        if _norm_type(defs[key]["type"]) in ("enviraster", "envivector", "envirasterarray", "enviuri", "envivirtualizableuri", "enviuriarray") and key not in {str(p["name"]).lower() for p in uri_params}:
+            for v in val if isinstance(val, (list, tuple)) else [val]:
+                try:
+                    inputs.add(os.path.normcase(str(Path(str(v)).resolve())))
+                except (OSError, ValueError):
+                    pass
+    for p in uri_params:
+        try:
+            tgt = os.path.normcase(str(Path(str(given[str(p["name"]).lower()])).resolve()))
+        except (OSError, ValueError):
+            continue
+        if tgt in inputs:
+            return {"error": f"La salida '{p['name']}' apunta a un archivo de entrada ({given[str(p['name']).lower()]}): "
+                             "elige otra ruta (no se sobrescriben los originales)."}
+
+    pro_name = f"req_{uuid.uuid4().hex[:10]}"
+    try:
+        body = [f"  t = ENVITask({_q(task['name'])})"]
+        for key, val in given.items():
+            expr = _idl_input(defs[key]["type"], val)
+            if expr is None:
+                return {"error": f"El tipo '{defs[key]['type']}' del parametro '{defs[key]['name']}' no se puede pasar desde aqui; usa run_idl_code."}
+            body.append(f"  t.{defs[key]['name']} = {expr}")
+    except ValueError as exc:
+        return {"error": f"Parametro no valido: {exc}"}
     body.append("  t.Execute")
     for p in task["parameters"]:
         if str(p.get("direction", "INPUT")).upper() == "OUTPUT":
@@ -819,12 +862,15 @@ def _display_impl(paths: list[str]) -> dict[str, Any]:
     if missing:
         return {"error": f"No existen: {missing}"}
     body = ["  v = e.GetView()"]
-    for p in paths:
-        body += [
-            f"  r = e.OpenRaster({_path(p)})",
-            "  l = v.CreateLayer(r)",
-            "  printf, u, 'OUT'+tab+'shown'+tab+r.URI+tab+strtrim(string(r.NCOLUMNS),2)+'x'+strtrim(string(r.NROWS),2)+'x'+strtrim(string(r.NBANDS),2)",
-        ]
+    try:
+        for p in paths:
+            body += [
+                f"  r = e.OpenRaster({_path(p)})",
+                "  l = v.CreateLayer(r)",
+                "  printf, u, 'OUT'+tab+'shown'+tab+r.URI+tab+strtrim(string(r.NCOLUMNS),2)+'x'+strtrim(string(r.NROWS),2)+'x'+strtrim(string(r.NBANDS),2)",
+            ]
+    except ValueError as exc:
+        return {"error": f"Ruta no valida: {exc}"}
     body.append("  v.Zoom, /full_extent")
     res = _run_body(exe, f"req_{uuid.uuid4().hex[:10]}", body, 300.0, gui=True)
     if "error" in res:

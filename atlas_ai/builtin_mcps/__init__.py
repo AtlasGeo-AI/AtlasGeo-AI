@@ -33,9 +33,6 @@ def get_logger(name: str, server_name: str = "atlas") -> logging.Logger:
     _logger = logging.getLogger(name)
 
     if not _logger.handlers:
-        os.makedirs(DIR_LOG, exist_ok=True)
-        log_file = DIR_LOG / f"{server_name}.log"
-
         _logger.setLevel(logging.INFO)
 
         formatter = logging.Formatter(
@@ -48,9 +45,13 @@ def get_logger(name: str, server_name: str = "atlas") -> logging.Logger:
         stderr_h.setFormatter(formatter)
         _logger.addHandler(stderr_h)
 
-        file_h = RotatingFileHandler(log_file, maxBytes=2 * 1024 * 1024, backupCount=3)
-        file_h.setLevel(logging.DEBUG)
-        file_h.setFormatter(formatter)
-        _logger.addHandler(file_h)
+        try:
+            os.makedirs(DIR_LOG, exist_ok=True)
+            file_h = RotatingFileHandler(DIR_LOG / f"{server_name}.log", maxBytes=2 * 1024 * 1024, backupCount=3)
+            file_h.setLevel(logging.DEBUG)
+            file_h.setFormatter(formatter)
+            _logger.addHandler(file_h)
+        except OSError as exc:  # perfil de solo lectura / disco lleno: el MCP debe arrancar igual, solo con stderr
+            _logger.warning(f"sin log en archivo ({DIR_LOG}): {exc}")
 
     return _logger

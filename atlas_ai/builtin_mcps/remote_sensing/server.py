@@ -22,6 +22,8 @@ adicionales — verde/SWIR — y quedan fuera de esta primera versión).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import math
 import os
 from typing import Any, Callable
 
@@ -29,9 +31,18 @@ from mcp.server.fastmcp import FastMCP
 
 from atlas_ai.builtin_mcps import get_logger
 from atlas_ai.builtin_mcps.geo_env import use_bundled_geo_data
+from atlas_ai.paths import user_home
+from atlas_ai.tools.gee_recipes import SCL_MASK_CLASSES
 
 # PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios.
 use_bundled_geo_data()
+
+# Lecturas remotas (COG por /vsicurl): sin estos tiempos GDAL espera SIN LIMITE una respuesta que no llega y
+# cuelga el hilo para siempre. Solo son valores por defecto: el usuario los puede fijar en su entorno.
+for _k, _v in (("GDAL_HTTP_TIMEOUT", "60"), ("GDAL_HTTP_CONNECTTIMEOUT", "20"), ("GDAL_HTTP_MAX_RETRY", "3"),
+               ("GDAL_HTTP_RETRY_DELAY", "2")):
+    os.environ.setdefault(_k, _v)
+STAC_TIMEOUT_S = 30.0
 
 log = get_logger("remote-sensing-mcp", server_name="remote_sensing")
 
@@ -58,6 +69,16 @@ except ImportError:  # pragma: no cover
 
 try:
     import rasterio
+
+    # Se importan AQUI (hilo principal) y no perezosamente dentro de asyncio.to_thread: la primera carga
+    # de estas extensiones C desde un hilo del pool puede colgar la DLL (mismo problema que en gee).
+    import rasterio.enums
+    import rasterio.warp
+    import rasterio.windows
+    from rasterio.enums import Resampling
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window
+    from rasterio.windows import transform as window_transform
 
     _RASTERIO_AVAILABLE = True
 except ImportError:  # pragma: no cover
@@ -112,9 +133,45 @@ def _append_query(href: str, token: str) -> str:
 
 
 def _needs_pc_signing(href: str) -> bool:
-    """Blobs de Azure (donde vive Planetary Computer) sin firma SAS."""
-    return (isinstance(href, str) and href.startswith("https://") and ".blob.core.windows.net" in href
-            and "sig=" not in href)
+    """Blobs de Azure (donde vive Planetary Computer) sin firma SAS. Se mira el HOST (no el texto de la URL): un
+    catalogo STAC ajeno no debe poder pedir un token para `https://otro.com/x.blob.core.windows.net`."""
+    if not (isinstance(href, str) and href.startswith("https://") and "sig=" not in href):
+        return False
+    import urllib.parse
+
+    try:
+        host = (urllib.parse.urlsplit(href).hostname or "").lower()
+    except ValueError:
+        return False
+    return host.endswith(".blob.core.windows.net")
+
+
+def _same_path(a: str, b: str) -> bool:
+    """¿Misma ruta local? (mayusculas en Windows, enlaces simbolicos y `..` incluidos.)"""
+    if not a or not b or a.startswith(_REMOTE_PREFIXES) or b.startswith(_REMOTE_PREFIXES):
+        return False
+    try:
+        if os.path.exists(a) and os.path.exists(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(p)))  # noqa: E731
+    return norm(a) == norm(b)
+
+
+@contextlib.contextmanager
+def _atomic_tif(path: str):
+    """Ruta `.part` para escribir y mover a `path` solo si todo salio bien (sin salidas truncadas ni pisar la previa)."""
+    part = path + ".part"
+    try:
+        yield part
+        os.replace(part, path)
+    except BaseException:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
 
 
 def _pc_token_for(href: str) -> str | None:
@@ -147,6 +204,14 @@ def _sign_pc_href(href: str) -> str:
     return _append_query(href, token) if token else href
 
 
+def _open_stac(stac_url: str) -> Any:
+    """Abre el catalogo con tiempo limite (un servidor que no responde no debe colgar la herramienta)."""
+    try:
+        return _StacClient.open(stac_url, timeout=STAC_TIMEOUT_S)
+    except TypeError:                      # pystac-client sin parametro `timeout`
+        return _StacClient.open(stac_url)
+
+
 @mcp.tool()
 async def search_stac(
     bbox: list[float],
@@ -155,6 +220,8 @@ async def search_stac(
     max_cloud_cover: float | None = 15.0,
     collection: str = "sentinel-2-l2a",
     stac_url: str = DEFAULT_STAC_URL,
+    limit: int = 50,
+    assets: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Busca escenas satelitales en un catálogo STAC público. Sin credenciales.
 
@@ -172,16 +239,56 @@ async def search_stac(
     id, fecha, cobertura de nubes y las URLs de sus assets (bandas) — usa esas
     URLs como entrada de `download_assets` (recorta al área de interés) y luego
     `compute_spectral_index`.
+
+    `limit` (default 50, máx. 500) acota las escenas devueltas. `assets` = nombres de los
+    assets a incluir (p. ej. ["red", "nir", "scl"]); sin él solo van las bandas/datos útiles
+    (se omiten miniaturas, previews, tilejson y metadatos); `["*"]` devuelve todos.
     """
     if not _PYSTAC_AVAILABLE:
         return [{"error": "No se puede buscar en STAC. " + _PYSTAC_ERROR}]
     if len(bbox) != 4:
         return [{"error": "bbox debe tener 4 valores: [minx, miny, maxx, maxy]."}]
+    return await asyncio.to_thread(
+        _search_stac_impl, bbox, date_start, date_end, max_cloud_cover, collection, stac_url, limit, assets
+    )
 
+
+# Assets que no son datos: miniaturas, previsualizaciones, teselas y metadatos (inflan la respuesta del LLM).
+_NON_DATA_ROLES = {"thumbnail", "overview", "metadata", "tiles", "preview"}
+_NON_DATA_NAMES = {"thumbnail", "rendered_preview", "tilejson", "preview", "overview", "info"}
+_NON_DATA_TYPES = ("image/jpeg", "image/png", "image/webp", "application/json", "application/xml", "text/xml")
+MAX_STAC_ITEMS = 500
+
+
+def _is_data_asset(name: str, asset: Any) -> bool:
+    if name.lower() in _NON_DATA_NAMES:
+        return False
+    roles = {str(r).lower() for r in (getattr(asset, "roles", None) or [])}
+    if roles & _NON_DATA_ROLES:
+        return False
+    mtype = str(getattr(asset, "media_type", "") or "").lower()
+    return not mtype.startswith(_NON_DATA_TYPES)
+
+
+def _search_stac_impl(
+    bbox: list[float],
+    date_start: str,
+    date_end: str,
+    max_cloud_cover: float | None,
+    collection: str,
+    stac_url: str,
+    limit: int = 50,
+    assets: list[str] | None = None,
+) -> list[dict[str, Any]]:
     stac_url = _resolve_stac_url(stac_url)
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 50
+    limit = 50 if limit <= 0 else min(limit, MAX_STAC_ITEMS)
     use_cloud = max_cloud_cover is not None and not collection.lower().startswith(_NO_CLOUD_PREFIXES)
     try:
-        client = _StacClient.open(stac_url)
+        client = _open_stac(stac_url)
         kwargs: dict[str, Any] = {}
         if use_cloud:
             kwargs["query"] = {"eo:cloud_cover": {"lt": max_cloud_cover}}
@@ -189,21 +296,32 @@ async def search_stac(
             collections=[collection],
             bbox=bbox,
             datetime=f"{date_start}/{date_end}",
+            max_items=limit,
             **kwargs,
         )
-        items = list(search.items())
+        items = []
+        for it in search.items():
+            items.append(it)
+            if len(items) >= limit:
+                break
     except Exception as exc:  # noqa: BLE001
         log.error(f"[remote_sensing] error consultando STAC ({stac_url}): {exc}")
         return [{"error": f"No se pudo consultar el catálogo STAC en '{stac_url}': {exc}"}]
 
+    wanted = {a.lower() for a in assets} if assets else None
     planetary = _is_planetary(stac_url)
     results: list[dict[str, Any]] = []
     for item in items:
         props = item.properties or {}
-        assets: dict[str, str] = {}
+        out_assets: dict[str, str] = {}
         for name, asset in item.assets.items():
+            if wanted is not None and "*" not in wanted:
+                if name.lower() not in wanted:
+                    continue
+            elif wanted is None and not _is_data_asset(name, asset):
+                continue
             # El token se cachea por contenedor: una sola consulta de firma por catalogo/contenedor.
-            assets[name] = _sign_pc_href(asset.href) if planetary else asset.href
+            out_assets[name] = _sign_pc_href(asset.href) if planetary else asset.href
         results.append(
             {
                 "id": item.id,
@@ -212,10 +330,10 @@ async def search_stac(
                 "cloud_cover": props.get("eo:cloud_cover"),
                 "platform": props.get("platform"),
                 "bbox": item.bbox,
-                "assets": assets,
+                "assets": out_assets,
             }
         )
-    log.info(f"[remote_sensing] search_stac({collection}, {stac_url}) -> {len(results)} items")
+    log.info(f"[remote_sensing] search_stac({collection}, {stac_url}) -> {len(results)} items (limite {limit})")
     return results
 
 
@@ -229,7 +347,7 @@ async def list_stac_collections(stac_url: str = DEFAULT_STAC_URL, query: str = "
     stac_url = _resolve_stac_url(stac_url)
 
     def _list() -> list[dict[str, Any]]:
-        client = _StacClient.open(stac_url)
+        client = _open_stac(stac_url)
         needle = query.strip().lower()
         out = []
         for col in client.get_collections():
@@ -281,56 +399,23 @@ async def compute_index(
     if not os.path.isfile(nir_band_path):
         return {"error": f"No existe el archivo: {nir_band_path}"}
 
-    try:
-        with rasterio.open(red_band_path) as red_src:
-            red = red_src.read(1).astype("float32")
-            profile = red_src.profile.copy()
-        with rasterio.open(nir_band_path) as nir_src:
-            nir = nir_src.read(1).astype("float32")
-
-        if red.shape != nir.shape:
-            return {
-                "error": (
-                    f"Las bandas tienen tamaños distintos: red={red.shape} nir={nir.shape}. "
-                    "Deben venir de la misma escena/grilla."
-                )
-            }
-
-        denom = nir + red
-        with np.errstate(divide="ignore", invalid="ignore"):
-            if idx == "ndvi":
-                result = (nir - red) / denom
-            else:  # savi
-                soil_l = 0.5
-                result = ((nir - red) / (denom + soil_l)) * (1 + soil_l)
-
-        nodata_mask = denom == 0
-        result = np.where(nodata_mask, np.nan, result).astype("float32")
-
-        out_path = output_path or _default_index_output(red_band_path, idx)
-        profile.update(dtype="float32", count=1, nodata=float("nan"))
-        os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-        with rasterio.open(out_path, "w", **profile) as dst:
-            dst.write(result, 1)
-
-        valid = result[~np.isnan(result)]
-        return {
-            "index": idx,
-            "output_path": out_path,
-            "shape": list(result.shape),
-            "min": round(float(valid.min()), 4) if valid.size else None,
-            "max": round(float(valid.max()), 4) if valid.size else None,
-            "mean": round(float(valid.mean()), 4) if valid.size else None,
-            "nodata_pixel_count": int(nodata_mask.sum()),
-        }
-    except Exception as exc:  # noqa: BLE001
-        log.error(f"[remote_sensing] error en compute_index({red_band_path}, {nir_band_path}): {exc}")
-        return {"error": f"Falló el cálculo del índice: {exc}"}
+    out_path = output_path or _default_index_output(red_band_path, idx)
+    # Misma ruta que compute_spectral_index: respeta NoData, comprueba la grilla y maneja bien los 0.
+    return await asyncio.to_thread(
+        _compute_spectral_index_impl, idx, {"red": red_band_path, "nir": nir_band_path}, out_path
+    )
 
 
-def _default_index_output(red_band_path: str, index: str) -> str:
-    base, _ext = os.path.splitext(red_band_path)
-    return f"{base}_{index}.tif"
+def _default_index_output(band_path: str, index: str) -> str:
+    """`<banda>_<indice>.tif` junto al archivo local; para URLs/rutas remotas va a ~/.atlasai/remote_sensing/
+    (antes caia en el directorio de trabajo del proceso, que puede ser cualquier sitio)."""
+    if os.path.isfile(band_path):
+        base, _ext = os.path.splitext(band_path)
+        return f"{base}_{index}.tif"
+    clean = band_path.split("?")[0].rstrip("/")
+    stem = os.path.splitext(os.path.basename(clean))[0] or "band"
+    stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)[:80] or "band"
+    return str(user_home() / "remote_sensing" / f"{stem}_{index}.tif")
 
 
 # ------------------------------------------------------------------------------
@@ -352,7 +437,7 @@ _INDEX_SPECS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, Any]], Any]]]
     "ndwi": (("green", "nir"), lambda b: _nd(b["green"], b["nir"])),
     "mndwi": (("green", "swir"), lambda b: _nd(b["green"], b["swir"])),
     "ndmi": (("nir", "swir"), lambda b: _nd(b["nir"], b["swir"])),
-    "nbr": (("nir", "swir"), lambda b: _nd(b["nir"], b["swir"])),
+    "nbr": (("nir", "swir2"), lambda b: _nd(b["nir"], b["swir2"])),     # NBR = NIR vs SWIR2 (ndmi usa SWIR1)
     "ndre": (("nir", "rededge"), lambda b: _nd(b["nir"], b["rededge"])),
     "evi": (("nir", "red", "blue"),
             lambda b: 2.5 * (b["nir"] - b["red"]) / (b["nir"] + 6 * b["red"] - 7.5 * b["blue"] + 1)),
@@ -399,6 +484,10 @@ def _compute_spectral_index_impl(
     for name in required:
         if not _is_readable(bands[name]):
             return {"error": f"No existe el archivo de la banda '{name}': {bands[name]}"}
+    if not (math.isfinite(scale) and scale != 0 and math.isfinite(offset)):
+        return {"error": "scale debe ser un número finito distinto de 0 y offset finito."}
+    if output_path and any(_same_path(output_path, bands[n]) for n in required):
+        return {"error": "output_path no puede ser una de las bandas de entrada (nunca se sobrescriben originales)."}
 
     try:
         arrays: dict[str, Any] = {}
@@ -422,15 +511,13 @@ def _compute_spectral_index_impl(
         result = _evaluate_index(idx, arrays).astype("float32")
         result = np.where(np.isfinite(result) & ~invalid, result, np.nan).astype("float32")
 
-        first = bands[required[0]]
-        out_path = output_path or _default_index_output(
-            first if os.path.isfile(first) else os.path.join(os.getcwd(), "band"), idx
-        )
+        out_path = output_path or _default_index_output(bands[required[0]], idx)
         profile.update(dtype="float32", count=1, nodata=float("nan"), driver="GTiff")
         profile.pop("photometric", None)
         os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-        with rasterio.open(out_path, "w", **profile) as dst:
-            dst.write(result, 1)
+        with _atomic_tif(out_path) as part:
+            with rasterio.open(part, "w", **profile) as dst:
+                dst.write(result, 1)
 
         valid = result[~np.isnan(result)]
         return {
@@ -459,8 +546,8 @@ async def compute_spectral_index(
 ) -> dict[str, Any]:
     """Calcula un índice espectral con las bandas que necesite y lo guarda como GeoTIFF.
 
-    Índices: ndvi, savi (red+nir), ndwi/mndwi (green+nir | green+swir), ndmi/nbr
-    (nir+swir), ndre (nir+rededge), evi (nir+red+blue). `bands` mapea el nombre de
+    Índices: ndvi, savi (red+nir), ndwi/mndwi (green+nir | green+swir), ndmi (nir+swir),
+    nbr (nir+swir2: SWIR2, p. ej. B12 de Sentinel-2), ndre (nir+rededge), evi (nir+red+blue). `bands` mapea el nombre de
     cada banda a su ruta (o URL COG), p. ej. {"nir": "B08.tif", "red": "B04.tif"}.
     Todas deben compartir grilla (usa clip_raster/download_assets con el mismo bbox).
     `scale`/`offset` convierten DN a reflectancia si hace falta (Sentinel-2 L2A
@@ -473,11 +560,9 @@ async def compute_spectral_index(
 
 
 def _clip_to_bbox(src_path: str, out_path: str, bbox: list[float] | None, bbox_crs: str) -> dict[str, Any]:
-    """Lee un raster (local o URL COG) y escribe un GeoTIFF; con bbox solo baja esa ventana."""
-    from rasterio.warp import transform_bounds
-    from rasterio.windows import Window
-    from rasterio.windows import transform as window_transform
-
+    """Lee un raster (local o URL COG) y escribe un GeoTIFF; con bbox solo baja esa ventana.
+    Escribe a `<salida>.part` y lo renombra al terminar: un corte no deja un .tif a medias que
+    `overwrite=false` tomaria luego por bueno."""
     src_path = _sign_pc_href(src_path)  # URLs de Planetary Computer sin firmar (p. ej. pegadas a mano)
     with rasterio.open(src_path) as src:
         if bbox is None:
@@ -497,8 +582,17 @@ def _clip_to_bbox(src_path: str, out_path: str, bbox: list[float] | None, bbox_c
         profile.pop("blockxsize", None)
         profile.pop("blockysize", None)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-    with rasterio.open(out_path, "w", **profile) as dst:
-        dst.write(data)
+    part = out_path + ".part"
+    try:
+        with rasterio.open(part, "w", **profile) as dst:
+            dst.write(data)
+        os.replace(part, out_path)
+    finally:
+        if os.path.exists(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
     return {"output_path": out_path, "shape": [int(window.height), int(window.width)],
             "size_bytes": os.path.getsize(out_path)}
 
@@ -513,8 +607,10 @@ def _clip_raster_impl(
         return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max."}
     if not _is_readable(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
-    if os.path.abspath(input_path) == os.path.abspath(output_path):
+    if _same_path(input_path, output_path):
         return {"error": "output_path no puede ser el archivo de entrada (nunca se sobrescriben originales)."}
+    if not all(math.isfinite(float(v)) for v in bbox):
+        return {"error": "bbox debe contener solo números finitos."}
     try:
         return {"input_path": input_path, "bbox": bbox, "bbox_crs": bbox_crs,
                 **_clip_to_bbox(input_path, output_path, bbox, bbox_crs)}
@@ -584,7 +680,7 @@ async def download_assets(
     return await asyncio.to_thread(_download_assets_impl, assets, output_dir, bbox, bbox_crs, overwrite)
 
 
-_SCL_MASK_DEFAULT = (3, 8, 9, 10, 11)  # sombra, nube media/alta, cirro, nieve/hielo
+_SCL_MASK_DEFAULT = SCL_MASK_CLASSES  # sombra, nube media/alta, cirro (igual que gee_*)
 
 
 def _apply_cloud_mask_impl(
@@ -599,12 +695,10 @@ def _apply_cloud_mask_impl(
     for label, p in (("band_path", band_path), ("scl_path", scl_path)):
         if not _is_readable(p):
             return {"error": f"No existe {label}: {p}"}
-    if os.path.abspath(band_path) == os.path.abspath(output_path):
+    if _same_path(band_path, output_path) or _same_path(scl_path, output_path):
         return {"error": "output_path no puede ser la banda de entrada (nunca se sobrescriben originales)."}
     classes = list(mask_classes) if mask_classes else list(_SCL_MASK_DEFAULT)
     try:
-        from rasterio.enums import Resampling
-
         with rasterio.open(band_path) as b, rasterio.open(scl_path) as s:
             data = b.read(1).astype("float32")
             # SCL viene a 20 m y las bandas a 10 m: remuestreo por vecino más cercano a la grilla de la banda.
@@ -615,8 +709,9 @@ def _apply_cloud_mask_impl(
         profile.update(dtype="float32", count=1, nodata=float("nan"), driver="GTiff")
         profile.pop("photometric", None)
         os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
-        with rasterio.open(output_path, "w", **profile) as dst:
-            dst.write(out, 1)
+        with _atomic_tif(output_path) as part:
+            with rasterio.open(part, "w", **profile) as dst:
+                dst.write(out, 1)
         n = int(masked.size)
         return {
             "output_path": output_path,
@@ -637,9 +732,9 @@ async def apply_cloud_mask(
     """Enmascara nubes/sombras de una banda usando la capa SCL de Sentinel-2 L2A.
 
     `scl_path` es el asset "scl" de la escena (descárgalo con download_assets junto a las
-    bandas). Por defecto enmascara sombra (3), nube media/alta (8, 9), cirro (10) y
-    nieve/hielo (11); los píxeles enmascarados quedan como NaN y no entran en índices ni
-    en detect de cambios. El SCL (20 m) se remuestrea solo a la grilla de la banda.
+    bandas). Por defecto enmascara sombra (3), nube media/alta (8, 9) y cirro (10), igual que
+    gee_composite; añade 11 en `mask_classes` para enmascarar también nieve/hielo. Los píxeles
+    enmascarados quedan como NaN y no entran en índices ni en detección de cambios. El SCL (20 m) se remuestrea solo a la grilla de la banda.
     """
     return await asyncio.to_thread(_apply_cloud_mask_impl, band_path, scl_path, output_path, mask_classes)
 
@@ -650,17 +745,26 @@ def _change_detection_impl(
     err = _deps_error()
     if err:
         return {"error": "No se puede detectar cambios. " + err}
-    if threshold <= 0:
+    if not (math.isfinite(threshold) and threshold > 0):
         return {"error": "threshold debe ser > 0."}
     for label, p in (("before_path", before_path), ("after_path", after_path)):
         if not _is_readable(p):
             return {"error": f"No existe {label}: {p}"}
+    if output_path and (_same_path(output_path, before_path) or _same_path(output_path, after_path)):
+        return {"error": "output_path no puede ser una de las capas de entrada (nunca se sobrescriben originales)."}
     try:
         with rasterio.open(before_path) as b, rasterio.open(after_path) as a:
             if (b.height, b.width) != (a.height, a.width):
                 return {"error": f"Las fechas tienen tamaños distintos: {(b.height, b.width)} vs "
                                  f"{(a.height, a.width)}. Recórtalas con clip_raster usando el mismo bbox."}
+            if (b.crs != a.crs) or not b.transform.almost_equals(a.transform):
+                return {"error": "Las dos fechas no comparten CRS/origen/tamaño de píxel (misma forma pero otra "
+                                 f"grilla: {b.crs} {tuple(b.bounds)} vs {a.crs} {tuple(a.bounds)}). Comparar "
+                                 "píxel a píxel daría cambios falsos: recórtalas con clip_raster usando el mismo bbox."}
             before, after = b.read(1).astype("float32"), a.read(1).astype("float32")
+            # NoData (declarado o por mascara) -> NaN: no cuenta como "pérdida" ni "ganancia".
+            before[b.read_masks(1) == 0] = np.nan
+            after[a.read_masks(1) == 0] = np.nan
             profile = b.profile.copy()
             px_w, px_h = abs(b.transform.a), abs(b.transform.e)
             projected = bool(b.crs and b.crs.is_projected)
@@ -673,15 +777,19 @@ def _change_detection_impl(
         diff = np.where(valid, diff, np.nan).astype("float32")
         classes = np.where(valid, classes, np.nan).astype("float32")
 
-        out_path = output_path or os.path.splitext(after_path if os.path.isfile(after_path) else "cambio")[0] + "_cambio.tif"
+        out_path = output_path or (
+            os.path.splitext(after_path)[0] + "_cambio.tif" if os.path.isfile(after_path)
+            else _default_index_output(after_path, "cambio")
+        )
         profile.update(dtype="float32", count=2, nodata=float("nan"), driver="GTiff")
         profile.pop("photometric", None)
         os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-        with rasterio.open(out_path, "w", **profile) as dst:
-            dst.write(diff, 1)
-            dst.write(classes, 2)
-            dst.set_band_description(1, "diferencia (despues - antes)")
-            dst.set_band_description(2, "clase: -1 perdida, 0 sin cambio, 1 ganancia")
+        with _atomic_tif(out_path) as part:
+            with rasterio.open(part, "w", **profile) as dst:
+                dst.write(diff, 1)
+                dst.write(classes, 2)
+                dst.set_band_description(1, "diferencia (despues - antes)")
+                dst.set_band_description(2, "clase: -1 perdida, 0 sin cambio, 1 ganancia")
 
         n = int(valid.sum())
         loss, gain = int((classes == -1).sum()), int((classes == 1).sum())

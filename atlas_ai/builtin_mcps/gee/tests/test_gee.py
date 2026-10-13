@@ -185,8 +185,12 @@ def _urlopen(payload):
         def __exit__(self, *a):
             return False
 
-        def read(self):
-            return payload
+        def __init__(self):
+            self._data = payload
+
+        def read(self, n=-1):
+            out, self._data = self._data, b""
+            return out
 
     return lambda url, timeout=0: R()
 
@@ -261,3 +265,154 @@ def test_download_directo_sin_zip(tmp_path, monkeypatch):
     monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(b"II*\x00solo-tif"))
     out = gs._download("https://ee.test/x", str(tmp_path / "a" / "b.tif"))
     assert Path(out["output_path"]).read_bytes().startswith(b"II*")
+
+
+# ----------------------------- tanda A: sensor, descarga, S1, sesion -----------------------------
+
+def test_sensor_se_normaliza_en_servidor_y_generador():
+    from atlas_ai.tools import gee_recipes as gr
+    assert gr.normalize_sensor("  Sentinel2 ") == "sentinel2"
+    assert gr.normalize_sensor("ASSET:users/Ana/MiImagen") == "asset:users/Ana/MiImagen"   # el id conserva mayusculas
+    spec = {"sensor": "Sentinel2", "date_start": "2024-01-01", "date_end": "2024-02-01", "index": "NDVI"}
+    pt = {"type": "Point", "coordinates": [0, 0]}
+    assert "COPERNICUS/S2_SR_HARMONIZED" in gr.to_py(spec, pt)
+    assert "users/Ana/MiImagen" in gr.to_js({**spec, "sensor": "ASSET:users/Ana/MiImagen", "index": "",
+                                             "bands": ["b1"]}, pt)
+    with pytest.raises(ValueError, match="Disponibles: .*sentinel2"):
+        gr.to_py({**spec, "sensor": "spot"}, pt)
+    p, err = gs._preset("Sentinel2")
+    assert err is None and p["id"] == "COPERNICUS/S2_SR_HARMONIZED"
+    assert gs._preset("ASSET:users/x/Y")[0]["id"] == "users/x/Y"
+
+
+def test_script_con_sensor_en_mayusculas_y_lang_invalido(monkeypatch):
+    from atlas_ai.tools import gee_recipes as gr
+    monkeypatch.setattr(gr, "_refresh_graph", lambda: None)
+    res = gs._script_impl(BBOX, "2024-01-01", "2024-02-01", "Sentinel2", "", None, "median", 20, True, 0, lang="py")
+    assert "error" not in res and "COPERNICUS" in res["python"]
+    bad = gs._script_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "", None, "median", 20, True, 0, lang="xx")
+    assert "lang" in bad["error"]
+
+
+def test_fetch_lee_el_cuerpo_del_error_y_reintenta_429(monkeypatch):
+    import urllib.error
+    monkeypatch.setattr(gs.time, "sleep", lambda s: None)
+    calls = []
+
+    def opener(url, timeout=0):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 400, "Bad Request", {},
+                                     io.BytesIO(b'{"error":"Total request size must be <= 50331648 bytes"}'))
+
+    with pytest.raises(RuntimeError, match="Total request size"):
+        gs._fetch("https://ee.test/x", opener=opener)
+    assert len(calls) == 1                                                  # 400 no se reintenta
+
+    estado = {"n": 0}
+
+    def flaky(url, timeout=0):
+        estado["n"] += 1
+        if estado["n"] < 3:
+            raise urllib.error.HTTPError(url, 429, "Too Many", {}, io.BytesIO(b"cuota"))
+        return _urlopen(b"ok-data")(url, timeout)
+
+    assert gs._fetch("https://ee.test/x", opener=flaky) == b"ok-data" and estado["n"] == 3
+
+
+def test_fetch_respeta_el_limite_total():
+    with pytest.raises(TimeoutError):
+        gs._fetch("https://ee.test/x", deadline_s=0, opener=_urlopen(b"x"))
+
+
+def test_sentinel1_filtra_modo_iw_y_polarizacion():
+    ee = MagicMock()
+    gs._collection(ee, gs.PRESETS["sentinel1"], "geom", "2024-01-01", "2024-02-01", 30, "DESCENDING")
+    filtros = [c.args for c in ee.Filter.eq.call_args_list] + [c.args for c in ee.Filter.listContains.call_args_list]
+    assert ("instrumentMode", "IW") in filtros
+    assert ("transmitterReceiverPolarisation", "VV") in filtros and ("transmitterReceiverPolarisation", "VH") in filtros
+    assert ("orbitProperties_pass", "DESCENDING") in filtros
+    assert gs._check_orbit("descending") == ("DESCENDING", None)
+    assert gs._check_orbit("lateral")[1]
+
+
+def test_codigo_generado_de_sentinel1_lleva_los_mismos_filtros():
+    from atlas_ai.tools import gee_recipes as gr
+    spec = {"sensor": "sentinel1", "date_start": "2024-01-01", "date_end": "2024-02-01", "bands": ["vv"],
+            "orbit_pass": "ASCENDING"}
+    pt = {"type": "Point", "coordinates": [0, 0]}
+    assert "instrumentMode" in gr.to_js(spec, pt) and "ASCENDING" in gr.to_js(spec, pt)
+    py = gr.to_py(spec, pt)
+    assert "listContains" in py and "ASCENDING" in py
+    import ast
+    ast.parse(py)
+
+
+def test_indice_por_defecto_solo_en_opticos():
+    assert gs._default_index(gs.PRESETS["sentinel2"], "", None) == "ndvi"
+    assert gs._default_index(gs.PRESETS["sentinel1"], "", None) == ""
+    assert gs._default_index(gs.PRESETS["sentinel2"], "", ["red"]) == ""
+    p1 = gs.PRESETS["sentinel1"]
+    assert gs._bands_for(p1, gs._default_index(p1, "", None), None)[1] is None
+
+
+def test_asset_propio_aplica_filtro_de_fechas():
+    from atlas_ai.tools import gee_recipes as gr
+    ee = MagicMock()
+    ee.data.getAsset.return_value = {"type": "IMAGE_COLLECTION"}
+    gs._collection(ee, gr.custom_preset("users/a/b"), "geom", "2024-01-01", "2024-02-01", None)
+    ee.ImageCollection.return_value.filterBounds.return_value.filterDate.assert_called_once_with(
+        "2024-01-01", "2024-02-01")
+
+
+def test_fecha_de_escena_en_utc_y_limit_saneado(monkeypatch):
+    ee, col = _patch_ee(monkeypatch, n=1)
+    lista = [{"system:index": "A", "system:time_start": 1704067200000, "CLOUDY_PIXEL_PERCENTAGE": 1.0}]
+    col.sort.return_value.limit.return_value.toList.return_value.map.return_value.getInfo.return_value = lista
+    res = gs._search_impl(BBOX, "2024-01-01", "2024-01-31", "sentinel2", 30, 0)     # limit 0 -> 50
+    assert res["scenes"][0]["date"] == "2024-01-01"
+    col.sort.return_value.limit.assert_called_with(50)
+    assert gs._clamp_limit(-3, 500, 5000) == 500 and gs._clamp_limit(99999, 500, 5000) == 5000
+
+
+def test_region_geojson_en_utm_da_error_claro():
+    utm = ('{"type":"Polygon","coordinates":[[[450000,8830000],[460000,8830000],[460000,8840000],'
+           '[450000,8830000]]]}')
+    r, err = gs._resolve_region(None, utm, "")
+    assert r is None and "WGS84" in err
+
+
+def test_la_receta_se_guarda_solo_si_la_descarga_funciona(tmp_path, monkeypatch):
+    ee, col = _patch_ee(monkeypatch, n=2)
+    guardadas = []
+    monkeypatch.setattr(gs, "_save_recipe", lambda spec, r, lang=None: guardadas.append(spec) or {"name": "x"})
+
+    def boom(url, path):
+        raise RuntimeError("HTTP 400: boom")
+
+    monkeypatch.setattr(gs, "_download", boom)
+    res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "median",
+                             20, True, 0, str(tmp_path / "a.tif"), False, "")
+    assert "error" in res and guardadas == []
+
+
+def test_get_ee_reinicializa_si_cambia_el_proyecto(tmp_path, monkeypatch):
+    fake = MagicMock()
+    monkeypatch.setitem(sys.modules, "ee", fake)
+    (tmp_path / "cred").write_text("{}")
+    gee_auth.set_project("proyecto-uno-gee")
+    assert gs._get_ee()[0] is fake and fake.Initialize.call_count == 1
+    gs._get_ee()
+    assert fake.Initialize.call_count == 1                                  # cacheado
+    gee_auth.set_project("proyecto-dos-gee")
+    gs._get_ee()
+    assert fake.Initialize.call_count == 2 and fake.Initialize.call_args.kwargs["project"] == "proyecto-dos-gee"
+    fake.data.setDeadline.assert_called()
+
+
+def test_update_config_es_atomico_y_set_script_lang_lo_usa(tmp_path):
+    from atlas_ai.tools import gee_recipes as gr
+    gee_auth.update_config(otro=1)
+    assert gr.set_script_lang("python") == "py"
+    cfg = gee_auth.read_config()
+    assert cfg["script_lang"] == "py" and cfg["otro"] == 1
+    assert not list((tmp_path / "home").glob("*.tmp"))

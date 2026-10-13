@@ -22,6 +22,93 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+# Valor «sin dato» único de todos los GeoTIFF que escribe el módulo LiDAR.
+NODATA = -9999.0
+
+# Tiempo máximo (s) de un pipeline de PDAL; configurable por env ATLAS_PDAL_TIMEOUT o por argumento.
+DEFAULT_TIMEOUT_S = 3600
+
+
+def pdal_timeout(timeout: float | None = None) -> float:
+    """Timeout efectivo: argumento explícito > env ATLAS_PDAL_TIMEOUT > 3600 s."""
+    if timeout is not None and timeout > 0:
+        return float(timeout)
+    try:
+        v = float(os.getenv("ATLAS_PDAL_TIMEOUT", ""))
+        if v > 0:
+            return v
+    except ValueError:
+        pass
+    return float(DEFAULT_TIMEOUT_S)
+
+
+def las_header_problem(path: str) -> str | None:
+    """Revisa SOLO la cabecera binaria de un LAS/LAZ y devuelve el problema (texto) o None si es plausible.
+
+    laspy se CUELGA (bucle de minutos/horas sin poder cancelarse) al abrir un archivo cuya cabecera declara un numero
+    absurdo de VLR, y puede intentar reservar RAM para un conteo de puntos inventado: ambos ocurren con archivos
+    truncados, descargas a medias o un archivo que no es LAS. Esta comprobacion es barata y se hace ANTES de laspy."""
+    import struct
+
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            head = fh.read(375)
+    except OSError as exc:
+        return f"no se puede leer el archivo: {exc}"
+    if size == 0:
+        return "el archivo está vacío (0 bytes)"
+    if len(head) < 227 or head[:4] != b"LASF":
+        return "no es un archivo LAS/LAZ válido (cabecera ausente o corrupta)"
+    header_size, offset_pts, n_vlr = struct.unpack_from("<HII", head, 94)
+    fmt = head[104]
+    rec_len = struct.unpack_from("<H", head, 105)[0]
+    count = struct.unpack_from("<I", head, 107)[0]
+    if not 227 <= header_size <= 375 or header_size > size:
+        return "cabecera LAS corrupta (tamaño de cabecera inválido)"
+    if offset_pts < header_size or offset_pts > size:
+        return "cabecera LAS corrupta o archivo truncado (el inicio de los puntos cae fuera del archivo)"
+    if n_vlr * 54 > offset_pts - header_size:
+        return "cabecera LAS corrupta (número de VLR imposible)"
+    if head[25] >= 4 and header_size >= 375 and len(head) >= 255:        # LAS 1.4: conteo de 64 bits
+        count = struct.unpack_from("<Q", head, 247)[0] or count
+    if not fmt & 0x80 and rec_len and count * rec_len > size - offset_pts:   # sin comprimir: los puntos deben caber
+        return f"archivo truncado o corrupto: declara {count:,} puntos pero no caben en {size:,} bytes"
+    return None
+
+
+def open_las(path: str, *args: Any, **kwargs: Any):
+    """`laspy.open` con la comprobacion de cabecera previa (ValueError claro en vez de colgarse)."""
+    import laspy
+
+    if not args and "mode" not in kwargs:
+        problem = las_header_problem(str(path))
+        if problem:
+            raise ValueError(f"'{path}': {problem}")
+    return laspy.open(path, *args, **kwargs)
+
+
+def read_las(path: str):
+    """`laspy.read` con la comprobacion de cabecera previa."""
+    import laspy
+
+    problem = las_header_problem(str(path))
+    if problem:
+        raise ValueError(f"'{path}': {problem}")
+    return laspy.read(path)
+
+
+def same_file(a: str, b: str) -> bool:
+    """¿Apuntan las dos rutas al MISMO archivo? (abspath + normcase + realpath; samefile si ambos existen)."""
+    try:
+        if os.path.exists(a) and os.path.exists(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(str(p))))  # noqa: E731
+    return norm(a) == norm(b)
+
+
 # Cancelación cooperativa: el Job fija aquí «¿lo detuvo el usuario?». Los hilos (asyncio.to_thread) heredan el
 # contexto, así que run_pipeline y los bucles pesados lo ven sin pasar parámetros.
 cancel_check: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar("lidar_cancel_check", default=None)
@@ -58,32 +145,68 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 _CANDIDATE_DIRS = (
     r"C:\OSGeo4W\bin",
     r"C:\OSGeo4W64\bin",
-    r"C:\Program Files\QGIS 3.40.0\bin",
-    r"C:\Program Files\QGIS 3.34.0\bin",
 )
+_EXE_CACHE: dict[tuple[str, str], str] = {}
 
 
-def find_pdal_exe() -> str | None:
-    """Ruta al ejecutable `pdal`: env ATLAS_PDAL_EXE > PATH > OSGeo4W/QGIS > conda."""
-    env = os.getenv("ATLAS_PDAL_EXE") or os.getenv("PDAL_EXE")
-    if env and Path(env).is_file():
-        return env
-    found = shutil.which("pdal")
-    if found:
-        return found
-    name = "pdal.exe" if os.name == "nt" else "pdal"
-    dirs = list(_CANDIDATE_DIRS)
-    for base in (os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)")):
-        if base and Path(base).is_dir():
-            dirs += [str(p / "bin") for p in Path(base).glob("QGIS*")]
-    for prefix in (os.getenv("CONDA_PREFIX"), str(Path.home() / "miniconda3"), str(Path.home() / "anaconda3")):
+def _exe_from_env(value: str | None, name: str) -> str | None:
+    """`ATLAS_PDAL_EXE`/`PDAL_EXE` puede apuntar al ejecutable o a la carpeta que lo contiene."""
+    if not value:
+        return None
+    p = Path(value.strip().strip('"'))
+    if p.is_file():
+        return str(p)
+    if p.is_dir() and (p / name).is_file():
+        return str(p / name)
+    return None
+
+
+def _candidate_dirs() -> list[str]:
+    """Carpetas donde suele vivir pdal: OSGeo4W/QGIS (glob + variables de entorno) y conda."""
+    dirs: list[str] = list(_CANDIDATE_DIRS)
+    for root in (os.getenv("OSGEO4W_ROOT"), os.getenv("QGIS_PREFIX_PATH")):
+        if root:
+            r = Path(root)
+            dirs += [str(r / "bin"), str(r.parent / "bin") if r.name.lower() == "qgis" else str(r)]
+    bases = [os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)"), "C:\\", os.getenv("SystemDrive", "C:") + "\\"]
+    for base in dict.fromkeys(b for b in bases if b):
+        bp = Path(base)
+        if not bp.is_dir():
+            continue
+        for pat in ("QGIS*", "OSGeo4W*"):
+            try:
+                for p in bp.glob(pat):
+                    dirs += [str(p / "bin"), str(p / "apps" / "qgis" / "bin")]
+            except OSError:
+                continue
+    for prefix in (os.getenv("CONDA_PREFIX"), str(Path.home() / "miniconda3"), str(Path.home() / "anaconda3"),
+                   str(Path.home() / "miniforge3"), str(Path.home() / "mambaforge")):
         if prefix:
             dirs += [str(Path(prefix) / "Library" / "bin"), str(Path(prefix) / "bin")]
-    for d in dirs:
-        candidate = Path(d) / name
-        if candidate.is_file():
-            return str(candidate)
-    return None
+    return list(dict.fromkeys(dirs))
+
+
+def find_pdal_exe(refresh: bool = False) -> str | None:
+    """Ruta al ejecutable `pdal`: env ATLAS_PDAL_EXE (alias PDAL_EXE) > PATH > OSGeo4W/QGIS > conda.
+
+    El hallazgo positivo se cachea (la búsqueda recorre varios directorios); `refresh=True` lo ignora. Los alias de
+    entorno son coherentes: ATLAS_PDAL_EXE manda y, si no es válido, se prueba PDAL_EXE."""
+    name = "pdal.exe" if os.name == "nt" else "pdal"
+    key = (os.getenv("ATLAS_PDAL_EXE") or "", os.getenv("PDAL_EXE") or "")
+    if not refresh:
+        hit = _EXE_CACHE.get(key)
+        if hit and Path(hit).is_file():
+            return hit
+    found = _exe_from_env(key[0], name) or _exe_from_env(key[1], name) or shutil.which("pdal")
+    if not found:
+        for d in _candidate_dirs():
+            candidate = Path(d) / name
+            if candidate.is_file():
+                found = str(candidate)
+                break
+    if found:
+        _EXE_CACHE[key] = found
+    return found
 
 
 def _geo_env(exe: str) -> dict[str, str]:
@@ -113,9 +236,11 @@ def pdal_version(exe: str) -> str:
     return "pdal"
 
 
-def run_pipeline(exe: str, spec: dict[str, Any], timeout: int = 3600) -> dict[str, Any]:
+def run_pipeline(exe: str, spec: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
     """Ejecuta un pipeline y devuelve su metadata. Lanza RuntimeError con el stderr de PDAL si falla y
-    PipelineCancelled (matando el proceso) si el Job se detiene. Corre con prioridad baja para no congelar el equipo."""
+    PipelineCancelled (matando el proceso) si el Job se detiene. Corre con prioridad baja para no congelar el equipo.
+    `timeout` (s): argumento > env ATLAS_PDAL_TIMEOUT > 3600."""
+    timeout = pdal_timeout(timeout)
     with tempfile.TemporaryDirectory(prefix="atlas_pdal_") as tmp:
         pipe = Path(tmp) / "pipeline.json"
         meta = Path(tmp) / "metadata.json"
@@ -129,7 +254,7 @@ def run_pipeline(exe: str, spec: dict[str, Any], timeout: int = 3600) -> dict[st
                 while proc.poll() is None:
                     check_cancel()
                     if time.time() - t0 > timeout:
-                        raise RuntimeError(f"PDAL superó el tiempo máximo ({timeout} s) y se detuvo")
+                        raise RuntimeError(f"PDAL superó el tiempo máximo ({timeout:g} s) y se detuvo (ajusta ATLAS_PDAL_TIMEOUT)")
                     time.sleep(0.3)
             except BaseException:
                 _kill_tree(proc)

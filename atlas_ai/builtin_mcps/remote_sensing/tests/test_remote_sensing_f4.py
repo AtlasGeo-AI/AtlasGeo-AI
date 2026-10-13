@@ -55,7 +55,7 @@ def test_ndvi_por_compute_spectral_index(tmp_path):
     "index,bands,expected",
     [
         ("ndwi", {"green": 0.4, "nir": 0.1}, 0.6),
-        ("nbr", {"nir": 0.5, "swir": 0.1}, 0.6667),
+        ("nbr", {"nir": 0.5, "swir2": 0.1}, 0.6667),
         ("evi", {"nir": 0.5, "red": 0.1, "blue": 0.05}, 2.5 * 0.4 / (0.5 + 0.6 - 0.375 + 1)),
         ("ndre", {"nir": 0.6, "rededge": 0.3}, 0.3333),
     ],
@@ -195,3 +195,79 @@ def test_apply_cloud_mask_clases_personalizadas_y_errores(tmp_path):
     assert res["masked_pixels"] == 3 and res["masked_classes"] == [4]
     assert "sobrescriben" in rs._apply_cloud_mask_impl(band, scl, band)["error"]
     assert "No existe" in rs._apply_cloud_mask_impl(str(tmp_path / "no.tif"), scl, str(tmp_path / "x.tif"))["error"]
+
+
+# ------------------------------------------------------------------ tanda A
+
+
+def test_nbr_usa_swir2_y_no_es_ndmi(tmp_path):
+    nir = _write(tmp_path / "nir.tif", np.full((2, 2), 0.5))
+    swir = _write(tmp_path / "swir.tif", np.full((2, 2), 0.3))
+    swir2 = _write(tmp_path / "swir2.tif", np.full((2, 2), 0.1))
+    nbr = rs._compute_spectral_index_impl("nbr", {"nir": nir, "swir2": swir2, "swir": swir}, str(tmp_path / "nbr.tif"))
+    ndmi = rs._compute_spectral_index_impl("ndmi", {"nir": nir, "swir": swir}, str(tmp_path / "ndmi.tif"))
+    assert nbr["mean"] != ndmi["mean"] and nbr["bands_used"].keys() == {"nir", "swir2"}
+    assert "swir2" in rs._compute_spectral_index_impl("nbr", {"nir": nir, "swir": swir})["error"]
+
+
+def test_compute_index_legado_delega_y_respeta_nodata(tmp_path):
+    import asyncio
+    red_arr = np.full((3, 3), 0.1)
+    red_arr[0, 0] = 0.0
+    nir_arr = np.full((3, 3), 0.5)
+    nir_arr[0, 0] = 0.0                                   # nir+red = 0 -> NoData, no 0 ni inf
+    red = _write(tmp_path / "red.tif", red_arr)
+    nir = _write(tmp_path / "nir.tif", nir_arr)
+    res = asyncio.run(rs.compute_index(red, nir, "ndvi", str(tmp_path / "o.tif")))
+    assert res["nodata_pixel_count"] == 1 and res["mean"] == pytest.approx(0.6667, abs=1e-3)
+    sin_salida = asyncio.run(rs.compute_index(red, nir, "savi"))
+    assert sin_salida["output_path"].endswith("red_savi.tif")
+
+
+def test_salida_por_defecto_de_urls_va_al_perfil(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "home"))
+    out = rs._default_index_output("https://x.test/cogs/B04.tif?sig=abc", "ndvi")
+    assert Path(out).parent == tmp_path / "home" / "remote_sensing" and Path(out).name == "B04_ndvi.tif"
+
+
+def test_download_assets_no_deja_part_ni_tif_a_medias(tmp_path, monkeypatch):
+    src = _write(tmp_path / "src.tif", np.ones((4, 4)))
+    out = tmp_path / "out"
+    res = rs._download_assets_impl({"red": src}, str(out))
+    assert res["downloaded"] == 1 and not list(out.glob("*.part"))
+
+    def boom(*a, **k):
+        raise RuntimeError("corte")
+
+    monkeypatch.setattr(rs.rasterio, "open", boom)
+    bad = rs._download_assets_impl({"nir": src}, str(out))
+    assert bad["assets"]["nir"]["status"] == "error" and not (out / "nir.tif").exists()
+
+
+def test_change_detection_rechaza_otra_grilla_y_respeta_nodata(tmp_path):
+    a = _write(tmp_path / "a.tif", np.ones((4, 4)))
+    b = _write(tmp_path / "b.tif", np.ones((4, 4)), origin=(600000.0, 8600000.0))      # mismo tamaño, otro extent
+    assert "grilla" in rs._change_detection_impl(a, b)["error"]
+    c = _write(tmp_path / "c.tif", np.ones((4, 4)), epsg=32719)
+    assert "grilla" in rs._change_detection_impl(a, c)["error"]
+    # NoData declarado no es pérdida
+    before = np.full((4, 4), 0.6, dtype="float32")
+    after = np.full((4, 4), 0.6, dtype="float32")
+    after[0, :] = -9999.0
+    pb = tmp_path / "nb.tif"
+    pa = tmp_path / "na.tif"
+    for path, arr in ((pb, before), (pa, after)):
+        with rasterio.open(path, "w", driver="GTiff", height=4, width=4, count=1, dtype="float32",
+                           crs="EPSG:32718", transform=from_origin(500000.0, 8600000.0, 10.0, 10.0),
+                           nodata=-9999.0) as dst:
+            dst.write(arr, 1)
+    res = rs._change_detection_impl(str(pb), str(pa), str(tmp_path / "ch.tif"), threshold=0.1)
+    assert res["valid_pixels"] == 12 and res["loss_pct"] == 0.0
+
+
+def test_mascara_scl_por_defecto_es_la_misma_que_gee():
+    from atlas_ai.tools.gee_recipes import SCL_MASK_CLASSES, to_py
+    assert tuple(rs._SCL_MASK_DEFAULT) == SCL_MASK_CLASSES == (3, 8, 9, 10)
+    code = to_py({"sensor": "sentinel2", "date_start": "2024-01-01", "date_end": "2024-02-01", "index": "ndvi"},
+                 {"type": "Point", "coordinates": [0, 0]})
+    assert "scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10))" in code

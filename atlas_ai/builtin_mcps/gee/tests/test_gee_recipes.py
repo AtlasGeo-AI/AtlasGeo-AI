@@ -106,7 +106,7 @@ def test_codigo_python_es_valido_y_js_tiene_lo_esencial():
     assert "ee.Initialize(project='mi-proyecto-gee')" in py and "COPERNICUS/S2_SR_HARMONIZED" in py
     assert "normalizedDifference(['nir', 'red'])" in py and "CLOUDY_PIXEL_PERCENTAGE" in py
     js = gee_recipes.to_js(SPEC, geom, "demo")
-    assert "var region = ee.Geometry(" in js and "Map.addLayer(result" in js and "SCL" in js
+    assert "var REGION = ee.Geometry(" in js and "Map.addLayer(result" in js and "SCL" in js
     assert "Export.image.toDrive" in js and "'sentinel2'" not in js
 
 
@@ -130,8 +130,8 @@ def test_js_generado_tiene_sintaxis_valida(tmp_path):
 
 def test_recetas_guardan_solo_codigo_en_generated_scripts():
     geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
-    saved = gee_recipes.save_recipe(SPEC, geom, region_name="Chontabamba", project="mi-proyecto-gee")
-    assert saved["name"] == "Chontabamba_sentinel2_ndvi_2024-06-01_2024-09-01"
+    saved = gee_recipes.save_recipe(SPEC, geom, region_name="Chontabamba", project="mi-proyecto-gee", lang="both")
+    assert saved["name"] == "gee_sentinel2_ndvi"          # plantilla: sin AOI ni fechas
     assert Path(saved["js"]).is_file() and Path(saved["py"]).is_file()
     assert Path(saved["py"]).parent == gee_recipes.scripts_dir() and Path(saved["py"]).parent.name == "gee"
     assert Path(saved["py"]).parent.parent.name == "generated_scripts"
@@ -182,7 +182,7 @@ def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeyp
     assert res["status"] == "ok" and res["tile_url"].endswith("{z}/{x}/{y}")
     assert res["stats"] == {"mean": 0.6123, "min": -0.02, "max": 0.93} and res["scenes_used"] == 4
     assert res["region"]["features"] == 1 and res["bounds"][0][0] < res["bounds"][1][0]
-    assert res["recipe"].startswith("distritos_Chontabamba_sentinel2_ndvi") and "ee.Geometry" in res["js"]
+    assert res["recipe"] == "gee_sentinel2_ndvi" and "js" not in res
     ast.parse(res["python"])
     assert gee_recipes.list_recipes()[0]["name"] == res["recipe"]
 
@@ -211,7 +211,28 @@ def test_asset_propio_sin_indices_y_con_bandas(tmp_path, monkeypatch):
 def test_script_no_necesita_sesion():
     res = gs._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
                           None, "median", 20, True, 0)
-    assert "var region" in res["js"] and res["recipe"] and "error" not in res
+    assert "python" in res and "js" not in res and res["recipe"] and "error" not in res
+    res = gs._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
+                          None, "median", 20, True, 0, lang="js")
+    assert "var region" in res["js"] and "python" not in res
+    assert gee_recipes.load_recipe(res["recipe"])["js"] and gee_recipes.list_recipes()[0]["langs"] == ["py", "js"]         or gee_recipes.list_recipes()[0]["langs"] == ["js", "py"]
+
+
+def test_el_usuario_elige_el_lenguaje_y_se_indexa_sin_repetir(monkeypatch):
+    indexed = []
+    monkeypatch.setattr(gee_recipes, "_index_in_brain", lambda p, d="": indexed.append(p.name))
+    geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
+    assert gee_recipes.script_lang() == "py"                       # por defecto
+    one = gee_recipes.save_recipe(SPEC, geom, region_name="x")
+    assert "py" in one and "js" not in one and not list(gee_recipes.scripts_dir().glob("*.js"))
+    assert gee_recipes.set_script_lang("javascript") == "js" and gee_recipes.script_lang() == "js"
+    two = gee_recipes.save_recipe({**SPEC, "index": "ndwi"}, geom, region_name="x")
+    assert "js" in two and "py" not in two
+    assert indexed == [Path(one["py"]).name, Path(two["js"]).name]  # cada script quedo indexado en el cerebro
+    again = gee_recipes.save_recipe({**SPEC, "index": "ndwi"}, geom, region_name="x")   # mismo analisis
+    assert again["js"] == two["js"] and len(indexed) == 2            # no se repite ni se re-indexa
+    with pytest.raises(ValueError):
+        gee_recipes.set_script_lang("ruby")
 
 
 def test_script_con_fechas_invalidas():
@@ -336,3 +357,40 @@ def test_region_kmz_se_lee(tmp_path):
     except Exception as exc:  # noqa: BLE001 - GDAL sin driver KML en este entorno
         pytest.skip(f"sin driver KML: {exc}")
     assert info["features"] == 1 and info["bbox"][0] == -75.5
+
+
+def test_otro_aoi_y_otras_fechas_reutilizan_la_misma_plantilla(monkeypatch):
+    """La pregunta del usuario: ¿reutilizar = solo cambiar el AOI? Si: mismo archivo, sin versiones nuevas."""
+    monkeypatch.setattr(gee_recipes, "_index_in_brain", lambda p, d="": None)
+    g1 = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
+    g2 = gee_recipes.bbox_geometry([-76.40, -10.97, -76.32, -10.90])
+    a = gee_recipes.save_recipe(SPEC, g1, region_name="uno", lang="both")
+    b = gee_recipes.save_recipe({**SPEC, "date_start": "2025-01-01", "date_end": "2025-03-01", "scale": 30}, g2,
+                                region_name="dos", lang="both")
+    assert a["name"] == b["name"] and a["py"] == b["py"] and a["js"] == b["js"]
+    files = sorted(p.name for p in gee_recipes.scripts_dir().iterdir() if p.is_file())
+    assert files == ["gee_sentinel2_ndvi.js", "gee_sentinel2_ndvi.py"]            # no se crea nada nuevo
+    assert not (gee_recipes.scripts_dir() / "_versions").exists()                  # ni versiones
+    # El codigo que recibe el usuario para SU zona si lleva sus parametros
+    js = gee_recipes.to_js({**SPEC, "date_start": "2025-01-01"}, g2, "x")
+    assert "-76.4" in js and '"2025-01-01"' in js and "var START" in js
+    # Y otra formula (otro indice) si es otra plantilla
+    c = gee_recipes.save_recipe({**SPEC, "index": "nbr"}, g1, lang="py")
+    assert c["name"] == "gee_sentinel2_nbr"
+
+
+def test_script_path_no_corta_versiones_con_punto():
+    assert gee_recipes._script_path("ndvi_v1.2", "py").name == "ndvi_v1.2.py"
+    assert gee_recipes._script_path("ndvi_v1.2.py", "py").name == "ndvi_v1.2.py"
+    assert gee_recipes._script_path("ndvi.js", "js").name == "ndvi.js"
+    a = gee_recipes.save_script("ndvi_v1.2", "py", "print(1)")
+    b = gee_recipes.save_script("ndvi_v1.3", "py", "print(2)")
+    assert a["name"] != b["name"]
+
+
+def test_lang_invalido_da_400(client):
+    r = client.post("/api/gee/scripts", json={"name": "x", "lang": "both", "code": "print(1)"})
+    assert r.status_code == 400 and "lang" in r.json()["error"]
+    assert client.get("/api/gee/scripts/xx/abc").status_code == 400
+    ok = client.post("/api/gee/scripts", json={"name": "bien", "lang": "python", "code": "print(1)"})
+    assert ok.status_code == 200 and ok.json()["lang"] == "py"
