@@ -67,11 +67,11 @@ def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = ""
     {name, label, type('text'|'select'|'password'), placeholder, options}."""
     inputs = []
     for f in fields:
-        fname = f["name"]
+        fname = esc(f["name"])
         label = f.get("label", fname)
         if f["type"] == "select":
             opts = "".join(
-                f'<option value="{o[0]}">{esc(o[1])}</option>' for o in f["options"]
+                f'<option value="{esc(o[0])}">{esc(o[1])}</option>' for o in f["options"]
             )
             inputs.append(
                 f'<label class="edit-field"><span>{esc(label)}</span>'
@@ -89,7 +89,7 @@ def edit_tpl(kind: str, title: str, fields: list[dict[str, Any]], note: str = ""
                 f'<input name="{fname}" data-edit-field="{fname}" '
                 f'placeholder="{esc(f.get("placeholder", ""))}"></label>'
             )
-    note_html = f'<p class="sub">{note}</p>' if note else ""
+    note_html = f'<p class="sub">{esc(note)}</p>' if note else ""
     return (
         f'<template data-edit-tpl="{esc(kind)}">'
         f'<form data-kind="{esc(kind)}" class="edit-form">{note_html}'

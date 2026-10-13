@@ -13,7 +13,7 @@ import asyncio
 import json
 import re
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
@@ -86,12 +86,12 @@ def _all_log_rows(lines: int) -> list[dict[str, str]]:
 
 
 @router.get("/api/logs")
-async def api_logs(lines: int = 200) -> JSONResponse:
+async def api_logs(lines: int = Query(200, ge=1, le=2000)) -> JSONResponse:
     return JSONResponse({"lines": _all_log_rows(lines), "path": str(logs_dir())})
 
 
 @router.get("/api/logs/stream")
-async def api_logs_stream(lines: int = 60):
+async def api_logs_stream(lines: int = Query(60, ge=1, le=2000)):
     """SSE: cola de logs centralizada (system.log + gateway.log + logs de cada
     MCP). Manda las últimas `lines` de cada archivo y luego las nuevas que se
     vayan escribiendo (poll interno ~0.8 s)."""
@@ -115,9 +115,7 @@ async def _log_stream(lines: int):
                 continue
             prev = sizes.get(path.name, 0)
             if cur < prev:  # rotado/truncado
-                prev = 0
-                sizes[path.name] = cur
-                continue
+                prev = 0  # se relee desde 0: las lineas escritas tras el truncado no se pierden
             if cur > prev:
                 try:
                     with path.open("r", encoding="utf-8", errors="replace") as fh:

@@ -19,7 +19,7 @@ const LIDAR_CLASS_NAMES = {
 };
 const LIDAR_MAX_POINTS = 60000;
 
-const lidarGlobal = { current: localStorage.getItem('lidar.current') || '', pendingOut: '', cache: new Map(),
+const lidarGlobal = { current: (() => { try { return localStorage.getItem('lidar.current') || ''; } catch (e) { return ''; } })(), pendingOut: '', cache: new Map(),
                       cam: { yaw: -0.7, pitch: 0.75, dist: 2.6, panx: 0, pany: 0 }, mode: 'class', zx: 2 };
 let lidarView = null;
 
@@ -300,8 +300,11 @@ async function lidarRefreshFiles(manual, force) {
     return;
   }
   let d;
-  try { d = await api('/api/lidar/files?workspace=' + encodeURIComponent(wsEl.value)); }
+  const wsAsked = wsEl.value;
+  try { d = await api('/api/lidar/files?workspace=' + encodeURIComponent(wsAsked)); }
   catch (e) { if (manual) toast(e.message, true); return; }
+  if (!d || !Array.isArray(d.files)) return;                 // respuesta de error / sin lista
+  if (wsEl.value !== wsAsked) return;                         // se cambio de workspace mientras llegaba: respuesta vieja
   lidarGlobal.trainFiles = d.files; lidarRenderTrainList();
   const known = new Set([...sel.querySelectorAll('option')].map(o => o.value).filter(Boolean));
   const fresh = d.files.filter(f => !known.has(f.path));
@@ -345,7 +348,7 @@ function lidarJobDone(status, error) {
   const usable = status === true || status === 'success' || (status === 'cancelled' && zone && G.zoneDone > 0);
   if (usable && G.pendingOut) {
     G.resultOf.set(src, G.pendingOut);
-    G.current = G.pendingOut; localStorage.setItem('lidar.current', G.current); G.cache.delete(G.current);
+    G.current = G.pendingOut; try { localStorage.setItem('lidar.current', G.current); } catch (e) { /* sin almacenamiento */ } G.cache.delete(G.current);
   }
   G.pendingOut = '';
   lidarRenderZones();
@@ -641,7 +644,7 @@ async function lidarLoadModels() {
 async function lidarSelect(path, quiet) {
   const G = lidarGlobal;
   G.current = path || '';
-  localStorage.setItem('lidar.current', G.current);
+  try { localStorage.setItem('lidar.current', G.current); } catch (e) { /* sin almacenamiento */ }
   const sel = $('#lidar-select');
   if (sel && sel.value !== G.current) {
     if (![...sel.options].some(o => o.value === G.current) && G.current) {
@@ -669,7 +672,10 @@ async function lidarSelect(path, quiet) {
       if (lidarView) { lidarView.data = null; lidarView.dirty = true; }   // no dejar dibujada la nube anterior mientras carga
       d = await api(live ? '/api/lidar/live-preview' : (isDem ? '/api/lidar/dem-preview' : '/api/lidar/preview'), { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: G.current, max_points: LIDAR_MAX_POINTS }) });
-      if (!live && !isDem) G.cache.set(G.current, d);
+      if (!live && !isDem) {
+        G.cache.set(G.current, d);
+        while (G.cache.size > 4) G.cache.delete(G.cache.keys().next().value);   // cada nube trae hasta 60 000 puntos: no acumular
+      }
     }
     if (G.current !== path && path) return;               // el usuario ya eligió otra
     if (!lidarView) return;

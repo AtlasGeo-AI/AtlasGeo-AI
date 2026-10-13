@@ -10,33 +10,83 @@
 
 from __future__ import annotations
 
-import os
+import secrets
+import time
 from pathlib import Path
 
+from atlas_ai.gateway.pathguard import _abs, within_workspace  # noqa: F401  (criterio unico, reexportado)
 from atlas_ai.tools import console
 
 runner = console.JobRunner()
 
 
-def _abs(path: str) -> Path:
-    p = Path(path)
-    return p if p.is_absolute() else (Path.cwd() / p)
+_within = within_workspace   # alias historico (server.py, routes/lidar.py)
 
 
-def _within(path: Path) -> bool:
-    """El path debe vivir dentro de un workspace registrado o del repo."""
-    base = _abs(os.getcwd())
+def clean_path(value: object) -> str:
+    """Ruta recibida en un JSON: siempre str (un numero/lista/dict no debe provocar un 500), sin espacios ni comillas."""
+    if value is None or isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return ""
+    out = str(value).strip().strip('"')
+    return "" if "\x00" in out else out   # un NUL en la ruta rompe resolve()/stat() con ValueError
+
+
+def clamp_int(value: object, default: int, lo: int, hi: int) -> int:
+    """Entero acotado a [lo, hi]; `default` si no es convertible (un tope numerico recibido por la API)."""
     try:
-        path.resolve().relative_to(base)
-        return True
-    except ValueError:
-        pass
-    config = console.AtlasConfig()
-    for w in config.list_workspaces().values():
-        wp = _abs(w["path"])
-        try:
-            path.resolve().relative_to(wp)
-            return True
-        except ValueError:
-            continue
-    return False
+        n = int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(lo, min(hi, n))
+
+
+# ---------------------------------------------------------------------------
+# Rutas elegidas en los selectores nativos y secretos de un solo uso (parse-conn).
+# ---------------------------------------------------------------------------
+_TTL = 600.0
+_PICKED: dict[str, float] = {}
+_SECRETS: dict[str, tuple[float, str]] = {}
+
+
+def _pick_key(path: str | Path) -> str:
+    try:
+        return str(Path(str(path)).resolve()).lower()
+    except (OSError, RuntimeError):
+        return str(path).lower()
+
+
+def _prune(now: float) -> None:
+    for k in [k for k, t in _PICKED.items() if now - t > _TTL]:
+        _PICKED.pop(k, None)
+    for k in [k for k, (t, _) in _SECRETS.items() if now - t > _TTL]:
+        _SECRETS.pop(k, None)
+
+
+def remember_picked(paths: list[str]) -> None:
+    """Los selectores nativos (/api/pick-files) registran lo que el usuario eligio: es la unica
+    forma (ademas de un workspace) de que /api/parse-conn lea un archivo."""
+    now = time.monotonic()
+    _prune(now)
+    for p in paths:
+        _PICKED[_pick_key(p)] = now
+
+
+def consume_picked(path: str | Path) -> bool:
+    """True una sola vez por seleccion nativa (un solo uso)."""
+    _prune(time.monotonic())
+    return _PICKED.pop(_pick_key(path), None) is not None
+
+
+def stash_secret(value: str) -> str:
+    """Guarda un secreto del lado servidor y devuelve una referencia opaca de un solo uso."""
+    now = time.monotonic()
+    _prune(now)
+    ref = secrets.token_urlsafe(16)
+    _SECRETS[ref] = (now, value)
+    return ref
+
+
+def take_secret(ref: str) -> str | None:
+    _prune(time.monotonic())
+    item = _SECRETS.pop(str(ref), None)
+    return item[1] if item else None

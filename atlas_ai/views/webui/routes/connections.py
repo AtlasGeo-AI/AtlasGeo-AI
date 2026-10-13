@@ -14,21 +14,33 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from atlas_ai.views.webui.routes.common import _abs
+from atlas_ai.views.webui.routes.common import _abs, clean_path, consume_picked, stash_secret, within_workspace
 
 router = APIRouter()
 
 
+MAX_CONN_FILE_BYTES = 64 * 1024
+
+
 @router.post("/api/parse-conn")
 async def api_parse_conn(payload: dict[str, Any]) -> JSONResponse:
-    """Lee un archivo de conexión (.pgpass o .ini/.conf/cfg) del computador del
-    usuario y devuelve host/port/dbname/user/password para rellenar el formulario
-    PostGIS. Solo lectura local, nunca escribe credenciales."""
-    raw = (payload.get("path") or "").strip().strip('"')
+    """Lee un archivo de conexión (.pgpass o .ini/.conf/cfg) y devuelve host/port/dbname/user para
+    rellenar el formulario PostGIS. Solo lectura local, nunca escribe credenciales.
+
+    Seguridad: la ruta debe venir de un selector nativo (/api/pick-files, un solo uso) o vivir en un
+    workspace; tope de 64 KB. La contraseña NO viaja al navegador: se guarda del lado servidor y se
+    devuelve `conn_ref` (un solo uso) que /api/action resuelve al registrar la conexion."""
+    raw = clean_path(payload.get("path"))
     path = _abs(raw)
     if not path.is_file():
-        return JSONResponse({"error": f"archivo no encontrado: {path}"}, status_code=404)
+        return JSONResponse({"error": "archivo no encontrado"}, status_code=404)
+    if not (within_workspace(path) or consume_picked(path)):
+        return JSONResponse({"error": "elige el archivo con el selector de archivos de Atlas "
+                                      "(o colócalo dentro de un workspace)"}, status_code=403)
     try:
+        if path.stat().st_size > MAX_CONN_FILE_BYTES:
+            return JSONResponse({"error": "archivo demasiado grande para ser de conexión (máx. 64 KB)"},
+                                status_code=413)
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return JSONResponse({"error": f"{exc}"}, status_code=500)
@@ -43,7 +55,11 @@ async def api_parse_conn(payload: dict[str, Any]) -> JSONResponse:
     if not fields:
         return JSONResponse({"error": "no se encontraron datos de conexión en el archivo"},
                             status_code=400)
-    return JSONResponse({"kind": kind, "fields": fields, "path": str(path)})
+    password = fields.pop("password", "") or ""
+    out: dict[str, Any] = {**fields, "password": "", "password_set": bool(password)}
+    if password:
+        out["conn_ref"] = stash_secret(password)
+    return JSONResponse({"kind": kind, "fields": out, "path": path.name})
 
 
 def _or_def(value: str, default: str) -> str:

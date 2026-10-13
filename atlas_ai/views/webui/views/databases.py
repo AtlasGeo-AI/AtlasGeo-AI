@@ -38,7 +38,7 @@ def render(state: dict[str, Any]) -> str:
             return empty("Sin conexiones PostGIS registradas para el LLM.")
         trs = "".join(
             f"""<tr><td><b>{esc(p['name'])}</b></td><td>{code(p.get('host'))}</td>
-            <td>{p.get('port') or '-'}</td><td>{esc(p.get('user'))}</td>
+            <td>{esc(p.get('port') or '-')}</td><td>{esc(p.get('user'))}</td>
             <td>{code(p.get('dbname'))}</td><td>{pw_badge(p.get('password_set'))}</td>
             <td><div class="row-actions">{edit_btn('edit-postgis', p['name'])}
             <button class="danger sm" data-job="remove-postgis" data-name="{esc(p['name'])}">Quitar</button></div></td></tr>"""
@@ -55,7 +55,7 @@ def render(state: dict[str, Any]) -> str:
     <button class="primary wide" data-pick-dbs data-pick-label="Elegir archivo(s) de BD">
       <span class="big">Elegir archivo(s) de BD</span>
     </button>
-    <small class="sub" style="display:block;margin-top:6px">haz clic y busca en Windows
+    <small class="sub" style="display:block;margin-top:6px">haz clic y busca en tu equipo
       (puedes elegir varios a la vez)</small>
     <div style="margin:12px 0 8px">{filter_input('#tbl-sdbs', 'Filtrar BDs locales…')}</div>
     <div class="wrap-gap">{sdb_rows()}</div></div>

@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import shutil
 import subprocess
@@ -21,8 +20,25 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from atlas_ai.views.webui.routes.common import clean_path, remember_picked
+
 
 router = APIRouter()
+
+# Un solo dialogo nativo a la vez (varios abiertos apilan ventanas y bloquean hilos 5 min).
+_PICK_LOCK = asyncio.Lock()
+
+
+def _busy() -> JSONResponse:
+    return JSONResponse({"error": "ya hay un diálogo de selección abierto; ciérralo o espera"}, status_code=409)
+
+
+def _pick_env(**values: str) -> dict[str, str]:
+    """Entorno del subproceso con title/filter en variables: NUNCA se interpolan en el script."""
+    env = dict(os.environ)
+    for k, v in values.items():
+        env["ATLAS_PICK_" + k.upper()] = v
+    return env
 
 
 @router.get("/api/dirs")
@@ -93,11 +109,11 @@ async def api_dirs(path: str = "") -> JSONResponse:
 @router.post("/api/dirs/mkdir")
 async def api_dirs_mkdir(payload: dict[str, Any]) -> JSONResponse:
     """Crea una subcarpeta dentro de `path` (para el navegador de carpetas)."""
-    raw = (payload.get("path") or "").strip().strip('"')
+    raw = clean_path(payload.get("path"))
     base = Path(raw) if Path(raw).is_absolute() else (Path.cwd() / raw)
     if not base.is_dir():
         return JSONResponse({"error": f"carpeta base no existe: {base}"}, status_code=400)
-    name = (payload.get("name") or "").strip()
+    name = str(payload.get("name") or "").strip() if isinstance(payload.get("name"), (str, int)) else ""
     if not name or any(c in name for c in '/\\:*?"<>|'):
         return JSONResponse({"error": "nombre de carpeta no válido"}, status_code=400)
     target = (base / name).resolve()
@@ -122,11 +138,14 @@ async def api_pick_dir(payload: dict[str, Any]) -> JSONResponse:
     picker = _folder_picker()
     if picker is None:
         return JSONResponse({"error": "unsupported"}, status_code=501)
-    title = (payload.get("title") or "Elegir carpeta").strip()
+    title = str(payload.get("title") or "Elegir carpeta").strip()
+    if _PICK_LOCK.locked():
+        return _busy()
     try:
-        path = await asyncio.get_running_loop().run_in_executor(
-            None, picker, title
-        )
+        async with _PICK_LOCK:
+            path = await asyncio.get_running_loop().run_in_executor(
+                None, picker, title
+            )
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
                             status_code=500)
@@ -157,7 +176,6 @@ def _windows_folder_pick(title: str) -> str | None:
     STA, por eso powershell se lanza con -STA.
     """
 
-    title_json = json.dumps(title)
     csharp = r"""
 using System;
 using System.Runtime.InteropServices;
@@ -245,7 +263,7 @@ namespace AtlasPick
         "Add-Type -TypeDefinition @'\n"
         + csharp
         + "'@\n"
-        + "$p = [AtlasPick.Pick]::ShowFolder(" + title_json + ");"
+        + "$p = [AtlasPick.Pick]::ShowFolder($env:ATLAS_PICK_TITLE);"
         + "[Console]::Write($p);"
         + "Exit"
     )
@@ -253,6 +271,7 @@ namespace AtlasPick
         ["powershell", "-NoProfile", "-STA", "-Command", script],
         capture_output=True,
         timeout=300,
+        env=_pick_env(title=title),
     )
     out = proc.stdout.decode("utf-8", errors="replace").strip()
     return out or None
@@ -311,18 +330,22 @@ async def api_pick_files(payload: dict[str, Any]) -> JSONResponse:
     picker = _files_picker()
     if picker is None:
         return JSONResponse({"error": "unsupported"}, status_code=501)
-    title = (payload.get("title") or "Elegir archivos").strip()
-    filter_spec = (payload.get("filter") or "Todos los archivos|*.*").strip()
+    title = str(payload.get("title") or "Elegir archivos").strip()
+    filter_spec = str(payload.get("filter") or "Todos los archivos|*.*").strip()
     multiselect = bool(payload.get("multiselect", True))
+    if _PICK_LOCK.locked():
+        return _busy()
     try:
-        paths = await asyncio.get_running_loop().run_in_executor(
-            None, picker, title, filter_spec, multiselect
-        )
+        async with _PICK_LOCK:
+            paths = await asyncio.get_running_loop().run_in_executor(
+                None, picker, title, filter_spec, multiselect
+            )
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
                             status_code=500)
     if not paths:
         return JSONResponse({"paths": [], "cancelled": True})
+    remember_picked([str(x) for x in paths])      # habilita /api/parse-conn sobre lo elegido (un solo uso)
     return JSONResponse({"paths": [str(Path(x)).replace("\\", "/") for x in paths],
                          "cancelled": False})
 
@@ -343,28 +366,33 @@ def _windows_files_pick(title: str, filter_spec: str, multiselect: bool) -> list
     """Abre el diálogo NATIVO OpenFileDialog de Windows con multiselección.
     `filter_spec` en formato OpenFileDialog: 'Bases de datos|*.sqlite;*.gpkg|Todos|*.*'."""
 
-    title_json = json.dumps(title)
-    filter_json = json.dumps(filter_spec)
+    script = _windows_files_script(multiselect)
+    proc = subprocess.run(
+        ["powershell", "-NoProfile", "-STA", "-Command", script],
+        capture_output=True,
+        timeout=300,
+        env=_pick_env(title=title, filter=filter_spec),
+    )
+    out = proc.stdout.decode("utf-8", errors="replace")
+    return [p for p in out.splitlines() if p.strip()]
+
+
+def _windows_files_script(multiselect: bool) -> str:
+    """Script PowerShell constante: title/filter se leen de $env:ATLAS_PICK_TITLE/_FILTER (sin interpolar
+    texto del usuario, asi `$(calc)` o un backtick en el titulo no se ejecutan)."""
     ms = "$true" if multiselect else "$false"
-    script = (
+    return (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
         "Add-Type -AssemblyName System.Windows.Forms;"
         "$d = New-Object System.Windows.Forms.OpenFileDialog;"
-        f"$d.Title = {title_json};"
-        f"$d.Filter = {filter_json};"
+        "$d.Title = $env:ATLAS_PICK_TITLE;"
+        "$d.Filter = $env:ATLAS_PICK_FILTER;"
         f"$d.Multiselect = {ms};"
         "$d.CheckFileExists = $true;"
         "$d.RestoreDirectory = $true;"
         "if ($d.ShowDialog() -eq 'OK') { [Console]::Write(($d.FileNames -join [char]10)) } else { [Console]::Write('') };"
         "Exit"
     )
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-STA", "-Command", script],
-        capture_output=True,
-        timeout=300,
-    )
-    out = proc.stdout.decode("utf-8", errors="replace")
-    return [p for p in out.splitlines() if p.strip()]
 
 
 def _macos_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:

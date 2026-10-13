@@ -26,12 +26,12 @@ body{background:var(--bg);position:relative;
     radial-gradient(1px 1px at 20px 20px,rgba(160,170,255,.10) 1px,transparent 0);
   background-size:32px 32px}
 .aurora{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
-.aurora i{position:absolute;width:55vmax;height:55vmax;border-radius:50%;filter:blur(90px);opacity:.34;
-  will-change:transform;animation:drift 26s ease-in-out infinite alternate}
-.aurora i:nth-child(1){background:#6d5bff;left:-18vmax;top:-22vmax}
-.aurora i:nth-child(2){background:#0fb6d6;right:-20vmax;top:6vmax;animation-duration:32s;animation-delay:-8s;opacity:.22}
-.aurora i:nth-child(3){background:#c026d3;left:28vw;bottom:-34vmax;animation-duration:38s;animation-delay:-15s;opacity:.18}
-@keyframes drift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(6vmax,4vmax,0) scale(1.18)}}
+/* Estatica y sin filter:blur — antes eran 3 capas de 55vmax con blur(90px) animadas, que mantenian la GPU
+   al 5 % en reposo (y re-difuminaban el backdrop-filter del sidebar en cada frame). */
+.aurora i{position:absolute;width:55vmax;height:55vmax;border-radius:50%}
+.aurora i:nth-child(1){left:-18vmax;top:-22vmax;background:radial-gradient(closest-side,rgba(109,91,255,.34),transparent)}
+.aurora i:nth-child(2){right:-20vmax;top:6vmax;background:radial-gradient(closest-side,rgba(15,182,214,.22),transparent)}
+.aurora i:nth-child(3){left:28vw;bottom:-34vmax;background:radial-gradient(closest-side,rgba(192,38,211,.18),transparent)}
 aside,.main-wrap,.console-wrap{position:relative;z-index:1}
 aside{position:fixed}
 .console-wrap{position:fixed}
@@ -90,8 +90,7 @@ nav .nav-count:empty{display:none}
 
 /* ---------- Tarjetas: vidrio + foco por cursor + elevación ---------- */
 .card,.kpi{border-radius:var(--r);border:1px solid var(--line);position:relative;overflow:hidden;
-  background:linear-gradient(160deg,rgba(24,29,58,.78),rgba(13,16,34,.78));
-  backdrop-filter:blur(14px);
+  background:linear-gradient(160deg,rgba(24,29,58,.9),rgba(13,16,34,.9));   /* sin backdrop-filter: costaba GPU en cada tarjeta (y en la del mapa) */
   transition:transform .35s var(--ease),border-color .35s var(--ease),box-shadow .35s var(--ease)}
 .card::after,.kpi::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;opacity:0;
   background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(157,140,255,.16),transparent 55%);

@@ -38,6 +38,7 @@ def render(state: dict[str, Any]) -> str:
         trs = "".join(
             f"""<tr><td><b>{esc(w['name'])}</b></td><td>{code(w.get('path'))}</td>
             <td class="mono">{esc(counts_str(w.get('counts')))}</td>
+            <td>{esc(w.get('utm_zone') or '—')}</td>
             <td>{esc(w.get('scanned_at') or '-')}</td>
             <td>{active_cell(w)}</td>
             <td><div class="row-actions">
@@ -49,7 +50,7 @@ def render(state: dict[str, Any]) -> str:
             </div></td></tr>"""
             for w in wss
         )
-        return (f'<table id="tbl-workspaces"><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th>'
+        return (f'<table id="tbl-workspaces"><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th><th>UTM</th>'
                 f'<th>Escaneado</th><th>Estado</th><th>Acciones</th></tr>{trs}</table>')
 
     actives = state.get("active_workspaces") or []
@@ -74,6 +75,17 @@ def render(state: dict[str, Any]) -> str:
         <small>haz clic para buscar dónde guardarla en tu computador</small>
       </div>
       <input type="hidden" name="path" id="ws-create-path">
+      <label class="edit-field"><span>Zona UTM de trabajo <b>(obligatoria)</b></span>
+        <input name="utm_zone" list="utm-zones" placeholder="ej. 18S  ·  17N  ·  EPSG:32718" required></label>
+      <datalist id="utm-zones">
+        <option value="17S">Perú oeste / Ecuador (WGS84 UTM 17 Sur · EPSG:32717)</option>
+        <option value="18S">Perú centro (WGS84 UTM 18 Sur · EPSG:32718)</option>
+        <option value="19S">Perú este / Bolivia / Chile (WGS84 UTM 19 Sur · EPSG:32719)</option>
+        <option value="20S">Bolivia / Brasil oeste (EPSG:32720)</option>
+        <option value="17N">Colombia oeste / Ecuador norte (EPSG:32617)</option>
+        <option value="18N">Colombia (EPSG:32618)</option>
+        <option value="19N">Venezuela oeste (EPSG:32619)</option>
+      </datalist>
       <button class="primary">Crear espacio de trabajo</button>
       <input type="hidden" name="create" value="1">
     </form>
@@ -82,6 +94,8 @@ def render(state: dict[str, Any]) -> str:
   <div class="card"><h3>Registrar carpeta existente</h3>
     <p class="sub">¿Ya tienes la carpeta (te la compartieron o ya existe), con o sin mapeo?
       Elígela y Atlas crea su <code>.atlas/</code> en su lugar y la registra con el nombre de la carpeta.</p>
+    <label class="edit-field"><span>Zona UTM de trabajo <b>(obligatoria)</b></span>
+      <input id="ws-map-utm" list="utm-zones" placeholder="ej. 18S  ·  17N  ·  EPSG:32718" required></label>
     <div class="dropzone" data-pick-map data-pick-label="Buscar carpeta y mapear">
       <div class="big">Elegir carpeta</div>
       <small>haz clic para buscar tu carpeta de workspace</small>
@@ -95,5 +109,6 @@ def render(state: dict[str, Any]) -> str:
   <div class="wrap-gap">{rows()}</div></div>
 {edit_tpl('edit-workspace', 'Guardar cambios', [
     {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre del workspace"},
-], note="Renombra el workspace en el registro. La ruta y el catálogo se mantienen.")}
+    {"name": "utm_zone", "label": "Zona UTM (opcional)", "type": "text", "placeholder": "18S, 17N o EPSG:32718"},
+], note="Renombra el workspace y/o define su zona UTM de trabajo. La ruta y el catálogo se mantienen.")}
 """

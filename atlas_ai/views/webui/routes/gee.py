@@ -181,7 +181,31 @@ async def api_gee_asset(payload: dict[str, Any]) -> JSONResponse:
 # ------------------------------- codigo guardado (JS/Python; se guarda, no se ejecuta) -------------------------------
 
 def _lang(v: Any) -> str:
-    return "py" if str(v).lower() in ("py", "python") else "js"
+    """'py' | 'js'. ValueError si no es ninguno (antes `both`/basura caian en js sin avisar)."""
+    s = str(v or "").strip().lower()
+    if s in ("py", "python"):
+        return "py"
+    if s in ("js", "javascript"):
+        return "js"
+    raise ValueError("lang debe ser 'py' o 'js'")
+
+
+@router.get("/api/gee/prefs")
+async def api_gee_prefs() -> JSONResponse:
+    from atlas_ai.tools import gee_recipes
+
+    return JSONResponse({"script_lang": gee_recipes.script_lang()})
+
+
+@router.post("/api/gee/prefs")
+async def api_gee_prefs_set(payload: dict[str, Any]) -> JSONResponse:
+    """Lenguaje en el que Atlas guarda el codigo GEE que genera el LLM: py | js | both."""
+    from atlas_ai.tools import gee_recipes
+
+    try:
+        return JSONResponse({"status": "ok", "script_lang": gee_recipes.set_script_lang(str(payload.get("script_lang") or ""))})
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 @router.get("/api/gee/scripts")
@@ -196,7 +220,11 @@ async def api_gee_script_get(lang: str, name: str) -> JSONResponse:
     from atlas_ai.tools import gee_recipes
 
     try:
-        return JSONResponse(gee_recipes.load_script(name, _lang(lang)))
+        lg = _lang(lang)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    try:
+        return JSONResponse(gee_recipes.load_script(name, lg))
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
 
@@ -208,7 +236,7 @@ async def api_gee_script_save(payload: dict[str, Any]) -> JSONResponse:
 
     try:
         res = gee_recipes.save_script(str(payload.get("name") or ""), _lang(payload.get("lang")),
-                                      str(payload.get("code") or ""))
+                                      str(payload.get("code") or ""))   # _lang invalido -> 400
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"status": "ok", **res})
@@ -218,5 +246,8 @@ async def api_gee_script_save(payload: dict[str, Any]) -> JSONResponse:
 async def api_gee_script_delete(lang: str, name: str) -> JSONResponse:
     from atlas_ai.tools import gee_recipes
 
-    ok = gee_recipes.delete_script(name, _lang(lang))
+    try:
+        ok = gee_recipes.delete_script(name, _lang(lang))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"status": "ok"} if ok else {"error": "no existe"}, status_code=200 if ok else 404)
