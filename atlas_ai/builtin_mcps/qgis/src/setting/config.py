@@ -1,3 +1,5 @@
+import json
+import logging
 import os
 import struct
 from pathlib import Path
@@ -6,6 +8,7 @@ from atlas_ai.paths import (
     generated_scripts_dir,
     logs_dir,
     repo_root,
+    user_home,
     user_skills_dir,
 )
 
@@ -26,17 +29,67 @@ GENERATED_SCRIPTS_PATH = Path(os.getenv("SCRIPTS_PATH", str(generated_scripts_di
 PATH_SKILLS = os.getenv("SKILLS_PATH", str(_repo_root / "atlas_ai" / "builtin_skills"))
 USER_SKILLS_PATH = str(user_skills_dir())
 
-# Rutas de conexiÃ³n a Memoria y Conocimiento
-OBSIDIAN_VAULT_PATH = os.getenv("OBSIDIAN_VAULT_PATH", str(_repo_root / "obsidian"))
+
+
+def _env_number(name: str, default, cast=int):
+    """Lee una variable numerica del entorno; si no es valida usa `default` y avisa (nunca rompe el import)."""
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return cast(str(raw).strip())
+    except ValueError:
+        logging.getLogger("qgis.config").warning(
+            "%s=%r no es un numero valido; se usa %r", name, raw, default
+        )
+        return default
+
 
 # Static constants
-RECV_CHUNK_SIZE = 65536
-TIMEOUT_DEFAULT = 30
-
-RECV_CHUNK_SIZE = 65536
-MAX_MESSAGE_SIZE = 10 * 1024 * 1024
 HEADER_STRUCT = struct.Struct(">I")
 
 # Environment Variables (Configurable settings)
-PORT = int(os.environ.get("QGIS_MCP_PORT", 9876))
+PORT = _env_number("QGIS_MCP_PORT", 9876)
 HOST = os.environ.get("QGIS_MCP_HOST", "localhost")
+# Segundos de espera de una respuesta (comandos rapidos) y de comandos largos (run_processing, execute_code...)
+TIMEOUT_DEFAULT = _env_number("QGIS_MCP_TIMEOUT", 30.0, float)
+TIMEOUT_LONG = max(TIMEOUT_DEFAULT, _env_number("QGIS_MCP_TIMEOUT_LONG", 600.0, float))
+
+# --- Autenticacion y puerto compartidos con el plugin (un solo origen de verdad) -------------------------
+# El plugin genera el token la primera vez y escribe puerto y token en ~/.atlasai (user_home()).
+def token_file() -> Path:
+    return user_home() / "qgis_mcp_token"
+
+
+def port_file() -> Path:
+    return user_home() / "qgis_mcp.json"
+
+
+def auth_enabled() -> bool:
+    """QGIS_MCP_AUTH=0 desactiva el handshake (solo para depurar; debe coincidir con el entorno de QGIS)."""
+    return os.environ.get("QGIS_MCP_AUTH", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def read_token() -> str:
+    """Token del handshake: variable QGIS_MCP_TOKEN o el archivo que escribe el plugin ('' si no existe)."""
+    env = os.environ.get("QGIS_MCP_TOKEN", "").strip()
+    if env:
+        return env
+    try:
+        return token_file().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def resolve_port() -> int:
+    """Puerto del plugin: QGIS_MCP_PORT si esta definido; si no, el que el plugin escribio; si no, 9876."""
+    if str(os.environ.get("QGIS_MCP_PORT", "")).strip():
+        return PORT
+    try:
+        data = json.loads(port_file().read_text(encoding="utf-8"))
+        port = int(data.get("port"))
+        if 1 <= port <= 65535:
+            return port
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return PORT

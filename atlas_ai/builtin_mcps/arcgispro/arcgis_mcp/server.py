@@ -6,13 +6,16 @@ subprocess separado (``worker.py``, Layer B) lanzado con el interprete de
 ``ARCPY_PYTHON_PATH`` (la instalacion de ArcGIS Pro). Por eso este archivo se
 puede importar en cualquier maquina, con o sin ArcGIS Pro instalado.
 
-Catalogo de tools:
+Catalogo de tools (27):
 
-1. ``run_arcpy_tool``       -- dispatcher generico: arcpy.<toolbox>.<tool_name>(**params).
-2. ``list_arcpy_toolboxes`` -- descubrimiento: explora arcpy con dir() antes de invocar (1).
-3. Tools curadas de alto valor: create_feature_class, copy_dataset,
-   delete_dataset, buffer_features, clip_features, project_features,
+1. Escape hatch y descubrimiento: ``run_arcpy_tool`` (arcpy.<toolbox>.<tool_name>(**params)),
+   ``list_arcpy_toolboxes`` (nombres/miembros con ``prefix``/``limit``) y ``search_arcpy_tools``.
+2. Curadas de datos (worker headless): create_feature_class, copy_dataset, delete_dataset, buffer_features,
+   clip_features, project_features, define_raster_projection, georeference_raster, repair_data_sources,
    list_map_layers, export_layout.
+3. Puente en vivo con el add-in (sesion abierta de Pro): load_layers_in_arcgis, arcgis_bridge_status,
+   zoom_to_layer, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout,
+   add_map_surround, add_layout_text, add_map_grid, close_arcgis_pro.
 4. ``health_check`` / ``ping_arcpy`` -- verificacion de disponibilidad.
 
 Variables de entorno:
@@ -22,13 +25,19 @@ Variables de entorno:
 * ``ARCGIS_MCP_ALLOWED_ROOTS`` -- raices permitidas para rutas de archivo
   (separadas por os.pathsep). Sin esta variable, PathGuard rechaza toda
   ruta (fail-closed).
+* ``ARCGIS_MCP_EXTRA_TOOLBOXES`` -- toolboxes adicionales (coma) a la lista permitida de ``run_arcpy_tool``.
+* ``ATLAS_ARCGIS_LIVE_MAX_WAIT`` -- tope (s) de espera de respuesta del puente en vivo (defecto 300).
+* ``ATLAS_ARCGIS_DEFAULT_PROJECT`` -- .aprx por defecto del modo "project" (si no, la unica raiz permitida o la raiz
+  del workspace activo de Atlas).
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
+import time
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -62,7 +71,16 @@ mcp = FastMCP(
     ),
 )
 
-_DESTRUCTIVE_HINTS = ("delete", "overwrite", "truncate", "drop", "remove", "erase", "purge")
+_DESTRUCTIVE_HINTS = (
+    "delete", "overwrite", "truncate", "drop", "remove", "erase", "purge", "rename", "append", "alter", "compact",
+)
+# Toolboxes de arcpy que run_arcpy_tool puede invocar (el resto, p. ej. `os` reexportado, se rechaza).
+_ALLOWED_TOOLBOXES = frozenset({
+    "management", "analysis", "conversion", "sa", "3d", "cartography", "mp", "da", "ia", "lr", "na", "stats",
+    "topographic", "geocoding", "edit", "geometry", "intelligence", "defense", "parcel", "reports", "ga", "gapro",
+    "server", "agolservices", "nax", "sfa", "geoprocessing", "aviation", "maritime",
+})
+_MERGE_OUTPUT_KEYS = ("out", "output")
 
 _path_guard_singleton: PathGuard | None = None
 
@@ -74,9 +92,73 @@ def _path_guard() -> PathGuard:
     return _path_guard_singleton
 
 
-def _looks_destructive(tool_name: str) -> bool:
+def _allowed_toolboxes() -> frozenset[str]:
+    extra = {t.strip().lower() for t in os.getenv("ARCGIS_MCP_EXTRA_TOOLBOXES", "").split(",") if t.strip()}
+    return _ALLOWED_TOOLBOXES | extra
+
+
+_PATH_STRONG_RE = re.compile(r"^[A-Za-z]:[\\/]|^\\\\|\.(gdb|shp|gpkg|sqlite|mdb|aprx|lyrx|tif|tiff|img|jp2|las|laz|lasd|csv|dbf|xlsx?|json|geojson|kml|kmz)\b", re.I)
+_PATH_WEAK_BAD_RE = re.compile(r"[\s'\"=<>()]")
+_IN_MEMORY_RE = re.compile(r"^(in_memory|memory)([\\/]|$)", re.I)
+
+
+def _looks_like_path(value: str) -> bool:
+    """Heuristica: ¿este str parece una ruta de archivo/geodatabase? (para pasarlo por PathGuard)."""
+    v = value.strip()
+    if len(v) > 1024:
+        # Una ruta absurdamente larga NO queda libre de validacion (relleno + ``..\`` para escapar de la raiz): si
+        # arranca como ruta absoluta/UNC se valida (y se rechazara). El resto es texto largo (SQL, descripciones).
+        return bool(re.match(r"^[A-Za-z]:[\\/]|^\\\\", v))
+    if not v or _IN_MEMORY_RE.match(v):
+        return False
+    if _PATH_STRONG_RE.search(v):
+        return True
+    if "\\" in v:
+        return not re.search(r"[=<>']", v)
+    if "/" in v:
+        return not _PATH_WEAK_BAD_RE.search(v)
+    return False
+
+
+def _iter_path_values(value: Any):
+    """Cada str de `value` (recursivo en listas/dicts; partido por ';') que parece una ruta."""
+    if isinstance(value, str):
+        if ";" in value:      # lista de rutas: se valida cada una (la cadena entera podria colarse bajo una raiz)
+            for part in value.split(";"):
+                if _looks_like_path(part):
+                    yield part.strip()
+        elif _looks_like_path(value):
+            yield value
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from _iter_path_values(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _iter_path_values(item)
+
+
+def _looks_destructive(tool_name: str, params: dict[str, Any] | None = None) -> bool:
+    """Nombre con Delete*/Truncate*/Rename/Append/... o Merge cuya salida ya existe en disco."""
     lowered = (tool_name or "").lower()
-    return any(hint in lowered for hint in _DESTRUCTIVE_HINTS)
+    if any(hint in lowered for hint in _DESTRUCTIVE_HINTS):
+        return True
+    # `code_block` ejecuta Python arbitrario dentro de arcpy (CalculateField...): nunca sin confirmacion explicita.
+    if params and any(str(k).lower() == "code_block" and isinstance(v, str) and v.strip() for k, v in params.items()):
+        return True
+    if "merge" in lowered and params:
+        for key, value in params.items():
+            if isinstance(value, str) and str(key).lower().startswith(_MERGE_OUTPUT_KEYS) and os.path.exists(value):
+                return True
+    return False
+
+
+def _live_wait(timeout: float) -> float:
+    """Espera real por el puente: la pedida por el llamador, con tope por entorno (ATLAS_ARCGIS_LIVE_MAX_WAIT)."""
+    try:
+        cap = float(os.getenv("ATLAS_ARCGIS_LIVE_MAX_WAIT", "300"))
+    except ValueError:
+        cap = 300.0
+    return max(1.0, min(float(timeout), cap if cap > 0 else 300.0))
 
 
 async def _call_worker(action: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -134,6 +216,7 @@ async def run_arcpy_tool(
     path_params: list[str] | None = None,
     confirm: bool = False,
     timeout: float = 300.0,
+    extensions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Despacha cualquier funcion de arcpy: ``arcpy.<toolbox>.<tool_name>(**params)``.
 
@@ -146,12 +229,24 @@ async def run_arcpy_tool(
       declare aqui no pasa por PathGuard: declara siempre las rutas de
       entrada/salida relevantes.
     * Si ``tool_name`` contiene una palabra que sugiere una operacion
-      destructiva (delete/overwrite/truncate/drop/remove/erase/purge), se
-      exige ``confirm=true``; de lo contrario la llamada se rechaza.
+      destructiva (delete/overwrite/truncate/drop/remove/erase/purge/rename/append, o Merge sobre una salida
+      que ya existe), se exige ``confirm=true``; de lo contrario la llamada se rechaza.
+    * ``toolbox`` debe ser uno de los toolboxes de arcpy permitidos (management, analysis, conversion, sa, 3d,
+      cartography, mp, da, ia, lr, na, stats, topographic, geocoding, ...).
+    * TODO valor de ``params`` que parezca una ruta (con ``\\``, ``/``, ``.gdb``, ``.shp``, ``C:``...) se valida
+      contra PathGuard, este o no en ``path_params``.
+    * ``extensions``: licencias a reservar (ej. ["Spatial"]); se deducen del toolbox (sa->Spatial, 3d->3D,
+      ia->ImageAnalyst) y se devuelven al terminar. El resultado incluye ``messages`` (arcpy.GetMessages()).
     * Usa ``list_arcpy_toolboxes`` primero para descubrir el ``toolbox`` y
       ``tool_name`` exactos antes de invocar esto a ciegas.
     """
-    if _looks_destructive(tool_name) and not confirm:
+    if str(toolbox).strip().lower() not in _allowed_toolboxes():
+        return {
+            "status": "error",
+            "error_type": "ToolboxNotAllowed",
+            "message": f"El toolbox {toolbox!r} no esta permitido. Permitidos: {sorted(_allowed_toolboxes())}.",
+        }
+    if _looks_destructive(tool_name, params) and not confirm:
         return {
             "status": "confirmation_required",
             "message": (
@@ -170,27 +265,38 @@ async def run_arcpy_tool(
     try:
         for key, raw_value in resolve_paths.items():
             raw_params[key] = None if raw_value is None else str(guard.resolve(raw_value))
+        # Defensa en profundidad: cualquier otro valor que parezca ruta debe caer dentro de las raices permitidas.
+        for key, value in raw_params.items():
+            if key in resolve_paths:
+                continue
+            for candidate in _iter_path_values(value):
+                guard.resolve(candidate)
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
 
-    return await _call_worker(
-        "run_generic_tool",
-        {"toolbox": toolbox, "tool_name": tool_name, "params": raw_params},
-        timeout,
-    )
+    job: dict[str, Any] = {"toolbox": toolbox, "tool_name": tool_name, "params": raw_params}
+    if extensions:
+        job["extensions"] = [str(e) for e in extensions]
+    return await _call_worker("run_generic_tool", job, timeout)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-async def list_arcpy_toolboxes(toolbox: str | None = None, timeout: float = 60.0) -> dict[str, Any]:
+async def list_arcpy_toolboxes(
+    toolbox: str | None = None, prefix: str | None = None, limit: int = 0, timeout: float = 60.0
+) -> dict[str, Any]:
     """Explora los modulos/funciones disponibles de arcpy con ``dir()``.
 
-    * Sin ``toolbox``: lista los submodulos de primer nivel de arcpy
+    * Sin ``toolbox``: SOLO los nombres de los toolboxes de primer nivel de arcpy
       (management, analysis, sa, mp, ...).
     * Con ``toolbox`` (ej. "management"): lista las funciones/tools de ese
       submodulo. Usa el resultado como fuente de ``tool_name`` para
       ``run_arcpy_tool``.
+    * ``prefix``: solo nombres que empiecen asi (ej. "Buffer"); ``limit``: maximo de nombres (0 = todos). La
+      respuesta trae ``total`` y ``truncated``. Para buscar por texto usa ``search_arcpy_tools``.
     """
-    return await _call_worker("list_toolbox_members", {"toolbox": toolbox}, timeout)
+    return await _call_worker(
+        "list_toolbox_members", {"toolbox": toolbox, "prefix": prefix, "limit": int(limit or 0)}, timeout
+    )
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -366,6 +472,15 @@ async def repair_data_sources(
         resolved_new = str(guard.resolve(new_path))
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    # Editar en disco un .aprx que Pro tiene abierto se pisa con su proximo guardado (o corrompe el cambio).
+    for session in live_bridge.sessions():
+        if _same_path(session.get("project"), resolved_project):
+            return {
+                "status": "error", "error_type": "ProjectOpenInPro", "pid": session.get("pid"),
+                "message": f"El proyecto '{resolved_project}' esta abierto en ArcGIS Pro (pid {session.get('pid')}): "
+                           "reparar el archivo en disco entraria en conflicto con la sesion. Cierra el proyecto en Pro "
+                           "(close_arcgis_pro con save=true, o desde Pro) y repite.",
+            }
     return await _call_worker(
         "curated:repair_data_sources",
         {"project_path": resolved_project, "old_path": old_path, "new_path": resolved_new},
@@ -415,21 +530,86 @@ async def export_layout(
 _INSTALL_HINT = "Instala el puente en vivo con `atlas-ai arcgis install-addin` y reinicia ArcGIS Pro."
 
 
+def _same_path(a: Any, b: Any) -> bool:
+    if not a or not b:
+        return False
+    return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
+
+
+def _active_workspace_root(roots: tuple) -> str | None:
+    """Carpeta del primer workspace ACTIVO de Atlas que cae dentro de las raices permitidas (None si no hay)."""
+    try:
+        from atlas_ai.tools.config_store import AtlasConfig
+
+        cfg = AtlasConfig()
+        workspaces = cfg.list_workspaces()
+        for name in cfg.get_active_workspaces():
+            path = str((workspaces.get(name) or {}).get("path", "")).strip()
+            if not path:
+                continue
+            for root in roots:
+                if _same_path(path, root) or os.path.normcase(os.path.abspath(path)).startswith(
+                        os.path.normcase(str(root)) + os.sep):
+                    return path
+    except Exception:  # noqa: BLE001 - sin paquete atlas_ai o sin config: se usa otra regla
+        pass
+    return None
+
+
 def _default_project_path() -> str:
+    """.aprx por defecto del modo project, de forma DETERMINISTA: env ATLAS_ARCGIS_DEFAULT_PROJECT; si no, la unica
+    raiz permitida; si hay varias, la carpeta del workspace activo. Con varias raices y sin workspace activo se
+    pide project_path explicito (antes se tomaba roots[0], que dependia del orden de registro)."""
+    explicit = os.getenv("ATLAS_ARCGIS_DEFAULT_PROJECT", "").strip()
+    if explicit:
+        return explicit
     guard = _path_guard()
     if not guard.is_configured():
         raise PathAccessError("No hay raices permitidas: define ARCGIS_MCP_ALLOWED_ROOTS o registra un workspace.")
-    return str(guard.roots[0] / "AtlasAI" / "AtlasAI.aprx")
+    base = None
+    if len(guard.roots) == 1:
+        base = str(guard.roots[0])
+    else:
+        base = _active_workspace_root(guard.roots)
+    if base is None:
+        raise PathAccessError(
+            "Hay varias raices permitidas y ningun workspace activo: indica project_path (ruta del .aprx) "
+            "o define ATLAS_ARCGIS_DEFAULT_PROJECT."
+        )
+    return os.path.join(base, "AtlasAI", "AtlasAI.aprx")
+
+
+def _pro_running() -> bool:
+    """True si hay un proceso ArcGISPro.exe en marcha (con o sin el add-in)."""
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import subprocess
+
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq ArcGISPro.exe", "/NH", "/FO", "CSV"],
+            capture_output=True, text=True, timeout=10, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+        return "arcgispro.exe" in out.lower()
+    except Exception:  # noqa: BLE001 - si no se puede saber, se asume que no hay
+        return False
 
 
 def _open_in_pro(project_path: str) -> dict[str, Any]:
+    """Abre el .aprx en Pro, salvo que ya haya una instancia: ``os.startfile`` lanzaria una SEGUNDA instancia por
+    llamada. Siempre devuelve la ruta para que el usuario lo abra a mano."""
     if not hasattr(os, "startfile"):
-        return {"opened": False, "reason": "solo disponible en Windows"}
+        return {"opened": False, "path": project_path, "reason": "solo disponible en Windows"}
+    if _pro_running():
+        return {"opened": False, "path": project_path,
+                "reason": "ArcGIS Pro ya esta abierto (sin el puente activo): no se lanza otra instancia. "
+                          "Abre el proyecto desde Pro: " + project_path}
     try:
         os.startfile(project_path)  # type: ignore[attr-defined]
-        return {"opened": True}
+        return {"opened": True, "path": project_path}
     except OSError as exc:
-        return {"opened": False, "reason": str(exc)}
+        return {"opened": False, "path": project_path, "reason": str(exc)}
 
 
 _CONTAINER_HINTS = (".gpkg", ".gdb", ".sqlite", ".mdb")
@@ -456,11 +636,14 @@ async def _resolve_datasets(paths: list[str], layer_names: list[str] | None) -> 
 
 async def _send_live(resolved: list[str], map_name: str | None, layer_names: list[str] | None, wait: float,
                      pre_errors: list[dict] | None = None, pid: int | None = None) -> dict[str, Any]:
-    request_id = live_bridge.submit(resolved, map_name, layer_names, pid=pid)
+    request_id = live_bridge.submit(resolved, map_name, layer_names, pid=pid, ttl=wait)
     result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
     if result is None:
-        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id,
-                "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado o cerrado). La peticion sigue en cola."}
+        cancelled = live_bridge.cancel(request_id)
+        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id, "cancelled": cancelled,
+                "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado o cerrado). "
+                           + ("La peticion se cancelo: no se ejecutara mas tarde." if cancelled else
+                              "Pro ya la habia tomado: puede terminar de aplicarse (comprueba el mapa antes de repetirla).")}
     result["errors"] = list(pre_errors or []) + list(result.get("errors", []))
     ok = bool(result.get("added"))
     return {"status": "ok" if ok else "error", "mode": "live", "result": result,
@@ -482,7 +665,8 @@ async def load_layers_in_arcgis(
 
     `mode="auto"` (defecto): si el add-in Atlas AI Bridge esta activo en un Pro abierto, las capas entran al mapa
     ACTIVO de esa sesion (sin proyectos). Si no, se escribe un proyecto `.aprx` (`project_path`, o
-    `<primera raiz>/AtlasAI/AtlasAI.aprx`, creado en blanco si no existe) y se abre en Pro.
+    `AtlasAI/AtlasAI.aprx` dentro del workspace activo / unica raiz permitida; creado en blanco si no existe) y se
+    abre en Pro, salvo que Pro ya este abierto (entonces solo se devuelve la ruta).
     `mode="live"` exige el puente; `mode="project"` fuerza el .aprx. Las rutas deben estar en un workspace
     registrado en Atlas (o en ARCGIS_MCP_ALLOWED_ROOTS). Si hay varias sesiones de Pro abiertas se usa la mas antigua con
     proyecto; `session_pid` elige otra (ver arcgis_bridge_status).
@@ -505,7 +689,7 @@ async def load_layers_in_arcgis(
         if not live_paths:
             return {"status": "error", "error_type": "NoValidDatasets",
                     "message": "; ".join(e["error"] for e in pre_errors) or "No hay datasets que cargar."}
-        return await _send_live(live_paths, map_name, live_names, wait=min(timeout, 60.0), pre_errors=pre_errors, pid=target["pid"])
+        return await _send_live(live_paths, map_name, live_names, wait=_live_wait(timeout), pre_errors=pre_errors, pid=target["pid"])
     if mode == "live":
         return {"status": "error", "error_type": "BridgeNotActive",
                 "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
@@ -537,9 +721,17 @@ async def arcgis_bridge_status() -> dict[str, Any]:
     """Indica si el puente en vivo (add-in Atlas AI Bridge) esta activo en un ArcGIS Pro abierto."""
     live = live_bridge.sessions()
     target = live_bridge.heartbeat()
+    expected = live_bridge.expected_bridge_version()
+    sessions = []
+    for b in live:
+        version = b.get("bridge_version") or b.get("version")
+        sessions.append({"pid": b.get("pid"), "project": b.get("project"), "busy": b.get("busy"),
+                         "bridge_version": version, "outdated": live_bridge.is_outdated(version, expected)})
     return {"status": "ok", "bridge_alive": bool(live), "project": (target or {}).get("project"),
-            "target_pid": (target or {}).get("pid"),
-            "sessions": [{"pid": b.get("pid"), "project": b.get("project"), "busy": b.get("busy")} for b in live],
+            "target_pid": (target or {}).get("pid"), "bridge_dir": str(live_bridge.bridge_dir()),
+            "bridge_version_expected": expected, "sessions": sessions,
+            **({"warning": "El add-in en ejecucion es mas viejo que el del repo: " + _INSTALL_HINT}
+               if any(x["outdated"] for x in sessions) else {}),
             **({} if live else {"how_to_enable": _INSTALL_HINT})}
 
 
@@ -555,12 +747,15 @@ async def _run_live_action(action: str, payload: dict[str, Any], session_pid: in
     if target is None:
         return {"status": "error", "error_type": "BridgeNotActive",
                 "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
-    request_id = live_bridge.submit_action(action, payload, pid=target["pid"])
-    result = await asyncio.to_thread(live_bridge.wait_result, request_id, min(timeout, 60.0))
+    wait = _live_wait(timeout)
+    request_id = live_bridge.submit_action(action, payload, pid=target["pid"], ttl=wait)
+    result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
     if result is None:
-        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id,
-                "message": f"El puente no respondio en {timeout:.0f}s (Pro ocupado, con un dialogo abierto, o cerrado). "
-                           "La peticion sigue en cola y se procesara cuando Pro este libre."}
+        cancelled = live_bridge.cancel(request_id)
+        return {"status": "error", "error_type": "BridgeTimeout", "request_id": request_id, "cancelled": cancelled,
+                "message": f"El puente no respondio en {wait:.0f}s (Pro ocupado, con un dialogo abierto, o cerrado). "
+                           + ("La peticion se cancelo: no se ejecutara mas tarde." if cancelled else
+                              "Pro ya la habia tomado: puede terminar de aplicarse (comprueba el estado antes de repetirla).")}
     errors = result.get("errors") or []
     ok = bool(result.get("ok")) and not errors
     outcome: dict[str, Any] = {"status": "ok" if ok else "error", "result": result}
@@ -745,12 +940,15 @@ async def add_map_grid(
 
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
 async def close_arcgis_pro(
-    save: bool = False, confirm: bool = False, session_pid: int | None = None, timeout: float = 30.0
+    save: bool = False, confirm: bool = False, session_pid: int | None = None, timeout: float = 30.0,
+    discard_changes: bool = False,
 ) -> dict[str, Any]:
     """Cierra ArcGIS Pro (la sesion con el puente activo).
 
     Requiere ``confirm=true``: corta la sesion del usuario de inmediato, sin mas avisos. Usa
-    ``save=true`` para guardar el proyecto abierto justo antes de cerrar.
+    ``save=true`` para guardar el proyecto abierto justo antes de cerrar. Con ``save=false`` y cambios sin
+    guardar, Pro mostraria un dialogo que bloquea el cierre: el add-in lo informa en vez de colgarse, salvo
+    que pases ``discard_changes=true`` para descartarlos de forma explicita.
     """
     if not confirm:
         return {
@@ -758,7 +956,11 @@ async def close_arcgis_pro(
             "message": "Esto cierra ArcGIS Pro de inmediato. Vuelve a llamar con confirm=true "
                        "(anade save=true para guardar antes de cerrar).",
         }
-    return await _run_live_action("close_pro", {"save": save}, session_pid, timeout)
+    return await _run_live_action(
+        "close_pro",
+        {"save": save, **({"discard_changes": True} if discard_changes and not save else {})},
+        session_pid, timeout,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -778,12 +980,17 @@ async def health_check() -> dict[str, Any]:
         python_exe = None
         configured = False
     guard = _path_guard()
-    return {
-        "status": "ok",
+    report: dict[str, Any] = {
+        "status": "ok" if configured else "error",
         "arcpy_python_path_configured": configured,
         "arcpy_python_path": python_exe,
         "allowed_roots": [str(root) for root in guard.roots],
     }
+    if not configured:
+        report["error_type"] = "BridgeConfigError"
+        report["message"] = ("ARCPY_PYTHON_PATH no esta configurado o no apunta a un python.exe existente: "
+                             "las tools que usan arcpy no funcionaran (el puente en vivo si).")
+    return report
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

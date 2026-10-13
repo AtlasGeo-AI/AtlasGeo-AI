@@ -3,7 +3,8 @@
 # DESCRIPTION: Comandos CLI de ArcGIS Pro (`atlas-ai arcgis ...`): instala/desinstala el add-in
 #   "Atlas AI Bridge" (puente en vivo LLM <-> sesion de Pro) sin que el usuario compile nada y
 #   muestra el estado. Elige la variante del add-in segun el .NET de la version de Pro instalada
-#   (Pro 3.1-3.2: net6; Pro 3.3+: net8) y la copia a Documentos\ArcGIS\AddIns\ArcGISPro.
+#   (matriz unica en addin/variants.json: Pro 3.1-3.4 net6; Pro 3.5+ net8) y la copia a
+#   Documentos\ArcGIS\AddIns\ArcGISPro.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "resultado de la accion"}
 # DEPENDENCIES: [winreg (Windows)]
@@ -12,13 +13,45 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 from pathlib import Path
 
 ADDIN_DIR = Path(__file__).resolve().parents[1] / "builtin_mcps" / "arcgispro" / "addin" / "dist"
 ADDIN_NAME = "AtlasBridge"
-MIN_PRO = (3, 1)
+
+# Matriz de variantes: UNA sola fuente (addin/variants.json, la misma que lee addin/build.py). Si el JSON no esta
+# (instalacion recortada) se usa este respaldo, que debe reflejar el mismo contenido.
+_VARIANTS_FILE = ADDIN_DIR.parent / "variants.json"
+_FALLBACK_MATRIX = {
+    "min_pro": "3.1",
+    "bridge_version": "1.5.0",
+    "variants": [
+        {"name": "net6", "tfm": "net6.0-windows", "pro_min": "3.1", "pro_max": "3.4", "dotnet": 6},
+        {"name": "net8", "tfm": "net8.0-windows", "pro_min": "3.5", "pro_max": None, "dotnet": 8},
+    ],
+}
+
+
+def _version_tuple(raw: str | None) -> tuple[int, ...]:
+    return tuple(int(p) for p in str(raw or "").split(".") if p.isdigit())
+
+
+def _load_matrix() -> dict:
+    try:
+        data = json.loads(_VARIANTS_FILE.read_text(encoding="utf-8"))
+        if (isinstance(data, dict) and isinstance(data.get("variants"), list) and data["variants"]
+                and all(isinstance(v, dict) and v.get("name") for v in data["variants"])):
+            return data
+    except (OSError, ValueError):
+        pass
+    return _FALLBACK_MATRIX
+
+
+_MATRIX = _load_matrix()
+MIN_PRO = _version_tuple(_MATRIX.get("min_pro")) or (3, 1)
+BRIDGE_VERSION = str(_MATRIX.get("bridge_version") or "")   # version minima esperada del puente instalado
 
 
 def pro_version() -> tuple[int, ...] | None:
@@ -36,8 +69,17 @@ def pro_version() -> tuple[int, ...] | None:
 
 
 def variant_for(version: tuple[int, ...]) -> str:
-    """Pro 3.0-3.2 corre sobre .NET 6; Pro 3.3 en adelante sobre .NET 8."""
-    return "net8" if version[:2] >= (3, 3) else "net6"
+    """Variante segun la matriz de variants.json: Pro 3.1-3.4 corre sobre .NET 6; Pro 3.5+ sobre .NET 8."""
+    variants = sorted(_MATRIX["variants"], key=lambda v: _version_tuple(v.get("pro_min")))
+    chosen = variants[0]
+    for v in variants:
+        if version[:2] >= _version_tuple(v.get("pro_min"))[:2]:
+            chosen = v
+    return chosen["name"]
+
+
+def _dotnet_of(variant: str) -> str:
+    return str(next((v.get("dotnet") for v in _MATRIX["variants"] if v["name"] == variant), "?"))
 
 
 def addins_folder() -> Path:
@@ -71,12 +113,24 @@ def install(version: tuple[int, ...] | None = None) -> dict:
     source = ADDIN_DIR / f"{ADDIN_NAME}_{variant}.esriAddinX"
     if not source.is_file():
         return {"ok": False, "variant": variant,
-                "error": f"Falta {source.name} (variante .NET {'8' if variant == 'net8' else '6'}). Compilala en una maquina con esa version "
-                         f"de Pro: python atlas_ai/builtin_mcps/arcgispro/addin/build.py --only {variant}"}
+                "error": f"Falta {source.name} (variante .NET {_dotnet_of(variant)}). Compilala en una maquina con esa version "
+                         f"de Pro: python atlas_ai/builtin_mcps/arcgispro/addin/build.py --only {variant} "
+                         "(dist/ puede traer solo la variante net8 si no se pudo compilar la net6)."}
     target_dir = addins_folder()
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{ADDIN_NAME}.esriAddinX"
-    shutil.copy2(source, target)
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        # Se copia a un temporal y se reemplaza: un fallo a medias no deja un add-in corrupto que Pro intentaria cargar.
+        shutil.copy2(source, tmp)
+        tmp.replace(target)
+    except OSError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return {"ok": False, "variant": variant,
+                "error": f"No se pudo instalar el add-in en {target}: {exc}. Cierra ArcGIS Pro y reintenta."}
     return {"ok": True, "variant": variant, "installed_to": str(target), "pro_version": ".".join(map(str, version)),
             "note": "Abre (o reinicia) ArcGIS Pro. Si Pro pregunta por el add-in, acepta. En Configuracion > Add-In Manager debe aparecer 'Atlas AI Bridge'."}
 
@@ -85,7 +139,10 @@ def uninstall() -> dict:
     hit = _installed()
     if hit is None:
         return {"ok": True, "removed": False, "note": "El add-in no estaba instalado."}
-    hit.unlink()
+    try:
+        hit.unlink()
+    except OSError as exc:
+        return {"ok": False, "error": f"No se pudo quitar el add-in {hit}: {exc}. Cierra ArcGIS Pro y reintenta."}
     return {"ok": True, "removed": True, "path": str(hit)}
 
 
@@ -95,6 +152,8 @@ def status() -> dict:
     version = pro_version()
     beat = live_bridge.heartbeat()
     sessions = live_bridge.sessions()
+    reported = (beat or {}).get("bridge_version") or (beat or {}).get("version")
+    outdated = bool(beat) and (not reported or _version_tuple(reported) < _version_tuple(BRIDGE_VERSION))
     return {
         "pro_version": ".".join(map(str, version)) if version else None,
         "variant": variant_for(version) if version else None,
@@ -102,6 +161,11 @@ def status() -> dict:
         "bridge_alive": beat is not None,
         "bridge_project": (beat or {}).get("project"),
         "bridge_sessions": len(sessions),
+        "bridge_version": reported,
+        "bridge_version_expected": BRIDGE_VERSION,
+        "bridge_outdated": outdated,
+        **({"bridge_hint": "El add-in en ejecucion es mas viejo que el del repo: `atlas-ai arcgis install-addin` y reinicia Pro."}
+           if outdated else {}),
     }
 
 

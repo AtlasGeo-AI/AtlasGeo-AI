@@ -49,7 +49,7 @@ class FakeClient:
         self.replies = list(replies)
         self.sent = []
 
-    async def send_command(self, command_type, params):
+    async def send_command(self, command_type, params, timeout=None):
         self.sent.append((command_type, params))
         r = self.replies.pop(0)
         if isinstance(r, Exception):
@@ -65,7 +65,7 @@ def fake(monkeypatch):
         async def get_conn():
             return c
 
-        async def noop():
+        async def noop(*a, **k):
             return None
 
         async def nosleep(_):
@@ -108,7 +108,7 @@ def test_send_agota_reintentos_y_propaga(fake):
 def test_remove_layer_cancelado_no_envia_nada(fake, monkeypatch):
     c = fake()
 
-    async def no(ctx, msg):
+    async def no(ctx, msg, confirm=False):
         return False
 
     monkeypatch.setattr(q, "_confirm_destructive", no)
@@ -119,7 +119,7 @@ def test_remove_layer_cancelado_no_envia_nada(fake, monkeypatch):
 def test_remove_layer_confirmado_se_envia(fake, monkeypatch):
     c = fake({"status": "success", "result": {"removed": "capa_1"}})
 
-    async def si(ctx, msg):
+    async def si(ctx, msg, confirm=False):
         return True
 
     monkeypatch.setattr(q, "_confirm_destructive", si)
@@ -130,7 +130,7 @@ def test_remove_layer_confirmado_se_envia(fake, monkeypatch):
 def test_delete_file_exige_confirmacion(fake, monkeypatch):
     c = fake()
 
-    async def no(ctx, msg):
+    async def no(ctx, msg, confirm=False):
         return False
 
     monkeypatch.setattr(q, "_confirm_destructive", no)
@@ -138,14 +138,234 @@ def test_delete_file_exige_confirmacion(fake, monkeypatch):
     assert c.sent == []
 
 
-def test_execute_code_guarda_el_script_y_reporta(fake, monkeypatch, tmp_path):
-    c = fake({"status": "success", "result": {"stdout": "hola"}})
-    monkeypatch.setattr(q, "GENERATED_SCRIPTS_PATH", tmp_path / "qgis")
-    out = run(q.execute_code("print('hola')"))
-    saved = list((tmp_path / "qgis").glob("qgis_script_*.py"))
-    assert len(saved) == 1 and saved[0].read_text(encoding="utf-8") == "print('hola')"
-    assert "Script guardado" in out["_file_saved_status"]
-    assert c.sent[0] == ("execute_code", {"code": "print('hola')"})
+def test_sin_elicitation_falla_cerrado_y_exige_confirm_explicito(fake):
+    """Claude Code no soporta elicitation: sin confirm=True NO se borra nada."""
+    c = fake({"status": "success", "result": {"status": "success"}})
+    assert run(q.delete_file(None, "D:/x.qgz"))["status"] == "cancelled"
+    assert run(q.remove_layer(None, "capa_1"))["status"] == "cancelled"
+    assert c.sent == []
+    assert run(q.delete_file(None, "D:/x.qgz", confirm=True)) == {"status": "success"}
+    assert c.sent == [("delete_file", {"path": "D:/x.qgz", "confirm": True})]
+
+
+def test_con_elicitation_manda_la_respuesta_del_usuario_no_el_parametro(fake):
+    class Resp:
+        action = "decline"
+        data = None
+
+    class Ctx:
+        async def elicit(self, message, schema):
+            return Resp()
+
+    c = fake()
+    assert run(q.delete_file(Ctx(), "D:/x.qgz", confirm=True))["status"] == "cancelled"
+    assert c.sent == []
+
+
+# ---- timeouts, errores de negocio y reintentos ------------------------------------------------------------
+def test_error_de_negocio_en_result_se_lanza(fake):
+    fake({"status": "success", "result": {"error": "Layer not found: x"}})
+    with pytest.raises(RuntimeError, match="Layer not found"):
+        run(q._send("remove_layer", {"layer_id": "x"}))
+
+
+def test_error_de_ejecucion_incluye_traceback(fake):
+    fake({"status": "success", "result": {"error": "Error de ejecucion: boom", "traceback": "Traceback...\nNameError"}})
+    with pytest.raises(RuntimeError, match="NameError"):
+        run(q._send("execute_code", {"code": "x"}))
+
+
+def test_no_idempotentes_no_se_reenvian_tras_corte(fake):
+    for cmd in ("execute_code", "run_processing", "save_project", "delete_file"):
+        c = fake(ConnectionResetError("roto"), {"status": "success", "result": {"ok": True}})
+        with pytest.raises(ConnectionResetError):
+            run(q._send(cmd, {}))
+        assert len(c.sent) == 1, cmd
+
+
+def test_timeout_no_se_reintenta_ni_deja_conexion(fake, monkeypatch):
+    c = fake(TimeoutError("lento"), {"status": "success", "result": {"ok": True}})
+    invalidated = []
+
+    async def inval(client=None):
+        invalidated.append(client)
+
+    monkeypatch.setattr(q, "_invalidate_connection", inval)
+    with pytest.raises(TimeoutError):
+        run(q._send("ping"))
+    assert len(c.sent) == 1 and invalidated == [c]
+
+
+def test_timeouts_por_comando():
+    assert q._timeout_for("run_processing") == q.TIMEOUT_LONG
+    assert q._timeout_for("ping") == q.TIMEOUT_DEFAULT
+    assert q._is_idempotent("get_project_context") and not q._is_idempotent("execute_code")
+
+
+# ---- cliente real contra un servidor TCP falso -------------------------------------------------------------
+def _frame(obj):
+    import json
+    import struct
+
+    data = json.dumps(obj).encode()
+    return struct.pack(">I", len(data)) + data
+
+
+async def _fake_server(handler):
+    return await asyncio.start_server(handler, "127.0.0.1", 0)
+
+
+def test_cliente_timeout_cierra_la_conexion_y_lanza(monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    """Una respuesta tardia nunca debe leerse como la del comando siguiente."""
+    import struct
+
+    async def scenario():
+        async def handler(reader, writer):
+            await reader.readexactly(struct.unpack(">I", await reader.readexactly(4))[0])
+            await asyncio.sleep(0.5)                       # responde tarde
+            writer.write(_frame({"status": "success", "result": {"late": True}}))
+            await writer.drain()
+
+        srv = await _fake_server(handler)
+        port = srv.sockets[0].getsockname()[1]
+        client = q.QgisMCPClient(host="127.0.0.1", port=port)
+        assert await client.connect()
+        with pytest.raises(TimeoutError):
+            await client.send_command("ping", {}, timeout=0.1)
+        assert client.writer is None and client.reader is None
+        with pytest.raises(ConnectionError):               # no hay socket del que leer la respuesta tardia
+            await client.send_command("ping", {}, timeout=0.1)
+        srv.close()
+
+    run(scenario())
+
+
+def test_cliente_serializa_peticiones_concurrentes(monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    import struct
+
+    async def scenario():
+        async def handler(reader, writer):
+            while True:
+                try:
+                    n = struct.unpack(">I", await reader.readexactly(4))[0]
+                    import json
+
+                    cmd = json.loads(await reader.readexactly(n))
+                except asyncio.IncompleteReadError:
+                    return
+                await asyncio.sleep(0.05)
+                writer.write(_frame({"status": "success", "result": {"echo": cmd["params"]["i"]}}))
+                await writer.drain()
+
+        srv = await _fake_server(handler)
+        port = srv.sockets[0].getsockname()[1]
+        client = q.QgisMCPClient(host="127.0.0.1", port=port)
+        assert await client.connect()
+        outs = await asyncio.gather(*(client.send_command("x", {"i": i}, timeout=5) for i in range(6)))
+        assert [o["result"]["echo"] for o in outs] == list(range(6))     # cada uno recibe SU respuesta
+        await client.disconnect()
+        srv.close()
+
+    run(scenario())
+
+
+# ---- scripts persistidos y comandos internos del gateway -------------------------------------------------------
+def test_scripts_distintos_con_mismo_reason_no_se_versionan_como_uno(fake, strict, monkeypatch):
+    _aislar_cerebro(monkeypatch)
+    c = fake(*({"status": "success", "result": {"n": 1}} for _ in range(2)))
+    reason = "calculo sintetico largo que ninguna herramienta curada cubre"
+    otro = LARGO.replace("* 2", "* 3")
+    a = run(q.execute_code(LARGO, reason=reason))
+    b = run(q.execute_code(otro, reason=reason))
+    assert a["script"]["saved"] is True and b["script"]["saved"] is True
+    assert a["script"]["script_id"] != b["script"]["script_id"]
+    assert len(list((strict / "qgis").glob("*.py"))) == 2
+    assert not list((strict / "qgis").glob("_versions/*"))
+    assert c.sent[0][0] == "execute_code"
+
+
+def test_script_name_explicito_define_el_id(fake, strict, monkeypatch):
+    _aislar_cerebro(monkeypatch)
+    fake({"status": "success", "result": {"n": 1}})
+    out = run(q.execute_code(LARGO, reason="calculo sintetico largo que ninguna herramienta cubre", script_name="Mi Calculo NDVI"))
+    assert out["script"]["script_id"] == "qgis_mi_calculo_ndvi"
+
+
+def test_reason_gateway_no_persiste(fake, strict, monkeypatch):
+    registered = _aislar_cerebro(monkeypatch)
+    fake({"status": "success", "result": {"n": 1}})
+    out = run(q.execute_code(LARGO, reason="gateway: validate_script"))
+    assert "script" not in out and not (strict / "qgis").exists() and registered == []
+
+
+# ---- read_skill: sin path traversal ----------------------------------------------------------------------------
+def test_read_skill_rechaza_traversal_y_no_md(monkeypatch, tmp_path):
+    base = tmp_path / "skills"
+    base.mkdir()
+    (base / "ok.md").write_text("hola", encoding="utf-8")
+    (tmp_path / "secreto.md").write_text("no", encoding="utf-8")
+    (tmp_path / "datos.txt").write_text("no", encoding="utf-8")
+    monkeypatch.setattr(q, "PATH_SKILLS", str(base))
+    monkeypatch.setattr(q, "USER_SKILLS_PATH", str(tmp_path / "vacio"))
+    assert run(q.read_skill("ok.md"))["instructions"] == "hola"
+    for bad in ("../secreto.md", "..\\secreto.md", str(tmp_path / "secreto.md"), "../datos.txt", "ok"):
+        assert "error" in run(q.read_skill(bad)), bad
+
+
+def test_config_tolera_puerto_no_numerico(monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_PORT", "abc")
+    monkeypatch.setenv("QGIS_MCP_TIMEOUT", "")
+    cfg = _load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.PORT == 9876 and cfg.TIMEOUT_DEFAULT == 30.0
+    monkeypatch.setenv("QGIS_MCP_PORT", "9999")
+    monkeypatch.setenv("QGIS_MCP_TIMEOUT", "45")
+    cfg = _load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.PORT == 9999 and cfg.TIMEOUT_DEFAULT == 45.0
+
+
+
+def _aislar_cerebro(monkeypatch):
+    """El guardado registra en el cerebro y lanza graphify: en tests no se toca el perfil real."""
+    from atlas_ai.tools import graphify_mgr, knowledge, script_registry
+
+    calls = []
+    monkeypatch.setattr(knowledge, "register_validated", lambda sid, path, meta=None: calls.append(sid) or {"estado": "ok"})
+    monkeypatch.setattr(graphify_mgr, "schedule_update", lambda *a, **k: {"estado": "omitido"})
+    monkeypatch.setattr(script_registry, "record_created", lambda *a, **k: None)
+    return calls
+
+
+LARGO = chr(10).join(f"x{i} = {i} * 2" for i in range(25)) + chr(10) + "_result = {'n': x24}"
+
+
+def test_execute_code_solo_guarda_lo_sustancial_y_no_repetido(fake, strict, monkeypatch):
+    registered = _aislar_cerebro(monkeypatch)
+    c = fake(*({"status": "success", "result": {"n": 48}} for _ in range(3)))
+    reason = "calculo sintetico largo que ninguna herramienta curada cubre"
+
+    corto = run(q.execute_code("a = 1" + chr(10) + "_result = {'a': a}", reason=reason))       # < 20 lineas: no se guarda
+    assert "script" not in corto and not (strict / "qgis").exists()
+
+    out = run(q.execute_code(LARGO, reason=reason))
+    assert out["script"]["saved"] is True and c.sent[-1][0] == "execute_code"
+    saved = list((strict / "qgis").glob("*.py"))
+    assert len(saved) == 1 and "# SCRIPT_ID:" in saved[0].read_text(encoding="utf-8")
+    assert registered == [out["script"]["script_id"]]                                # quedo en el cerebro
+
+    otra = run(q.execute_code(LARGO, reason="otro motivo distinto para el mismo codigo"))   # mismo codigo
+    assert otra["script"]["saved"] is False       # mismo codigo => mismo id: no se reescribe ni se versiona
+    assert otra["script"].get("script_id") == out["script"]["script_id"]
+    assert len(list((strict / "qgis").glob("*.py"))) == 1
+
+
+def test_execute_code_fallido_no_se_guarda(fake, strict, monkeypatch):
+    _aislar_cerebro(monkeypatch)
+    fake({"status": "success", "result": {"error": "Error de ejecucion: NameError"}})
+    with pytest.raises(RuntimeError, match="NameError"):
+        run(q.execute_code(LARGO, reason="calculo sintetico largo que ninguna herramienta cubre"))
+    assert not (strict / "qgis").exists()
 
 
 def test_las_tools_conservan_su_descripcion():
@@ -196,5 +416,262 @@ def test_herramientas_curadas_estan_registradas_y_envian_codigo_fijo(monkeypatch
         assert hasattr(q, name)
     assert run(q.set_raster_style("abc", mode="rgb", bands=[4, 3, 2])) == {"status": "ok"}
     cmd, params = sent[-1]
-    assert cmd == "execute_code" and "QgsMultiBandColorRenderer" in params["code"] and '"abc"' in params["code"]
+    assert cmd == "execute_code" and "QgsMultiBandColorRenderer" in params["code"] and "'abc'" in params["code"]
     assert "error" in run(q.set_raster_style("abc", mode="otro"))
+
+
+# ---- rechazo de codigo delegable, `reason` obligatorio y herramientas nuevas ---------------------------------
+@pytest.fixture
+def strict(monkeypatch, tmp_path):
+    monkeypatch.delenv("ATLAS_QGIS_STRICT", raising=False)
+    monkeypatch.setattr(q, "DIR_LOG", tmp_path / "logs")
+    monkeypatch.setattr(q, "GENERATED_SCRIPTS_PATH", tmp_path / "qgis")
+    q._CODE_CALLS["n"] = 0
+    return tmp_path
+
+
+REASON = "run_processing no cubre esta operacion porque necesito una logica propia"
+
+
+@pytest.mark.parametrize("code, tool", [
+    ("processing.run('native:buffer', {'INPUT': a, 'DISTANCE': 5, 'OUTPUT': 'x.gpkg'})", "run_processing"),
+    ("l = QgsRasterLayer('D:/a.tif', 'a')\nQgsProject.instance().addMapLayer(l)", "load_layer_from_path"),
+    ("canvas.setExtent(l.extent())\ncanvas.refresh()", "zoom_to_layer"),
+    ("l.setLabeling(QgsVectorLayerSimpleLabeling(s))\nl.setLabelsEnabled(True)", "set_vector_labels"),
+    ("lay = QgsPrintLayout(QgsProject.instance())\nQgsLayoutExporter(lay).exportToPdf('a.pdf', s)", "export_qgis_layout"),
+    ("QgsVectorFileWriter.writeAsVectorFormatV3(l, 'a.gpkg', ctx, opt)", "native:savefeatures"),
+])
+def test_codigo_que_ya_tiene_herramienta_se_rechaza(fake, strict, code, tool):
+    c = fake({"status": "success"})
+    out = run(q.execute_code(code, reason=REASON))
+    assert out["status"] == "rejected" and any(tool in t for t in out["use_instead"])
+    assert c.sent == []                                     # no llego a QGIS
+    assert not (strict / "qgis").exists()                   # ni se guardo como script
+    assert "rejected_delegable" in (strict / "logs" / "qgis_execute_code.jsonl").read_text(encoding="utf-8")
+
+
+def test_codigo_con_logica_propia_pasa_si_trae_reason(fake, strict):
+    c = fake({"status": "success", "result": {"total": 3}})
+    code = "tot = 0\nfor f in lyr.getFeatures():\n    tot += f['ha']\nprocessing.run('native:buffer', {})\n_result = tot"
+    out = run(q.execute_code(code, reason=REASON))
+    assert out.get("status") != "rejected" and c.sent[0][0] == "execute_code"
+
+
+@pytest.mark.parametrize("reason", ["", "   ", "no existe", "ultimo recurso"])
+def test_execute_code_exige_reason(fake, strict, reason):
+    c = fake({"status": "success"})
+    out = run(q.execute_code("x = 1 + 1\n_result = x", reason=reason))
+    assert out["status"] == "rejected" and "reason" in out["error"] and c.sent == []
+
+
+def test_modo_no_estricto_deja_pasar(fake, strict, monkeypatch):
+    monkeypatch.setenv("ATLAS_QGIS_STRICT", "0")
+    c = fake({"status": "success"})
+    out = run(q.execute_code("processing.run('native:buffer', {})"))
+    assert out.get("status") != "rejected" and c.sent
+
+
+def test_capa_en_memoria_no_se_confunde_con_cargar_un_archivo():
+    assert q._delegable_tools("l = QgsVectorLayer('Point?crs=EPSG:4326', 'tmp', 'memory')\nQgsProject.instance().addMapLayer(l)") == []
+
+
+def test_herramientas_nuevas_generan_codigo_valido_y_validan_entradas(monkeypatch):
+    import ast
+
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(params["code"])
+        return {"result": {"status": "ok"}}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    run(q.set_vector_labels("id1", field="nombre", expression=False, enabled=True))
+    run(q.set_vector_labels("id1", enabled=False))
+    run(q.export_qgis_layout("D:/out/a.pdf", title="Mapa", layer_ids=["id1"], scale=25000))
+    run(q.export_qgis_layout("D:/out/a.png"))
+    run(q.set_raster_style("id2", mode="pseudocolor", bands=[1]))      # sin min/max: no debe emitir `null`
+    assert len(sent) == 5
+    for code in sent:
+        ast.parse(code)
+        assert " null" not in code and " true" not in code and " false" not in code
+    assert "error" in run(q.export_qgis_layout("D:/out/a.pdf", orientation="diagonal"))
+
+
+# ---- Tanda B: token compartido, puerto unico, canal interno firmado, confirm en el plugin ---------------------
+import json as _json
+import struct as _struct
+import types as _types
+from unittest.mock import MagicMock as _MagicMock
+
+
+@pytest.fixture()
+def perfil(monkeypatch, tmp_path):
+    """Perfil de usuario aislado (ATLAS_AI_HOME) y sin variables de autenticacion heredadas."""
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
+    for var in ("QGIS_MCP_TOKEN", "QGIS_MCP_AUTH", "QGIS_MCP_PORT"):
+        monkeypatch.delenv(var, raising=False)
+    return tmp_path / "perfil"
+
+
+def test_config_token_y_puerto_se_leen_del_perfil(perfil, monkeypatch):
+    cfg = _load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.read_token() == "" and cfg.resolve_port() == 9876 and cfg.auth_enabled() is True
+    perfil.mkdir(parents=True)
+    (perfil / "qgis_mcp_token").write_text("abc123\n", encoding="utf-8")
+    (perfil / "qgis_mcp.json").write_text(_json.dumps({"port": 9911}), encoding="utf-8")
+    assert cfg.read_token() == "abc123" and cfg.resolve_port() == 9911
+    monkeypatch.setenv("QGIS_MCP_TOKEN", "desde_env")
+    monkeypatch.setenv("QGIS_MCP_PORT", "9922")
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    cfg = _load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.read_token() == "desde_env" and cfg.resolve_port() == 9922 and cfg.auth_enabled() is False
+
+
+def _handshake_scenario(monkeypatch, client_token):
+    monkeypatch.setenv("QGIS_MCP_TOKEN", client_token)
+    seen = []
+
+    async def scenario():
+        async def handler(reader, writer):
+            n = _struct.unpack(">I", await reader.readexactly(4))[0]
+            msg = _json.loads(await reader.readexactly(n))
+            seen.append(msg)
+            if msg.get("auth") == "secreto":
+                writer.write(_frame({"status": "success", "result": {"authenticated": True}}))
+                await writer.drain()
+            else:
+                writer.close()
+
+        srv = await _fake_server(handler)
+        port = srv.sockets[0].getsockname()[1]
+        client = q.QgisMCPClient(host="127.0.0.1", port=port)
+        ok = await client.connect()
+        await client.disconnect()
+        srv.close()
+        return ok
+
+    return run(scenario()), seen
+
+
+def test_cliente_envia_token_en_el_handshake(perfil, monkeypatch):
+    ok, seen = _handshake_scenario(monkeypatch, "secreto")
+    assert ok is True and seen == [{"auth": "secreto"}]
+    ok, seen = _handshake_scenario(monkeypatch, "otro")
+    assert ok is False and seen == [{"auth": "otro"}]
+
+
+def _plugin(monkeypatch):
+    """Carga mcp_plugin.py con un QGIS/Qt de mentira (solo se prueba la logica de red/autenticacion)."""
+    import importlib.util
+
+    class Stub(_types.ModuleType):
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            m = _MagicMock()
+            setattr(self, name, m)
+            return m
+
+    names = ["qgis", "qgis.core", "qgis.PyQt", "qgis.PyQt.QtCore", "qgis.PyQt.QtGui", "qgis.PyQt.QtNetwork",
+             "qgis.PyQt.QtWidgets"]
+    for n in names:
+        monkeypatch.setitem(sys.modules, n, Stub(n))
+    sys.modules["qgis.PyQt.QtCore"].QObject = type("QObject", (), {"__init__": lambda self, *a, **k: None})
+    spec = importlib.util.spec_from_file_location(
+        "mcp_plugin_under_test", QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _server_with_socket(plugin):
+    srv = plugin.QgisMCPServer(port=1)
+    sock = _MagicMock()
+    srv.clients[sock] = b""
+    replies = []
+    srv._send_response = lambda s, r: replies.append(r)
+    srv.execute_command = lambda cmd, sock=None: {"status": "success", "result": {"ran": cmd.get("type")}}
+    return srv, sock, replies
+
+
+def _feed(srv, sock, *messages):
+    data = b"".join(_frame(m) for m in messages)
+    sock.readAll.return_value.data.return_value = data
+    srv.on_ready_read(sock)
+
+
+def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    token = plugin._load_or_create_token()
+    assert len(token) >= 32 and (perfil / "qgis_mcp_token").read_text(encoding="utf-8") == token
+    assert plugin._load_or_create_token() == token
+    plugin._write_port_file(9911)
+    assert _json.loads((perfil / "qgis_mcp.json").read_text(encoding="utf-8"))["port"] == 9911
+    plugin._remove_port_file()
+    assert not (perfil / "qgis_mcp.json").exists()
+
+
+def test_plugin_cierra_la_conexion_sin_token_valido(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"type": "execute_code", "params": {"code": "import os"}})   # sin handshake
+    assert sock.disconnectFromHost.called and replies[-1]["message"] == "unauthorized"
+    assert all(r.get("result", {}).get("ran") is None for r in replies)           # no se ejecuto nada
+
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"auth": "token-incorrecto"})
+    assert sock.disconnectFromHost.called and replies[-1]["status"] == "error"
+
+
+def test_plugin_acepta_comandos_tras_el_handshake_correcto(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"auth": srv.token}, {"type": "ping", "params": {}})
+    assert not sock.disconnectFromHost.called
+    assert replies[0]["result"] == {"authenticated": True} and replies[1]["result"] == {"ran": "ping"}
+
+
+def test_plugin_auth_desactivada_con_qgis_mcp_auth_0(perfil, monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    plugin = _plugin(monkeypatch)
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"type": "ping", "params": {}})
+    assert not sock.disconnectFromHost.called and replies[0]["result"] == {"ran": "ping"}
+    assert not (perfil / "qgis_mcp_token").exists()
+
+
+def test_plugin_delete_file_exige_confirm_true(perfil, monkeypatch, tmp_path):
+    plugin = _plugin(monkeypatch)
+    srv = plugin.QgisMCPServer(port=1)
+    f = tmp_path / "p.qgz"
+    f.write_text("x", encoding="utf-8")
+    assert "confirm" in srv.delete_file(str(f))["error"] and f.exists()
+    assert "confirm" in srv.delete_file(str(f), confirm="true")["error"] and f.exists()
+    assert srv.delete_file(str(f), confirm=True)["status"] == "success" and not f.exists()
+
+
+def test_canal_interno_firmado_no_se_salta_con_prefijo_de_texto(monkeypatch, strict):
+    code = "processing.run('native:buffer', {})"
+    monkeypatch.setenv("ATLAS_INTERNAL_KEY", "clave-del-gateway")
+    sig = q.internal_signature(code, "clave-del-gateway")
+    assert q._is_internal_call(code, f"gateway:{sig}: validate_script") is True
+    assert q._is_internal_call(code, "gateway: validate_script ejecuta el script") is False       # texto libre
+    assert q._is_internal_call(code + " ", f"gateway:{sig}: x") is False                          # firma de otro codigo
+    assert q._is_internal_call(code, "otro motivo cualquiera") is False
+
+
+def test_canal_interno_modo_compatible_sin_clave(monkeypatch, strict):
+    monkeypatch.delenv("ATLAS_INTERNAL_KEY", raising=False)
+    assert q._is_internal_call("x = 1", "gateway: validate_script") is True                       # gateway sin actualizar
+    monkeypatch.setenv("ATLAS_QGIS_LEGACY_GATEWAY", "0")
+    assert q._is_internal_call("x = 1", "gateway: validate_script") is False
+
+
+def test_execute_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypatch):
+    monkeypatch.setenv("ATLAS_INTERNAL_KEY", "k")
+    c = fake({"status": "success", "result": {"ok": True}})
+    code = "processing.run('native:buffer', {})"
+    out = run(q.execute_code(code, reason=f"gateway:{q.internal_signature(code, 'k')}: ejecuta"))
+    assert out.get("status") != "rejected" and c.sent[0][0] == "execute_code"
+    out = run(q.execute_code(code, reason="gateway: me salto los filtros"))
+    assert out["status"] == "rejected"

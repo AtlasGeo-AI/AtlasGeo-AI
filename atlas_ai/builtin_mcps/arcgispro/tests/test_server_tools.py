@@ -8,6 +8,7 @@ asi que las tools se pueden invocar directamente como corutinas.
 from __future__ import annotations
 
 import asyncio
+import os
 
 BS = chr(92)
 
@@ -22,6 +23,12 @@ def _reset_path_guard():
     server._path_guard_singleton = None
     yield
     server._path_guard_singleton = None
+
+
+@pytest.fixture(autouse=True)
+def _sin_pro_real(monkeypatch):
+    """Los tests no deben depender de que ArcGISPro.exe corra en la maquina de desarrollo."""
+    monkeypatch.setattr(server, "_pro_running", lambda: False)
 
 
 @pytest.fixture()
@@ -43,7 +50,7 @@ def _install_fake_run_job(monkeypatch, calls, *, result=None, raises=None):
 def test_health_check_reports_missing_arcpy_python_path(monkeypatch, allowed_root):
     monkeypatch.delenv("ARCPY_PYTHON_PATH", raising=False)
     outcome = asyncio.run(server.health_check())
-    assert outcome["status"] == "ok"
+    assert outcome["status"] == "error" and outcome["error_type"] == "BridgeConfigError"
     assert outcome["arcpy_python_path_configured"] is False
     assert outcome["allowed_roots"] == [str(allowed_root.resolve())]
 
@@ -237,7 +244,7 @@ def test_load_layers_in_arcgis_crea_proyecto_y_lo_abre(monkeypatch, allowed_root
     monkeypatch.setattr(server.os, "startfile", lambda p: opened.append(p), raising=False)
     shp = allowed_root / "zona.shp"
     out = asyncio.run(server.load_layers_in_arcgis([str(shp)]))
-    assert out["status"] == "ok" and out["opened_in_pro"] == {"opened": True}
+    assert out["status"] == "ok" and out["opened_in_pro"]["opened"] is True
     action, params, _ = calls[0]
     assert action == "curated:add_layers_to_project"
     assert params["project_path"].endswith("AtlasAI.aprx") and params["data_paths"] == [str(shp.resolve())]
@@ -385,7 +392,7 @@ def test_rutas_planas_no_pasan_por_arcpy_para_resolver(monkeypatch, allowed_root
 def test_zoom_to_layer_envia_accion_al_puente(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layer": "Zona", "errors": []})
     out = asyncio.run(server.zoom_to_layer(layer="Zona"))
     assert out == {"status": "ok", "result": {"ok": True, "layer": "Zona", "errors": []}}
@@ -396,7 +403,7 @@ def test_set_layer_symbology_envia_accion_al_puente_y_reporta_ok(monkeypatch, tm
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
 
-    def submit_action(action, payload, pid=None):
+    def submit_action(action, payload, pid=None, **k):
         sent.append((action, payload, pid))
         return "r1"
 
@@ -410,7 +417,7 @@ def test_set_layer_symbology_envia_accion_al_puente_y_reporta_ok(monkeypatch, tm
 
 def test_set_layer_labels_reporta_error_si_el_add_in_devuelve_uno(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result",
                          lambda rid, t: {"ok": False, "errors": [{"data": "", "error": "No se encontro la capa 'X'."}]})
     out = asyncio.run(server.set_layer_labels(layer="X", label_field="nombre"))
@@ -427,7 +434,7 @@ def test_acciones_en_vivo_sin_puente_devuelven_bridge_not_active(monkeypatch, tm
 def test_save_arcgis_project_y_create_arcgis_layout_envian_su_accion(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
 
     asyncio.run(server.save_arcgis_project())
@@ -441,7 +448,7 @@ def test_save_arcgis_project_y_create_arcgis_layout_envian_su_accion(monkeypatch
 def test_add_map_surround_envia_accion_al_puente(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layout": "Mapa A3", "errors": []})
     out = asyncio.run(server.add_map_surround(layout_name="Mapa A3", surround_type="legend"))
     assert out == {"status": "ok", "result": {"ok": True, "layout": "Mapa A3", "errors": []}}
@@ -453,7 +460,7 @@ def test_add_map_surround_envia_accion_al_puente(monkeypatch, tmp_path):
 def test_add_layout_text_envia_accion_al_puente(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
     out = asyncio.run(server.add_layout_text(layout_name="Mapa A3", text="Zona de estudio"))
     assert out["status"] == "ok"
@@ -464,7 +471,7 @@ def test_add_layout_text_envia_accion_al_puente(monkeypatch, tmp_path):
 def test_add_map_grid_envia_accion_al_puente(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
     out = asyncio.run(server.add_map_grid(layout_name="Mapa A3", grid_spacing=1000.0, grid_type="graticule"))
     assert out["status"] == "ok"
@@ -475,7 +482,7 @@ def test_add_map_grid_envia_accion_al_puente(monkeypatch, tmp_path):
 def test_close_arcgis_pro_exige_confirm_antes_de_enviar_nada(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
 
     out = asyncio.run(server.close_arcgis_pro())
@@ -487,7 +494,181 @@ def test_close_arcgis_pro_exige_confirm_antes_de_enviar_nada(monkeypatch, tmp_pa
 
 def test_puente_con_timeout_en_accion_en_vivo_da_bridgetimeout(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
-    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None: "r1")
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: None)
     out = asyncio.run(server.save_arcgis_project())
     assert out["error_type"] == "BridgeTimeout"
+
+
+# ---------------------------------------------------------------- Tanda B: seguridad de run_arcpy_tool y puente
+
+
+def test_run_arcpy_tool_rechaza_toolbox_fuera_de_la_lista(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="x")
+    for bad in ("os", "sys", "subprocess", "__class__"):
+        out = asyncio.run(server.run_arcpy_tool(toolbox=bad, tool_name="system", params={}))
+        assert out["status"] == "error" and out["error_type"] == "ToolboxNotAllowed"
+    assert calls == []
+    monkeypatch.setenv("ARCGIS_MCP_EXTRA_TOOLBOXES", "custom")
+    out = asyncio.run(server.run_arcpy_tool(toolbox="custom", tool_name="Algo", params={}))
+    assert out["status"] == "ok" and len(calls) == 1
+
+
+def test_run_arcpy_tool_valida_rutas_no_declaradas_en_path_params(monkeypatch, allowed_root, tmp_path_factory):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="ok")
+    outside = tmp_path_factory.mktemp("fuera")
+    for evil in (str(outside / "x.shp"), "C:/Windows/System32/config", str(outside / "a.gdb" / "fc"),
+                 f"{allowed_root / 'ok.shp'};{outside / 'otro.shp'}"):
+        out = asyncio.run(server.run_arcpy_tool(
+            toolbox="management", tool_name="Copy", params={"in_data": str(allowed_root / "in.shp"), "out_data": evil}))
+        assert out["error_type"] == "PathAccessError", evil
+    assert calls == []
+    inside = asyncio.run(server.run_arcpy_tool(
+        toolbox="management", tool_name="Copy",
+        params={"in_data": str(allowed_root / "in.shp"), "out_data": "memory\\tmp", "where_clause": "A/B > 3"}))
+    assert inside["status"] == "ok"        # in_memory y expresiones no se confunden con rutas
+
+
+def test_run_arcpy_tool_valida_rutas_anidadas_en_listas(monkeypatch, allowed_root, tmp_path_factory):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="ok")
+    outside = tmp_path_factory.mktemp("fuera2") / "a.shp"
+    out = asyncio.run(server.run_arcpy_tool(
+        toolbox="management", tool_name="Merge", params={"inputs": [str(allowed_root / "a.shp"), str(outside)]}))
+    assert out["error_type"] == "PathAccessError" and calls == []
+
+
+@pytest.mark.parametrize("name", ["Rename", "TruncateTable", "DeleteFeatures", "Append", "DeleteRows"])
+def test_looks_destructive_amplia(name):
+    assert server._looks_destructive(name) is True
+
+
+def test_looks_destructive_merge_solo_si_la_salida_existe(tmp_path):
+    existente = tmp_path / "salida.shp"
+    existente.write_text("x", encoding="utf-8")
+    assert server._looks_destructive("Merge", {"output": str(existente)}) is True
+    assert server._looks_destructive("Merge", {"output": str(tmp_path / "nuevo.shp")}) is False
+    assert server._looks_destructive("Buffer", {"output": str(existente)}) is False
+
+
+def test_run_arcpy_tool_pasa_extensions_al_worker(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="ok")
+    asyncio.run(server.run_arcpy_tool(toolbox="sa", tool_name="Slope", params={}, extensions=["Spatial"]))
+    assert calls[0][1]["extensions"] == ["Spatial"]
+
+
+def test_timeout_en_vivo_respeta_el_pedido_con_tope_por_entorno(monkeypatch):
+    monkeypatch.delenv("ATLAS_ARCGIS_LIVE_MAX_WAIT", raising=False)
+    assert server._live_wait(45) == 45 and server._live_wait(900) == 300
+    monkeypatch.setenv("ATLAS_ARCGIS_LIVE_MAX_WAIT", "120")
+    assert server._live_wait(900) == 120 and server._live_wait(30) == 30
+
+
+def test_timeout_del_puente_cancela_la_peticion_en_cola(monkeypatch, tmp_path):
+    import json
+
+    folder = _fake_bridge(monkeypatch, tmp_path)
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: None)
+    out = asyncio.run(server.save_arcgis_project(timeout=1))
+    assert out["error_type"] == "BridgeTimeout" and out["cancelled"] is True
+    assert list((folder / "queue").glob("*.json")) == []          # no queda nada para ejecutarse horas despues
+    assert "cancel" in out["message"]
+
+
+def test_peticion_en_vivo_lleva_caducidad_y_timeout_del_addin(monkeypatch, tmp_path):
+    import json
+    import time
+
+    folder = _fake_bridge(monkeypatch, tmp_path)
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+    before = time.time()
+    asyncio.run(server.save_arcgis_project(timeout=40))
+    body = json.loads(next((folder / "queue").glob("*.json")).read_text(encoding="utf-8"))
+    assert body["action"] == "save_project"
+    assert before + 40 <= body["expires_at"] <= time.time() + 40 + server.live_bridge.EXPIRY_MARGIN_S + 1
+    assert body["timeout_s"] == 40 + server.live_bridge.ADDIN_WATCHDOG_MARGIN_S    # watchdog del add-in > espera de Python
+
+
+def test_purge_results_borra_respuestas_antiguas(monkeypatch, tmp_path):
+    import os
+    import time
+
+    folder = _fake_bridge(monkeypatch, tmp_path)
+    old, new = folder / "results" / "viejo.json", folder / "results" / "nuevo.json"
+    old.write_text("{}", encoding="utf-8")
+    new.write_text("{}", encoding="utf-8")
+    os.utime(old, (time.time() - 7200, time.time() - 7200))
+    assert server.live_bridge.purge_results(3600) == 1
+    assert not old.exists() and new.exists()
+
+
+def test_close_arcgis_pro_con_discard_changes(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+    asyncio.run(server.close_arcgis_pro(confirm=True, discard_changes=True))
+    asyncio.run(server.close_arcgis_pro(confirm=True, save=True, discard_changes=True))   # save gana: nada que descartar
+    assert sent == [("close_pro", {"save": False, "discard_changes": True}, 111), ("close_pro", {"save": True}, 111)]
+
+
+def test_no_abre_otra_instancia_de_pro_si_ya_hay_una_sin_puente(monkeypatch, allowed_root, tmp_path):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"added": [{"data": "x", "layer": "x"}], "errors": []})
+    opened: list = []
+    monkeypatch.setattr(server.os, "startfile", lambda p: opened.append(p), raising=False)
+    monkeypatch.setattr(server, "_pro_running", lambda: True)
+    _fake_bridge(monkeypatch, tmp_path, alive=False)
+    out = asyncio.run(server.load_layers_in_arcgis([str(allowed_root / "a.shp")]))
+    assert opened == []
+    assert out["opened_in_pro"]["opened"] is False and out["opened_in_pro"]["path"].endswith("AtlasAI.aprx")
+
+
+def test_proyecto_por_defecto_exige_project_path_con_varias_raices_sin_workspace_activo(monkeypatch, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    monkeypatch.setenv("ARCGIS_MCP_ALLOWED_ROOTS", os.pathsep.join([str(a), str(b)]))
+    monkeypatch.delenv("ATLAS_ARCGIS_DEFAULT_PROJECT", raising=False)
+    monkeypatch.setattr(server, "_active_workspace_root", lambda roots: None)
+    with pytest.raises(server.PathAccessError):
+        server._default_project_path()
+    monkeypatch.setattr(server, "_active_workspace_root", lambda roots: str(b))
+    assert server._default_project_path() == os.path.join(str(b), "AtlasAI", "AtlasAI.aprx")
+    monkeypatch.setenv("ATLAS_ARCGIS_DEFAULT_PROJECT", "X:/p.aprx")
+    assert server._default_project_path() == "X:/p.aprx"
+
+
+def test_repair_data_sources_rechaza_proyecto_abierto_en_pro(monkeypatch, allowed_root, tmp_path):
+    import json
+    import time
+
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"still_broken": []})
+    project = allowed_root / "p.aprx"
+    folder = _fake_bridge(monkeypatch, tmp_path, alive=False)
+    (folder / "heartbeats" / "5.json").write_text(
+        json.dumps({"time": time.time(), "pid": 5, "project": str(project)}), encoding="utf-8")
+    out = asyncio.run(server.repair_data_sources(str(project), "D:/x", str(allowed_root / "n")))
+    assert out["error_type"] == "ProjectOpenInPro" and calls == []
+
+
+def test_list_arcpy_toolboxes_pasa_prefix_y_limit(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result={"members": []})
+    asyncio.run(server.list_arcpy_toolboxes(toolbox="management", prefix="Buf", limit=5))
+    assert calls[0][1] == {"toolbox": "management", "prefix": "Buf", "limit": 5}
+
+
+def test_bridge_status_avisa_addin_desactualizado(monkeypatch, tmp_path):
+    import json
+    import time
+
+    folder = _fake_bridge(monkeypatch, tmp_path, alive=False)
+    (folder / "heartbeats" / "9.json").write_text(
+        json.dumps({"time": time.time(), "pid": 9, "project": None, "version": "1.4.0"}), encoding="utf-8")
+    out = asyncio.run(server.arcgis_bridge_status())
+    assert out["sessions"][0]["outdated"] is True and "warning" in out and out["bridge_dir"].endswith("arcgis")

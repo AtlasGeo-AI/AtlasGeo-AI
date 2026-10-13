@@ -152,14 +152,44 @@ def test_curated_repair_data_sources_reporta_lo_que_sigue_roto():
     result = worker.curated_repair_data_sources(
         fake_arcpy, {"project_path": "p.aprx", "old_path": "C:/nada", "new_path": "C:/tampoco"}
     )
-    assert result == {"still_broken": [{"map": "Map", "layer": "parcels"}], "repaired": False}
+    assert result == {"still_broken": [{"map": "Map", "layer": "parcels"}], "repaired": False,
+                      "changed": False, "saved": False}
 
 
 def test_curated_repair_data_sources_repara_y_guarda():
     result = worker.curated_repair_data_sources(
         fake_arcpy, {"project_path": "p.aprx", "old_path": "C:/old", "new_path": "C:/new"}
     )
-    assert result == {"still_broken": [], "repaired": True}
+    assert result == {"still_broken": [], "repaired": True, "changed": True, "saved": True}
+
+
+def test_search_tools_tolera_propiedad_que_lanza_y_cachea_indice(tmp_path):
+    import types
+
+    class _Boom(types.ModuleType):
+        @property
+        def Explota(self):  # noqa: N802
+            raise RuntimeError("licencia")
+
+    fake = types.ModuleType("fake_arcpy_boom")
+    analysis = _Boom("analysis")
+    analysis.Buffer = lambda: None
+    analysis.Buffer.__doc__ = "Crea buffers."
+    fake.analysis = analysis
+    fake.GetInstallInfo = lambda: {"Version": "9.9"}
+    first = worker.curated_search_tools(fake, {"query": "buffer"})
+    assert [m["tool_name"] for m in first["matches"]] == ["Buffer"]
+    cache = worker._index_cache_file(fake)
+    assert cache is not None and cache.is_file()
+    # segunda busqueda: sale del cache aunque el modulo ya no tenga la herramienta
+    analysis.Buffer = None
+    assert worker.curated_search_tools(fake, {"query": "buffer"})["total"] == 1
+
+
+def test_list_toolbox_members_prefix_y_limit():
+    result = worker.list_toolbox_members(fake_arcpy, {"toolbox": "management", "prefix": "c", "limit": 1})
+    assert len(result["members"]) == 1 and result["total"] >= 1
+    assert all(n.lower().startswith("c") for n in result["members"])
 
 
 def test_curated_define_raster_projection():
@@ -374,3 +404,76 @@ def test_resolve_contenedor_entero_expande_todas_sus_capas_y_valida_planos(tmp_p
     assert len(out["resolved"]) == 3 and {r["input"] for r in out["resolved"]} == {arc.container, str(shp)}
     assert [e["data"] for e in out["errors"]] == [str(tmp_path / "falta.shp"), str(tmp_path / "otro.gpkg")]
     assert "contenedor" in out["errors"][1]["error"]
+
+
+# ---------------------------------------------------------------- Tanda B: toolboxes, extensiones y mensajes
+import os as _os
+import types as _types
+
+
+def _fresh_arcpy(**attrs):
+    """Modulo arcpy falso con CheckOut/CheckIn y GetMessages registrados."""
+    log: list = []
+    arcpy = _types.ModuleType("fake_arcpy_b")
+    arcpy.CheckOutExtension = lambda n: log.append(("out", n)) or "CheckedOut"
+    arcpy.CheckInExtension = lambda n: log.append(("in", n)) or "CheckedIn"
+    arcpy.GetMessages = lambda severity=None: "solo errores" if severity == 2 else "todo ok"
+    mgmt = _types.ModuleType("arcpy.management")
+
+    def Buffer(in_features):
+        return "listo"
+
+    def Boom():
+        raise RuntimeError("fallo simulado")
+
+    mgmt.Buffer, mgmt.Boom = Buffer, Boom
+    mgmt.os = _os                       # reexportado
+    mgmt.getcwd = _os.getcwd            # funcion de la stdlib reexportada
+    arcpy.management = mgmt
+    arcpy.sa = _types.ModuleType("arcpy.sa")
+    arcpy.sa.Slope = lambda in_raster: "pendiente"
+    arcpy.os = _os
+    for k, v in attrs.items():
+        setattr(arcpy, k, v)
+    return arcpy, log
+
+
+def test_toolbox_reexportado_de_la_stdlib_se_rechaza():
+    arcpy, _ = _fresh_arcpy()
+    with pytest.raises(worker.ArcpyDispatchError, match="no es un toolbox"):
+        worker.run_generic_tool(arcpy, {"toolbox": "os", "tool_name": "getcwd", "params": {}})
+
+
+def test_tool_reexportada_de_la_stdlib_se_rechaza():
+    arcpy, _ = _fresh_arcpy()
+    for bad in ("os", "getcwd"):
+        with pytest.raises(worker.ArcpyDispatchError):
+            worker.run_generic_tool(arcpy, {"toolbox": "management", "tool_name": bad, "params": {}})
+
+
+def test_resultado_incluye_mensajes_de_arcpy():
+    arcpy, _ = _fresh_arcpy()
+    out = worker.run_generic_tool(arcpy, {"toolbox": "management", "tool_name": "Buffer",
+                                          "params": {"in_features": "a"}})
+    assert out == {"result": "listo", "messages": "todo ok"}
+
+
+def test_extension_se_deduce_del_toolbox_y_se_devuelve():
+    arcpy, log = _fresh_arcpy()
+    worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope", "params": {"in_raster": "dem"}})
+    assert log == [("out", "Spatial"), ("in", "Spatial")]
+
+
+def test_extension_explicita_se_devuelve_aunque_la_tool_falle():
+    arcpy, log = _fresh_arcpy()
+    with pytest.raises(worker.ArcpyExecutionError) as exc:
+        worker.run_generic_tool(arcpy, {"toolbox": "management", "tool_name": "Boom", "params": {},
+                                        "extensions": ["Spatial", "3D"]})
+    assert "GetMessages(2): solo errores" in str(exc.value)
+    assert log == [("out", "Spatial"), ("out", "3D"), ("in", "Spatial"), ("in", "3D")]
+
+
+def test_extension_no_disponible_falla_y_no_ejecuta():
+    arcpy, log = _fresh_arcpy(CheckOutExtension=lambda n: "NotLicensed")
+    with pytest.raises(worker.ArcpyExecutionError, match="NotLicensed"):
+        worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope", "params": {"in_raster": "x"}})

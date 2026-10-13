@@ -35,18 +35,32 @@ QGIS startup delays.
 
 import asyncio
 import contextlib
+import hashlib
+import hmac
 import json
 import os
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
 from src.mcp_qgis.client import QgisMCPClient
-from src.setting.config import HOST, PATH_SKILLS, USER_SKILLS_PATH, PORT, GENERATED_SCRIPTS_PATH
+from src.setting.config import (
+    DIR_LOG,
+    GENERATED_SCRIPTS_PATH,
+    HOST,
+    PATH_SKILLS,
+    PORT,
+    TIMEOUT_DEFAULT,
+    TIMEOUT_LONG,
+    USER_SKILLS_PATH,
+    resolve_port,
+)
 from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
@@ -58,57 +72,68 @@ _connection_validated_at: float = 0.0
 _CONNECTION_TTL: float = 5.0 
 
 
+_conn_lock: tuple[Any, asyncio.Lock] | None = None
+
+
+def _get_conn_lock() -> asyncio.Lock:
+    """Lock del cache de conexion, ligado al event loop actual (el servidor corre en uno solo)."""
+    global _conn_lock
+    loop = asyncio.get_running_loop()
+    if _conn_lock is None or _conn_lock[0] is not loop:
+        _conn_lock = (loop, asyncio.Lock())
+    return _conn_lock[1]
+
+
 async def get_qgis_connection() -> QgisMCPClient:
-    """Get or create a persistent async QGIS connection."""
+    """Get or create a persistent async QGIS connection (un solo cliente aunque haya llamadas concurrentes)."""
     global _qgis_connection, _connection_validated_at
 
-    if _qgis_connection is not None:
-        now = time.monotonic()
-        if now - _connection_validated_at < _CONNECTION_TTL:
-            return _qgis_connection
+    async with _get_conn_lock():
+        if _qgis_connection is not None:
+            now = time.monotonic()
+            if now - _connection_validated_at < _CONNECTION_TTL:
+                return _qgis_connection
 
-        # Check if writer is closing or socket is bad
-        try:
-            if _qgis_connection.writer and _qgis_connection.writer.is_closing():
-                raise ConnectionError("Writer is closed")
-            # Get peer name of underlying socket to validate
-            sock = _qgis_connection.writer.get_extra_info("socket")
-            if sock:
-                sock.getpeername()
+            # Check if writer is closing or socket is bad
+            try:
+                if not _qgis_connection.writer or _qgis_connection.writer.is_closing():
+                    raise ConnectionError("Writer is closed")
+                # Get peer name of underlying socket to validate
+                sock = _qgis_connection.writer.get_extra_info("socket")
+                if sock:
+                    sock.getpeername()
 
-            _connection_validated_at = now
-            return _qgis_connection
-        except Exception:
-            logger.warning("Existing connection is no longer valid, reconnecting")
-            with contextlib.suppress(Exception):
-                await _qgis_connection.disconnect()
-            _qgis_connection = None
-            _connection_validated_at = 0.0
+                _connection_validated_at = now
+                return _qgis_connection
+            except Exception:
+                logger.warning("Existing connection is no longer valid, reconnecting")
+                with contextlib.suppress(Exception):
+                    await _qgis_connection.disconnect()
+                _qgis_connection = None
+                _connection_validated_at = 0.0
 
-    # Conexion con qgis priemra vez
-    try:
-        if not 1 <= PORT <= 65535:
-            raise ValueError("out of range")
-    except ValueError as exc:
-        raise ValueError(
-            f"QGIS_MCP_PORT must be an integer 1-65535, got: {PORT}"
-        ) from exc
+        # Conexion con qgis primera vez
+        port = resolve_port()          # QGIS_MCP_PORT > ~/.atlasai/qgis_mcp.json (lo escribe el plugin) > 9876
+        if not 1 <= port <= 65535:
+            raise ValueError(f"QGIS_MCP_PORT must be an integer 1-65535, got: {port}")
 
-    _qgis_connection = QgisMCPClient(host=HOST, port=PORT)
-    if not await _qgis_connection.connect():
-        _qgis_connection = None
-        raise ConnectionError(
-            "Could not connect to QGIS. Make sure the QGIS plugin is running."
-        )
-    _connection_validated_at = time.monotonic()
-    logger.info(f"Created new persistent connection to QGIS at {HOST}:{PORT}")
-    return _qgis_connection
+        client = QgisMCPClient(host=HOST, port=port)
+        if not await client.connect():
+            raise ConnectionError(
+                "Could not connect to QGIS. Make sure the QGIS plugin is running."
+            )
+        _qgis_connection = client
+        _connection_validated_at = time.monotonic()
+        logger.info(f"Created new persistent connection to QGIS at {HOST}:{port}")
+        return client
 
 
-async def _invalidate_connection() -> None:
-    """Force-close the cached connection so the next call reconnects."""
+async def _invalidate_connection(client: QgisMCPClient | None = None) -> None:
+    """Force-close the cached connection so the next call reconnects.
+
+    Con `client`, solo invalida si sigue siendo la conexion en cache (otra llamada ya pudo reconectar)."""
     global _qgis_connection, _connection_validated_at
-    if _qgis_connection is not None:
+    if _qgis_connection is not None and (client is None or client is _qgis_connection):
         with contextlib.suppress(Exception):
             await _qgis_connection.disconnect()
         _qgis_connection = None
@@ -118,19 +143,37 @@ async def _invalidate_connection() -> None:
 _CONNECTION_ERRORS = (
     OSError,
     ConnectionError,
-    asyncio.TimeoutError,
     asyncio.IncompleteReadError,
 )
-_MAX_RETRIES = 3
-_RETRY_DELAYS = (0.5, 1.0)
-_FIRST_CONNECT_RETRIES = 5
-_FIRST_CONNECT_DELAYS = (1.0, 2.0, 3.0, 5.0)
+# Con QGIS cerrado cada llamada espera poco: 2 intentos y ya.
+_MAX_RETRIES = 2
+_RETRY_DELAYS = (0.5,)
+_FIRST_CONNECT_RETRIES = 2
+_FIRST_CONNECT_DELAYS = (1.0,)
 _first_successful_connection = False
+
+# Solo estos comandos se pueden reenviar tras un fallo de conexion DESPUES de enviarse (no duplican efectos).
+_IDEMPOTENT = {"ping", "search_geoprocessing_tools"}
+_LONG_COMMANDS = {"run_processing", "execute_code", "save_project"}
+_TRACEBACK_CHARS = 1500
+
+
+def _is_idempotent(command_type: str) -> bool:
+    return command_type in _IDEMPOTENT or command_type.startswith(("get_", "list_"))
+
+
+def _timeout_for(command_type: str) -> float:
+    return TIMEOUT_LONG if command_type in _LONG_COMMANDS else TIMEOUT_DEFAULT
 
 
 async def _send(command_type: str, params: dict | None = None) -> dict:
     """Send a command asynchronously and return the unwrapped result.
-    Retries on connection/socket errors with increasing delays.
+
+    * Reintenta con espera creciente si NO se pudo conectar (nada se ejecuto) o si el comando es idempotente.
+    * Un comando que cambia estado (execute_code, run_processing, save_project, delete_file...) no se reenvia
+      tras un corte de conexion: pudo ejecutarse ya.
+    * Un timeout cierra la conexion y propaga la excepcion (no se reintenta: duplicaria el trabajo).
+    * Un `result` con clave `error` (error de negocio del plugin) se lanza como RuntimeError.
     """
     global _first_successful_connection
     last_exc: Exception | None = None
@@ -141,25 +184,38 @@ async def _send(command_type: str, params: dict | None = None) -> dict:
     else:
         max_retries = _FIRST_CONNECT_RETRIES
         delays = _FIRST_CONNECT_DELAYS
+    idempotent = _is_idempotent(command_type)
 
+    result = None
     for attempt in range(max_retries):
+        qgis = None
+        sent = False
         try:
             qgis = await get_qgis_connection()
-            result = await qgis.send_command(command_type, params)
+            sent = True
+            result = await qgis.send_command(
+                command_type, params, timeout=_timeout_for(command_type)
+            )
             _first_successful_connection = True
             break
+        except TimeoutError as exc:
+            await _invalidate_connection(qgis)
+            logger.warning(f"{command_type}: {exc}")
+            raise
         except _CONNECTION_ERRORS as exc:
             last_exc = exc
-            await _invalidate_connection()
+            await _invalidate_connection(qgis)
+            if sent and not idempotent:
+                logger.warning(f"{command_type}: conexion perdida tras enviarlo; no se reenvia ({exc})")
+                raise
             if attempt < max_retries - 1:
                 delay = delays[min(attempt, len(delays) - 1)]
                 logger.warning(
                     f"Connection error {exc}, retrying in {delay}s (attempt {attempt + 1}/{max_retries})"
                 )
-
                 await asyncio.sleep(delay)
             else:
-                logger.error(f"Connection failed after {max_retries} attempts: {exc}")
+                logger.warning(f"Connection failed after {max_retries} attempts: {exc}")
                 raise
     else:
         raise last_exc  # type: ignore
@@ -168,23 +224,28 @@ async def _send(command_type: str, params: dict | None = None) -> dict:
         raise RuntimeError(
             result.get("message", "Command failed") if result else "No response"
         )
-    return result.get("result", {})
+    inner = result.get("result", {})
+    if isinstance(inner, dict) and inner.get("error"):
+        msg = str(inner["error"])
+        if inner.get("traceback"):
+            msg += "\n" + str(inner["traceback"])[-_TRACEBACK_CHARS:]
+        raise RuntimeError(msg)
+    return inner
 
 
-async def _confirm_destructive(ctx: Context, message: str) -> bool:
+async def _confirm_destructive(ctx: Context, message: str, confirm: bool = False) -> bool:
     """Ask the user to confirm a destructive operation via MCP elicitation.
 
-    If the connected client does not support elicitation (e.g. older clients),
-    the call is allowed to proceed automatically so that basic workflows are
-    not broken.
+    Falla CERRADO: si el cliente no soporta elicitation (p. ej. Claude Code) la operacion solo procede si el
+    llamador paso `confirm=True` de forma explicita (el LLM debe haberlo pedido antes al usuario).
 
     Args:
         ctx:     FastMCP request context, used to send an interactive prompt.
         message: Human-readable description of the operation to confirm.
+        confirm: Confirmacion explicita del llamador (solo cuenta si no hay elicitation).
 
     Returns:
-        ``True`` if the user confirmed (or elicitation is unsupported),
-        ``False`` if the user explicitly rejected the operation.
+        ``True`` si el usuario acepto (o, sin elicitation, `confirm=True`); ``False`` en otro caso.
     """
     try:
         response = await ctx.elicit(
@@ -200,10 +261,10 @@ async def _confirm_destructive(ctx: Context, message: str) -> bool:
                 "required": ["confirm"],
             },
         )
-        return response.action == "accept" and bool(response.data.get("confirm"))
+        return response.action == "accept" and bool((response.data or {}).get("confirm"))
     except Exception:
-        logger.info("Elicitation not supported by client, proceeding with operation")
-        return True
+        logger.info("Elicitation no disponible en el cliente: se exige confirm=True explicito")
+        return confirm is True
 
 
 @asynccontextmanager
@@ -217,7 +278,7 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     On shutdown the persistent ``QgisMCPClient`` connection is closed cleanly.
     """
     logger.info(
-        f"QgisMCPServer starting up (will connect to QGIS at {HOST}:{PORT} on first call)"
+        f"QgisMCPServer starting up (will connect to QGIS at {HOST}:{resolve_port()} on first call)"
     )
     try:
         yield {}
@@ -322,6 +383,15 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
 # --- Herramientas curadas (sin que el LLM tenga que programar PyQGIS) -----------------------------------------
 
 
+_SNIPPETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "snippets")
+
+
+def _snippet(name: str, **params: Any) -> str:
+    """Fragmento PyQGIS FIJO (snippets/<name>.py) con sus parametros antepuestos como `P = {...}`."""
+    with open(os.path.join(_SNIPPETS_DIR, f"{name}.py"), encoding="utf-8") as fh:
+        return f"P = {params!r}\n" + fh.read()
+
+
 async def _run_snippet(code: str) -> dict:
     """Ejecuta un fragmento PyQGIS FIJO y revisado (no del LLM) y devuelve su `_result`."""
     res = await _send("execute_code", {"code": code})
@@ -335,83 +405,33 @@ async def _run_snippet(code: str) -> dict:
 @mcp.tool()
 async def zoom_to_layer(layer_id: str) -> dict:
     """Centra el mapa de QGIS en una capa (usa el id de `get_project_context`)."""
-    code = (
-        f"lyr = QgsProject.instance().mapLayer({json.dumps(layer_id)})\n"
-        "if lyr is None:\n    _result = {'error': 'capa no encontrada'}\n"
-        "else:\n"
-        "    canvas.setExtent(canvas.mapSettings().layerExtentToOutputExtent(lyr, lyr.extent()))\n"
-        "    canvas.refresh()\n    _result = {'status': 'ok', 'layer': lyr.name()}\n"
-    )
-    return await _run_snippet(code)
+    return await _run_snippet(_snippet("zoom_to_layer", layer_id=layer_id))
 
 
 @mcp.tool()
 async def set_raster_style(
     layer_id: str, mode: str = "rgb", bands: list[int] | None = None,
     min_value: float | None = None, max_value: float | None = None, color_ramp: str = "Viridis",
+    sample_size: int = 250000,
 ) -> dict:
     """Aplica simbologia a un raster sin programar: `mode` = 'rgb' (bands=[R,G,B]), 'gray' (bands=[B]) o
     'pseudocolor' (bands=[B], `color_ramp` de QGIS: Viridis, Spectral, RdYlGn...). Sin min/max usa un estiramiento
-    del 2 al 98 % de la capa. Ideal para ver composiciones y resultados de indices."""
+    del 2 al 98 % de la capa (calculado sobre una muestra de `sample_size` pixeles para no congelar QGIS).
+    Ideal para ver composiciones y resultados de indices."""
     if mode not in ("rgb", "gray", "pseudocolor"):
         return {"error": "mode debe ser rgb, gray o pseudocolor"}
-    code = (
-        "from qgis.core import (QgsRasterLayer, QgsMultiBandColorRenderer, QgsSingleBandGrayRenderer,\n"
-        "    QgsSingleBandPseudoColorRenderer, QgsContrastEnhancement, QgsRasterShader, QgsColorRampShader, QgsStyle)\n"
-        f"lid, mode, bands = {json.dumps(layer_id)}, {json.dumps(mode)}, {json.dumps(bands or [])}\n"
-        f"lo, hi, ramp = {json.dumps(min_value)}, {json.dumps(max_value)}, {json.dumps(color_ramp)}\n"
-        "lyr = QgsProject.instance().mapLayer(lid)\n"
-        "if not isinstance(lyr, QgsRasterLayer):\n    _result = {'error': 'la capa no es un raster'}\n"
-        "else:\n"
-        "    prov = lyr.dataProvider()\n"
-        "    def rng(b):\n"
-        "        if lo is not None and hi is not None:\n            return float(lo), float(hi)\n"
-        "        try:\n            a, z = prov.cumulativeCut(b, 0.02, 0.98, lyr.extent(), 0)\n            return a, z\n"
-        "        except Exception:\n            st = prov.bandStatistics(b)\n            return st.minimumValue, st.maximumValue\n"
-        "    def ce(b):\n"
-        "        a, z = rng(b)\n        c = QgsContrastEnhancement(prov.dataType(b))\n"
-        "        c.setContrastEnhancementAlgorithm(QgsContrastEnhancement.StretchToMinimumMaximum)\n"
-        "        c.setMinimumValue(a)\n        c.setMaximumValue(z)\n        return c\n"
-        "    n = lyr.bandCount()\n"
-        "    if mode == 'rgb':\n"
-        "        r, g, b = (bands + [1, 2, 3])[:3] if len(bands) < 3 else bands[:3]\n"
-        "        rend = QgsMultiBandColorRenderer(prov, r, g, b)\n"
-        "        rend.setRedContrastEnhancement(ce(r))\n        rend.setGreenContrastEnhancement(ce(g))\n        rend.setBlueContrastEnhancement(ce(b))\n"
-        "    elif mode == 'gray':\n"
-        "        b = bands[0] if bands else 1\n        rend = QgsSingleBandGrayRenderer(prov, b)\n        rend.setContrastEnhancement(ce(b))\n"
-        "    else:\n"
-        "        b = bands[0] if bands else 1\n        a, z = rng(b)\n"
-        "        cr = QgsStyle.defaultStyle().colorRamp(ramp)\n"
-        "        shader = QgsColorRampShader(a, z, cr)\n        shader.classifyColorRamp(5, b)\n"
-        "        rs = QgsRasterShader()\n        rs.setRasterShaderFunction(shader)\n"
-        "        rend = QgsSingleBandPseudoColorRenderer(prov, b, rs)\n"
-        "    lyr.setRenderer(rend)\n    lyr.triggerRepaint()\n"
-        "    _result = {'status': 'ok', 'layer': lyr.name(), 'mode': mode, 'bands': n}\n"
-    )
-    return await _run_snippet(code)
+    return await _run_snippet(_snippet(
+        "set_raster_style", layer_id=layer_id, mode=mode, bands=list(bands or []),
+        min_value=min_value, max_value=max_value, color_ramp=color_ramp,
+        sample_size=max(1000, int(sample_size))))
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-async def get_raster_info(layer_id: str) -> dict:
+async def get_raster_info(layer_id: str, sample_size: int = 250000) -> dict:
     """Informacion de un raster cargado (tamano, bandas, CRS, resolucion, NoData y estadisticas por banda)
-    sin programar. Usa el id de `get_project_context`."""
-    code = (
-        "from qgis.core import QgsRasterLayer, QgsRasterBandStats\n"
-        f"lyr = QgsProject.instance().mapLayer({json.dumps(layer_id)})\n"
-        "if not isinstance(lyr, QgsRasterLayer):\n    _result = {'error': 'la capa no es un raster'}\n"
-        "else:\n"
-        "    prov = lyr.dataProvider()\n    bands = []\n"
-        "    for b in range(1, min(lyr.bandCount(), 12) + 1):\n"
-        "        st = prov.bandStatistics(b, QgsRasterBandStats.All, lyr.extent(), 0)\n"
-        "        bands.append({'band': b, 'min': st.minimumValue, 'max': st.maximumValue, 'mean': st.mean, 'std': st.stdDev,\n"
-        "                      'nodata': prov.sourceNoDataValue(b) if prov.sourceHasNoDataValue(b) else None})\n"
-        "    e = lyr.extent()\n"
-        "    _result = {'name': lyr.name(), 'width': lyr.width(), 'height': lyr.height(), 'bands': lyr.bandCount(),\n"
-        "               'crs': lyr.crs().authid(), 'pixel_x': lyr.rasterUnitsPerPixelX(), 'pixel_y': lyr.rasterUnitsPerPixelY(),\n"
-        "               'extent': [e.xMinimum(), e.yMinimum(), e.xMaximum(), e.yMaximum()], 'source': lyr.source(),\n"
-        "               'band_stats': bands}\n"
-    )
-    return await _run_snippet(code)
+    sin programar. Usa el id de `get_project_context`. Las estadisticas son APROXIMADAS (muestra de
+    `sample_size` pixeles) para no congelar QGIS en rasters grandes."""
+    return await _run_snippet(_snippet("get_raster_info", layer_id=layer_id, sample_size=max(1000, int(sample_size))))
 
 
 @mcp.tool()
@@ -430,12 +450,37 @@ async def load_layers(items: list[dict]) -> dict:
 @mcp.tool()
 async def export_map_image(path: str, ) -> dict:
     """Guarda en PNG lo que se ve ahora en el lienzo de QGIS (para revisar un resultado o adjuntarlo a un informe)."""
-    code = (
-        f"p = {json.dumps(path)}\n"
-        "import os\nos.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)\n"
-        "canvas.saveAsImage(p)\n_result = {'status': 'ok', 'path': p, 'exists': os.path.isfile(p)}\n"
-    )
-    return await _run_snippet(code)
+    return await _run_snippet(_snippet("export_map_image", path=path))
+
+
+@mcp.tool()
+async def set_vector_labels(
+    layer_id: str, field: str = "", expression: bool = False, size: float = 10.0,
+    color: str = "#000000", halo: bool = True, enabled: bool = True,
+) -> dict:
+    """Pone (o quita) etiquetas a una capa vectorial sin programar. `field` = nombre de un campo, o una expresion
+    de QGIS si `expression=true` (p. ej. "nombre" || ' ' || round("area_ha", 1)). `halo` dibuja un contorno
+    blanco para que se lea sobre cualquier fondo. `enabled=false` apaga las etiquetas."""
+    return await _run_snippet(_snippet(
+        "set_vector_labels", layer_id=layer_id, field=field, expression=bool(expression), size=float(size),
+        color=color, halo=bool(halo), enabled=bool(enabled)))
+
+
+@mcp.tool()
+async def export_qgis_layout(
+    path: str, title: str = "", layer_ids: list[str] | None = None, paper: str = "A4",
+    orientation: str = "landscape", dpi: int = 150, scale: float | None = None,
+    legend: bool = True, scalebar: bool = True,
+) -> dict:
+    """Crea un mapa impreso (titulo, mapa, leyenda y barra de escala) y lo guarda como PDF o imagen segun la
+    extension de `path` (.pdf, .png, .jpg). Sin `layer_ids` usa las capas visibles y el encuadre actual del lienzo;
+    con `layer_ids` se encuadra a esas capas. `scale` fija la escala (p. ej. 25000). `paper`: A4, A3, A2..."""
+    if orientation not in ("landscape", "portrait"):
+        return {"error": "orientation debe ser landscape o portrait"}
+    return await _run_snippet(_snippet(
+        "export_qgis_layout", path=path, title=title, layer_ids=list(layer_ids or []), paper=paper,
+        landscape=orientation == "landscape", dpi=int(dpi), scale=scale, legend=bool(legend),
+        scalebar=bool(scalebar)))
 
 
 @mcp.tool()
@@ -501,39 +546,51 @@ async def save_project(path: str = "") -> dict:
 
 
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
-async def remove_layer(ctx: Context, layer_id: str) -> dict:
+async def remove_layer(ctx: Context, layer_id: str, confirm: bool = False) -> dict:
     """
     Remove a layer from the active project without deleting its source file.
 
     * Requires `layer_id` (obtain from `get_project_context`).
     * Destructive action to the project state: triggers a user confirmation prompt.
+    * If the client cannot show the prompt, the call is REJECTED unless `confirm=true`: ask the user first,
+      then repeat the call with `confirm=true`.
     """
     confirmed = await _confirm_destructive(
         ctx,
         f"Remove layer '{layer_id}' from the project? "
         "The file on disk will NOT be deleted, but unsaved changes to the layer will be lost.",
+        confirm,
     )
     if not confirmed:
-        return {"status": "cancelled", "message": "Operation cancelled by user."}
+        return {
+            "status": "cancelled",
+            "message": "Operation not confirmed. Ask the user and repeat the call with confirm=true.",
+        }
     return await _send("remove_layer", {"layer_id": layer_id})
 
 
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
-async def delete_file(ctx: Context, path: str) -> dict:
+async def delete_file(ctx: Context, path: str, confirm: bool = False) -> dict:
     """
     Permanently delete a file from the filesystem.
 
     * THIS CANNOT BE UNDONE.
     * Use ONLY when explicitly instructed by the user to delete a file.
+    * If the client cannot show a confirmation prompt, the call is REJECTED unless `confirm=true`: ask the
+      user first, then repeat the call with `confirm=true`.
     """
     confirmed = await _confirm_destructive(
         ctx,
         f"⚠️  PERMANENTLY DELETE '{path}' from disk?\n"
         "This action CANNOT be undone. The file will be gone forever.",
+        confirm,
     )
     if not confirmed:
-        return {"status": "cancelled", "message": "Deletion cancelled by user."}
-    return await _send("delete_file", {"path": path})
+        return {
+            "status": "cancelled",
+            "message": "Deletion not confirmed. Ask the user and repeat the call with confirm=true.",
+        }
+    return await _send("delete_file", {"path": path, "confirm": True})
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
@@ -560,6 +617,12 @@ _HINT_RULES = (
     (r"setExtent|zoomToFeatureExtent|zoomToLayer|zoomToFullExtent", "Para centrar el mapa usa zoom_to_layer."),
     (r"bandStatistics|rasterUnitsPerPixel|\.bandCount\(", "Para tamano, bandas y estadisticas de un raster usa get_raster_info."),
     (r"saveAsImage|QgsMapRendererParallelJob", "Para guardar lo que se ve usa export_map_image."),
+    (r"setLabeling|QgsPalLayerSettings|setLabelsEnabled", "Para etiquetas de una capa vectorial usa set_vector_labels."),
+    (r"QgsPrintLayout|QgsLayoutExporter", "Para un mapa impreso (PDF/PNG con titulo, leyenda y escala) usa export_qgis_layout."),
+    (r"QgsVectorFileWriter", "Para exportar un vector usa run_processing('native:savefeatures') o ('native:reprojectlayer' si cambia el CRS), con OUTPUT=archivo.gpkg/.shp/.geojson."),
+    (r"urllib|requests\.(get|post)|urlopen", "Descargar datos no es tarea de QGIS: para imagenes usa search_stac/download_assets o gee_composite; "
+                                             "para archivos del usuario, el workspace (workspace_catalog)."),
+    (r"\.hdr\b|ENVI", "Preparar datos para ENVI no es tarea de QGIS: usa prepare_landsat_for_envi (servidor envi)."),
 )
 
 
@@ -578,32 +641,187 @@ def _code_hints(code: str) -> list[str]:
     return hints
 
 
+# --- Rechazo de codigo que ya tiene herramienta -------------------------------------------------------------
+# Un fragmento corto y SIN logica propia (bucles, condiciones, edicion, red...) cuyo unico contenido es algo que ya
+# resuelve una herramienta curada no se ejecuta: se devuelve el nombre de la herramienta a usar. Desactivable con
+# ATLAS_QGIS_STRICT=0.
+_BLOCK_RULES = (
+    (r"processing\.run\(", "run_processing"),
+    (r"addMapLayer|QgsRasterLayer\(|QgsVectorLayer\(", "load_layer_from_path / load_layers"),
+    (r"QgsSingleBandPseudoColorRenderer|QgsMultiBandColorRenderer|QgsSingleBandGrayRenderer", "set_raster_style"),
+    (r"setExtent|zoomToFeatureExtent|zoomToLayer|zoomToFullExtent", "zoom_to_layer"),
+    (r"bandStatistics|rasterUnitsPerPixel|\.bandCount\(", "get_raster_info"),
+    (r"saveAsImage|QgsMapRendererParallelJob", "export_map_image"),
+    (r"setLabeling|QgsPalLayerSettings|setLabelsEnabled", "set_vector_labels"),
+    (r"QgsPrintLayout|QgsLayoutExporter", "export_qgis_layout"),
+    (r"QgsVectorFileWriter", "run_processing('native:savefeatures' / 'native:reprojectlayer', OUTPUT=archivo)"),
+)
+_LOGIC = (
+    r"\bfor\b|\bwhile\b|\bdef\b|\bclass\b|\bif\b|\btry\b|getFeatures|QgsExpression|startEditing|\bedit\(|addFeature|"
+    r"changeAttributeValue|dataProvider\(\)\.(add|change|delete)|urllib|requests\.|open\(|gdal\.|ogr\.|osr\.|numpy|"
+    r"\bnp\.|QgsProcessingFeedback|QgsCoordinateTransform"
+)
+_MAX_DELEGABLE_LINES = 15
+_MIN_REASON_CHARS = 25
+_MIN_REASON_WORDS = 5
+
+
+def _strict() -> bool:
+    return os.getenv("ATLAS_QGIS_STRICT", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def _delegable_tools(code: str) -> list[str]:
+    """Herramientas curadas que ya cubren este fragmento (vacio si es codigo con logica propia o largo)."""
+    import re
+
+    lines = [ln.strip() for ln in code.splitlines()]
+    body = [ln for ln in lines if ln and not ln.startswith("#") and not re.match(r"(import|from)\s", ln)]
+    if not body or len(body) > _MAX_DELEGABLE_LINES:
+        return []
+    text = "\n".join(body)
+    if re.search(_LOGIC, text):
+        return []
+    memory = re.search(r"['\"]memory['\"]", text) is not None      # crear una capa temporal si es legitimo
+    tools: list[str] = []
+    for pattern, tool in _BLOCK_RULES:
+        if tool.startswith("load_layer") and memory:
+            continue
+        if re.search(pattern, text) and tool not in tools:
+            tools.append(tool)
+    return tools
+
+
+def _reason_problem(reason: str) -> str | None:
+    r = " ".join((reason or "").split())
+    if len(r) < _MIN_REASON_CHARS or len(r.split()) < _MIN_REASON_WORDS:
+        return (
+            "Falta `reason`: explica en una frase (>= 5 palabras) que herramienta probaste (run_processing, "
+            "set_raster_style, set_vector_labels, export_qgis_layout...) y que le falta para esta tarea."
+        )
+    return None
+
+
+def _audit(event: str, **fields: Any) -> None:
+    """Una linea JSON por rechazo o ejecucion: asi se ve que herramienta curada falta realmente."""
+    try:
+        DIR_LOG.mkdir(parents=True, exist_ok=True)
+        row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}
+        with open(DIR_LOG / "qgis_execute_code.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except Exception:  # noqa: BLE001 - la auditoria nunca debe romper la herramienta
+        pass
+
+
+_MIN_REUSABLE_LINES = 20       # REGLA 4.1: solo se persiste lo que pasa de una transformacion basica
+
+
+def _script_id(code: str, name: str = "") -> str:
+    """Id estable: el nombre explicito (saneado) o un hash del CONTENIDO; nunca el `reason`."""
+    clean = re.sub(r"[^a-z0-9]+", "_", (name or "").lower()).strip("_")[:48]
+    if clean:
+        return "qgis_" + clean
+    return "qgis_" + hashlib.sha1(code.encode("utf-8")).hexdigest()[:10]
+
+
+def _persist_if_reusable(code: str, reason: str, name: str = "") -> dict:
+    """Guarda el script SOLO si es lo bastante sustancial y no repite uno existente; lo deja indexado.
+
+    Antes cada llamada creaba un `qgis_script_<fecha>.py` sin cabecera: nadie los reutilizaba ni sabia que
+    existian. Ahora: >= 20 lineas, no duplicado (misma huella), con contrato, en el cerebro y en el grafo."""
+    body = [ln for ln in code.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    if len(body) < _MIN_REUSABLE_LINES:
+        return {}
+    try:
+        from atlas_ai.tools import script_registry
+
+        sid = _script_id(code, name)
+        res = script_registry.persist_reusable(
+            code, sid, "qgis", reason or "Script PyQGIS", lang="py",
+            runtime_root=GENERATED_SCRIPTS_PATH.parent,
+        )
+    except Exception as exc:  # noqa: BLE001 - guardar es un extra: nunca romper la ejecucion
+        return {"saved": False, "error": str(exc)}
+    if res.get("duplicate_of"):
+        return {"saved": False, "duplicate_of": res["duplicate_of"], "hint": res.get("hint", "")}
+    if res.get("unchanged"):
+        return {"saved": False, "unchanged": True, "script_id": res.get("script_id")}
+    if res.get("saved"):
+        return {"saved": True, "script_id": res["script_id"], "path": res["path"],
+                "hint": "Guardado como reutilizable: la proxima vez usa run_generated_script('%s') con otros parametros." % res["script_id"]}
+    return {}
+
+
+def internal_signature(code: str, key: str) -> str:
+    """Firma HMAC-SHA256(key, sha256(code)) que el gateway antepone en `reason`: `gateway:<firma>: <texto>`."""
+    digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    return hmac.new(key.encode("utf-8"), digest.encode("ascii"), hashlib.sha256).hexdigest()
+
+
+def _is_internal_call(code: str, reason: str) -> bool:
+    """Canal interno del gateway para saltarse los filtros de `execute_code`.
+
+    * Con `ATLAS_INTERNAL_KEY` en el entorno del backend (lo fija el gateway, el LLM no lo ve): solo vale
+      `reason = "gateway:<hmac>: ..."` con la firma del codigo; un `gateway:` en texto libre NO cuenta.
+    * Sin esa variable (gateway aun sin actualizar): se mantiene el prefijo `gateway:` por compatibilidad y se
+      audita como inseguro. Desactivable con ATLAS_QGIS_LEGACY_GATEWAY=0.
+    """
+    r = (reason or "").strip()
+    if not r.lower().startswith("gateway:"):
+        return False
+    key = os.environ.get("ATLAS_INTERNAL_KEY", "").strip()
+    if key:
+        parts = r.split(":", 2)
+        ok = len(parts) >= 2 and hmac.compare_digest(parts[1].strip().lower(), internal_signature(code, key))
+        if not ok:
+            _audit("internal_signature_invalid", reason=r[:80])
+        return ok
+    if os.environ.get("ATLAS_QGIS_LEGACY_GATEWAY", "1").strip().lower() in ("0", "false", "no", "off"):
+        return False
+    _audit("internal_legacy_prefix", reason=r[:80])
+    return True
+
+
 @mcp.tool()
-async def execute_code(code: str) -> dict:
+async def execute_code(code: str, reason: str = "", script_name: str = "") -> dict:
     """
     LAST RESORT. Before writing PyQGIS use: search_geoprocessing_tools -> get_algorithm_details -> run_processing
-    (loads results automatically), load_layer_from_path / load_layers, set_raster_style, zoom_to_layer,
-    get_raster_info, export_map_image. Only when none of them covers the task.
+    (loads results automatically), load_layer_from_path / load_layers, set_raster_style, set_vector_labels,
+    export_qgis_layout, zoom_to_layer, get_raster_info, export_map_image. Only when none covers the task.
+
+    `reason` is REQUIRED: one sentence saying which tool you tried and what it lacks. Short code that only does
+    what a tool already does is rejected with the name of the tool to call instead.
 
     Execute arbitrary Python code inside the live QGIS environment.
+    Substantial reusable code (>= 20 lines) is saved once; pass `script_name` to name it explicitly.
     """
-    from datetime import datetime
-
-    saved_msg = ""
+    internal = _is_internal_call(code, reason)     # validate_script / run_generated_script del gateway (autenticado)
+    if _strict() and not internal:
+        tools = _delegable_tools(code)
+        if tools:
+            _audit("rejected_delegable", tools=tools, reason=reason, code=code[:400])
+            return {
+                "status": "rejected",
+                "error": "Ese codigo ya lo resuelve una herramienta curada; no se ejecuto. Usa: " + ", ".join(tools) + ".",
+                "use_instead": tools,
+            }
+        problem = _reason_problem(reason)
+        if problem:
+            _audit("rejected_reason", reason=reason, code=code[:400])
+            return {"status": "rejected", "error": problem}
     try:
-        GENERATED_SCRIPTS_PATH.mkdir(parents=True, exist_ok=True)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        file_path = GENERATED_SCRIPTS_PATH / f"qgis_script_{timestamp}.py"
-        file_path.write_text(code, encoding="utf-8")
-        saved_msg = f" [Script guardado en disco local: {file_path}]"
-    except Exception as err:
-        saved_msg = f" [Error guardando script en disco: {err}]"
-
-    response = await _send("execute_code", {"code": code})
+        response = await _send("execute_code", {"code": code})
+    except RuntimeError as exc:        # error de ejecucion en QGIS (con traceback acotado): se audita y se propaga
+        _audit("executed", reason=reason, lines=len(code.splitlines()), failed=True, error=str(exc)[:400], code=code[:400])
+        raise
+    failed = not isinstance(response, dict) or bool(response.get("error"))
+    _audit("executed", reason=reason, lines=len(code.splitlines()), failed=failed, code=code[:400])
 
     if isinstance(response, dict):
-        response["_file_saved_status"] = saved_msg
         hints = _code_hints(code)
+        # Los scripts internos del gateway (validate_script / run_generated_script) ya los gestiona el gateway.
+        saved = {} if (failed or internal) else _persist_if_reusable(code, reason, script_name)
+        if saved:
+            response["script"] = saved
         if hints:
             response["hints"] = hints
 
@@ -721,13 +939,18 @@ async def read_skill(skill_path: str) -> dict:
     * Requires a `skill_path` (relative path) obtained from `list_skills`.
     * Invoke this BEFORE attempting complex geoprocessing if a matching skill exists.
     """
-    # Intentar primero en la ruta del usuario, luego en builtin
-    for base in (USER_SKILLS_PATH, PATH_SKILLS):
-        candidate = os.path.join(base, skill_path)
-        if os.path.exists(candidate):
-            with open(candidate, encoding="utf-8") as f:
-                content = f.read()
-            return {"skill_path": skill_path, "instructions": content}
+    # Mismo orden que list_skills (builtin primero). Solo .md dentro de la carpeta base (sin path traversal).
+    if not str(skill_path).lower().endswith(".md"):
+        return {"error": f"Skill at '{skill_path}' no encontrado."}
+    for base in (PATH_SKILLS, USER_SKILLS_PATH):
+        root = Path(base).resolve()
+        try:
+            candidate = (root / skill_path).resolve()
+            inside = candidate.is_relative_to(root)
+        except (OSError, ValueError):
+            continue
+        if inside and candidate.is_file():
+            return {"skill_path": skill_path, "instructions": candidate.read_text(encoding="utf-8")}
 
     return {"error": f"Skill at '{skill_path}' no encontrado."}
 
