@@ -55,7 +55,6 @@ from src.setting.config import (
     GENERATED_SCRIPTS_PATH,
     HOST,
     PATH_SKILLS,
-    PORT,
     TIMEOUT_DEFAULT,
     TIMEOUT_LONG,
     USER_SKILLS_PATH,

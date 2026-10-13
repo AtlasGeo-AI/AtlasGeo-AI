@@ -1081,7 +1081,6 @@ def _generate_dem_tiled_impl(
     if not _pos(tile_m):
         tile_m = 500.0
 
-    import laspy
 
     from atlas_ai.builtin_mcps.lidar import ml_classify
 

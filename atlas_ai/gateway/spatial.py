@@ -26,7 +26,7 @@ from typing import Any
 
 import aiosqlite
 
-from atlas_ai.executor.sql_guard import SQLGuardError, validate_read, validate_write
+from atlas_ai.executor.sql_guard import validate_read, validate_write
 from atlas_ai.paths import repo_root
 
 BASE_DIR = repo_root()
