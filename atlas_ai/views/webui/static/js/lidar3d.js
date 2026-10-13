@@ -272,32 +272,50 @@ function bindLidarView() {
   bindLidarAuto();
   const refresh = $('#lidar-refresh');
   if (refresh) refresh.addEventListener('click', () => lidarRefreshFiles(true));
-  lidarRefreshFiles(false);
+  const wsSel = $('#drop-workspace');                      // solo workspaces ACTIVOS
+  if (wsSel) {
+    try {
+      const saved = localStorage.getItem('atlas.lidar.ws');
+      if (saved && [...wsSel.options].some(o => o.value === saved)) wsSel.value = saved;
+    } catch (e) { /* sin almacenamiento */ }
+    wsSel.addEventListener('change', () => {
+      try { localStorage.setItem('atlas.lidar.ws', wsSel.value); } catch (e) { /* noop */ }
+      lidarRefreshFiles(false, true);
+    });
+  }
+  lidarRefreshFiles(false, true);
   clearInterval(G.filesTimer);
   G.filesTimer = setInterval(() => { if ($('#lidar-canvas')) lidarRefreshFiles(false); else clearInterval(G.filesTimer); }, 5000);
 
   if (G.current) lidarSelect(G.current, true);
 }
 
-async function lidarRefreshFiles(manual) {
+async function lidarRefreshFiles(manual, force) {
   const sel = $('#lidar-select');
   if (!sel) return;
+  const wsEl = $('#drop-workspace');
+  if (!wsEl) {                                             // sin workspaces activos no hay nubes que mostrar
+    lidarGlobal.trainFiles = []; lidarRenderTrainList();
+    sel.innerHTML = '<option value="">Activa un workspace para empezar</option>';
+    return;
+  }
   let d;
-  try { d = await api('/api/lidar/files'); } catch (e) { if (manual) toast(e.message, true); return; }
+  try { d = await api('/api/lidar/files?workspace=' + encodeURIComponent(wsEl.value)); }
+  catch (e) { if (manual) toast(e.message, true); return; }
   lidarGlobal.trainFiles = d.files; lidarRenderTrainList();
   const known = new Set([...sel.querySelectorAll('option')].map(o => o.value).filter(Boolean));
   const fresh = d.files.filter(f => !known.has(f.path));
   const cur = lidarGlobal.current;
-  if (!fresh.length && !(known.size !== d.files.length && d.files.length)) { if (manual) toast('Lista al día'); return; }
+  if (!force && !fresh.length && !(known.size !== d.files.length && d.files.length)) { if (manual) toast('Lista al día'); return; }
   const by = {};
   d.files.forEach(f => { (by[f.workspace] = by[f.workspace] || []).push(f); });
-  sel.innerHTML = '<option value="">Elige una nube…</option>' + Object.keys(by).map(ws =>
+  sel.innerHTML = `<option value="">${d.files.length ? 'Elige una nube…' : 'Sin nubes en este workspace: sube un .las/.laz'}</option>` + Object.keys(by).map(ws =>
     `<optgroup label="${esc(ws)}">` + by[ws].map(f => `<option value="${esc(f.path)}">${esc(f.name)}</option>`).join('') + '</optgroup>').join('');
-  if (cur && !d.files.some(f => f.path === cur)) {
+  if (cur && !d.files.some(f => f.path === cur) && /atlasai_lidar_staging/i.test(cur)) {   // solo resultados en vista previa
     const o = document.createElement('option'); o.value = cur; o.textContent = basename(cur); sel.appendChild(o);
   }
   sel.value = cur || '';
-  if (fresh.length && known.size) toast(fresh.length === 1 ? 'Nube nueva: ' + fresh[0].name : fresh.length + ' nubes nuevas');
+  if (!force && fresh.length && known.size) toast(fresh.length === 1 ? 'Nube nueva: ' + fresh[0].name : fresh.length + ' nubes nuevas');
 }
 
 async function lidarPending(path, suffix, stage, ext) {

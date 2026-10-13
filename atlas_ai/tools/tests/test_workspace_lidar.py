@@ -161,12 +161,55 @@ def test_vista_lidar_lista_nubes_y_ofrece_subida(profile):
     from atlas_ai.views.webui import registry
     from atlas_ai.views.webui import views as _v  # noqa: F401
 
-    html = registry.render("lidar", {"workspaces": [{"name": "demo"}], "active_workspace": "demo"})
-    assert "sitio.laz" in html and 'id="lidar-select"' in html
+    html = registry.render("lidar", {"workspaces": [{"name": "demo"}], "active_workspaces": ["demo"],
+                                     "active_workspace": "demo"})
+    assert "sitio.laz" in html and 'id="lidar-select"' in html and "id='drop-workspace'" in html
     assert 'id="lidar-upload-btn"' in html or "id='lidar-upload-btn'" in html
     assert "data-lidar-job='lidar-chm'" in html and "data-kind=\"lidar-clip-points\"" in html
-    vacio = registry.render("lidar", {"workspaces": [], "active_workspace": ""})
-    assert "Crea un workspace" in vacio
+    vacio = registry.render("lidar", {"workspaces": [], "active_workspaces": [], "active_workspace": ""})
+    assert "Ningún workspace activo" in vacio and "lidar-upload-btn" not in vacio
+
+
+def test_vista_lidar_solo_muestra_workspaces_activos(profile, tmp_path):
+    """Con dos workspaces y uno solo activo, solo aparece ese y solo sus nubes."""
+    otro = tmp_path / "otro"
+    otro.mkdir()
+    resources.add_workspace("otro", str(otro))
+    (profile / "mia.laz").write_bytes(b"1")
+    (otro / "ajena.laz").write_bytes(b"2")
+    resources.rescan_workspace("demo")
+    resources.rescan_workspace("otro")
+    from atlas_ai.views.webui import registry
+    from atlas_ai.views.webui import views as _v  # noqa: F401
+
+    state = {"workspaces": [{"name": "demo"}, {"name": "otro"}], "active_workspaces": ["demo"],
+             "active_workspace": "otro"}              # el "actual" no esta activo: no debe usarse
+    html = registry.render("lidar", state)
+    assert "mia.laz" in html and "ajena.laz" not in html
+    assert "<option value='demo' selected>" in html and "<option value='otro'" not in html
+
+
+def test_api_lidar_files_solo_activos(profile, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui.server import app
+
+    otro = tmp_path / "otro"
+    otro.mkdir()
+    resources.add_workspace("otro", str(otro))
+    (profile / "mia.las").write_bytes(b"1")
+    (otro / "ajena.las").write_bytes(b"2")
+    cfg = config_store.AtlasConfig()
+    cfg.set_active_workspaces(["demo"])
+    c = TestClient(app)
+    todos = c.get("/api/lidar/files").json()
+    assert [f["name"] for f in todos["files"]] == ["mia.las"] and todos["active"] == ["demo"]
+    uno = c.get("/api/lidar/files?workspace=demo").json()
+    assert [f["name"] for f in uno["files"]] == ["mia.las"]
+    r = c.get("/api/lidar/files?workspace=otro")                       # existe pero no esta activo
+    assert r.status_code == 400 and r.json()["files"] == []
+    cfg.set_active_workspaces([])
+    assert c.get("/api/lidar/files").json()["files"] == []
 
 
 def test_cli_workspace_put_y_files(profile, tmp_path, capsys):
@@ -204,5 +247,8 @@ def test_endpoint_lidar_files(profile):
     from atlas_ai.views.webui import server
 
     (profile / "nueva.laz").write_bytes(b"1")
-    files = TestClient(server.app).get("/api/lidar/files").json()["files"]
+    c = TestClient(server.app)
+    assert c.get("/api/lidar/files").json()["files"] == []                  # "demo" aun no esta activo
+    config_store.AtlasConfig().set_active_workspaces(["demo"])
+    files = c.get("/api/lidar/files").json()["files"]
     assert [f["name"] for f in files] == ["nueva.laz"] and files[0]["workspace"] == "demo"

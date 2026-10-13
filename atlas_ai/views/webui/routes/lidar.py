@@ -23,12 +23,23 @@ router = APIRouter()
 
 
 @router.get("/api/lidar/files")
-async def api_lidar_files() -> JSONResponse:
-    """Nubes .las/.laz de los workspaces leidas del disco (incluye las que acaba de crear un job)."""
+async def api_lidar_files(workspace: str = "") -> JSONResponse:
+    """Nubes .las/.laz leidas del disco (incluye las que acaba de crear un job), SOLO de workspaces
+    activos. Con `workspace` devuelve unicamente las de ese workspace (debe estar activo)."""
+    from atlas_ai.tools.config_store import AtlasConfig
     from atlas_ai.tools.lidar_files import scan_lidar_files
 
-    files = await asyncio.to_thread(scan_lidar_files)
-    return JSONResponse({"files": files})
+    active = AtlasConfig().get_active_workspaces()
+    if workspace:
+        if workspace not in active:
+            return JSONResponse({"error": f"el workspace '{workspace}' no está activo (actívalo en Trabajo → Workspaces)",
+                                 "active": active, "files": []}, status_code=400)
+        files = await asyncio.to_thread(scan_lidar_files, workspace)
+    else:
+        files = []
+        for name in active:
+            files += await asyncio.to_thread(scan_lidar_files, name)
+    return JSONResponse({"files": files, "active": active, "workspace": workspace})
 
 
 @router.post("/api/lidar/preview")
