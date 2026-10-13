@@ -60,30 +60,44 @@ def _btn(item: tuple[str, str, dict[str, str], str, str]) -> str:
     )
 
 
-def _file_options() -> str:
-    files = scan_lidar_files()
-    by_ws: dict[str, list[dict[str, Any]]] = {}
-    for f in files:
-        by_ws.setdefault(f["workspace"], []).append(f)
+def _active_names(state: dict[str, Any]) -> list[str]:
+    """Workspaces ACTIVOS (los unicos con los que se trabaja en esta vista)."""
+    known = {w["name"] for w in (state.get("workspaces") or [])}
+    return [n for n in (state.get("active_workspaces") or []) if n in known]
+
+
+def _selected_ws(state: dict[str, Any], active: list[str]) -> str:
+    cur = state.get("active_workspace") or ""
+    return cur if cur in active else (active[0] if active else "")
+
+
+def _file_options(workspace: str) -> str:
+    """Nubes del workspace elegido (y solo de ese)."""
+    if not workspace:
+        return ""
     return "".join(
-        f"<optgroup label='{esc(ws)}'>"
-        + "".join(f"<option value='{esc(f['path'])}'>{esc(f['name'])}</option>" for f in items)
-        + "</optgroup>"
-        for ws, items in by_ws.items()
+        f"<option value='{esc(f['path'])}'>{esc(f['name'])}</option>"
+        for f in scan_lidar_files(workspace)
     )
 
 
-def _upload(state: dict[str, Any]) -> str:
-    ws = state.get("workspaces") or []
-    if not ws:
-        return "<span class='sub'>Crea un workspace para subir nubes.</span>"
-    active = state.get("active_workspace") or ""
+def _ws_select(active: list[str], selected: str) -> str:
+    if not active:
+        return ("<span class='sub'>Ningún workspace activo: actívalo en <b>Trabajo → Workspaces</b> "
+                "para ver y subir nubes.</span>")
     opts = "".join(
-        f"<option value='{esc(w['name'])}'{' selected' if w['name'] == active else ''}>{esc(w['name'])}</option>"
-        for w in ws
+        f"<option value='{esc(n)}'{' selected' if n == selected else ''}>{esc(n)}</option>" for n in active
     )
     return (
-        f"<select id='drop-workspace' class='lidar-ws' title='Workspace destino'>{opts}</select>"
+        "<label class='sub' for='drop-workspace'>Workspace</label>"
+        f"<select id='drop-workspace' class='lidar-ws' title='Workspace activo con el que trabajas'>{opts}</select>"
+    )
+
+
+def _upload(active: list[str]) -> str:
+    if not active:
+        return ""
+    return (
         "<button type='button' class='btn' id='lidar-upload-btn'>Subir LAS/LAZ</button>"
         "<input type='file' id='lidar-upload-input' accept='.las,.laz' multiple hidden>"
         "<div id='upload-body' hidden></div><div class='upload-progress hidden' id='upload-bar'><div class='bar'></div></div>"
@@ -97,18 +111,23 @@ def render(state: dict[str, Any]) -> str:
         f"<span class='lchip ok' title='{esc(exe)}'>{esc(pdal_cli.pdal_version(exe))}</span>"
         if exe else "<span class='lchip' title='Sin PDAL: se usa laspy'>laspy</span>"
     )
-    options = _file_options()
+    active = _active_names(state)
+    selected = _selected_ws(state, active)
+    options = _file_options(selected)
+    empty = ("Activa un workspace para empezar" if not active
+             else ("Elige una nube…" if options else "Sin nubes en este workspace: sube un .las/.laz"))
     return f"""
 <div class="lidar-app">
   <div class="lidar-bar">
+    {_ws_select(active, selected)}
     <select id="lidar-select" class="lidar-file">
-      <option value="">{'Elige una nube…' if options else 'Sin nubes: sube un .las/.laz'}</option>{options}
+      <option value="">{empty}</option>{options}
     </select>
     <input id="lidar-path" class="sync-path" type="hidden">
     <button type="button" class="btn" id="lidar-refresh" title="Actualizar lista">&#8635;</button>
     <button type="button" class="btn" data-pick-file="#lidar-path" data-pick-label="Elegir archivo LAS/LAZ"
             data-pick-filter="Nubes de puntos LAS/LAZ|*.las;*.laz|Todos los archivos|*.*">Examinar</button>
-    {_upload(state)}
+    {_upload(active)}
     <span class="lidar-grow"></span>
     <span id="lidar-meta" class="lidar-meta"></span>
   </div>
