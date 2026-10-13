@@ -23,6 +23,7 @@ from atlas_ai.tools.config_store import AtlasConfig
 try:  # rich es opcional (fallback a texto plano)
     from rich.console import Console
     from rich.table import Table
+    from rich.text import Text
 
     _HAS_RICH = True
 except Exception:  # noqa: BLE001
@@ -31,11 +32,13 @@ except Exception:  # noqa: BLE001
 
 def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
     if _HAS_RICH:
-        table = Table(title=title, title_justify="left")
+        table = Table(title=Text(title), title_justify="left")
         for col in columns:
             table.add_column(col)
         for row in rows:
-            table.add_row(*row)
+            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
+            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
+            table.add_row(*(Text(str(cell)) for cell in row))
         Console().print(table)
     else:
         print(title)
@@ -85,7 +88,7 @@ def cmd_add(args) -> None:
 def cmd_list(_args) -> None:
     rows: list[list[str]] = []
     for name in _builtin_skills():
-        rows.append([name, "fabrica", "builtin_skills/" + name])
+        rows.append([name, "fabrica", "builtin_skills/" + name, "-"])
     for name, info in sorted(_user_skills().items()):
         active = "si" if info.get("active") else "no"
         rows.append([name, "personalizada", info.get("path", ""), active])
@@ -97,8 +100,11 @@ def cmd_remove(args) -> None:
     if rep.get("estado") == "no_registrado":
         print(f"Skill '{args.name}': no registrada")
     else:
-        dest = user_skills_dir() / args.name
-        if dest.exists():
+        base = user_skills_dir().resolve()
+        dest = (user_skills_dir() / args.name).resolve()
+        # Defensa en profundidad: ".."/"" o rutas absolutas no deben sacar el
+        # borrado de ~/.atlasai/skills (ni vaciar la carpeta de skills entera).
+        if dest != base and dest.is_relative_to(base) and dest.exists():
             import shutil
 
             shutil.rmtree(dest, ignore_errors=True)

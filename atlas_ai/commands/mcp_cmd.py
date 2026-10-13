@@ -24,6 +24,7 @@ from atlas_ai.tools.config_store import AtlasConfig
 try:  # rich es opcional (fallback a texto plano)
     from rich.console import Console
     from rich.table import Table
+    from rich.text import Text
 
     _HAS_RICH = True
 except Exception:  # noqa: BLE001
@@ -32,11 +33,13 @@ except Exception:  # noqa: BLE001
 
 def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
     if _HAS_RICH:
-        table = Table(title=title, title_justify="left")
+        table = Table(title=Text(title), title_justify="left")
         for col in columns:
             table.add_column(col)
         for row in rows:
-            table.add_row(*row)
+            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
+            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
+            table.add_row(*(Text(str(cell)) for cell in row))
         Console().print(table)
     else:
         print(title)
@@ -80,7 +83,7 @@ def cmd_add(args) -> None:
     except SystemExit as exc:
         print(ux.err(f"  {exc}"))
         print()
-        return
+        raise SystemExit(1) from None
 
     if rep.get("estado") in ("bloqueado", "rechazado_riesgo"):
         for line in rep.get("revision_lines", []):
@@ -89,7 +92,7 @@ def cmd_add(args) -> None:
                else "hallazgos de riesgo: revisa el reporte y usa --allow-risky si confías en el origen")
         print(ux.err(f"MCP '{rep['mcp']}': {why}"))
         print()
-        return
+        raise SystemExit(1)
     if rep.get("estado") == "cancelado":
         print(ux.warn(f"MCP '{rep['mcp']}': cancelado"))
         return

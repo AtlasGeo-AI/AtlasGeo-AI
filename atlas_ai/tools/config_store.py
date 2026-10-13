@@ -12,10 +12,16 @@
 from __future__ import annotations
 
 import copy
+import functools
 import json
+import logging
+import os
 import shutil
+import threading
+import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 # Renombrado para evitar colision con gateway.config
 try:
@@ -35,6 +41,12 @@ if load_dotenv is not None:
     load_dotenv(user_home() / ".env", override=True)
 
 CONFIG_PATH = atlas_config_path()
+# Defaults de una conexion PostGIS (unica fuente: resources/console/CLI los reutilizan).
+PG_DEFAULT_HOST = "localhost"
+PG_DEFAULT_PORT = 5432
+PG_DEFAULT_USER = "postgres"
+PG_DEFAULT_DBNAME = "postgis_db"
+
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "mcps": {},
@@ -50,28 +62,242 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
 # Registro de workspaces: vive en ~/.atlasai/workspace/workspaces.json (NO en
 # atlas_config.json). atlas_config.json guarda SOLO configuración del sistema.
-WORKSPACES_PATH = workspace_dir() / "workspaces.json"
+#
+# La ruta se calcula de forma PEREZOSA (`workspaces_path()`): no se fija al importar, asi
+# un cambio de HOME/perfil (tests, ATLASAI_HOME) se respeta. `WORKSPACES_PATH` queda como
+# override opcional (None = usar la ruta del perfil); los tests pueden asignarlo.
+WORKSPACES_PATH: Path | None = None
+
+
+def workspaces_path() -> Path:
+    """Ruta efectiva del registro de workspaces (override o ~/.atlasai/workspace/workspaces.json)."""
+    return Path(WORKSPACES_PATH) if WORKSPACES_PATH else workspace_dir() / "workspaces.json"
+
+
+# --------------------------------------------------------------------------
+# Persistencia segura: escritura atomica + lock entre procesos + JSON corrupto
+# --------------------------------------------------------------------------
+_log = logging.getLogger("atlas_ai.config_store")
+
+
+class ConfigCorruptError(RuntimeError):
+    """El archivo de configuracion no es JSON valido. Se conservo una copia
+    `.corrupt-<ts>`; NO se sobrescribe con valores por defecto.
+
+    Atributos: `path` (archivo afectado) y `backup` (copia `<archivo>.corrupt-<ts>` o "").
+    `user_message()` da un texto util para la WebUI/CLI (503 en lugar de 500)."""
+
+    def __init__(self, message: str, path: Path | str | None = None, backup: Path | str | None = None) -> None:
+        super().__init__(message)
+        self.path = str(path) if path else ""
+        self.backup = str(backup) if backup else ""
+
+    def user_message(self) -> str:
+        if self.backup:
+            return f"config corrupta ({self.path}), respaldo en {self.backup}"
+        return f"config corrupta ({self.path}): {self.args[0] if self.args else 'no se pudo leer'}"
+
+
+_THREAD_LOCKS: dict[str, threading.RLock] = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+_LOCK_DEPTH: dict[str, int] = {}
+
+
+def _lock_path_for(path: Path) -> Path:
+    return path.with_name(path.name + ".lock")
+
+
+def _os_lock(fh, unlock: bool = False) -> None:
+    fh.seek(0)
+    if os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK if unlock else msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN if unlock else (fcntl.LOCK_EX | fcntl.LOCK_NB))
+
+
+@contextmanager
+def file_lock(path: Path | str, timeout: float = 15.0) -> Iterator[None]:
+    """Lock exclusivo y reentrante sobre `path` (hilos + procesos), via archivo
+    `<path>.lock`. Sin dependencias: msvcrt en Windows, fcntl en POSIX."""
+    key = str(Path(path))
+    with _THREAD_LOCKS_GUARD:
+        tlock = _THREAD_LOCKS.setdefault(key, threading.RLock())
+    with tlock:
+        depth = _LOCK_DEPTH.get(key, 0)
+        if depth > 0:  # reentrante: ya tenemos el lock de proceso
+            _LOCK_DEPTH[key] = depth + 1
+            try:
+                yield
+            finally:
+                _LOCK_DEPTH[key] -= 1
+            return
+        lp = _lock_path_for(Path(path))
+        lp.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lp, "a+b")
+        try:
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    _os_lock(fh)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"No se pudo bloquear {lp} (otro proceso lo usa)")
+                    time.sleep(0.05)
+            _LOCK_DEPTH[key] = 1
+            try:
+                yield
+            finally:
+                _LOCK_DEPTH[key] = 0
+                try:
+                    _os_lock(fh, unlock=True)
+                except OSError:
+                    pass
+        finally:
+            fh.close()
+
+
+def restrict_to_owner(path: Path | str) -> bool:
+    """Deja el archivo legible/escribible solo por el usuario actual (best-effort).
+
+    POSIX: ``chmod 0600``. Windows: ``icacls /inheritance:r`` + permiso solo para el
+    usuario (los secretos de la config, como contraseñas de PostGIS o el token de
+    Obsidian, no deben heredar los permisos amplios de la carpeta). Devuelve True si
+    se aplicó; nunca lanza.
+    """
+    path = Path(path)
+    try:
+        if os.name != "nt":
+            os.chmod(path, 0o600)
+            return True
+        import getpass
+        import subprocess
+
+        user = os.environ.get("USERNAME") or getpass.getuser()
+        domain = os.environ.get("USERDOMAIN", "")
+        who = f"{domain}\\{user}" if domain else user
+        proc = subprocess.run(
+            ["icacls", str(path), "/inheritance:r", "/grant:r", f"{who}:(F)"],
+            capture_output=True, text=True, timeout=15,
+        )
+        return proc.returncode == 0
+    except Exception:  # noqa: BLE001 - endurecer permisos nunca debe impedir guardar
+        return False
+
+
+def atomic_write_text(
+    path: Path | str,
+    text: str,
+    encoding: str = "utf-8",
+    newline: str | None = None,
+    private: bool = False,
+) -> None:
+    """Escribe a `<path>.<pid>.tmp` y reemplaza con os.replace (todo o nada).
+
+    ``private=True`` restringe el archivo al usuario actual ANTES del reemplazo
+    (los permisos viajan con el archivo; el destino nunca queda legible por otros).
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding=encoding, newline=newline) as fh:
+            fh.write(text)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        if private:
+            restrict_to_owner(tmp)
+        last: Exception | None = None
+        for _ in range(20):  # en Windows el destino puede estar abierto un instante
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError as exc:
+                last = exc
+                time.sleep(0.05)
+        raise last  # type: ignore[misc]
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def quarantine_corrupt(path: Path) -> Path:
+    """Renombra `path` a `<path>.corrupt-<ts>` y devuelve la nueva ruta."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = path.with_name(f"{path.name}.corrupt-{stamp}")
+    n = 1
+    while dest.exists():
+        dest = path.with_name(f"{path.name}.corrupt-{stamp}-{n}")
+        n += 1
+    os.replace(path, dest)
+    return dest
+
+
+def read_json_or_quarantine(path: Path) -> Any:
+    """Lee JSON. Si esta corrupto lo aparta (.corrupt-<ts>) y lanza ConfigCorruptError."""
+    text = path.read_text(encoding="utf-8")  # OSError se propaga: no es corrupcion
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        dest = None
+        try:
+            dest = quarantine_corrupt(path)
+            where = f"copia en {dest}"
+        except OSError:
+            where = "no se pudo apartar el archivo"
+        _log.error("JSON corrupto en %s (%s): %s", path, exc, where)
+        raise ConfigCorruptError(
+            f"Configuracion corrupta: {path} ({exc}); {where}. No se sobrescribio con valores por defecto.",
+            path=path, backup=dest,
+        ) from exc
+
+
+def _locked_by(path_getter):
+    """Decorador: ejecuta el metodo completo (leer-modificar-escribir) bajo lock."""
+
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(self, *a, **kw):
+            with file_lock(path_getter(self)):
+                return fn(self, *a, **kw)
+
+        return wrapper
+
+    return deco
+
+
+_cfg_locked = _locked_by(lambda self: self.path)
+_ws_locked = _locked_by(lambda self: workspaces_path())
+
 
 
 def _workspaces_file() -> dict[str, Any]:
-    if WORKSPACES_PATH.exists():
-        try:
-            data = json.loads(WORKSPACES_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and "workspaces" in data:
-                data["workspaces"] = dict(data["workspaces"])
-                return data
-        except (json.JSONDecodeError, OSError):
-            pass
+    reg = workspaces_path()
+    if reg.exists():
+        # JSON corrupto -> se aparta y lanza ConfigCorruptError (nunca devuelve
+        # vacio: el siguiente save lo sobrescribiria). OSError tambien se propaga.
+        data = read_json_or_quarantine(reg)
+        if isinstance(data, dict) and "workspaces" in data:
+            data["workspaces"] = dict(data["workspaces"])
+            return data
     return {"workspaces": {}}
 
 
 def _save_workspaces_file(data: dict[str, Any]) -> str:
     data["workspaces"] = dict(data.get("workspaces", {}))
-    WORKSPACES_PATH.parent.mkdir(parents=True, exist_ok=True)
-    WORKSPACES_PATH.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    return str(WORKSPACES_PATH)
+    reg = workspaces_path()
+    atomic_write_text(reg, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    return str(reg)
 
 
 def _migrate_workspaces_from_config() -> dict[str, Any]:
@@ -92,10 +318,34 @@ def _migrate_workspaces_from_config() -> dict[str, Any]:
     _save_workspaces_file(reg)
     data.pop("workspaces", None)
     try:
-        cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        with file_lock(cfg_path):
+            atomic_write_text(cfg_path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     except OSError:
         pass
     return reg["workspaces"]
+
+
+def _has_secrets(data: dict[str, Any]) -> bool:
+    obs = data.get("obsidian") or {}
+    if isinstance(obs, dict) and obs.get("token"):
+        return True
+    for entry in (data.get("postgis_conns") or {}).values():
+        if isinstance(entry, dict) and entry.get("password"):
+            return True
+    return False
+
+
+def resolve_postgis_password(entry: dict[str, Any]) -> str:
+    """Contraseña efectiva de una conexión PostGIS.
+
+    Si la entrada trae ``password_env`` (nombre de una variable de entorno) se usa
+    su valor y NO se guarda nada en claro en el archivo; si no, el ``password``
+    guardado (formato histórico, sin cambios).
+    """
+    env_name = str(entry.get("password_env") or "").strip()
+    if env_name:
+        return os.environ.get(env_name, "")
+    return str(entry.get("password") or "")
 
 
 class AtlasConfig:
@@ -103,6 +353,7 @@ class AtlasConfig:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else CONFIG_PATH
+        self._load_failed = False
 
     # ------------------------------------------------------- Persistencia
 
@@ -112,9 +363,15 @@ class AtlasConfig:
         if not self.path.exists():
             return copy.deepcopy(DEFAULT_CONFIG)
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return copy.deepcopy(DEFAULT_CONFIG)
+            data = read_json_or_quarantine(self.path)
+        except (ConfigCorruptError, OSError):
+            # Nunca devolver defaults: el siguiente save() borraria MCPs/BDs/conexiones.
+            self._load_failed = True
+            raise
+        if not isinstance(data, dict):
+            self._load_failed = True
+            raise ConfigCorruptError(f"Configuracion invalida (se esperaba un objeto JSON): {self.path}", path=self.path)
+        self._load_failed = False
         merged = copy.deepcopy(DEFAULT_CONFIG)
         merged.update(data)
         for key in ("mcps", "skills"):
@@ -128,15 +385,24 @@ class AtlasConfig:
         return merged
 
     def save(self, data: dict[str, Any]) -> str:
+        if self._load_failed:
+            raise ConfigCorruptError(
+                f"Se rechaza guardar {self.path}: la lectura previa fallo (evita borrar la configuracion).",
+                path=self.path,
+            )
         data["version"] = int(data.get("version", 1))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
+        # Con secretos en claro (contraseñas PostGIS / token Obsidian) el archivo se
+        # restringe al usuario; en Windows icacls cuesta ~30 ms, por eso solo entonces.
+        private = _has_secrets(data)
+        with file_lock(self.path):
+            atomic_write_text(
+                self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", private=private
+            )
         return str(self.path)
 
+    @_cfg_locked
     def reset(self) -> None:
+        self._load_failed = False
         if self.path.exists():
             self.path.unlink()
 
@@ -145,11 +411,13 @@ class AtlasConfig:
     def list_mcps(self) -> dict[str, dict[str, Any]]:
         return self.load()["mcps"]
 
+    @_cfg_locked
     def set_mcp(self, name: str, entry: dict[str, Any]) -> str:
         data = self.load()
         data["mcps"][name] = entry
         return self.save(data)
 
+    @_cfg_locked
     def remove_mcp(self, name: str) -> bool:
         data = self.load()
         if name in data["mcps"]:
@@ -172,6 +440,7 @@ class AtlasConfig:
             {"source": source, "path": str(path), "entry": entry, "active": bool(active)},
         )
 
+    @_cfg_locked
     def unregister_mcp(self, name: str) -> bool:
         data = self.load()
         if name not in data["mcps"]:
@@ -181,6 +450,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def set_mcp_active(self, name: str, active: bool) -> bool:
         data = self.load()
         if name not in data["mcps"]:
@@ -194,6 +464,7 @@ class AtlasConfig:
     def list_skills(self) -> dict[str, dict[str, Any]]:
         return self.load()["skills"]
 
+    @_cfg_locked
     def set_skill(self, name: str, entry: dict[str, Any]) -> str:
         data = self.load()
         data["skills"][name] = entry
@@ -207,6 +478,7 @@ class AtlasConfig:
     def unregister_skill(self, name: str) -> bool:
         return self.remove_skill(name)
 
+    @_cfg_locked
     def remove_skill(self, name: str) -> bool:
         data = self.load()
         if name in data["skills"]:
@@ -220,6 +492,7 @@ class AtlasConfig:
     def get_use_mcps(self) -> list[str]:
         return list(self.load().get("use_mcps", []))
 
+    @_cfg_locked
     def set_use_mcps(self, names: list[str]) -> str:
         data = self.load()
         data["use_mcps"] = names
@@ -229,11 +502,22 @@ class AtlasConfig:
 
     def get_obsidian(self) -> dict[str, str]:
         data = self.load()
+        obs = data["obsidian"]
+        token_env = str(obs.get("token_env") or "").strip()
         return {
-            "url": data["obsidian"].get("url", ""),
-            "token": data["obsidian"].get("token", ""),
+            "url": obs.get("url", ""),
+            "token": os.environ.get(token_env, "") if token_env else obs.get("token", ""),
         }
 
+    def get_obsidian_public(self) -> dict[str, Any]:
+        """Vista sin secreto (para UI/API): URL y si hay token, nunca el token."""
+        data = self.load()
+        obs = data["obsidian"]
+        return {"url": obs.get("url", ""),
+                "token_set": bool(obs.get("token") or obs.get("token_env")),
+                "token_env": obs.get("token_env", "")}
+
+    @_cfg_locked
     def set_obsidian(self, url: str = "", token: str = "") -> str:
         data = self.load()
         if url:
@@ -249,11 +533,13 @@ class AtlasConfig:
     def list_spatial_dbs(self) -> dict[str, dict[str, Any]]:
         return self.load()["spatial_dbs"]
 
+    @_cfg_locked
     def add_spatial_db(self, name: str, *, path: str) -> str:
         data = self.load()
         data["spatial_dbs"][name] = {"path": str(Path(path).resolve())}
         return self.save(data)
 
+    @_cfg_locked
     def remove_spatial_db(self, name: str) -> bool:
         data = self.load()
         if name in data["spatial_dbs"]:
@@ -265,28 +551,47 @@ class AtlasConfig:
     # --------------------------------------------------- PostGIS conns
 
     def list_postgis_conns(self) -> dict[str, dict[str, Any]]:
+        """Conexiones TAL CUAL se guardaron (incluye ``password``): uso interno del
+        gateway. Para UI/API/logs usar ``list_postgis_conns_public``."""
         return self.load()["postgis_conns"]
 
+    def list_postgis_conns_public(self) -> dict[str, dict[str, Any]]:
+        """Conexiones SIN secretos: ``password`` desaparece y se informa ``password_set``."""
+        out: dict[str, dict[str, Any]] = {}
+        for name, entry in self.load()["postgis_conns"].items():
+            pub = {k: v for k, v in entry.items() if k != "password"}
+            pub["password_set"] = bool(entry.get("password") or entry.get("password_env"))
+            out[name] = pub
+        return out
+
+    @_cfg_locked
     def add_postgis_conn(
         self,
         name: str,
         *,
-        host: str = "localhost",
-        port: int = 5432,
-        user: str = "postgres",
+        host: str = PG_DEFAULT_HOST,
+        port: int = PG_DEFAULT_PORT,
+        user: str = PG_DEFAULT_USER,
         password: str = "",
-        dbname: str = "postgis_db",
+        dbname: str = PG_DEFAULT_DBNAME,
+        password_env: str = "",
     ) -> str:
         data = self.load()
-        data["postgis_conns"][name] = {
-            "host": host or "localhost",
-            "port": int(port or 5432),
-            "user": user or "postgres",
+        entry = {
+            "host": host or PG_DEFAULT_HOST,
+            "port": int(port or PG_DEFAULT_PORT),
+            "user": user or PG_DEFAULT_USER,
             "password": password or "",
-            "dbname": dbname or "postgis_db",
+            "dbname": dbname or PG_DEFAULT_DBNAME,
         }
+        if password_env:
+            # Referencia a variable de entorno: no se persiste el secreto en claro.
+            entry["password"] = ""
+            entry["password_env"] = password_env.strip()
+        data["postgis_conns"][name] = entry
         return self.save(data)
 
+    @_cfg_locked
     def remove_postgis_conn(self, name: str) -> bool:
         data = self.load()
         if name in data["postgis_conns"]:
@@ -300,6 +605,7 @@ class AtlasConfig:
     def get_mod_spatialite(self) -> str:
         return str(self.load().get("mod_spatialite", "") or "")
 
+    @_cfg_locked
     def set_mod_spatialite(self, path: str) -> str:
         data = self.load()
         data["mod_spatialite"] = str(Path(path).resolve()) if path else ""
@@ -307,6 +613,7 @@ class AtlasConfig:
 
     # ------------------------------------------------------ Workspaces
 
+    @_ws_locked
     def list_workspaces(self) -> dict[str, dict[str, Any]]:
         # Siempre migra legacy (merge) para que atlas_config.json quede limpio.
         _migrate_workspaces_from_config()
@@ -320,20 +627,39 @@ class AtlasConfig:
             ws[name]["active"] = (name in active)
         return ws
 
+    @_ws_locked
     def register_workspace(self, name: str, *, path: str, slug: str, counts: dict[str, int],
-                           scanned_at: str = "", origen: str = "") -> str:
+                           scanned_at: str = "", origen: str = "", **extra: Any) -> str:
         reg = _workspaces_file()
-        reg["workspaces"][name] = {
+        entry = dict(reg["workspaces"].get(name) or {})        # conserva campos extra (zona UTM...)
+        entry.update({
             "path": str(path),
             "slug": slug,
             "counts": counts,
             "scanned_at": scanned_at,
             "origen": origen,
-        }
+        })
+        entry.update({k: v for k, v in extra.items() if v not in (None, "")})
+        reg["workspaces"][name] = entry
         path_saved = _save_workspaces_file(reg)
         # atlas_config.json ya no guarda workspaces: la config se mantiene limpia.
         return path_saved
 
+    @_ws_locked
+    def update_workspace_fields(self, name: str, **fields: Any) -> bool:
+        """Actualiza campos sueltos de la ficha de un workspace; un valor vacio lo quita."""
+        reg = _workspaces_file()
+        if name not in reg["workspaces"]:
+            return False
+        for k, v in fields.items():
+            if v in (None, ""):
+                reg["workspaces"][name].pop(k, None)
+            else:
+                reg["workspaces"][name][k] = v
+        _save_workspaces_file(reg)
+        return True
+
+    @_ws_locked
     def update_workspace_counts(self, name: str, counts: dict[str, int], scanned_at: str) -> bool:
         reg = _workspaces_file()
         if name not in reg["workspaces"]:
@@ -343,6 +669,7 @@ class AtlasConfig:
         _save_workspaces_file(reg)
         return True
 
+    @_ws_locked
     def unregister_workspace(self, name: str) -> bool:
         reg = _workspaces_file()
         if name in reg["workspaces"]:
@@ -362,6 +689,7 @@ class AtlasConfig:
             active = [active] if active else []
         return [a for a in active if a in reg.get("workspaces", {})]
 
+    @_ws_locked
     def set_active_workspaces(self, names: list[str]) -> dict[str, Any]:
         """Define la lista de workspaces activos. Devuelve los que no existen."""
         reg = _workspaces_file()
@@ -381,6 +709,7 @@ class AtlasConfig:
         """Compat (modo single): activa solo `name` (vacío desactiva todos)."""
         return bool(self.set_active_workspaces([name] if name else [])["ok"])
 
+    @_ws_locked
     def rename_workspace(self, old: str, new: str) -> bool:
         """Renombra un workspace en el registro único (actualiza la clave y la
         lista de activos). Devuelve False si no existe o el nuevo ya está en uso."""
@@ -400,6 +729,7 @@ class AtlasConfig:
 
     # ------------------------------------------------- Renombrar / editar
 
+    @_cfg_locked
     def rename_mcp(self, old: str, new: str) -> bool:
         data = self.load()
         if old not in data["mcps"]:
@@ -411,6 +741,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def set_mcp_entry(self, name: str, entry: str) -> bool:
         data = self.load()
         if name not in data["mcps"]:
@@ -419,6 +750,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def rename_skill(self, old: str, new: str) -> bool:
         data = self.load()
         if old not in data["skills"]:
@@ -429,6 +761,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def set_skill_active(self, name: str, active: bool) -> bool:
         data = self.load()
         if name not in data["skills"]:
@@ -437,6 +770,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def rename_spatial_db(self, old: str, new: str) -> bool:
         data = self.load()
         if old not in data["spatial_dbs"]:
@@ -447,6 +781,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def set_spatial_db_path(self, name: str, path: str) -> bool:
         data = self.load()
         if name not in data["spatial_dbs"]:
@@ -455,6 +790,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def rename_postgis_conn(self, old: str, new: str) -> bool:
         data = self.load()
         if old not in data["postgis_conns"]:
@@ -465,6 +801,7 @@ class AtlasConfig:
         self.save(data)
         return True
 
+    @_cfg_locked
     def update_postgis_conn(
         self,
         name: str,
@@ -474,21 +811,30 @@ class AtlasConfig:
         user: str | None = None,
         password: str | None = None,
         dbname: str | None = None,
+        password_env: str | None = None,
     ) -> bool:
         data = self.load()
         if name not in data["postgis_conns"]:
             return False
         cur = data["postgis_conns"][name]
         if host is not None:
-            cur["host"] = host or "localhost"
+            cur["host"] = host or PG_DEFAULT_HOST
         if port is not None:
-            cur["port"] = int(port or 5432)
+            cur["port"] = int(port or PG_DEFAULT_PORT)
         if user is not None:
-            cur["user"] = user or "postgres"
+            cur["user"] = user or PG_DEFAULT_USER
         if password is not None:
             cur["password"] = password or ""
+            if password:
+                cur.pop("password_env", None)   # un valor explícito reemplaza la referencia
+        if password_env is not None:
+            if password_env.strip():
+                cur["password_env"] = password_env.strip()
+                cur["password"] = ""
+            else:
+                cur.pop("password_env", None)
         if dbname is not None:
-            cur["dbname"] = dbname or "postgis_db"
+            cur["dbname"] = dbname or PG_DEFAULT_DBNAME
         self.save(data)
         return True
 

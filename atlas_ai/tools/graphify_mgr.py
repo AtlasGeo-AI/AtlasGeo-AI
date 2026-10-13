@@ -65,6 +65,9 @@ PLATFORM_MARKERS: dict[str, list[Path]] = {
 }
 
 
+_RUN_TIMEOUT = 600.0
+
+
 def _graphify_bin() -> str | None:
     return shutil.which("graphify")
 
@@ -78,15 +81,21 @@ def _run(args: list[str], cwd: Path | None = None, env: dict[str, str] | None = 
         import os
 
         run_env = {**os.environ, **env}
-    proc = subprocess.run(
-        [bin_path, *args],
-        cwd=str(cwd or graphify_dir()),
-        env=run_env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    try:
+        proc = subprocess.run(
+            [bin_path, *args],
+            cwd=str(cwd or graphify_dir()),
+            env=run_env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_RUN_TIMEOUT,   # un graphify colgado no debe bloquear al gateway/hilo de update
+        )
+    except subprocess.TimeoutExpired:
+        return -2, f"graphify excedió {_RUN_TIMEOUT}s y fue cancelado"
+    except OSError as exc:
+        return -1, f"no se pudo ejecutar graphify: {exc}"
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 

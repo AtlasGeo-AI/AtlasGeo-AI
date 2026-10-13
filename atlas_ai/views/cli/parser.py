@@ -18,6 +18,27 @@ from atlas_ai.tools.clients import CLIENT_NAMES
 _CLIENTS = list(CLIENT_NAMES)
 
 
+def _port(value: str) -> int:
+    """Puerto TCP 1-65535 (argparse reporta el error con exit 2 y mensaje claro)."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"puerto no válido: {value!r}") from None
+    if not 1 <= number <= 65535:
+        raise argparse.ArgumentTypeError(f"puerto fuera de rango (1-65535): {number}")
+    return number
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"se esperaba un entero positivo: {value!r}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"debe ser >= 1: {number}")
+    return number
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="atlas-ai", description="AtlasAI determinista (sin LLM)")
     sub = p.add_subparsers(dest="command", required=False)
@@ -140,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     pg_add = pg_sub.add_parser("add", help="Almacena credenciales de una conexión PostGIS")
     pg_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
     pg_add.add_argument("--host", default="localhost", help="Host del servidor PostgreSQL")
-    pg_add.add_argument("--port", type=int, default=5432, help="Puerto (default 5432)")
+    pg_add.add_argument("--port", type=_port, default=5432, help="Puerto (default 5432)")
     pg_add.add_argument("--user", default="postgres", help="Usuario (default postgres)")
     pg_add.add_argument("--password", default="", help="Contraseña")
     pg_add.add_argument("--dbname", default="postgis_db", help="Base de datos a la que conectar")
@@ -152,6 +173,8 @@ def build_parser() -> argparse.ArgumentParser:
     ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")
     ws.add_argument("path", help="Ruta de la carpeta de trabajo (absoluta o relativa al repo)")
     ws.add_argument("--create", action="store_true", help="Crea la carpeta si no existe (+ .atlas/)")
+    ws.add_argument("--utm", default="", help="Zona UTM de trabajo OBLIGATORIA (18S, 17N o EPSG:32718); "
+                    "opcional si la carpeta ya trae .atlas/workspace.json")
 
     sub.add_parser("list-workspaces", help="Lista los workspaces cargados con su catálogo resumido")
 
@@ -173,9 +196,11 @@ def build_parser() -> argparse.ArgumentParser:
     ws_create.add_argument("nombre", help="Nombre del workspace (alias que verá el LLM)")
     ws_create.add_argument("--path", default="", help="Ruta donde crear el directorio "
                           "(default: ~/.atlasai/workspace/<nombre>)")
+    ws_create.add_argument("--utm", default="", help="Zona UTM de trabajo (WGS84): 18S, 17N o EPSG:32718")
     ws_add = ws_sub.add_parser("add", help="Mapea un directorio existente del sistema como workspace")
     ws_add.add_argument("ruta_local", help="Ruta del directorio existente a mapear")
     ws_add.add_argument("--alias", default=None, help="Nombre corto (default: nombre de la carpeta)")
+    ws_add.add_argument("--utm", default="", help="Zona UTM de trabajo (WGS84): 18S, 17N o EPSG:32718")
     ws_rescan = ws_sub.add_parser("rescan", help="Re-escanea el workspace activo (o el indicado)")
     ws_rescan.add_argument("alias", nargs="?", default=None, help="Workspace a re-escanear (default: activo)")
     ws_sub.add_parser("list", help="Lista workspaces creados y mapeados con su estado")
@@ -230,17 +255,13 @@ def build_parser() -> argparse.ArgumentParser:
     br_io.add_argument("ruta", help="Carpeta con las notas .md")
     br_io.add_argument("--capa", choices=["learning", "base"], default="learning",
                        help="learning (default) o base (solo en modo development)")
-    br_co = br_sub.add_parser("connect-obsidian", help="Conecta tus apuntes de Obsidian como fuente EXTERNA (solo lectura)")
-    br_co.add_argument("ruta", help="Carpeta de tu bóveda/notas")
-    br_do = br_sub.add_parser("disconnect-obsidian", help="Desconecta una fuente externa de notas")
-    br_do.add_argument("ruta")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
     br_imp.add_argument("origen", help="Ruta del .zip a importar")
 
     ui = sub.add_parser("ui", help="Abre el panel FastAPI de administración (dashboard + consola en vivo)")
-    ui.add_argument("--port", type=int, default=8787)
+    ui.add_argument("--port", type=_port, default=8787)
 
     upd = sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
     upd.add_argument("path", nargs="?", default=".", help="Carpeta a indexar (default: repo raíz)")
@@ -251,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     mem_search.add_argument("query", help="Texto a buscar")
     mem_search.add_argument("--sources", default=None,
                             help="Fuentes separadas por coma: scripts,logs,memoria,docs,skills,learning (default: todas)")
-    mem_search.add_argument("--limit", type=int, default=10, help="Número máximo de resultados (default 10)")
+    mem_search.add_argument("--limit", type=_positive_int, default=10, help="Número máximo de resultados (default 10)")
     mem_save = mem_sub.add_parser("save", help="Guarda una nota libre en AtlasAI/Memoria/ del vault activo")
     mem_save.add_argument("nota", help="Texto de la nota")
     mem_save.add_argument("--topic", default=None,

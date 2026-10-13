@@ -51,6 +51,12 @@ def lidar_classify(args) -> None:
         _fail(f"No existe: {src}")
     method = args.method
     out = args.output or _default_out(src, method, args.preview)
+    try:
+        same = Path(out).resolve() == src.resolve()
+    except OSError:
+        same = False
+    if same:  # REGLA 3.2: nunca sobrescribir el dato original
+        _fail(f"La salida coincide con la nube de entrada ({src}); elige otra ruta con -o.")
     print(ux.rule(f"LiDAR · clasificar ({method})"))
     print(ux.dim(f"  {src}  ->  {out}"))
     if method == "ml":

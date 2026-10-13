@@ -157,7 +157,7 @@ Para garantizar la autonomia continua, el agente debe seguir obligatoriamente es
 
 # Arquitectura de los Dos Cerebros (obligatoria)
 - AtlasAI guarda su conocimiento en un **cerebro propio: un grafo** (nodos + conexiones, JSONL) con dos capas: **BASE** (`atlas_ai/brain_base/`, conocimiento del desarrollador, versionado, solo lectura en produccion y NO se dibuja) y **APRENDIZAJE** (`~/.atlasai/brain_learning/graph/`, conocimiento del usuario, no versionado; es lo que la pestaña **Cerebro** de la WebUI muestra creciendo en 3D).
-- **Obsidian ya NO es el almacen de memoria.** Es una fuente EXTERNA opcional: el usuario puede conectar su carpeta de notas (`atlas-ai brains connect-obsidian <ruta>`) y Atlas solo las consulta (solo lectura). Para migrar notas existentes: `atlas-ai brains import-obsidian <ruta>`.
+- **Obsidian ya NO es el almacen de memoria.** Si el usuario trae sus notas, se IMPORTAN al cerebro de APRENDIZAJE (`atlas-ai brains import-obsidian <ruta>` o el formulario "Importar mis notas" de la WebUI). No hay fuente externa conectada: una sola fuente de verdad, sin duplicados.
 - **MODO DE GUARDADO (obligatorio):**
   - **development** (default tras `init`): lo que se aprende (scripts validados, lecciones, errores) se escribe en la capa **BASE**. Asi se entrena el conocimiento que se sube a produccion.
   - **production**: la capa BASE es SOLO LECTURA. Todo lo aprendido se escribe en la capa de **APRENDIZAJE**.

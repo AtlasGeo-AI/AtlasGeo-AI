@@ -2,8 +2,7 @@
 # SCRIPT_ID: tools_gateway_activity
 # DESCRIPTION: Parsea gateway.log para reconstruir el estado de los backends y
 #   la actividad reciente del gateway (Fase 2.3/7.2). El gateway corre en un
-#   proceso aparte tanto de la WebUI como de la CLI (ver
-#   obsidian/AtlasAI/Memoria/errores_frecuentes.md) — `atlas_ai.core.event_bus.
+#   proceso aparte tanto de la WebUI como de la CLI — `atlas_ai.core.event_bus.
 #   EventBus` ya escribe cada evento en gateway.log con un formato reconocible;
 #   esta función lo reconstruye en datos estructurados reutilizables por
 #   CUALQUIER vista (WebUI: tarjetas de estado; CLI: `atlas-ai gateway status`),
@@ -48,7 +47,7 @@ def _parse_ts(ts: str | None) -> datetime | None:
         return None
 
 
-def _from_events(
+def from_events(
     events: list[dict[str, Any]], now: datetime | None = None, max_jobs: int = 12
 ) -> dict[str, Any]:
     """Estado del workflow a partir del JSONL de eventos del gateway (F1):
@@ -164,12 +163,15 @@ def _from_events(
     }
 
 
+_from_events = from_events      # alias historico (tests y llamadores previos)
+
+
 def gateway_activity(tail_lines: int = 1000) -> dict[str, Any]:
     """Estado del gateway para WebUI/CLI. Prefiere el JSONL de eventos (tiene
     llamadas en ejecución y jobs); si no existe, cae al parseo de gateway.log."""
     events = read_events()
     if events:
-        data = _from_events(events)
+        data = from_events(events)
         if data["backends"] or data["activity"] or data["running"] or data["jobs"]:
             data["usage"] = read_tool_usage()
             return data
@@ -179,6 +181,26 @@ def gateway_activity(tail_lines: int = 1000) -> dict[str, Any]:
     data.setdefault("source", "log")
     data["usage"] = read_tool_usage()
     return data
+
+
+def _tail_lines(path: Any, n: int, *, block: int = 64 * 1024, max_bytes: int = 8 * 1024 * 1024) -> list[str]:
+    """Ultimas `n` lineas del archivo leyendo bloques desde el final (sin cargar un log de GB entero).
+
+    Lee a lo sumo `max_bytes`; si la linea cortada al inicio de la ventana es parcial, se descarta."""
+    if n <= 0:
+        return []
+    with open(path, "rb") as fh:
+        size = fh.seek(0, 2)
+        pos, data = size, b""
+        while pos > 0 and data.count(b"\n") <= n and len(data) < max_bytes:
+            step = min(block, pos)
+            pos -= step
+            fh.seek(pos)
+            data = fh.read(step) + data
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if pos > 0 and lines:
+        lines = lines[1:]          # primera linea posiblemente cortada
+    return lines[-n:]
 
 
 def _from_log(tail_lines: int = 1000) -> dict[str, Any]:
@@ -199,7 +221,7 @@ def _from_log(tail_lines: int = 1000) -> dict[str, Any]:
         return {"backends": backends, "activity": activity}
 
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-tail_lines:]
+        lines = _tail_lines(path, tail_lines)
     except OSError:
         return {"backends": backends, "activity": activity}
 

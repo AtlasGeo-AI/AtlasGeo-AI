@@ -122,7 +122,11 @@ def _cmd_init(args) -> None:
         else:
             ux.blank()
             print(ux.dim("  ¿En qué clientes inyectar la config? (Enter = todos | ej: claude, antigravity)"))
-            ans = input(ux.c("  Clientes [all]: ")).strip()
+            try:
+                ans = input(ux.c("  Clientes [all]: ")).strip()
+            except EOFError:  # stdin cerrado/redirigido: se asume el valor por defecto
+                ans = ""
+                print()
             if ans.lower() in ("", "all", "todos"):
                 selected = list(dict.fromkeys(candidates))
             else:
@@ -480,11 +484,16 @@ def _cmd_brains(args) -> None:
         print(f"  {ux.bold('modo'):<10} {modo}   -> guarda en {ux.bold(st['escritura'])}")
         print()
         for key in ("base", "learning"):
-            info = st[key]
-            estado = ux.ok("existe") if info["existe"] else ux.err("no existe")
+            info = st.get(key) or {}
+            estado = ux.ok("existe") if info.get("existe") else ux.err("no existe")
             extra = ux.dim("  (SOLO LECTURA)") if info.get("solo_lectura") else ""
-            print(f"  {ux.bold(key):<10} {estado}  {info['dir']}{extra}")
-            print(f"  {ux.dim('archivos'):<10} {info['archivos']}   ({info['tipo']})")
+            print(f"  {ux.bold(key):<10} {estado}  {info.get('dir', '?')}{extra}")
+            print(f"  {ux.dim('archivos'):<10} {info.get('archivos', 0)}   ({info.get('tipo', '?')})")
+        legacy = knowledge.drop_legacy_external_notes()
+        if legacy:
+            print(ux.warn("Las carpetas de notas 'conectadas' ya no se usan; se quitaron de tu configuracion:"))
+            for ruta in legacy:
+                print(ux.dim(f'  {ruta}  ->  atlas-ai brains import-obsidian "{ruta}"'))
         print()
         return
     if args.action == "mode":
@@ -516,17 +525,6 @@ def _cmd_brains(args) -> None:
         else:
             print(ux.ok(f"Importados {rep['nodos']} nodos y {rep['aristas']} enlaces a la capa {rep['layer']}"))
             print(ux.dim("  " + ", ".join(f"{k}={v}" for k, v in sorted(rep["por_tipo"].items()))))
-        print()
-        return
-    if args.action in ("connect-obsidian", "disconnect-obsidian"):
-        from atlas_ai.brain import external
-
-        rep = (external.connect if args.action == "connect-obsidian" else external.disconnect)(args.ruta)
-        ok = rep["estado"] in ("conectada", "desconectada")
-        print((ux.ok if ok else ux.warn)(f"{rep['estado']}: {rep['path']}"
-                                         + (f" ({rep['notas']} notas)" if "notas" in rep else "")))
-        if rep.get("aviso"):
-            print(ux.dim("  " + rep["aviso"]))
         print()
         return
     if args.action == "stats":
@@ -771,10 +769,10 @@ def _cmd_update(args) -> None:
         return
     if rep.get("code") == 0:
         print(ux.ok("Grafo del usuario actualizado en ~/.atlasai/graphify/graphify-out/"))
-        print(f"  {ux.dim(rep.get('salida', ''))[:400]}")
+        print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
     else:
         print(ux.warn(f"Graphify update con código {rep.get('code')}"))
-        print(f"  {ux.dim(rep.get('salida', ''))[:400]}")
+        print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
 
 
 def _cmd_graphify(args) -> None:
@@ -789,7 +787,7 @@ def _cmd_graphify(args) -> None:
             print(ux.ok("Grafo del usuario actualizado en ~/.atlasai/graphify/graphify-out/"))
         else:
             print(ux.warn(f"Graphify update con código {rep.get('code')}"))
-            print(f"  {ux.dim(rep.get('salida', ''))[:400]}")
+            print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
         return
     plats = getattr(args, "platforms", None) or graphify_mgr.DEFAULT_PLATFORMS
     if args.action == "install":
@@ -810,9 +808,13 @@ def _cmd_graphify(args) -> None:
 
 
 def _cmd_add_workspace(args) -> None:
-    rep = resources.add_workspace(args.name, args.path, create=bool(getattr(args, "create", False)))
+    rep = resources.add_workspace(args.name, args.path, create=bool(getattr(args, "create", False)),
+                                  utm_zone=getattr(args, "utm", "") or "", require_utm=True)
     if rep.get("estado") == "no_encontrado":
         print(ux.err(f"Carpeta no encontrada: {rep['ruta']}"))
+        return
+    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+        print(ux.err(rep.get("detalle") or "Datos de workspace no validos"))
         return
     print(ux.ok(f"Workspace '{rep['workspace']}' cargado -> {rep['path']}"))
     print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
@@ -902,14 +904,14 @@ def _cmd_memory_search(args) -> None:
         if bad:
             print(ux.err(f"Fuentes inválidas: {', '.join(bad)} (usa {', '.join(SOURCE_KEYS)})"))
             print()
-            return
+            raise SystemExit(2)
 
     try:
         results = search_memory_sync(args.query, sources, args.limit)
     except Exception as exc:  # noqa: BLE001
         print(ux.err(f"Error buscando en memoria: {exc}"))
         print()
-        return
+        raise SystemExit(1)
 
     ux.enable_ansi()
     print(ux.rule(f"Memoria — resultados para «{args.query}»"))
@@ -934,7 +936,7 @@ def _cmd_memory_save(args) -> None:
     except Exception as exc:  # noqa: BLE001
         print(ux.err(f"No se pudo guardar la nota: {exc}"))
         print()
-        return
+        raise SystemExit(1)
     print(ux.ok(f"Nota guardada en el cerebro ({node['layer']}): {node['id']}"))
     print()
 
@@ -956,9 +958,11 @@ def _probe_daemon_status() -> dict | None:
         )
 
     try:
-        return asyncio.run(_probe())
+        resp = asyncio.run(_probe())
     except Exception:  # noqa: BLE001
         return None
+    # Una respuesta {"ok": false} (token rechazado) no es un daemon "activo".
+    return resp if resp and resp.get("ok") else None
 
 
 def _cmd_gateway_status(_args) -> None:
@@ -1053,7 +1057,10 @@ def _cmd_gateway_stop(_args) -> None:
     async def _stop():
         return await gw_daemon.send_control_command(port, {"cmd": "stop"})
 
-    response = asyncio.run(_stop())
+    try:
+        response = asyncio.run(_stop())
+    except Exception:  # noqa: BLE001 - daemon caido/puerto cerrado: seguir con el fallback por PID
+        response = None
     if response and response.get("ok"):
         print(ux.ok("Señal de apagado enviada al daemon compartido."))
         print()
@@ -1068,9 +1075,17 @@ def _cmd_gateway_stop(_args) -> None:
         return
 
     pid = lock.get("pid")
+    import os
+
+    # El lock puede estar corrupto u obsoleto: pid 0/negativo/1 en POSIX mata el
+    # grupo de procesos o init, y nuestro propio pid cerraria esta CLI.
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1 or pid == os.getpid():
+        print(ux.err(f"Lock del daemon con pid no válido ({pid!r}); se descarta."))
+        gw_daemon.remove_lock_file()
+        print()
+        return
     print(ux.warn(f"El daemon no respondió por el puerto {port}; forzando cierre del pid={pid}."))
     try:
-        import os
         import signal as _signal
 
         os.kill(pid, _signal.SIGTERM)
@@ -1122,17 +1137,27 @@ def _cmd_report(args) -> None:
     print(ux.rule("Reportes"))
     if args.job_id == "list":
         d = reports_dir()
-        files = sorted((p for p in d.glob("*") if p.suffix in (".pdf", ".html")),
-                       key=lambda p: p.stat().st_mtime, reverse=True) if d.exists() else []
-        if not files:
+        entries: list[tuple[float, int, Path]] = []
+        for p in (d.glob("*") if d.exists() else []):
+            if p.suffix not in (".pdf", ".html"):
+                continue
+            try:  # el archivo pudo borrarse entre el glob y el stat
+                st = p.stat()
+            except OSError:
+                continue
+            entries.append((st.st_mtime, st.st_size, p))
+        entries.sort(key=lambda e: e[0], reverse=True)
+        if not entries:
             print(ux.dim("  Aún no hay reportes."))
-        for p in files[:20]:
-            print(f"  {p.name}  {ux.dim(str(p.stat().st_size // 1024) + ' KB')}")
+        for _mt, size, p in entries[:20]:
+            print(f"  {p.name}  {ux.dim(str(size // 1024) + ' KB')}")
         print()
         return
     res = generate_job_report(args.job_id, formato=args.formato, template=args.plantilla)
     if not res["ok"]:
         print(ux.err(res["error"]))
+        print()
+        raise SystemExit(1)
     else:
         print(ux.ok(f"Reporte de «{res['job']}» generado"))
         print(f"    {ux.dim(res['path'])}")
@@ -1149,9 +1174,11 @@ def _cmd_ingest(args) -> None:
     kw = {"destino": args.destino}
     if args.nombre and len(args.paths) == 1:
         kw["name"] = args.nombre
+    failed = 0
     for r in ingest_many(args.paths, **kw):
         if not r["ok"]:
             print(ux.err(f"{r['file']}: {r['error']}"))
+            failed += 1
             continue
         destino = "skill" if r["destino"] == "skill" else "Docs del cerebro"
         auto = " (clasificado automáticamente)" if r.get("clasificado_auto") else ""
@@ -1160,6 +1187,8 @@ def _cmd_ingest(args) -> None:
         if r.get("section_count"):
             print(f"    {ux.dim(str(r['section_count']) + ' nota(s) por sección · modo ' + r['modo'])}")
     print()
+    if failed:
+        raise SystemExit(1)
 
 
 def _cmd_doctor(_args) -> None:

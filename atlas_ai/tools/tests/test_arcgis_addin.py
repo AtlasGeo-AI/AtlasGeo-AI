@@ -36,13 +36,13 @@ def carpetas(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.mark.parametrize("version,variant", [((3, 1, 0), "net6"), ((3, 2, 4), "net6"), ((3, 3, 0), "net8"), ((3, 5, 1), "net8")])
+@pytest.mark.parametrize("version,variant", [((3, 1, 0), "net6"), ((3, 2, 4), "net6"), ((3, 4, 9), "net6"), ((3, 5, 0), "net8"), ((3, 6, 1), "net8")])
 def test_la_variante_depende_del_net_de_pro(version, variant):
     assert arcgis_cmd.variant_for(version) == variant
 
 
 def test_instala_la_variante_correcta_y_desinstala(carpetas):
-    rep = arcgis_cmd.install((3, 3, 0))
+    rep = arcgis_cmd.install((3, 5, 0))
     assert rep["ok"] and rep["variant"] == "net8"
     target = Path(rep["installed_to"])
     assert target.read_bytes() == b"net8" and target.name == "AtlasBridge.esriAddinX"
@@ -59,7 +59,7 @@ def test_rechaza_pro_anterior_a_3_1_y_pro_ausente(carpetas, monkeypatch):
 
 def test_falta_la_variante_compilada_da_instrucciones(carpetas):
     (carpetas / "dist" / "AtlasBridge_net8.esriAddinX").unlink()
-    rep = arcgis_cmd.install((3, 4, 0))
+    rep = arcgis_cmd.install((3, 5, 0))
     assert not rep["ok"] and "build.py --only net8" in rep["error"]
 
 
@@ -75,11 +75,11 @@ def test_los_addins_compilados_del_repo_son_zips_validos():
 
 def test_protocolo_del_puente_latido_cola_y_respuesta(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path))
-    assert live_bridge.alive() is False
+    assert live_bridge.heartbeat() is None
     folder = live_bridge.bridge_dir()
     (folder / "heartbeats").mkdir(parents=True)
     (folder / "heartbeats" / "42.json").write_text(json.dumps({"time": time.time(), "pid": 42, "project": "P"}), encoding="utf-8")
-    assert live_bridge.alive() is True and live_bridge.alive(42) is True and live_bridge.alive(43) is False
+    assert live_bridge.heartbeat() is not None and live_bridge.heartbeat(42) is not None and live_bridge.heartbeat(43) is None
 
     rid = live_bridge.submit(["C:/a.shp"], map_name="ZEE", layer_names=["A"], pid=42)
     queued = json.loads((folder / "queue" / f"{rid}.json").read_text(encoding="utf-8"))
@@ -98,3 +98,23 @@ def test_submit_action_encola_accion_generica_con_pid(tmp_path, monkeypatch):
     rid = live_bridge.submit_action("set_symbology", {"layer": "Zona", "fill_color": [255, 0, 0]}, pid=42)
     queued = json.loads((live_bridge.bridge_dir() / "queue" / f"{rid}.json").read_text(encoding="utf-8"))
     assert queued == {"action": "set_symbology", "layer": "Zona", "fill_color": [255, 0, 0], "pid": 42}
+
+
+def test_status_avisa_si_el_addin_en_ejecucion_es_mas_viejo(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path))
+    monkeypatch.setattr(arcgis_cmd, "pro_version", lambda: (3, 5, 0))
+    folder = live_bridge.bridge_dir() / "heartbeats"
+    folder.mkdir(parents=True)
+    (folder / "7.json").write_text(json.dumps({"time": time.time(), "pid": 7, "project": "P", "version": "1.4.0"}), encoding="utf-8")
+    rep = arcgis_cmd.status()
+    assert rep["bridge_outdated"] is True and rep["bridge_version"] == "1.4.0" and "bridge_hint" in rep
+    (folder / "7.json").write_text(json.dumps({"time": time.time(), "pid": 7, "bridge_version": arcgis_cmd.BRIDGE_VERSION}), encoding="utf-8")
+    assert arcgis_cmd.status()["bridge_outdated"] is False
+
+
+def test_matriz_de_variantes_unica_es_coherente_con_build_y_csproj():
+    addin = Path(arcgis_cmd.__file__).resolve().parents[1] / "builtin_mcps" / "arcgispro" / "addin"
+    matrix = json.loads((addin / "variants.json").read_text(encoding="utf-8"))
+    assert {v["name"] for v in matrix["variants"]} == {"net6", "net8"}
+    assert f'<Version>{matrix["bridge_version"]}</Version>' in (addin / "AtlasBridge.csproj").read_text(encoding="utf-8")
+    assert f'version="{matrix["bridge_version"]}"' in (addin / "Config.daml").read_text(encoding="utf-8")

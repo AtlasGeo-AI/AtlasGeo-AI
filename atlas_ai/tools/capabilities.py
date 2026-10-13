@@ -51,7 +51,9 @@ CATALOG: tuple[_T, ...] = (
     ("cartografia", "Ver capas y contexto del proyecto QGIS abierto", ("proyecto", "capas", "contexto", "qgis"), "qgis", "get_project_context", ""),
     ("cartografia", "Cargar una capa al proyecto QGIS", ("cargar", "abrir capa", "agregar capa"), "qgis", "load_layer_from_path", ""),
     ("cartografia", "Guardar el proyecto QGIS", ("guardar proyecto",), "qgis", "save_project", ""),
-    ("cartografia", "Exportar un mapa/layout de QGIS a PDF o imagen", ("exportar mapa", "layout", "composicion", "pdf", "lamina"), None, None, "GAP: hoy solo vía execute_code (PyQGIS); falta tool export_map"),
+    ("cartografia", "Exportar un mapa/layout de QGIS a PDF o imagen", ("exportar mapa", "layout", "composicion", "pdf", "lamina"), "qgis", "export_qgis_layout", ""),
+    ("cartografia", "Etiquetar una capa vectorial de QGIS", ("etiquetas", "etiquetar", "labels", "rotulos"), "qgis", "set_vector_labels", ""),
+    ("cartografia", "Exportar una capa vectorial de QGIS a archivo (gpkg, shp, geojson, csv, kml)", ("exportar capa", "guardar capa", "exportar vector", "guardar como"), "qgis", "run_processing", ""),
     ("cartografia", "Exportar un layout de ArcGIS Pro", ("exportar", "layout", "arcgis", "lamina"), "arcgispro", "export_layout", ""),
     # --- ArcGIS Pro
     ("arcgis", "Ejecutar cualquier herramienta de geoprocesamiento arcpy", ("arcpy", "arcgis", "geoprocesamiento", "herramienta"), "arcgispro", "run_arcpy_tool", "usa list_arcpy_toolboxes para descubrir nombres"),

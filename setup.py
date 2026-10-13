@@ -46,7 +46,7 @@ BUILTIN = REPO_ROOT / "atlas_ai" / "builtin_mcps"
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
     "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
-    "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault read/write"},
+    "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault solo lectura"},
 }
 
 GATEWAY_PATH = REPO_ROOT / "atlas_ai" / "main.py"
@@ -192,6 +192,16 @@ def main():
         help="venv = python del venv actual (default) | uv = uv run main.py",
     )
     args = parser.parse_args()
+
+    # Rutas con tildes/unicode (p. ej. C:\\Users\\José) no deben tumbar el print
+    # en consolas cp1252 / tuberias.
+    for _stream in (sys.stdout, sys.stderr):
+        _reconf = getattr(_stream, "reconfigure", None)
+        if _reconf is not None:
+            try:
+                _reconf(errors="replace")
+            except Exception:
+                pass
 
     clients = ["claude", "opencode", "cursor", "antigravity", "gemini"] if args.client == "all" else [args.client]
 

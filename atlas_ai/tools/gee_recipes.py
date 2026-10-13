@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import zipfile
 from datetime import datetime
@@ -71,6 +72,11 @@ _WATER = ["#8c510a", "#d8b365", "#f6e8c3", "#c7eae5", "#5ab4ac", "#01665e"]
 
 ASSET_PREFIX = "asset:"
 
+# Clases de la capa SCL (Sentinel-2 L2A) que se enmascaran: sombra, nube media/alta y cirro. UNICA fuente de
+# verdad: la usan el servidor GEE, el codigo generado (JS/Python) y apply_cloud_mask de remote_sensing.
+# La nieve/hielo (11) NO se enmascara por defecto (en los Andes es senal real); pasala en `mask_classes`.
+SCL_MASK_CLASSES: tuple[int, ...] = (3, 8, 9, 10)
+
 
 def custom_preset(asset_id: str) -> dict[str, Any]:
     """Imagen o coleccion propia del usuario en GEE (sensor=`asset:<id>`)."""
@@ -78,8 +84,34 @@ def custom_preset(asset_id: str) -> dict[str, Any]:
             "res": 30, "bands": {}, "note": "Asset propio de Earth Engine."}
 
 
+def normalize_sensor(sensor: str) -> str:
+    """Sensor canonico: sin espacios y en minusculas; `asset:<id>` conserva el id tal cual (distingue
+    mayusculas) y solo normaliza el prefijo. No valida (ver `sensor_preset`)."""
+    s = str(sensor or "").strip()
+    if s.lower().startswith(ASSET_PREFIX):
+        return ASSET_PREFIX + s[len(ASSET_PREFIX):].strip()
+    return s.lower()
+
+
+def sensor_preset(sensor: str) -> dict[str, Any]:
+    """Preset del sensor (ya normalizado o no). ValueError con los sensores validos si no existe."""
+    s = normalize_sensor(sensor)
+    if s.startswith(ASSET_PREFIX):
+        asset = s[len(ASSET_PREFIX):]
+        if not asset:
+            raise ValueError("indica el id del asset: sensor='asset:users/tu_usuario/mi_imagen'")
+        return custom_preset(asset)
+    p = PRESETS.get(s)
+    if p is None:
+        raise ValueError(f"sensor '{sensor}' no soportado. Disponibles: {', '.join(sorted(PRESETS))} "
+                         "o 'asset:<id de tu asset en GEE>'")
+    return p
+
+
 def default_vis(sensor: str, index: str, bands: list[str]) -> dict[str, Any]:
     """Parametros de visualizacion razonables segun el producto."""
+    sensor = normalize_sensor(sensor)
+    index = (index or "").strip().lower()
     if index in ("ndvi", "savi", "evi"):
         return {"bands": [index], "min": -0.2, "max": 0.9, "palette": _GREEN}
     if index in ("ndwi", "mndwi", "ndmi"):
@@ -185,6 +217,11 @@ def load_region(source: str, name_filter: str = "", *, max_vertices: int = 3000)
     if not geoms:
         raise ValueError("la region debe ser un poligono (el archivo no tiene poligonos o el filtro los descarto)")
     geom = unary_union([g if g.is_valid else g.buffer(0) for g in geoms])
+    minx, miny, maxx, maxy = geom.bounds
+    if not (-180 <= minx and maxx <= 180 and -90 <= miny and maxy <= 90):
+        raise ValueError(
+            f"las coordenadas estan fuera de lon/lat WGS84 (x {minx:g}..{maxx:g}, y {miny:g}..{maxy:g}): "
+            "parece un CRS proyectado (p. ej. UTM). Reproyecta la region a EPSG:4326 antes de usarla")
     features = len(geoms)
     vertices = _count_vertices(geom)
     simplified = False
@@ -213,9 +250,15 @@ def load_region(source: str, name_filter: str = "", *, max_vertices: int = 3000)
 # Generacion de codigo
 # ------------------------------------------------------------------------------
 
+_WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
 def slug(text: str) -> str:
     s = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(text)).strip("_.-")
-    return s[:80] or "gee"
+    s = s[:80] or "gee"
+    if s.split(".")[0].upper() in _WIN_RESERVED:       # CON.py / NUL.js son dispositivos en Windows: no se pueden crear
+        s = "_" + s
+    return s
 
 
 def _js(value: Any) -> str:
@@ -234,39 +277,80 @@ _JS_INDEX = {
 }
 
 
+PARAMS_START_JS = "// ---- PARAMETROS: cambia solo esto para otra zona, fechas o escala ----"
+PARAMS_END_JS = "// ---- FIN PARAMETROS ----"
+PARAMS_START_PY = "# ---- PARAMETROS: cambia solo esto para otra zona, fechas o escala ----"
+PARAMS_END_PY = "# ---- FIN PARAMETROS ----"
+
+
 def _spec_view(spec: dict[str, Any]) -> dict[str, Any]:
-    sensor = spec.get("sensor", "sentinel2")
-    p = custom_preset(sensor[len(ASSET_PREFIX):]) if sensor.startswith(ASSET_PREFIX) else PRESETS[sensor]
-    index = (spec.get("index") or "").lower()
+    sensor = normalize_sensor(spec.get("sensor") or "sentinel2")
+    p = sensor_preset(sensor)
+    index = (spec.get("index") or "").strip().lower()
+    reducer = str(spec.get("reducer") or "median").strip()
+    if not re.fullmatch(r"[A-Za-z_]\w*", reducer):   # se inserta como nombre de metodo en el codigo generado
+        raise ValueError(f"reductor no valido: {reducer!r}")
+    if index and index not in INDICES:
+        raise ValueError(f"indice no soportado: {index!r}")
+    cloud = spec.get("max_cloud_cover")
+    if cloud is not None:
+        cloud = float(cloud)                            # numero: nunca texto suelto dentro del script generado
+        if cloud != cloud or cloud in (float("inf"), float("-inf")):
+            cloud = None
+    try:
+        scale = float(spec.get("scale") or p["res"])
+    except (TypeError, ValueError):
+        scale = float(p["res"])
+    if not (scale > 0 and scale != float("inf")):
+        scale = float(p["res"])
     if index:
         out_bands = [index]
     else:
         out_bands = spec.get("bands") or (["blue", "green", "red", "nir"] if p["kind"] == "optical"
                                           else list(p["bands"])[:2])
     return {"p": p, "sensor": sensor, "index": index, "out_bands": out_bands,
-            "reducer": spec.get("reducer") or "median", "start": spec["date_start"], "end": spec["date_end"],
-            "cloud": spec.get("max_cloud_cover"), "mask": bool(spec.get("mask_clouds", True)),
-            "scale": float(spec.get("scale") or p["res"])}
+            "reducer": reducer, "start": spec["date_start"], "end": spec["date_end"],
+            "cloud": cloud, "mask": bool(spec.get("mask_clouds", True)),
+            "scale": scale,
+            "orbit": str(spec.get("orbit_pass") or "").strip().upper()}
 
 
 def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str:
     """Script equivalente para el Code Editor de GEE (code.earthengine.google.com)."""
     v = _spec_view(spec)
     p = v["p"]
-    L = [f"// Atlas AI - receta GEE: {name or spec.get('name', '')}".rstrip(),
-         f"// Sensor: {v['sensor']} | periodo: {v['start']} a {v['end']} | reductor: {v['reducer']}",
+    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop"))
+    name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
+    L = [f"// Atlas AI - plantilla GEE: {name}".rstrip(),
+         f"// Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
          "// Pega este codigo en https://code.earthengine.google.com/ y pulsa Run.", "",
-         f"var region = ee.Geometry({_js(geometry)}, null, false);", ""]
+         PARAMS_START_JS,
+         "// (en el archivo guardado son los valores de la primera vez; cambialos para tu zona)",
+         f"var REGION = ee.Geometry({_js(geometry)}, null, false);   // area de interes",
+         f"var START = {_js(v['start'])};",
+         f"var END = {_js(v['end'])};"]
+    if use_cloud:
+        L.append(f"var MAX_CLOUD = {v['cloud']};                    // % maximo de nubes")
+    L += [f"var SCALE = {v['scale']:g};                          // metros por pixel", PARAMS_END_JS, "",
+          "var region = REGION;", ""]
     L.append(f"var col = ee.ImageCollection({_js(p['id'])})")
-    L.append(f"  .filterBounds(region).filterDate({_js(v['start'])}, {_js(v['end'])})")
-    if v["cloud"] is not None and p.get("cloud_prop"):
-        L[-1] += f"\n  .filter(ee.Filter.lt({_js(p['cloud_prop'])}, {v['cloud']}))"
+    L.append("  .filterBounds(region).filterDate(START, END)")
+    if use_cloud:
+        L[-1] += f"\n  .filter(ee.Filter.lt({_js(p['cloud_prop'])}, MAX_CLOUD))"
+    if p["kind"] == "radar":                        # GRD mezcla modos y polarizaciones
+        L[-1] += ("\n  .filter(ee.Filter.eq('instrumentMode', 'IW'))"
+                  "\n  .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))"
+                  "\n  .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))")
+        if v["orbit"]:
+            L[-1] += f"\n  .filter(ee.Filter.eq('orbitProperties_pass', {_js(v['orbit'])}))"
     L[-1] += ";"
     L.append("")
     L.append("function prep(img) {")
     if v["mask"] and p.get("mask") == "s2":
+        cond = f"scl.neq({SCL_MASK_CLASSES[0]})" + "".join(
+            f".and(scl.neq({c}))" for c in SCL_MASK_CLASSES[1:])
         L += ["  var scl = img.select('SCL');",
-              "  img = img.updateMask(scl.neq(3).and(scl.neq(8)).and(scl.neq(9)).and(scl.neq(10)));"]
+              f"  img = img.updateMask({cond});"]
     elif v["mask"] and p.get("mask") == "landsat":
         L += ["  img = img.updateMask(img.select('QA_PIXEL').bitwiseAnd(30).eq(0));"]
     if p["bands"]:
@@ -284,7 +368,7 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
           "Map.addLayer(region, {color: 'white'}, 'region', true, 0.4);", "",
           "// Para exportar a tu Google Drive (quita las // para activarlo):",
           "// Export.image.toDrive({image: result, description: 'atlas_gee', folder: 'AtlasAI',",
-          f"//   region: region, scale: {v['scale']:g}, maxPixels: 1e10" + "});"]
+          "//   region: region, scale: SCALE, maxPixels: 1e10});"]
     return "\n".join(L) + "\n"
 
 
@@ -292,20 +376,36 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
     """Equivalente en Python (earthengine-api) para ejecutarlo fuera de Atlas."""
     v = _spec_view(spec)
     p = v["p"]
-    L = [f"# Atlas AI - receta GEE: {name or spec.get('name', '')}".rstrip(),
-         f"# Sensor: {v['sensor']} | periodo: {v['start']} a {v['end']} | reductor: {v['reducer']}",
+    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop"))
+    name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
+    L = [f"# Atlas AI - plantilla GEE: {name}".rstrip(),
+         f"# Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
          "import ee", "", f"ee.Initialize(project={project or 'TU-PROYECTO'!r})", "",
-         f"region = ee.Geometry({json.dumps(geometry, ensure_ascii=False)}, None, False)", "",
-         f"col = (ee.ImageCollection({p['id']!r})",
-         f"       .filterBounds(region).filterDate({v['start']!r}, {v['end']!r})"]
-    if v["cloud"] is not None and p.get("cloud_prop"):
-        L.append(f"       .filter(ee.Filter.lt({p['cloud_prop']!r}, {v['cloud']})))")
-    else:
-        L[-1] += ")"
+         PARAMS_START_PY,
+         "# (en el archivo guardado son los valores de la primera vez; cambialos para tu zona)",
+         f"REGION = {json.dumps(geometry, ensure_ascii=False)}   # area de interes (GeoJSON)",
+         f"START = {v['start']!r}",
+         f"END = {v['end']!r}"]
+    if use_cloud:
+        L.append(f"MAX_CLOUD = {v['cloud']}                    # % maximo de nubes")
+    L += [f"SCALE = {v['scale']:g}                          # metros por pixel", PARAMS_END_PY, "",
+          "region = ee.Geometry(REGION, None, False)", "",
+          f"col = (ee.ImageCollection({p['id']!r})",
+          "       .filterBounds(region).filterDate(START, END)"]
+    if use_cloud:
+        L.append(f"       .filter(ee.Filter.lt({p['cloud_prop']!r}, MAX_CLOUD))")
+    if p["kind"] == "radar":                        # GRD mezcla modos y polarizaciones
+        L += ["       .filter(ee.Filter.eq('instrumentMode', 'IW'))",
+              "       .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))",
+              "       .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))"]
+        if v["orbit"]:
+            L.append(f"       .filter(ee.Filter.eq('orbitProperties_pass', {v['orbit']!r}))")
+    L[-1] += ")"
     L += ["", "", "def prep(img):"]
     if v["mask"] and p.get("mask") == "s2":
+        cond = f"scl.neq({SCL_MASK_CLASSES[0]})" + "".join(f".And(scl.neq({c}))" for c in SCL_MASK_CLASSES[1:])
         L += ["    scl = img.select('SCL')",
-              "    img = img.updateMask(scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10)))"]
+              f"    img = img.updateMask({cond})"]
     elif v["mask"] and p.get("mask") == "landsat":
         L += ["    img = img.updateMask(img.select('QA_PIXEL').bitwiseAnd(30).eq(0))"]
     if p["bands"]:
@@ -318,10 +418,10 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
         L += ["", "", "def add_index(img):", f"    return {expr}", "", "", "prepared = prepared.map(add_index)"]
     L += [f"result = prepared.{v['reducer']}().select({v['out_bands']!r}).clip(region)", "",
           "# Descarga directa (hasta ~32 MB) o exportacion a Drive:",
-          f"url = result.getDownloadURL({{'region': region, 'scale': {v['scale']:g}, 'crs': 'EPSG:4326', 'format': 'GEO_TIFF'}})",
+          "url = result.getDownloadURL({'region': region, 'scale': SCALE, 'crs': 'EPSG:4326', 'format': 'GEO_TIFF'})",
           "print(url)", "",
           "# task = ee.batch.Export.image.toDrive(image=result, description='atlas_gee', folder='AtlasAI',",
-          f"#                                     region=region, scale={v['scale']:g}, maxPixels=1e10)",
+          "#                                     region=region, scale=SCALE, maxPixels=1e10)",
           "# task.start()"]
     return "\n".join(L) + "\n"
 
@@ -343,6 +443,34 @@ def scripts_dir() -> Path:
     return generated_scripts_dir() / "gee"
 
 
+SCRIPT_LANGS = ("py", "js", "both")
+
+
+def script_lang() -> str:
+    """Lenguaje del codigo que Atlas conserva: 'py' (por defecto), 'js' o 'both'. Lo elige el usuario
+    (WebUI → Código, o `lang=` en la herramienta); vive en ~/.atlasai/gee.json como `script_lang`."""
+    from atlas_ai.tools import gee_auth
+
+    v = str(gee_auth.read_config().get("script_lang") or "py").strip().lower()
+    return v if v in SCRIPT_LANGS else "py"
+
+
+def set_script_lang(lang: str) -> str:
+    from atlas_ai.tools import gee_auth
+
+    v = {"python": "py", "javascript": "js", "ambos": "both"}.get(str(lang).strip().lower(), str(lang).strip().lower())
+    if v not in SCRIPT_LANGS:
+        raise ValueError("lang debe ser py, js o both")
+    gee_auth.update_config(script_lang=v)
+    return v
+
+
+def _langs(lang: str | None) -> tuple[str, ...]:
+    v = (lang or script_lang()).strip().lower()
+    v = {"python": "py", "javascript": "js", "ambos": "both"}.get(v, v)
+    return ("js", "py") if v == "both" else (("js",) if v == "js" else ("py",))
+
+
 def recipes_dir() -> Path:
     """Compatibilidad: las 'recetas' ahora son simplemente el codigo guardado."""
     return scripts_dir()
@@ -358,6 +486,23 @@ def _refresh_graph() -> None:
         pass
 
 
+def _index_in_brain(path: Path, description: str = "") -> None:
+    """Registra el script en el cerebro de escritura (indice de scripts) para que Atlas sepa que existe.
+    Nunca rompe al llamador."""
+    try:
+        from atlas_ai.executor.sandbox import parse_contract_header
+        from atlas_ai.tools import knowledge
+
+        c = parse_contract_header(path.read_text(encoding="utf-8", errors="replace"))
+        knowledge.register_validated(path.stem, path, {
+            "server": "gee", "descripcion": c.get("DESCRIPTION") or description, "inputs": c.get("INPUTS", ""),
+            "outputs": c.get("OUTPUTS", ""), "dependencias": c.get("DEPENDENCIES", ""),
+            "epsg_target": c.get("EPSG_TARGET", ""), "lenguaje": path.suffix[1:],
+        })
+    except Exception:  # noqa: BLE001 - el cerebro es un extra
+        pass
+
+
 def _with_header(name: str, lang: str, code: str, description: str) -> str:
     """Antepone el bloque de contrato (Regla 2.2) si el codigo no trae uno."""
     if "SCRIPT_ID:" in code[:600]:
@@ -367,7 +512,7 @@ def _with_header(name: str, lang: str, code: str, description: str) -> str:
         mark + " " + "=" * 78,
         f"{mark} SCRIPT_ID: {name}",
         f"{mark} DESCRIPTION: {description}",
-        f'{mark} INPUTS: {{"region": "GeoJSON/ruta", "fechas": "str"}}',
+        f'{mark} INPUTS: {{"REGION": "GeoJSON", "START": "AAAA-MM-DD", "END": "AAAA-MM-DD", "SCALE": "m"}}',
         f'{mark} OUTPUTS: {{"imagen": "ee.Image (exportada a Drive o descargada)"}}',
         f"{mark} DEPENDENCIES: [earthengine-api]" if lang == "py" else f"{mark} DEPENDENCIES: [Earth Engine Code Editor]",
         f"{mark} EPSG_TARGET: EPSG:4326",
@@ -378,7 +523,10 @@ def _with_header(name: str, lang: str, code: str, description: str) -> str:
 
 def _script_path(name: str, lang: str) -> Path:
     ext = ".py" if lang in ("py", "python") else ".js"
-    return scripts_dir() / f"{slug(Path(name).stem or name)}{ext}"
+    base = str(name or "").strip()
+    if base.lower().endswith(SCRIPT_EXTS):          # solo .py/.js: "ndvi_v1.2" conserva su ".2"
+        base = base[:-3]
+    return scripts_dir() / f"{slug(base)}{ext}"
 
 
 def save_script(name: str, lang: str, code: str, *, description: str = "Script GEE guardado desde la WebUI") -> dict[str, Any]:
@@ -391,6 +539,7 @@ def save_script(name: str, lang: str, code: str, *, description: str = "Script G
     p = _script_path(name, lang)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(_with_header(p.stem, p.suffix[1:], code, description), encoding="utf-8")
+    _index_in_brain(p, description)
     _refresh_graph()
     return {"name": p.stem, "lang": p.suffix[1:], "path": str(p)}
 
@@ -422,22 +571,44 @@ def delete_script(name: str, lang: str) -> bool:
 
 
 def save_recipe(spec: dict[str, Any], geometry: dict[str, Any], *, region_name: str = "", project: str = "",
-                name: str = "") -> dict[str, Any]:
-    """Guarda SOLO el codigo (JS y Python) del analisis. Mismo nombre = se actualiza."""
+                name: str = "", lang: str | None = None) -> dict[str, Any]:
+    """Guarda SOLO el codigo del analisis, en el lenguaje que eligio el usuario (`lang` o su preferencia:
+    py | js | both). Mismo nombre = se actualiza (versiona el anterior); codigo ya guardado = no se repite.
+    Cada script queda indexado en el cerebro y en el grafo para que Atlas sepa que existe y lo reutilice."""
+    from atlas_ai.tools import script_registry
+
     name = slug(name) if name else recipe_name(spec, region_name)
     d = scripts_dir()
     d.mkdir(parents=True, exist_ok=True)
-    desc = (f"Analisis GEE {spec.get('sensor', '')} {spec.get('index') or 'bandas'} "
-            f"{str(spec.get('date_start', ''))[:10]} a {str(spec.get('date_end', ''))[:10]}")
-    (d / f"{name}.js").write_text(_with_header(name, "js", to_js(spec, geometry, name), desc), encoding="utf-8")
-    (d / f"{name}.py").write_text(_with_header(name, "py", to_py(spec, geometry, project, name), desc), encoding="utf-8")
+    desc = (f"Plantilla GEE {spec.get('sensor', '')} {spec.get('index') or '-'.join(spec.get('bands') or []) or 'bandas'}: "
+            "cambia REGION, START, END y SCALE en PARAMETROS para otra zona o periodo")
+    out: dict[str, Any] = {"name": name}
+    for lg in _langs(lang):
+        raw = to_js(spec, geometry, name) if lg == "js" else to_py(spec, geometry, project, name)
+        res = script_registry.persist_reusable(
+            _with_header(name, lg, raw, desc), name, "gee", desc, lang=lg,
+            runtime_root=d.parent, register=False,
+        )
+        path = res.get("path") or str(d / f"{res.get('duplicate_of', name)}.{lg}")
+        out[lg] = path
+        if res.get("duplicate_of"):
+            out.setdefault("duplicate_of", res["duplicate_of"])
+        elif res.get("saved"):                      # solo lo nuevo o modificado se indexa
+            _index_in_brain(Path(path), desc)
     _refresh_graph()
-    return {"name": name, "js": str(d / f"{name}.js"), "py": str(d / f"{name}.py")}
+    return out
 
 
-def recipe_name(spec: dict[str, Any], region_name: str) -> str:
+def recipe_name(spec: dict[str, Any], region_name: str = "") -> str:
+    """Nombre de la PLANTILLA: sensor + indice/bandas (+ reductor si no es la mediana, + sin mascara).
+    No incluye el area ni las fechas: son parametros, asi que otro AOI reutiliza el mismo script."""
     what = spec.get("index") or "-".join(spec.get("bands") or []) or "bandas"
-    return slug(f"{region_name or 'bbox'}_{spec.get('sensor', 'sentinel2')}_{what}_{spec['date_start'][:10]}_{spec['date_end'][:10]}")
+    parts = ["gee", str(spec.get("sensor", "sentinel2")).replace(":", "_").replace("/", "_"), what]
+    if (spec.get("reducer") or "median") != "median":
+        parts.append(spec["reducer"])
+    if spec.get("mask_clouds") is False:
+        parts.append("sin_mascara")
+    return slug("_".join(parts))
 
 
 def list_recipes() -> list[dict[str, Any]]:
@@ -487,6 +658,8 @@ def load_context() -> dict[str, Any]:
         d = json.loads(context_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
+    if not isinstance(d, dict):                         # context.json corrupto (lista, texto...): se ignora
+        d = {}
     return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": d.get("workspace") or ""}
 
 
@@ -494,7 +667,16 @@ def _write_context(ctx: dict[str, Any]) -> dict[str, Any]:
     ctx["updated"] = datetime.now().isoformat(timespec="seconds")
     p = context_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp = p.with_name(p.name + ".tmp")                  # atomico: un corte no deja el contexto a medias
+    try:
+        tmp.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
     return load_context()
 
 

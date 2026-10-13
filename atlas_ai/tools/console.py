@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import threading
@@ -48,14 +49,29 @@ async def _exec(cmd: list[str], cwd: Path | None, job: "Job", env: dict[str, str
         stderr=asyncio.subprocess.STDOUT,
         creationflags=CREATE_NO_WINDOW,
     )
-    while True:
-        chunk = await proc.stdout.readline()
-        if not chunk:
-            break
-        text = chunk.decode("utf-8", errors="replace").rstrip()
-        if text:
-            job.emit("out", text)
-    return await proc.wait()
+    try:
+        while True:
+            try:
+                chunk = await proc.stdout.readline()
+            except ValueError:
+                # Linea mas larga que el limite del StreamReader (p. ej. progreso sin
+                # saltos de linea): se descarta en vez de abortar el job con el
+                # subproceso bloqueado escribiendo a una tuberia llena.
+                job.emit("warn", "(línea de salida demasiado larga omitida)")
+                continue
+            if not chunk:
+                break
+            text = chunk.decode("utf-8", errors="replace").rstrip()
+            if text:
+                job.emit("out", text)
+        return await proc.wait()
+    finally:
+        # Cancelacion (Descartar/Matar) o error: no dejar huerfano pip/git/uv.
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError, OSError):
+                proc.kill()
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await asyncio.wait_for(proc.wait(), timeout=5)
 
 
 def _py() -> str:
@@ -157,8 +173,11 @@ async def h_install_mcp(job: "Job", p: dict[str, Any]) -> None:
                     body="Tools: " + ", ".join(health.get("tools", [])))
     if health["ok"]:
         data = config.load()
-        if "*" not in data["use_mcps"]:
-            data["use_mcps"].append("*")
+        use = data.get("use_mcps", [])
+        # lista vacia o "*" ya cargan todos; si hay una lista concreta, agregar SOLO este MCP
+        if use and "*" not in use and safe not in use:
+            use.append(safe)
+        data["use_mcps"] = use
         config.save(data)
         job.emit("ok", f"MCP '{safe}' registrado y activado en el gateway")
     else:
@@ -357,13 +376,18 @@ async def h_graphify_update(job: "Job", p: dict[str, Any]) -> None:
 
 async def h_add_workspace(job: "Job", p: dict[str, Any]) -> None:
     rep = await asyncio.to_thread(
-        resources.add_workspace, p["name"], p["path"], create=bool(p.get("create", False))
+        resources.add_workspace, p["name"], p["path"], create=bool(p.get("create", False)),
+        utm_zone=str(p.get("utm_zone") or ""), require_utm=True,
     )
     if rep.get("estado") == "no_encontrado":
         raise SystemExit(f"carpeta no encontrada: {rep.get('ruta')}")
+    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+        raise SystemExit(rep.get("detalle") or "datos de workspace no validos")
     counts = ", ".join(f"{k}={v}" for k, v in sorted(rep.get("counts", {}).items()) if v) or "-"
     job.emit("ok", f"Workspace '{rep['workspace']}' escaneado en {rep['path']}")
     job.emit("out", f"Catálogo: {counts}")
+    if rep.get("utm_zone"):
+        job.emit("out", f"Zona UTM de trabajo: {rep['utm_zone']} (EPSG:{rep.get('epsg')})")
 
 
 async def h_rescan_workspace(job: "Job", p: dict[str, Any]) -> None:
@@ -420,12 +444,20 @@ async def h_remove_spatial_db(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"BD espacial '{p['name']}': {rep['estado']}")
 
 
+def _valid_port(raw: Any) -> int:
+    """Puerto TCP numerico (1-65535); vacio -> 5432. SystemExit si no es valido."""
+    text = str(raw if raw not in (None, "") else 5432).strip()
+    if not text.isdigit() or not (1 <= int(text) <= 65535):
+        raise SystemExit(f"puerto no válido: {text!r} (1-65535)")
+    return int(text)
+
+
 async def h_add_postgis(job: "Job", p: dict[str, Any]) -> None:
     rep = await asyncio.to_thread(
         resources.add_postgis_conn,
         p["name"],
         host=p.get("host", "localhost"),
-        port=int(p.get("port") or 5432),
+        port=_valid_port(p.get("port")),
         user=p.get("user", "postgres"),
         password=p.get("password", ""),
         dbname=p.get("dbname", "postgis_db"),
@@ -441,26 +473,18 @@ async def h_remove_postgis(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"Conexión PostGIS '{p['name']}': {rep['estado']}")
 
 
-async def h_connect_notes(job: "Job", p: dict[str, Any]) -> None:
-    from atlas_ai.brain import external
+async def h_import_notes(job: "Job", p: dict[str, Any]) -> None:
+    """Importa una carpeta de notas .md (p. ej. una bóveda de Obsidian) al cerebro de APRENDIZAJE."""
+    from atlas_ai.brain.importer import import_markdown
 
     path = (p.get("path") or "").strip().strip('"')
     if not path:
         raise SystemExit("indica la carpeta de tus notas (.md)")
-    rep = await asyncio.to_thread(external.connect, path)
-    if rep["estado"] != "conectada":
-        raise SystemExit(f"{rep['estado']}: {rep.get('aviso') or rep['path']}")
-    job.emit("ok", f"Notas conectadas (solo lectura): {rep['path']} · {rep['notas']} nota(s)")
-    job.emit("out", "Atlas podrá buscarlas y leerlas; nunca las modifica ni las copia al cerebro.")
-
-
-async def h_disconnect_notes(job: "Job", p: dict[str, Any]) -> None:
-    from atlas_ai.brain import external
-
-    rep = await asyncio.to_thread(external.disconnect, (p.get("path") or "").strip())
-    if rep["estado"] != "desconectada":
-        raise SystemExit(f"{rep['estado']}: {rep['path']}")
-    job.emit("ok", f"Notas desconectadas: {rep['path']}")
+    rep = await asyncio.to_thread(import_markdown, path, layer="learning")
+    if "error" in rep:
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"Notas importadas al cerebro: {rep['nodos']} nodo(s) y {rep['aristas']} enlace(s)")
+    job.emit("out", "Se pueden volver a importar sin duplicar; tus archivos originales no se modifican.")
 
 
 async def h_set_obsidian(job: "Job", p: dict[str, Any]) -> None:
@@ -1055,10 +1079,20 @@ async def h_edit_workspace(job: "Job", p: dict[str, Any]) -> None:
     """Renombra un workspace (mantiene ruta y catálogo)."""
     name = p["name"]
     new_name = (p.get("new_name") or "").strip() or name
-    rep = await asyncio.to_thread(resources.rename_workspace, name, new_name)
-    if rep.get("estado") == "no_registrado":
-        raise SystemExit(f"workspace '{name}': no registrado")
-    job.emit("ok", f"Workspace '{name}' renombrado a '{rep['nuevo']}'")
+    utm = str(p.get("utm_zone") or "").strip()
+    if new_name != name or not utm:
+        rep = await asyncio.to_thread(resources.rename_workspace, name, new_name)
+        if rep.get("estado") == "no_registrado":
+            raise SystemExit(f"workspace '{name}': no registrado")
+        if new_name != name:
+            job.emit("ok", f"Workspace '{name}' renombrado a '{rep['nuevo']}'")
+    if utm:
+        rep = await asyncio.to_thread(resources.set_workspace_utm, new_name, utm)
+        if rep.get("estado") == "no_registrado":
+            raise SystemExit(f"workspace '{new_name}': no registrado")
+        if rep.get("estado") == "utm_invalida":
+            raise SystemExit(rep["detalle"])
+        job.emit("ok", f"Zona UTM de '{new_name}': {rep['utm_zone']} (EPSG:{rep['epsg']})")
 
 
 async def h_edit_mcp(job: "Job", p: dict[str, Any]) -> None:
@@ -1124,7 +1158,7 @@ async def h_edit_postgis(job: "Job", p: dict[str, Any]) -> None:
     updated = config.update_postgis_conn(
         name,
         host=p.get("host") or None,
-        port=int(p.get("port") or 0) or None,
+        port=_valid_port(p.get("port")) if p.get("port") else None,
         user=p.get("user") or None,
         password=p.get("password") or None,
         dbname=p.get("dbname") or None,
@@ -1154,8 +1188,8 @@ async def h_rename_file(job: "Job", p: dict[str, Any]) -> None:
     src = Path(raw)
     if not src.exists():
         raise SystemExit(f"archivo no encontrado: {raw}")
-    if not _within_workspace(src):
-        raise SystemExit("ruta fuera de workspaces registrados")
+    if not _within_workspace(src, allow_root=False):
+        raise SystemExit("ruta fuera de workspaces registrados (o es la raiz del workspace)")
     if any(c in new_name for c in '/\\:*?"<>|'):
         raise SystemExit("nombre de archivo no válido")
     dest = src.parent / new_name
@@ -1172,22 +1206,26 @@ async def h_delete_file(job: "Job", p: dict[str, Any]) -> None:
     target = Path(raw)
     if not target.exists():
         raise SystemExit(f"archivo no encontrado: {raw}")
-    if not _within_workspace(target):
-        raise SystemExit("ruta fuera de workspaces registrados")
+    if not _within_workspace(target, allow_root=False):
+        raise SystemExit("ruta fuera de workspaces registrados (o es la raiz del workspace)")
     await asyncio.to_thread(_move_to_trash, target)
     job.emit("ok", f"Archivo movido a la papelera de Atlas: {raw}")
 
 
-def _within_workspace(path: Path) -> bool:
-    """True si `path` vive dentro de un workspace registrado (seguridad)."""
+def _within_workspace(path: Path, allow_root: bool = True) -> bool:
+    """True si `path` vive dentro de un workspace registrado (seguridad).
+    Con allow_root=False la RAIZ del workspace no cuenta (no se borra/renombra entero)."""
     config = AtlasConfig()
     root = Path(path).resolve()
     for w in config.list_workspaces().values():
+        w_root = Path(w["path"]).resolve()
         try:
-            root.relative_to(Path(w["path"]).resolve())
-            return True
+            root.relative_to(w_root)
         except ValueError:
             continue
+        if not allow_root and root == w_root:
+            continue
+        return True
     return False
 
 
@@ -1221,7 +1259,12 @@ def _move_to_trash(target: Path) -> None:
     trash.mkdir(parents=True, exist_ok=True)
     dest = trash / target.name
     if dest.exists():
-        dest = trash / f"{target.stem}_{target.name}"
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = trash / f"{target.stem}_{stamp}{target.suffix}"
+        n = 1
+        while dest.exists():
+            dest = trash / f"{target.stem}_{stamp}-{n}{target.suffix}"
+            n += 1
     shutil.move(str(target), str(dest))
 
 
@@ -1306,7 +1349,6 @@ async def h_atlas_init(job: "Job", p: dict[str, Any]) -> None:
         else:
             job.emit("ok", "graphify ya instalado")
         if shutil.which("graphify"):
-            from atlas_ai.builtin_skills.graphify import manager as graphify_mgr
             graphify_mgr.register()
             targets = [c for c in clients_to_inject if c in graphify_mgr.VALID_PLATFORMS] or list(graphify_mgr.DEFAULT_PLATFORMS)
             graphify_mgr.install(targets)
@@ -1385,8 +1427,7 @@ HANDLERS: dict[str, Any] = {
     "add-postgis": h_add_postgis,
     "remove-postgis": h_remove_postgis,
     "set-obsidian": h_set_obsidian,
-    "connect-notes": h_connect_notes,
-    "disconnect-notes": h_disconnect_notes,
+    "import-notes": h_import_notes,
     "project-resume": h_project_resume,
     "project-remove": h_project_remove,
     "lidar-info": h_lidar_info,
@@ -1438,8 +1479,7 @@ TITLES: dict[str, str] = {
     "add-postgis": "Registrar PostGIS",
     "remove-postgis": "Eliminar PostGIS",
     "set-obsidian": "Guardar Obsidian",
-    "connect-notes": "Conectar notas externas",
-    "disconnect-notes": "Desconectar notas externas",
+    "import-notes": "Importar notas al cerebro",
     "project-resume": "Retomar proyecto",
     "project-remove": "Quitar proyecto",
     "lidar-info": "Info LiDAR (LAS/LAZ)",
@@ -1456,6 +1496,55 @@ TITLES: dict[str, str] = {
     "lidar-chm": "Altura del dosel CHM (LiDAR)",
     "lidar-clip-points": "Recortar nube de puntos (LiDAR)",
 }
+
+
+class _SystemLog:
+    """Escritor de system.log: un handle abierto (linea a linea, sin abrir/cerrar
+    por cada emit) con rotacion simple a system.log.1 al superar `max_bytes`."""
+
+    def __init__(self, max_bytes: int = 5 * 1024 * 1024) -> None:
+        self.max_bytes = max_bytes
+        self._lock = threading.Lock()
+        self._fh: Any = None
+        self._path: Path | None = None
+        self._size = 0
+
+    def _close(self) -> None:
+        if self._fh is not None:
+            try:
+                self._fh.close()
+            except OSError:
+                pass
+        self._fh = None
+
+    def write(self, line: str) -> None:
+        try:
+            with self._lock:
+                path = logs_dir() / "system.log"
+                if self._fh is None or self._path != path or not path.exists():
+                    self._close()
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    self._fh = path.open("a", encoding="utf-8", buffering=1)
+                    self._path = path
+                    try:
+                        self._size = path.stat().st_size
+                    except OSError:
+                        self._size = 0
+                elif self._size >= self.max_bytes:
+                    self._close()
+                    try:
+                        os.replace(path, path.with_name("system.log.1"))
+                    except OSError:
+                        pass
+                    self._fh = path.open("a", encoding="utf-8", buffering=1)
+                    self._size = 0
+                self._fh.write(line)
+                self._size += len(line.encode("utf-8", errors="replace"))
+        except (OSError, ValueError):
+            self._close()
+
+
+_SYSTEM_LOG = _SystemLog()
 
 
 class JobCancelled(Exception):
@@ -1475,6 +1564,7 @@ class Job:
         self.finished_at: str | None = None
         self.lines: deque[dict[str, str]] = deque(maxlen=500)
         self._seq = 0                            # nº de línea (creciente): el stream SSE lo usa para no perder ni repetir líneas
+        self._seq_lock = threading.Lock()        # emit() se llama tambien desde hilos (progreso LiDAR)
         self.cancel_event = threading.Event()
         self.task: asyncio.Task | None = None
 
@@ -1483,27 +1573,22 @@ class Job:
         return self.cancel_event.is_set()
 
     def emit(self, stream: str, text: str) -> None:
-        self._seq += 1
-        row = {
-            "ts": datetime.now().strftime("%H:%M:%S"),
-            "stream": stream,
-            "text": text,
-            "n": self._seq,
-        }
-        self.lines.append(row)
+        with self._seq_lock:
+            self._seq += 1
+            row = {
+                "ts": datetime.now().strftime("%H:%M:%S"),
+                "stream": stream,
+                "text": str(text),
+                "n": self._seq,
+            }
+            self.lines.append(row)
         self._write_log(row)
 
     @staticmethod
     def _write_log(row: dict[str, str]) -> None:
         """Persiste cada línea en el log centralizado ~/.atlasai/logs/system.log
         (Regla de Centralización de Registros): la UI lo muestra en vivo."""
-        try:
-            log_dir = logs_dir()
-            log_dir.mkdir(parents=True, exist_ok=True)
-            with (log_dir / "system.log").open("a", encoding="utf-8") as fh:
-                fh.write(f"[{row['ts']}] [{row['stream']}] {row['text']}\n")
-        except OSError:
-            pass
+        _SYSTEM_LOG.write(f"[{row['ts']}] [{row['stream']}] {row['text']}\n")
 
     def finish(self, status: str, error: str | None = None) -> None:
         self.status = status
@@ -1532,6 +1617,7 @@ class JobRunner:
 
     def __init__(self) -> None:
         self._jobs: dict[str, Job] = {}
+        self._tasks: set[asyncio.Task] = set()
         self._max = 50
 
     def start(self, kind: str, params: dict[str, Any] | None = None) -> str:
@@ -1539,15 +1625,22 @@ class JobRunner:
         job = Job(kind, title)
         self._jobs[job.id] = job
         if len(self._jobs) > self._max:
-            # poda: conservar los más recientes
-            for old_id in list(self._jobs)[: len(self._jobs) - self._max]:
+            # poda: solo jobs TERMINADOS (los más antiguos primero); nunca uno en ejecución
+            excess = len(self._jobs) - self._max
+            for old_id in [i for i, j in self._jobs.items() if j.status != "running" and i != job.id]:
+                if excess <= 0:
+                    break
                 self._jobs.pop(old_id, None)
+                excess -= 1
         handler = HANDLERS.get(kind)
         if handler is None:
             job.emit("err", f"Tipo de trabajo desconocido: {kind}")
             job.finish("error", f"unknown kind {kind}")
             return job.id
         job.task = asyncio.get_running_loop().create_task(self._run(job, handler, params or {}))
+        # referencia fuerte: el loop solo guarda weakrefs a las Task
+        self._tasks.add(job.task)
+        job.task.add_done_callback(self._tasks.discard)
         return job.id
 
     def cancel(self, job_id: str) -> bool:
@@ -1634,11 +1727,11 @@ def state() -> dict[str, Any]:
                  for k, v in mcp_mgr.list_mcps(config).items()],
         "obsidian": {"url": config.get_obsidian().get("url", ""),
                      "token_set": bool(config.get_obsidian().get("token", ""))},
-        "external_notes": config.load().get("external_notes", []),
         "use_mcps": config.get_use_mcps(),
         "workspaces": [
             {"name": k, "path": v.get("path", ""), "counts": v.get("counts", {}),
-             "scanned_at": v.get("scanned_at", ""), "active": bool(v.get("active", False))}
+             "scanned_at": v.get("scanned_at", ""), "active": bool(v.get("active", False)),
+             "utm_zone": v.get("utm_zone", ""), "epsg": v.get("epsg", "")}
             for k, v in resources.list_workspaces(config).items()
         ],
         "spatial_dbs": [

@@ -31,6 +31,7 @@ from atlas_ai.tools.config_store import AtlasConfig
 try:  # rich es opcional (fallback a texto plano)
     from rich.console import Console
     from rich.table import Table
+    from rich.text import Text
 
     _HAS_RICH = True
 except Exception:  # noqa: BLE001
@@ -39,11 +40,13 @@ except Exception:  # noqa: BLE001
 
 def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
     if _HAS_RICH:
-        table = Table(title=title, title_justify="left")
+        table = Table(title=Text(title), title_justify="left")
         for col in columns:
             table.add_column(col)
         for row in rows:
-            table.add_row(*row)
+            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
+            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
+            table.add_row(*(Text(str(cell)) for cell in row))
         Console().print(table)
     else:
         print(title)
@@ -61,6 +64,8 @@ def _counts_str(counts: dict) -> str:
 def _print_loaded(rep: dict) -> None:
     print(f"Workspace '{rep['workspace']}' -> {rep['path']}")
     print(f"  Catálogo: {_counts_str(rep.get('counts', {}))}")
+    if rep.get("utm_zone"):
+        print(f"  Zona UTM de trabajo: {rep['utm_zone']} (EPSG:{rep.get('epsg')})")
     if rep.get("project"):
         print(f"  Proyecto registrado: .atlas/ en {rep['project']['atlas_dir']}")
     print()
@@ -72,12 +77,13 @@ def workspace_create(args) -> None:
     from atlas_ai.tools import resources
 
     path = getattr(args, "path", "") or str(workspace_dir() / args.nombre)
-    rep = resources.add_workspace(args.nombre, path, create=True, origen="creado")
+    rep = resources.add_workspace(args.nombre, path, create=True, origen="creado",
+                                  utm_zone=getattr(args, "utm", "") or "", require_utm=True)
     if rep.get("estado") == "no_encontrado":
         print(f"Error: no se pudo crear la carpeta: {rep.get('ruta')}")
         print()
         return
-    if rep.get("estado") == "sin_nombre":
+    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
         print(f"Error: {rep.get('detalle')}")
         print()
         return
@@ -90,12 +96,13 @@ def workspace_add(args) -> None:
     from atlas_ai.tools import resources
 
     alias = getattr(args, "alias", None) or Path(args.ruta_local).name
-    rep = resources.add_workspace(alias, args.ruta_local, create=False, origen="mapeado")
+    rep = resources.add_workspace(alias, args.ruta_local, create=False, origen="mapeado",
+                                  utm_zone=getattr(args, "utm", "") or "", require_utm=True)
     if rep.get("estado") == "no_encontrado":
         print(f"Error: carpeta no encontrada: {rep.get('ruta')}")
         print()
         return
-    if rep.get("estado") == "sin_nombre":
+    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
         print(f"Error: {rep.get('detalle')}")
         print()
         return
@@ -179,8 +186,22 @@ def workspace_remove(args) -> None:
             if folder and Path(folder).is_dir():
                 import shutil
 
-                shutil.rmtree(folder, ignore_errors=True)
-                print(f"  Carpeta creada eliminada: {folder}")
+                from atlas_ai.paths import workspace_dir
+
+                # `workspace create --path <carpeta existente>` marca el origen como
+                # "creado" aunque la carpeta ya tuviera datos del usuario: solo se
+                # borra lo que vive bajo ~/.atlasai/workspace (lo creado por Atlas).
+                try:
+                    inside = Path(folder).resolve().is_relative_to(workspace_dir().resolve()) \
+                        and Path(folder).resolve() != workspace_dir().resolve()
+                except (OSError, ValueError):
+                    inside = False
+                if not inside:
+                    print(f"  Advertencia: '{folder}' está fuera de {workspace_dir()}; "
+                          "no se borra (elimínala a mano si quieres).")
+                else:
+                    shutil.rmtree(folder, ignore_errors=True)
+                    print(f"  Carpeta creada eliminada: {folder}")
     print()
 
 

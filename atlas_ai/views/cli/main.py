@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import os
 import sys
 from pathlib import Path
 
@@ -87,9 +89,18 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
     try:
         dispatch[name](args)
     except SystemExit as exc:
-        msg = str(exc).strip()
-        if msg and msg not in ("0", "None"):
-            print(ux.err(f"  {msg}\n"))
+        code = exc.code
+        if code is None or code == 0:
+            return
+        if isinstance(code, str):  # SystemExit("mensaje"): se imprime y sale con 1
+            if code.strip():
+                print(ux.err(f"  {code.strip()}\n"))
+            sys.exit(1)
+        sys.exit(code)  # codigo numerico: se propaga tal cual (sin imprimir "1")
+
+
+def _debug() -> bool:
+    return os.getenv("ATLAS_AI_DEBUG", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -97,10 +108,31 @@ def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    print(ux.banner())
-    if args.command is None:
-        return
-    _run_command(args.command, args)
+    try:
+        print(ux.banner())
+        if args.command is None:
+            return
+        _run_command(args.command, args)
+    except KeyboardInterrupt:
+        # Ctrl+C: salida limpia (130 = convencion de shell), sin traceback.
+        with contextlib.suppress(Exception):
+            print("\n" + ux.warn("Cancelado por el usuario (Ctrl+C)."), file=sys.stderr)
+        sys.exit(130)
+    except BrokenPipeError:
+        # `atlas-ai doctor | head`: el lector cerro la tuberia; no es un error.
+        with contextlib.suppress(Exception):
+            sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - evita el 2o error al vaciar stdout
+        sys.exit(0)
+    except EOFError:
+        print(ux.err("  Se esperaba una respuesta interactiva pero no hay entrada disponible "
+                     "(usa --default / -y para modo desatendido)."), file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:  # noqa: BLE001 - ultimo recurso: mensaje claro en vez de traceback
+        if _debug():
+            raise
+        print(ux.err(f"  Error inesperado ({type(exc).__name__}): {exc}"), file=sys.stderr)
+        print(ux.dim("  Define ATLAS_AI_DEBUG=1 para ver el traceback completo."), file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
