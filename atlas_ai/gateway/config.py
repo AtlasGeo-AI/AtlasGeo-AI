@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from dataclasses import dataclass, field
@@ -33,6 +34,7 @@ except ImportError:  # pragma: no cover
     pass
 
 BASE_DIR = repo_root()
+_log = logging.getLogger("atlas.gateway.config")
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +54,10 @@ class ServerSpec:
     entry_check: Path | None = None
     # Se omite del registro si es True (p. ej. falta credencial necesaria).
     requires_token: bool = False
+    # Tope (s) de UNA llamada a tool de este backend (None = el global de
+    # gateway.settings / ATLAS_<NAME>_CALL_TIMEOUT_S) y de su arranque/initialize.
+    call_timeout: float | None = None
+    init_timeout: float | None = None
 
     @property
     def ready(self) -> bool:
@@ -82,7 +88,6 @@ def _base_env() -> dict[str, str]:
     return {
         "SKILLS_PATH": SKILLS_PATH,
         "SCRIPTS_PATH": SCRIPTS_PATH,
-        "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
         "GRAPHIFY_OUT_PATH": GRAPHIFY_OUT_PATH,
         "LOGS_PATH": LOGS_PATH,
         "PYTHONPATH": str(BASE_DIR),
@@ -163,18 +168,19 @@ def _envi_configured() -> bool:
 
 
 def _obsidian_creds() -> tuple[str, str]:
-    """URL y token del plugin Obsidian: prioridad atlas_config.json -> env."""
+    """URL y token del plugin Obsidian: prioridad atlas_config.json -> env.
+
+    Obsidian es OPT-IN: sin URL explicita no hay default (antes se asumia
+    http://127.0.0.1:27200/mcp). Devuelve ("", "") si no esta configurado."""
     try:
         from atlas_ai.tools.config_store import AtlasConfig
 
         cfg = AtlasConfig().get_obsidian()
     except Exception:  # noqa: BLE001
         cfg = {}
-    if cfg.get("token"):
-        return (cfg.get("url") or "http://127.0.0.1:27200/mcp"), cfg["token"]
-    url = os.getenv("OBSIDIAN_MCP_URL", "")
-    token = os.getenv("OBSIDIAN_BEARER_TOKEN", "")
-    return (url or "http://127.0.0.1:27200/mcp"), token
+    url = (cfg.get("url") or os.getenv("OBSIDIAN_MCP_URL", "")).strip()
+    token = (cfg.get("token") or os.getenv("OBSIDIAN_BEARER_TOKEN", "")).strip()
+    return url, token
 
 
 # ---------------------------------------------------------------------------
@@ -215,11 +221,13 @@ def get_server_registry() -> list[ServerSpec]:
             command=python,
             args=(str(obsidian_bridge), obsidian_url),
             cwd=_server_dir("mcp-obsidian"),
-            env={**base_env, "OBSIDIAN_BEARER_TOKEN": obsidian_token},
-            description="Obsidian vault read/write (puente stdio -> plugin)",
+            env={**base_env, "OBSIDIAN_BEARER_TOKEN": obsidian_token,
+                 "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH},
+            description="Obsidian vault solo lectura (puente stdio -> plugin; escritura con OBSIDIAN_ALLOW_WRITE=1)",
             entry_check=obsidian_bridge,
-            # Sin token el bridge sale al instante; no lo registramos.
-            requires_token=not obsidian_token,
+            # Opt-in: solo si el usuario configuro URL y token (sin ellos el bridge
+            # saldria al instante).
+            requires_token=not (obsidian_token and obsidian_url),
         ),
         ServerSpec(
             name="lidar",
@@ -325,7 +333,24 @@ def get_server_registry() -> list[ServerSpec]:
         )
 
     base_servers = [s for s in servers if s.ready and not s.requires_token]
-    return base_servers + _dynamic_servers()
+    try:
+        dynamic = _dynamic_servers()
+    except Exception as exc:  # noqa: BLE001 - config corrupta/ilegible: NO tumba el registro entero
+        _log.warning(f"[gateway] MCPs dinamicos omitidos (config ilegible): {type(exc).__name__}: {exc}")
+        dynamic = []
+    # Nombres homonimos (usuario vs builtin): gana el builtin, con aviso.
+    taken = {s.name for s in base_servers}
+    unique: list[ServerSpec] = []
+    for spec in dynamic:
+        if spec.name in taken:
+            _log.warning(
+                f"[gateway] el MCP del usuario '{spec.name}' se ignora: ya existe un backend "
+                "integrado con ese nombre (renombralo para usarlo)."
+            )
+            continue
+        taken.add(spec.name)
+        unique.append(spec)
+    return base_servers + unique
 
 
 # ---------------------------------------------------------------------------
@@ -351,7 +376,8 @@ def _dynamic_servers() -> list[ServerSpec]:
         data = AtlasConfig().load()
         config_mcps = data.get("mcps", {})
         use = data.get("use_mcps", [])
-    except ImportError:  # pragma: no cover
+    except Exception as exc:  # noqa: BLE001 - ImportError o ConfigCorruptError: solo se omiten los dinamicos
+        _log.warning(f"[gateway] no se pudo leer la config de MCPs dinamicos: {type(exc).__name__}: {exc}")
         config_mcps = {}
         use = []
 
@@ -379,19 +405,11 @@ def _dynamic_servers() -> list[ServerSpec]:
         path = Path(meta.get("path") or scan.get("path", ""))
         entry = meta.get("entry") or scan.get("entry", "main.py")
         entry_path = path / entry
-        # Auto-reparacion: si el entry configurado no existe, usar el entry real
-        # detectado por discovery (p. ej. repos anidados en .<name>_download) y
-        # persistirlo en atlas_config.json para que el registro quede correcto.
+        # Si el entry configurado no existe se usa el real detectado por discovery
+        # (p. ej. repos anidados). La reparacion PERSISTENTE es un paso explicito:
+        # ver repair_mcp_entries() (una funcion de lectura no escribe el config).
         if not entry_path.is_file() and scan.get("entry"):
             entry_path = path / scan["entry"]
-            if entry_path.is_file():
-                entry = scan["entry"]
-                try:
-                    data = AtlasConfig().load()
-                    data.setdefault("mcps", {}).setdefault(name, {})["entry"] = entry
-                    AtlasConfig().save(data)
-                except Exception:  # noqa: BLE001
-                    pass
         if not entry_path.is_file():
             continue
         specs.append(
@@ -406,3 +424,36 @@ def _dynamic_servers() -> list[ServerSpec]:
             )
         )
     return specs
+
+
+def repair_mcp_entries() -> list[str]:
+    """Paso EXPLICITO de auto-reparacion: si el ``entry`` configurado de un MCP
+    registrado ya no existe pero discovery encontro el real, lo persiste en
+    atlas_config.json. Devuelve los nombres reparados. Lo invoca el arranque /
+    ``atlas_reload``; ``get_server_registry()`` nunca escribe."""
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    cfg = AtlasConfig()
+    data = cfg.load()
+    config_mcps = data.get("mcps", {}) or {}
+    if not config_mcps:
+        return []
+    scanned = {
+        name: meta
+        for name, meta in discover_mcps().items()
+        if meta.get("origen") == ORIGEN_USUARIO
+    }
+    repaired: list[str] = []
+    for name, meta in config_mcps.items():
+        scan = scanned.get(name, {})
+        if not scan.get("entry"):
+            continue
+        path = Path(meta.get("path") or scan.get("path", ""))
+        configured = meta.get("entry") or scan.get("entry", "main.py")
+        if (path / configured).is_file() or not (path / scan["entry"]).is_file():
+            continue
+        data.setdefault("mcps", {}).setdefault(name, {})["entry"] = scan["entry"]
+        repaired.append(name)
+    if repaired:
+        cfg.save(data)
+    return repaired

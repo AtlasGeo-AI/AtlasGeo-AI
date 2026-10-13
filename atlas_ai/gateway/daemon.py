@@ -6,30 +6,43 @@
 #   como un relay stdio<->socket liviano que no toca backends. Ver
 #   atlas_ai/gateway/transport.py para el framing JSON-RPC compartido y
 #   atlas_ai/main.py para el árbol de decisión (sondeo -> relay / bind -> daemon).
+#   Seguridad: cada instalación tiene un TOKEN (secrets.token_urlsafe) que el
+#   daemon genera al arrancar y guarda en daemon.json con permisos restringidos.
+#   La PRIMERA línea de toda conexión debe ser un handshake JSON con ese token
+#   (hello/status/stop); sin token válido el daemon cierra. El relay manda
+#   además su ATLAS_WORKSPACE para tener foco POR SESIÓN (gateway/session.py).
 # INPUTS: {"port": "int (ATLAS_GATEWAY_DAEMON_PORT, default 8791)"}
-# OUTPUTS: {"lock file": "~/.atlasai/gateway/daemon.json (pid, puerto, hora)"}
+# OUTPUTS: {"lock file": "~/.atlasai/gateway/daemon.json (pid, puerto, hora, token)"}
 # DEPENDENCIES: [anyio, mcp]
 # ==============================================================================
 
 from __future__ import annotations
 
 import asyncio
+import atexit
 import contextlib
+import hmac
 import json
+import math
 import os
+import secrets
 import subprocess
 import sys
 import time
+import uuid
+from pathlib import Path
 from typing import Any
 
 import anyio
 from mcp.server.stdio import stdio_server
 
+from atlas_ai.gateway import session as _session
+from atlas_ai.gateway import transport as _transport
 from atlas_ai.gateway.transport import (
+    HANDSHAKE_TIMEOUT_S,
     STREAM_LIMIT,
+    handshake,
     open_daemon_connection,
-    probe_daemon,
-    send_control_command,
     stream_pair_from_asyncio,
 )
 from atlas_ai.paths import gateway_lock_path
@@ -41,6 +54,8 @@ __all__ = [
     "write_lock_file",
     "read_lock_file",
     "remove_lock_file",
+    "daemon_token",
+    "ensure_daemon",
     "DaemonPortTaken",
     "run_daemon",
     "run_relay",
@@ -60,16 +75,26 @@ ENV_ROLE = "ATLAS_GATEWAY_ROLE"
 DEFAULT_IDLE_TIMEOUT_S = 1800.0
 DAEMON_SPAWN_TIMEOUT_S = 30.0
 _WATCHDOG_POLL_S = 5.0  # module-level para que los tests lo puedan acelerar
+_HANDSHAKE_TIMEOUT_S = HANDSHAKE_TIMEOUT_S  # idem: 1a línea de cada conexión
 
 
 def daemon_port() -> int:
+    """Puerto del daemon; un valor mal escrito en el env cae al default."""
     raw = os.getenv(ENV_PORT, "").strip()
-    return int(raw) if raw else DEFAULT_PORT
+    try:
+        port = int(raw) if raw else DEFAULT_PORT
+    except ValueError:
+        return DEFAULT_PORT
+    return port if 0 < port < 65536 else DEFAULT_PORT
 
 
 def idle_timeout_s() -> float:
     raw = os.getenv(ENV_IDLE_TIMEOUT, "").strip()
-    return float(raw) if raw else DEFAULT_IDLE_TIMEOUT_S
+    try:
+        value = float(raw) if raw else DEFAULT_IDLE_TIMEOUT_S
+    except ValueError:
+        return DEFAULT_IDLE_TIMEOUT_S
+    return value if math.isfinite(value) and value > 0 else DEFAULT_IDLE_TIMEOUT_S
 
 
 def no_daemon_mode() -> bool:
@@ -79,24 +104,108 @@ def no_daemon_mode() -> bool:
 # --------------------------------------------------------------- Lock file
 
 
-def write_lock_file(pid: int, port: int) -> None:
-    path = gateway_lock_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"pid": pid, "port": port, "started": time.time()}), encoding="utf-8"
-    )
+def _pid_alive(pid: Any) -> bool:
+    """True si el proceso `pid` existe. En Windows NO usa os.kill(pid, 0)
+    (allí termina el proceso): consulta el handle con ctypes."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
 
-
-def read_lock_file() -> dict[str, Any] | None:
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.GetLastError() == 5  # acceso denegado => existe
+        try:
+            code = ctypes.c_ulong()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return code.value == 259  # STILL_ACTIVE
+            return True
+        finally:
+            kernel32.CloseHandle(handle)
     try:
-        return json.loads(gateway_lock_path().read_text(encoding="utf-8"))
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _restrict_permissions(path: Path) -> None:
+    """Deja el archivo accesible solo al usuario actual (best-effort)."""
+    try:
+        if os.name == "nt":
+            user = os.environ.get("USERNAME", "").strip()
+            if not user:
+                return
+            subprocess.run(
+                ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
+                capture_output=True,
+                timeout=10,
+                creationflags=0x08000000,  # CREATE_NO_WINDOW
+            )
+        else:
+            os.chmod(path, 0o600)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def write_lock_file(pid: int, port: int, token: str = "") -> None:
+    """Escritura atómica (tmp + replace) de daemon.json con permisos restringidos."""
+    from atlas_ai.tools.config_store import atomic_write_text
+
+    path = gateway_lock_path()
+    payload = {"pid": pid, "port": port, "started": time.time(), "token": token}
+    atomic_write_text(path, json.dumps(payload))
+    _restrict_permissions(path)
+
+
+def read_lock_file(*, validate_pid: bool = True) -> dict[str, Any] | None:
+    """Contenido de daemon.json, o None si no existe, está corrupto o su pid ya
+    no está vivo (lock obsoleto de un daemon que murió sin limpiar)."""
+    try:
+        data = json.loads(gateway_lock_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if not isinstance(data, dict):
+        return None
+    if validate_pid and not _pid_alive(data.get("pid")):
+        return None
+    return data
 
 
-def remove_lock_file() -> None:
+def remove_lock_file(owner_pid: int | None = None) -> None:
+    """Borra daemon.json. Con `owner_pid` solo si el lock sigue siendo de ese pid."""
+    if owner_pid is not None:
+        lock = read_lock_file(validate_pid=False)
+        if lock is not None and lock.get("pid") != owner_pid:
+            return
     with contextlib.suppress(OSError):
         gateway_lock_path().unlink()
+
+
+def daemon_token() -> str:
+    """Token de la instalación según daemon.json ('' si no hay daemon vivo)."""
+    lock = read_lock_file()
+    token = lock.get("token") if lock else ""
+    return token if isinstance(token, str) else ""
+
+
+async def probe_daemon(port: int, token: str | None = None) -> bool:
+    """Handshake real contra el daemon (lee el token del lock si no se da)."""
+    return await _transport.probe_daemon(port, daemon_token() if token is None else token)
+
+
+async def send_control_command(
+    port: int, command: dict[str, Any], token: str | None = None, timeout: float = 5.0
+) -> dict[str, Any] | None:
+    """Comando de control autenticado (status/stop); None si no hay daemon."""
+    return await _transport.send_control_command(
+        port, command, timeout=timeout, token=daemon_token() if token is None else token
+    )
 
 
 # --------------------------------------------------------------- Daemon
@@ -104,13 +213,20 @@ def remove_lock_file() -> None:
 
 class _DaemonState:
     """Cuenta clientes conectados y da al watchdog/al comando 'stop' un modo
-    de pedir el apagado ordenado del accept loop (ver run_daemon)."""
+    de pedir el apagado ordenado del accept loop (ver run_daemon). Guarda el
+    token de autenticación de la instalación."""
 
     def __init__(self) -> None:
         self.clients = 0
         self.idle_since: float | None = time.monotonic()
         self.serve_task: asyncio.Task | None = None
         self.started_at = time.time()
+        self.token = secrets.token_urlsafe(32)
+
+    def check_token(self, candidate: Any) -> bool:
+        if not isinstance(candidate, str) or not candidate:
+            return False
+        return hmac.compare_digest(candidate.encode("utf-8"), self.token.encode("utf-8"))
 
     def client_connected(self) -> None:
         self.clients += 1
@@ -137,7 +253,7 @@ async def run_daemon(gw: Any, port: int) -> None:
     backends (código existente de Gateway, sin cambios) y sirve conexiones TCP
     entrantes: cada una es una sesión MCP independiente contra el mismo Router
     compartido. Se apaga solo tras `idle_timeout_s()` sin clientes conectados,
-    o al recibir un comando de control ``stop``.
+    o al recibir un comando de control ``stop`` (con token).
 
     Si el bind falla (alguien más ya es el daemon) lanza DaemonPortTaken SIN
     haber tocado ningún backend todavía -- no hay nada que limpiar."""
@@ -155,7 +271,10 @@ async def run_daemon(gw: Any, port: int) -> None:
     except OSError as exc:
         raise DaemonPortTaken(f"puerto {port} ya está en uso: {exc}") from exc
 
-    write_lock_file(pid=os.getpid(), port=port)
+    # Sin awaits entre el bind y la escritura del lock: ninguna conexión se
+    # atiende antes de que el token esté en daemon.json.
+    write_lock_file(pid=os.getpid(), port=port, token=state.token)
+    atexit.register(remove_lock_file, os.getpid())
     gw.logger.info(
         f"[gateway] daemon compartido escuchando en 127.0.0.1:{port}; arrancando backends..."
     )
@@ -178,7 +297,7 @@ async def run_daemon(gw: Any, port: int) -> None:
         with contextlib.suppress(Exception):
             await server.wait_closed()
         await gw.shutdown()
-        remove_lock_file()
+        remove_lock_file(os.getpid())
         gw.logger.info("[gateway] daemon compartido apagado")
 
 
@@ -195,6 +314,11 @@ async def _idle_watchdog(state: _DaemonState, gw: Any) -> None:
                 return
 
 
+async def _reply(writer: asyncio.StreamWriter, response: dict[str, Any]) -> None:
+    writer.write((json.dumps(response) + "\n").encode("utf-8"))
+    await writer.drain()
+
+
 async def _handle_connection(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
@@ -202,30 +326,54 @@ async def _handle_connection(
     state: _DaemonState,
     gw: Any,
 ) -> None:
+    """La PRIMERA línea es el handshake ``{"cmd": ..., "token": ...}``; sin
+    token válido (o sin línea en `_HANDSHAKE_TIMEOUT_S`) se cierra la conexión.
+    ``hello`` abre una sesión MCP (con el workspace de esa ventana); ``status`` y
+    ``stop`` son comandos de control de una sola respuesta."""
     try:
-        raw = await reader.readline()
+        try:
+            raw = await asyncio.wait_for(reader.readline(), timeout=_HANDSHAKE_TIMEOUT_S)
+        except (asyncio.TimeoutError, ValueError):
+            # Sin linea a tiempo, o handshake mas largo que STREAM_LIMIT.
+            return
         if not raw:
             return
-        line = raw.decode("utf-8", errors="replace")
         obj: Any = None
         with contextlib.suppress(ValueError):
-            obj = json.loads(line)
+            obj = json.loads(raw.decode("utf-8", errors="replace"))
 
-        if isinstance(obj, dict) and "cmd" in obj and "jsonrpc" not in obj:
+        if not isinstance(obj, dict) or "cmd" not in obj:
+            await _reply(writer, {"ok": False, "auth": True, "error": "handshake requerido"})
+            return
+        if not state.check_token(obj.get("token")):
+            await _reply(writer, {"ok": False, "auth": True, "error": "token invalido"})
+            return
+
+        cmd = obj.get("cmd")
+        if cmd != "hello":
             await _handle_control(obj, writer, state, gw)
             return
 
+        info = _session.SessionInfo(
+            id=uuid.uuid4().hex[:12], workspace=str(obj.get("workspace") or "").strip()
+        )
+        await _reply(writer, {"ok": True, "auth": True, "session": info.id})
         state.client_connected()
         try:
-            async with stream_pair_from_asyncio(reader, writer, seed_line=line) as (
-                read_stream,
-                write_stream,
-            ):
-                await mcp._mcp_server.run(
-                    read_stream, write_stream, mcp._mcp_server.create_initialization_options()
-                )
+            with _session.bind(info):
+                async with stream_pair_from_asyncio(reader, writer) as (
+                    read_stream,
+                    write_stream,
+                ):
+                    await mcp._mcp_server.run(
+                        read_stream, write_stream, mcp._mcp_server.create_initialization_options()
+                    )
         finally:
             state.client_disconnected()
+            check_first = getattr(getattr(gw, "router", None), "check_first", None)
+            if check_first is not None:
+                with contextlib.suppress(Exception):
+                    check_first.forget(info.id)
     except (ConnectionError, asyncio.IncompleteReadError):
         pass
     finally:
@@ -240,17 +388,17 @@ async def _handle_control(
     if cmd == "status":
         response = {
             "ok": True,
+            "auth": True,
             "pid": os.getpid(),
             "clients": state.clients,
             "uptime_s": time.time() - state.started_at,
             **gw.router.health(),
         }
     elif cmd == "stop":
-        response = {"ok": True, "stopping": True}
+        response = {"ok": True, "auth": True, "stopping": True}
     else:
-        response = {"ok": False, "error": f"comando desconocido: {cmd!r}"}
-    writer.write((json.dumps(response) + "\n").encode("utf-8"))
-    await writer.drain()
+        response = {"ok": False, "auth": True, "error": f"comando desconocido: {cmd!r}"}
+    await _reply(writer, response)
     if cmd == "stop":
         state.request_shutdown()
 
@@ -258,11 +406,36 @@ async def _handle_control(
 # --------------------------------------------------------------- Relay
 
 
+async def _open_session(port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Conecta al daemon y hace el handshake ``hello`` (token del lock + el
+    ATLAS_WORKSPACE de ESTA ventana). Lanza ConnectionError si no se acepta."""
+    reader, writer = await open_daemon_connection(port)
+    resp = await handshake(
+        reader,
+        writer,
+        daemon_token(),
+        workspace=(os.environ.get("ATLAS_WORKSPACE") or "").strip(),
+    )
+    if not (resp and resp.get("ok") and resp.get("auth")):
+        with contextlib.suppress(Exception):
+            writer.close()
+        raise ConnectionError(
+            "el daemon no aceptó el handshake: "
+            + (str(resp.get("error")) if resp and resp.get("error") else "sin respuesta")
+        )
+    return reader, writer
+
+
 async def run_relay(port: int) -> None:
     """Ventana individual de un cliente LLM: reenvía mensajes MCP entre su
     propio stdio (el cliente, p. ej. Claude Desktop) y el daemon compartido.
-    No arranca ni toca ningún backend."""
-    reader, writer = await open_daemon_connection(port)
+    No arranca ni toca ningún backend. Si la conexión falla (carrera con el
+    apagado por inactividad del daemon) reintenta UNA vez tras relanzarlo."""
+    try:
+        reader, writer = await _open_session(port)
+    except (OSError, ConnectionError):
+        await ensure_daemon(port)
+        reader, writer = await _open_session(port)
     try:
         async with stdio_server() as (client_read, client_write):
             async with stream_pair_from_asyncio(reader, writer) as (daemon_read, daemon_write):
@@ -298,6 +471,9 @@ def spawn_detached_daemon(port: int) -> None:
     """Lanza `python -m atlas_ai.main` como daemon desacoplado (sobrevive al
     cierre de la ventana que lo disparó)."""
     env = {**os.environ, ENV_ROLE: "daemon", ENV_PORT: str(port)}
+    # El foco de workspace es POR SESIÓN (handshake del relay): el daemon no
+    # debe heredar el ATLAS_WORKSPACE de la ventana que lo disparó.
+    env.pop("ATLAS_WORKSPACE", None)
     kwargs: dict[str, Any] = dict(
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -337,3 +513,64 @@ async def wait_for_daemon(port: int, timeout: float = DAEMON_SPAWN_TIMEOUT_S) ->
             return True
         await asyncio.sleep(0.5)
     return False
+
+
+async def _port_accepts(port: int) -> bool:
+    try:
+        _r, w = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), timeout=1.0)
+    except (OSError, asyncio.TimeoutError):
+        return False
+    w.close()
+    with contextlib.suppress(Exception):
+        await w.wait_closed()
+    return True
+
+
+async def ensure_daemon(port: int, *, allow_spawn: bool = True) -> None:
+    """Garantiza un daemon autenticable en `port` (lo lanza si no existe).
+
+    - Daemon nuevo que acepta el token: nada que hacer.
+    - Daemon VIEJO (sin token: responde ``ok`` sin ``auth``): se le manda ``stop``
+      (aún lo obedece), se espera a que libere el puerto y se lanza uno nuevo.
+    - Daemon que rechaza el token (lock ausente/ajeno): tras reintentar unos
+      segundos (el lock se escribe justo después del bind) se avisa claro.
+    - Puerto ocupado por algo que no es Atlas: error, sin lanzar nada.
+    `allow_spawn=False` (rol daemon que perdió la carrera) solo espera."""
+    deadline = time.monotonic() + 5.0
+    while True:
+        info = await _transport.probe_status(port, daemon_token())
+        if info and info.get("ok") and info.get("auth"):
+            return
+        if info and info.get("ok") and not info.get("auth"):
+            await _transport.send_control_command(port, {"cmd": "stop"})
+            for _ in range(40):
+                if not await _port_accepts(port):
+                    break
+                await asyncio.sleep(0.25)
+            else:
+                raise RuntimeError(
+                    f"[gateway] hay un daemon antiguo (sin autenticación) en el puerto {port} "
+                    "que no se apagó; ejecuta 'atlas-ai gateway stop' o termina su proceso"
+                )
+            info = None
+        if info and info.get("auth"):
+            if time.monotonic() < deadline:
+                await asyncio.sleep(0.25)
+                continue
+            raise RuntimeError(
+                f"[gateway] el daemon del puerto {port} rechaza el token de {gateway_lock_path()}; "
+                "ejecuta 'atlas-ai gateway stop' (o termina su proceso) y vuelve a intentar"
+            )
+        break
+    if await _port_accepts(port):
+        raise RuntimeError(
+            f"[gateway] el puerto {port} está ocupado por un proceso que no es el daemon de Atlas; "
+            f"libera el puerto o define {ENV_PORT}"
+        )
+    if allow_spawn:
+        spawn_detached_daemon(port)
+    if not await wait_for_daemon(port):
+        raise RuntimeError(
+            f"[gateway] no se pudo arrancar el daemon compartido en el puerto "
+            f"{port} a tiempo; revisa ~/.atlasai/logs/gateway.log"
+        )

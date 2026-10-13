@@ -14,10 +14,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, Literal
 
 import asyncpg
+
+from atlas_ai.executor.sql_guard import validate_read
+
+# Techo duro de filas por consulta (igual que gateway/spatial.py y el schema JSON de las tools).
+MAX_ROW_LIMIT = 500
+MAX_RESULT_BYTES = 64 * 1024 * 1024   # tope acumulado por resultado (una fila con 1 GB de texto no debe agotar la RAM)
+
+# Tiempos maximos (defensa en profundidad): ningun SELECT del LLM puede colgar el servidor.
+COMMAND_TIMEOUT_S = 60.0
+STATEMENT_TIMEOUT_MS = 30_000
+
+# Lock por nombre: dos llamadas simultaneas a una conexion nueva no crean dos pools (y pierden uno).
+_LOCKS: dict[str, asyncio.Lock] = {}
+# Credenciales con las que se creo cada pool: si el usuario las cambia, el pool viejo se cierra.
+_POOL_KEYS: dict[str, tuple] = {}
 
 # Cache de pools por nombre de conexiÃ³n (se reutilizan entre consultas).
 _POOLS: dict[str, asyncpg.Pool] = {}
@@ -36,36 +52,70 @@ def registered_conns() -> dict[str, dict[str, Any]]:
     return _config().get("postgis_conns", {})
 
 
-def _dsn(name: str, entry: dict[str, Any]) -> str:
-    return (
-        f"postgresql://{entry['user']}:{entry['password']}"
-        f"@{entry['host']}:{entry['port']}/{entry['dbname']}"
-    )
+def _connect_kwargs(entry: dict[str, Any]) -> dict[str, Any]:
+    """Parametros de conexion por separado: un DSN armado con f-string se rompe con contrasenas que
+    llevan `@ : / # %`."""
+    return {
+        "host": entry["host"],
+        "port": int(entry["port"]),
+        "user": entry["user"],
+        "password": entry.get("password", ""),
+        "database": entry["dbname"],
+    }
+
+
+def _creds_key(entry: dict[str, Any]) -> tuple:
+    return tuple(sorted((k, str(v)) for k, v in _connect_kwargs(entry).items()))
 
 
 async def _pool(name: str) -> asyncpg.Pool:
-    """Pool asyncpg cacheado por conexiÃ³n registrada."""
+    """Pool asyncpg cacheado por conexion registrada (se recrea si cambian sus credenciales)."""
     conns = registered_conns()
     if name not in conns:
         raise KeyError(
-            f"conexiÃ³n PostGIS '{name}' no registrada. ConfigÃºrala con: "
+            f"conexi\u00f3n PostGIS '{name}' no registrada. Config\u00farala con: "
             f"atlas-ai add-postgis {name} --host ... --user ... --password ... --db ... "
             f"o en la Web UI (atlas-ai ui). Registradas: "
             f"{', '.join(sorted(conns)) or '(ninguna)'}"
         )
-    if name not in _POOLS:
-        _POOLS[name] = await asyncpg.create_pool(
-            dsn=_dsn(name, conns[name]),
-            min_size=1,
-            max_size=10,
-        )
-    return _POOLS[name]
+    key = _creds_key(conns[name])
+    lock = _LOCKS.setdefault(name, asyncio.Lock())
+    async with lock:
+        if name in _POOLS and _POOL_KEYS.get(name) != key:
+            await _close_pool(name)          # credenciales nuevas: el pool viejo apunta a otro sitio
+        if name not in _POOLS:
+            _POOLS[name] = await asyncpg.create_pool(
+                **_connect_kwargs(conns[name]),
+                min_size=1,
+                max_size=10,
+                command_timeout=COMMAND_TIMEOUT_S,
+                server_settings={
+                    "statement_timeout": str(STATEMENT_TIMEOUT_MS),
+                    "idle_in_transaction_session_timeout": str(STATEMENT_TIMEOUT_MS),
+                    # el gateway solo LEE: cualquier escritura que se cuele falla en el servidor
+                    "default_transaction_read_only": "on",
+                    "application_name": "atlasai-gateway",
+                },
+            )
+            _POOL_KEYS[name] = key
+        return _POOLS[name]
 
 
 async def _close_pool(name: str) -> None:
     pool = _POOLS.pop(name, None)
+    _POOL_KEYS.pop(name, None)
     if pool is not None:
         await pool.close()
+
+
+async def close_all_pools() -> None:
+    """Cierra todos los pools abiertos. Engancharlo en `Gateway.shutdown()`."""
+    for name in list(_POOLS):
+        try:
+            await _close_pool(name)
+        except Exception:  # noqa: BLE001 - cerrar es best-effort
+            _POOLS.pop(name, None)
+            _POOL_KEYS.pop(name, None)
 
 
 async def execute(
@@ -74,28 +124,44 @@ async def execute(
     params: tuple = (),
     fetch_mode: Literal["all", "val", "status"] = "all",
 ) -> Any:
-    """Ejecuta una consulta sobre la conexiÃ³n registrada (pool asyncpg)."""
+    """Ejecuta una consulta sobre la conexiÃ³n registrada (pool asyncpg).
+
+    SIEMPRE dentro de una transaccion ``readonly=True``: el gateway no escribe en PostGIS."""
     pool = await _pool(name)
     async with pool.acquire() as conn:
         try:
-            if fetch_mode == "all":
-                records = await conn.fetch(query, *params)
-                return [dict(r) for r in records]
-            if fetch_mode == "val":
-                return await conn.fetchval(query, *params)
-            return await conn.execute(query, *params)
+            async with conn.transaction(readonly=True):
+                if fetch_mode == "all":
+                    # Cursor del servidor con presupuesto de bytes: fetch() cargaria todo en RAM antes de poder cortar.
+                    rows: list[dict[str, Any]] = []
+                    total = 0
+                    async for rec in conn.cursor(query, *params, prefetch=4):
+                        rows.append(dict(rec))
+                        total += sum(len(v) if isinstance(v, (str, bytes, bytearray)) else 8 for v in rec.values())
+                        if total > MAX_RESULT_BYTES:
+                            break
+                    return rows
+                if fetch_mode == "val":
+                    return await conn.fetchval(query, *params)
+                return await conn.execute(query, *params)
         except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
             raise RuntimeError(f"PostGIS '{name}': {exc}") from exc
 
 
 async def query(name: str, sql: str, params: tuple = (), limit: int = 20) -> Any:
     """Consulta de lectura (SELECT/WITH) sobre una conexiÃ³n registrada."""
-    _sel = sql.strip().upper().startswith(("SELECT", "WITH"))
-    if not _sel:
-        raise ValueError("Esta herramienta solo admite consultas de lectura (SELECT/WITH).")
-    safe = f"SELECT * FROM ({sql}) AS _atlas_sub LIMIT {int(limit)}"
+    sql = validate_read(sql, "postgres")   # una sentencia, solo SELECT/WITH, sin funciones peligrosas
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 20
+    limit = max(1, min(limit, MAX_ROW_LIMIT))
+    # limit+1 filas: la extra solo indica que hay mas (truncated exacto) y se descarta.
+    safe = f"SELECT * FROM ({sql}) AS _atlas_sub LIMIT {limit + 1}"
     rows = await execute(name, safe, params, fetch_mode="all")
-    return {"columns": list(rows[0].keys()) if rows else [], "rows": rows, "truncated": len(rows) >= int(limit)}
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return {"columns": list(rows[0].keys()) if rows else [], "rows": rows, "truncated": more}
 
 
 async def list_tables(name: str, schema: str = "public") -> list[str]:
@@ -118,7 +184,7 @@ async def list_layers(name: str, schema: str = "public") -> list[dict[str, Any]]
     rows = await execute(
         name,
         """
-        SELECT f_table_name AS table, f_geometry_column AS geometry_column,
+        SELECT f_table_name AS "table", f_geometry_column AS geometry_column,
                type, srid, coord_dimension
         FROM geometry_columns WHERE f_table_schema = $1 ORDER BY f_table_name;
         """,

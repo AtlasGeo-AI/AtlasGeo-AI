@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 import time
 
+from atlas_ai.gateway import session as _session
+
 # Herramientas que implican escribir/ejecutar codigo propio: ULTIMO recurso.
 GATED_TOOLS = frozenset({"execute_code", "run_idl_code", "validate_script"})
 
@@ -44,10 +46,29 @@ def _ttl() -> float:
 
 
 class CheckFirst:
-    """Estado de la ventana de consulta (por proceso del gateway)."""
+    """Estado de la ventana de consulta, POR SESION del daemon compartido: que
+    una ventana consulte no abre la ventana de programacion de las demas. Fuera
+    de una sesion (modo un-proceso, tests) se usa la clave unica "" ."""
 
     def __init__(self) -> None:
-        self._last_discovery = 0.0
+        self._last: dict[str, float] = {}
+
+    @staticmethod
+    def _key() -> str:
+        sess = _session.current()
+        return sess.id if sess is not None else ""
+
+    @property
+    def _last_discovery(self) -> float:
+        return self._last.get(self._key(), 0.0)
+
+    @_last_discovery.setter
+    def _last_discovery(self, value: float) -> None:
+        self._last[self._key()] = value
+
+    def forget(self, session_id: str) -> None:
+        """Libera el estado de una sesion cerrada."""
+        self._last.pop(session_id, None)
 
     def note(self, tool: str) -> None:
         """Registra una consulta de lo existente (abre/renueva la ventana)."""

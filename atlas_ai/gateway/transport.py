@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -29,6 +30,9 @@ _ENCODING = "utf-8"
 # con mensajes JSON-RPC grandes (catálogos de tools, listados extensos) y deja la
 # conexión "Connection closed" para siempre. Mismo límite en todos los saltos TCP.
 STREAM_LIMIT = 16 * 1024 * 1024  # 16 MiB
+
+# Primera linea (handshake) del daemon: sin ella la conexion se cierra.
+HANDSHAKE_TIMEOUT_S = 10.0
 
 
 @asynccontextmanager
@@ -76,6 +80,11 @@ async def stream_pair_from_asyncio(
                     )
         except (anyio.ClosedResourceError, asyncio.CancelledError):
             await anyio.lowlevel.checkpoint()
+        except (OSError, ValueError, asyncio.IncompleteReadError):
+            # Corte abrupto del par (ConnectionResetError en Windows) o linea mas
+            # larga que STREAM_LIMIT: se trata como EOF de ESTA conexion; si no,
+            # escapaba como ExceptionGroup y tumbaba el relay con un traceback.
+            await anyio.lowlevel.checkpoint()
 
     async def sock_writer() -> None:
         try:
@@ -105,27 +114,70 @@ async def open_daemon_connection(
     return await asyncio.open_connection(host, port, limit=STREAM_LIMIT)
 
 
-async def probe_daemon(port: int, host: str = "127.0.0.1", timeout: float = 1.0) -> bool:
-    """True si hay algo escuchando y aceptando conexiones en host:port."""
+async def _roundtrip(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, command: dict[str, Any], timeout: float
+) -> dict[str, Any] | None:
+    """Manda una linea JSON y lee UNA linea de respuesta (dict) o None."""
+    writer.write((json.dumps(command) + "\n").encode(_ENCODING))
+    await writer.drain()
+    raw = await asyncio.wait_for(reader.readline(), timeout=timeout)
+    if not raw:
+        return None
+    obj = json.loads(raw.decode(_ENCODING, errors="replace"))
+    return obj if isinstance(obj, dict) else None
+
+
+async def handshake(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    token: str,
+    *,
+    workspace: str = "",
+    timeout: float = HANDSHAKE_TIMEOUT_S,
+) -> dict[str, Any] | None:
+    """Handshake de una sesion MCP: primera linea ``{"cmd":"hello","token":...,
+    "workspace":...}``. Devuelve la respuesta del daemon (``ok``/``auth``) o None
+    si no contesta. Tras un ``ok`` la conexion queda lista para JSON-RPC."""
     try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, port), timeout=timeout
+        return await _roundtrip(
+            reader, writer, {"cmd": "hello", "token": token or "", "workspace": workspace or ""}, timeout
         )
-    except (OSError, asyncio.TimeoutError):
-        return False
-    writer.close()
-    with contextlib.suppress(Exception):
-        await writer.wait_closed()
-    return True
+    except (OSError, asyncio.TimeoutError, ValueError):
+        return None
+
+
+async def probe_status(
+    port: int, token: str = "", host: str = "127.0.0.1", timeout: float = 3.0
+) -> dict[str, Any] | None:
+    """Handshake real (``{"cmd":"status"}`` con token) contra host:port.
+
+    Devuelve la respuesta del daemon, o None si no hay nadie escuchando o lo que
+    escucha no habla el protocolo de Atlas. Un daemon nuevo siempre marca
+    ``"auth": true``; un daemon viejo (sin token) responde ``ok`` sin ``auth``."""
+    return await send_control_command(
+        port, {"cmd": "status"}, host=host, timeout=timeout, token=token
+    )
+
+
+async def probe_daemon(
+    port: int, token: str = "", host: str = "127.0.0.1", timeout: float = 3.0
+) -> bool:
+    """True solo si hay un daemon de Atlas que ACEPTA este token (handshake
+    completo; no basta con que el puerto conecte)."""
+    info = await probe_status(port, token, host=host, timeout=timeout)
+    return bool(info and info.get("ok") and info.get("auth"))
 
 
 async def send_control_command(
-    port: int, command: dict[str, Any], host: str = "127.0.0.1", timeout: float = 5.0
+    port: int,
+    command: dict[str, Any],
+    host: str = "127.0.0.1",
+    timeout: float = 5.0,
+    token: str = "",
 ) -> dict[str, Any] | None:
-    """Manda una petición de control de una sola línea (``{"cmd": ...}``) y
-    devuelve la respuesta JSON, o None si el daemon no responde/no existe."""
-    import json
-
+    """Manda una peticion de control de una sola linea (``{"cmd": ...}``, con el
+    token de la instalacion) y devuelve la respuesta JSON, o None si el daemon no
+    responde/no existe."""
     try:
         reader, writer = await asyncio.wait_for(
             asyncio.open_connection(host, port), timeout=timeout
@@ -133,12 +185,7 @@ async def send_control_command(
     except (OSError, asyncio.TimeoutError):
         return None
     try:
-        writer.write((json.dumps(command) + "\n").encode(_ENCODING))
-        await writer.drain()
-        raw = await asyncio.wait_for(reader.readline(), timeout=timeout)
-        if not raw:
-            return None
-        return json.loads(raw.decode(_ENCODING, errors="replace"))
+        return await _roundtrip(reader, writer, {**command, "token": token or ""}, timeout)
     except (OSError, asyncio.TimeoutError, ValueError):
         return None
     finally:

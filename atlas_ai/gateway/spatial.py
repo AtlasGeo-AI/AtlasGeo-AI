@@ -14,7 +14,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import logging
 import os
 import re
 import sqlite3
@@ -24,9 +26,12 @@ from typing import Any
 
 import aiosqlite
 
+from atlas_ai.executor.sql_guard import SQLGuardError, validate_read, validate_write
 from atlas_ai.paths import repo_root
 
 BASE_DIR = repo_root()
+
+log = logging.getLogger("atlas.gateway.spatial")
 
 # Extensiones de archivo que se tratan como BD espacial.
 SUPPORTED_EXTS = (".sqlite", ".sqlite3", ".db", ".gpkg", ".gdb", ".spatialite")
@@ -35,6 +40,17 @@ SUPPORTED_EXTS = (".sqlite", ".sqlite3", ".db", ".gpkg", ".gdb", ".spatialite")
 # el llamador (defensa en profundidad; el schema JSON del tool ya limita a
 # 500 pero un LLM podria ignorarlo).
 MAX_ROW_LIMIT = 500
+
+# Maximo de BDs adjuntas (ATTACH) por consulta y alias que el usuario NO puede tomar.
+MAX_ATTACH = 10
+_RESERVED_ALIASES = {"main", "temp"}
+# Tiempo maximo de una consulta antes de interrumpirla (segundos).
+QUERY_TIMEOUT_S = 120.0
+_SQLITE_MAGIC = b"SQLite format 3" + bytes(1)
+# Topes de memoria de una consulta de LECTURA: por valor (SQLITE_LIMIT_LENGTH: evita zeroblob(1e9)/randomblob/
+# printf('%1000000000s') que reventaban la RAM del gateway) y por resultado completo (bytes acumulados).
+MAX_VALUE_BYTES = 256 * 1024 * 1024
+MAX_RESULT_BYTES = 64 * 1024 * 1024
 
 
 def _config() -> dict[str, Any]:
@@ -50,24 +66,105 @@ def registered_dbs() -> dict[str, dict[str, Any]]:
     return _config().get("spatial_dbs", {})
 
 
+def validate_db_file(path: str | Path) -> str:
+    """Comprueba que ``path`` sea un archivo SQLite real (cabecera "SQLite format 3\0"; vacio = BD nueva).
+
+    Lo usan resolve_db_path y el registro de BDs (CLI/WebUI) para no abrir como BD un archivo cualquiera.
+    Devuelve la ruta absoluta; lanza ValueError si no es valida."""
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"BD no encontrada: {p}")
+    if p.suffix.lower() not in SUPPORTED_EXTS:
+        raise ValueError(f"extension no soportada para una BD espacial: {p.suffix!r} ({', '.join(SUPPORTED_EXTS)})")
+    try:
+        with open(p, "rb") as fh:
+            head = fh.read(16)
+    except OSError as exc:
+        raise ValueError(f"no se pudo leer la BD {p}: {exc}") from exc
+    if head and head != _SQLITE_MAGIC:
+        raise ValueError(f"{p.name} no es un archivo SQLite/GeoPackage (cabecera invalida).")
+    return str(p)
+
+
+def _active_workspace_roots() -> list[Path]:
+    """Carpetas de los workspaces ACTIVOS (a las que se confina el acceso por ruta directa)."""
+    from atlas_ai.gateway import workspace
+
+    roots: list[Path] = []
+    for name in workspace.active_workspaces():
+        try:
+            roots.append(workspace._workspace_root(name).resolve())
+        except Exception:  # noqa: BLE001 - un workspace roto no debe tumbar la resolucion
+            continue
+    return roots
+
+
+def workspace_dbs() -> dict[str, str]:
+    """BDs espaciales del catalogo de los workspaces activos, por nombre ``<workspace>:<archivo sin ext>``."""
+    from atlas_ai.gateway import workspace
+
+    out: dict[str, str] = {}
+    for ws_name in workspace.active_workspaces():
+        try:
+            root = workspace._workspace_root(ws_name)
+            root_real = root.resolve()
+            entries = list(workspace.get_catalog(ws_name)["catalog"].get("bases_datos_espaciales", []))
+        except Exception:  # noqa: BLE001
+            continue
+        for f in entries:
+            # .atlas/catalog.json vive en la carpeta del usuario (puede venir de un tercero o estar corrupto):
+            # una entrada mal formada o que se sale del workspace ("../..") se ignora, no tumba el resto.
+            try:
+                full = (root / f["path"]).resolve()
+                if not _is_within(full, root_real):
+                    continue
+                out[f"{ws_name}:{Path(f['path']).stem}"] = str(full)
+            except (KeyError, TypeError, ValueError, OSError):
+                continue
+    return out
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def resolve_db_path(target: str) -> str:
-    """Resuelve un destino (nombre registrado o ruta) a la ruta absoluta de la BD."""
+    """Resuelve un destino a la ruta absoluta de una BD SQLite valida.
+
+    Acepta (en este orden): nombre registrado (``spatial_dbs``), ``<workspace>:<bd>`` de un workspace ACTIVO,
+    o una ruta directa que sea una BD registrada o que viva DENTRO de un workspace activo. Cualquier otro
+    archivo se rechaza (el LLM no puede abrir BDs arbitrarias del disco). Valida la cabecera SQLite.
+    """
     target = (target or "").strip()
     if not target:
-        raise ValueError("destino vacÃ­o: usa un nombre registrado o una ruta.")
+        raise ValueError("destino vacio: usa un nombre registrado o una ruta.")
 
     dbs = registered_dbs()
     if target in dbs:
-        return str(Path(dbs[target]["path"]))
+        return validate_db_file(Path(dbs[target]["path"]))
+    ws_dbs = workspace_dbs()
+    if target in ws_dbs:
+        return validate_db_file(ws_dbs[target])
 
     candidate = Path(target)
     if not candidate.is_absolute():
         candidate = BASE_DIR / target
     candidate = candidate.resolve()
     if candidate.is_file() and candidate.suffix.lower() in SUPPORTED_EXTS:
-        return str(candidate)
+        registered = {Path(e["path"]).resolve() for e in dbs.values() if e.get("path")}
+        registered |= {Path(p).resolve() for p in ws_dbs.values()}
+        if candidate in registered or any(_is_within(candidate, r) for r in _active_workspace_roots()):
+            return validate_db_file(candidate)
+        raise ValueError(
+            f"'{target}' esta fuera de las BDs registradas y de los workspaces activos: registrala "
+            "(atlas-ai add-spatial ...) o activa el workspace que la contiene."
+        )
 
-    known = ", ".join(sorted(dbs)) if dbs else "(ninguna registrada)"
+    known = ", ".join(sorted(set(dbs) | set(ws_dbs))) if (dbs or ws_dbs) else "(ninguna registrada)"
     raise ValueError(
         f"'{target}' no es un nombre registrado ni una ruta de BD valida. "
         f"BDs registradas: {known}"
@@ -171,30 +268,55 @@ def _ensure_dll_search_path(ext_path: str) -> None:
         os.add_dll_directory(dll_dir)  # defensa adicional, no hace daño
 
 
-async def connect(db_path: str) -> aiosqlite.Connection:
-    """Abre conexiÃ³n a la BD y carga la extensiÃ³n SpatiaLite si estÃ¡ disponible."""
-    conn = await aiosqlite.connect(db_path)
-    await conn.enable_load_extension(True)
-    ext = _ext_path()
-    if ext:
-        _ensure_dll_search_path(ext)
-        try:
-            await conn.load_extension(ext)
-        except Exception:  # noqa: BLE001
-            pass
+def _ro_uri(db_path: str) -> str:
+    """URI ``file:...?mode=ro`` (sqlite3 con uri=True) para abrir la BD de SOLO lectura."""
+    return Path(db_path).resolve().as_uri() + "?mode=ro"
+
+
+async def connect(db_path: str, *, readonly: bool = True) -> aiosqlite.Connection:
+    """Abre la conexion a la BD y carga la extension SpatiaLite si esta disponible.
+
+    Por defecto es de SOLO LECTURA (``mode=ro`` + ``PRAGMA query_only=ON``): es la barrera dura bajo el
+    sql_guard. Las escrituras piden ``readonly=False`` de forma explicita (conexion rw separada).
+    mod_spatialite se carga SOLO desde una ruta absoluta resuelta (nunca por nombre: DLL hijacking) y la
+    carga de extensiones se desactiva justo despues.
+
+    Si algo falla antes de devolverla se CIERRA (no queda el hilo de aiosqlite ni el archivo abiertos).
+    El motivo por el que mod_spatialite no cargo se registra en el log (antes se tragaba en silencio)."""
+    if readonly:
+        conn = await aiosqlite.connect(_ro_uri(db_path), uri=True)
     else:
-        try:
-            await conn.load_extension("mod_spatialite")
-        except Exception:  # noqa: BLE001
-            pass
-    # PRAGMAs de rendimiento (solo de sesion -- no se persisten en el archivo,
-    # a diferencia de journal_mode, que por eso NO se toca aqui: cambiarlo
-    # reescribiria el formato en disco del archivo del usuario sin que lo pida).
-    # Ayudan sobre todo en consultas espaciales/analiticas sobre tablas grandes.
-    with contextlib.suppress(Exception):
-        await conn.execute("PRAGMA cache_size = -64000")  # ~64 MB de cache de paginas
-        await conn.execute("PRAGMA temp_store = MEMORY")  # temporales (ORDER BY/GROUP BY) en RAM
-        await conn.execute("PRAGMA mmap_size = 268435456")  # 256 MB de mmap para lecturas
+        conn = await aiosqlite.connect(db_path)
+    try:
+        ext = _ext_path()
+        if ext:
+            ext = str(Path(ext).resolve())
+            _ensure_dll_search_path(ext)
+            await conn.enable_load_extension(True)
+            try:
+                await conn.load_extension(ext)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("mod_spatialite no cargo desde %s: %s", ext, exc)
+            finally:
+                with contextlib.suppress(Exception):
+                    await conn.enable_load_extension(False)
+        else:
+            log.warning("mod_spatialite no esta disponible (sin ruta configurada); define MOD_SPATIALITE.")
+        if readonly:
+            await conn.execute("PRAGMA query_only = ON")
+            with contextlib.suppress(Exception):  # Python < 3.11 no tiene setlimit: sigue el tope de resultado
+                await conn._execute(conn._conn.setlimit, sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
+        # PRAGMAs de rendimiento (solo de sesion -- no se persisten en el archivo,
+        # a diferencia de journal_mode, que por eso NO se toca aqui: cambiarlo
+        # reescribiria el formato en disco del archivo del usuario sin que lo pida).
+        # Ayudan sobre todo en consultas espaciales/analiticas sobre tablas grandes.
+        with contextlib.suppress(Exception):
+            await conn.execute("PRAGMA cache_size = -64000")  # ~64 MB de cache de paginas
+            await conn.execute("PRAGMA temp_store = MEMORY")  # temporales (ORDER BY/GROUP BY) en RAM
+            await conn.execute("PRAGMA mmap_size = 268435456")  # 256 MB de mmap para lecturas
+    except BaseException:
+        await conn.close()
+        raise
     return conn
 
 
@@ -211,6 +333,7 @@ def verify_extension_loads(ext_path: str) -> bool:
         try:
             probe.enable_load_extension(True)
             probe.load_extension(ext_path)
+            probe.enable_load_extension(False)
             probe.execute("SELECT spatialite_version()")
             return True
         finally:
@@ -243,11 +366,72 @@ def spatialite_enabled() -> bool:
     return _spatialite_load_ok
 
 
-def _safe_identifier(name: str) -> str:
-    """Blinda un nombre de tabla/columna ante inyecciÃ³n SQL."""
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name or ""):
+def _quote_ident(name: str) -> str:
+    """Cita un identificador SQLite con comillas dobles escapando ``"`` (admite espacios, acentos, reservadas)."""
+    if not isinstance(name, str) or not name or "\x00" in name:
         raise ValueError(f"identificador SQL no valido: {name!r}")
-    return name
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _quote_lit(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _safe_alias(alias: str) -> str:
+    """Alias de ATTACH: identificador simple, distinto de los reservados main/temp."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", alias or ""):
+        raise ValueError(f"alias de ATTACH no valido: {alias!r} (solo letras, digitos y _).")
+    if alias.lower() in _RESERVED_ALIASES:
+        raise ValueError(f"alias de ATTACH reservado: {alias!r} ('main' y 'temp' no se pueden usar).")
+    return alias
+
+
+async def _resolve_object(db_path: str, name: str) -> str:
+    """Nombre REAL (tabla o vista) en sqlite_master: exige que EXISTA y devuelve su grafia exacta.
+
+    Reemplaza la antigua lista blanca de caracteres: acepta "Red Vial", acentos y palabras reservadas
+    (se citan despues con _quote_ident) pero rechaza cualquier cosa que no sea un objeto de la BD."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"identificador SQL no valido: {name!r}")
+    res = await query(
+        db_path,
+        "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND (name = ? OR lower(name) = lower(?)) "
+        "ORDER BY (name = ?) DESC LIMIT 1",
+        params=(name, name, name),
+        is_select=True,
+        limit=1,
+    )
+    if not res["rows"]:
+        raise ValueError(f"la tabla o vista {name!r} no existe en la BD.")
+    return res["rows"][0][0]
+
+
+async def _resolve_column(db_path: str, table: str, column: str) -> str:
+    """Nombre REAL de una columna de ``table`` (ya resuelta); exige que exista."""
+    res = await query(db_path, f"PRAGMA table_xinfo({_quote_ident(table)})", is_select=True, limit=MAX_ROW_LIMIT)
+    names = [r[1] for r in res["rows"]]
+    if column in names:
+        return column
+    for n in names:
+        if isinstance(column, str) and n.lower() == column.lower():
+            return n
+    raise ValueError(f"la columna {column!r} no existe en '{table}' (columnas: {', '.join(names[:30])}).")
+
+
+async def _fetch_capped(cursor: Any, max_rows: int) -> tuple[list[Any], bool]:
+    """Lee hasta ``max_rows`` filas sin pasar de MAX_RESULT_BYTES acumulados (devuelve (filas, recortado))."""
+    rows: list[Any] = []
+    total = 0
+    while len(rows) < max_rows:
+        batch = await cursor.fetchmany(min(64, max_rows - len(rows)))
+        if not batch:
+            break
+        for row in batch:
+            rows.append(row)
+            total += sum(len(v) if isinstance(v, (str, bytes, bytearray)) else 8 for v in row)
+            if total > MAX_RESULT_BYTES:
+                return rows, True
+    return rows, False
 
 
 async def query(
@@ -257,8 +441,14 @@ async def query(
     is_select: bool = False,
     limit: int = 20,
     attach: dict[str, str] | None = None,
+    confirm_destructive: bool = False,
 ) -> Any:
     """Ejecuta una consulta contra la BD y devuelve columnas/filas/truncado.
+
+    Toda sentencia pasa por ``sql_guard`` (validate_read / validate_write): una sola sentencia, solo
+    SELECT/WITH o PRAGMA de introspeccion en lectura, sin funciones peligrosas. La lectura usa una conexion
+    ``mode=ro`` con ``query_only``; la escritura (``is_select=False``) exige validate_write y abre una
+    conexion rw separada (``confirm_destructive`` para DROP TABLE/TRUNCATE/DELETE-UPDATE sin WHERE).
 
     Para SELECT/WITH el limite se empuja AL SQL (subquery + LIMIT), nunca se
     trae la tabla entera a memoria de Python antes de truncar -- critico para
@@ -266,48 +456,62 @@ async def query(
     PRAGMA se ejecuta tal cual y se trunca del lado Python (sus resultados
     son metadatos, siempre chicos, nunca una tabla de datos).
 
-    ``attach``: {alias: nombre_registrado_o_ruta} para hacer JOIN entre varias
-    BDs en una sola consulta (ATTACH DATABASE bajo un alias saneado; se hace
+    ``attach``: {alias: nombre_registrado_o_ruta} (max 10) para hacer JOIN entre varias
+    BDs en una sola consulta (ATTACH DATABASE de solo lectura bajo un alias saneado; se hace
     DETACH siempre al terminar, incluso si la consulta falla).
     """
     if not Path(db_path).is_file():
         raise FileNotFoundError(f"BD no encontrada: {db_path}")
 
-    sql = sql.strip().rstrip(";").strip()
-    sql_upper = sql.upper()
-    _sel = sql_upper.startswith(("SELECT", "WITH", "PRAGMA"))
-    if is_select and not _sel:
-        raise ValueError("Esta herramienta solo admite consultas de lectura.")
-    is_pragma = sql_upper.startswith("PRAGMA")
+    if is_select:
+        sql = validate_read(sql, "sqlite")
+    else:
+        sql = validate_write(sql, "sqlite", confirm_destructive=confirm_destructive)
+    is_pragma = sql[:6].upper() == "PRAGMA"
     safe_limit = max(1, min(int(limit), MAX_ROW_LIMIT))
+    if attach and len(attach) > MAX_ATTACH:
+        raise ValueError(f"demasiadas BDs adjuntas ({len(attach)}); el maximo es {MAX_ATTACH}.")
+    attach_targets: list[tuple[str, str]] = []
+    for alias, target in (attach or {}).items():
+        attach_targets.append((_safe_alias(alias), resolve_db_path(target)))
 
-    conn = await connect(db_path)
+    conn = await connect(db_path, readonly=is_select)
     attached: list[str] = []
-    try:
-        for alias, target in (attach or {}).items():
-            safe_alias = _safe_identifier(alias)
-            target_path = resolve_db_path(target)
-            await conn.execute(f"ATTACH DATABASE ? AS {safe_alias}", (target_path,))
+
+    async def _run() -> Any:
+        for safe_alias, target_path in attach_targets:
+            uri = _ro_uri(target_path) if is_select else Path(target_path).resolve().as_uri()
+            await conn.execute(f"ATTACH DATABASE ? AS {safe_alias}", (uri,))
             attached.append(safe_alias)
 
         if is_select and not is_pragma:
             # PRAGMA no se puede envolver en un subquery; SELECT/WITH si.
-            wrapped = f"SELECT * FROM ({sql}) AS _atlas_sub LIMIT {safe_limit}"
+            # Se pide limit+1: si llega esa fila extra hay mas datos (truncated exacto; con `>= limit`
+            # una tabla de justo `limit` filas se marcaba truncada).
+            wrapped = f"SELECT * FROM ({sql}) AS _atlas_sub LIMIT {safe_limit + 1}"
             async with conn.execute(wrapped, params) as cursor:
-                rows = await cursor.fetchall()
+                rows, capped = await _fetch_capped(cursor, safe_limit + 1)
                 cols = [d[0] for d in cursor.description] if cursor.description else []
-            # Con LIMIT ya aplicado en SQL no sabemos el total real sin un
-            # COUNT(*) aparte; "truncated" solo indica que se alcanzo el tope.
-            return {"columns": cols, "rows": rows, "truncated": len(rows) >= safe_limit}
+            return {"columns": cols, "rows": rows[:safe_limit], "truncated": capped or len(rows) > safe_limit}
         if is_pragma:
             async with conn.execute(sql, params) as cursor:
-                rows = await cursor.fetchall()
+                rows, capped = await _fetch_capped(cursor, safe_limit + 1)
                 cols = [d[0] for d in cursor.description] if cursor.description else []
-            truncated = len(rows) > safe_limit
+            truncated = capped or len(rows) > safe_limit
             return {"columns": cols, "rows": rows[:safe_limit], "truncated": truncated}
         async with conn.execute(sql, params) as cursor:
             await conn.commit()
             return {"affected": cursor.rowcount}
+
+    try:
+        try:
+            return await asyncio.wait_for(_run(), timeout=QUERY_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            with contextlib.suppress(Exception):
+                conn.interrupt()
+            raise TimeoutError(
+                f"la consulta supero {QUERY_TIMEOUT_S:.0f} s y se interrumpio: acota con WHERE/LIMIT o crea un indice."
+            ) from None
     finally:
         for alias in reversed(attached):
             with contextlib.suppress(Exception):
@@ -315,43 +519,63 @@ async def query(
         await conn.close()
 
 
+# Metadatos de SpatiaLite/GeoPackage que no son datos del usuario.
+_META_TABLE_RE = re.compile(
+    r"^(sqlite_.*|gpkg_.*|rtree_.*|idx_.*|geometry_columns.*|spatial_ref_sys.*|spatialindex|views_.*|virts_.*|"
+    r"knn.*|spatialite_history|sql_statements_log|elementarygeometries|geom_cols_ref_sys|data_licenses|"
+    r"vector_layers.*|raster_coverages.*|vector_coverages.*|se_.*)$",
+    re.IGNORECASE,
+)
+
+
 async def list_tables(db_path: str) -> list[str]:
-    sql = (
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' "
-        "AND name NOT LIKE 'gpkg_%' AND name NOT LIKE 'rtree_%' ORDER BY name;"
+    """Tablas y vistas de DATOS (sin metadatos de SpatiaLite/GeoPackage ni indices R-Tree)."""
+    sql = "SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
+    res = await query(db_path, sql, is_select=True, limit=MAX_ROW_LIMIT)
+    return [r[0] for r in res["rows"] if not _META_TABLE_RE.match(r[0] or "")]
+
+
+async def _object_exists(db_path: str, name: str) -> bool:
+    res = await query(
+        db_path, "SELECT 1 FROM sqlite_master WHERE name = ? LIMIT 1", params=(name,), is_select=True, limit=1
     )
-    res = await query(db_path, sql, is_select=True, limit=1000)
-    return [r[0] for r in res["rows"]]
+    return bool(res["rows"])
 
 
 async def list_layers(db_path: str) -> list[dict[str, Any]]:
-    """Capas vectoriales (GeoPackage o SpatiaLite) con su columna y SRID."""
-    res = await query(
-        db_path,
-        "SELECT table_name, column_name, geometry_type_name, srs_id FROM gpkg_geometry_columns;",
-        is_select=True,
-        limit=1000,
-    )
-    if isinstance(res, dict) and res["rows"]:
+    """Capas vectoriales (GeoPackage o SpatiaLite) con su columna y SRID.
+
+    Comprueba antes que tabla de metadatos existe: en SpatiaLite puro no hay `gpkg_geometry_columns`
+    (y consultarla lanzaba OperationalError); en un GeoPackage sin SpatiaLite no hay `geometry_columns`."""
+    if await _object_exists(db_path, "gpkg_geometry_columns"):
+        res = await query(
+            db_path,
+            "SELECT table_name, column_name, geometry_type_name, srs_id FROM gpkg_geometry_columns;",
+            is_select=True,
+            limit=1000,
+        )
+        if res["rows"]:
+            return [
+                {"table": r[0], "geometry_column": r[1], "type": r[2], "srid": r[3]}
+                for r in res["rows"]
+            ]
+    if await _object_exists(db_path, "geometry_columns"):
+        res = await query(
+            db_path,
+            "SELECT f_table_name, f_geometry_column, geometry_type, srid FROM geometry_columns;",
+            is_select=True,
+            limit=1000,
+        )
         return [
             {"table": r[0], "geometry_column": r[1], "type": r[2], "srid": r[3]}
             for r in res["rows"]
         ]
-    res = await query(
-        db_path,
-        "SELECT f_table_name, f_geometry_column, geometry_type, srid FROM geometry_columns;",
-        is_select=True,
-        limit=1000,
-    )
-    return [
-        {"table": r[0], "geometry_column": r[1], "type": r[2], "srid": r[3]}
-        for r in res["rows"]
-    ]
+    return []
 
 
 async def table_schema(db_path: str, table: str) -> list[dict[str, Any]]:
-    safe = _safe_identifier(table)
-    res = await query(db_path, f"PRAGMA table_info({safe});", is_select=True, limit=500)
+    real = await _resolve_object(db_path, table)
+    res = await query(db_path, f"PRAGMA table_info({_quote_ident(real)})", is_select=True, limit=500)
     return [
         {"cid": r[0], "name": r[1], "type": r[2], "notnull": r[3], "pk": r[5]}
         for r in res["rows"]
@@ -366,12 +590,15 @@ async def create_index(db_path: str, table: str, column: str) -> dict[str, Any]:
     """Crea (o confirma, IF NOT EXISTS) un indice B-Tree estandar sobre una
     columna alfanumerica. Operacion segura: no toca datos, siempre reversible
     con DROP INDEX -- por eso no pasa por el sandbox de validate_script."""
-    safe_table = _safe_identifier(table)
-    safe_col = _safe_identifier(column)
+    safe_table = await _resolve_object(db_path, table)
+    safe_col = await _resolve_column(db_path, safe_table, column)
     index_name = f"idx_{safe_table}_{safe_col}"
-    conn = await connect(db_path)
+    conn = await connect(db_path, readonly=False)   # escritura: conexion rw separada de la de lectura
     try:
-        await conn.execute(f"CREATE INDEX IF NOT EXISTS {index_name} ON {safe_table}({safe_col})")
+        await conn.execute(
+            f"CREATE INDEX IF NOT EXISTS {_quote_ident(index_name)} "
+            f"ON {_quote_ident(safe_table)}({_quote_ident(safe_col)})"
+        )
         await conn.commit()
     finally:
         await conn.close()
@@ -385,25 +612,75 @@ async def create_spatial_index(
     para el rendimiento de ST_Intersects/ST_Contains/etc. en tablas de miles o
     millones de registros -- sin esto, cualquier predicado espacial hace un
     escaneo completo de la tabla."""
-    safe_table = _safe_identifier(table)
-    safe_col = _safe_identifier(geom_column)
+    safe_table = await _resolve_object(db_path, table)
+    safe_col = await _resolve_column(db_path, safe_table, geom_column)
     if is_geopackage is None:
         is_geopackage = _is_geopackage(db_path)
-    conn = await connect(db_path)
-    try:
-        if is_geopackage:
-            await conn.execute(f"SELECT gpkgAddSpatialIndex('{safe_table}', '{safe_col}')")
-        else:
-            await conn.execute(f"SELECT CreateSpatialIndex('{safe_table}', '{safe_col}')")
-        await conn.commit()
-    finally:
-        await conn.close()
-    return {
+    index_table = f"rtree_{safe_table}_{safe_col}" if is_geopackage else f"idx_{safe_table}_{safe_col}"
+    out = {
         "table": safe_table,
         "geometry_column": safe_col,
         "type": "rtree",
         "geopackage": is_geopackage,
     }
+    if await _object_exists(db_path, index_table):
+        return {**out, "already_existed": True}
+    conn = await connect(db_path, readonly=False)   # escritura: conexion rw separada
+    try:
+        fn = "gpkgAddSpatialIndex" if is_geopackage else "CreateSpatialIndex"
+        try:
+            async with conn.execute(f"SELECT {fn}({_quote_lit(safe_table)}, {_quote_lit(safe_col)})") as cur:
+                row = await cur.fetchone()
+        except sqlite3.OperationalError as exc:  # sin mod_spatialite: "no such function"
+            raise ValueError(
+                f"No se pudo crear el indice espacial en '{table}.{geom_column}': {exc} "
+                "(mod_spatialite no disponible o tabla/columna inexistente)."
+            ) from exc
+        if not row or row[0] != 1:
+            raise ValueError(
+                f"{fn}('{table}', '{geom_column}') no creo el indice (devolvio {row[0] if row else None!r}): "
+                "revisa que la tabla y la columna de geometria existan y esten registradas."
+            )
+        await conn.commit()
+    finally:
+        await conn.close()
+    return out
+
+
+async def _gpkg_extent(db_path: str, table: str, column: str) -> dict[str, Any] | None:
+    """Extent de una capa GeoPackage sin mod_spatialite: las geometrias son blobs GPB (Extent()/Mbr*() de
+    SpatiaLite no las entienden). Usa `gpkg_contents` (min_x..max_y) y, si vienen vacios, el indice R-Tree."""
+    res = await query(
+        db_path,
+        "SELECT min_x, min_y, max_x, max_y FROM gpkg_contents WHERE table_name = ?",
+        params=(table,),
+        is_select=True,
+        limit=1,
+    )
+    box = None
+    if res["rows"] and all(v is not None for v in res["rows"][0]):
+        box = [float(v) for v in res["rows"][0]]
+    if box is None:
+        rt = f"rtree_{table}_{column}"
+        if await _object_exists(db_path, rt):
+            r = await query(
+                db_path,
+                f"SELECT MIN(minx), MIN(miny), MAX(maxx), MAX(maxy) FROM {_quote_ident(rt)}",
+                is_select=True,
+                limit=1,
+            )
+            if r["rows"] and all(v is not None for v in r["rows"][0]):
+                box = [float(v) for v in r["rows"][0]]
+    if box is None:
+        if not res["rows"]:
+            return None          # la tabla no esta en gpkg_contents: probar el camino SpatiaLite
+        raise ValueError(
+            f"El extent de '{table}' no esta en gpkg_contents ni hay indice R-Tree: la capa esta vacia o "
+            "sin estadisticas (recalcula con ogr2ogr/QGIS)."
+        )
+    minx, miny, maxx, maxy = box
+    wkt = (f"POLYGON(({minx} {miny}, {maxx} {miny}, {maxx} {maxy}, {minx} {maxy}, {minx} {miny}))")
+    return {"table": table, "geometry_column": column, "wkt": wkt, "bbox": box, "source": "gpkg_contents"}
 
 
 async def layer_extent(db_path: str, table: str, geom_column: str = "geom") -> dict[str, Any]:
@@ -412,12 +689,16 @@ async def layer_extent(db_path: str, table: str, geom_column: str = "geom") -> d
     OJO: en SpatiaLite (a diferencia de PostGIS) la funcion agregada se llama
     ``Extent()``, SIN el prefijo ``ST_``. Se calcula una sola vez en un CTE
     (no 4 veces, una por cada Mbr*) para no recorrer la tabla 4 veces."""
-    safe_table = _safe_identifier(table)
-    safe_col = _safe_identifier(geom_column)
+    safe_table = await _resolve_object(db_path, table)
+    safe_col = await _resolve_column(db_path, safe_table, geom_column)
+    if await _object_exists(db_path, "gpkg_contents"):
+        gp = await _gpkg_extent(db_path, safe_table, safe_col)
+        if gp is not None:
+            return gp
     try:
         res = await query(
             db_path,
-            f"WITH e AS (SELECT Extent({safe_col}) AS ext FROM {safe_table}) "
+            f"WITH e AS (SELECT Extent({_quote_ident(safe_col)}) AS ext FROM {_quote_ident(safe_table)}) "
             f"SELECT ST_AsText(ext), MbrMinX(ext), MbrMinY(ext), MbrMaxX(ext), MbrMaxY(ext) FROM e",
             is_select=True,
             limit=1,

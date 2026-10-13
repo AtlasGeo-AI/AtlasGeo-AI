@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -80,6 +81,74 @@ from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extr
 
 def _error(message: str) -> dict[str, Any]:
     return {"isError": True, "content": [{"type": "text", "text": message}]}
+
+
+MAX_TIMEOUT = 300  # igual que el 'maximum' del schema de validate_script
+
+
+def _clamp_timeout(value: Any, default: Any) -> Any:
+    try:
+        t = float(value) if value else 0.0
+    except (TypeError, ValueError):
+        t = 0.0
+    if t <= 0:
+        return default
+    return min(t, MAX_TIMEOUT)
+
+
+def _safe_script_id(script_id: Any) -> str:
+    """Misma regla que script_registry.persist_reusable/find_script; '' si queda vacio."""
+    return re.sub(r"[^A-Za-z0-9_\-]", "_", str(script_id or "")).strip("_")
+
+
+def _ensure_internal_key() -> None:
+    """Clave del canal interno gateway -> backend QGIS (la heredan los backends al lanzarse).
+    El LLM no la ve: sin ella un `reason` que empiece por `gateway:` no salta los filtros."""
+    import secrets
+
+    os.environ.setdefault("ATLAS_INTERNAL_KEY", secrets.token_hex(32))
+
+
+_ensure_internal_key()
+
+
+def _internal_reason(code: str, text: str) -> str:
+    """`reason` firmado (HMAC del codigo) para execute_code interno; sin clave, prefijo legado."""
+    import hashlib
+    import hmac
+
+    key = os.environ.get("ATLAS_INTERNAL_KEY", "")
+    if not key:
+        return f"gateway: {text}"
+    digest = hashlib.sha256(code.encode()).hexdigest().encode()
+    sig = hmac.new(key.encode(), digest, hashlib.sha256).hexdigest()
+    return f"gateway:{sig}: {text}"
+
+
+def _result_is_error(res: Any) -> bool:
+    """``router.call_tool`` devuelve un CallToolResult o un dict (backend caido,
+    check-first, herramienta desconocida). Ambas formas se leen igual; None = error."""
+    if res is None:
+        return True
+    if isinstance(res, dict):
+        return bool(res.get("isError"))
+    return bool(getattr(res, "isError", False))
+
+
+def _result_text(res: Any) -> str:
+    """Texto concatenado del contenido de un CallToolResult o de un dict equivalente."""
+    if res is None:
+        return ""
+    content = res.get("content") if isinstance(res, dict) else getattr(res, "content", None)
+    parts: list[str] = []
+    for c in content or []:
+        if isinstance(c, dict):
+            kind, text = c.get("type", ""), c.get("text", "")
+        else:
+            kind, text = getattr(c, "type", ""), getattr(c, "text", "")
+        if kind == "text" and text:
+            parts.append(str(text))
+    return "\n".join(parts)
 
 
 async def _jbegin(orch, job, name: str):
@@ -155,7 +224,7 @@ def _persist_script(
     # (obsidian/AtlasAI/Scripts/), en production en el APRENDIZAJE
     # (~/.atlasai/brain_learning/scripts/). El gateway registra cada script
     # validado en el índice del cerebro correspondiente.
-    with contextlib.suppress(Exception):
+    try:
         saved["learning"] = register_validated(
             script_id,
             dest,
@@ -168,6 +237,9 @@ def _persist_script(
                 "epsg_target": contract.get("EPSG_TARGET", ""),
             },
         )
+    except Exception as exc:  # noqa: BLE001 - el script ya quedo en disco; se avisa, no se oculta
+        logger.warning(f"[sandbox] no se pudo registrar '{script_id}' en el cerebro: {exc}")
+        saved["learning_error"] = str(exc)
 
     if vault is not None:
         with contextlib.suppress(Exception):
@@ -197,9 +269,14 @@ async def _handle_validate_script(
     orch=None, job=None,
 ) -> dict[str, Any]:
     script = args.get("script")
-    script_id = args.get("script_id")
-    if not script or not script_id:
+    raw_id = args.get("script_id")
+    if not script or not raw_id:
         return _error("[gateway] validate_script requiere 'script' y 'script_id'")
+    script_id = _safe_script_id(raw_id)
+    if not script_id:
+        return _error(
+            "[gateway] validate_script: 'script_id' invalido (usa letras, numeros, '_' o '-'; ej. ndvi_landsat)"
+        )
 
     st = await _jbegin(orch, job, "Inspección AST")
     violations = ast_inspect(script)
@@ -215,26 +292,24 @@ async def _handle_validate_script(
     server = args.get("server") or "executor"
     if server not in ALLOWED_SERVERS:
         server = "executor"
-    timeout = args.get("timeout") or sandbox.default_timeout
+    timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
     save = bool(args.get("save", False))
     keep_sandbox = bool(args.get("keep_sandbox", False))
 
     # PyQGIS: se valida en el entorno QGIS vivo vía el backend (execute_code).
     if server == "qgis":
         st = await _jbegin(orch, job, "Ejecución PyQGIS")
-        qgis_result = await router.call_tool("execute_code", {"code": script})
-        is_error = bool(getattr(qgis_result, "isError", False))
-        await _jend(orch, job, st, "error" if is_error else "success")
-        text = ""
-        if hasattr(qgis_result, "content"):
-            text = "\n".join(
-                c.text for c in qgis_result.content if getattr(c, "type", "") == "text"
-            )
+        qgis_result = await router.call_tool("execute_code", {"code": script, "reason": _internal_reason(script, "validate_script ejecuta el script en QGIS vivo")})
+        is_error = _result_is_error(qgis_result)
+        text = _result_text(qgis_result)
+        await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
         payload: dict[str, Any] = {
             "success": not is_error,
             "output": text or str(qgis_result),
             "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
         }
+        if is_error and save:
+            payload["note"] += "; NO se persistio: la ejecucion fallo"
         if not is_error and save:
             st = await _jbegin(orch, job, "Persistir script")
             payload["contract_warnings"] = check_contract_header(script)
@@ -342,6 +417,12 @@ async def _handle_run_script(
             f"[gateway] no existe el script '{script_id}'. Usa list_generated_scripts(query=...) "
             "para ver los disponibles; si falta, créalo con validate_script(save=true)."
         )
+    if str(entry["path"]).lower().endswith(".js"):
+        await _jend(orch, job, st, "error", "javascript")
+        return _error(
+            f"[gateway] '{script_id}' es JavaScript del Code Editor de Earth Engine: no se ejecuta aqui. "
+            f"Abrelo en {entry['path']} o pide su version Python."
+        )
     code = Path(entry["path"]).read_text(encoding="utf-8")
     await _jend(orch, job, st, "success", f"{entry['origin']}:{entry['path']}")
 
@@ -353,13 +434,13 @@ async def _handle_run_script(
                       + "; ".join(v.message for v in violations))
 
     server = entry["server"] if entry["server"] in ALLOWED_SERVERS else "executor"
-    timeout = args.get("timeout") or sandbox.default_timeout
+    timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
     if server == "qgis":
         st = await _jbegin(orch, job, "Ejecución PyQGIS")
-        qres = await router.call_tool("execute_code", {"code": code})
-        ok = not bool(getattr(qres, "isError", False))
-        text = "\n".join(c.text for c in getattr(qres, "content", []) if getattr(c, "type", "") == "text")
-        await _jend(orch, job, st, "success" if ok else "error")
+        qres = await router.call_tool("execute_code", {"code": code, "reason": _internal_reason(code, "run_generated_script ejecuta un script ya validado")})
+        ok = not _result_is_error(qres)
+        text = _result_text(qres)
+        await _jend(orch, job, st, "success" if ok else "error", "" if ok else text[:200])
         payload: dict[str, Any] = {"success": ok, "output": text}
     else:
         st = await _jbegin(orch, job, "Sandbox")
@@ -380,7 +461,8 @@ async def _handle_run_script(
         if vault is not None and hasattr(vault, "script_used"):
             vault.script_used(script_id)  # el nodo del script late en el cerebro
     payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
-    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+    # Sandbox: el fallo viaja en payload["success"] (bucle de autocorreccion); el error del backend QGIS es isError.
+    return {"isError": server == "qgis" and not ok, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
@@ -691,10 +773,6 @@ async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
         results = get_brain().search(
             args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=int(args.get("limit", 10))
         )
-        if args.get("brain", "ambos") == "ambos":  # notas externas conectadas por el usuario (opcional)
-            from atlas_ai.brain.external import search_external
-
-            results = sorted([*results, *search_external(args["query"], limit=5)], key=lambda n: -n["score"])
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
     payload = {
@@ -717,13 +795,6 @@ async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
     brain = get_brain()
     key = str(args["nota"])
     layers = _brain_layers(args.get("brain", "ambos"))
-    if key.startswith("external:"):
-        from atlas_ai.brain.external import read_external
-
-        ext = read_external(key)
-        if ext is None:
-            return _error(f"[gateway] leer_nota_cerebro: la nota externa '{key}' no está en una carpeta conectada")
-        return {"isError": False, "content": [{"type": "text", "text": json.dumps({**ext, "enlaces": []}, indent=2, ensure_ascii=False)}]}
     node = None
     for layer in layers:
         node = brain.layer(layer).get_node(key)
@@ -783,19 +854,13 @@ async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
                 info["capas"] = await spatial.list_layers(str(p))
         payload["bases_de_datos"][name] = info
 
-    for ws_name, ws in sorted(workspace.list_workspaces().items()):
-        try:
-            catalog = workspace.get_catalog(ws_name)
-        except Exception:  # noqa: BLE001
-            continue
-        for f in catalog["catalog"].get("bases_datos_espaciales", []):
-            full = str(Path(ws["path"]) / f["path"])
-            name = f"{ws_name}:{Path(f['path']).stem}"
-            payload["bases_de_datos"][name] = {
-                "path": full,
-                "existe": Path(full).is_file(),
-                "workspace": ws_name,
-            }
+    # Solo workspaces ACTIVOS: son los unicos cuyas BDs puede abrir spatial.resolve_db_path (confinamiento).
+    for name, full in sorted(spatial.workspace_dbs().items()):
+        payload["bases_de_datos"][name] = {
+            "path": full,
+            "existe": Path(full).is_file(),
+            "workspace": name.split(":", 1)[0],
+        }
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
@@ -829,9 +894,12 @@ async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         return _error(f"[gateway] {exc}")
     try:
+        # El SQL se pasa tal cual: sql_guard (dentro de spatial.query) normaliza comentarios y valida UNA sentencia
+        # de lectura; reemplazar saltos de linea aqui convertiria un `-- comentario` en un comentario que se
+        # come el resto de la consulta.
         res = await spatial.query(
             db_path,
-            args["sql"].replace("\n", " ").strip(),
+            args["sql"],
             tuple(args.get("params") or []),
             is_select=True,
             limit=args.get("limit", 20),
@@ -934,7 +1002,7 @@ async def _handle_postgis_query(args: dict[str, Any]) -> dict[str, Any]:
     try:
         res = await postgis.query(
             conn,
-            args["sql"].replace("\n", " ").strip(),
+            args["sql"],            # sql_guard (en postgis.query) normaliza comentarios y valida UNA sentencia
             tuple(args.get("params") or []),
             limit=args.get("limit", 20),
         )
@@ -953,7 +1021,7 @@ async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
     focus = workspace.focus_workspace()
     # Aislamiento por cliente: si este proceso define ATLAS_WORKSPACE, el LLM
     # SOLO ve ese workspace (no puede tocar los demás ni gastar tokens).
-    isolated = bool((os.environ.get("ATLAS_WORKSPACE") or "").strip())
+    isolated = workspace.focus_is_isolated()
     shown = {k: v for k, v in workspaces.items() if (k == focus if isolated else True)}
     payload: dict[str, Any] = {
         "workspaces_activos": actives,
@@ -969,6 +1037,9 @@ async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
             "catalogo": counts,
             "activo": bool(ws.get("active", False)) or name in actives,
         }
+        if ws.get("epsg"):                       # CRS metrico de trabajo elegido por el usuario
+            payload["workspaces"][name]["utm_zone"] = ws.get("utm_zone", "")
+            payload["workspaces"][name]["epsg"] = ws["epsg"]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
@@ -985,16 +1056,22 @@ async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
     except (KeyError, FileNotFoundError) as exc:
         return _error(f"[gateway] {exc}")
     category = args.get("category")
-    max_files = args.get("max_files", 200)
-    root = Path(data["path"])
+    try:                                        # del LLM: "abc"/None/negativo rompian el slice o devolvian el final
+        max_files = max(0, min(int(args.get("max_files", 200)), 5000))
+    except (TypeError, ValueError):
+        max_files = 200
+    root = Path(str(data.get("path") or ""))
+    raw_catalog = data.get("catalog")
+    raw_catalog = raw_catalog if isinstance(raw_catalog, dict) else {}   # catalog.json corrupto pero JSON valido
     catalog: dict[str, Any] = {}
     for cat in workspace.CATEGORY_ORDER:
-        files = data["catalog"].get(cat, [])
+        files = raw_catalog.get(cat, [])
+        files = [f for f in files if isinstance(f, dict) and isinstance(f.get("path"), str)] if isinstance(files, list) else []
         if category and cat != category:
             continue
         total = len(files)
         shown = [
-            {"ruta": str(root / f["path"]), "rel": f["path"], "size": f["size"]}
+            {"ruta": str(root / f["path"]), "rel": f["path"], "size": f.get("size", 0)}
             for f in files[:max_files]
         ]
         catalog[cat] = {"total": total, "archivos": shown}

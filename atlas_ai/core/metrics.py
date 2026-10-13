@@ -5,6 +5,9 @@
 #   por Router._publish_call en cada tool_called. Expuesto al LLM como tool MCP
 #   local (no a la WebUI: WebUI y gateway son procesos separados sin memoria
 #   compartida — ver obsidian/AtlasAI/Memoria/errores_frecuentes.md).
+#   El estado up/degraded/down se calcula sobre una VENTANA deslizante (ultimos
+#   N eventos dentro de X segundos), no sobre contadores acumulados: un backend
+#   que fallo hace horas y ya responde bien vuelve a "up".
 # INPUTS: {"server": "str", "success": "bool", "duration_ms": "float"}
 # OUTPUTS: {"BackendMetrics": "status, tool_calls_total/success/error, avg_latency_ms"}
 # DEPENDENCIES: []
@@ -12,10 +15,24 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+import time
+from collections import deque
+from dataclasses import dataclass, field
 from typing import Literal
 
 BackendStatus = Literal["up", "down", "degraded"]
+
+WINDOW_EVENTS = 20          # ultimos N eventos considerados para el estado
+DEFAULT_WINDOW_S = 600.0    # ...y solo si ocurrieron en los ultimos X segundos
+
+
+def _window_s() -> float:
+    try:
+        value = float(os.getenv("ATLAS_METRICS_WINDOW_S", "") or DEFAULT_WINDOW_S)
+    except ValueError:
+        return DEFAULT_WINDOW_S
+    return value if value > 0 else DEFAULT_WINDOW_S
 
 
 @dataclass
@@ -27,6 +44,15 @@ class BackendMetrics:
     total_latency_ms: float = 0.0
     last_error: str | None = None
     circuit_state: str = "closed"
+    # Ventana deslizante: (instante monotonic, exito) de los ultimos eventos.
+    recent: deque = field(default_factory=lambda: deque(maxlen=WINDOW_EVENTS), repr=False)
+
+    def _window(self) -> tuple[int, int]:
+        """(exitos, errores) de los eventos recientes dentro de la ventana."""
+        cutoff = time.monotonic() - _window_s()
+        ok = sum(1 for ts, success in self.recent if ts >= cutoff and success)
+        err = sum(1 for ts, success in self.recent if ts >= cutoff and not success)
+        return ok, err
 
     @property
     def avg_latency_ms(self) -> float:
@@ -38,11 +64,10 @@ class BackendMetrics:
     def status(self) -> BackendStatus:
         if self.circuit_state == "open":
             return "down"
-        if self.tool_calls_total and self.tool_calls_error and self.tool_calls_success == 0:
+        ok, err = self._window()
+        if err and ok == 0:
             return "down"
-        if self.circuit_state == "half_open" or (
-            self.tool_calls_error and self.tool_calls_error >= self.tool_calls_success
-        ):
+        if self.circuit_state == "half_open" or (err and err >= ok):
             return "degraded"
         return "up"
 
@@ -85,6 +110,7 @@ class MetricsCollector:
         m = self._get(server)
         m.tool_calls_total += 1
         m.total_latency_ms += duration_ms
+        m.recent.append((time.monotonic(), bool(success)))
         if success:
             m.tool_calls_success += 1
         else:

@@ -57,6 +57,9 @@ def _flatten_nested_clone(root: Path) -> None:
 
     Si root ya es el repo, no toca nada. Si root solo contiene un subdirectorio
     que es el repo, sube su contenido a la raiz. Idempotente.
+
+    MUTA el disco (mueve y borra): lo usa SOLO la instalacion (tools/mcp_mgr);
+    discover_mcps() es de solo lectura y NO lo invoca.
     """
     if not root.is_dir() or _looks_like_repo(root):
         return
@@ -93,10 +96,8 @@ def discover_mcps() -> dict[str, dict]:
         (user_mcps_dir(), ORIGEN_USUARIO),
     ):
         for folder in _scan_dir(root):
-            # Auto-reparacion: si un MCP de usuario llega con el repo anidado
-            # en un subdirectorio (.X_download o similar), aplanarlo.
-            if origen == ORIGEN_USUARIO:
-                _flatten_nested_clone(folder)
+            # Solo lectura: aplanar clones anidados (mueve/borra archivos) es
+            # trabajo de la instalacion (tools/mcp_mgr), no del descubrimiento.
             entry = _detect_entry(folder)
             if entry is None:
                 continue
