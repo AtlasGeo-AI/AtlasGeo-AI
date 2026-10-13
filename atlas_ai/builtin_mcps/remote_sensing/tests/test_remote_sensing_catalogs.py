@@ -120,3 +120,24 @@ def test_list_stac_collections_filtra_y_acorta(monkeypatch):
     assert [c["id"] for c in todo] == ["modis-13Q1-061", "landsat-c2-l2"] and len(todo[0]["description"]) == 160
     solo = asyncio.run(rs.list_stac_collections("planetary-computer", "landsat"))
     assert [c["id"] for c in solo] == ["landsat-c2-l2"]
+
+
+def test_search_limita_escenas_y_no_devuelve_miniaturas_ni_metadatos(monkeypatch):
+    calls = []
+    items = []
+    for i in range(5):
+        it = _item(AZ)
+        it.id = f"i{i}"
+        it.assets["rendered_preview"] = SimpleNamespace(href="https://x.test/p.png")
+        it.assets["granule_metadata"] = SimpleNamespace(href="https://x.test/m.xml", media_type="application/xml")
+        it.assets["B04"] = SimpleNamespace(href="https://x.test/b04.tif", roles=["data"], media_type="image/tiff")
+        items.append(it)
+    _patch(monkeypatch, calls, items)
+    out = asyncio.run(rs.search_stac([0, 0, 1, 1], "2024-01-01", "2024-01-31", limit=3))
+    assert len(out) == 3 and calls[1]["max_items"] == 3
+    assert "B04" in out[0]["assets"] and "rendered_preview" not in out[0]["assets"]
+    assert "granule_metadata" not in out[0]["assets"]
+    solo = asyncio.run(rs.search_stac([0, 0, 1, 1], "2024-01-01", "2024-01-31", assets=["b04"]))
+    assert list(solo[0]["assets"]) == ["B04"]
+    todos = asyncio.run(rs.search_stac([0, 0, 1, 1], "2024-01-01", "2024-01-31", assets=["*"]))
+    assert "granule_metadata" in todos[0]["assets"]

@@ -19,9 +19,11 @@ import asyncio
 import io
 import math
 import os
+import time
+import urllib.error
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -29,7 +31,7 @@ from mcp.server.fastmcp import FastMCP
 from atlas_ai.builtin_mcps import get_logger
 from atlas_ai.paths import user_home
 from atlas_ai.tools import gee_auth, gee_recipes
-from atlas_ai.tools.gee_recipes import ASSET_PREFIX, INDICES, PRESETS
+from atlas_ai.tools.gee_recipes import ASSET_PREFIX, INDICES, PRESETS, SCL_MASK_CLASSES
 
 log = get_logger("gee-mcp", server_name="gee")
 
@@ -39,8 +41,17 @@ mcp = FastMCP("GEE-Server")
 MAX_DOWNLOAD_BYTES = 30 * 1024 * 1024
 MAX_GRID = 10000
 REDUCERS = ("median", "mean", "min", "max")
+ORBIT_PASSES = ("ASCENDING", "DESCENDING")
+# Tiempos: cada llamada a la API de GEE y la descarga completa (limite total, no solo por socket).
+API_DEADLINE_MS = 120_000
+DOWNLOAD_DEADLINE_S = 600.0
+DOWNLOAD_ATTEMPTS = 3
+RETRY_HTTP = (429, 500, 502, 503, 504)
+# Topes de la descarga directa (GEE limita a ~32 MB): una respuesta mucho mayor o un zip "bomba" se corta.
+MAX_FETCH_BYTES = 256 * 1024 * 1024
+MAX_UNZIPPED_BYTES = 1024 * 1024 * 1024
 
-_state: dict[str, Any] = {"ee": None}
+_state: dict[str, Any] = {"ee": None, "key": None}
 
 
 # ------------------------------------------------------------------------------
@@ -48,11 +59,19 @@ _state: dict[str, Any] = {"ee": None}
 # ------------------------------------------------------------------------------
 
 
+def _credentials_mtime() -> float | None:
+    try:
+        return gee_auth.credentials_path().stat().st_mtime
+    except OSError:
+        return None
+
+
 def _get_ee() -> tuple[Any, str | None]:
     """Devuelve (modulo ee ya inicializado, None) o (None, mensaje accionable)."""
-    if _state["ee"] is not None:
-        return _state["ee"], None
     st = gee_auth.status()
+    key = (st.get("project"), _credentials_mtime())
+    if _state["ee"] is not None and _state.get("key") == key:
+        return _state["ee"], None      # misma sesion; si cambian proyecto o credenciales se reinicializa
     if not st["installed"]:
         return (
             None,
@@ -72,11 +91,16 @@ def _get_ee() -> tuple[Any, str | None]:
         import ee  # type: ignore
 
         ee.Initialize(project=st["project"])
+        try:
+            ee.data.setDeadline(API_DEADLINE_MS)   # sin esto una llamada colgada bloquea el hilo para siempre
+        except Exception as exc:  # noqa: BLE001 - versiones sin setDeadline
+            log.warning(f"[gee] no se pudo fijar el deadline: {exc}")
     except Exception as exc:  # noqa: BLE001
+        _state["ee"], _state["key"] = None, None
         return None, "No se pudo inicializar Earth Engine: " + gee_auth._explain(
             str(exc)
         )
-    _state["ee"] = ee
+    _state["ee"], _state["key"] = ee, key
     return ee, None
 
 
@@ -93,16 +117,31 @@ def _check_bbox(bbox: Any) -> str | None:
 def _check_dates(date_start: str, date_end: str) -> str | None:
     try:
         d0, d1 = date.fromisoformat(date_start[:10]), date.fromisoformat(date_end[:10])
-    except ValueError:
+    except (ValueError, TypeError):
         return "Las fechas deben ser ISO 8601 (AAAA-MM-DD)."
     if d0 >= d1:
         return "date_start debe ser anterior a date_end."
     return None
 
 
+def _clamp_limit(limit: Any, default: int, hi: int) -> int:
+    try:
+        n = int(limit)
+    except (TypeError, ValueError):
+        return default
+    return default if n <= 0 else min(n, hi)
+
+
+def _check_orbit(orbit_pass: str) -> tuple[str, str | None]:
+    o = (orbit_pass or "").strip().upper()
+    if o and o not in ORBIT_PASSES:
+        return o, f"orbit_pass debe ser {' o '.join(ORBIT_PASSES)} (o vacio para ambas)."
+    return o, None
+
+
 def _preset(sensor: str) -> tuple[dict[str, Any] | None, str | None]:
-    s = (sensor or "").strip()
-    if s.lower().startswith(ASSET_PREFIX):
+    s = gee_recipes.normalize_sensor(sensor)
+    if s.startswith(ASSET_PREFIX):
         asset = s[len(ASSET_PREFIX) :].strip()
         if not asset:
             return (
@@ -110,7 +149,7 @@ def _preset(sensor: str) -> tuple[dict[str, Any] | None, str | None]:
                 "Indica el id del asset: sensor='asset:users/tu_usuario/mi_imagen' o 'asset:projects/<proyecto>/assets/<nombre>'.",
             )
         return gee_recipes.custom_preset(asset), None
-    p = PRESETS.get(s.lower())
+    p = PRESETS.get(s)
     if p is None:
         return (
             None,
@@ -168,6 +207,15 @@ def estimate_download(bbox: list[float], scale: float, n_bands: int) -> dict[str
     }
 
 
+def _scale_or(scale: Any, default: float) -> float:
+    """`scale` si es un numero finito > 0; si no (0, negativo, NaN, inf, texto), el valor por defecto."""
+    try:
+        s = float(scale)
+    except (TypeError, ValueError):
+        return float(default)
+    return s if math.isfinite(s) and s > 0 else float(default)
+
+
 def _safe_name(text: str) -> str:
     return gee_recipes.slug(text)
 
@@ -210,9 +258,9 @@ def _index_image(ee: Any, img: Any, name: str) -> Any:
 def _mask_clouds(ee: Any, kind: str, img: Any) -> Any:
     if kind == "s2":
         scl = img.select("SCL")
-        ok = (
-            scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10))
-        )  # sombra, nube media/alta, cirro
+        ok = scl.neq(SCL_MASK_CLASSES[0])
+        for c in SCL_MASK_CLASSES[1:]:  # sombra, nube media/alta, cirro (constante unica)
+            ok = ok.And(scl.neq(c))
         return img.updateMask(ok)
     qa = img.select("QA_PIXEL")  # Landsat C2: bits 1-4
     ok = qa.bitwiseAnd(0b11110).eq(0)
@@ -240,17 +288,30 @@ def _collection(
     date_start: str,
     date_end: str,
     max_cloud: float | None,
+    orbit_pass: str = "",
 ) -> Any:
     if p["kind"] == "custom":
         info = ee.data.getAsset(p["id"])
         if info.get("type") == "IMAGE":
             return ee.ImageCollection([ee.Image(p["id"])])
-        return ee.ImageCollection(p["id"]).filterBounds(geom)
+        col = ee.ImageCollection(p["id"]).filterBounds(geom)
+        if date_start and date_end:
+            col = col.filterDate(date_start, date_end)
+        return col
     col = (
         ee.ImageCollection(p["id"]).filterBounds(geom).filterDate(date_start, date_end)
     )
     if max_cloud is not None and p.get("cloud_prop"):
         col = col.filter(ee.Filter.lt(p["cloud_prop"], max_cloud))
+    if p["kind"] == "radar":
+        # GRD mezcla modos y polarizaciones: solo IW con VV+VH (select(["VV","VH"]) falla en monopolares)
+        col = (
+            col.filter(ee.Filter.eq("instrumentMode", "IW"))
+            .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VV"))
+            .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
+        )
+        if orbit_pass:
+            col = col.filter(ee.Filter.eq("orbitProperties_pass", orbit_pass))
     return col
 
 
@@ -314,8 +375,9 @@ def _composite_image(
     reducer: str,
     max_cloud: float | None,
     mask_clouds: bool,
+    orbit_pass: str = "",
 ) -> tuple[Any, int]:
-    col = _collection(ee, p, geom, date_start, date_end, max_cloud)
+    col = _collection(ee, p, geom, date_start, date_end, max_cloud, orbit_pass)
     n = int(col.size().getInfo())
     if n == 0:
         return None, 0
@@ -326,6 +388,15 @@ def _composite_image(
     if out_bands:
         comp = comp.select(out_bands)
     return comp.clip(geom), n
+
+
+def _default_index(p: dict[str, Any], index: str, bands: list[str] | None) -> str:
+    """Indice pedido, o NDVI por defecto SOLO en sensores opticos y sin bandas explicitas
+    (en radar/MODIS/asset propio un indice por defecto fallaba)."""
+    index = (index or "").strip().lower()
+    if not index and not bands and p["kind"] == "optical":
+        return "ndvi"
+    return index
 
 
 def _spec(
@@ -340,9 +411,10 @@ def _spec(
     scale: float,
     region_ref: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     return {
-        "sensor": sensor,
+        "sensor": gee_recipes.normalize_sensor(sensor),
         "date_start": date_start,
         "date_end": date_end,
         "index": index,
@@ -353,16 +425,29 @@ def _spec(
         "scale": scale,
         "region_ref": region_ref if not region_ref.startswith("{") else "(geojson)",
         "region_filter": region_filter,
+        "orbit_pass": orbit_pass,
     }
 
 
-def _save_recipe(spec: dict[str, Any], r: dict[str, Any]) -> dict[str, Any] | None:
+def _codes(spec: dict[str, Any], r: dict[str, Any], name: str, lang: str | None) -> dict[str, str]:
+    """Codigo equivalente SOLO en el lenguaje que quiere el usuario (ahorra tokens): {js?, python?}."""
+    out: dict[str, str] = {}
+    for lg in gee_recipes._langs(lang):  # noqa: SLF001
+        if lg == "js":
+            out["js"] = gee_recipes.to_js(spec, r["geometry"], name)
+        else:
+            out["python"] = gee_recipes.to_py(spec, r["geometry"], gee_auth.project_id(), name)
+    return out
+
+
+def _save_recipe(spec: dict[str, Any], r: dict[str, Any], lang: str | None = None) -> dict[str, Any] | None:
     try:
         return gee_recipes.save_recipe(
             spec,
             r["geometry"],
             region_name=r.get("name", ""),
             project=gee_auth.project_id(),
+            lang=lang,
         )
     except (
         Exception
@@ -395,6 +480,7 @@ async def gee_status() -> dict[str, Any]:
         },
         "indices": sorted(INDICES),
         "recipes": len(gee_recipes.list_recipes()),
+        "script_lang": gee_recipes.script_lang(),   # py | js | both: lo que el usuario quiere conservar
         # lo que el usuario eligio en la WebUI: area dibujada/cargada (`aoi.path` va como `region`,
         # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `sensor=asset:<id>`)
         "ui_context": gee_recipes.load_context(),
@@ -410,6 +496,7 @@ def _search_impl(
     limit: int,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -417,23 +504,28 @@ def _search_impl(
     r, err = _resolve_region(bbox, region, region_filter)
     if err:
         return {"error": err}
+    sensor = gee_recipes.normalize_sensor(sensor)
     p, err = _preset(sensor)
     if err:
         return {"error": err}
+    orbit_pass, err = _check_orbit(orbit_pass)
+    if err:
+        return {"error": err}
+    limit = _clamp_limit(limit, 50, 200)
     ee, err = _get_ee()
     if err:
         return {"error": err}
     try:
         geom = _geom(ee, r["geometry"])
-        col = _collection(ee, p, geom, date_start, date_end, max_cloud_cover)
+        col = _collection(ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass)
         n = int(col.size().getInfo())
         props = ["system:index", "system:time_start"] + (
             [p["cloud_prop"]] if p.get("cloud_prop") else []
         )
         feats = (
             col.sort("system:time_start")
-            .limit(max(1, min(limit, 200)))
-            .toList(200)
+            .limit(limit)
+            .toList(limit)
             .map(lambda im: ee.Image(im).toDictionary(props))
             .getInfo()
         )
@@ -447,7 +539,7 @@ def _search_impl(
             {
                 "id": f.get("system:index"),
                 "date": (
-                    date.fromtimestamp(t / 1000).isoformat()
+                    datetime.fromtimestamp(t / 1000, tz=timezone.utc).date().isoformat()
                     if isinstance(t, (int, float))
                     else None
                 ),
@@ -473,12 +565,14 @@ async def gee_search(
     limit: int = 50,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     """Cuenta y lista las escenas disponibles (fecha y % de nubes) en GEE para un area y un periodo.
 
     `sensor`: sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. Area: `bbox`
     en lon/lat WGS84, o `region` = ruta de un archivo de poligonos (con `region_filter` para elegir uno,
-    p. ej. el distrito). Es una consulta ligera (no descarga nada)."""
+    p. ej. el distrito). `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING. Es una consulta ligera
+    (no descarga nada)."""
     return await asyncio.to_thread(
         _search_impl,
         bbox,
@@ -489,21 +583,85 @@ async def gee_search(
         limit,
         region,
         region_filter,
+        orbit_pass,
     )
 
 
+def _fetch(
+    url: str,
+    deadline_s: float = DOWNLOAD_DEADLINE_S,
+    attempts: int = DOWNLOAD_ATTEMPTS,
+    opener: Any = None,
+) -> bytes:
+    """GET con limite de tiempo TOTAL y reintento con backoff en 429/5xx. El motivo de un HTTP 4xx de GEE
+    viene en el cuerpo (urlopen lo reduce a "Bad Request"): se lee y se incluye en el error."""
+    opener = opener or urllib.request.urlopen
+    t0 = time.monotonic()
+    for i in range(max(1, attempts)):
+        remaining = deadline_s - (time.monotonic() - t0)
+        if remaining <= 0:
+            raise TimeoutError(f"la descarga supero el limite de {int(deadline_s)} s")
+        try:
+            with opener(
+                url, timeout=min(300, remaining)
+            ) as resp:  # noqa: S310 - URL temporal firmada por Earth Engine
+                chunks: list[bytes] = []
+                got = 0
+                while True:
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    got += len(chunk)
+                    if got > MAX_FETCH_BYTES:
+                        raise RuntimeError(
+                            f"la respuesta supera {MAX_FETCH_BYTES // 1048576} MB: reduce la region o sube scale"
+                        )
+                    if time.monotonic() - t0 > deadline_s:
+                        raise TimeoutError(
+                            f"la descarga supero el limite de {int(deadline_s)} s"
+                        )
+                return b"".join(chunks)
+        except urllib.error.HTTPError as exc:
+            try:
+                body = exc.read()[:400].decode("utf-8", "replace").strip()
+            except Exception:  # noqa: BLE001
+                body = ""
+            if exc.code in RETRY_HTTP and i < attempts - 1:
+                wait = min(2 ** (i + 1), max(0.0, deadline_s - (time.monotonic() - t0)))
+                log.warning(f"[gee] HTTP {exc.code} al descargar; reintento en {wait:.0f} s")
+                time.sleep(wait)
+                continue
+            raise RuntimeError(
+                f"HTTP {exc.code} de Earth Engine: {body or exc.reason}"
+            ) from exc
+    raise RuntimeError("descarga sin respuesta")  # pragma: no cover
+
+
+def _write_atomic(path: str, data: bytes) -> None:
+    tmp = f"{path}.part"
+    try:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _download(url: str, out_path: str) -> dict[str, Any]:
-    with urllib.request.urlopen(
-        url, timeout=300
-    ) as resp:  # noqa: S310 - URL temporal firmada por Earth Engine
-        data = resp.read()
+    data = _fetch(url)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
     if data[:2] == b"PK":  # varias bandas: viene un zip con un .tif por banda
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            if sum(i.file_size for i in zf.infolist()) > MAX_UNZIPPED_BYTES:
+                raise RuntimeError("el zip descomprimido supera el limite de seguridad (1 GB)")
             tifs = [n for n in zf.namelist() if n.lower().endswith((".tif", ".tiff"))]
             if len(tifs) == 1:
-                with open(out_path, "wb") as fh:
-                    fh.write(zf.read(tifs[0]))
+                _write_atomic(out_path, zf.read(tifs[0]))
                 return {
                     "output_path": out_path,
                     "size_bytes": os.path.getsize(out_path),
@@ -516,8 +674,7 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
                 "files": sorted(tifs),
                 "size_bytes": len(data),
             }
-    with open(out_path, "wb") as fh:
-        fh.write(data)
+    _write_atomic(out_path, data)
     return {"output_path": out_path, "size_bytes": len(data)}
 
 
@@ -537,6 +694,7 @@ def _composite_impl(
     drive_folder: str,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -544,7 +702,11 @@ def _composite_impl(
     r, err = _resolve_region(bbox, region, region_filter)
     if err:
         return {"error": err}
+    sensor = gee_recipes.normalize_sensor(sensor)
     p, err = _preset(sensor)
+    if err:
+        return {"error": err}
+    orbit_pass, err = _check_orbit(orbit_pass)
     if err:
         return {"error": err}
     index = (index or "").strip().lower()
@@ -553,7 +715,7 @@ def _composite_impl(
         return {"error": err}
     if reducer not in REDUCERS:
         return {"error": f"reducer debe ser uno de {REDUCERS}."}
-    scale = float(scale) if scale and scale > 0 else float(p["res"])
+    scale = _scale_or(scale, p["res"])
     est = estimate_download(r["bbox"], scale, len(out_bands) or 1)
     if not est["fits"] and not to_drive:
         return {
@@ -579,6 +741,7 @@ def _composite_impl(
         scale,
         region,
         region_filter,
+        orbit_pass,
     )
     try:
         geom = _geom(ee, r["geometry"])
@@ -593,6 +756,7 @@ def _composite_impl(
             reducer,
             max_cloud_cover,
             mask_clouds,
+            orbit_pass,
         )
         if n == 0:
             return {
@@ -600,7 +764,6 @@ def _composite_impl(
                 "count": 0,
             }
         label = index or "-".join(out_bands) or "asset"
-        recipe = _save_recipe(spec, r)
         if to_drive:
             name = _safe_name(f"{sensor}_{label}_{date_start[:10]}_{date_end[:10]}")
             task = ee.batch.Export.image.toDrive(
@@ -613,6 +776,7 @@ def _composite_impl(
                 fileFormat="GeoTIFF",
             )
             task.start()
+            recipe = _save_recipe(spec, r)   # solo tras iniciar la exportacion con exito
             return {
                 "status": "exportando",
                 "task_id": task.id,
@@ -629,6 +793,7 @@ def _composite_impl(
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_composite fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
+    recipe = _save_recipe(spec, r)           # solo tras descargar con exito
     return {
         "status": "ok",
         "sensor": sensor,
@@ -666,6 +831,7 @@ async def gee_composite(
     drive_folder: str = "",
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     """Compone en los servidores de Google un mosaico sin nubes del periodo (mediana por defecto) y
     descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
@@ -676,7 +842,7 @@ async def gee_composite(
     mndwi, ndmi, nbr, savi, evi (opticos); vacío = `bands`. `scale` en metros (0 = nativa). Descarga directa
     ~32 MB: si no cabe, te dice qué `scale` usar, o `to_drive=true` exporta a tu Google Drive (luego
     gee_task_status). De cada ejecución se guarda solo su código (gee_list_recipes). Para ver el resultado en un
-    mapa ANTES de descargar usa `gee_preview`."""
+    mapa ANTES de descargar usa `gee_preview`. `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING."""
     return await asyncio.to_thread(
         _composite_impl,
         bbox,
@@ -694,6 +860,7 @@ async def gee_composite(
         drive_folder,
         region,
         region_filter,
+        orbit_pass,
     )
 
 
@@ -710,6 +877,7 @@ def _preview_impl(
     scale: float,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -717,10 +885,14 @@ def _preview_impl(
     r, err = _resolve_region(bbox, region, region_filter)
     if err:
         return {"error": err}
+    sensor = gee_recipes.normalize_sensor(sensor)
     p, err = _preset(sensor)
     if err:
         return {"error": err}
-    index = (index or "").strip().lower()
+    orbit_pass, err = _check_orbit(orbit_pass)
+    if err:
+        return {"error": err}
+    index = _default_index(p, index, bands)
     out_bands, err = _bands_for(p, index, bands)
     if err:
         return {"error": err}
@@ -729,7 +901,7 @@ def _preview_impl(
     ee, err = _get_ee()
     if err:
         return {"error": err}
-    scale = float(scale) if scale and scale > 0 else float(p["res"])
+    scale = _scale_or(scale, p["res"])
     spec = _spec(
         sensor,
         date_start,
@@ -742,6 +914,7 @@ def _preview_impl(
         scale,
         region,
         region_filter,
+        orbit_pass,
     )
     try:
         geom = _geom(ee, r["geometry"])
@@ -756,6 +929,7 @@ def _preview_impl(
             reducer,
             max_cloud_cover,
             mask_clouds,
+            orbit_pass,
         )
         if n == 0:
             return {
@@ -792,6 +966,11 @@ def _preview_impl(
         log.error(f"[gee] gee_preview fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
     recipe = _save_recipe(spec, r)
+    try:
+        codes = _codes(spec, r, recipe["name"] if recipe else "", None)
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[gee] gee_preview no pudo generar el codigo: {exc}")
+        return {"error": str(exc)}
     x0, y0, x1, y1 = r["bbox"]
     return {
         "status": "ok",
@@ -811,10 +990,7 @@ def _preview_impl(
         "scale_m": scale,
         "spec": spec,
         "recipe": recipe and recipe["name"],
-        "js": gee_recipes.to_js(spec, r["geometry"], recipe["name"] if recipe else ""),
-        "python": gee_recipes.to_py(
-            spec, r["geometry"], gee_auth.project_id(), recipe["name"] if recipe else ""
-        ),
+        **codes,
         "note": "Las teselas son temporales (Google las caduca en horas). Nada se descargo: usa gee_composite para bajar el GeoTIFF.",
     }
 
@@ -825,7 +1001,7 @@ async def gee_preview(
     date_start: str = "",
     date_end: str = "",
     sensor: str = "sentinel2",
-    index: str = "ndvi",
+    index: str = "",
     bands: list[str] | None = None,
     reducer: str = "median",
     max_cloud_cover: float | None = 30.0,
@@ -833,11 +1009,13 @@ async def gee_preview(
     scale: float = 0.0,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     """Vista previa SIN descargar: el resultado se ve como capa de mapa (teselas de Google) en la
     pestaña «Google Earth Engine» de la WebUI, con estadísticas del área y el código equivalente.
     Devuelve `tile_url`, `stats` (media/mín/máx), `js` (Code Editor) y `python`, y guarda la receta.
-    Úsala antes de `gee_composite`: el usuario aprueba el resultado y luego se descarga.
+    Úsala antes de `gee_composite`: el usuario aprueba el resultado y luego se descarga. `index` vacío = NDVI
+    en sensores ópticos (y la primera banda en radar/MODIS). `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING.
     """
     return await asyncio.to_thread(
         _preview_impl,
@@ -853,6 +1031,7 @@ async def gee_preview(
         scale,
         region,
         region_filter,
+        orbit_pass,
     )
 
 
@@ -869,6 +1048,7 @@ def _timeseries_impl(
     limit: int,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -876,10 +1056,15 @@ def _timeseries_impl(
     r, err = _resolve_region(bbox, region, region_filter)
     if err:
         return {"error": err}
+    sensor = gee_recipes.normalize_sensor(sensor)
     p, err = _preset(sensor)
     if err:
         return {"error": err}
-    index = (index or "").strip().lower()
+    orbit_pass, err = _check_orbit(orbit_pass)
+    if err:
+        return {"error": err}
+    limit = _clamp_limit(limit, 500, 5000)
+    index = _default_index(p, index, [band] if band else None)
     if index:
         out_bands, err = _bands_for(p, index, None)
     else:
@@ -890,13 +1075,13 @@ def _timeseries_impl(
     if not out_bands:
         return {"error": "Indica `band` (o `index`) para la serie de tiempo."}
     target = out_bands[0]
-    scale = float(scale) if scale and scale > 0 else float(p["res"]) * 10
+    scale = _scale_or(scale, float(p["res"]) * 10)
     ee, err = _get_ee()
     if err:
         return {"error": err}
     try:
         geom = _geom(ee, r["geometry"])
-        col = _collection(ee, p, geom, date_start, date_end, max_cloud_cover)
+        col = _collection(ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass)
 
         def per_image(im: Any) -> Any:
             img = _prepare(ee, p, ee.Image(im), mask_clouds)
@@ -920,7 +1105,7 @@ def _timeseries_impl(
         feats = (
             ee.FeatureCollection(col.map(per_image))
             .filter(ee.Filter.notNull(["value"]))
-            .limit(max(1, min(limit, 5000)))
+            .limit(limit)
             .getInfo()["features"]
         )
     except Exception as exc:  # noqa: BLE001
@@ -955,7 +1140,7 @@ async def gee_timeseries(
     date_start: str = "",
     date_end: str = "",
     sensor: str = "sentinel2",
-    index: str = "ndvi",
+    index: str = "",
     band: str = "",
     max_cloud_cover: float | None = 30.0,
     mask_clouds: bool = True,
@@ -963,11 +1148,13 @@ async def gee_timeseries(
     limit: int = 500,
     region: str = "",
     region_filter: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     """Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena,
     calculada en Google. Devuelve una tabla pequeña (fecha, valor): ideal para tendencias de
     vegetación o agua sin descargar imágenes. Área: `bbox` o `region`/`region_filter` (polígono de
-    un archivo). `scale` en metros (0 = 10x la resolución nativa)."""
+    un archivo). `index` vacío y sin `band` = NDVI en ópticos. `scale` en metros (0 = 10x la resolución nativa).
+    `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING."""
     return await asyncio.to_thread(
         _timeseries_impl,
         bbox,
@@ -982,6 +1169,7 @@ async def gee_timeseries(
         limit,
         region,
         region_filter,
+        orbit_pass,
     )
 
 
@@ -998,6 +1186,8 @@ def _script_impl(
     scale: float,
     region: str = "",
     region_filter: str = "",
+    lang: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
     """Genera el codigo equivalente sin tocar Google (no requiere sesion)."""
     err = _check_dates(date_start, date_end)
@@ -1006,10 +1196,19 @@ def _script_impl(
     r, err = _resolve_region(bbox, region, region_filter)
     if err:
         return {"error": err}
+    sensor = gee_recipes.normalize_sensor(sensor)
     p, err = _preset(sensor)
     if err:
         return {"error": err}
-    index = (index or "").strip().lower()
+    orbit_pass, err = _check_orbit(orbit_pass)
+    if err:
+        return {"error": err}
+    if reducer not in REDUCERS:
+        return {"error": f"reducer debe ser uno de {REDUCERS}."}
+    lang = (lang or "").strip().lower()
+    if lang and lang not in ("py", "js", "both", "python", "javascript", "ambos"):
+        return {"error": "lang debe ser py, js o both."}
+    index = _default_index(p, index, bands)
     _, err = _bands_for(p, index, bands)
     if err:
         return {"error": err}
@@ -1025,14 +1224,20 @@ def _script_impl(
         scale,
         region,
         region_filter,
+        orbit_pass,
     )
-    recipe = _save_recipe(spec, r)
+    recipe = _save_recipe(spec, r, lang)
     name = recipe["name"] if recipe else ""
+    try:
+        codes = _codes(spec, r, name, lang)
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[gee] gee_script no pudo generar el codigo: {exc}")
+        return {"error": str(exc)}
     return {
-        "js": gee_recipes.to_js(spec, r["geometry"], name),
-        "python": gee_recipes.to_py(spec, r["geometry"], gee_auth.project_id(), name),
+        **codes,
         "recipe": name,
         "files": recipe,
+        "lang": "both" if lang == "both" else (lang or gee_recipes.script_lang()),
     }
 
 
@@ -1042,7 +1247,7 @@ async def gee_script(
     date_start: str = "",
     date_end: str = "",
     sensor: str = "sentinel2",
-    index: str = "ndvi",
+    index: str = "",
     bands: list[str] | None = None,
     reducer: str = "median",
     max_cloud_cover: float | None = 30.0,
@@ -1050,9 +1255,12 @@ async def gee_script(
     scale: float = 0.0,
     region: str = "",
     region_filter: str = "",
+    lang: str = "",
+    orbit_pass: str = "",
 ) -> dict[str, Any]:
-    """Devuelve el código equivalente del análisis (JavaScript para pegar en el Code Editor de GEE y
-    Python con earthengine-api) y lo guarda como receta. No ejecuta nada en Google."""
+    """Devuelve el código equivalente del análisis y lo guarda (una sola vez, indexado). `lang`: 'py'
+    (Python con earthengine-api), 'js' (Code Editor de GEE) o 'both'; vacío = la preferencia del usuario
+    (WebUI → GEE → Código). No ejecuta nada en Google."""
     return await asyncio.to_thread(
         _script_impl,
         bbox,
@@ -1067,6 +1275,8 @@ async def gee_script(
         scale,
         region,
         region_filter,
+        lang,
+        orbit_pass,
     )
 
 
@@ -1122,5 +1332,60 @@ async def gee_task_status(task_id: str) -> dict[str, Any]:
     return await asyncio.to_thread(_task_status_impl, task_id)
 
 
+def _preload_native() -> None:
+    """Importa en el hilo principal las librerias con extensiones C (numpy/shapely/geopandas/ee).
+
+    Con transporte stdio, importarlas por primera vez desde el hilo de `asyncio.to_thread` (lo que hacia
+    `load_region` al recibir un `region=`) dejaba la carga de la DLL colgada para siempre: gee_composite
+    no respondia nunca aunque `gee_status` si. Importadas aqui, las herramientas solo reutilizan el modulo."""
+    for mod in (
+        "numpy",
+        "shapely.geometry",
+        "shapely.ops",
+        "pandas",
+        "pyproj",
+        "pyogrio",
+        "pyogrio.raw",
+        "geopandas",
+        "ee",
+    ):
+        try:
+            __import__(mod)
+        except Exception as exc:  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
+            log.warning(f"[gee] no se pudo precargar {mod}: {exc}")
+    try:
+        __import__("fiona")  # motor alternativo de geopandas (si esta instalado)
+    except Exception:  # noqa: BLE001
+        pass
+    # `gpd.read_file` importa perezoso sus drivers: una lectura de prueba aqui evita que ocurra por
+    # primera vez dentro de asyncio.to_thread (mismo cuelgue de DLL).
+    try:
+        import json as _json
+        import tempfile
+
+        import geopandas as gpd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = os.path.join(tmp, "probe.geojson")
+            with open(probe, "w", encoding="utf-8") as fh:
+                _json.dump(
+                    {
+                        "type": "FeatureCollection",
+                        "features": [
+                            {
+                                "type": "Feature",
+                                "properties": {},
+                                "geometry": {"type": "Point", "coordinates": [0, 0]},
+                            }
+                        ],
+                    },
+                    fh,
+                )
+            gpd.read_file(probe)
+    except Exception as exc:  # noqa: BLE001
+        log.warning(f"[gee] no se pudo precargar la lectura de vectores: {exc}")
+
+
 if __name__ == "__main__":
+    _preload_native()
     mcp.run()

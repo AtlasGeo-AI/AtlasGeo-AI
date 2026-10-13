@@ -26,14 +26,96 @@ Usage (claude_desktop_config.json):
 The token can also be passed as a second argument instead of the env var, but
 the env var keeps it out of the process list.
 """
+import http.client
 import json
 import os
+import re
 import socket
 import sys
 import urllib.error
 import urllib.request
 
 PROTOCOL_VERSION_FALLBACK = "2025-06-18"
+
+# Politica del proyecto: Obsidian es una fuente EXTERNA de SOLO LECTURA. Por defecto el puente
+# bloquea las herramientas que escriben y las rutas que salen de la carpeta conectada.
+# OBSIDIAN_ALLOW_WRITE=1 desactiva el bloqueo de escritura (uso consciente del usuario).
+_WRITE_VERBS = {
+    "write", "create", "delete", "remove", "append", "prepend", "patch", "move", "rename", "edit",
+    "update", "replace", "insert", "set", "put", "post", "save", "add", "modify", "overwrite",
+    "trash", "archive", "touch", "mkdir", "copy", "duplicate", "clear", "truncate", "merge",
+    "upsert", "execute", "run", "exec", "command", "format", "toggle",
+}
+_PATH_KEY_RE = re.compile(r"(path|file|folder|dir|note|source|dest|target|from|to)", re.IGNORECASE)
+
+
+def allow_write():
+    return os.environ.get("OBSIDIAN_ALLOW_WRITE", "").strip().lower() in ("1", "true", "yes", "si")
+
+
+def tool_tokens(name):
+    """Palabras de un nombre de herramienta (snake_case, kebab-case y camelCase)."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(name))
+    return {t for t in re.split(r"[^A-Za-z0-9]+", spaced.lower()) if t}
+
+
+def is_write_tool(name):
+    return bool(tool_tokens(name) & _WRITE_VERBS)
+
+
+def escapes_vault(value):
+    """True si una ruta de argumento sale de la carpeta conectada (absoluta, con .. o con unidad)."""
+    if not isinstance(value, str) or not value:
+        return False
+    v = value.replace("\\", "/")
+    if v.startswith("/") or re.match(r"^[A-Za-z]:", v) or v.startswith("~"):
+        return True
+    return any(seg == ".." for seg in v.split("/"))
+
+
+def bad_path_argument(arguments, _key=""):
+    """Devuelve la clave del primer argumento de ruta que sale de la carpeta conectada, o None."""
+    if isinstance(arguments, dict):
+        for k, v in arguments.items():
+            found = bad_path_argument(v, str(k))
+            if found:
+                return found
+    elif isinstance(arguments, (list, tuple)):
+        for v in arguments:
+            found = bad_path_argument(v, _key)
+            if found:
+                return found
+    elif isinstance(arguments, str) and _PATH_KEY_RE.search(_key) and escapes_vault(arguments):
+        return _key
+    return None
+
+
+def guard_request(message):
+    """Mensaje de rechazo (str) si la peticion viola la politica de solo lectura, o None."""
+    if message.get("method") != "tools/call":
+        return None
+    params = message.get("params")
+    if not isinstance(params, dict):
+        return None
+    name = params.get("name", "")
+    if not allow_write() and is_write_tool(name):
+        return (f"Herramienta '{name}' bloqueada: Obsidian esta conectado en SOLO LECTURA. "
+                "No se pueden crear/modificar/borrar notas desde Atlas.")
+    key = bad_path_argument(params.get("arguments"))
+    if key:
+        return f"Argumento '{key}' rechazado: la ruta sale de la carpeta de Obsidian conectada."
+    return None
+
+
+def filter_tools_list(response):
+    """Quita de tools/list las herramientas de escritura (modo solo lectura)."""
+    if allow_write() or not isinstance(response, dict):
+        return response
+    result = response.get("result")
+    tools = result.get("tools") if isinstance(result, dict) else None
+    if isinstance(tools, list):
+        result["tools"] = [t for t in tools if not (isinstance(t, dict) and is_write_tool(t.get("name", "")))]
+    return response
 
 
 def log(msg):
@@ -54,7 +136,7 @@ def friendly_post_error(err, url):
     que el cerebro de Obsidian está caído o desconectado y cómo reconectarlo.
     """
     reason = getattr(err, "reason", None)
-    if isinstance(reason, (TimeoutError, socket.timeout)):
+    if isinstance(err, (TimeoutError, socket.timeout)) or isinstance(reason, (TimeoutError, socket.timeout)):
         return (
             f"Cerebro Obsidian NO RESPONDE a tiempo ({url}). Obsidian puede "
             f"estar congelado. Pide al usuario que verifique la app."
@@ -128,10 +210,23 @@ def main():
             log(f"skipping non-JSON line: {line[:80]}")
             continue
 
-        is_request = "id" in message and message["id"] is not None
+        if not isinstance(message, dict):
+            # JSON valido pero no es un mensaje JSON-RPC (numero, lista, null): se ignora sin caerse.
+            log(f"skipping non-object message: {line[:80]}")
+            continue
+
+        is_request = message.get("id") is not None
+        denied = guard_request(message)
+        if denied:
+            log(f"blocked: {denied}")
+            if is_request:
+                emit_error(message["id"], -32001, denied)
+            continue
         try:
             status, raw = post(message)
-        except urllib.error.URLError as err:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as err:
+            # OSError/HTTPException cubren timeouts de lectura y conexiones cortadas a mitad de respuesta,
+            # que NO son URLError y antes mataban el puente entero.
             log(f"POST failed: {err}")
             if is_request:
                 emit_error(message["id"], -32000, friendly_post_error(err, url))
@@ -149,12 +244,18 @@ def main():
         except (json.JSONDecodeError, UnicodeDecodeError):
             emit_error(message["id"], -32000, f"non-JSON response (HTTP {status})")
             continue
+        if not isinstance(response, dict):
+            emit_error(message["id"], -32000, f"unexpected response shape (HTTP {status})")
+            continue
 
         if message.get("method") == "initialize":
-            result = response.get("result") or {}
+            result = response.get("result")
+            result = result if isinstance(result, dict) else {}
             negotiated_version["value"] = result.get("protocolVersion") or PROTOCOL_VERSION_FALLBACK
             log(f"initialized, protocol={negotiated_version['value']}")
 
+        if message.get("method") == "tools/list":
+            response = filter_tools_list(response)
         sys.stdout.write(json.dumps(response) + "\n")
         sys.stdout.flush()
 

@@ -16,7 +16,8 @@ from typing import Any
 
 import numpy as np
 
-NODATA = -9999.0
+from atlas_ai.builtin_mcps.lidar.pdal_cli import NODATA  # valor «sin dato» único del módulo (ver pdal_cli)
+
 MAX_COMPONENT_CELLS = 3_000_000       # huecos mayores (bosque entero): se dejan, el TIN ya es suave ahí
 
 
@@ -75,7 +76,9 @@ def clean_object_traces(dem: np.ndarray, count: np.ndarray, res: float, nodata: 
     from scipy import ndimage as ndi
 
     dem = np.asarray(dem)
-    valid = dem != nodata
+    if not (res > 0 and np.isfinite(res)):          # resolución inválida: no se toca el MDT (evita dividir por cero)
+        return dem.astype(np.float32), {"filled_pct": 0.0, "changed_pct": 0.0, "objects": 0, "skipped_hills": 0}
+    valid = (dem != nodata) & np.isfinite(dem)       # NaN (nodata declarado como NaN) tampoco es dato
     if not valid.any():
         return dem.astype(np.float32), {"filled_pct": 0.0, "changed_pct": 0.0, "objects": 0, "skipped_hills": 0}
     dist = ndi.distance_transform_edt(count <= 0) * res           # distancia al punto de suelo más cercano

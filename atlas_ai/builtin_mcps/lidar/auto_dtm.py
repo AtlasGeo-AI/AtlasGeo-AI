@@ -61,7 +61,7 @@ def _thin_file(path: str, cell: float, x0: float, y0: float) -> None:
     """Adelgaza un archivo de tesela en el sitio (quita duplicados entre bloques) si aún sobra redundancia."""
     import laspy
 
-    las = laspy.read(path)
+    las = pdal_cli.read_las(path)
     n = len(las.points)
     if n < 1000:
         return
@@ -78,7 +78,7 @@ def _read_window(path: str, bbox: list[float], progress: Progress, span: tuple[i
     import laspy
 
     minx, miny, maxx, maxy = bbox
-    with laspy.open(path) as reader:
+    with pdal_cli.open_las(path) as reader:
         h = reader.header
         total = max(int(h.point_count), 1)
         ox, oy = float(h.mins[0]), float(h.mins[1])
@@ -339,7 +339,7 @@ def _read_ground(path: str):
 
     if not os.path.isfile(path):
         return np.empty(0), np.empty(0), np.empty(0)
-    las = laspy.read(path)
+    las = pdal_cli.read_las(path)
     return np.asarray(las.x), np.asarray(las.y), np.asarray(las.z)
 
 
@@ -421,7 +421,7 @@ def auto_window(input_path: str, side: float = 250.0, progress: Progress = _noop
     """Ventana de calibración automática: en UNA pasada cuenta puntos en el centro y los cuartos de la nube y elige la primera con datos."""
     import laspy
 
-    with laspy.open(input_path) as r:
+    with pdal_cli.open_las(input_path) as r:
         h = r.header
         mn, mx, total = h.mins, h.maxs, max(int(h.point_count), 1)
         cx, cy = (mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2
@@ -466,7 +466,7 @@ def grid_origin(input_path: str, resolution: float) -> tuple[float, float]:
     celdas exactas, así se pueden unir en un mosaico sin costuras ni remuestreo."""
     import laspy
 
-    with laspy.open(input_path) as r:
+    with pdal_cli.open_las(input_path) as r:
         mn, mx = r.header.mins, r.header.maxs
     return (math.floor(mn[0] / resolution) * resolution, math.ceil(mx[1] / resolution) * resolution)
 
@@ -700,7 +700,7 @@ def _split_tiles(input_path: str, tmp: str, progress: Progress, span: tuple[int,
     """Reparte la nube en teselas con margen en UNA pasada (RAM acotada). Devuelve [(core_bbox, path|None)]."""
     import laspy
 
-    with laspy.open(input_path) as r:
+    with pdal_cli.open_las(input_path) as r:
         h = r.header
         total = int(h.point_count)
         mn, mx = h.mins, h.maxs
@@ -923,7 +923,7 @@ def run_auto_dtm(input_path: str, output_path: str, resolution: float = 1.0, par
             return {"error": "Ninguna tesela produjo suelo. Revisa la calibración o la clasificación."}
         gx, gy, gz = np.concatenate(gx_all), np.concatenate(gy_all), np.concatenate(gz_all)
         _pct(progress, (84, 84), 0, f"{len(gx):,} puntos de suelo limpios · construyendo la malla TIN (PDAL)…")
-        with laspy.open(input_path) as r0:
+        with pdal_cli.open_las(input_path) as r0:
             src = r0.header
             hdr = laspy.LasHeader(version=src.version, point_format=src.point_format)
             hdr.scales = src.scales

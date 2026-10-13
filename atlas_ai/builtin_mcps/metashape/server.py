@@ -60,9 +60,11 @@ def _index_path() -> Path:
 
 def _load_index() -> dict[str, str]:
     try:
-        return json.loads(_index_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        data = json.loads(_index_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # ValueError cubre JSONDecodeError y UnicodeDecodeError
         return {}
+    # Un indice corrupto (lista, null...) no debe tumbar list_jobs/get_job_status.
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
 def _save_index(idx: dict[str, str]) -> None:
@@ -120,8 +122,13 @@ def _list_photos_impl(photos_dir: str) -> dict[str, Any]:
     d = Path(photos_dir)
     if not d.is_dir():
         return {"error": f"No existe la carpeta: {photos_dir}"}
-    files = [p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS]
-    total = sum(p.stat().st_size for p in files)
+    files = [p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS and p.is_file()]
+    total = 0
+    for p in files:
+        try:
+            total += p.stat().st_size
+        except OSError:  # foto borrada entre iterdir() y stat()
+            pass
     res: dict[str, Any] = {
         "photos_dir": photos_dir,
         "count": len(files),
@@ -157,6 +164,8 @@ def _start_impl(
         return info
     if info["count"] < 3:
         return {"error": info["warning"]}
+    if not str(output_dir or "").strip():
+        return {"error": "output_dir es obligatorio (una cadena vacia escribiria en el directorio de trabajo)."}
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name) or "proyecto"
     out = Path(output_dir).resolve()
     if Path(photos_dir).resolve() in out.parents or out == Path(photos_dir).resolve():
@@ -198,13 +207,23 @@ def _start_impl(
     )
     cmd = _runner(str(spec_path))
     logf = (job_dir / "worker.log").open("a", encoding="utf-8")
-    proc = subprocess.Popen(
-        cmd,
-        stdout=logf,
-        stderr=subprocess.STDOUT,
-        cwd=str(job_dir),
-        creationflags=_creationflags(),
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=logf,
+            stderr=subprocess.STDOUT,
+            cwd=str(job_dir),
+            creationflags=_creationflags(),
+        )
+    except OSError as exc:  # interprete/exe inexistente o sin permisos: el job no debe quedar "running"
+        logf.close()
+        (job_dir / "progress.json").write_text(
+            json.dumps({"state": "error", "stage": "", "percent": 0.0, "products": {}, "message": "no arranco",
+                        "error": f"no se pudo lanzar Metashape ({cmd[0]}): {exc}", "updated_at": time.time()}),
+            encoding="utf-8",
+        )
+        return {"error": f"No se pudo lanzar Metashape con '{cmd[0]}': {exc}. Revisa METASHAPE_PYTHON_PATH/METASHAPE_EXE."}
+    logf.close()  # el hijo ya heredo el descriptor; no se filtra el manejador en el servidor
     _PROCS[job_id] = proc
     (job_dir / "pid").write_text(str(proc.pid), encoding="utf-8")
     idx = _load_index()
@@ -229,10 +248,12 @@ def _status_impl(job_id: str) -> dict[str, Any]:
     jd = Path(job_dir)
     try:
         data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {"job_id": job_id, "state": "unknown", "error": "sin progress.json"}
+    if not isinstance(data, dict):
+        return {"job_id": job_id, "state": "unknown", "error": "progress.json corrupto"}
     proc = _PROCS.get(job_id)
-    if data["state"] == "running":
+    if data.get("state") == "running":
         exited = proc is not None and proc.poll() is not None
         stale = time.time() - float(data.get("updated_at", 0)) > _STALL_SECONDS
         if exited:
@@ -262,6 +283,12 @@ def _cancel_impl(job_id: str) -> dict[str, Any]:
     if not job_dir:
         return {"error": f"job '{job_id}' desconocido"}
     jd = Path(job_dir)
+    try:
+        data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
     proc = _PROCS.get(job_id)
     pid = proc.pid if proc else None
     if pid is None:
@@ -269,6 +296,11 @@ def _cancel_impl(job_id: str) -> dict[str, Any]:
             pid = int((jd / "pid").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pid = None
+    # Un job ya terminado/cancelado no se mata: su PID pudo reciclarse para otro proceso del usuario.
+    if data.get("state") != "running" or (proc is not None and proc.poll() is not None):
+        pid = None
+    if pid is not None and pid <= 0:
+        pid = None
     if pid is not None:
         try:
             if os.name == "nt":
@@ -281,10 +313,6 @@ def _cancel_impl(job_id: str) -> dict[str, Any]:
                 os.kill(pid, signal.SIGTERM)
         except OSError as exc:
             log.warning(f"[metashape] no se pudo terminar {pid}: {exc}")
-    try:
-        data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        data = {}
     if data.get("state") == "running":
         data.update(
             state="cancelled",
