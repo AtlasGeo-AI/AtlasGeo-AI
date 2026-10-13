@@ -76,7 +76,7 @@ def status() -> dict[str, Any]:
     project = project_id()
     verified = bool(cfg.get("verified")) and cfg.get("verified_project") == project and bool(project)
     if not has_pkg:
-        step = "Instala earthengine-api: uv pip install \"earthengine-api>=1.0\"."
+        step = "Falta un componente de Atlas (earthengine-api): actualiza o reinstala Atlas con `uv pip install -e .`."
     elif not logged:
         step = "Inicia sesion con Google: boton «Conectar con Google» en la WebUI o `atlas-ai gee login`."
     elif not project:
