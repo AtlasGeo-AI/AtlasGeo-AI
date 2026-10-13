@@ -18,10 +18,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import warnings
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -56,17 +58,35 @@ def brain_base_dir() -> Path:
 # Modo (development | production)
 # ---------------------------------------------------------------------------
 
+_legacy_memory_warned = False
+
+
+def _warn_legacy_memory_env() -> None:
+    """La variable `MEMORY` es un nombre demasiado generico para el entorno: avisa una sola vez."""
+    global _legacy_memory_warned
+    if not _legacy_memory_warned:
+        _legacy_memory_warned = True
+        warnings.warn("la variable de entorno MEMORY esta obsoleta; usa ATLAS_MEMORY",
+                      DeprecationWarning, stacklevel=3)
+
+
 def get_mode() -> str:
     """Modo de guardado: 'development' (default en repo dev) o 'production' (default distribuido).
 
-    Prioridad: env MEMORY (alias: learning=production) > env ATLAS_AI_MODE >
-    atlas_config.json brains.mode > fallback según entorno.
+    Prioridad: env ATLAS_MEMORY (alias: learning=production; `MEMORY` se acepta pero esta
+    obsoleto) > env ATLAS_AI_MODE > atlas_config.json brains.mode > fallback según entorno.
     - development: lo aprendido se guarda en el cerebro BASE (se entrena).
     - production : el cerebro BASE es solo lectura; todo va al APRENDIZAJE.
     """
     from atlas_ai.paths import is_development_repo
 
-    env = os.getenv("MEMORY", "").strip().lower() or os.getenv("ATLAS_AI_MODE", "").strip().lower()
+    env = os.getenv("ATLAS_MEMORY", "").strip().lower()
+    if not env:
+        legacy = os.getenv("MEMORY", "").strip().lower()
+        if legacy:
+            _warn_legacy_memory_env()
+            env = legacy
+    env = env or os.getenv("ATLAS_AI_MODE", "").strip().lower()
     if env in ("learning", "prod", "production"):
         return "production"
     if env in ("dev", "development"):
@@ -98,7 +118,7 @@ def set_mode(mode: str) -> dict[str, Any]:
     elif mode in ("dev", "development"):
         mode = "development"
     else:
-        return {"estado": "modo_invalido", "valido": ["development", "learning"]}
+        return {"estado": "modo_invalido", "valido": ["development", "production"]}
     cfg = AtlasConfig()
     data = cfg.load()
     data.setdefault("brains", {"base": "", "learning": ""})
@@ -114,19 +134,6 @@ def writable_brain() -> str:
     return "base" if get_mode() == "development" else "learning"
 
 
-def learning_enabled() -> bool:
-    """Compat: en production el aprendizaje SIEMPRE está activo. En development
-    se guarda en el BASE (el aprendizaje no aplica)."""
-    return get_mode() == "production"
-
-
-def set_learning_enabled(enabled: bool) -> dict[str, Any]:
-    """Compat: delegamos en el modo (dev = guarda en base, prod = guarda en learning)."""
-    if enabled:
-        return set_mode("production")
-    return set_mode("development")
-
-
 # ---------------------------------------------------------------------------
 # Estructura
 # ---------------------------------------------------------------------------
@@ -134,7 +141,9 @@ def set_learning_enabled(enabled: bool) -> dict[str, Any]:
 def _brain_subdirs(brain: str) -> dict[str, Path]:
     root = brain_base_dir() if brain == "base" else brain_learning_dir()
     subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
-    return {n: root / n for n, _ in subs}
+    # Claves normalizadas en minusculas ("scripts"): BASE usa nombres con mayuscula en disco
+    # ("Scripts") y indexar por el nombre real provocaba KeyError en modo development.
+    return {n.lower(): root / n for n, _ in subs}
 
 
 def _brain_scripts_dir(brain: str) -> Path:
@@ -222,7 +231,7 @@ def _save_script(brain: str, script_id: str, src: Path, metadata: dict[str, Any]
     safe_id = _safe_id(script_id)
     dest_dir = _brain_scripts_dir(brain)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{safe_id}.py"
+    dest = dest_dir / f"{safe_id}{src.suffix if src.suffix.lower() in ('.py', '.js') else '.py'}"
     if src.exists():
         shutil.copy2(src, dest)
     meta = dict(metadata or {})
@@ -232,25 +241,6 @@ def _save_script(brain: str, script_id: str, src: Path, metadata: dict[str, Any]
     meta.setdefault("guardado", datetime.now().isoformat(timespec="seconds"))
     index = _register_script_index(brain, safe_id, str(dest), meta)
     return {"estado": "guardado", "cerebro": brain, "script_id": safe_id, "destino": str(dest), "indice": index}
-
-
-def promote_script(
-    script_id: str,
-    path: str | Path,
-    metadata: dict[str, Any] | None = None,
-    *,
-    yes: bool = False,
-) -> dict[str, Any]:
-    """Guarda un script validado en el cerebro de escritura según el modo.
-
-    development -> cerebro BASE (se entrena el conocimiento versionado).
-    production  -> cerebro APRENDIZAJE (el BASE es solo lectura).
-    """
-    src = Path(path)
-    if not src.exists():
-        return {"estado": "no_encontrado", "path": str(src)}
-    brain = writable_brain()
-    return _save_script(brain, script_id, src, metadata)
 
 
 def register_validated(
@@ -276,13 +266,20 @@ def _register_script_index(brain: str, script_id: str, path: str, meta: dict[str
     if index_path.exists():
         try:
             data = json.loads(index_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError:
+            # No se descarta en silencio: se conserva el original para poder recuperarlo.
+            with contextlib.suppress(OSError):
+                os.replace(index_path, index_path.with_name(index_path.name + ".corrupt"))
+            data = {}
+        except OSError:
+            data = {}
+        if not isinstance(data, dict):
             data = {}
     data[script_id] = meta
     index_path.parent.mkdir(parents=True, exist_ok=True)
-    index_path.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
+    tmp = index_path.with_name(index_path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, index_path)
     return str(index_path)
 
 
@@ -297,123 +294,6 @@ def list_scripts(brain: str | None = None) -> dict[str, dict[str, Any]]:
     except (json.JSONDecodeError, OSError):
         return {}
     return data if isinstance(data, dict) else {}
-
-
-# ---------------------------------------------------------------------------
-# Búsqueda y lectura de notas en el cerebro (buscar_en_cerebro / leer_nota_cerebro)
-# ---------------------------------------------------------------------------
-
-def _brain_files(brain: str) -> list[Path]:
-    """Notas .md del cerebro indicado (recursivo, excluye _indice_*)."""
-    root = brain_base_dir() if brain == "base" else brain_learning_dir()
-    if not root.exists():
-        return []
-    return [
-        p for p in root.rglob("*.md")
-        if p.is_file() and not p.name.startswith("_indice_")
-    ]
-
-
-def _score_note(path: Path, query_tokens: list[str]) -> tuple[int, str]:
-    """Puntuación simple: coincidencias en nombre (x2) y en contenido."""
-    try:
-        content = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        content = ""
-    title = path.stem.lower()
-    score = 0
-    for tok in query_tokens:
-        if tok in title:
-            score += 2
-        score += content.lower().count(tok)
-    # Extracto: primera línea relevante que contenga un token.
-    snippet = ""
-    for line in content.splitlines():
-        if any(tok in line.lower() for tok in query_tokens):
-            snippet = line.strip()[:200]
-            break
-    return score, snippet
-
-
-def search_brain(
-    query: str,
-    brain: str | None = None,
-    limit: int = 10,
-) -> dict[str, Any]:
-    """Busca notas por palabras clave en el/los cerebro(s).
-
-    Devuelve SOLO títulos y extractos (eficiencia de contexto): el LLM no recibe
-    el contenido completo de golpe, solo lo que localiza la búsqueda.
-    """
-    brain = brain or "ambos"
-    tokens = [t.lower() for t in re.findall(r"\w+", query) if len(t) >= 3]
-    targets: list[str] = ["base", "learning"] if brain == "ambos" else [brain]
-    results: list[dict[str, Any]] = []
-    for b in targets:
-        for p in _brain_files(b):
-            score, snippet = _score_note(p, tokens)
-            if score > 0:
-                rel = p.relative_to(brain_base_dir() if b == "base" else brain_learning_dir())
-                results.append({
-                    "cerebro": b,
-                    "nota": str(rel.with_suffix("")),
-                    "titulo": p.stem,
-                    "extracto": snippet,
-                    "score": score,
-                })
-    results.sort(key=lambda r: r["score"], reverse=True)
-    return {"consulta": query, "resultados": results[:limit], "total": len(results)}
-
-
-def read_note(
-    nota: str,
-    brain: str | None = None,
-) -> dict[str, Any]:
-    """Lee el contenido COMPLETO de una nota concreta del cerebro.
-
-    Solo se llama después de que buscar_en_cerebro localizó la nota exacta:
-    trae únicamente la(s) nota(s) estrictamente relevante(s).
-    """
-    brain = brain or "ambos"
-    targets: list[str] = ["base", "learning"] if brain == "ambos" else [brain]
-    name = nota.strip().lstrip("/\\")
-    for b in targets:
-        root = brain_base_dir() if b == "base" else brain_learning_dir()
-        for p in _brain_files(b):
-            rel = p.relative_to(root)
-            if rel.with_suffix("").as_posix() == name or p.stem == name or rel.as_posix() == name:
-                try:
-                    content = p.read_text(encoding="utf-8")
-                except (OSError, UnicodeDecodeError) as exc:
-                    return {"estado": "error_leer", "nota": name, "detalle": str(exc)}
-                return {
-                    "estado": "encontrada",
-                    "cerebro": b,
-                    "nota": rel.with_suffix("").as_posix(),
-                    "ruta": str(p),
-                    "contenido": content,
-                }
-    return {"estado": "no_encontrada", "nota": name,
-            "aviso": "Busca primero con buscar_en_cerebro para localizar la nota exacta."}
-
-
-def list_brain_notes(brain: str | None = None) -> dict[str, list[str]]:
-    """Lista las notas de cada cerebro (títulos), útil como índice ligero."""
-    brain = brain or "ambos"
-    targets: list[str] = ["base", "learning"] if brain == "ambos" else [brain]
-    out: dict[str, list[str]] = {}
-    for b in targets:
-        root = brain_base_dir() if b == "base" else brain_learning_dir()
-        out[b] = sorted(
-            p.relative_to(root).with_suffix("").as_posix()
-            for p in _brain_files(b)
-        )
-    return out
-
-
-def list_learning_scripts() -> dict[str, dict[str, Any]]:
-    """Compat: scripts del cerebro de APRENDIZAJE."""
-    return list_scripts("learning")
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +349,10 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
     return {"estado": "exportado", "destino": str(dest), "archivos": sum(1 for _ in base.rglob("*") if _.is_file())}
 
 
+_IMPORT_MAX_MEMBER = 100 * 1024 * 1024
+_IMPORT_MAX_TOTAL = 1024 * 1024 * 1024
+
+
 def import_brain(src: str | Path) -> dict[str, Any]:
     """Importa un cerebro BASE entrenado (.zip) a este entorno.
 
@@ -483,24 +367,62 @@ def import_brain(src: str | Path) -> dict[str, Any]:
 
     ensure_brains()
     base = brain_base_dir()
+    base_resolved = base.resolve()
     imported = 0
+    rejected: list[str] = []
+    total = 0
     with zipfile.ZipFile(src) as zf:
         from atlas_ai.brain import base_root
 
-        for member in zf.namelist():
-            name = Path(member)
+        for info in zf.infolist():
+            member = info.filename
+            if member.endswith("/"):
+                continue
+            # Anti zip-slip: nada de rutas absolutas, unidades ni componentes "..".
+            posix = member.replace("\\", "/")
+            name = Path(posix)
+            if (
+                posix.startswith("/")
+                or name.is_absolute()
+                or name.drive
+                or ".." in posix.split("/")
+            ):
+                rejected.append(member)
+                continue
+            total += info.file_size
+            if info.file_size > _IMPORT_MAX_MEMBER or total > _IMPORT_MAX_TOTAL:
+                rejected.append(member)
+                continue
             if name.parts and name.parts[0] == "graph" and name.suffix == ".jsonl":
                 target = base_root() / name.name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(zf.read(member))
                 imported += 1
                 continue
-            if name.suffix in ("", ".md", ".json", ".py", ".txt") and not member.endswith("/"):
-                target = base / name
+            if name.suffix in ("", ".md", ".json", ".py", ".txt"):
+                target = (base / name).resolve()
+                if not target.is_relative_to(base_resolved):
+                    rejected.append(member)
+                    continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(zf.read(member))
                 imported += 1
+    if rejected:
+        return {"estado": "importado", "origen": str(src), "archivos": imported,
+                "rechazados": rejected[:20], "aviso": f"{len(rejected)} miembro(s) rechazado(s) por ruta insegura o tamaño"}
     return {"estado": "importado", "origen": str(src), "archivos": imported}
+
+
+def drop_legacy_external_notes() -> list[str]:
+    """Quita de la config la clave `external_notes` (fuente "conectar notas", retirada) y devuelve
+    las rutas que tenia para que el usuario pueda importarlas con `brains import-obsidian`."""
+    cfg = AtlasConfig()
+    data = cfg.load()
+    legacy = [str(p) for p in data.get("external_notes") or []]
+    if "external_notes" in data:
+        data.pop("external_notes", None)
+        cfg.save(data)
+    return legacy
 
 
 def status() -> dict[str, Any]:
@@ -516,10 +438,9 @@ def status() -> dict[str, Any]:
     graph: dict[str, Any] = {}
     try:
         from atlas_ai.brain import get_brain
-        from atlas_ai.brain.external import connected
 
         st = get_brain().stats()
-        graph = {"aprendizaje": st["learning"]["nodes"], "base": st["base"]["nodes"], "notas_externas": connected()}
+        graph = {"aprendizaje": st["learning"]["nodes"], "base": st["base"]["nodes"]}
     except Exception:  # noqa: BLE001
         pass
     return {
@@ -546,13 +467,9 @@ __all__ = [
     "brain_base_dir",
     "ensure_brains",
     "status",
-    "promote_script",
     "register_validated",
     "list_scripts",
-    "list_learning_scripts",
     "config_brains",
-    "learning_enabled",
-    "set_learning_enabled",
     "get_mode",
     "set_mode",
     "writable_brain",

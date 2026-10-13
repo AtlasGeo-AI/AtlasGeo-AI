@@ -22,18 +22,24 @@ SOURCE_TYPES: dict[str, list[str]] = {
     "memoria": ["lesson", "error", "note", "concept"],
     "docs": ["doc", "note"],
     "skills": ["skill"],
-    "learning": [],
-    "external": [],
+    # "learning" NO es una familia de tipos sino un selector de origen:
+    #   learning -> restringe la busqueda a la capa APRENDIZAJE (sin BASE); sin otras fuentes, todos los tipos.
+    "learning": ["script", "job", "report", "lesson", "error", "note", "concept", "doc", "skill"],
 }
+# Fuentes que se consultan cuando `sources` no se indica.
+DEFAULT_SOURCES = ("scripts", "logs", "memoria", "docs", "skills")
+_ORIGIN_SOURCES = ("learning",)
 
 
 def learn_installed(kind: str, name: str, *, source: str = "", description: str = "", body: str = "") -> str | None:
     """Registra un MCP o una skill instalados como nodo del cerebro."""
     with contextlib.suppress(Exception):
         from atlas_ai.brain import get_brain
+        from atlas_ai.brain.store import slugify
 
+        # MISMO slugify que skill_kb/learn_script: "my-skill" y "my_skill" no deben ser dos nodos.
         node = get_brain().add(
-            kind, name, node_id=f"{kind}:{name.lower()}", summary=description or f"{kind} instalado",
+            kind, name, node_id=f"{kind}:{slugify(name)}", summary=description or f"{kind} instalado",
             body=body or f"{kind} '{name}' instalado desde {source or 'ruta local'}.",
             tags=[kind, "instalado"], source=source,
         )
@@ -42,25 +48,22 @@ def learn_installed(kind: str, name: str, *, source: str = "", description: str 
 
 
 def search_memory_sync(query: str, sources: list[str] | None = None, limit: int = 10) -> list[dict[str, Any]]:
-    """search_memory sobre el cerebro: mismas fuentes logicas de antes, ahora nodos del grafo."""
+    """search_memory sobre el cerebro: mismas fuentes logicas de antes, ahora nodos del grafo.
+
+    `sources=None` busca en las familias de `DEFAULT_SOURCES` (capas BASE + APRENDIZAJE, SIN notas
+    externas). Una fuente desconocida lanza `ValueError` (antes se ignoraba y buscaba en todo)."""
     from atlas_ai.brain import get_brain
 
-    brain = get_brain()
-    wanted = sources or list(SOURCE_TYPES)
-    types: set[str] = set()
-    only_learning = False
-    for s in wanted:
-        if s == "learning":
-            only_learning = len(wanted) == 1
-            types.update(t for ts in SOURCE_TYPES.values() for t in ts)
-        else:
-            types.update(SOURCE_TYPES.get(s, []))
-    layers = ("learning",) if only_learning else ("learning", "base")
-    results = [] if wanted == ["external"] else brain.search(query, layers=layers, limit=limit, types=types or None)
-    if "external" in wanted or sources is None:
-        from atlas_ai.brain.external import search_external
-
-        results = sorted([*results, *search_external(query, limit=limit)], key=lambda n: -n["score"])[:limit]
+    wanted = list(sources) if sources else list(DEFAULT_SOURCES)
+    unknown = [s for s in wanted if s not in SOURCE_TYPES]
+    if unknown:
+        raise ValueError(f"fuentes desconocidas: {', '.join(map(str, unknown))} (validas: {', '.join(SOURCE_TYPES)})")
+    type_sources = [s for s in wanted if s not in _ORIGIN_SOURCES]
+    types: set[str] | None = {t for s in type_sources for t in SOURCE_TYPES[s]} or None
+    layers = ("learning",) if "learning" in wanted else ("learning", "base")
+    results: list[dict[str, Any]] = []
+    if type_sources or "learning" in wanted:
+        results = get_brain().search(query, layers=layers, limit=limit, types=types)
     return [
         {"source": n["type"], "layer": n["layer"], "id": n["id"], "path": n["id"], "title": n["title"],
          "snippet": (n.get("summary") or n.get("body", ""))[:200], "score": n["score"]}
