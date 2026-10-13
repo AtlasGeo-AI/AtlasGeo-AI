@@ -343,3 +343,7 @@ async def download_outputs(task_id: str, output_dir: str, odm_url: str = "") -> 
     names = res["names"]
     log.info(f"[odm] descargados {len(names)} archivos de la tarea {task_id} en {output_dir}")
     return {"task_id": task_id, "output_dir": output_dir, "files_extracted": len(names), "files": names}
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")
