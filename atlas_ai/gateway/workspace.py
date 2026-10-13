@@ -16,11 +16,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
 
+from atlas_ai.gateway import session as _session
 from atlas_ai.paths import repo_root, workspace_dir
 
 BASE_DIR = repo_root()
@@ -29,6 +32,7 @@ LEGACY_INDEX_DIR = workspace_dir()  # solo compat: lectura de workspaces viejos
 # Rastreo dentro de la propia carpeta del workspace (viaja con el proyecto).
 ATLAS_DIR = ".atlas"
 CATALOG_FILE = "catalog.json"
+WORKSPACE_FILE = "workspace.json"   # ajustes del proyecto que viajan con la carpeta (zona UTM, origen...)
 
 # Prioridad: un archivo entra en UNA sola categoría (la primera que coincida).
 CATEGORIES: dict[str, set[str]] = {
@@ -69,15 +73,45 @@ def _category_for(ext: str) -> str:
     return "otros"
 
 
-def scan_folder(root: Path) -> dict[str, list[dict[str, Any]]]:
-    """Escanea recursivamente la carpeta y clasifica cada archivo encontrado."""
-    import os
+ENV_SCAN_MAX_FILES = "ATLAS_WORKSPACE_SCAN_MAX_FILES"
+ENV_SCAN_MAX_DEPTH = "ATLAS_WORKSPACE_SCAN_MAX_DEPTH"
+DEFAULT_SCAN_MAX_FILES = 200_000
+DEFAULT_SCAN_MAX_DEPTH = 32
 
+
+def _env_int(name: str, default: int) -> int:
+    """Entero positivo del env; un valor mal escrito cae al default."""
+    try:
+        value = int((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def scan_folder_ex(root: Path) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+    """Escanea recursivamente la carpeta y clasifica cada archivo encontrado.
+
+    Con tope de archivos (ATLAS_WORKSPACE_SCAN_MAX_FILES) y de profundidad
+    (ATLAS_WORKSPACE_SCAN_MAX_DEPTH). Devuelve (catalogo, truncado)."""
+    max_files = _env_int(ENV_SCAN_MAX_FILES, DEFAULT_SCAN_MAX_FILES)
+    max_depth = _env_int(ENV_SCAN_MAX_DEPTH, DEFAULT_SCAN_MAX_DEPTH)
     root = root.resolve()
     catalog: dict[str, list[dict[str, Any]]] = {cat: [] for cat in CATEGORY_ORDER}
+    total = 0
+    truncated = False
     for dirpath, dirnames, filenames in os.walk(root, onerror=lambda _e: None):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
+        depth = 0 if Path(dirpath) == root else len(Path(dirpath).relative_to(root).parts)
+        if depth >= max_depth:
+            if dirnames:
+                truncated = True
+            dirnames[:] = []
+        else:
+            dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIRS]
         for fname in filenames:
+            if total >= max_files:
+                truncated = True
+                break
+            total += 1
             ext = Path(fname).suffix.lower()
             cat = _category_for(ext)
             fpath = Path(dirpath) / fname
@@ -87,9 +121,22 @@ def scan_folder(root: Path) -> dict[str, list[dict[str, Any]]]:
                 size = 0
             rel = str(fpath.relative_to(root))
             catalog[cat].append({"path": rel, "size": size})
+        if total >= max_files:
+            truncated = truncated or bool(dirnames)
+            break
     for cat in catalog:
         catalog[cat].sort(key=lambda f: f["path"])
-    return catalog
+    return catalog, truncated
+
+
+def scan_folder(root: Path) -> dict[str, list[dict[str, Any]]]:
+    """Escanea la carpeta (ver scan_folder_ex). Bloqueante: desde codigo async
+    usa `scan_folder_async`."""
+    return scan_folder_ex(root)[0]
+
+
+async def scan_folder_async(root: Path) -> dict[str, list[dict[str, Any]]]:
+    return await asyncio.to_thread(scan_folder, root)
 
 
 # ---------------------------------------------------------------------------
@@ -97,13 +144,82 @@ def scan_folder(root: Path) -> dict[str, list[dict[str, Any]]]:
 # ---------------------------------------------------------------------------
 
 
-def _config() -> dict[str, Any]:
-    try:
-        from atlas_ai.tools.config_store import AtlasConfig
+class UtmRequired(ValueError):
+    """Crear o registrar un workspace exige indicar su zona UTM de trabajo."""
 
-        return AtlasConfig().load()
-    except Exception:  # noqa: BLE001
+
+UTM_REQUIRED_MSG = ("La zona UTM de trabajo es obligatoria: indícala (ej. 18S o 17N, o un EPSG como 32718). "
+                    "En Perú: 17S, 18S o 19S.")
+
+
+def parse_utm(value: Any) -> dict[str, Any]:
+    """Normaliza la zona UTM (WGS84) que el usuario escribe. Acepta '18S', '18 sur', 'zona 19 norte',
+    '32718' o 'EPSG:32718'. En 'NN' + letra la letra es el HEMISFERIO (S = sur, N = norte), como se
+    usa en Peru. Devuelve {} si esta vacio; ValueError si no se entiende."""
+    raw = str(value or "").strip()
+    if not raw:
         return {}
+    t = re.sub(r"\s+", "", raw.lower().replace("epsg:", "").replace("zona", "").replace("utm", ""))
+    m = re.fullmatch(r"(32[67])(\d{2})", t)
+    if m:
+        hemi, zone = ("N" if m.group(1) == "326" else "S"), int(m.group(2))
+    else:
+        m = re.fullmatch(r"(\d{1,2})(s|sur|south|n|norte|north)", t)
+        if not m:
+            raise ValueError(
+                f"zona UTM no reconocida: '{raw}'. Usa por ejemplo 18S (sur), 17N (norte) o un EPSG como 32718."
+            )
+        zone, hemi = int(m.group(1)), ("S" if m.group(2).startswith("s") else "N")
+    if not 1 <= zone <= 60:
+        raise ValueError(f"la zona UTM debe estar entre 1 y 60 (recibido {zone})")
+    epsg = (32600 if hemi == "N" else 32700) + zone
+    return {"utm_zone": f"{zone}{hemi}", "epsg": epsg, "hemisphere": hemi, "zone": zone,
+            "crs": f"WGS 84 / UTM zone {zone}{hemi}"}
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Escritura atomica (tmp + replace) reutilizando el helper de config_store."""
+    from atlas_ai.tools.config_store import atomic_write_text
+
+    atomic_write_text(path, text)
+
+
+def _read_json_dict(path: Path) -> dict[str, Any] | None:
+    """JSON dict de `path`, o None si falta, esta cortado o no es un objeto."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def workspace_file(root: Path | str) -> Path:
+    return Path(root) / ATLAS_DIR / WORKSPACE_FILE
+
+
+def read_workspace_meta(root: Path | str) -> dict[str, Any]:
+    return _read_json_dict(workspace_file(root)) or {}
+
+
+def write_workspace_meta(root: Path | str, **fields: Any) -> dict[str, Any]:
+    """Mezcla `fields` en `.atlas/workspace.json` del workspace (lo crea si falta)."""
+    meta = read_workspace_meta(root)
+    meta.update({k: v for k, v in fields.items() if v is not None})
+    target = workspace_file(root)
+    _atomic_write(target, json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
+    return meta
+
+
+def set_workspace_utm(name: str, utm_zone: str) -> dict[str, Any]:
+    """Cambia (o con '' quita) la zona UTM de un workspace: archivo del proyecto + registro del perfil."""
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    info = parse_utm(utm_zone)
+    root = _workspace_root(name)
+    meta = write_workspace_meta(root, utm_zone=info.get("utm_zone", ""), epsg=info.get("epsg", ""),
+                                hemisphere=info.get("hemisphere", ""))
+    AtlasConfig().update_workspace_fields(name, utm_zone=info.get("utm_zone", ""), epsg=info.get("epsg", ""))
+    return {"workspace": name, **info, "file": str(workspace_file(root)), "meta": meta}
 
 
 def _workspace_root(name: str) -> Path:
@@ -132,7 +248,7 @@ def _counts(catalog: dict[str, list[dict[str, Any]]]) -> dict[str, int]:
 
 
 def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = False,
-                  origen: str = "") -> dict[str, Any]:
+                  origen: str = "", utm_zone: str = "", require_utm: bool = False) -> dict[str, Any]:
     """Registra un workspace y (por defecto) lo escanea de inmediato.
 
     El catálogo (mapeo de archivos) se escribe DENTRO de la carpeta del usuario
@@ -150,42 +266,72 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
     root = Path(path)
     if not root.is_absolute():
         root = (BASE_DIR / root).resolve()
+    if require_utm and not parse_utm(utm_zone):          # antes de crear nada en disco
+        final = root / name if (create and root.is_dir() and root.name.lower() != name.lower()) else root
+        if not read_workspace_meta(final).get("utm_zone"):
+            raise UtmRequired(UTM_REQUIRED_MSG)
     if create:
+        # `name` se une a la ruta: sin separadores ni '..' (si no, "../../x" creaba carpetas fuera de `path`).
+        if name.strip() in (".", "..") or any(c in name for c in "/\\:\x00"):
+            raise ValueError(f"nombre de workspace no valido para crear carpeta: {name!r}")
         if root.exists() and root.is_dir() and root.name.lower() != name.lower():
             root = root / name
+        if root.exists() and origen == "creado":
+            # La carpeta ya existia (datos del usuario): no la marques como creada por Atlas,
+            # porque "creado" habilita borrarla al quitar el workspace.
+            origen = "mapeado"
         root.mkdir(parents=True, exist_ok=True)
     if not root.is_dir():
         raise FileNotFoundError(f"carpeta no encontrada: {root}")
 
+    # Zona UTM: la elegida ahora > la que ya trae la carpeta (.atlas/workspace.json) > sin definir.
+    utm = parse_utm(utm_zone)
+    previous = read_workspace_meta(root)
+    if not utm and previous.get("utm_zone"):
+        utm = parse_utm(previous["utm_zone"])
+    if require_utm and not utm:
+        raise UtmRequired(UTM_REQUIRED_MSG)
+    meta = write_workspace_meta(
+        root, name=name, origen=origen or previous.get("origen", ""),
+        created=previous.get("created") or _now(),
+        utm_zone=utm.get("utm_zone", previous.get("utm_zone", "")), epsg=utm.get("epsg", previous.get("epsg", "")),
+        hemisphere=utm.get("hemisphere", previous.get("hemisphere", "")),
+    )
+
     slug = _slugify(name)
     data = {}
+    truncated = False
     if refresh:
-        data = scan_folder(root)
-        _write_catalog(name, root, data)
+        data, truncated = scan_folder_ex(root)
+        _write_catalog(name, root, data, truncated=truncated)
 
     AtlasConfig().register_workspace(
         name, path=str(root), slug=slug, counts=_counts(data),
         scanned_at=_now() if refresh else "", origen=origen,
+        utm_zone=meta.get("utm_zone", ""), epsg=meta.get("epsg", ""),
     )
-    return {"workspace": name, "path": str(root), "counts": _counts(data)}
+    return {"workspace": name, "path": str(root), "counts": _counts(data),
+            "utm_zone": meta.get("utm_zone", ""), "epsg": meta.get("epsg", ""),
+            "truncated": truncated}
 
 
-def _write_catalog(name: str, root: Path, catalog: dict[str, list[dict[str, Any]]]) -> Path:
+async def add_workspace_async(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """add_workspace en un hilo (el escaneo es bloqueante): para llamadores async."""
+    return await asyncio.to_thread(lambda: add_workspace(*args, **kwargs))
+
+
+def _write_catalog(name: str, root: Path, catalog: dict[str, list[dict[str, Any]]],
+                   truncated: bool = False) -> Path:
     """Persiste el catálogo en `.atlas/catalog.json` dentro del workspace."""
     target = (root / ATLAS_DIR / CATALOG_FILE).resolve()
     try:
         target.relative_to(root.resolve())
     except ValueError:
         raise ValueError("ruta de catálogo fuera del workspace") from None
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        json.dumps(
-            {"name": name, "path": str(root), "scanned_at": _now(), "catalog": catalog},
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
+    payload: dict[str, Any] = {"name": name, "path": str(root), "scanned_at": _now(), "catalog": catalog}
+    if truncated:
+        payload["truncated"] = True
+    _atomic_write(target, json.dumps(payload, indent=2, ensure_ascii=False))
     return target
 
 
@@ -199,10 +345,15 @@ def refresh_workspace(name: str) -> dict[str, Any]:
     root = Path(entry["path"])
     if not root.is_absolute():
         root = (BASE_DIR / root).resolve()
-    data = scan_folder(root)
-    _write_catalog(name, root, data)
+    data, truncated = scan_folder_ex(root)
+    _write_catalog(name, root, data, truncated=truncated)
     cfg.update_workspace_counts(name, _counts(data), _now())
-    return {"workspace": name, "counts": _counts(data)}
+    return {"workspace": name, "counts": _counts(data), "truncated": truncated}
+
+
+async def refresh_workspace_async(name: str) -> dict[str, Any]:
+    """refresh_workspace en un hilo (el escaneo es bloqueante): para llamadores async."""
+    return await asyncio.to_thread(refresh_workspace, name)
 
 
 def get_catalog(name: str) -> dict[str, Any]:
@@ -216,16 +367,13 @@ def get_catalog(name: str) -> dict[str, Any]:
     entry = AtlasConfig().list_workspaces().get(name)
     if not entry:
         raise KeyError(f"workspace no registrado: {name}")
-    cache = catalog_path(name)
-    if cache.is_file():
-        data = json.loads(cache.read_text(encoding="utf-8"))
-    else:
-        legacy = legacy_catalog_path(name)
-        if not legacy.is_file():
+    data = _read_json_dict(catalog_path(name))  # cortado/corrupto => se trata como ausente
+    if data is None:
+        data = _read_json_dict(legacy_catalog_path(name))
+        if data is None:
             raise FileNotFoundError(
-                f"workspace '{name}' sin catálogo. Ejecuta 'atlas-ai rescan-workspace {name}'"
+                f"workspace '{name}' sin catálogo (o ilegible). Ejecuta 'atlas-ai rescan-workspace {name}'"
             )
-        data = json.loads(legacy.read_text(encoding="utf-8"))
         try:
             _write_catalog(name, Path(entry["path"]), data.get("catalog", {}))
         except Exception:  # noqa: BLE001
@@ -246,13 +394,28 @@ def active_workspaces() -> list[str]:
     return AtlasConfig().get_active_workspaces()
 
 
-def focus_workspace() -> str:
-    """Foco de ESTE proceso/cliente LLM: la env ATLAS_WORKSPACE si está definida
-    (aislamiento por cliente), si no el primer workspace activo global (''
-    si no hay ninguno)."""
-    import os
+def _session_focus() -> tuple[bool, str]:
+    """(hay sesion del daemon, workspace de esa sesion)."""
+    sess = _session.current()
+    return (sess is not None, sess.workspace if sess is not None else "")
 
-    env = (os.environ.get("ATLAS_WORKSPACE") or "").strip()
+
+def focus_is_isolated() -> bool:
+    """True si ESTE cliente definió su propio foco (ATLAS_WORKSPACE del relay en
+    el handshake, o del entorno del proceso fuera del daemon): solo ve ese workspace."""
+    in_session, ws = _session_focus()
+    if in_session:
+        return bool(ws)
+    return bool((os.environ.get("ATLAS_WORKSPACE") or "").strip())
+
+
+def focus_workspace() -> str:
+    """Foco de ESTE cliente LLM. Dentro del daemon es el ATLAS_WORKSPACE que la
+    ventana mandó en su handshake (POR SESION; el daemon no hereda el de la
+    primera ventana). Fuera de él, la env ATLAS_WORKSPACE del proceso. Si no hay,
+    el primer workspace activo global ('' si no hay ninguno)."""
+    in_session, ws = _session_focus()
+    env = ws if in_session else (os.environ.get("ATLAS_WORKSPACE") or "").strip()
     if env:
         return env
     actives = active_workspaces()
@@ -264,18 +427,6 @@ def set_active_workspaces(names: list[str]) -> dict[str, Any]:
     from atlas_ai.tools.config_store import AtlasConfig
 
     return AtlasConfig().set_active_workspaces(names)
-
-
-def active_workspace() -> str:
-    """Compat: foco de este proceso (ATLAS_WORKSPACE o primer activo)."""
-    return focus_workspace()
-
-
-def set_active_workspace(name: str) -> bool:
-    """Compat (modo single): activa solo `name` ('' desactiva todos)."""
-    from atlas_ai.tools.config_store import AtlasConfig
-
-    return AtlasConfig().set_active_workspace(name)
 
 
 def remove_workspace(name: str) -> bool:

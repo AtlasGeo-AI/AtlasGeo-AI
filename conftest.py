@@ -27,6 +27,29 @@ if not os.environ.get("ATLAS_AI_BRAIN_BASE"):
     atexit.register(shutil.rmtree, _BASE_TESTS, ignore_errors=True)
 
 
+# WebUI: el TestClient usa Host `testserver` (solo permitido con ATLAS_WEBUI_TESTING) y toda peticion no segura
+# exige el token de sesion; se inyecta por defecto en cada TestClient (los tests de seguridad lo sobreescriben).
+os.environ.setdefault("ATLAS_WEBUI_TESTING", "1")
+os.environ.setdefault("ATLAS_WEBUI_TOKEN", "atlas-test-token")
+try:
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        from starlette.testclient import TestClient as _TestClient
+
+    _orig_init = _TestClient.__init__
+
+    def _init_con_token(self, *args, **kwargs):
+        _orig_init(self, *args, **kwargs)
+        self.headers.setdefault("X-Atlas-Token", os.environ["ATLAS_WEBUI_TOKEN"])
+
+    _TestClient.__init__ = _init_con_token
+except ImportError:  # sin starlette/httpx no hay tests de WebUI
+    pass
+
+
+
 @pytest.fixture(autouse=True)
 def _aislar_registro_de_workspaces(tmp_path_factory, monkeypatch):
     from atlas_ai.tools import config_store

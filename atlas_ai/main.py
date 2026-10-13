@@ -23,17 +23,49 @@ from atlas_ai.core.activity_store import ActivityStore
 from atlas_ai.core.event_bus import EventBus
 from atlas_ai.core.job_orchestrator import JobOrchestrator
 from atlas_ai.gateway.client import BackendClient
-from atlas_ai.gateway.config import get_server_registry
+from atlas_ai.gateway.config import ServerSpec, get_server_registry
 from atlas_ai.gateway import daemon
 from atlas_ai.gateway.local_tools import build_local_tools
 from atlas_ai.gateway.process import ManagedProcess
-from atlas_ai.gateway.router import Router
+from atlas_ai.gateway.router import LOCAL, Router
 from atlas_ai.executor.sandbox import Sandbox
 from atlas_ai.gateway.server import GatewayFastMCP
 from atlas_ai.brain.vault_adapter import BrainVault
 from atlas_ai.builtin_mcps import get_logger
 
 logger = get_logger("atlas.supervisor", server_name="gateway")
+
+ENV_BACKEND_START_TIMEOUT = "ATLAS_BACKEND_START_TIMEOUT_S"
+DEFAULT_BACKEND_START_TIMEOUT_S = 180.0
+
+
+def _backend_start_timeout() -> float:
+    """Tope TOTAL para arrancar todos los backends en paralelo (env tolerante)."""
+    try:
+        value = float(os.getenv(ENV_BACKEND_START_TIMEOUT, "").strip() or DEFAULT_BACKEND_START_TIMEOUT_S)
+    except ValueError:
+        return DEFAULT_BACKEND_START_TIMEOUT_S
+    return value if value > 0 else DEFAULT_BACKEND_START_TIMEOUT_S
+
+
+def _install_shutdown_signals(loop: asyncio.AbstractEventLoop, event: asyncio.Event) -> None:
+    """SIGINT/SIGTERM (y SIGBREAK en Windows) piden el apagado ordenado.
+    add_signal_handler no existe en el loop de Windows: se cae a signal.signal
+    (el handler corre en el hilo principal y despierta el loop con threadsafe)."""
+
+    def _request(*_a: Any) -> None:
+        with contextlib.suppress(RuntimeError):  # loop ya cerrado
+            loop.call_soon_threadsafe(event.set)
+
+    for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            loop.add_signal_handler(sig, event.set)
+        except (NotImplementedError, RuntimeError, ValueError):
+            with contextlib.suppress(ValueError, OSError):
+                signal.signal(sig, _request)
 
 
 class Gateway:
@@ -51,6 +83,9 @@ class Gateway:
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
+        self._specs: dict[str, ServerSpec] = {}  # spec con el que arranco cada backend (para reload)
+        self._reload_lock = asyncio.Lock()
+        self._local_tools: list[tuple[Any, Any]] = []
 
     async def _auto_report(self, job) -> str | None:
         """Reporte profesional automático al terminar un job con productos (F3)."""
@@ -61,47 +96,78 @@ class Gateway:
 
     # ---------------------------------------------------------- Arranque
 
+    def _register_local_tools(self) -> None:
+        self.vault.ensure_structure()
+        self._ensure_self_describing_config()
+        self._local_tools = list(
+            build_local_tools(
+                self.router, self.sandbox, self.vault, self.logger,
+                reload=self.reload, orchestrator=self.orchestrator,
+            )
+        )
+        for tool, handler in self._local_tools:
+            self.router.register_local(tool, handler)
+
+    async def _start_backend(self, spec: ServerSpec) -> str | None:
+        """Arranca, conecta y registra UN backend. Devuelve None si quedo listo o
+        el texto del error. Un backend que falla NO queda en `managed` (asi
+        `reload()` lo reintenta) y su proceso se detiene."""
+        mp = ManagedProcess(spec, self.logger)
+        try:
+            await mp.start()
+            client = BackendClient(mp, self.logger)
+            await client.connect()
+        except asyncio.CancelledError:
+            with contextlib.suppress(BaseException):
+                await asyncio.shield(mp.stop())
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self.logger.error(f"[gateway] fallo al conectar '{spec.name}': {exc}")
+            with contextlib.suppress(Exception):
+                await mp.stop()
+            await self.event_bus.publish("backend_down", {"server": spec.name, "reason": str(exc)})
+            return str(exc) or type(exc).__name__
+
+        self.managed[spec.name] = mp
+        self._specs[spec.name] = spec
+        self.clients[spec.name] = client
+        self.router.register(client)
+        self._super_tasks[spec.name] = asyncio.create_task(
+            self._supervise(spec.name, client), name=f"supervise-{spec.name}"
+        )
+        self.logger.info(
+            f"[gateway] backend '{spec.name}' listo ({len(client.tools)} herramientas)"
+        )
+        await self.event_bus.publish("backend_up", {"server": spec.name, "tools": len(client.tools)})
+        return None
+
     async def start_backends(self) -> None:
-        """Lanza cada MCP backend, conecta el cliente y registra sus tools."""
+        """Registra las tools locales PRIMERO (disponibles de inmediato) y lanza
+        todos los backends MCP en paralelo, con un tope total de tiempo."""
         specs = get_server_registry()
         if not specs:
             self.logger.warning("[gateway] no hay servidores MCP registrados")
 
-        for spec in specs:
-            mp = ManagedProcess(spec, self.logger)
-            await mp.start()
-            self.managed[spec.name] = mp
+        self._register_local_tools()
 
-            client = BackendClient(mp, self.logger)
+        if specs:
+            timeout = _backend_start_timeout()
             try:
-                await client.connect()
-            except Exception as exc:  # noqa: BLE001
-                self.logger.error(f"[gateway] fallo al conectar '{spec.name}': {exc}")
-                with contextlib.suppress(Exception):
-                    await mp.stop()
-                await self.event_bus.publish("backend_down", {"server": spec.name, "reason": str(exc)})
-                continue
+                await asyncio.wait_for(
+                    asyncio.gather(*(self._start_backend(spec) for spec in specs)), timeout=timeout
+                )
+            except asyncio.TimeoutError:
+                pendientes = [s.name for s in specs if s.name not in self.managed]
+                self.logger.error(
+                    f"[gateway] arranque de backends superó {timeout:.0f}s; sin arrancar: {pendientes} "
+                    "(reintenta con atlas_reload)"
+                )
 
-            self.clients[spec.name] = client
-            self.router.register(client)
-            self._super_tasks[spec.name] = asyncio.create_task(
-                self._supervise(spec.name, client), name=f"supervise-{spec.name}"
-            )
-            self.logger.info(
-                f"[gateway] backend '{spec.name}' listo "
-                f"({len(client.tools)} herramientas)"
-            )
-            await self.event_bus.publish(
-                "backend_up", {"server": spec.name, "tools": len(client.tools)}
-            )
-
-        self.vault.ensure_structure()
-        self._ensure_self_describing_config()
-        for tool, handler in build_local_tools(
-            self.router, self.sandbox, self.vault, self.logger,
-            reload=self.reload, orchestrator=self.orchestrator,
-        ):
-            self.router.register_local(tool, handler)
+        # Una tool local gana ante un backend con el mismo nombre (como antes,
+        # cuando las locales se registraban despues de los backends).
+        for tool, handler in self._local_tools:
+            if self.router.routes.get(tool.name) != LOCAL:
+                self.router.register_local(tool, handler)
 
     def _ensure_self_describing_config(self) -> None:
         """Persiste en atlas_config.json la ruta física de la bóveda y de los
@@ -120,34 +186,22 @@ class Gateway:
 
         Re-evalúa get_server_registry() (lee de nuevo .env y atlas_config.json,
         incluidos los MCPs dinámicos de ~/.atlasai/mcps/), arranca los backends
-        nuevos, REINICIA los que ya estaban corriendo pero cuyo ServerSpec cambió
-        (comando/args/env — p. ej. una variable de entorno nueva como
-        ARCGIS_MCP_ALLOWED_ROOTS o ARCPY_PYTHON_PATH), detiene los que ya no
-        están, y deja intactos los que no cambiaron. Las tools de config (BDs
-        espaciales, PostGIS, workspaces, skills) ya se releen en cada llamada,
-        así que esto cubre el único hueco que exigía reiniciar el proceso.
+        nuevos o los que fallaron al arrancar antes, REINICIA los que ya estaban
+        corriendo pero cuyo ServerSpec COMPLETO cambió (comando/args/cwd/env...)
+        o cuyo supervisor ya terminó (agotó reinicios), detiene los que ya no
+        están, y deja intactos los que no cambiaron. Llamadas concurrentes se
+        serializan con un asyncio.Lock.
 
-        Dos bugs corregidos aquí (ambos hacían que un cambio en .env quedara
-        invisible sin reiniciar el proceso del gateway por completo, pese a que
-        el propósito explícito de esta tool es evitar justo eso):
-        1. `atlas_ai.gateway.config` carga `.env` con `load_dotenv()` SOLO al
-           importarse por primera vez (nivel de módulo) — reimportar el módulo
-           no vuelve a ejecutar esa línea (Python cachea módulos en
-           sys.modules). Ahora se fuerza la relectura con override=True antes
-           de re-evaluar get_server_registry().
-        2. `ManagedProcess.start()` pasa a cada subproceso `{**os.environ.copy(),
-           **spec.env}` — TODO el entorno del gateway, no solo lo que está
-           explícito en `spec.env`. Variables como ARCGIS_MCP_ALLOWED_ROOTS
-           nunca aparecen en `ServerSpec.env` (solo viajan vía herencia de
-           `os.environ`), así que comparar `ServerSpec` antes/después NO
-           detecta este caso: los specs son idénticos aunque el valor real que
-           heredaría el subproceso cambió. Por eso ahora se compara el propio
-           archivo .env (valores antes/después de `load_dotenv`) y, si CUALQUIER
-           variable cambió, se reinician TODOS los backends ya corriendo (no
-           solo los que aparentan cambiar de spec) para garantizar que el
-           subproceso nuevo herede el entorno actualizado. Es más conservador
-           que intentar adivinar qué backend depende de qué variable.
-        """
+        Además, ManagedProcess.start() pasa a cada subproceso TODO
+        `os.environ`: variables como ARCGIS_MCP_ALLOWED_ROOTS nunca aparecen en
+        `ServerSpec.env`, así que comparar specs no detecta ese caso. Por eso se
+        compara también el .env (valores antes/después de `load_dotenv`
+        override=True) y, si CUALQUIER variable cambió, se reinician TODOS los
+        backends ya corriendo."""
+        async with self._reload_lock:
+            return await self._reload_locked()
+
+    async def _reload_locked(self) -> dict[str, Any]:
         from dotenv import dotenv_values, load_dotenv
 
         from atlas_ai.gateway.config import get_server_registry, repo_root
@@ -165,38 +219,28 @@ class Gateway:
         restarted: list[str] = []
         errors: list[dict[str, str]] = []
 
-        # 0) Si .env cambió, reinicia TODOS los backends ya corriendo que sigan
-        # en el registro (para que hereden el entorno nuevo); si no cambió,
-        # nada que hacer aquí — se preservan tal cual (comportamiento previo).
+        # 0) Backends corriendo que hay que reiniciar: .env cambió (todos los
+        # que sigan en el registro), spec distinto, o supervisor ya terminado.
         changed: set[str] = set()
-        if env_changed:
-            changed = {name for name in list(self.managed) if name in by_name}
-            for name in changed:
-                await self._stop_backend(name)  # ya hace self.managed.pop(name, ...)
-
-        # 1) Backends nuevos (registro sí, gateway no) o recién reiniciados arriba
-        # -> arrancar y conectar con el ServerSpec actual.
-        for spec in specs:
-            if spec.name in self.managed:
-                kept.append(spec.name)
+        for name in list(self.managed):
+            spec = by_name.get(name)
+            if spec is None:
                 continue
-            mp = ManagedProcess(spec, self.logger)
-            try:
-                await mp.start()
-                client = BackendClient(mp, self.logger)
-                await client.connect()
-                self.managed[spec.name] = mp
-                self.clients[spec.name] = client
-                self.router.register(client)
-                self._super_tasks[spec.name] = asyncio.create_task(
-                    self._supervise(spec.name, client), name=f"supervise-{spec.name}"
-                )
+            task = self._super_tasks.get(name)
+            if env_changed or self._specs.get(name) != spec or (task is not None and task.done()):
+                changed.add(name)
+        for name in changed:
+            await self._stop_backend(name)  # ya hace managed.pop / _specs.pop
+
+        # 1) Backends nuevos, caídos al arrancar o recién detenidos arriba.
+        to_start = [spec for spec in specs if spec.name not in self.managed]
+        kept.extend(spec.name for spec in specs if spec.name in self.managed)
+        results = await asyncio.gather(*(self._start_backend(spec) for spec in to_start))
+        for spec, err in zip(to_start, results):
+            if err is None:
                 (restarted if spec.name in changed else started).append(spec.name)
-            except Exception as exc:  # noqa: BLE001
-                errors.append({spec.name: str(exc)})
-                with contextlib.suppress(Exception):
-                    await mp.stop()
-                self.managed.pop(spec.name, None)
+            else:
+                errors.append({spec.name: err})
 
         # 2) Backends que ya no están en el registro -> detener y desregistrar.
         for name in [n for n in list(self.managed) if n not in by_name]:
@@ -228,6 +272,7 @@ class Gateway:
             with contextlib.suppress(Exception):
                 await client.disconnect()
         self.router.unregister(name)
+        self._specs.pop(name, None)
         mp = self.managed.pop(name, None)
         if mp is not None:
             with contextlib.suppress(Exception):
@@ -278,15 +323,28 @@ class Gateway:
     # ----------------------------------------------------------- Apagado
 
     async def shutdown(self) -> None:
+        """Apaga todo: supervisores (esperados), clientes y procesos en paralelo."""
         self.logger.info("[gateway] apagando AtlasAI Gateway")
-        for task in self._super_tasks.values():
+        tasks = list(self._super_tasks.values())
+        for task in tasks:
             task.cancel()
-        for client in self.clients.values():
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        async def _quiet(coro: Any) -> None:
             with contextlib.suppress(Exception):
-                await client.disconnect()
-        for mp in self.managed.values():
-            with contextlib.suppress(Exception):
-                await mp.stop()
+                await coro
+
+        await asyncio.gather(*(_quiet(c.disconnect()) for c in list(self.clients.values())))
+        await asyncio.gather(*(_quiet(m.stop()) for m in list(self.managed.values())))
+        with contextlib.suppress(Exception):
+            from atlas_ai.gateway import postgis as _postgis
+
+            await _postgis.close_all_pools()
+        self._super_tasks.clear()
+        self.clients.clear()
+        self.managed.clear()
+        self._specs.clear()
         self.logger.info("[gateway] apagado completo")
 
 
@@ -303,9 +361,7 @@ def _run_single_process() -> None:
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
 
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        with contextlib.suppress(NotImplementedError):
-            loop.add_signal_handler(sig, shutdown_event.set)
+    _install_shutdown_signals(loop, shutdown_event)
 
     async def _run() -> None:
         await gw.start_backends()
@@ -339,9 +395,7 @@ async def _run_daemon_process(port: int) -> None:
     gw = Gateway()
     shutdown_event = asyncio.Event()
     loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        with contextlib.suppress(NotImplementedError):
-            loop.add_signal_handler(sig, shutdown_event.set)
+    _install_shutdown_signals(loop, shutdown_event)
 
     daemon_task = asyncio.create_task(daemon.run_daemon(gw, port))
     shutdown_waiter = asyncio.create_task(shutdown_event.wait())
@@ -357,25 +411,24 @@ async def _run_daemon_process(port: int) -> None:
         exc = daemon_task.exception()
         if isinstance(exc, daemon.DaemonPortTaken):
             gw.logger.info(f"[gateway] {exc}; este proceso sigue como relay")
-            await _run_relay_process(port)
+            await _run_relay_process(port, allow_spawn=False)
             return
         raise exc
 
     with contextlib.suppress(BaseException):
         await daemon_task
+    # Red de seguridad: si el apagado no llego a borrar el lock, se borra aqui
+    # (solo si sigue siendo de este pid).
+    daemon.remove_lock_file(os.getpid())
 
 
-async def _run_relay_process(port: int) -> None:
+async def _run_relay_process(port: int, *, allow_spawn: bool = True) -> None:
     """Rol por defecto de cada ventana de un cliente LLM: NO toca backends,
     solo reenvía MCP entre su stdio y el daemon compartido (arrancándolo
-    desacoplado si todavía no existe). Ver daemon.run_relay."""
-    if not await daemon.probe_daemon(port):
-        daemon.spawn_detached_daemon(port)
-        if not await daemon.wait_for_daemon(port):
-            raise RuntimeError(
-                f"[gateway] no se pudo arrancar el daemon compartido en el puerto "
-                f"{port} a tiempo; revisa ~/.atlasai/logs/gateway.log"
-            )
+    desacoplado si todavía no existe, o reiniciando uno antiguo sin token).
+    Ver daemon.ensure_daemon y daemon.run_relay. `allow_spawn=False` (un daemon
+    que perdió la carrera del bind) solo espera al ganador."""
+    await daemon.ensure_daemon(port, allow_spawn=allow_spawn)
     await daemon.run_relay(port)
 
 

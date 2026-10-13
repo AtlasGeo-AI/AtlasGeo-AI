@@ -20,6 +20,7 @@ from mcp import ClientSession
 from mcp.shared.message import SessionMessage
 from mcp.types import JSONRPCMessage, Tool
 
+from atlas_ai.gateway import settings
 from atlas_ai.gateway.process import ManagedProcess
 
 _ENCODING = "utf-8"
@@ -40,9 +41,11 @@ class BackendClient:
 
     El ``ClientSession`` MCP (que internamente crea un task-group con cancel
     scope propio) se ejecuta en UNA task dedicada: se entra y se sale dentro de
-    la misma corutina ``_session_runner``. Todas las llamadas (list_tools,
-    call_tool) se despachan a esa task mediante una cola. Esto evita que los
-    cancel scopes del session cancelen la task del caller (main).
+    la misma corutina ``_session_runner``. Las llamadas llegan a esa task por
+    una cola, pero cada una se DESPACHA en su propia task: ``ClientSession``
+    multiplexa por id de request, asi una tool larga (ODM, LiDAR, gee) no
+    bloquea ping/health/get_task_status. Si la sesion muere o se cierra, TODOS
+    los futures pendientes fallan con ``BackendDownError``.
     """
 
     def __init__(self, managed: ManagedProcess, logger: Any) -> None:
@@ -59,6 +62,9 @@ class BackendClient:
         self._read_writer: Any = None
         self._write_reader: Any = None
         self._last_error: Exception | None = None
+        self._closing = False
+        self._pending: set[asyncio.Future] = set()      # futures de llamadas aun sin resultado
+        self._inflight: set[asyncio.Task] = set()       # tasks de despacho vivas
 
     # ------------------------------------------------------------------ API
 
@@ -70,10 +76,17 @@ class BackendClient:
     def connected(self) -> bool:
         return self._connected
 
-    async def connect(self, *, max_attempts: int = 5, backoff_cap: float = 30.0) -> list[Tool]:
+    async def connect(
+        self, *, max_attempts: int | None = None, backoff_cap: float | None = None
+    ) -> list[Tool]:
         """Abre el session stdio con reintentos y backoff exponencial (REGLA 1.2:
         el gateway nunca debe quedar mudo ante un fallo transitorio de conexión,
-        p. ej. el backend aún no terminó de arrancar)."""
+        p. ej. el backend aún no terminó de arrancar). Intentos y tope de backoff
+        salen de ``gateway.settings`` (env ATLAS_BACKEND_CONNECT_*)."""
+        if max_attempts is None:
+            max_attempts = settings.get_int("ATLAS_BACKEND_CONNECT_ATTEMPTS")
+        if backoff_cap is None:
+            backoff_cap = settings.get_float("ATLAS_BACKEND_CONNECT_BACKOFF_CAP_S")
         delay = 1.0
         last_exc: Exception | None = None
         for attempt in range(1, max_attempts + 1):
@@ -101,6 +114,7 @@ class BackendClient:
     async def _connect_once(self) -> list[Tool]:
         """Un único intento de abrir el session stdio y extraer las tools."""
         self._last_error = None
+        self._closing = False
         self._ready = asyncio.Event()
         self._requests = asyncio.Queue()
 
@@ -127,7 +141,8 @@ class BackendClient:
             self._session_runner(read_stream, write_stream), name=f"session-{self.name}"
         )
         try:
-            await asyncio.wait_for(self._ready.wait(), timeout=60)
+            init_timeout = settings.init_timeout_for(getattr(self.managed.spec, "init_timeout", None))
+            await asyncio.wait_for(self._ready.wait(), timeout=init_timeout)
         except asyncio.TimeoutError as exc:
             raise RuntimeError(
                 f"[gateway] timeout inicializando session de '{self.name}'"
@@ -147,6 +162,8 @@ class BackendClient:
         """Cancela las tareas huérfanas de un intento de conexión fallido antes
         de reintentar (evita fugas de tasks/streams entre reintentos)."""
         self._connected = False
+        self._closing = True
+        self._fail_pending("intento de conexion fallido")
         tasks = [self._session_task, self._reader_task, self._writer_task, self._stderr_task]
         self._session_task = self._reader_task = self._writer_task = self._stderr_task = None
         for task in tasks:
@@ -173,18 +190,48 @@ class BackendClient:
             )
 
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._pending.add(fut)
+        fut.add_done_callback(self._pending.discard)
         await self._requests.put((name, arguments, fut))
         return await fut
+
+    def _fail_pending(self, reason: str) -> None:
+        """Falla TODAS las llamadas aun sin resultado (sesion cerrada o muerta) y
+        cancela sus tasks de despacho: nadie se queda colgado en ``await fut``."""
+        err = BackendDownError(self.name, reason)
+        for fut in list(self._pending):
+            if not fut.done():
+                fut.set_exception(err)
+        self._pending.clear()
+        for task in list(self._inflight):
+            if not task.done():
+                task.cancel()
+        self._inflight.clear()
+
+    def _mark_dead(self, reason: str) -> None:
+        """La sesion/stdout murio: deja de aceptar llamadas, falla las pendientes y
+        despierta al runner (que espera en la cola) para que cierre el ClientSession."""
+        if self._closing:
+            return
+        self._connected = False
+        self._fail_pending(reason)
+        with contextlib.suppress(Exception):
+            self._requests.put_nowait(_STOP)
 
     async def disconnect(self) -> None:
         """Cierra session, streams y tareas del cliente (no toca el proceso)."""
         self._connected = False
+        self._closing = True
         self.tools = []
+        self._fail_pending("backend desconectado")
 
         if self._session_task is not None and not self._session_task.done():
             await self._requests.put(_STOP)
             with contextlib.suppress(BaseException):
-                await asyncio.wait_for(self._session_task, timeout=10)
+                await asyncio.wait_for(
+                    self._session_task,
+                    timeout=settings.get_float("ATLAS_BACKEND_DISCONNECT_TIMEOUT_S"),
+                )
         self._session_task = None
 
         tasks = [self._reader_task, self._writer_task, self._stderr_task]
@@ -229,16 +276,17 @@ class BackendClient:
                     if item is _STOP:
                         break
                     name, arguments, fut = item
-                    try:
-                        outcome = await session.call_tool(name, arguments)
-                        if not fut.done():
-                            fut.set_result(outcome)
-                    except Exception as exc:  # noqa: BLE001
-                        self.logger.error(
-                            f"[gateway] '{self.name}' call_tool('{name}') falló: {exc}"
-                        )
-                        if not fut.done():
-                            fut.set_exception(exc)
+                    if fut.done():          # cancelada/fallada mientras esperaba en la cola
+                        continue
+                    task = asyncio.create_task(
+                        self._dispatch(session, name, arguments, fut), name=f"call-{self.name}-{name}"
+                    )
+                    self._inflight.add(task)
+                    task.add_done_callback(self._inflight.discard)
+                    # Si el llamador cancela (timeout del cliente MCP), se cancela el despacho.
+                    fut.add_done_callback(
+                        lambda f, t=task: t.cancel() if (f.cancelled() and not t.done()) else None
+                    )
         except asyncio.CancelledError:
             self._last_error = asyncio.CancelledError("session cancelada")
             self._ready.set()
@@ -250,38 +298,69 @@ class BackendClient:
             self._last_error = exc
             self._connected = False
             self._ready.set()
+        finally:
+            # Sea cual sea la causa (STOP, cancelacion, error), nadie queda esperando.
+            self._connected = False
+            self._fail_pending("la sesión MCP terminó")
+
+    async def _dispatch(self, session: Any, name: str, arguments: Any, fut: asyncio.Future) -> None:
+        """Ejecuta UNA llamada en su propia task (con timeout configurable)."""
+        timeout = settings.call_timeout_for(self.name, getattr(self.managed.spec, "call_timeout", None))
+        try:
+            outcome = await asyncio.wait_for(session.call_tool(name, arguments), timeout=timeout)
+        except asyncio.CancelledError:
+            if not fut.done():
+                fut.set_exception(BackendDownError(self.name, "llamada cancelada (sesión cerrada)"))
+            raise
+        except asyncio.TimeoutError:
+            limite = f"{timeout:.0f}s" if timeout else "el configurado"
+            msg = (
+                f"la herramienta '{name}' de '{self.name}' superó el tiempo máximo ({limite}). "
+                "Para trabajos largos usa la variante asíncrona (start_*/get_task_status) o sube "
+                f"ATLAS_BACKEND_CALL_TIMEOUT_S / ATLAS_{self.name.upper()}_CALL_TIMEOUT_S."
+            )
+            self.logger.error(f"[gateway] {msg}")
+            if not fut.done():
+                fut.set_exception(TimeoutError(msg))
+        except Exception as exc:  # noqa: BLE001
+            self.logger.error(f"[gateway] '{self.name}' call_tool('{name}') falló: {exc}")
+            if not fut.done():
+                fut.set_exception(exc)
+        else:
+            if not fut.done():
+                fut.set_result(outcome)
 
     # ------------------------------------------------------- Lectura/escritura
 
     async def _stdout_reader(self, process: asyncio.subprocess.Process, read_writer: Any) -> None:
         """Lee stdout del subproceso, parsea JSON-RPC y lo reenvía al session."""
         assert process.stdout is not None
-        buffer = ""
         try:
             async with read_writer:
                 while True:
+                    # readline() ya entrega UNA linea completa (o el resto sin salto al EOF).
                     raw = await process.stdout.readline()
                     if not raw:
                         break
-                    chunk = raw.decode(_ENCODING, errors="replace")
-                    lines = (buffer + chunk).split("\n")
-                    buffer = lines.pop()
-                    for line in lines:
-                        if not line.strip():
-                            continue
-                        try:
-                            message = JSONRPCMessage.model_validate_json(line)
-                        except Exception as exc:  # noqa: BLE001
-                            self.logger.debug(
-                                f"[gateway] '{self.name}' línea no JSON-RPC: {line[:80]!r}"
-                            )
-                            await read_writer.send(exc)
-                            continue
-                        await read_writer.send(SessionMessage(message))
+                    line = raw.decode(_ENCODING, errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        message = JSONRPCMessage.model_validate_json(line)
+                    except Exception as exc:  # noqa: BLE001
+                        self.logger.debug(
+                            f"[gateway] '{self.name}' línea no JSON-RPC: {line[:80]!r}"
+                        )
+                        await read_writer.send(exc)
+                        continue
+                    await read_writer.send(SessionMessage(message))
         except (anyio.ClosedResourceError, asyncio.CancelledError):
             await anyio.lowlevel.checkpoint()
         except Exception as exc:  # noqa: BLE001
             self.logger.warning(f"[gateway] '{self.name}' stdout reader: {exc}")
+        finally:
+            # EOF/ruptura de stdout sin que nadie pidiera el cierre: el backend murio.
+            self._mark_dead("el proceso cerró su salida estándar")
 
     async def _stdin_writer(self, process: asyncio.subprocess.Process, write_reader: Any) -> None:
         """Envía los mensajes del session hacia el stdin del subproceso."""

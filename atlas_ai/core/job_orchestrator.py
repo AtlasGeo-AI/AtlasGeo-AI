@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Literal
@@ -216,6 +217,10 @@ class JobOrchestrator:
             self._run(job, coro_fn, sources or [], params or {}, lineage, report)
         )
         self._tasks[job.id] = task
+        # Sin esto _tasks crecia sin limite (una entrada por job para siempre).
+        task.add_done_callback(
+            lambda t, jid=job.id: self._tasks.pop(jid, None) if self._tasks.get(jid) is t else None
+        )
         await task
         return job
 
@@ -231,7 +236,9 @@ class JobOrchestrator:
         job.status = "running"
         job.params, job.sources = params, sources
         started = asyncio.get_running_loop().time()
-        await self.event_bus.publish(
+        # Un EventBus roto (disco lleno, suscriptor que falla) no debe dejar el job
+        # en "running" para siempre ni impedir que se ejecute.
+        await self._safe_publish(
             "job_started",
             {"id": job.id, "name": job.name, "params": params, "sources": sources},
         )
@@ -258,13 +265,21 @@ class JobOrchestrator:
             job.finished_at = datetime.now().isoformat(timespec="seconds")
             duration = asyncio.get_running_loop().time() - started
             if lineage:
-                self._log_lineage(job, sources, params, duration)
+                # El cerebro escribe a disco (sincrono): fuera del event loop.
+                await asyncio.to_thread(self._log_lineage, job, sources, params, duration)
             if report and self.report_hook is not None and job.output_files:
                 with contextlib.suppress(Exception):
-                    job.report_path = await self.report_hook(job)
+                    if inspect.iscoroutinefunction(self.report_hook):
+                        job.report_path = await self.report_hook(job)
+                    else:  # hook sincrono (puede ser pesado): a un hilo
+                        res = await asyncio.to_thread(self.report_hook, job)
+                        job.report_path = await res if inspect.isawaitable(res) else res
                     if job.report_path and job.memory_note and hasattr(self.vault, "record_report"):
-                        self.vault.record_report(f"Reporte: {job.name}", job.report_path, job_node=job.memory_note)
-            await self.event_bus.publish(
+                        await asyncio.to_thread(
+                            self.vault.record_report,
+                            f"Reporte: {job.name}", job.report_path, job_node=job.memory_note,
+                        )
+            await self._safe_publish(
                 "job_done",
                 {
                     "id": job.id, "status": job.status, "error": job.error,
@@ -272,6 +287,15 @@ class JobOrchestrator:
                     "report_path": job.report_path, "duration_s": round(duration, 2),
                 },
             )
+
+    async def _safe_publish(self, name: str, payload: dict[str, Any]) -> None:
+        """Publica en el EventBus sin propagar fallos (la CancelledError sí pasa)."""
+        try:
+            await self.event_bus.publish(name, payload)
+        except Exception as exc:  # noqa: BLE001
+            if self.logger is not None:
+                with contextlib.suppress(Exception):
+                    self.logger.error(f"[job_orchestrator] no se pudo publicar '{name}': {exc}")
 
     def _log_lineage(
         self, job: Job, sources: list[str], params: dict[str, Any], duration: float

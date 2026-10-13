@@ -29,6 +29,8 @@ VALIDATE_SCRIPT_SCHEMA = {
         "script_id": {
             "type": "string",
             "description": "Identificador snake_case del script (ej. ndvi_landsat).",
+            "pattern": r"^[A-Za-z0-9_\-]+$",
+            "maxLength": 80,
         },
         "server": {
             "type": "string",
@@ -81,7 +83,7 @@ RUN_SCRIPT_SCHEMA = {
         "script_id": {"type": "string", "description": "Id del script guardado (ver list_generated_scripts)."},
         "server": {"type": "string", "enum": list(ALLOWED_SERVERS), "description": "Opcional: servidor donde se guardó."},
         "args": {"type": "array", "items": {"type": "string"}, "description": "Argumentos de línea de comandos del script."},
-        "timeout": {"type": "number", "description": "Segundos máximos (default del sandbox)."},
+        "timeout": {"type": "number", "minimum": 1, "maximum": 300, "description": "Segundos máximos (default del sandbox, máx. 300)."},
         "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Variables de entorno extra (sin secretos)."},
     },
     "required": ["script_id"],

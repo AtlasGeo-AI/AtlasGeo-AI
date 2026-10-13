@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -41,6 +42,9 @@ class _FakeGateway:
     (Gateway.start_backends/shutdown no cambiaron, no hace falta recorrerlos)."""
 
     class _FakeRouter:
+        def health(self) -> dict:
+            return {"backends": [], "tool_count": 0}
+
         def list_tools(self) -> list:
             return []
 
@@ -68,11 +72,12 @@ def test_lock_file_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 
     assert daemon.read_lock_file() is None
 
-    daemon.write_lock_file(pid=1234, port=8791)
+    daemon.write_lock_file(pid=os.getpid(), port=8791, token="tok")
     lock = daemon.read_lock_file()
     assert lock is not None
-    assert lock["pid"] == 1234
+    assert lock["pid"] == os.getpid()
     assert lock["port"] == 8791
+    assert lock["token"] == "tok"
     assert "started" in lock
 
     daemon.remove_lock_file()

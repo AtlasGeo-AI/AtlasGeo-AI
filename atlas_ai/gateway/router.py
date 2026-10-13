@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from uuid import uuid4
 from typing import Any
@@ -18,6 +19,7 @@ from mcp.types import Tool
 
 from atlas_ai.core.metrics import MetricsCollector
 from atlas_ai.gateway.check_first import CheckFirst
+from atlas_ai.gateway import settings
 from atlas_ai.gateway.client import BackendClient, BackendDownError
 
 
@@ -31,9 +33,10 @@ class CircuitBreaker:
     para no encadenar errores al LLM. Pasado el timeout se deja pasar un
     intento de sondeo (HALF_OPEN) antes de volver a CLOSED o reabrir."""
 
-    def __init__(self, threshold: int = 5, timeout: float = 60.0) -> None:
-        self.threshold = threshold
-        self.timeout = timeout
+    def __init__(self, threshold: int | None = None, timeout: float | None = None) -> None:
+        # Por defecto salen de gateway.settings (ATLAS_CIRCUIT_THRESHOLD / ATLAS_CIRCUIT_TIMEOUT_S).
+        self.threshold = threshold if threshold is not None else settings.get_int("ATLAS_CIRCUIT_THRESHOLD")
+        self.timeout = timeout if timeout is not None else settings.get_float("ATLAS_CIRCUIT_TIMEOUT_S")
         self._failures: dict[str, int] = {}
         self._opened_at: dict[str, float] = {}
 
@@ -63,35 +66,40 @@ class CircuitBreaker:
             return "half_open"
         return "closed"
 
-# Nombres amigables de los cerebros/backends para el LLM.
+# Nombres amigables de los backends integrados (el resto usa su ServerSpec.description).
 _FRIENDLY = {
-    "obsidian": "el cerebro de Obsidian",
     "qgis": "el motor geoespacial QGIS",
+    "arcgispro": "ArcGIS Pro",
     "spatialite": "la base espacial SpatiaLite",
     "postgis": "la base PostGIS",
-    "mcp_sqlite": "el servidor SQLite (mcp_sqlite)",
-    "pix4d_mcp": "el servidor Pix4D",
+    "lidar": "el procesador LiDAR",
+    "remote_sensing": "el módulo de teledetección (STAC/Sentinel)",
+    "gee": "Google Earth Engine",
+    "odm": "el servicio de fotogrametría ODM/WebODM",
+    "metashape": "Agisoft Metashape",
+    "envi": "ENVI/IDL",
     "graphify": "el grafo de conocimiento",
     "executor": "el ejecutor de scripts",
 }
 
 
-def _down_message(server: str, tool_name: str) -> dict[str, Any]:
+def _down_message(server: str, tool_name: str, description: str = "") -> dict[str, Any]:
     """Mensaje claro para el LLM cuando un backend está caído o desconectado."""
-    friendly = _FRIENDLY.get(server, f"el backend '{server}'")
+    friendly = _FRIENDLY.get(server) or (
+        f"el backend '{server}'" + (f" ({description})" if description else "")
+    )
     return {
         "isError": True,
         "content": [
             {
                 "type": "text",
                 "text": (
-                    f"{friendly.capitalize()} está caído o desconectado y no pudo "
+                    f"{friendly[:1].upper() + friendly[1:]} está caído o desconectado y no pudo "
                     f"responder a la herramienta '{tool_name}'. NO es un error de "
                     f"tu código ni del gateway: el backend no está disponible "
                     f"ahora mismo. Informa al usuario de que abra o reconecte la "
-                    f"aplicación correspondiente (p. ej. Obsidian con el plugin "
-                    f"'MCP Connector' activo) y vuelve a intentarlo cuando esté "
-                    f"disponible."
+                    f"aplicación o el servicio correspondiente (consulta gateway_health "
+                    f"para el estado) y vuelve a intentarlo cuando esté disponible."
                 ),
             }
         ],
@@ -128,13 +136,25 @@ class Router:
     # ------------------------------------------------------------- Registro
 
     def register(self, client: BackendClient) -> None:
-        """Indexa las herramientas de un backend en la tabla de rutas."""
+        """Indexa las herramientas de un backend en la tabla de rutas.
+
+        Si el cliente ya estaba registrado (reconexion), primero se retiran sus
+        rutas anteriores: una tool que el backend dejo de exponer no queda como
+        ruta fantasma. Una tool local gana siempre ante un backend homonimo."""
+        self.unregister_routes(client.name)
         self._clients[client.name] = client
         for tool in client.tools:
-            if tool.name in self.routes:
+            current = self.routes.get(tool.name)
+            if current == LOCAL:
+                self.logger.warning(
+                    f"[gateway] la herramienta '{tool.name}' de '{client.name}' "
+                    "se ignora: ya existe una herramienta local con ese nombre."
+                )
+                continue
+            if current is not None and current != client.name:
                 self.logger.warning(
                     f"[gateway] herramienta duplicada '{tool.name}': "
-                    f"la expone '{self.routes[tool.name]}' y '{client.name}'. "
+                    f"la expone '{current}' y '{client.name}'. "
                     "Gana la última registrada."
                 )
             self.routes[tool.name] = client.name
@@ -144,12 +164,29 @@ class Router:
             f"({len(self._clients)} servidores)"
         )
 
-    def unregister(self, server_name: str) -> None:
-        """Quita todas las rutas pertenecientes a un servidor."""
-        for tool_name in [t for t, s in self.routes.items() if s == server_name]:
+    def unregister_routes(self, server_name: str) -> None:
+        """Quita las rutas cuyo DUEÑO actual es ``server_name`` (no el cliente).
+
+        Nunca toca rutas ganadas por otro servidor con el mismo nombre de tool;
+        si otro backend registrado tambien expone esa tool, la ruta pasa a el."""
+        removed = [t for t, s in self.routes.items() if s == server_name]
+        for tool_name in removed:
             self.routes.pop(tool_name, None)
             self._schemas.pop(tool_name, None)
+        for tool_name in removed:
+            for other_name, other in self._clients.items():
+                if other_name == server_name:
+                    continue
+                match = next((t for t in other.tools if t.name == tool_name), None)
+                if match is not None:
+                    self.routes[tool_name] = other_name
+                    self._schemas[tool_name] = self._with_last_resort_notice(match)
+                    break
+
+    def unregister(self, server_name: str) -> None:
+        """Quita un servidor: sus rutas y su cliente."""
         self._clients.pop(server_name, None)
+        self.unregister_routes(server_name)
 
     def register_local(self, tool: Tool, handler) -> None:
         """Registra una herramienta propia del gateway (no de un backend)."""
@@ -203,8 +240,13 @@ class Router:
             await self._publish_started(LOCAL, name, call_id, arguments)
             try:
                 result = await handler(arguments or {})
+            except asyncio.CancelledError:
+                await self._publish_call(LOCAL, name, started, success=False, error="cancelada", call_id=call_id)
+                raise
             except Exception as exc:  # noqa: BLE001
-                await self._publish_call(LOCAL, name, started, success=False, error=str(exc), call_id=call_id)
+                await self._publish_call(
+                    LOCAL, name, started, success=False, error=str(exc) or type(exc).__name__, call_id=call_id
+                )
                 raise
             failed = isinstance(result, dict) and bool(result.get("isError"))
             await self._publish_call(LOCAL, name, started, success=not failed, call_id=call_id)
@@ -224,22 +266,55 @@ class Router:
                 error="circuito abierto: backend marcado caído tras fallos consecutivos",
                 call_id=call_id,
             )
-            return _down_message(client.name, name)
+            return _down_message(client.name, name, self._description(client.name))
         started = time.monotonic()
         await self._publish_started(client.name, name, call_id, arguments)
         try:
             result = await client.call_tool(name, arguments)
-            self.circuit.record_success(client.name)
-            failed = bool(getattr(result, "isError", False))
-            await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
-            return result
         except BackendDownError as exc:
             self.circuit.record_failure(exc.server)
             self.logger.warning(f"[gateway] backend caído al llamar '{name}': {exc}")
             await self._publish_call(
                 client.name, name, started, success=False, error=str(exc), call_id=call_id
             )
-            return _down_message(exc.server, name)
+            return _down_message(exc.server, name, self._description(exc.server))
+        except asyncio.CancelledError:
+            # No es culpa del backend: no cuenta para el circuito, pero la llamada se cierra.
+            await self._publish_call(
+                client.name, name, started, success=False, error="cancelada", call_id=call_id
+            )
+            raise
+        except TimeoutError as exc:
+            # Tope de tiempo de UNA llamada (ATLAS_BACKEND_CALL_TIMEOUT_S): el backend
+            # sigue vivo, asi que no cuenta para el circuito.
+            self.logger.warning(f"[gateway] timeout al llamar '{name}': {exc}")
+            await self._publish_call(
+                client.name, name, started, success=False, error=str(exc), call_id=call_id
+            )
+            return {"isError": True, "content": [{"type": "text", "text": f"[gateway] {exc}"}]}
+        except Exception as exc:  # noqa: BLE001 - McpError, crash del backend...
+            self.circuit.record_failure(client.name)
+            self.logger.warning(f"[gateway] fallo inesperado al llamar '{name}': {exc!r}")
+            await self._publish_call(
+                client.name, name, started, success=False,
+                error=str(exc) or type(exc).__name__, call_id=call_id,
+            )
+            return {
+                "isError": True,
+                "content": [{"type": "text", "text": (
+                    f"[gateway] la herramienta '{name}' de '{client.name}' falló: "
+                    f"{type(exc).__name__}: {exc}"
+                )}],
+            }
+        self.circuit.record_success(client.name)
+        failed = bool(getattr(result, "isError", False))
+        await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
+        return result
+
+    def _description(self, server: str) -> str:
+        client = self._clients.get(server)
+        spec = getattr(getattr(client, "managed", None), "spec", None)
+        return str(getattr(spec, "description", "") or "")
 
     async def _publish_started(
         self, server: str, tool: str, call_id: str, arguments: dict[str, Any] | None
@@ -248,15 +323,14 @@ class Router:
         los argumentos (nunca sus valores: pueden ser rutas, SQL o credenciales)."""
         if self.event_bus is None:
             return
-        await self.event_bus.publish(
-            "tool_started",
-            {
-                "call_id": call_id,
-                "server": server,
-                "tool": tool,
-                "arg_keys": sorted((arguments or {}).keys())[:12],
-            },
-        )
+        try:
+            keys = sorted(str(k) for k in arguments.keys())[:12] if isinstance(arguments, dict) else []
+            await self.event_bus.publish(
+                "tool_started",
+                {"call_id": call_id, "server": server, "tool": tool, "arg_keys": keys},
+            )
+        except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada
+            self.logger.debug(f"[gateway] tool_started no publicado: {exc!r}")
 
     async def _publish_call(
         self,
@@ -276,18 +350,21 @@ class Router:
         )
         if self.event_bus is None:
             return
-        await self.event_bus.publish(
-            "tool_called",
-            {
-                "server": server,
-                "tool": tool,
-                "success": success,
-                "circuit_open": circuit_open,
-                "duration_ms": duration_ms,
-                "call_id": call_id,
-                "error": (error or "")[:200] or None,
-            },
-        )
+        try:
+            await self.event_bus.publish(
+                "tool_called",
+                {
+                    "server": server,
+                    "tool": tool,
+                    "success": success,
+                    "circuit_open": circuit_open,
+                    "duration_ms": duration_ms,
+                    "call_id": call_id,
+                    "error": (error or "")[:200] or None,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada
+            self.logger.debug(f"[gateway] tool_called no publicado: {exc!r}")
 
     # --------------------------------------------------------------- Extras
 

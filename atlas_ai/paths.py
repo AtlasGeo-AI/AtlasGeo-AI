@@ -148,6 +148,16 @@ def reports_dir() -> Path:
     return user_home() / "reports"
 
 
+def human_size(size: float) -> str:
+    """Tamano legible (B/KB/MB/GB). Unica implementacion (projects, reportes)."""
+    size = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GB"
+
+
 def user_mcps_dir() -> Path:
     return user_home() / "mcps"
 
