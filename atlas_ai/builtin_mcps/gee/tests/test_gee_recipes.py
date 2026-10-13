@@ -37,6 +37,7 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
+    monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
     gs._state["ee"] = None
     yield
     gs._state["ee"] = None
@@ -127,20 +128,36 @@ def test_js_generado_tiene_sintaxis_valida(tmp_path):
 
 # ----------------------------- recetas -----------------------------
 
-def test_recetas_guardar_listar_cargar_borrar():
+def test_recetas_guardan_solo_codigo_en_generated_scripts():
     geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
     saved = gee_recipes.save_recipe(SPEC, geom, region_name="Chontabamba", project="mi-proyecto-gee")
     assert saved["name"] == "Chontabamba_sentinel2_ndvi_2024-06-01_2024-09-01"
     assert Path(saved["js"]).is_file() and Path(saved["py"]).is_file()
+    assert Path(saved["py"]).parent == gee_recipes.scripts_dir() and Path(saved["py"]).parent.name == "gee"
+    assert Path(saved["py"]).parent.parent.name == "generated_scripts"
+    assert not list(gee_recipes.scripts_dir().glob("*.json"))                    # nada de resultados ni JSON
+    assert "SCRIPT_ID:" in Path(saved["py"]).read_text(encoding="utf-8")[:400]    # contrato (Regla 2.2)
     assert [r["name"] for r in gee_recipes.list_recipes()] == [saved["name"]]
     got = gee_recipes.load_recipe(saved["name"])
-    assert got["spec"]["index"] == "ndvi" and "ee.Geometry" in got["js"] and "ee.Initialize" in got["py"]
-    created = got["created"]
-    again = gee_recipes.save_recipe({**SPEC, "scale": 20}, geom, region_name="Chontabamba")
-    assert again["name"] == saved["name"] and gee_recipes.load_recipe(saved["name"])["created"] == created
+    assert "ee.Geometry" in got["js"] and "ee.Initialize" in got["py"]
     assert gee_recipes.delete_recipe(saved["name"]) and gee_recipes.list_recipes() == []
     with pytest.raises(ValueError):
         gee_recipes.load_recipe("nada")
+
+
+def test_contexto_area_dibujada_y_asset(tmp_path):
+    assert gee_recipes.load_context() == {"aoi": None, "asset": "", "workspace": ""}
+    geom = {"type": "Polygon", "coordinates": [[[-75.55, -10.62], [-75.5, -10.62], [-75.5, -10.57], [-75.55, -10.57], [-75.55, -10.62]]]}
+    info = gee_recipes.set_aoi_from_geometry(geom, tmp_path / "ws" / "aoi", "Mi Area", "ws")
+    ctx = gee_recipes.load_context()
+    assert ctx["aoi"]["kind"] == "drawn" and Path(ctx["aoi"]["path"]).is_file() and info["area_km2"] > 0
+    assert Path(ctx["aoi"]["path"]).parent == tmp_path / "ws" / "aoi" and ctx["workspace"] == "ws"
+    assert gee_recipes.load_region(ctx["aoi"]["path"])["features"] == 1           # el LLM la usa como `region`
+    assert gee_recipes.set_asset("projects/mi-proyecto/assets/mi_imagen")["asset"].endswith("mi_imagen")
+    with pytest.raises(ValueError):
+        gee_recipes.set_asset("rm -rf /; x")
+    gee_recipes.clear_aoi()
+    assert gee_recipes.load_context()["aoi"] is None
 
 
 # ----------------------------- servidor -----------------------------
@@ -213,35 +230,109 @@ def client():
     return TestClient(app)
 
 
-def test_subir_region_devuelve_resumen_y_filtra(client, tmp_path):
-    p = _distritos(tmp_path)
-    with p.open("rb") as fh:
-        r = client.post("/api/gee/region/upload", files=[("files", (p.name, fh, "application/json"))],
-                        data={"region_filter": "Chontabamba"})
+def test_area_desde_el_workspace(client, tmp_path):
+    from atlas_ai.gateway import workspace as ws
+
+    carpeta = tmp_path / "proyecto"
+    carpeta.mkdir()
+    shutil.copy(_distritos(tmp_path), carpeta / "distritos.geojson")
+    (carpeta / "notas.txt").write_text("x", encoding="utf-8")
+    ws.add_workspace("demo", str(carpeta))
+    inactivo = client.get("/api/gee/workspace-vectors").json()                # registrado pero NO activo
+    assert inactivo["files"] == [] and inactivo["workspaces"] == [] and inactivo["registered"] == 1
+    ws.set_active_workspaces(["demo"])
+    files = client.get("/api/gee/workspace-vectors").json()["files"]
+    assert [f["path"] for f in files] == ["distritos.geojson"] and files[0]["workspace"] == "demo"
+    r = client.post("/api/gee/aoi/file", json={"path": files[0]["abs_path"]})
     d = r.json()
-    assert r.status_code == 200 and d["features"] == 1 and "DISTRITO" in d["columns"] and "geometry" not in d
-    assert Path(d["path"]).is_file()
-    assert any(x["path"] == d["path"] for x in client.get("/api/gee/regions").json()["regions"])
-    with p.open("rb") as fh:
-        bad = client.post("/api/gee/region/upload", files=[("files", (p.name, fh, "application/json"))],
-                          data={"region_filter": "Cusco"})
-    assert bad.status_code == 400 and "Chontabamba" in bad.json()["error"]
+    assert r.status_code == 200 and d["features"] == 3 and d["geometry"]["type"] in ("Polygon", "MultiPolygon")
+    ctx = client.get("/api/gee/context").json()
+    assert ctx["aoi"]["kind"] == "file" and ctx["aoi"]["path"] == str((carpeta / "distritos.geojson").resolve())
+    assert ctx["aoi"]["region_filter"] == ""                                      # sin filtro por atributos
+    fuera = tmp_path / "otro.geojson"
+    shutil.copy(carpeta / "distritos.geojson", fuera)
+    assert client.post("/api/gee/aoi/file", json={"path": str(fuera)}).status_code == 400   # fuera de todo workspace
+    assert client.post("/api/gee/aoi/file", json={"path": str(carpeta / "notas.txt")}).status_code == 400
+    for ruta in ("/api/gee/region/upload", "/api/gee/regions"):
+        assert client.post(ruta).status_code in (404, 405)
 
 
-def test_preview_sin_sesion_401_y_script_sin_sesion_ok(client, tmp_path):
+def test_la_ui_ya_no_calcula_ni_guarda_analisis(client):
     body = {"bbox": [-75.55, -10.62, -75.5, -10.57], "date_start": "2024-06-01", "date_end": "2024-09-01"}
-    assert client.post("/api/gee/preview", json=body).status_code == 401
-    r = client.post("/api/gee/script", json=body)
-    assert r.status_code == 200 and "var region" in r.json()["js"]
-    rec = client.get("/api/gee/recipes").json()["recipes"]
-    assert len(rec) == 1
-    one = client.get(f"/api/gee/recipes/{rec[0]['name']}").json()
-    assert one["spec"]["index"] == "" or one["spec"]["index"] == "ndvi" or "spec" in one
-    assert client.delete(f"/api/gee/recipes/{rec[0]['name']}").status_code == 200
-    assert client.get("/api/gee/recipes").json()["recipes"] == []
+    for ruta in ("/api/gee/preview", "/api/gee/process", "/api/gee/script"):
+        assert client.post(ruta, json=body).status_code in (404, 405)
+    assert client.get("/api/gee/recipes").status_code == 404
+
+
+def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
+    from atlas_ai.gateway import workspace as ws
+
+    geom = {"type": "Polygon", "coordinates": [[[-75.55, -10.62], [-75.5, -10.62], [-75.5, -10.57], [-75.55, -10.57], [-75.55, -10.62]]]}
+    # sin workspace no se guarda en ningun lado: se pide elegir o crear uno
+    sin = client.post("/api/gee/aoi", json={"geometry": geom})
+    assert sin.status_code == 400 and sin.json()["needs_workspace"] is True
+    assert client.post("/api/gee/aoi", json={"geometry": geom, "workspace": "no_existe"}).status_code == 400
+    assert client.get("/api/gee/context").json()["aoi"] is None
+
+    carpeta = tmp_path / "proyecto"
+    carpeta.mkdir()
+    ws.add_workspace("demo", str(carpeta))
+    desactivado = client.post("/api/gee/aoi", json={"geometry": geom, "workspace": "demo"})
+    assert desactivado.status_code == 400 and desactivado.json()["needs_workspace"] is True   # no esta activo
+    ws.set_active_workspaces(["demo"])
+    r = client.post("/api/gee/aoi", json={"geometry": geom, "workspace": "demo", "name": "Mi Area"})
+    assert r.status_code == 200 and r.json()["features"] == 1 and r.json()["workspace"] == "demo"
+    guardado = carpeta / "aoi" / "Mi_Area.geojson"
+    assert guardado.is_file()                                                      # dentro del workspace, no en el perfil
+    assert not list((tmp_path / "home" / "gee").rglob("*.geojson"))                # nada en ~/.atlasai/gee
+    files = client.get("/api/gee/workspace-vectors").json()["files"]
+    assert [f["path"].replace("\\", "/") for f in files] == ["aoi/Mi_Area.geojson"]   # el catalogo ya lo ve
+    assert client.post("/api/gee/aoi", json={}).status_code == 400
+    assert client.post("/api/gee/asset", json={"asset": "projects/p/assets/x"}).status_code == 200
+    assert client.post("/api/gee/asset", json={"asset": "a b;c"}).status_code == 400
+    ctx = client.get("/api/gee/context").json()
+    assert ctx["aoi"]["kind"] == "drawn" and ctx["asset"] == "projects/p/assets/x" and ctx["workspace"] == "demo"
+    assert client.delete("/api/gee/aoi").status_code == 200
+    assert client.get("/api/gee/context").json()["aoi"] is None
 
 
 def test_vista_incluye_mapa_codigo_y_recetas(client):
     html = client.get("/api/view/gee").json()["html"]
-    for needle in ("gee-map", "gee-code-pre", "Mis polígonos", "gee-recipes", "Vista previa", "gee-asset"):
+    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-aoi-clear", "gee-script-delete", "gee-script-file", "gee-ws-files", "gee-ws-target"):
         assert needle in html
+    assert "Vista previa" not in html and "Instala" not in html and "gee-cloud" not in html and "gee-recipes" not in html
+    assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace
+
+
+def test_scripts_propios_guardar_editar_y_borrar(client):
+    r = client.post("/api/gee/scripts", json={"name": "mi ndvi", "lang": "py", "code": "import ee\nprint(1)\n"})
+    assert r.status_code == 200 and r.json()["lang"] == "py"
+    name = r.json()["name"]
+    assert client.post("/api/gee/scripts", json={"name": name, "lang": "js", "code": "var a = 1;"}).status_code == 200
+    rows = client.get("/api/gee/scripts").json()["scripts"]
+    assert {(x["name"], x["lang"]) for x in rows} == {(name, "py"), (name, "js")}
+    code = client.get(f"/api/gee/scripts/py/{name}").json()["code"]
+    assert "import ee" in code and "SCRIPT_ID: mi_ndvi" in code            # se le antepone el contrato
+    client.post("/api/gee/scripts", json={"name": name, "lang": "py", "code": "x = 2"})          # editar = reemplazar
+    assert client.get(f"/api/gee/scripts/py/{name}").json()["code"].rstrip().endswith("x = 2")
+    assert client.post("/api/gee/scripts", json={"name": name, "lang": "py", "code": " "}).status_code == 400
+    assert client.delete(f"/api/gee/scripts/py/{name}").status_code == 200
+    assert client.delete(f"/api/gee/scripts/py/{name}").status_code == 404
+    assert client.get(f"/api/gee/scripts/js/..%2Fsecreto").status_code == 404
+    assert gee_recipes.scripts_dir().parent.name == "generated_scripts"
+
+
+def test_region_kmz_se_lee(tmp_path):
+    import zipfile
+
+    kml = ('<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>a</name><Polygon>'
+           '<outerBoundaryIs><LinearRing><coordinates>-75.5,-10.6,0 -75.4,-10.6,0 -75.4,-10.5,0 -75.5,-10.5,0 -75.5,-10.6,0'
+           '</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Document></kml>')
+    kmz = tmp_path / "area.kmz"
+    with zipfile.ZipFile(kmz, "w") as zf:
+        zf.writestr("doc.kml", kml)
+    try:
+        info = gee_recipes.load_region(str(kmz))
+    except Exception as exc:  # noqa: BLE001 - GDAL sin driver KML en este entorno
+        pytest.skip(f"sin driver KML: {exc}")
+    assert info["features"] == 1 and info["bbox"][0] == -75.5

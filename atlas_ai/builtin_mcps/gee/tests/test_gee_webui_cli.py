@@ -27,6 +27,9 @@ def perfil(tmp_path, monkeypatch):
     monkeypatch.delenv("ATLAS_GEE_PROJECT", raising=False)
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
+    from atlas_ai.tools import gee_recipes
+
+    monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
     return tmp_path
 
 
@@ -43,7 +46,7 @@ def test_vista_gee_registrada_y_con_el_boton(client):
     assert "gee" in [v["key"] for v in client.get("/api/views").json()]
     frag = client.get("/api/view/gee")
     html = frag.json()["html"]
-    assert frag.status_code == 200 and "Procesar en GEE" in html and "Conectar con Google" in html
+    assert frag.status_code == 200 and "Área de interés" in html and "Conectar con Google" in html
 
 
 def test_status_endpoint_guia(client, perfil):
@@ -62,30 +65,6 @@ def test_project_endpoint_valida(client, perfil):
     assert client.post("/api/gee/project", json={"project": "Mi Proyecto"}).status_code == 400
     ok = client.post("/api/gee/project", json={"project": "mi-proyecto-gee"})
     assert ok.status_code == 200 and ok.json()["project"] == "mi-proyecto-gee"
-
-
-def test_process_sin_sesion_devuelve_401_y_pide_login(client, perfil):
-    r = client.post("/api/gee/process", json={"bbox": [-76.3, -10.8, -76.2, -10.7],
-                                              "date_start": "2024-01-01", "date_end": "2024-02-01"})
-    assert r.status_code == 401 and r.json()["needs_login"] is True
-
-
-def test_process_lista_llama_al_composite(client, perfil, monkeypatch):
-    (perfil / "cred").write_text("{}")
-    gee_auth.set_project("mi-proyecto-gee")
-    cfg = gee_auth.read_config()
-    cfg.update({"verified": True, "verified_project": "mi-proyecto-gee"})
-    gee_auth._write_config(cfg)
-    from atlas_ai.builtin_mcps.gee import server as gs
-
-    visto = {}
-    monkeypatch.setattr(gs, "_composite_impl", lambda *a: visto.setdefault("args", a) and {"status": "ok", "output_path": "x.tif"})
-    r = client.post("/api/gee/process", json={"mode": "composite", "bbox": [-76.3, -10.8, -76.2, -10.7],
-                                              "date_start": "2024-01-01", "date_end": "2024-02-01",
-                                              "sensor": "landsat9", "index": "ndvi", "max_cloud_cover": "20"})
-    assert r.status_code == 200 and r.json()["output_path"] == "x.tif"
-    a = visto["args"]
-    assert a[3] == "landsat9" and a[4] == "ndvi" and a[7] == 20.0
 
 
 def test_cli_gee_parser_y_status(capsys, perfil):

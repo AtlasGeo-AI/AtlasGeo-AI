@@ -1,9 +1,9 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_gee
 # DESCRIPTION: Vista GEE de la WebUI: conectar con Google Earth Engine (la primera vez abre la
-#   pagina de inicio de sesion de Google), elegir la region (rectangulo o poligonos del usuario),
-#   ver el resultado en un mapa ANTES de descargar, ver/copiar/guardar el codigo y reutilizar
-#   analisis guardados. Sin LLM.
+#   pagina de inicio de sesion de Google), elegir el area de interes dibujandola en un mapa o
+#   eligiendo un archivo del workspace, asset propio y codigo JS/Python
+#   editable (se guarda; no se ejecuta en Atlas). El calculo lo pide el LLM por texto. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.registry]
@@ -18,112 +18,99 @@ from atlas_ai.views.webui.registry import view
 
 
 @view("gee", "Google Earth Engine", "sensors", "Procesar en Google Earth Engine",
-      "Calcula en la nube de Google, mira el resultado y descarga solo lo que apruebes", order=46)
+      "Dibuja tu area, deja tu asset activo y pidele el calculo al LLM; guarda y edita el codigo",
+      order=46)
 def render(state: dict[str, Any]) -> str:
     return """
-<div class="grid">
-  <div class="card"><h3>1. Conexión</h3>
-    <div id="gee-status" class="sub">Consultando estado…</div>
-    <div style="margin:10px 0">
+<style>
+#view .hidden{display:none !important}
+.gee-conn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.gee-steps{display:flex;gap:6px;flex:1;min-width:280px}
+.gee-step{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border,#30363d);
+  border-radius:10px;font-size:12px;color:var(--dim)}
+.gee-step b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;
+  background:var(--border,#30363d);color:var(--fg,#fff);font-size:11px}
+.gee-step.done{color:var(--fg,inherit);border-color:var(--ok,#3fb950)}
+.gee-step.done b{background:var(--ok,#3fb950);color:#fff}
+.gee-step.now{border-color:var(--accent,#58a6ff);color:var(--fg,inherit)}
+.gee-step.now b{background:var(--accent,#58a6ff);color:#fff}
+#gee-map{height:560px;border-radius:8px}
+.gee-editor{width:100%;min-height:260px;max-height:460px;font:12px/1.5 ui-monospace,Consolas,monospace;
+  tab-size:2;white-space:pre;resize:vertical}
+.gee-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.gee-row>div{flex:1;min-width:110px}
+</style>
+
+<div class="card"><h3>Conexión con Google Earth Engine</h3>
+  <div class="gee-conn">
+    <div class="gee-steps" id="gee-steps">
+      <div class="gee-step" data-step="login"><b>1</b>Cuenta de Google</div>
+      <div class="gee-step" data-step="project"><b>2</b>Proyecto</div>
+      <div class="gee-step" data-step="verified"><b>3</b>Verificado</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" id="gee-login">Conectar con Google</button>
       <button class="btn sm" id="gee-relogin" title="Cambiar de cuenta">Cambiar de cuenta</button>
       <button class="btn sm" id="gee-logout">Cerrar sesión</button>
     </div>
-    <p class="sub">La primera vez se abre la página de Google en tu navegador: elige tu cuenta y acepta los permisos.
-       Atlas no ve tu contraseña; el token queda en tu equipo.</p>
-    <label style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px">ID del proyecto de Google Cloud</label>
+  </div>
+  <div id="gee-status" class="sub" style="margin-top:8px">Consultando estado…</div>
+  <div id="gee-project-row" style="margin-top:8px">
+    <label class="sub">ID del proyecto de Google Cloud (el ID, no el nombre; registrado para Earth Engine, uso no comercial)</label>
     <div style="display:flex;gap:8px;margin-top:6px">
       <input id="gee-project" placeholder="ej. mi-proyecto-gee" style="flex:1">
       <button class="btn" id="gee-save-project">Guardar y verificar</button>
     </div>
-    <p class="sub">Es el <b>ID</b> (no el nombre) de un proyecto registrado para Earth Engine con uso no comercial.</p>
-  </div>
-
-  <div class="card"><h3>2. Procesar en GEE</h3>
-    <div id="gee-guard" class="sub hidden"></div>
-    <label class="sub">Región de trabajo</label>
-    <div style="margin-bottom:6px">
-      <label><input type="radio" name="gee-reg" value="bbox" checked> Rectángulo (lon/lat)</label>
-      <label style="margin-left:14px"><input type="radio" name="gee-reg" value="file"> Mis polígonos (archivo)</label>
-    </div>
-    <div id="gee-reg-bbox">
-      <input id="gee-bbox" placeholder="oeste, sur, este, norte  ej. -75.55, -10.62, -75.50, -10.57" style="width:100%">
-    </div>
-    <div id="gee-reg-file" class="hidden">
-      <input type="file" id="gee-file" multiple accept=".shp,.dbf,.shx,.prj,.cpg,.geojson,.json,.gpkg,.kml,.zip">
-      <div style="display:flex;gap:8px;margin-top:6px">
-        <input id="gee-filter" placeholder="Filtro: texto que contenga el polígono (ej. Chontabamba)" style="flex:1">
-        <button class="btn sm" id="gee-upload">Cargar</button>
-      </div>
-      <select id="gee-saved-regions" style="width:100%;margin-top:6px"><option value="">— o elige un archivo ya cargado —</option></select>
-      <div id="gee-region-info" class="sub" style="margin-top:6px"></div>
-    </div>
-
-    <div style="display:flex;gap:8px;margin-top:10px">
-      <div style="flex:1"><label class="sub">Qué calcular</label>
-        <select id="gee-mode" style="width:100%">
-          <option value="composite">Mosaico sin nubes / índice (GeoTIFF)</option>
-          <option value="timeseries">Serie de tiempo (tabla)</option>
-        </select></div>
-      <div style="flex:1"><label class="sub">Sensor</label>
-        <select id="gee-sensor" style="width:100%">
-          <option value="sentinel2">Sentinel-2 (10 m)</option>
-          <option value="landsat9">Landsat 9 (30 m)</option>
-          <option value="landsat8">Landsat 8 (30 m)</option>
-          <option value="modis-vi">MODIS índices (250 m)</option>
-          <option value="sentinel1">Sentinel-1 radar (10 m)</option>
-        </select></div>
-    </div>
-    <label class="sub">…o usa un asset tuyo de GEE (imagen o colección ya subida a tu cuenta)</label>
-    <input id="gee-asset" placeholder="projects/mi-proyecto/assets/mi_imagen  (opcional)" style="width:100%">
-    <div style="display:flex;gap:8px;margin-top:6px">
-      <div style="flex:1"><label class="sub">Desde</label><input id="gee-d0" type="date" style="width:100%"></div>
-      <div style="flex:1"><label class="sub">Hasta</label><input id="gee-d1" type="date" style="width:100%"></div>
-    </div>
-    <div style="display:flex;gap:8px">
-      <div style="flex:1"><label class="sub">Índice</label>
-        <select id="gee-index" style="width:100%">
-          <option value="ndvi">NDVI</option><option value="ndwi">NDWI</option><option value="mndwi">MNDWI</option>
-          <option value="ndmi">NDMI</option><option value="nbr">NBR</option><option value="savi">SAVI</option>
-          <option value="evi">EVI</option><option value="">Bandas (azul, verde, rojo, NIR)</option>
-        </select></div>
-      <div style="flex:1"><label class="sub">Nubes máx. (%)</label><input id="gee-cloud" type="number" value="30" min="0" max="100" style="width:100%"></div>
-      <div style="flex:1"><label class="sub">Escala (m, 0 = nativa)</label><input id="gee-scale" type="number" value="0" min="0" style="width:100%"></div>
-    </div>
-    <label style="display:block;margin-top:6px"><input type="checkbox" id="gee-drive"> Exportar a mi Google Drive (áreas grandes; la descarga directa admite ~32 MB)</label>
-    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" id="gee-preview">Vista previa (sin descargar)</button>
-      <button class="btn" id="gee-run">Descargar / procesar</button>
-      <button class="btn sm" id="gee-code">Solo ver el código</button>
-    </div>
   </div>
 </div>
 
-<div class="card" id="gee-out-card" style="margin-top:14px">
-  <h3>Resultado</h3>
-  <div id="gee-result"><p class="sub">Elige la región y pulsa «Vista previa»: verás el resultado sobre el mapa, sus estadísticas y el
-     código, sin descargar nada.</p></div>
-  <div id="gee-map" class="hidden" style="height:380px;border-radius:8px;margin-top:10px"></div>
-  <div id="gee-code-box" class="hidden" style="margin-top:12px">
-    <div style="display:flex;gap:8px;align-items:center">
-      <button class="btn sm" data-gee-tab="js">JavaScript (Code Editor)</button>
-      <button class="btn sm" data-gee-tab="py">Python</button>
-      <span style="flex:1"></span>
-      <button class="btn sm" id="gee-copy">Copiar</button>
-      <button class="btn sm" id="gee-save-code">Guardar archivo</button>
-    </div>
-    <pre id="gee-code-pre" style="max-height:320px;overflow:auto;margin-top:8px;font-size:12px"></pre>
-    <p class="sub" id="gee-code-hint"></p>
+<div class="card" style="margin-top:14px"><h3>Área de interés</h3>
+  <p class="sub">Elige un workspace y dibuja un rectángulo o polígono (se guarda ahí), o elige un archivo de polígonos de tu workspace. Pídele el cálculo al LLM
+     por texto (<i>«calcula el NDVI de mi área»</i>): Atlas le entrega el área y el asset que dejes activos aquí.</p>
+  <div class="gee-row" style="margin-bottom:8px">
+    <div style="flex:2"><label class="sub">1. Workspace donde se guarda el área</label>
+      <select id="gee-ws-target" style="width:100%"><option value="">— elige un workspace —</option></select></div>
+    <div style="flex:2"><label class="sub">Nombre del área dibujada</label>
+      <input id="gee-aoi-name" value="aoi_dibujada" style="width:100%"></div>
   </div>
-  <div id="gee-llm-box" class="hidden" style="margin-top:12px">
-    <label class="sub">Para continuar con el LLM (cópialo en tu cliente):</label>
-    <textarea id="gee-llm" rows="3" style="width:100%" readonly></textarea>
+  <div id="gee-draw-hint" class="sub hidden" style="margin-bottom:8px"></div>
+  <div id="gee-map"></div>
+  <div class="gee-row" style="margin-top:10px">
+    <div style="flex:2"><label class="sub">Archivo del workspace (SHP, GPKG, KML, KMZ, GeoJSON)</label>
+      <select id="gee-ws-files" style="width:100%"><option value="">— elige un archivo —</option></select></div>
+    <div style="flex:2"><label class="sub">Asset propio de GEE (opcional)</label>
+      <input id="gee-asset" placeholder="projects/mi-proyecto/assets/mi_imagen" style="width:100%"></div>
+    <div style="flex:0"><button class="btn sm" id="gee-asset-save">Usar asset</button></div>
   </div>
+  <div id="gee-ws-hint" class="sub hidden" style="margin-top:6px"></div>
+  <div id="gee-region-info" class="sub" style="margin-top:8px">Aún no hay área activa.</div>
+  <div style="margin-top:6px"><button class="btn sm hidden" id="gee-aoi-clear">Quitar área activa</button></div>
 </div>
 
-<div class="card" style="margin-top:14px"><h3>3. Mis análisis guardados</h3>
-  <p class="sub">Cada vista previa o descarga se guarda como receta (parámetros, región y código) en
-     <code>~/.atlasai/gee/recipes</code>: otro día la cargas y la repites sin programar de nuevo.</p>
-  <div id="gee-recipes"><div class="empty">Cargando…</div></div>
+<div class="card" style="margin-top:14px">
+  <h3>Código</h3>
+  <p class="sub">Aquí aparece el código que escribe el LLM (JS del Code Editor o Python con <code>earthengine-api</code>).
+     Puedes editarlo, subir el tuyo, guardarlo o borrarlo; se guarda en tu perfil y se indexa en tu grafo.
+     Atlas no ejecuta este texto.</p>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+    <button class="btn sm" data-gee-tab="js">JavaScript</button>
+    <button class="btn sm" data-gee-tab="py">Python</button>
+    <input id="gee-script-name" placeholder="nombre del script" style="width:200px">
+    <span style="flex:1"></span>
+    <label class="btn sm" style="cursor:pointer">Subir<input type="file" id="gee-script-file" accept=".js,.py,.txt" class="hidden"></label>
+    <button class="btn sm" id="gee-script-save">Guardar</button>
+    <button class="btn sm" id="gee-script-delete">Eliminar</button>
+    <button class="btn sm" id="gee-copy">Copiar</button>
+    <button class="btn sm" id="gee-save-code">Descargar</button>
+  </div>
+  <textarea id="gee-code-pre" class="gee-editor" spellcheck="false"
+    placeholder="Aún no hay código. Pídele al LLM un análisis, o sube un script."></textarea>
+  <p class="sub" id="gee-code-hint"></p>
+</div>
+
+<div class="card" style="margin-top:14px"><h3>Mis scripts</h3>
+  <p class="sub">JS y Python guardados en <code>~/.atlasai/generated_scripts/gee</code>.
+     <button class="btn sm" id="gee-scripts-refresh">Actualizar</button></p>
+  <div id="gee-scripts"><div class="empty">Cargando…</div></div>
 </div>
 """

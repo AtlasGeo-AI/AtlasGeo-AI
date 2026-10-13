@@ -1,10 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_routes_gee
-# DESCRIPTION: Endpoints de Google Earth Engine para la WebUI: estado, iniciar sesion con
-#   Google (abre la pagina de Google la primera vez), proyecto, verificacion, subir la region
-#   (poligonos del usuario), vista previa en mapa con codigo, "Procesar en GEE" (composite o
-#   serie de tiempo calculados en la nube; solo baja el resultado) y recetas guardadas.
-# INPUTS: {"project": "str", "bbox|region": "list[float]|ruta", "date_start/date_end": "str", "sensor": "str"}
+# DESCRIPTION: Endpoints de Google Earth Engine para la WebUI: estado y sesion con Google, proyecto,
+#   area de interes (dibujada o archivo, siempre dentro de un workspace) y asset activos —que el LLM lee con gee_status— y
+#   el codigo JS/Python guardado (subir, editar, borrar). El calculo lo pide el LLM; la WebUI no lo
+#   ejecuta ni guarda resultados.
+# INPUTS: {"project": "str", "geometry|path": "GeoJSON|ruta", "asset": "str", "code": "str"}
 # OUTPUTS: {"status": "dict"}
 # DEPENDENCIES: [fastapi, tools.gee_auth, tools.gee_recipes, builtin_mcps.gee.server]
 # EPSG_TARGET: EPSG:4326 (bbox/region)
@@ -16,13 +16,11 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 router = APIRouter()
 
-REGION_EXTS = (".shp", ".geojson", ".json", ".gpkg", ".kml", ".zip")
-MAX_REGION_BYTES = 100 * 1024 * 1024
 
 
 def _reply(res: dict[str, Any]) -> JSONResponse:
@@ -65,168 +63,160 @@ async def api_gee_logout() -> JSONResponse:
     return _reply(await asyncio.to_thread(gee_auth.logout))
 
 
-# ------------------------------- region (poligonos del usuario) -------------------------------
+# ------------------------------- area desde el workspace -------------------------------
 
-@router.post("/api/gee/region/upload")
-async def api_gee_region_upload(files: list[UploadFile] = File(...), region_filter: str = Form("")) -> JSONResponse:
-    """Guarda el/los archivos de poligonos (un .shp con sus .dbf/.shx/.prj, o .geojson/.gpkg/.kml/.zip) en
-    ~/.atlasai/gee/regions y devuelve un resumen (poligonos, area, columnas) para elegir el filtro."""
+VECTOR_EXTS = (".shp", ".geojson", ".json", ".gpkg", ".kml", ".kmz", ".zip")
+
+
+def _workspace_roots(*, only_active: bool = True) -> dict[str, Path]:
+    """Workspaces con los que se puede trabajar desde esta vista: por defecto SOLO los activos."""
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    cfg = AtlasConfig()
+    active = set(cfg.get_active_workspaces())
+    out: dict[str, Path] = {}
+    for name, w in cfg.list_workspaces().items():
+        if only_active and name not in active:
+            continue
+        try:
+            out[name] = Path(w["path"]).resolve()
+        except (OSError, KeyError):
+            continue
+    return out
+
+
+@router.get("/api/gee/workspace-vectors")
+async def api_gee_workspace_vectors() -> JSONResponse:
+    """Archivos de poligonos de los workspaces ACTIVOS (del catalogo de cada workspace)."""
+    from atlas_ai.gateway import workspace as ws
+
+    items: list[dict[str, Any]] = []
+    for name, root in _workspace_roots().items():
+        try:
+            cat = (await asyncio.to_thread(ws.get_catalog, name)).get("catalog", {})
+        except (KeyError, FileNotFoundError, ValueError, OSError):
+            continue
+        rows = list(cat.get("vectores", [])) + [f for f in cat.get("bases_datos_espaciales", [])
+                                                 if str(f.get("path", "")).lower().endswith(".gpkg")]
+        for f in rows:
+            rel = str(f.get("path", ""))
+            if Path(rel).suffix.lower() not in VECTOR_EXTS:
+                continue                                  # .dbf y demas sidecars de un shapefile
+            items.append({"workspace": name, "path": rel, "abs_path": str(root / rel), "size": f.get("size", 0)})
+    items.sort(key=lambda r: (r["workspace"], r["path"].lower()))
+    return JSONResponse({"files": items[:500], "workspaces": list(_workspace_roots()),
+                         "registered": len(_workspace_roots(only_active=False)), "active": ws.focus_workspace()})
+
+
+@router.post("/api/gee/aoi/file")
+async def api_gee_aoi_file(payload: dict[str, Any]) -> JSONResponse:
+    """Marca un archivo de poligonos del workspace como area activa y devuelve su geometria."""
     from atlas_ai.tools import gee_recipes
 
-    if not files:
-        return JSONResponse({"error": "sube al menos un archivo"}, status_code=400)
-    first = Path((files[0].filename or "region").replace("\\", "/")).name
-    dest = gee_recipes.regions_dir() / gee_recipes.slug(Path(first).stem)
-    dest.mkdir(parents=True, exist_ok=True)
-    main: Path | None = None
-    for f in files:
-        name = Path((f.filename or "archivo").replace("\\", "/")).name
-        target = dest / name
-        size = 0
-        with target.open("wb") as out:
-            while chunk := await f.read(1024 * 1024):
-                size += len(chunk)
-                if size > MAX_REGION_BYTES:
-                    break
-                out.write(chunk)
-        if size > MAX_REGION_BYTES:
-            target.unlink(missing_ok=True)
-            return JSONResponse({"error": f"{name}: supera 100 MB"}, status_code=400)
-        if main is None and target.suffix.lower() in REGION_EXTS:
-            main = target
-    if main is None:
-        return JSONResponse({"error": "formato no soportado: sube .shp (con .dbf/.shx/.prj), .geojson, .gpkg, .kml o .zip"},
+    path = Path(str(payload.get("path") or ""))
+    if path.suffix.lower() not in VECTOR_EXTS:
+        return JSONResponse({"error": "formato no soportado (usa .shp, .geojson, .gpkg, .kml, .kmz o .zip)"},
                             status_code=400)
     try:
-        info = await asyncio.to_thread(gee_recipes.load_region, str(main), region_filter)
+        real = path.resolve()
+        if not any(real.is_relative_to(root) for root in _workspace_roots().values()):
+            return JSONResponse({"error": "el archivo debe estar en un workspace activo"}, status_code=400)
+        info = await asyncio.to_thread(gee_recipes.set_aoi_from_file, str(real), "")
     except Exception as exc:  # noqa: BLE001
-        return JSONResponse({"error": str(exc), "path": str(main)}, status_code=400)
-    info.pop("geometry", None)
-    return JSONResponse({"status": "ok", "path": str(main), **info})
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"status": "ok", "path": str(real), **info})
 
 
-@router.get("/api/gee/regions")
-async def api_gee_regions() -> JSONResponse:
+# ------------------------------- contexto para el LLM (area activa + asset) -------------------------------
+
+@router.get("/api/gee/context")
+async def api_gee_context() -> JSONResponse:
     from atlas_ai.tools import gee_recipes
 
-    base = gee_recipes.regions_dir()
-    items = []
-    if base.is_dir():
-        for p in sorted(base.rglob("*"), key=lambda q: q.stat().st_mtime, reverse=True):
-            if p.is_file() and p.suffix.lower() in REGION_EXTS:
-                items.append({"name": p.name, "path": str(p)})
-    return JSONResponse({"regions": items[:50], "folder": str(base)})
+    return JSONResponse(gee_recipes.load_context())
 
 
-# ------------------------------- analisis -------------------------------
+@router.post("/api/gee/aoi")
+async def api_gee_aoi(payload: dict[str, Any]) -> JSONResponse:
+    """Area dibujada en el mapa (GeoJSON geometry). Se guarda DENTRO del workspace elegido
+    (`<workspace>/aoi/<nombre>.geojson`; solo workspaces activos) y queda como area activa para el LLM."""
+    from atlas_ai.gateway import workspace as ws
+    from atlas_ai.tools import gee_recipes
 
-def _parse(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    geom = payload.get("geometry")
+    if not isinstance(geom, dict):
+        return JSONResponse({"error": "falta la geometria dibujada"}, status_code=400)
+    name = str(payload.get("workspace") or "")
+    root = _workspace_roots().get(name)
+    if root is None:
+        return JSONResponse({"error": "elige un workspace ACTIVO (actívalo o créalo en Trabajo → Workspaces) "
+                                      "para guardar el área", "needs_workspace": True}, status_code=400)
     try:
-        bbox = [float(v) for v in payload.get("bbox") or []]
-        cloud = payload.get("max_cloud_cover")
-        cloud = None if cloud in (None, "") else float(cloud)
-        scale = float(payload.get("scale") or 0)
-    except (TypeError, ValueError):
-        return None, "bbox (4 numeros lon/lat), nubes y escala deben ser numericos."
-    sensor = str(payload.get("sensor") or "sentinel2")
-    if payload.get("asset"):
-        sensor = "asset:" + str(payload["asset"]).strip()
-    return {
-        "bbox": bbox, "date_start": str(payload.get("date_start") or ""), "date_end": str(payload.get("date_end") or ""),
-        "sensor": sensor, "index": str(payload.get("index") or ""), "bands": payload.get("bands") or None,
-        "reducer": str(payload.get("reducer") or "median"), "cloud": cloud, "scale": scale,
-        "region": str(payload.get("region") or ""), "region_filter": str(payload.get("region_filter") or ""),
-    }, None
+        info = await asyncio.to_thread(gee_recipes.set_aoi_from_geometry, geom, root / "aoi",
+                                       str(payload.get("name") or "aoi_dibujada"), name)
+        await asyncio.to_thread(ws.refresh_workspace, name)        # que aparezca en el catalogo
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"status": "ok", "workspace": name, **info})
 
 
-async def _ready_or_401() -> JSONResponse | None:
-    from atlas_ai.tools import gee_auth
-
-    st = await asyncio.to_thread(gee_auth.status)
-    if st["ready"]:
-        return None
-    return JSONResponse({"error": st["next_step"], "needs_login": not st["logged_in"], "status": st},
-                        status_code=401)
-
-
-@router.post("/api/gee/preview")
-async def api_gee_preview(payload: dict[str, Any]) -> JSONResponse:
-    """Vista previa sin descargar: teselas de Google + estadisticas + codigo (JS y Python). Guarda la receta."""
-    guard = await _ready_or_401()
-    if guard:
-        return guard
-    from atlas_ai.builtin_mcps.gee import server as gs
-
-    a, err = _parse(payload)
-    if err:
-        return JSONResponse({"error": err}, status_code=400)
-    res = await asyncio.to_thread(
-        gs._preview_impl, a["bbox"], a["date_start"], a["date_end"], a["sensor"], a["index"], a["bands"],
-        a["reducer"], a["cloud"], True, a["scale"], a["region"], a["region_filter"])
-    return _reply(res)
-
-
-@router.post("/api/gee/script")
-async def api_gee_script(payload: dict[str, Any]) -> JSONResponse:
-    """Codigo equivalente (no requiere sesion de Google)."""
-    from atlas_ai.builtin_mcps.gee import server as gs
-
-    a, err = _parse(payload)
-    if err:
-        return JSONResponse({"error": err}, status_code=400)
-    res = await asyncio.to_thread(
-        gs._script_impl, a["bbox"], a["date_start"], a["date_end"], a["sensor"], a["index"], a["bands"],
-        a["reducer"], a["cloud"], True, a["scale"], a["region"], a["region_filter"])
-    return _reply(res)
-
-
-@router.post("/api/gee/process")
-async def api_gee_process(payload: dict[str, Any]) -> JSONResponse:
-    """Procesar en GEE: `mode` = composite | timeseries. Si no hay sesion, responde 401 con el paso a seguir
-    para que la interfaz abra el inicio de sesion de Google."""
-    guard = await _ready_or_401()
-    if guard:
-        return guard
-    from atlas_ai.builtin_mcps.gee import server as gs
-
-    a, err = _parse(payload)
-    if err:
-        return JSONResponse({"error": err}, status_code=400)
-    common = (a["bbox"], a["date_start"], a["date_end"], a["sensor"])
-    if payload.get("mode") == "timeseries":
-        res = await asyncio.to_thread(gs._timeseries_impl, *common, a["index"] or "ndvi",
-                                      str(payload.get("band") or ""), a["cloud"], True, a["scale"], 500,
-                                      a["region"], a["region_filter"])
-    else:
-        res = await asyncio.to_thread(
-            gs._composite_impl, *common, a["index"], a["bands"], a["reducer"], a["cloud"], True, a["scale"],
-            str(payload.get("output_path") or ""), bool(payload.get("to_drive")),
-            str(payload.get("drive_folder") or ""), a["region"], a["region_filter"])
-    return _reply(res)
-
-
-# ------------------------------- recetas -------------------------------
-
-@router.get("/api/gee/recipes")
-async def api_gee_recipes() -> JSONResponse:
+@router.delete("/api/gee/aoi")
+async def api_gee_aoi_clear() -> JSONResponse:
     from atlas_ai.tools import gee_recipes
 
-    return JSONResponse({"recipes": gee_recipes.list_recipes(), "folder": str(gee_recipes.recipes_dir())})
+    gee_recipes.clear_aoi()
+    return JSONResponse({"status": "ok"})
 
 
-@router.get("/api/gee/recipes/{name}")
-async def api_gee_recipe(name: str) -> JSONResponse:
+@router.post("/api/gee/asset")
+async def api_gee_asset(payload: dict[str, Any]) -> JSONResponse:
     from atlas_ai.tools import gee_recipes
 
     try:
-        return JSONResponse(gee_recipes.load_recipe(name))
+        return JSONResponse({"status": "ok", **gee_recipes.set_asset(str(payload.get("asset") or ""))})
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+# ------------------------------- codigo guardado (JS/Python; se guarda, no se ejecuta) -------------------------------
+
+def _lang(v: Any) -> str:
+    return "py" if str(v).lower() in ("py", "python") else "js"
+
+
+@router.get("/api/gee/scripts")
+async def api_gee_scripts() -> JSONResponse:
+    from atlas_ai.tools import gee_recipes
+
+    return JSONResponse({"scripts": gee_recipes.list_scripts(), "folder": str(gee_recipes.scripts_dir())})
+
+
+@router.get("/api/gee/scripts/{lang}/{name}")
+async def api_gee_script_get(lang: str, name: str) -> JSONResponse:
+    from atlas_ai.tools import gee_recipes
+
+    try:
+        return JSONResponse(gee_recipes.load_script(name, _lang(lang)))
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
 
 
-@router.delete("/api/gee/recipes/{name}")
-async def api_gee_recipe_delete(name: str) -> JSONResponse:
+@router.post("/api/gee/scripts")
+async def api_gee_script_save(payload: dict[str, Any]) -> JSONResponse:
+    """Guarda (o actualiza) un script propio: JS del Code Editor o Python con earthengine-api."""
     from atlas_ai.tools import gee_recipes
 
-    ok = gee_recipes.delete_recipe(name)
+    try:
+        res = gee_recipes.save_script(str(payload.get("name") or ""), _lang(payload.get("lang")),
+                                      str(payload.get("code") or ""))
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"status": "ok", **res})
+
+
+@router.delete("/api/gee/scripts/{lang}/{name}")
+async def api_gee_script_delete(lang: str, name: str) -> JSONResponse:
+    from atlas_ai.tools import gee_recipes
+
+    ok = gee_recipes.delete_script(name, _lang(lang))
     return JSONResponse({"status": "ok"} if ok else {"error": "no existe"}, status_code=200 if ok else 404)

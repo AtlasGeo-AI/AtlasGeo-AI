@@ -3,8 +3,8 @@
 # DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de Atlas: sensores e indices,
 #   carga de una region poligonal desde un archivo del usuario (GeoJSON/SHP/GPKG/KML, con filtro
 #   por atributo), generacion del codigo equivalente (JavaScript del Code Editor y Python) y
-#   "recetas": cada analisis se guarda en ~/.atlasai/gee/recipes para reutilizarlo otro dia sin
-#   volver a programarlo.
+#   "recetas": del analisis solo se guarda el CODIGO (JS/Python) en ~/.atlasai/generated_scripts/gee
+#   (lo indexa graphify); nunca resultados. Tambien guarda el area activa y el asset de la WebUI.
 # INPUTS: {"spec": "dict del analisis", "source": "ruta o GeoJSON de la region"}
 # OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "js/py": "codigo", "recipe": "ruta"}
 # DEPENDENCIES: [shapely, geopandas (lectura de vectores)]
@@ -118,6 +118,17 @@ def _read_frame(path: Path) -> Any:
     import geopandas as gpd
 
     p = path
+    if p.suffix.lower() == ".kmz":                  # un KMZ es un zip con un .kml dentro
+        import tempfile
+
+        with zipfile.ZipFile(p) as zf:
+            kml = next((n for n in zf.namelist() if n.lower().endswith(".kml")), None)
+            if kml is None:
+                raise ValueError("el .kmz no contiene un archivo .kml")
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "doc.kml"
+                out.write_bytes(zf.read(kml))
+                return gpd.read_file(out)
     if p.suffix.lower() == ".zip":
         with zipfile.ZipFile(p) as zf:
             if not any(n.lower().endswith((".shp", ".gpkg", ".geojson", ".json", ".kml")) for n in zf.namelist()):
@@ -316,11 +327,112 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
 
 
 # ------------------------------------------------------------------------------
-# Recetas (analisis guardados)
+# Codigo GEE guardado (JS del Code Editor y Python). Es lo UNICO que Atlas persiste de un
+# analisis: nunca se guardan resultados (rasters, tablas, estadisticas). Vive en
+# ~/.atlasai/generated_scripts/gee/ para que el grafo de graphify del perfil lo indexe.
+# Atlas no lo ejecuta: el calculo lo pide el LLM con las herramientas gee_*.
 # ------------------------------------------------------------------------------
 
+SCRIPT_EXTS = (".js", ".py")
+MAX_SCRIPT_BYTES = 512 * 1024
+
+
+def scripts_dir() -> Path:
+    from atlas_ai.paths import generated_scripts_dir
+
+    return generated_scripts_dir() / "gee"
+
+
 def recipes_dir() -> Path:
-    return user_home() / "gee" / "recipes"
+    """Compatibilidad: las 'recetas' ahora son simplemente el codigo guardado."""
+    return scripts_dir()
+
+
+def _refresh_graph() -> None:
+    """Re-indexa el grafo del perfil en segundo plano (Regla 4.2). Nunca rompe al llamador."""
+    try:
+        from atlas_ai.tools import graphify_mgr
+
+        graphify_mgr.schedule_update()
+    except Exception:  # noqa: BLE001 - el grafo es un extra, no debe impedir guardar
+        pass
+
+
+def _with_header(name: str, lang: str, code: str, description: str) -> str:
+    """Antepone el bloque de contrato (Regla 2.2) si el codigo no trae uno."""
+    if "SCRIPT_ID:" in code[:600]:
+        return code
+    mark = "//" if lang == "js" else "#"
+    head = [
+        mark + " " + "=" * 78,
+        f"{mark} SCRIPT_ID: {name}",
+        f"{mark} DESCRIPTION: {description}",
+        f'{mark} INPUTS: {{"region": "GeoJSON/ruta", "fechas": "str"}}',
+        f'{mark} OUTPUTS: {{"imagen": "ee.Image (exportada a Drive o descargada)"}}',
+        f"{mark} DEPENDENCIES: [earthengine-api]" if lang == "py" else f"{mark} DEPENDENCIES: [Earth Engine Code Editor]",
+        f"{mark} EPSG_TARGET: EPSG:4326",
+        mark + " " + "=" * 78,
+    ]
+    return "\n".join(head) + "\n" + code
+
+
+def _script_path(name: str, lang: str) -> Path:
+    ext = ".py" if lang in ("py", "python") else ".js"
+    return scripts_dir() / f"{slug(Path(name).stem or name)}{ext}"
+
+
+def save_script(name: str, lang: str, code: str, *, description: str = "Script GEE guardado desde la WebUI") -> dict[str, Any]:
+    if not (name or "").strip():
+        raise ValueError("indica un nombre para el script")
+    if not (code or "").strip():
+        raise ValueError("el script esta vacio")
+    if len(code.encode("utf-8")) > MAX_SCRIPT_BYTES:
+        raise ValueError("el script supera 512 KB")
+    p = _script_path(name, lang)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(_with_header(p.stem, p.suffix[1:], code, description), encoding="utf-8")
+    _refresh_graph()
+    return {"name": p.stem, "lang": p.suffix[1:], "path": str(p)}
+
+
+def list_scripts() -> list[dict[str, Any]]:
+    d = scripts_dir()
+    if not d.is_dir():
+        return []
+    rows = [p for p in d.iterdir() if p.is_file() and p.suffix.lower() in SCRIPT_EXTS]
+    return [{"name": p.stem, "lang": p.suffix[1:], "bytes": p.stat().st_size,
+             "updated": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds")}
+            for p in sorted(rows, key=lambda q: q.stat().st_mtime, reverse=True)]
+
+
+def load_script(name: str, lang: str) -> dict[str, Any]:
+    p = _script_path(name, lang)
+    if not p.is_file():
+        raise ValueError(f"no existe el script '{name}'")
+    return {"name": p.stem, "lang": p.suffix[1:], "code": p.read_text(encoding="utf-8")}
+
+
+def delete_script(name: str, lang: str) -> bool:
+    p = _script_path(name, lang)
+    if p.is_file():
+        p.unlink()
+        _refresh_graph()
+        return True
+    return False
+
+
+def save_recipe(spec: dict[str, Any], geometry: dict[str, Any], *, region_name: str = "", project: str = "",
+                name: str = "") -> dict[str, Any]:
+    """Guarda SOLO el codigo (JS y Python) del analisis. Mismo nombre = se actualiza."""
+    name = slug(name) if name else recipe_name(spec, region_name)
+    d = scripts_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    desc = (f"Analisis GEE {spec.get('sensor', '')} {spec.get('index') or 'bandas'} "
+            f"{str(spec.get('date_start', ''))[:10]} a {str(spec.get('date_end', ''))[:10]}")
+    (d / f"{name}.js").write_text(_with_header(name, "js", to_js(spec, geometry, name), desc), encoding="utf-8")
+    (d / f"{name}.py").write_text(_with_header(name, "py", to_py(spec, geometry, project, name), desc), encoding="utf-8")
+    _refresh_graph()
+    return {"name": name, "js": str(d / f"{name}.js"), "py": str(d / f"{name}.py")}
 
 
 def recipe_name(spec: dict[str, Any], region_name: str) -> str:
@@ -328,56 +440,103 @@ def recipe_name(spec: dict[str, Any], region_name: str) -> str:
     return slug(f"{region_name or 'bbox'}_{spec.get('sensor', 'sentinel2')}_{what}_{spec['date_start'][:10]}_{spec['date_end'][:10]}")
 
 
-def save_recipe(spec: dict[str, Any], geometry: dict[str, Any], *, region_name: str = "", project: str = "",
-                name: str = "") -> dict[str, Any]:
-    """Guarda el analisis (parametros + region + codigo JS/Python). Mismo nombre = se actualiza."""
-    name = slug(name) if name else recipe_name(spec, region_name)
-    d = recipes_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    now = datetime.now().isoformat(timespec="seconds")
-    prev = {}
-    try:
-        prev = json.loads((d / f"{name}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
-    data = {"name": name, "created": prev.get("created", now), "updated": now, "spec": spec,
-            "region": {"name": region_name, "geometry": geometry}}
-    (d / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    (d / f"{name}.js").write_text(to_js(spec, geometry, name), encoding="utf-8")
-    (d / f"{name}.py").write_text(to_py(spec, geometry, project, name), encoding="utf-8")
-    return {"name": name, "json": str(d / f"{name}.json"), "js": str(d / f"{name}.js"), "py": str(d / f"{name}.py")}
-
-
 def list_recipes() -> list[dict[str, Any]]:
-    out = []
-    for p in sorted(recipes_dir().glob("*.json"), key=lambda q: q.stat().st_mtime, reverse=True):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        s = d.get("spec", {})
-        out.append({"name": d.get("name", p.stem), "updated": d.get("updated"), "sensor": s.get("sensor"),
-                    "index": s.get("index") or "", "date_start": s.get("date_start"), "date_end": s.get("date_end"),
-                    "region": (d.get("region") or {}).get("name", "")})
-    return out
+    """Codigo guardado agrupado por nombre: [{name, langs, updated}] (mas reciente primero)."""
+    by: dict[str, dict[str, Any]] = {}
+    for r in list_scripts():
+        e = by.setdefault(r["name"], {"name": r["name"], "langs": [], "updated": r["updated"]})
+        e["langs"].append(r["lang"])
+    return list(by.values())
 
 
 def load_recipe(name: str) -> dict[str, Any]:
-    p = recipes_dir() / f"{slug(name)}.json"
-    if not p.is_file():
-        raise ValueError(f"no existe la receta '{name}'")
-    d = json.loads(p.read_text(encoding="utf-8"))
+    out: dict[str, Any] = {"name": slug(name)}
+    found = False
     for ext in ("js", "py"):
-        q = p.with_suffix(f".{ext}")
-        d[ext] = q.read_text(encoding="utf-8") if q.is_file() else ""
-    return d
+        p = scripts_dir() / f"{slug(name)}.{ext}"
+        out[ext] = p.read_text(encoding="utf-8") if p.is_file() else ""
+        found = found or p.is_file()
+    if not found:
+        raise ValueError(f"no existe el codigo guardado '{name}'")
+    return out
 
 
 def delete_recipe(name: str) -> bool:
     ok = False
-    for ext in ("json", "js", "py"):
-        p = recipes_dir() / f"{slug(name)}.{ext}"
+    for ext in ("js", "py"):
+        p = scripts_dir() / f"{slug(name)}.{ext}"
         if p.is_file():
             p.unlink()
             ok = True
+    if ok:
+        _refresh_graph()
     return ok
+
+
+# ------------------------------------------------------------------------------
+# Contexto de la WebUI para el LLM: el area de interes activa (dibujada o de un archivo) y el
+# asset propio. Son ENTRADAS del usuario, no resultados. El LLM las lee con gee_status().
+# ------------------------------------------------------------------------------
+
+def context_path() -> Path:
+    return user_home() / "gee" / "context.json"
+
+
+def load_context() -> dict[str, Any]:
+    try:
+        d = json.loads(context_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": d.get("workspace") or ""}
+
+
+def _write_context(ctx: dict[str, Any]) -> dict[str, Any]:
+    ctx["updated"] = datetime.now().isoformat(timespec="seconds")
+    p = context_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
+    return load_context()
+
+
+def set_aoi_from_file(path: str, region_filter: str = "") -> dict[str, Any]:
+    """Marca un archivo de poligonos (ya validado) como area activa."""
+    info = load_region(path, region_filter)
+    ctx = load_context()
+    ctx["aoi"] = {"kind": "file", "path": str(path), "region_filter": region_filter, "name": info["name"],
+                  "bbox": info["bbox"], "area_km2": info["area_km2"], "features": info["features"]}
+    _write_context(ctx)
+    return info
+
+
+def set_aoi_from_geometry(geometry: dict[str, Any], directory: Path, name: str = "aoi_dibujada",
+                          workspace: str = "") -> dict[str, Any]:
+    """Guarda el area dibujada en el mapa como GeoJSON DENTRO de `directory` (carpeta de un workspace)
+    y la marca como activa. Las geometrias dibujadas son datos del usuario: viven en su workspace."""
+    probe = load_region(json.dumps({"type": "Feature", "properties": {}, "geometry": geometry}))
+    name = slug(name) or "aoi_dibujada"
+    directory.mkdir(parents=True, exist_ok=True)
+    p = directory / f"{name}.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"nombre": name}, "geometry": probe["geometry"]}]}),
+        encoding="utf-8")
+    ctx = load_context()
+    ctx["workspace"] = workspace
+    ctx["aoi"] = {"kind": "drawn", "path": str(p), "region_filter": "", "name": name, "workspace": workspace,
+                  "bbox": probe["bbox"], "area_km2": probe["area_km2"], "features": probe["features"]}
+    _write_context(ctx)
+    return {**probe, "path": str(p)}
+
+
+def clear_aoi() -> None:
+    ctx = load_context()
+    ctx["aoi"] = None
+    _write_context(ctx)
+
+
+def set_asset(asset: str) -> dict[str, Any]:
+    asset = (asset or "").strip()
+    if asset and not re.match(r"^[A-Za-z0-9_\-./]{3,300}$", asset):
+        raise ValueError("el ID del asset solo admite letras, digitos, '_', '-', '.' y '/'")
+    ctx = load_context()
+    ctx["asset"] = asset
+    return _write_context(ctx)
