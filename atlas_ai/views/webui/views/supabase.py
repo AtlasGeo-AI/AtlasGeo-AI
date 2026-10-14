@@ -50,6 +50,10 @@ details.sb-opts{border:1px solid var(--line);border-radius:8px;padding:10px 14px
 details.sb-opts summary{cursor:pointer;font-size:13px;color:var(--muted)}
 details.sb-opts .sb-grid{margin-top:12px}
 .sb-note{font-size:12px;color:var(--dim);margin:0}
+details.sb-dd{border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:13px}
+details.sb-dd summary{cursor:pointer}
+.sb-dd-list{margin-top:8px;max-height:220px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.sb-chk{display:flex;gap:8px;align-items:center;font-size:13px;text-transform:none;letter-spacing:0;font-family:inherit;color:inherit}
 .sb-warn{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px;
   padding:10px 12px;border-radius:6px;background:rgba(255,180,171,.1);border:1px solid rgba(255,180,171,.35);font-size:13px}
 .sb-guide ol,.sb-guide ul{margin:8px 0 12px;padding-left:20px;line-height:1.7}
@@ -131,7 +135,9 @@ _PAGE = """
     </div>
     <details class="sb-opts"><summary>Opciones</summary>
       <div class="sb-grid">
-        <div class="sb-field"><label for="sb-tables">Tablas</label><input id="sb-tables" placeholder="todas"></div>
+        <div class="sb-field"><label>Tablas</label>
+          <details class="sb-dd"><summary id="sb-tables-sum">Todas</summary>
+            <div id="sb-tables-list" class="sb-dd-list"></div></details></div>
         <div class="sb-field"><label for="sb-schema">Esquema destino</label><input id="sb-schema" placeholder="atlas_&lt;origen&gt;"></div>
         <div class="sb-field"><label for="sb-ifexists">Si la tabla existe</label>
           <select id="sb-ifexists"><option value="fail">Fallar</option><option value="append">Agregar filas</option>

@@ -416,6 +416,16 @@ async def _open_source(source: str, schema: str) -> _Source:
         ) from exc
 
 
+async def list_source_tables(source: str, schema: str = "public") -> list[str]:
+    """Nombres de tablas migrables del origen (solo lectura, sin esquemas ni filas)."""
+    src = await _open_source(source, schema)
+    try:
+        specs = await src.tables(None)
+        return [s.src for s in specs]
+    finally:
+        await src.close()
+
+
 # ------------------------------------------------------------------ destino
 
 async def _geom_namespace(conn: asyncpg.Connection) -> str | None:
