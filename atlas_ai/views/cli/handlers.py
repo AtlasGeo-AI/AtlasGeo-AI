@@ -656,6 +656,9 @@ def _cmd_mcp(args) -> None:
         "update": mcp_cmd.cmd_update,
     }[args.action]
     handler(args)
+    if args.action in ("add", "remove", "update"):
+        # Aplica el cambio en el daemon vivo sin que el usuario tenga que pedirle al LLM atlas_reload.
+        _print_reload(_request_reload(), announce_missing=False)
 
 
 def _cmd_skill(args) -> None:
@@ -720,6 +723,7 @@ def _cmd_use(args) -> None:
         print(ux.err(rep["error"]))
         return
     print(ux.ok(f"MCPs activos: {', '.join(rep['use_mcps'])}"))
+    _print_reload(_request_reload(), announce_missing=False)
     print()
 
 
@@ -953,6 +957,7 @@ def _cmd_gateway(args) -> None:
         "stop": _cmd_gateway_stop,
         "start": _cmd_gateway_start,
         "restart": _cmd_gateway_restart,
+        "reload": _cmd_gateway_reload,
     }[args.gateway_cmd](args)
 
 
@@ -1190,6 +1195,54 @@ def _wait_daemon_down(port: int, timeout: float = 20.0) -> bool:
             return True
         time.sleep(0.5)
     return False
+
+
+def _request_reload(timeout: float = 180.0) -> dict | None:
+    """Pide al daemon compartido la recarga en caliente. None si no hay daemon (o no respondio)."""
+    import asyncio
+
+    from atlas_ai.gateway import daemon as gw_daemon
+
+    async def _go():
+        return await gw_daemon.send_control_command(
+            gw_daemon.daemon_port(), {"cmd": "reload"}, timeout=timeout)
+
+    try:
+        return asyncio.run(_go())
+    except Exception:  # noqa: BLE001 - sin daemon / puerto cerrado
+        return None
+
+
+def _print_reload(resp: dict | None, *, announce_missing: bool = True) -> bool:
+    """Imprime el resultado de una recarga; True si el daemon la aplico."""
+    if not resp:
+        if announce_missing:
+            print(ux.warn("No hay daemon compartido vivo: nada que recargar. El próximo arranque del gateway "
+                          "(o 'atlas-ai gateway start') ya usará la configuración nueva."))
+        return False
+    if not resp.get("ok"):
+        print(ux.err(resp.get("error") or "El daemon rechazó la recarga."))
+        return False
+    rep = resp.get("reload") or {}
+    parts = []
+    for key, label in (("iniciados", "iniciados"), ("reiniciados", "reiniciados"), ("detenidos", "detenidos")):
+        if rep.get(key):
+            parts.append(f"{label}: {', '.join(rep[key])}")
+    print(ux.ok("Gateway recargado" + (" — " + " · ".join(parts) if parts else " — sin cambios en los backends")
+                + f" ({len(rep.get('mantenidos') or [])} sin tocar)."))
+    for err in rep.get("errores") or []:
+        print(ux.err(f"  backend con error: {err}"))
+    return True
+
+
+def _cmd_gateway_reload(_args) -> None:
+    """Recarga en caliente: MCPs nuevos/quitados/cambiados y .env, SIN cortar las ventanas conectadas."""
+    ux.enable_ansi()
+    print(ux.rule("Gateway — recarga"))
+    ok = _print_reload(_request_reload())
+    if ok:
+        print(ux.dim("  Si tu cliente LLM no ve las tools nuevas, reconecta su MCP o abre una conversación nueva."))
+    print()
 
 
 def _cmd_gateway_start(_args) -> None:
