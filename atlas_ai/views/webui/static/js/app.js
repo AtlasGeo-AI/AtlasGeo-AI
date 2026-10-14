@@ -170,9 +170,34 @@ document.addEventListener('click', e => {
   const g = e.target.closest && e.target.closest('[data-guide]');
   if (g) {
     const tpl = $('#view').querySelector('template[data-guide-tpl="' + g.dataset.guide + '"]');
-    if (tpl) openModal(tpl.innerHTML);
+    const pop = $('#guide-pop');
+    if (tpl && pop && pop.classList.contains('open') && pop.dataset.id === g.dataset.guide) closeGuide();   // 2.º clic = cerrar
+    else if (tpl) openGuide(tpl.innerHTML, g.dataset.guide);
   }
+  if (e.target.closest && e.target.closest('[data-guide-close]')) closeGuide();
 });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGuide(); });
+
+// Guía flotante: panel sin fondo oscuro ni desenfoque; la página principal sigue visible y usable.
+function openGuide(html, id) {
+  let p = $('#guide-pop');
+  if (!p) {
+    p = document.createElement('div');
+    p.id = 'guide-pop';
+    p.className = 'guide-pop';
+    p.innerHTML = '<div class="gp-head"><span class="label-caps">Guía</span>' +
+      '<button class="icon-btn sm" data-guide-close title="Cerrar"><span class="material-symbols-outlined">close</span></button></div>' +
+      '<div class="gp-body"></div>';
+    document.body.appendChild(p);
+  }
+  p.querySelector('.gp-body').innerHTML = html;
+  p.dataset.id = id || '';
+  p.classList.add('open');
+}
+function closeGuide() {
+  const p = $('#guide-pop');
+  if (p) p.classList.remove('open');
+}
 
 // Atajos del formulario de conexión a PostgreSQL/PostGIS (solo rellenan; nada se guarda hasta pulsar Guardar).
 const DB_PRESETS = {
@@ -209,6 +234,7 @@ document.addEventListener('click', e => {
 });
 
 async function loadView(key, silent) {
+  if (!silent) closeGuide();   // una recarga silenciosa (tras un job) no debe cerrar la guía abierta
   const seq = ++_viewSeq;
   stopWorkflowPolling();
   if (typeof lidarView !== 'undefined' && lidarView) { lidarView.destroy(); lidarView = null; }

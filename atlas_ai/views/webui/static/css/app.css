@@ -267,6 +267,14 @@ body.console-open main{padding-bottom:340px}
 .modal{position:fixed;inset:0;background:rgba(6,14,32,.7);backdrop-filter:blur(8px);z-index:50;
   display:none;place-items:center}
 .modal.open{display:grid}
+/* Guia flotante: NO oscurece ni bloquea la pagina (sin fondo ni desenfoque); se puede seguir usando el formulario. */
+.guide-pop{position:fixed;right:24px;bottom:24px;left:auto;top:auto;width:min(420px,calc(100vw - 48px));
+  max-height:min(62vh,560px);overflow-y:auto;z-index:40;display:none;padding:16px 18px;background:var(--card);
+  border:1px solid rgba(157,140,255,.35);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);
+  -webkit-backdrop-filter:none;backdrop-filter:none}
+.guide-pop.open{display:block}
+.guide-pop .gp-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.guide-pop h3{margin:0 0 8px;font-size:15px}
 .modal-card{width:min(720px,94vw);max-height:82vh;overflow-y:auto;background:var(--card);
   border:1px solid var(--line);border-radius:8px;padding:20px}
 .modal pre.md{font-family:var(--mono);font-size:12px;line-height:1.5;background:var(--bg-lowest);
