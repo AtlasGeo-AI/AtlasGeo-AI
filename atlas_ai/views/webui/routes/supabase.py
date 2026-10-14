@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter
@@ -26,6 +27,56 @@ def _tables(value: Any) -> list[str] | None:
         value = value.split(",")
     items = [str(x).strip() for x in (value or []) if str(x).strip()]
     return items or None
+
+
+@router.get("/api/mcp-clients")
+async def api_mcp_clients() -> JSONResponse:
+    """Clientes LLM que Atlas conoce: nombre, etiqueta, si estan instalados y si se puede escribir su config."""
+    from atlas_ai.tools import clients
+
+    det = await asyncio.to_thread(clients.detect)
+    rows = [{"name": n, "label": d["label"], "installed": bool(d["installed"]),
+             "writable": d["format"] == "json", "format": d["format"]} for n, d in det.items()]
+    return JSONResponse({"clients": rows})
+
+
+@router.get("/api/mcp-connections")
+async def api_mcp_connections() -> JSONResponse:
+    """Conexiones MCP guardadas en atlas_config.json, con los secretos enmascarados."""
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    return JSONResponse({"connections": AtlasConfig().list_mcp_connections_public()})
+
+
+@router.post("/api/mcp-connect")
+async def api_mcp_connect(payload: dict[str, Any]) -> JSONResponse:
+    """Valida el JSON pegado, lo agrega a la config del cliente elegido y lo registra en Atlas."""
+    from atlas_ai.tools import mcp_connect
+
+    client = str(payload.get("client") or "").strip()
+    if not client:
+        return JSONResponse({"error": "elige el cliente LLM"}, status_code=400)
+    try:
+        rep = await asyncio.to_thread(
+            mcp_connect.connect, client, str(payload.get("json") or ""), str(payload.get("name") or "").strip() or None)
+    except mcp_connect.ConnectError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except (OSError, ValueError) as exc:
+        return JSONResponse({"error": f"no se pudo escribir la configuracion del cliente: {exc}"}, status_code=500)
+    return JSONResponse(rep, status_code=200 if rep.get("estado") in ("escrito", "manual") else 400)
+
+
+@router.post("/api/mcp-disconnect")
+async def api_mcp_disconnect(payload: dict[str, Any]) -> JSONResponse:
+    from atlas_ai.tools import mcp_connect
+
+    name = str(payload.get("name") or "").strip()
+    client = str(payload.get("client") or "").strip() or None
+    try:
+        rep = await asyncio.to_thread(mcp_connect.disconnect, name, client)
+    except mcp_connect.ConnectError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(rep)
 
 
 @router.post("/api/migrate")

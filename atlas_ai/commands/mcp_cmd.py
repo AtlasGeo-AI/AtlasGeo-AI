@@ -144,3 +144,67 @@ def cmd_update(args) -> None:
 
 
 __all__ = ["cmd_add", "cmd_list", "cmd_remove", "cmd_update"]
+
+
+# --------------------------------------------------------------- conexiones MCP remotas (Supabase)
+
+
+def cmd_connect(args) -> None:
+    """`atlas-ai mcp connect <cliente> --json '{...}' | --file x.json`: valida, agrega al cliente y guarda en Atlas."""
+    import sys
+
+    from atlas_ai.tools import mcp_connect
+
+    if args.json_text is not None:
+        text = args.json_text
+    elif args.file == "-":
+        text = sys.stdin.read()
+    else:
+        try:
+            with open(args.file, encoding="utf-8-sig") as fh:
+                text = fh.read(mcp_connect.MAX_TEXT + 1)
+        except OSError as exc:
+            raise SystemExit(f"Error: no se pudo leer {args.file}: {exc}") from exc
+    try:
+        rep = mcp_connect.connect(args.client, text, args.name)
+    except mcp_connect.ConnectError as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Error: no se pudo escribir la configuracion del cliente: {exc}") from exc
+    estado = rep.get("estado")
+    if estado == "escrito":
+        print(f"\n  Listo: '{rep['name']}' agregado a {rep.get('path')} y guardado en Atlas.")
+        print("  Reinicia o reconecta tu cliente LLM para que cargue el MCP.\n")
+    elif estado == "manual":
+        raise SystemExit(f"Configuracion manual: {rep.get('motivo')}")
+    else:
+        raise SystemExit(f"Error: {rep.get('motivo') or estado}")
+
+
+def cmd_disconnect(args) -> None:
+    from atlas_ai.tools import mcp_connect
+
+    try:
+        rep = mcp_connect.disconnect(args.name, args.client)
+    except mcp_connect.ConnectError as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    print()
+    for r in rep["clientes"]:
+        print(f"  {r.get('client')}: {r.get('estado')}" + (f" ({r.get('path')})" if r.get("path") else ""))
+    print()
+
+
+def cmd_connections(_args) -> None:
+    conns = AtlasConfig().list_mcp_connections_public()
+    rows = []
+    for name, c in sorted(conns.items()):
+        for client, v in sorted((c.get("clients") or {}).items()):
+            e = v.get("entry") or {}
+            where = e.get("url") or e.get("httpUrl") or e.get("serverUrl") or " ".join(
+                [str(x) for x in ([e["command"]] if isinstance(e.get("command"), str) else e.get("command") or [])]
+                + [str(a) for a in e.get("args") or []])
+            rows.append([name, client, where, v.get("path") or "-"])
+    if not rows:
+        print("\n  No hay conexiones MCP guardadas. Usa: atlas-ai mcp connect <cliente> --file conexion.json\n")
+        return
+    _table("Conexiones MCP guardadas", ["Nombre", "Cliente", "Destino", "Archivo de config"], rows)

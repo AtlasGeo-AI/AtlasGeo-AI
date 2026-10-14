@@ -16,6 +16,7 @@ import functools
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -55,6 +56,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "use_mcps": [],
     "spatial_dbs": {},
     "postgis_conns": {},
+    "mcp_connections": {},
     "brains": {"base": "", "learning": "", "mode": "development"},
     "mod_spatialite": "",
 }
@@ -332,7 +334,43 @@ def _has_secrets(data: dict[str, Any]) -> bool:
     for entry in (data.get("postgis_conns") or {}).values():
         if isinstance(entry, dict) and entry.get("password"):
             return True
+    # Conexiones MCP remotas pegadas por el usuario: pueden llevar tokens (headers/env/URL).
+    if data.get("mcp_connections"):
+        return True
     return False
+
+
+_SECRET_KEY_RE = re.compile(r"token|key|secret|passw|auth|bearer|credential", re.IGNORECASE)
+
+
+def mask_mcp_entry(entry: Any) -> Any:
+    """Copia de una entrada MCP sin secretos: valores de headers/env y parametros sensibles de la URL -> '***'."""
+    if isinstance(entry, list):
+        return [mask_mcp_entry(x) for x in entry]
+    if not isinstance(entry, dict):
+        return entry
+    out: dict[str, Any] = {}
+    for k, v in entry.items():
+        if k in ("headers", "env", "environment") and isinstance(v, dict):
+            out[k] = {hk: "***" for hk in v}
+        elif k in ("url", "httpUrl", "serverUrl") and isinstance(v, str):
+            out[k] = _mask_url(v)
+        elif isinstance(v, (dict, list)):
+            out[k] = mask_mcp_entry(v)
+        else:
+            out[k] = v
+    return out
+
+
+def _mask_url(url: str) -> str:
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(url)
+        q = [(k, "***" if _SECRET_KEY_RE.search(k) else v) for k, v in parse_qsl(parts.query, keep_blank_values=True)]
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(q, safe="*"), parts.fragment))
+    except ValueError:
+        return url
 
 
 def resolve_postgis_password(entry: dict[str, Any]) -> str:
@@ -380,6 +418,7 @@ class AtlasConfig:
         merged.setdefault("use_mcps", [])
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
+        merged.setdefault("mcp_connections", {})
         merged.setdefault("brains", {"base": "", "learning": "", "mode": "development"})
         merged.setdefault("mod_spatialite", "")
         return merged
@@ -563,6 +602,53 @@ class AtlasConfig:
             pub["password_set"] = bool(entry.get("password") or entry.get("password_env"))
             out[name] = pub
         return out
+
+    # ------------------------------------------------- conexiones MCP remotas (p. ej. Supabase)
+
+    def list_mcp_connections(self) -> dict[str, dict[str, Any]]:
+        """Conexiones TAL CUAL se guardaron (pueden llevar tokens): solo uso interno del gateway/CLI."""
+        return self.load()["mcp_connections"]
+
+    def list_mcp_connections_public(self) -> dict[str, dict[str, Any]]:
+        """Para UI/API/logs: secretos enmascarados. {nombre: {clientes: {cliente: entrada_sin_secretos}}}."""
+        out: dict[str, dict[str, Any]] = {}
+        for name, conn in self.load()["mcp_connections"].items():
+            clients = conn.get("clients") if isinstance(conn, dict) else {}
+            out[name] = {"clients": {
+                c: {"entry": mask_mcp_entry((v or {}).get("entry")), "path": (v or {}).get("path", ""),
+                    "updated": (v or {}).get("updated", "")}
+                for c, v in (clients or {}).items()
+            }}
+        return out
+
+    @_cfg_locked
+    def set_mcp_connection(self, name: str, client: str, entry: dict[str, Any], path: str = "") -> str:
+        from datetime import datetime, timezone
+
+        data = self.load()
+        conn = data["mcp_connections"].setdefault(name, {"clients": {}})
+        conn.setdefault("clients", {})[client] = {
+            "entry": entry, "path": path,
+            "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        return self.save(data)
+
+    @_cfg_locked
+    def remove_mcp_connection(self, name: str, client: str | None = None) -> bool:
+        data = self.load()
+        conn = data["mcp_connections"].get(name)
+        if not conn:
+            return False
+        if client:
+            if client not in (conn.get("clients") or {}):
+                return False
+            del conn["clients"][client]
+            if not conn["clients"]:
+                del data["mcp_connections"][name]
+        else:
+            del data["mcp_connections"][name]
+        self.save(data)
+        return True
 
     @_cfg_locked
     def add_postgis_conn(

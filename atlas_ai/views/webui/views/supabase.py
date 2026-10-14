@@ -57,6 +57,22 @@ def render(state: dict[str, Any]) -> str:
   <code>&amp;read_only=true</code> evita que el LLM modifique la base (quítalo si le pedirás crear tablas o funciones).</p>
 </div>
 
+<div class="card"><h3>1b. Pega aquí la conexión del MCP y elige tu cliente LLM</h3>
+  <p class="sub">En la guía de Supabase copia el JSON de tu cliente y pégalo abajo. Atlas lo valida (solo servidores de
+  Supabase), lo agrega a la configuración de ese cliente sin tocar el resto (hace copia <code>.bak</code>) y lo guarda
+  junto a tus demás conexiones. Los tokens no se vuelven a mostrar.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <label style="flex:1;min-width:200px">Cliente LLM<select id="mc-client"><option value="">Cargando…</option></select></label>
+    <label style="flex:1;min-width:160px">Nombre (opcional)<input id="mc-name" placeholder="supabase"></label>
+  </div>
+  <label style="display:block;margin-top:8px">JSON de conexión
+    <textarea id="mc-json" rows="8" spellcheck="false" style="width:100%;font:12px/1.5 ui-monospace,Consolas,monospace"
+      placeholder='{{"mcpServers": {{"supabase": {{"url": "https://mcp.supabase.com/mcp?project_ref=TU_REF"}}}}}}'></textarea></label>
+  <p style="margin-top:8px"><button class="btn" id="mc-save">Guardar y configurar el cliente</button></p>
+  <div id="mc-msg" class="sub"></div>
+  <div id="mc-list"></div>
+</div>
+
 <div class="card"><h3>2. Registra tu proyecto Supabase como conexión PostGIS de Atlas</h3>
   <p class="sub">La carga masiva de datos la hace Atlas en Python (por lotes, sin pasar filas por el LLM).
   Para eso necesita la conexión a la base de datos de tu proyecto. La contraseña se guarda solo en tu perfil local y
