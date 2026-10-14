@@ -122,6 +122,7 @@ atlas-ai mcp add "C:\ruta\local\mcp"
 - **`--name`**: nombre del MCP (default: derivado del origen).
 - **`--yes`**: auto-confirmar (instala dependencias, activa).
 - **`--allow-risky`**: instala aunque la revisión de seguridad detecte código de riesgo.
+- **Recarga automática**: tras `mcp add`, `mcp update`, `mcp remove` y `use mcp`, Atlas ejecuta `gateway reload` solo si hay un daemon vivo (no hay nada que hacer a mano). Un MCP copiado a mano en `~/.atlasai/mcps/` o un `atlas_config.json` editado se aplica con `atlas-ai gateway reload`.
 
 ### `mcp list`
 Muestra los MCPs de fábrica y los del usuario.
@@ -173,6 +174,7 @@ atlas-ai skill add https://github.com/usuario/repo --yes
 ```
 
 - **`source`** (posicional): URL `https://github.com/...`, carpeta con `SKILL.md` o archivo `.md`.
+- **Sin recarga**: el gateway relee las skills en cada llamada (`list_skills` / `read_skill`); tras `skill add` quedan disponibles al instante, no hace falta `gateway reload` ni reiniciar.
 - **`--yes`**: auto-confirmar.
 - **`--allow-risky`**: permite skills con hallazgos sospechosos (prompt-injection, scripts).
 
@@ -425,6 +427,7 @@ python main.py                 # equivalente sin instalar
 
 atlas-ai gateway status        # daemon compartido (vivo, pid, clientes) + backends up/down + en ejecución + jobs + últimas llamadas
 atlas-ai gateway start         # levanta el daemon compartido si no hay uno (desacoplado de la consola)
+atlas-ai gateway reload        # recarga EN CALIENTE: MCPs nuevos/quitados/cambiados y .env, sin cortar ventanas
 atlas-ai gateway restart       # stop + start: recarga código, config y backends
 atlas-ai gateway stop          # apaga el daemon compartido y todos sus backends
 atlas-ai gateway stop --all    # además cierra los procesos atlas-gateway que lanzaron los clientes LLM
@@ -432,6 +435,7 @@ atlas-ai gateway stop --all    # además cierra los procesos atlas-gateway que l
 
 - **`gateway status`**: sonda en vivo al daemon + lectura del registro de actividad. Si no hay daemon: «Sin daemon compartido vivo» (se arranca solo con la próxima ventana que conecte).
 - **`gateway start`**: si ya hay un daemon activo no hace nada; si no, lo lanza en segundo plano y espera a que responda (hasta 45 s).
+- **`gateway reload`**: pide al daemon la misma recarga en caliente que la tool `atlas_reload`: arranca los MCPs nuevos, detiene los quitados y reconecta los que cambiaron de config o `.env`; **no corta** las ventanas conectadas ni reinicia lo que no cambió. Imprime qué se inició/reinició/detuvo. Sin daemon vivo avisa y no falla. Si tu cliente LLM no ve las tools nuevas, reconecta su MCP o abre una conversación nueva (cachea la lista al conectar). No recarga **código Python** del gateway: para eso usa `restart`.
 - **`gateway restart`**: apaga el daemon (misma lógica que `stop`), espera a que libere el puerto y lo vuelve a lanzar. Útil tras `git pull`, tras editar `atlas_config.json` o al actualizar un MCP. Las ventanas conectadas reconectan solas en su siguiente llamada.
 - **`gateway stop`**: envía la orden de apagado al puerto de control; si no responde, cierra el PID del lock file. Afecta a **todas** las ventanas conectadas: sus relays relanzan el daemon en la siguiente llamada a una tool.
 - **Por qué «el proceso sigue vivo» tras `stop`**: `stop` solo controla el **daemon compartido**. Los procesos `atlas-gateway.exe` que ves en el administrador de tareas los lanza **cada ventana de tu cliente LLM** (relays, o gateways autónomos con sus propios backends) y le pertenecen al cliente, no al daemon. Si no hay daemon (lock obsoleto o puerto libre), `stop` dice «No hay ningún daemon» y lista los `atlas-gateway` que quedan. Para cerrarlos usa `stop --all`, o cierra/reinicia el MCP en tu cliente; el cliente los relanza al abrir una ventana nueva.

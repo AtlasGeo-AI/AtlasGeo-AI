@@ -394,6 +394,13 @@ async def _handle_control(
             "uptime_s": time.time() - state.started_at,
             **gw.router.health(),
         }
+    elif cmd == "reload":
+        # Recarga en caliente (mismo efecto que la tool atlas_reload): arranca MCPs nuevos, detiene los quitados y
+        # reconecta los que cambiaron, sin cortar a los clientes conectados.
+        try:
+            response = {"ok": True, "auth": True, "reload": await gw.reload()}
+        except Exception as exc:  # noqa: BLE001 - el daemon sigue vivo aunque la recarga falle
+            response = {"ok": False, "auth": True, "error": f"reload fallo: {type(exc).__name__}: {exc}"}
     elif cmd == "stop":
         response = {"ok": True, "auth": True, "stopping": True}
     else:

@@ -337,7 +337,7 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--formato", choices=["pdf", "html"], default="pdf")
     rp.add_argument("--plantilla", choices=["default", "cartographic"], default="default")
 
-    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart")
+    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
     gw_sub.add_parser("status", help="Daemon compartido (vivo/clientes) + backends up/down + últimas llamadas")
     gw_stop = gw_sub.add_parser("stop", help="Apaga el daemon compartido del gateway (y sus backends)")
@@ -345,6 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Cierra tambien los procesos atlas-gateway que lanzaron los clientes LLM (relays/autonomos)")
     gw_sub.add_parser("start", help="Levanta el daemon compartido si no hay uno")
     gw_sub.add_parser("restart", help="Reinicia el daemon compartido (stop + start)")
+    gw_sub.add_parser("reload", help="Recarga en caliente MCPs/config del daemon sin cortar las ventanas conectadas")
 
     return p
 
