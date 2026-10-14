@@ -37,6 +37,15 @@ SPATIAL_DB_TOOLS = (
     "postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate",
 )
 
+# Tools del puente Supabase (se exponen con prefijo `supabase_`; solo existen si el usuario lo configuro).
+SUPABASE_TOOLS = (
+    "supabase_status", "supabase_search_docs", "supabase_list_tables", "supabase_list_extensions",
+    "supabase_list_migrations", "supabase_execute_sql", "supabase_get_logs", "supabase_query_logs",
+    "supabase_get_advisors", "supabase_get_project_url", "supabase_generate_typescript_types",
+    "supabase_list_edge_functions", "supabase_get_edge_function", "supabase_list_branches",
+    "supabase_list_storage_buckets", "supabase_get_storage_config", "supabase_apply_migration",
+)
+
 # MCP de fabrica -> archivo servidor (relativo a builtin_mcps) del que se leen sus tools.
 MCP_SERVERS: dict[str, str] = {
     "lidar": "lidar/server.py",
@@ -131,7 +140,7 @@ EXPERTS: tuple[Expert, ...] = (
         id="atlas-datos", titulo="Experto en bases de datos espaciales",
         cuando=("Usar para PostGIS y SpatiaLite/GeoPackage: esquema, SQL espacial, índices, validez de geometrías, cargas y consultas lentas."),
         mcps=("postgis",),
-        extra_tools=SPATIAL_DB_TOOLS,
+        extra_tools=(*SPATIAL_DB_TOOLS, *SUPABASE_TOOLS),
         skills=("gis-postgis-bases-de-datos-espaciales", "gis-geopackage-spatialite", "gis-migracion-a-supabase-postgis", "gis-crs-datums-proyecciones",
                 "gis-calidad-y-limpieza-de-datos", "gis-formatos-y-conversion-de-datos", "gis-metadatos-y-linaje",
                 "gis-geoprocesamiento-vectorial", "gis-modelado-de-geodatabases", "gis-tiempo-real-iot-geocercas"),

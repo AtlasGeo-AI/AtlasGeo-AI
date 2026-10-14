@@ -113,6 +113,22 @@ def _postgis_configured() -> bool:
     return bool(os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"))
 
 
+def _supabase_mcp_settings() -> dict | None:
+    """Config del puente Supabase (token + project_ref) o None si el usuario no la hizo (opt-in)."""
+    try:
+        from atlas_ai.tools.config_store import AtlasConfig
+
+        sb = AtlasConfig().get_supabase_mcp()
+    except Exception:  # noqa: BLE001 - config ilegible: el backend simplemente no se registra
+        return None
+    token = sb.get("token") or os.getenv("SUPABASE_ACCESS_TOKEN", "").strip()
+    ref = sb.get("project_ref") or os.getenv("SUPABASE_PROJECT_REF", "").strip()
+    if not (token and ref):
+        return None
+    return {"token": token, "project_ref": ref, "allow_write": bool(sb.get("allow_write")),
+            "features": sb.get("features") or []}
+
+
 def _arcgis_configured() -> bool:
     """¿Hay un intérprete arcpy explícito en .env?
 
@@ -329,6 +345,26 @@ def get_server_registry() -> list[ServerSpec]:
                 env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("envi"))},
                 description="ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en headless",
                 entry_check=envi_src,
+            )
+        )
+
+    # MCP de Supabase (servidor alojado, via puente de Atlas): opt-in, solo si el usuario guardo token + proyecto.
+    sb = _supabase_mcp_settings()
+    if sb is not None:
+        sb_src = _server_dir("supabase_remote", "server.py")
+        servers.append(
+            ServerSpec(
+                name="supabase",
+                command=python,
+                args=(str(sb_src),),
+                cwd=_server_dir("supabase_remote"),
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("supabase_remote")),
+                     "SUPABASE_ACCESS_TOKEN": sb["token"], "SUPABASE_PROJECT_REF": sb["project_ref"],
+                     "SUPABASE_ALLOW_WRITE": "1" if sb["allow_write"] else "0",
+                     "SUPABASE_FEATURES": ",".join(sb["features"])},
+                description="Supabase (MCP alojado a traves de Atlas: proyecto fijado, solo lectura por defecto, sin Node)",
+                entry_check=sb_src,
+                init_timeout=60.0,
             )
         )
 

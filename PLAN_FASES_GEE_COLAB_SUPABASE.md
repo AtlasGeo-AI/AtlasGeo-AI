@@ -78,3 +78,12 @@ Piezas: `tools/supabase_auth.py`, `tools/supabase_migrate.py`, `builtin_mcps/sup
 
 Orden: (1) auth + estado + listado de proyectos, (2) plan de migración (`dry_run`), (3) migración + verify,
 (4) WebUI, (5) prueba en vivo con un proyecto real, (6) commit.
+
+Avance (2026-10-14, 2): **Supabase a traves de Atlas** (decision del dueño: pasar por los controles de Atlas, solo
+configuracion, sin npx). Puente stdio `builtin_mcps/supabase_remote/server.py` -> MCP ALOJADO de Supabase por HTTP
+con token con alcance en cabecera; Atlas fija proyecto (`project_ref`), `read_only=true` salvo permiso y `features`;
+tools con prefijo `supabase_` (evita chocar con `list_tables` del MCP PostGIS) y lista blanca (una tool nueva queda
+bloqueada); respuestas recortadas y token redactado. Config `supabase_mcp` en atlas_config.json (opt-in: sin ella el
+backend no existe). WebUI (tarjeta 1 de Datos > Supabase) y `atlas-ai supabase connect|status|test|disconnect`.
+Probado offline con un servidor MCP HTTP falso; **falta prueba en vivo con un token real** (cabecera Bearer y
+`read_only`/`features` segun la doc de Supabase, no verificado contra el servicio).

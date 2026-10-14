@@ -248,6 +248,28 @@ atlas-ai spatialite remove catastro
 - **`list`**: lista las BDs espaciales registradas.
 - **`remove <alias>`**: des-registra un archivo.
 
+### `supabase`
+Conecta el **MCP alojado de Supabase a través de Atlas**: solo configuración (token con alcance + ID de proyecto), **sin Node ni `npx`** y sin tocar la configuración de tu cliente LLM. El LLM ve las herramientas con prefijo `supabase_` dentro del gateway, limitadas a **un proyecto** y en **solo lectura** salvo que habilites la escritura.
+
+```bash
+atlas-ai supabase connect --project-ref abcdefghijklmnopqrst                 # pide el token con prompt oculto
+atlas-ai supabase connect --project-ref abcdefghijklmnopqrst --token-env SUPABASE_PAT   # token desde una variable de entorno
+atlas-ai supabase connect --project-ref abcdefghijklmnopqrst --allow-write   # habilita apply_migration, edge functions, ramas
+atlas-ai supabase connect --project-ref abcdefghijklmnopqrst --features database,docs
+atlas-ai supabase status                                                     # proyecto, modo y si hay token (nunca lo muestra)
+atlas-ai supabase test                                                       # prueba el token y cuenta las herramientas
+atlas-ai supabase disconnect                                                 # borra token y proyecto de Atlas
+```
+
+- **`--project-ref`** (obligatorio): el ID de 20 caracteres del proyecto (Project Settings → General → Reference ID), no su nombre.
+- **Token**: crea en Supabase (Account → Access Tokens) un token **con alcance** (solo ese proyecto y lo que necesites). `--token-env` evita dejarlo en el historial del shell; sin ninguno, `connect` lo pide por prompt oculto. Se guarda solo en tu perfil local y no vuelve a mostrarse.
+- **`--allow-write`**: por defecto todo es **solo lectura** (`read_only=true` en el servidor). Con este permiso se agregan `supabase_apply_migration`, `supabase_deploy_edge_function` y ramas; nunca las tools de cuenta, costos ni creación/pausa de proyectos.
+- **`--features`**: grupos de tools (`docs, account, database, debugging, development, functions, branching, storage`). Por defecto `database, docs, debugging, development`.
+- **Qué cambia respecto a instalarlo en el cliente**: pasa por los controles de Atlas (circuit breaker, métricas, topes de tamaño de respuesta, token fuera del alcance del LLM) y funciona igual en todos los clientes. Una tool nueva de Supabase queda bloqueada hasta revisarla (lista blanca).
+- Tras `connect`/`disconnect` el gateway se recarga solo si hay daemon vivo (`gateway reload`).
+- **Misma función en la WebUI**: pestaña **Datos → Supabase**, tarjeta «Conectar Supabase a través de Atlas» (token, ID de proyecto, permiso de escritura, «Probar conexión»).
+- Usa **una sola vía**: si además instalas el MCP oficial en tu cliente (`mcp connect`), el LLM verá las herramientas duplicadas.
+
 ### `migrate`
 Migra una base espacial **registrada** (SpatiaLite/GeoPackage o PostGIS) a una conexión **PostGIS registrada**, p. ej. un proyecto Supabase. Python carga por lotes (COPY binario): las filas no pasan por el LLM ni por el contexto. Sin `--ejecutar` solo muestra el plan y **no escribe nada**.
 

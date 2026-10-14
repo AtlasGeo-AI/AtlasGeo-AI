@@ -48,7 +48,32 @@ def render(state: dict[str, Any]) -> str:
     else:
         conns = '<div class="empty">Aún no hay una conexión a Supabase registrada (paso 2).</div>'
     return f"""
-<div class="card"><h3>1. Instala el MCP oficial de Supabase en tu cliente LLM</h3>
+<div class="card"><h3>1. Conectar Supabase a través de Atlas (recomendado)</h3>
+  <p class="sub">Solo configuración, sin instalar Node ni tocar tu cliente LLM: Atlas habla con el servidor MCP de Supabase
+  por ti. El LLM ve las herramientas con prefijo <code>supabase_</code> dentro del gateway de Atlas, limitadas a
+  <b>un proyecto</b> y en <b>solo lectura</b> salvo que lo habilites aquí. El token se guarda solo en tu perfil local y
+  el LLM nunca lo ve.</p>
+  <ol class="sub">
+    <li>En Supabase: <b>Account → Access Tokens</b> → crea un token <b>con alcance</b> (solo ese proyecto, solo lo que necesites).</li>
+    <li>Copia el <b>ID del proyecto</b> (Project Settings → General → Reference ID).</li>
+  </ol>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <label style="flex:2;min-width:220px">Token de acceso<input id="sm-token" type="password" autocomplete="off"
+      placeholder="sbp_… (déjalo vacío para conservar el guardado)"></label>
+    <label style="flex:1;min-width:200px">ID del proyecto<input id="sm-ref" placeholder="abcdefghijklmnopqrst"></label>
+  </div>
+  <label style="display:block;margin-top:8px"><input id="sm-write" type="checkbox">
+    Permitir escritura (apply_migration, edge functions, ramas…). Desactivado = solo lectura.</label>
+  <p style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" id="sm-save">Guardar</button>
+    <button class="btn" id="sm-test">Probar conexión</button>
+    <button class="btn danger" id="sm-clear">Quitar</button>
+  </p>
+  <div id="sm-msg" class="sub">Consultando estado…</div>
+  <p class="sub">Si además instalas el MCP oficial en tu cliente (paso 2), el LLM verá las herramientas dos veces. Usa una sola vía.</p>
+</div>
+
+<div class="card"><h3>2. Alternativa: instala el MCP oficial de Supabase en tu cliente LLM</h3>
   <p class="sub">Supabase publica la configuración para cada cliente (Claude Code, Cursor, VS Code, Windsurf, etc.).
   Ábrela, elige tu cliente, copia y pega. Al conectarte, inicias sesión en Supabase desde el navegador; Atlas no ve ese acceso.</p>
   <p><a class="btn" href="{esc(DOCS_URL)}" target="_blank" rel="noopener noreferrer">Abrir la guía de instalación de Supabase</a></p>
@@ -57,7 +82,7 @@ def render(state: dict[str, Any]) -> str:
   <code>&amp;read_only=true</code> evita que el LLM modifique la base (quítalo si le pedirás crear tablas o funciones).</p>
 </div>
 
-<div class="card"><h3>1b. Pega aquí la conexión del MCP y elige tu cliente LLM</h3>
+<div class="card"><h3>2b. Pega aquí la conexión del MCP y elige tu cliente LLM</h3>
   <p class="sub">En la guía de Supabase copia el JSON de tu cliente y pégalo abajo. Atlas lo valida (solo servidores de
   Supabase), lo agrega a la configuración de ese cliente sin tocar el resto (hace copia <code>.bak</code>) y lo guarda
   junto a tus demás conexiones. Los tokens no se vuelven a mostrar.</p>
@@ -73,7 +98,7 @@ def render(state: dict[str, Any]) -> str:
   <div id="mc-list"></div>
 </div>
 
-<div class="card"><h3>2. Registra tu proyecto Supabase como conexión PostGIS de Atlas</h3>
+<div class="card"><h3>3. Registra tu proyecto Supabase como conexión PostGIS de Atlas</h3>
   <p class="sub">La carga masiva de datos la hace Atlas en Python (por lotes, sin pasar filas por el LLM).
   Para eso necesita la conexión a la base de datos de tu proyecto. La contraseña se guarda solo en tu perfil local y
   <b>el LLM nunca la ve</b>: solo usa el nombre de la conexión.</p>
@@ -86,7 +111,7 @@ def render(state: dict[str, Any]) -> str:
   {conns}
 </div>
 
-<div class="card"><h3>3. Migrar desde aquí</h3>
+<div class="card"><h3>4. Migrar desde aquí</h3>
   <p class="sub">Elige origen y destino (por nombre). «Ver plan» no escribe nada; «Migrar» ejecuta lo que viste en el plan.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <label style="flex:1;min-width:180px">Origen<select id="sb-source">{src_opts}</select></label>
@@ -106,7 +131,7 @@ def render(state: dict[str, Any]) -> str:
   <div id="sb-result" class="sub"></div>
 </div>
 
-<div class="card"><h3>4. O pídele al LLM que migre</h3>
+<div class="card"><h3>5. O pídele al LLM que migre</h3>
   <p class="sub">Ejemplos: <i>«Migra la base campo.gpkg a mi Supabase»</i> o
   <i>«Pasa las tablas parcelas y vias de mi PostGIS local a Supabase»</i>.</p>
   <ul class="sub">
