@@ -73,12 +73,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     init = sub.add_parser(
         "init",
-        help="Inicializa AtlasAI por primera vez (obligatorio): perfil ~/.atlasai/, graphify, clientes LLM y PostGIS",
+        help="Asistente de instalación: revisa tu equipo, eliges componentes y datos opcionales (Enter omite)",
     )
     init.add_argument("--default", action="store_true", dest="default_flag",
-                      help="Modo automático con valores por defecto: sin preguntar "
-                           "-> Paso1 carpetas, Paso2 todos los LLM detectados, Paso3 cerebros, "
-                           "Paso4 graphify, Paso5 spatialite, Paso6 postgis")
+                      help="Sin preguntas: perfil, cerebros, clientes LLM detectados, graphify y "
+                           "spatialite; lo demás queda pendiente con su comando")
 
     setup = sub.add_parser("setup", help="Gestiona clientes LLM: list | --auto escribe | --remove quita | muestra JSON")
     setup_sub = setup.add_subparsers(dest="action", required=False)
