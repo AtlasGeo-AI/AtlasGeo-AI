@@ -654,6 +654,9 @@ def _cmd_mcp(args) -> None:
         "list": mcp_cmd.cmd_list,
         "remove": mcp_cmd.cmd_remove,
         "update": mcp_cmd.cmd_update,
+        "connect": mcp_cmd.cmd_connect,
+        "disconnect": mcp_cmd.cmd_disconnect,
+        "connections": mcp_cmd.cmd_connections,
     }[args.action]
     handler(args)
     if args.action in ("add", "remove", "update"):

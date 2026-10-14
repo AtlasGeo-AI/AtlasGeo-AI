@@ -517,8 +517,14 @@ def _render_opencode_block(server: dict[str, Any], unit: int) -> list[str]:
     return lines
 
 
+def _render_entry_block(name: str, entry: dict[str, Any], unit: int) -> list[str]:
+    """Bloque `"<name>": {...}` a columna 0 con la entrada tal cual (MCP remoto o de otro origen)."""
+    body = json.dumps({name: entry}, indent=unit, ensure_ascii=False).splitlines()[1:-1]
+    return [ln[unit:] if ln.startswith(" " * unit) else ln for ln in body]
+
+
 def _json_upsert(text: str, container: str, server: dict[str, Any],
-                 render=_render_gateway_block) -> str:
+                 render=_render_gateway_block, name: str = GATEWAY_NAME) -> str:
     """Inserta o reemplaza la propiedad atlas-gateway dentro del objeto 'container',
     conservando byte a byte el resto del archivo. 'render' adapta el bloque al
     esquema del cliente (opencode usa type local + command array + enabled)."""
@@ -537,9 +543,9 @@ def _json_upsert(text: str, container: str, server: dict[str, Any],
         if not isinstance(data, dict) or not isinstance(data.get(container, {}), dict):
             raise ValueError("El archivo de configuracion tiene una estructura inesperada; no se modifica")
         if render is _render_opencode_block:
-            data.setdefault(container, {})[GATEWAY_NAME] = _opencode_server_entry(server)
+            data.setdefault(container, {})[name] = _opencode_server_entry(server)
         else:
-            data.setdefault(container, {})[GATEWAY_NAME] = dict(server)
+            data.setdefault(container, {})[name] = dict(server)
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     lines = text.splitlines()
@@ -571,7 +577,7 @@ def _json_upsert(text: str, container: str, server: dict[str, Any],
         return "\n".join(lines).rstrip() + ("\n" if text.endswith("\n") else "")
 
     child_indent = _detect_child_indent(lines, open_i, close_i, _leading(lines[open_i]) + " " * unit)
-    pi = _find_property_line(lines, GATEWAY_NAME, open_i + 1, close_i)
+    pi = _find_property_line(lines, name, open_i + 1, close_i)
     if pi is not None:
         p_end = _property_value_end(lines, pi)
         lines[pi:p_end + 1] = [_leading(lines[pi]) + ln for ln in block]
@@ -583,8 +589,8 @@ def _json_upsert(text: str, container: str, server: dict[str, Any],
     return "\n".join(lines).rstrip() + ("\n" if text.endswith("\n") else "")
 
 
-def _json_remove(text: str, container: str) -> str | None:
-    """Quita SOLO la propiedad atlas-gateway de 'container'. Devuelve None si no existe."""
+def _json_remove(text: str, container: str, name: str = GATEWAY_NAME) -> str | None:
+    """Quita SOLO la propiedad `name` (por defecto atlas-gateway) de 'container'. Devuelve None si no existe."""
     if not text.strip():
         return None
     if "\n" not in text:
@@ -593,9 +599,9 @@ def _json_remove(text: str, container: str) -> str | None:
         except json.JSONDecodeError:
             return None
         obj = data.get(container, {})
-        if GATEWAY_NAME not in obj:
+        if name not in obj:
             return None
-        del obj[GATEWAY_NAME]
+        del obj[name]
         if not obj:
             data.pop(container, None)
         return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
@@ -607,7 +613,7 @@ def _json_remove(text: str, container: str) -> str | None:
     close_i = _json_block_end(lines, open_i, open_col)
     if open_i == close_i:
         return None
-    pi = _find_property_line(lines, GATEWAY_NAME, open_i + 1, close_i)
+    pi = _find_property_line(lines, name, open_i + 1, close_i)
     if pi is None:
         return None
     p_end = _property_value_end(lines, pi)
@@ -886,6 +892,65 @@ def _upsert_yaml_scalar(path: Path, key: str, value: str) -> None:
 # ---------------------------------------------------------------------------
 # Eliminación del gateway por formato
 # ---------------------------------------------------------------------------
+
+def _client_json_path(client: str, target: str | None, *, create: bool) -> tuple[Path | None, str | None]:
+    """(ruta, motivo_de_error). create=True: usa la primera candidata aunque no exista, pero solo si el cliente
+    esta instalado (nunca crea carpetas de clientes que no estan)."""
+    spec = CLIENTS[client]
+    if target:
+        return Path(target), None
+    candidates = spec["targets"]()
+    existing = next((p for p in candidates if p.exists()), None)
+    if existing is not None:
+        return existing, None
+    if not create:
+        return None, "no_encontrado"
+    if any(shutil.which(b) is not None for b in spec["bin_hint"]):
+        return candidates[0], None
+    return None, "cliente sin binario instalado ni archivo de configuracion: no se crea su config"
+
+
+def install_mcp_entry(client: str, name: str, entry: dict[str, Any], target: str | None = None) -> dict[str, Any]:
+    """Agrega/actualiza el servidor MCP `name` en la config JSON del cliente, con `entry` TAL CUAL (el usuario
+    la pego ya en el esquema de ese cliente). No toca el resto del archivo (hace .bak). Clientes TOML/YAML
+    (codex, hermes, aider): estado `manual` con el motivo; no se escribe."""
+    if client not in CLIENTS:
+        raise ValueError(f"cliente desconocido: {client}")
+    spec = CLIENTS[client]
+    if spec.get("format", "json") != "json":
+        return {"estado": "manual", "client": client,
+                "motivo": f"{spec['label']} usa {spec.get('format')}: copia la configuracion a mano segun su guia."}
+    path, why = _client_json_path(client, target, create=True)
+    if path is None:
+        return {"estado": "no_instalado", "client": client, "motivo": why}
+    container = spec.get("mcp_key", "mcpServers")
+    text = _read_text(path) if path.exists() else ""
+    new_text = _json_upsert(
+        text, container, entry,
+        render=lambda server, unit: _render_entry_block(name, server, unit), name=name)
+    _check_json_result(text, new_text, path)
+    _safe_write(path, new_text)
+    return {"estado": "escrito", "client": client, "path": str(path), "name": name}
+
+
+def remove_mcp_entry(client: str, name: str, target: str | None = None) -> dict[str, Any]:
+    """Quita SOLO el servidor MCP `name` de la config JSON del cliente."""
+    if client not in CLIENTS:
+        raise ValueError(f"cliente desconocido: {client}")
+    spec = CLIENTS[client]
+    if spec.get("format", "json") != "json":
+        return {"estado": "manual", "client": client}
+    path, _why = _client_json_path(client, target, create=False)
+    if path is None or not path.exists():
+        return {"estado": "no_encontrado", "client": client}
+    text = _read_text(path)
+    new_text = _json_remove(text, spec.get("mcp_key", "mcpServers"), name)
+    if new_text is None:
+        return {"estado": "no_registrado", "client": client, "path": str(path)}
+    _check_json_result(text, new_text, path)
+    _safe_write(path, new_text)
+    return {"estado": "eliminado", "client": client, "path": str(path), "name": name}
+
 
 def remove_client_config(client: str, target: str | None = None) -> dict[str, Any]:
     """Quita el MCP 'atlas-gateway' del archivo de config del cliente LLM."""

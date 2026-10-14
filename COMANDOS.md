@@ -160,6 +160,25 @@ atlas-ai use mcp qgis obsidian                # activa solo qgis y obsidian
 - **`resource`** (posicional): fijo `mcp`.
 - **`names`** (posicional, varios): nombres de MCPs o `all`.
 
+
+### `mcp connect` / `mcp disconnect` / `mcp connections`
+Conecta el **MCP oficial de Supabase** a un cliente LLM sin editar archivos a mano: pegas el JSON de conexión que muestra la guía de Supabase para tu cliente y Atlas lo valida, lo agrega a la configuración de ese cliente (sin tocar el resto, con copia `.bak`) y lo guarda en `atlas_config.json` junto a tus demás conexiones.
+
+```bash
+atlas-ai mcp connect cursor --file conexion.json                       # el JSON copiado de la guía de Supabase
+atlas-ai mcp connect claude --json '{"mcpServers":{"supabase":{"url":"https://mcp.supabase.com/mcp?project_ref=TU_REF"}}}'
+atlas-ai mcp connect opencode --file - < conexion.json                  # leer de la entrada estándar
+atlas-ai mcp connections                                               # conexiones guardadas (sin secretos)
+atlas-ai mcp disconnect supabase                                       # quita de todos los clientes y de Atlas
+atlas-ai mcp disconnect supabase --client cursor                       # solo de un cliente
+```
+
+- **`client`** (posicional): `claude | cursor | opencode | gemini | qwen | antigravity | cline | copilot` (JSON). `codex`, `hermes` y `aider` usan TOML/YAML: Atlas avisa y no escribe (copia la configuración a mano).
+- **`--json` / `--file`**: el JSON pegado (completo, con `mcpServers`/`mcp`/`servers`, o solo la entrada del servidor). Solo se admiten servidores de **Supabase**: URL `https://*.supabase.com|co` o `npx @supabase/mcp-server-supabase` con argumentos de una lista blanca; cualquier otro comando, URL o variable de entorno se rechaza.
+- **`--name`**: nombre del servidor (por defecto el del JSON, p. ej. `supabase`).
+- **Secretos**: un token en `headers`/`env`/URL se guarda en tu perfil local (archivo privado) y **nunca** se muestra de nuevo: `connections`, la WebUI y las respuestas lo enmascaran (`***`).
+- **Misma función en la WebUI**: pestaña **Datos → Supabase**, apartado «Pega aquí la conexión del MCP y elige tu cliente LLM» (lista desplegable de clientes, cuadro para pegar el JSON y tabla de conexiones guardadas con «Quitar»).
+- Tras conectar, reinicia o reconecta tu cliente LLM para que cargue el MCP. No afecta al gateway de Atlas (no hace falta `gateway reload`).
 ---
 
 ## 3. Skills (`skill`)

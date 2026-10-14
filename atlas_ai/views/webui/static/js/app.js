@@ -674,6 +674,7 @@ function loadAoiPicker() {                            // modulo autonomo; carga 
 function initSupabase() {
   const root = $('#view');
   const q = id => root.querySelector(id);
+  initMcpConnect(root);
   const out = q('#sb-result'), runBtn = q('#sb-run'), planBtn = q('#sb-plan');
   let planned = null;                                // parámetros del último plan: Migrar solo vale para ese
   const params = dry => ({
@@ -723,6 +724,67 @@ function initSupabase() {
   });
   ['#sb-source', '#sb-target', '#sb-tables', '#sb-schema', '#sb-ifexists'].forEach(id =>
     q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; }));
+}
+
+/* ------------- Supabase: pegar el JSON del MCP y configurar un cliente LLM ------------- */
+async function initMcpConnect(root) {
+  const q = id => root.querySelector(id);
+  const sel = q('#mc-client'), msg = q('#mc-msg'), list = q('#mc-list');
+  if (!sel) return;
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, d };
+  };
+  const drawList = conns => {
+    const rows = [];
+    Object.entries(conns || {}).forEach(([name, c]) => {
+      Object.entries(c.clients || {}).forEach(([client, v]) => {
+        const e = v.entry || {};
+        const where = e.url || e.httpUrl || e.serverUrl || (e.command ? [].concat(e.command).join(' ') : '');
+        rows.push(`<tr><td><b>${esc(name)}</b></td><td>${esc(client)}</td><td><code>${esc(where)}</code></td>` +
+          `<td><button class="danger sm" data-mc-del="${esc(name)}" data-mc-client="${esc(client)}">Quitar</button></td></tr>`);
+      });
+    });
+    list.innerHTML = rows.length
+      ? `<table><tr><th>Conexión</th><th>Cliente</th><th>Destino</th><th></th></tr>${rows.join('')}</table>`
+      : '<div class="empty">Aún no hay conexiones MCP guardadas.</div>';
+    list.querySelectorAll('[data-mc-del]').forEach(b => b.addEventListener('click', async () => {
+      const { ok, d } = await post('/api/mcp-disconnect', { name: b.dataset.mcDel, client: b.dataset.mcClient });
+      toast(ok ? 'Conexión quitada' : (d.error || 'No se pudo quitar'), !ok);
+      refresh();
+    }));
+  };
+  const refresh = async () => {
+    try { drawList((await api('/api/mcp-connections')).connections); } catch (e) { list.textContent = ''; }
+  };
+  try {
+    const { clients } = await api('/api/mcp-clients');
+    sel.innerHTML = '<option value="">— elige tu cliente —</option>' + clients.map(c =>
+      `<option value="${esc(c.name)}">${esc(c.label)}${c.installed ? '' : ' (no detectado)'}` +
+      `${c.writable ? '' : ' · copia manual'}</option>`).join('');
+    const saved = (typeof lsGet === 'function') ? lsGet('mc-client') : '';
+    if (saved && clients.some(c => c.name === saved)) sel.value = saved;
+  } catch (e) { sel.innerHTML = '<option value="">No se pudo leer la lista de clientes</option>'; }
+  sel.addEventListener('change', () => { try { if (typeof lsSet === 'function') lsSet('mc-client', sel.value); } catch (e) { /* noop */ } });
+  q('#mc-save').addEventListener('click', async () => {
+    msg.textContent = '';
+    const { ok, d } = await post('/api/mcp-connect', { client: sel.value, json: q('#mc-json').value, name: q('#mc-name').value });
+    if (!ok) { toast(d.error || 'No se pudo configurar', true); msg.textContent = d.error || d.motivo || ''; return; }
+    if (d.estado === 'manual') {
+      msg.textContent = d.motivo || 'Este cliente no se puede escribir automáticamente: copia la configuración a mano.';
+      toast('Revisa el mensaje: configuración manual', true);
+    } else {
+      msg.innerHTML = `Listo: <code>${esc(d.name)}</code> agregado a <code>${esc(d.path || '')}</code>. ` +
+        'Reinicia o reconecta tu cliente LLM para que cargue el MCP.';
+      q('#mc-json').value = '';
+      toast('Cliente configurado');
+    }
+    refresh();
+  });
+  refresh();
 }
 
 async function initGee() {

@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--manual", nargs="?", const=True, choices=_CLIENTS,
                        help="Solo mostrar el JSON exacto por cliente (default). Opcional: cliente concreto")
 
-    mc = sub.add_parser("mcp", help="Gestiona MCPs: add/list/remove/update")
+    mc = sub.add_parser("mcp", help="Gestiona MCPs: add/list/remove/update/connect/disconnect/connections")
     mc_sub = mc.add_subparsers(dest="action", required=True)
     mc_add = mc_sub.add_parser("add", help="Clona/copia un MCP a ~/.atlasai/mcps/ y lo registra")
     mc_add.add_argument("source", help="https://github.com/... o /ruta/local")
@@ -108,6 +108,17 @@ def build_parser() -> argparse.ArgumentParser:
     mc_rm.add_argument("name")
     mc_up = mc_sub.add_parser("update", help="Actualiza el repositorio clonado del MCP")
     mc_up.add_argument("name")
+    mc_cn = mc_sub.add_parser(
+        "connect", help="Conecta el MCP oficial de Supabase a un cliente LLM (pega su JSON de conexion)")
+    mc_cn.add_argument("client", help="Cliente LLM: claude | cursor | opencode | gemini | ... (ver `atlas-ai setup list`)")
+    mc_src = mc_cn.add_mutually_exclusive_group(required=True)
+    mc_src.add_argument("--json", dest="json_text", default=None, help="El JSON de conexion (entre comillas)")
+    mc_src.add_argument("--file", default=None, help="Archivo .json con la conexion (o - para leer de la entrada)")
+    mc_cn.add_argument("--name", default=None, help="Nombre del servidor (default: el del JSON, p. ej. supabase)")
+    mc_dc = mc_sub.add_parser("disconnect", help="Quita una conexion MCP de Supabase (de los clientes y de Atlas)")
+    mc_dc.add_argument("name")
+    mc_dc.add_argument("--client", default=None, help="Solo de este cliente (default: de todos)")
+    mc_sub.add_parser("connections", help="Lista las conexiones MCP guardadas en Atlas (sin secretos)")
 
     sk = sub.add_parser("skill", help="Gestiona skills: add/list/remove/update/validate/sync-brain")
     sk_sub = sk.add_subparsers(dest="action", required=True)
