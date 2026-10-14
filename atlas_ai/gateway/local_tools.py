@@ -1031,6 +1031,7 @@ async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
             confirm_replace=bool(args.get("confirm_replace")),
             enable_rls=args.get("enable_rls", True) is not False,
             limit_rows=args.get("limit_rows"),
+            install_postgis=bool(args.get("install_postgis")),
         )
     except migrate.MigrationError as exc:
         return _error(f"[gateway] db_migrate: {exc}")

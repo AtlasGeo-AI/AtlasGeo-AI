@@ -424,19 +424,83 @@ async def _geom_namespace(conn: asyncpg.Connection) -> str | None:
         "WHERE t.typname='geometry' ORDER BY (n.nspname='public') DESC, n.nspname LIMIT 1")
 
 
-async def _ensure_postgis(conn: asyncpg.Connection) -> str:
+PREREQ_POSTGIS = (
+    "PostGIS no esta instalado en el destino. Es un requisito: instalalo primero (CLI: `atlas-ai postgis enable "
+    "<conexion>`, WebUI: boton «Instalar PostGIS») o repite con install_postgis=true / --instalar-postgis."
+)
+
+
+def is_supabase_host(host: Any) -> bool:
+    return str(host or "").lower().endswith(("supabase.co", "supabase.com"))
+
+
+def postgis_install_sql(supabase: bool) -> list[str]:
+    """SQL que instala PostGIS. En Supabase las extensiones van en el esquema `extensions`."""
+    if supabase:
+        return ["CREATE SCHEMA IF NOT EXISTS extensions",
+                "CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions"]
+    return ["CREATE EXTENSION IF NOT EXISTS postgis"]
+
+
+async def _install_postgis_on(conn: asyncpg.Connection, *, supabase: bool) -> str:
+    """Instala PostGIS (idempotente) y devuelve el esquema donde quedo el tipo `geometry`."""
     ns = await _geom_namespace(conn)
     if ns:
         return ns
-    has_ext_schema = await conn.fetchval("SELECT 1 FROM pg_namespace WHERE nspname='extensions'")
     try:
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis" + (' WITH SCHEMA "extensions"' if has_ext_schema else ""))
+        for stmt in postgis_install_sql(supabase):
+            await conn.execute(stmt)
+    except asyncpg.InsufficientPrivilegeError as exc:
+        raise MigrationError(
+            "el usuario de la conexion no tiene permiso para crear extensiones. En Supabase usa el usuario "
+            "`postgres.<ID>` o activa PostGIS desde Database → Extensions en su panel.") from exc
     except asyncpg.PostgresError as exc:
-        raise MigrationError(f"el destino no tiene PostGIS y no se pudo habilitar: {exc}") from exc
+        raise MigrationError(f"no se pudo instalar PostGIS en el destino: {exc}") from exc
     ns = await _geom_namespace(conn)
     if not ns:
         raise MigrationError("PostGIS no quedo disponible en el destino.")
     return ns
+
+
+async def _open_target(name: str) -> asyncpg.Connection:
+    kw = _conn_kwargs(name)
+    try:
+        return await asyncpg.connect(**kw)
+    except (OSError, asyncpg.PostgresError) as exc:
+        hint = ""
+        if str(kw["host"]).startswith("db.") and str(kw["host"]).endswith("supabase.co"):
+            hint = " (el host directo de Supabase es solo IPv6: usa el host del pooler, aws-0-<region>.pooler.supabase.com)"
+        raise MigrationError(f"no se pudo conectar a '{name}': {exc}{hint}") from exc
+
+
+async def postgis_status(target: str) -> dict[str, Any]:
+    """¿Tiene PostGIS la conexion `target`? Solo lectura."""
+    conn = await _open_target(target)
+    try:
+        row = await conn.fetchrow(
+            "SELECT e.extversion AS version, n.nspname AS schema FROM pg_extension e "
+            "JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='postgis'")
+        avail = await conn.fetchval("SELECT 1 FROM pg_available_extensions WHERE name='postgis'")
+    finally:
+        await conn.close()
+    host = postgis.registered_conns().get(target, {}).get("host", "")
+    return {"conn": target, "installed": row is not None, "version": row["version"] if row else None,
+            "schema": row["schema"] if row else None, "available": bool(avail), "supabase": is_supabase_host(host),
+            "sql": postgis_install_sql(is_supabase_host(host))}
+
+
+async def install_postgis(target: str) -> dict[str, Any]:
+    """Instala PostGIS en `target` (idempotente). Es una ESCRITURA: la UI/CLI la piden con consentimiento."""
+    host = postgis.registered_conns().get(target, {}).get("host", "")
+    conn = await _open_target(target)
+    try:
+        was = await _geom_namespace(conn) is not None
+        ns = await _install_postgis_on(conn, supabase=is_supabase_host(host))
+    finally:
+        await conn.close()
+    st = await postgis_status(target)
+    st.update({"geometry_schema": ns, "ya_estaba": was, "ejecutado": [] if was else postgis_install_sql(is_supabase_host(host))})
+    return st
 
 
 def _col_ddl(c: Col, spec: TableSpec, ns: str, generic: bool) -> str:
@@ -515,6 +579,7 @@ async def migrate(
     enable_rls: bool = True,
     batch_rows: int = BATCH_ROWS,
     limit_rows: int | None = None,
+    install_postgis: bool = False,
 ) -> dict[str, Any]:
     """Plan (dry_run) o migracion real de ``source`` a la conexion PostGIS ``target``."""
     if if_exists not in ("fail", "append", "replace"):
@@ -546,13 +611,21 @@ async def migrate(
             if dry_run:
                 ns = await _geom_namespace(tgt)
                 report["postgis_en_destino"] = bool(ns)
+                if not ns:
+                    report["requisito"] = PREREQ_POSTGIS
                 existing = {r["table_name"] for r in await tgt.fetch(
                     "SELECT table_name FROM information_schema.tables WHERE table_schema=$1", dst_schema)}
                 for t in report["tablas"]:
                     t["existe_en_destino"] = t["destino"] in existing
-                report["siguiente_paso"] = "Repite con dry_run=false para ejecutar la migracion."
+                report["siguiente_paso"] = (
+                    "Repite con dry_run=false para ejecutar la migracion." if ns
+                    else "Primero instala PostGIS en el destino (requisito) y luego repite con dry_run=false.")
                 return report
-            ns = await _ensure_postgis(tgt)
+            ns = await _geom_namespace(tgt)
+            if not ns:
+                if not install_postgis:
+                    raise MigrationError(PREREQ_POSTGIS)
+                ns = await _install_postgis_on(tgt, supabase=is_supabase_host(kw["host"]))
             # COPY binario necesita un codec para `geometry` (EWKB tal cual en ambos sentidos).
             await tgt.set_type_codec("geometry", schema=ns, encoder=bytes, decoder=bytes, format="binary")
             await tgt.execute(f"CREATE SCHEMA IF NOT EXISTS {_qi(dst_schema)}")

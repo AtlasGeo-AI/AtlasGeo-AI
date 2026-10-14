@@ -180,7 +180,9 @@ def render(state: dict[str, Any]) -> str:
                 f"""<tr><td><b>{esc(p['name'])}</b>{tag}</td><td>{code(p.get('host'))}</td>
                 <td>{esc(p.get('port') or '5432')}</td><td>{esc(p.get('user'))}</td>
                 <td>{code(p.get('dbname'))}</td><td>{pw(p)}</td>
-                <td class="acts"><div class="row-actions">{edit_btn('edit-postgis', p['name'])}
+                <td class="acts"><div class="row-actions">
+                <button class="ghost sm" data-pg-check="{esc(p['name'])}" title="Comprobar o instalar la extensión PostGIS en este servidor">PostGIS</button>
+                {edit_btn('edit-postgis', p['name'])}
                 <button class="danger sm" data-job="remove-postgis" data-name="{esc(p['name'])}">Quitar</button></div></td></tr>"""
             )
         pg_table = ('<div class="db-scroll"><table id="tbl-pgs"><tr><th>Nombre</th><th>Servidor</th><th>Puerto</th>'

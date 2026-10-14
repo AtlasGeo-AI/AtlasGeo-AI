@@ -39,7 +39,8 @@ def _print_report(rep: dict[str, Any]) -> None:
     if rep.get("dry_run"):
         print(f"\n  {rep.get('siguiente_paso', '')}")
         if rep.get("postgis_en_destino") is False:
-            print("  El destino aun no tiene PostGIS: se habilitara al ejecutar.")
+            print("  REQUISITO: el destino aun no tiene PostGIS. Instalalo con: "
+                  f"atlas-ai postgis enable {rep['destino']}   (o --instalar-postgis al ejecutar)")
     print()
 
 
@@ -57,6 +58,7 @@ def cmd_migrate(args) -> None:
             confirm_replace=args.confirmar_reemplazo,
             enable_rls=not args.sin_rls,
             limit_rows=args.limite_filas,
+            install_postgis=args.instalar_postgis,
         ))
     except migrate.MigrationError as exc:
         raise SystemExit(f"Error: {exc}") from exc

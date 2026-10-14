@@ -569,6 +569,12 @@ DB_MIGRATE_SCHEMA = {
             "minimum": 1,
             "description": "Solo para pruebas: copia como maximo N filas por tabla.",
         },
+        "install_postgis": {
+            "type": "boolean",
+            "default": False,
+            "description": "Instala la extension PostGIS en el destino si falta (es un REQUISITO). Solo con confirmacion "
+                           "explicita del usuario; sin esto, la migracion se detiene si PostGIS no esta instalado.",
+        },
     },
     "required": ["source", "target"],
 }

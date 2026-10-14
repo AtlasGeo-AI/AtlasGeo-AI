@@ -152,6 +152,34 @@ async def api_mcp_disconnect(payload: dict[str, Any]) -> JSONResponse:
     return JSONResponse(rep)
 
 
+@router.post("/api/postgis/status")
+async def api_postgis_status(payload: dict[str, Any]) -> JSONResponse:
+    """¿Tiene PostGIS la conexion? Solo lectura (sin secretos en la respuesta)."""
+    from atlas_ai.gateway import migrate
+
+    conn = str(payload.get("conn") or "").strip()
+    if not conn:
+        return JSONResponse({"error": "elige la conexion"}, status_code=400)
+    try:
+        return JSONResponse(await migrate.postgis_status(conn))
+    except migrate.MigrationError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@router.post("/api/postgis/enable")
+async def api_postgis_enable(payload: dict[str, Any]) -> JSONResponse:
+    """Instala PostGIS en la conexion. ESCRITURA: la UI la lanza solo tras el clic de confirmacion del usuario."""
+    from atlas_ai.gateway import migrate
+
+    conn = str(payload.get("conn") or "").strip()
+    if not conn:
+        return JSONResponse({"error": "elige la conexion"}, status_code=400)
+    try:
+        return JSONResponse(await migrate.install_postgis(conn))
+    except migrate.MigrationError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 @router.post("/api/migrate")
 async def api_migrate(payload: dict[str, Any]) -> JSONResponse:
     from atlas_ai.gateway import migrate
@@ -176,6 +204,7 @@ async def api_migrate(payload: dict[str, Any]) -> JSONResponse:
             confirm_replace=bool(payload.get("confirm_replace")),
             enable_rls=payload.get("enable_rls", True) is not False,
             limit_rows=limit,
+            install_postgis=bool(payload.get("install_postgis")),
         )
     except migrate.MigrationError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
