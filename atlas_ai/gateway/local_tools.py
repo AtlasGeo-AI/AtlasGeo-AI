@@ -829,13 +829,29 @@ async def _handle_brain_list(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+def _cell(value: Any) -> Any:
+    """Valor JSON-serializable de una celda (tipos no basicos -> texto; bytes -> hex, p. ej. EWKB)."""
+    if isinstance(value, (str, int, float, bool, type(None))):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    return str(value)
+
+
 def _rows_to_serializable(res: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "columns": res.get("columns", []),
-        "rows": [[str(c) if not isinstance(c, (str, int, float, bool, type(None))) else c
-                  for c in row] for row in res.get("rows", [])],
-        "truncated": res.get("truncated", False),
-    }
+    """Filas -> listas de valores en el orden de `columns`.
+
+    SpatiaLite entrega filas como secuencias; PostGIS (asyncpg) como diccionarios {columna: valor}. Iterar un
+    diccionario da sus CLAVES: antes el LLM recibia los nombres de las columnas en lugar de los valores."""
+    columns = list(res.get("columns", []))
+    rows: list[list[Any]] = []
+    for row in res.get("rows", []):
+        if isinstance(row, dict):
+            values = [row.get(c) for c in columns] if columns else list(row.values())
+        else:
+            values = list(row)
+        rows.append([_cell(c) for c in values])
+    return {"columns": columns, "rows": rows, "truncated": res.get("truncated", False)}
 
 
 async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
