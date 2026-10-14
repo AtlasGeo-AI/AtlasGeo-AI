@@ -180,6 +180,19 @@ def build_parser() -> argparse.ArgumentParser:
     pg_rm = pg_sub.add_parser("remove", help="Elimina el registro de una conexión PostGIS")
     pg_rm.add_argument("alias")
 
+    sbp = sub.add_parser("supabase", help="MCP de Supabase a traves de Atlas: status | connect | test | disconnect")
+    sb_sub = sbp.add_subparsers(dest="action", required=True)
+    sb_sub.add_parser("status", help="Estado de la conexion (sin mostrar el token)")
+    sb_c = sb_sub.add_parser("connect", help="Guarda token + proyecto y recarga el gateway")
+    sb_c.add_argument("--project-ref", required=True, help="ID del proyecto de Supabase (20 caracteres)")
+    sb_c.add_argument("--token-env", default=None, help="Nombre de una variable de entorno con el token (recomendado)")
+    sb_c.add_argument("--token", default=None, help="El token (queda en el historial del shell; mejor --token-env o el prompt)")
+    sb_c.add_argument("--allow-write", action="store_true",
+                      help="Permite escritura (apply_migration, edge functions...); por defecto solo lectura")
+    sb_c.add_argument("--features", default="", help="Grupos de tools separados por coma (default database,docs,debugging,development)")
+    sb_sub.add_parser("test", help="Comprueba el token y lista cuantas herramientas quedan disponibles")
+    sb_sub.add_parser("disconnect", help="Borra token y proyecto de Atlas y recarga el gateway")
+
     mg = sub.add_parser(
         "migrate",
         help="Migra una BD espacial registrada (SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS (p. ej. Supabase)")

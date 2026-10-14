@@ -29,6 +29,79 @@ def _tables(value: Any) -> list[str] | None:
     return items or None
 
 
+def _reload_daemon_quiet() -> bool:
+    """Recarga en caliente del daemon (si hay uno vivo) para que el backend aparezca/desaparezca sin reiniciar."""
+    from atlas_ai.gateway import daemon
+
+    async def _go():
+        return await daemon.send_control_command(daemon.daemon_port(), {"cmd": "reload"}, timeout=120.0)
+
+    try:
+        resp = asyncio.run(_go())
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(resp and resp.get("ok"))
+
+
+@router.get("/api/supabase-mcp")
+async def api_supabase_mcp() -> JSONResponse:
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    return JSONResponse(AtlasConfig().get_supabase_mcp_public())
+
+
+@router.post("/api/supabase-mcp")
+async def api_supabase_mcp_save(payload: dict[str, Any]) -> JSONResponse:
+    """Guarda token (opcional si ya hay uno), proyecto y permiso de escritura. El token no se devuelve."""
+    from atlas_ai.tools import supabase_mcp as sm
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    ref = str(payload.get("project_ref") or "").strip()
+    if not sm._REF_RE.match(ref):
+        return JSONResponse({"error": "el ID del proyecto no es valido (20 caracteres; no es el nombre)"}, status_code=400)
+    token = str(payload.get("token") or "").strip() or None
+    cfg = AtlasConfig()
+    if token is None and not cfg.get_supabase_mcp_public()["token_set"]:
+        return JSONResponse({"error": "pega el token de acceso de Supabase"}, status_code=400)
+    feats = payload.get("features")
+    if isinstance(feats, str):
+        feats = [f for f in feats.split(",") if f.strip()]
+    if feats:
+        bad = [f for f in feats if f.strip().lower() not in sm.VALID_FEATURES]
+        if bad:
+            return JSONResponse({"error": f"grupos no validos: {', '.join(bad)}"}, status_code=400)
+    await asyncio.to_thread(
+        cfg.set_supabase_mcp, token=token, project_ref=ref, allow_write=bool(payload.get("allow_write")),
+        features=feats if feats else None)
+    reloaded = await asyncio.to_thread(_reload_daemon_quiet)
+    return JSONResponse({**cfg.get_supabase_mcp_public(), "reloaded": reloaded})
+
+
+@router.post("/api/supabase-mcp/test")
+async def api_supabase_mcp_test() -> JSONResponse:
+    from atlas_ai.tools import supabase_mcp as sm
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    c = AtlasConfig().get_supabase_mcp()
+    s = sm.Settings(token=c["token"], project_ref=c["project_ref"], allow_write=c["allow_write"],
+                    features=sm.parse_features(",".join(c["features"])))
+    try:
+        tools = await sm.list_tools(s, use_cache=False)
+    except sm.SupabaseMcpError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"tools": len(tools), "names": [t.name for t in tools][:40],
+                         "mode": "write" if s.allow_write else "read"})
+
+
+@router.post("/api/supabase-mcp/clear")
+async def api_supabase_mcp_clear() -> JSONResponse:
+    from atlas_ai.tools.config_store import AtlasConfig
+
+    had = await asyncio.to_thread(AtlasConfig().clear_supabase_mcp)
+    reloaded = await asyncio.to_thread(_reload_daemon_quiet)
+    return JSONResponse({"cleared": had, "reloaded": reloaded})
+
+
 @router.get("/api/mcp-clients")
 async def api_mcp_clients() -> JSONResponse:
     """Clientes LLM que Atlas conoce: nombre, etiqueta, si estan instalados y si se puede escribir su config."""

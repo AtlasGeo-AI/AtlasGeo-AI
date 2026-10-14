@@ -57,6 +57,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "spatial_dbs": {},
     "postgis_conns": {},
     "mcp_connections": {},
+    "supabase_mcp": {},
     "brains": {"base": "", "learning": "", "mode": "development"},
     "mod_spatialite": "",
 }
@@ -337,6 +338,9 @@ def _has_secrets(data: dict[str, Any]) -> bool:
     # Conexiones MCP remotas pegadas por el usuario: pueden llevar tokens (headers/env/URL).
     if data.get("mcp_connections"):
         return True
+    sb = data.get("supabase_mcp") or {}
+    if isinstance(sb, dict) and sb.get("token"):
+        return True
     return False
 
 
@@ -419,6 +423,7 @@ class AtlasConfig:
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
         merged.setdefault("mcp_connections", {})
+        merged.setdefault("supabase_mcp", {})
         merged.setdefault("brains", {"base": "", "learning": "", "mode": "development"})
         merged.setdefault("mod_spatialite", "")
         return merged
@@ -602,6 +607,73 @@ class AtlasConfig:
             pub["password_set"] = bool(entry.get("password") or entry.get("password_env"))
             out[name] = pub
         return out
+
+    # ------------------------------------------------- Supabase MCP a traves de Atlas (token + proyecto)
+
+    def get_supabase_mcp(self) -> dict[str, Any]:
+        """Config TAL CUAL (incluye el token resuelto de token_env): solo uso interno del gateway/CLI."""
+        sb = dict(self.load().get("supabase_mcp") or {})
+        env_name = str(sb.get("token_env") or "").strip()
+        token = os.environ.get(env_name, "") if env_name else str(sb.get("token") or "")
+        return {
+            "token": token.strip(),
+            "project_ref": str(sb.get("project_ref") or "").strip(),
+            "allow_write": bool(sb.get("allow_write", False)),
+            "features": list(sb.get("features") or []),
+        }
+
+    def get_supabase_mcp_public(self) -> dict[str, Any]:
+        """Para UI/API/logs: nunca el token, solo si hay uno."""
+        sb = self.load().get("supabase_mcp") or {}
+        ready = bool((sb.get("token") or sb.get("token_env")) and sb.get("project_ref"))
+        return {
+            "token_set": bool(sb.get("token") or sb.get("token_env")),
+            "token_env": str(sb.get("token_env") or ""),
+            "project_ref": str(sb.get("project_ref") or ""),
+            "allow_write": bool(sb.get("allow_write", False)),
+            "features": list(sb.get("features") or []),
+            "ready": ready,
+        }
+
+    @_cfg_locked
+    def set_supabase_mcp(
+        self,
+        *,
+        token: str | None = None,
+        token_env: str | None = None,
+        project_ref: str | None = None,
+        allow_write: bool | None = None,
+        features: list[str] | None = None,
+    ) -> str:
+        """Actualiza SOLO los campos dados (token=None conserva el guardado; token='' lo borra)."""
+        data = self.load()
+        cur = dict(data.get("supabase_mcp") or {})
+        if token is not None:
+            cur["token"] = token.strip()
+            if token.strip():
+                cur.pop("token_env", None)
+        if token_env is not None:
+            if token_env.strip():
+                cur["token_env"] = token_env.strip()
+                cur["token"] = ""
+            else:
+                cur.pop("token_env", None)
+        if project_ref is not None:
+            cur["project_ref"] = project_ref.strip()
+        if allow_write is not None:
+            cur["allow_write"] = bool(allow_write)
+        if features is not None:
+            cur["features"] = [f.strip().lower() for f in features if f.strip()]
+        data["supabase_mcp"] = cur
+        return self.save(data)
+
+    @_cfg_locked
+    def clear_supabase_mcp(self) -> bool:
+        data = self.load()
+        had = bool(data.get("supabase_mcp"))
+        data["supabase_mcp"] = {}
+        self.save(data)
+        return had
 
     # ------------------------------------------------- conexiones MCP remotas (p. ej. Supabase)
 

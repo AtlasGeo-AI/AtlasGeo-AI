@@ -685,6 +685,13 @@ def _cmd_gee(args) -> None:
      "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout}[args.action](args)
 
 
+def _cmd_supabase(args) -> None:
+    from atlas_ai.commands import supabase_cmd
+
+    {"status": supabase_cmd.cmd_status, "connect": supabase_cmd.cmd_connect, "test": supabase_cmd.cmd_test,
+     "disconnect": supabase_cmd.cmd_disconnect}[args.action](args)
+
+
 def _cmd_migrate(args) -> None:
     from atlas_ai.commands import migrate_cmd
 

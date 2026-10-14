@@ -31,7 +31,9 @@ areas: [bases-de-datos, gis-fundamentos]
 2. **Ejecutar:** repite con `dry_run=false`. Crea el esquema `atlas_<origen>`, habilita PostGIS [F2], copia por lotes,
    crea un índice GIST por tabla y activa RLS [F4]. Usa `tables=[...]` si solo quiere algunas.
 3. **Verificar:** cada tabla trae `estado`, `filas_copiadas` y `coincide`. Compara además con `postgis_conn_query` (conteo y `ST_IsValid`) sobre el destino.
-4. **Después (opcional, con el MCP oficial):** `get_advisors` para revisar seguridad y `list_tables` para confirmar [F1].
+4. **Después (si el usuario conectó Supabase en Atlas):** `supabase_get_advisors` para revisar seguridad y
+   `supabase_list_tables` para confirmar [F1]. Empieza por `supabase_status`: indica el proyecto fijado y si está en
+   solo lectura. Sin esas tools, verifica con `postgis_conn_query`.
 5. Registra el trabajo con `log_execution` (origen, destino, tablas, filas).
 
 ## Parámetros y criterios
@@ -65,7 +67,9 @@ areas: [bases-de-datos, gis-fundamentos]
 
 ## Herramientas
 - `db_migrate` (migración, plan y ejecución), `spatial_db_list`/`spatial_db_schema`, `postgis_conn_list`/`postgis_conn_schema`/`postgis_conn_query`, `log_execution`.
-- MCP oficial de Supabase (opcional): `list_tables`, `get_advisors`, `execute_sql`, `search_docs`.
+- Supabase a través de Atlas (opcional, solo si el usuario lo conectó en la pestaña Supabase): `supabase_status`,
+  `supabase_list_tables`, `supabase_get_advisors`, `supabase_execute_sql`, `supabase_search_docs`. Van limitadas a un
+  proyecto y en solo lectura salvo que el usuario habilite escritura; `supabase_apply_migration` solo existe con ese permiso.
 
 ## Fuentes
 - [F1] Supabase (vigente). Model Context Protocol (MCP) con Supabase: instalación por cliente, parámetros y herramientas. https://supabase.com/docs/guides/ai-tools/mcp — verificado: 2026-10-14 — tipo: doc-oficial

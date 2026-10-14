@@ -675,6 +675,7 @@ function initSupabase() {
   const root = $('#view');
   const q = id => root.querySelector(id);
   initMcpConnect(root);
+  initSupabaseMcp(root);
   const out = q('#sb-result'), runBtn = q('#sb-run'), planBtn = q('#sb-plan');
   let planned = null;                                // parámetros del último plan: Migrar solo vale para ese
   const params = dry => ({
@@ -724,6 +725,51 @@ function initSupabase() {
   });
   ['#sb-source', '#sb-target', '#sb-tables', '#sb-schema', '#sb-ifexists'].forEach(id =>
     q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; }));
+}
+
+/* ------------- Supabase a traves de Atlas: token + proyecto ------------- */
+async function initSupabaseMcp(root) {
+  const q = id => root.querySelector(id);
+  const msg = q('#sm-msg');
+  if (!msg) return;
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, d };
+  };
+  const paint = st => {
+    q('#sm-ref').value = st.project_ref || '';
+    q('#sm-write').checked = !!st.allow_write;
+    q('#sm-token').value = '';
+    msg.innerHTML = st.ready
+      ? `Conectado al proyecto <code>${esc(st.project_ref)}</code> · token guardado · ` +
+        `${st.allow_write ? '<b>lectura y escritura</b>' : 'solo lectura'}. Las herramientas son <code>supabase_*</code>.`
+      : 'Aún no configurado: falta ' + (st.token_set ? '' : 'el token ') + (st.project_ref ? '' : 'el ID del proyecto') + '.';
+  };
+  const refresh = async () => { try { paint(await api('/api/supabase-mcp')); } catch (e) { msg.textContent = 'No se pudo leer el estado.'; } };
+  q('#sm-save').addEventListener('click', async () => {
+    const { ok, d } = await post('/api/supabase-mcp', {
+      token: q('#sm-token').value, project_ref: q('#sm-ref').value, allow_write: q('#sm-write').checked });
+    if (!ok) { toast(d.error || 'No se pudo guardar', true); return; }
+    toast(d.reloaded ? 'Guardado y gateway recargado' : 'Guardado (se aplicará al reiniciar el gateway)');
+    paint(d);
+  });
+  q('#sm-test').addEventListener('click', async () => {
+    msg.textContent = 'Probando conexión…';
+    const { ok, d } = await post('/api/supabase-mcp/test');
+    if (!ok) { msg.textContent = ''; toast(d.error || 'La conexión falló', true); await refresh(); return; }
+    toast(`Conexión correcta: ${d.tools} herramientas`);
+    await refresh();
+    msg.innerHTML += ` <br>Prueba: ${d.tools} herramientas disponibles (${d.mode === 'write' ? 'lectura y escritura' : 'solo lectura'}).`;
+  });
+  q('#sm-clear').addEventListener('click', async () => {
+    const { ok, d } = await post('/api/supabase-mcp/clear');
+    toast(ok ? 'Supabase quitado de Atlas' : (d.error || 'No se pudo quitar'), !ok);
+    refresh();
+  });
+  refresh();
 }
 
 /* ------------- Supabase: pegar el JSON del MCP y configurar un cliente LLM ------------- */
