@@ -12,7 +12,7 @@ Objetivo común: gastar poco recurso de la laptop. La laptop prepara y revisa; e
 | 0 | Planetary Computer en `search_stac` (MODIS, Landsat L1, Sentinel-3/5P, HLS) + NoData en índices | HECHO (sin commit al 2026-10-10) |
 | 1 | **Google Earth Engine** (procesar en los servidores de Google, descargar solo el resultado) | PROBADO EN VIVO (proyecto del dueño); falta commit y prueba del flujo WebUI en navegador |
 | 2 | **Colab** (entrenar ML y geoestadística fuera de la laptop) | PENDIENTE |
-| 3 | **Supabase** | PENDIENTE (alcance por definir con el dueño al llegar) |
+| 3 | **Supabase** (MCP oficial + migración en Python) | CODIGO HECHO y probado offline (tool `db_migrate`, `atlas-ai migrate`, pestaña WebUI, skill, `gateway start/restart`); falta prueba en vivo con un proyecto Supabase real |
 
 ## Fase 1 — GEE
 
@@ -52,5 +52,29 @@ Colab como ejecutor de trabajos (no túnel a Atlas): Atlas prepara datos → gen
 usuario lo corre en Colab → Atlas trae solo el resultado. Primer entregable: generador de notebooks para
 geoestadística (kriging) y ML (Random Forest / clasificación por píxel). Definir con el dueño cuál primero.
 
-## Fase 3 — Supabase
-Sin definir. Preguntar al dueño para qué (¿sincronizar el cerebro/memoria? ¿almacenar resultados? ¿auth?).
+## Fase 3 — Supabase (alcance definido 2026-10-14)
+
+Objetivo: que el usuario, pidiéndoselo al LLM, pueda **migrar una base espacial que Atlas ya tiene conectada**
+(SpatiaLite/GeoPackage o PostGIS, local o remoto) **a un proyecto Supabase**, automatizado en Python para no
+gastar tokens (los datos nunca pasan por el contexto del LLM).
+
+Reglas del dueño:
+- **Secretos solo en la WebUI.** Toda conexión con contraseña/API key/token se configura en la WebUI de Atlas y se
+  guarda en el perfil local, igual que `password`/`password_env` de PostGIS en `config_store`. Las tools y las
+  vistas públicas NUNCA devuelven secretos (solo `password_set`/`token_set`); el LLM referencia por **nombre** de
+  conexión.
+- Reutilizar las conexiones ya registradas como origen (no pedir credenciales de origen de nuevo).
+- No destructivo: destino en esquema nuevo (`atlas_<nombre>`) salvo petición explícita; `dry_run` + confirmación.
+
+Decisiones (a confirmar con el dueño si cambian):
+- Login: PAT de Supabase pegado en la WebUI (listar proyectos vía Management API) + contraseña de BD del proyecto
+  elegido. OAuth con botón «Conectar con Supabase» queda como mejora.
+- El MCP oficial de Supabase (`mcp.supabase.com`) es opcional (docs, `get_advisors`, `execute_sql`); la carga
+  masiva va directa a Postgres (`ogr2ogr`/`COPY`), no por `execute_sql`.
+
+Piezas: `tools/supabase_auth.py`, `tools/supabase_migrate.py`, `builtin_mcps/supabase/server.py`
+(`supabase_status`, `supabase_list_projects`, `supabase_plan_migration`, `supabase_migrate`, `supabase_verify`),
+`views/webui/routes/supabase.py` + pestaña, `atlas-ai supabase ...`, skill de uso, tests offline, COMANDOS.md.
+
+Orden: (1) auth + estado + listado de proyectos, (2) plan de migración (`dry_run`), (3) migración + verify,
+(4) WebUI, (5) prueba en vivo con un proyecto real, (6) commit.

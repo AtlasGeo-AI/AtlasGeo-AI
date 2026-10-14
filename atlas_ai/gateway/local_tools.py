@@ -67,6 +67,7 @@ from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extr
     POSTGIS_LIST_SCHEMA,
     POSTGIS_SCHEMA_SCHEMA,
     POSTGIS_QUERY_SCHEMA,
+    DB_MIGRATE_SCHEMA,
     ATLAS_EXPERTS_SCHEMA,
     ATLAS_PATHS_SCHEMA,
     RELOAD_SCHEMA,
@@ -1015,6 +1016,29 @@ async def _handle_postgis_query(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
+    """Migra una BD espacial registrada a una conexion PostGIS (p. ej. Supabase). Python puro, por lotes."""
+    from atlas_ai.gateway import migrate
+
+    try:
+        report = await migrate.migrate(
+            args["source"], args["target"],
+            tables=args.get("tables") or None,
+            schema=args.get("schema") or None,
+            source_schema=args.get("source_schema") or "public",
+            if_exists=args.get("if_exists") or "fail",
+            dry_run=args.get("dry_run", True) is not False,
+            confirm_replace=bool(args.get("confirm_replace")),
+            enable_rls=args.get("enable_rls", True) is not False,
+            limit_rows=args.get("limit_rows"),
+        )
+    except migrate.MigrationError as exc:
+        return _error(f"[gateway] db_migrate: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] db_migrate fallo: {type(exc).__name__}: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False, default=str)}]}
+
+
 async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
     workspaces = workspace.list_workspaces()
     actives = workspace.active_workspaces()
@@ -1527,6 +1551,21 @@ def build_local_tools(
                 inputSchema=POSTGIS_QUERY_SCHEMA,
             ),
             lambda args: _handle_postgis_query(args),
+        ),
+        (
+            Tool(
+                name="db_migrate",
+                description=(
+                    "Migra una BD espacial REGISTRADA (SpatiaLite/GeoPackage o PostGIS) a una conexion PostGIS de destino "
+                    "(p. ej. un proyecto Supabase configurado en la WebUI), en Python y por lotes: las filas no pasan por "
+                    "el contexto. SIEMPRE primero dry_run=true (plan: tablas, filas, SRID, avisos), muestra el plan al "
+                    "usuario y solo con su confirmacion repite con dry_run=false. Crea el esquema atlas_<origen>, la "
+                    "extension postgis, indices GIST y RLS. Referencia origen y destino por NOMBRE; nunca manejes "
+                    "contrasenas ni API keys."
+                ),
+                inputSchema=DB_MIGRATE_SCHEMA,
+            ),
+            lambda args: _handle_db_migrate(args),
         ),
         (
             Tool(

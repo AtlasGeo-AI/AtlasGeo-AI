@@ -48,17 +48,18 @@ Instala un **componente suelto** para completar lo que omitiste en `init` (sin r
 
 ```bash
 atlas-ai install                     # = install all (todo)
-atlas-ai install uv                  # instala uv (si falta)
 atlas-ai install deps                # dependencias del repo (uv sync / pip install -e .)
 atlas-ai install graphify            # graphify (binario + skill en clientes LLM)
 atlas-ai install obsidian            # configura Obsidian (URL del plugin + API key)
 atlas-ai install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasai/binarios/
 atlas-ai install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
+atlas-ai install qgis                # copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)
+atlas-ai install arcgis              # detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env
 atlas-ai install all --yes           # todo, sin preguntar
 atlas-ai install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`uv | deps | graphify | obsidian | spatialite | postgis | all`**: componente a instalar (default `all`).
+- **`deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | all`**: componente a instalar (default `all`).
 - **`--yes`**: auto-aceptar confirmaciones.
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
@@ -120,6 +121,7 @@ atlas-ai mcp add "C:\ruta\local\mcp"
 - **`source`** (posicional): URL `https://github.com/...` o `/ruta/local`.
 - **`--name`**: nombre del MCP (default: derivado del origen).
 - **`--yes`**: auto-confirmar (instala dependencias, activa).
+- **`--allow-risky`**: instala aunque la revisión de seguridad detecte código de riesgo.
 
 ### `mcp list`
 Muestra los MCPs de fábrica y los del usuario.
@@ -172,12 +174,22 @@ atlas-ai skill add https://github.com/usuario/repo --yes
 
 - **`source`** (posicional): URL `https://github.com/...`, carpeta con `SKILL.md` o archivo `.md`.
 - **`--yes`**: auto-confirmar.
+- **`--allow-risky`**: permite skills con hallazgos sospechosos (prompt-injection, scripts).
 
 ### `skill list`
 Muestra las skills de fábrica y las personalizadas.
 
 ```bash
 atlas-ai skill list
+```
+
+### `skill validate` / `skill sync-brain`
+Valida las skills de fábrica (fuentes, fechas, cifras citadas) y sube las válidas al cerebro (capa BASE en modo development).
+
+```bash
+atlas-ai skill validate                 # valida builtin_skills
+atlas-ai skill validate "C:\ruta\skills"
+atlas-ai skill sync-brain
 ```
 
 ### `skill remove`
@@ -215,6 +227,46 @@ atlas-ai spatialite remove catastro
 - **`list`**: lista las BDs espaciales registradas.
 - **`remove <alias>`**: des-registra un archivo.
 
+### `migrate`
+Migra una base espacial **registrada** (SpatiaLite/GeoPackage o PostGIS) a una conexión **PostGIS registrada**, p. ej. un proyecto Supabase. Python carga por lotes (COPY binario): las filas no pasan por el LLM ni por el contexto. Sin `--ejecutar` solo muestra el plan y **no escribe nada**.
+
+```bash
+atlas-ai migrate campo supabase                                  # PLAN: tablas, filas, SRID, avisos (no escribe)
+atlas-ai migrate campo supabase --ejecutar                       # migra todo a un esquema nuevo atlas_campo
+atlas-ai migrate campo supabase --tablas parcelas,vias --ejecutar
+atlas-ai migrate campo supabase --esquema levantamiento_2026 --ejecutar
+atlas-ai migrate pg_local supabase --origen-esquema gis --ejecutar          # origen PostGIS: esquema de origen
+atlas-ai migrate campo supabase --if-exists append --ejecutar   # agrega filas a tablas ya existentes
+atlas-ai migrate campo supabase --if-exists replace --confirmar-reemplazo --ejecutar   # BORRA esas tablas destino
+atlas-ai migrate campo supabase --limite-filas 100 --ejecutar   # solo prueba: 100 filas por tabla
+```
+
+- **`origen`** (posicional): nombre de una BD espacial (`atlas-ai spatialite list`) o de una conexión PostGIS (`atlas-ai postgis list`).
+- **`destino`** (posicional): nombre de una conexión PostGIS (tu proyecto Supabase registrado).
+- **`--tablas`**: lista separada por comas (por defecto todas). **`--esquema`**: esquema destino (por defecto `atlas_<origen>`; los del sistema como `auth`, `storage` o `extensions` están vetados). **`--origen-esquema`**: esquema de origen si es PostGIS (default `public`).
+- **`--if-exists`**: `fail` (default), `append` o `replace`; `replace` exige `--confirmar-reemplazo`.
+- **`--sin-rls`**: no activa Row Level Security en las tablas nuevas (por defecto sí). **`--limite-filas N`**: solo para pruebas.
+- Habilita la extensión `postgis` en el destino, crea un índice GIST por tabla y conserva el SRID de origen. Termina con código 1 si alguna tabla falló.
+- La contraseña del destino se configura **solo** en la WebUI o con `postgis add`; no se pasa por este comando ni la ve el LLM.
+
+**Mismo motor en los tres canales:**
+
+| Canal | Cómo |
+| --- | --- |
+| CLI | `atlas-ai migrate <origen> <destino> [--ejecutar]` |
+| WebUI | pestaña **Datos → Supabase**: «Ver plan» y «Migrar» (solo se habilita tras ver el plan) |
+| LLM | tool `db_migrate` (primero `dry_run=true`, con tu confirmación `dry_run=false`) |
+
+**Flujo con Supabase:**
+1. (Opcional) Instala el MCP oficial de Supabase en tu cliente LLM: en la pestaña **Supabase** de la WebUI, botón «Abrir la guía de instalación», elige tu cliente, copia y pega. Sirve para docs, `get_advisors` y SQL; la carga masiva no pasa por él.
+2. Registra el proyecto como conexión PostGIS: **Session pooler** de Supabase (host `aws-0-<región>.pooler.supabase.com`, usuario `postgres.<ref>`, base `postgres`).
+   ```bash
+   atlas-ai postgis add --alias supabase --host aws-0-us-east-1.pooler.supabase.com --user postgres.<ref> --dbname postgres --password "..."
+   ```
+3. `atlas-ai migrate <origen> supabase` (plan) y luego con `--ejecutar`.
+
+**Qué cubre hoy:** SpatiaLite/GeoPackage → PostGIS/Supabase, PostGIS → PostGIS/Supabase y Supabase → PostGIS. **No cubre aún:** destino GeoPackage/SpatiaLite ni leer un File Geodatabase (`.gdb`) directamente; para una `.gdb` expórtala primero a GeoPackage con QGIS o ArcGIS.
+
 ### `postgis`
 Gestiona conexiones PostGIS (host + credenciales).
 
@@ -249,7 +301,10 @@ atlas-ai workspace create mi_proyecto                                  # crea ca
 atlas-ai workspace create mi_proyecto --path "D:\"                     # crea carpeta D:\mi_proyecto
 atlas-ai workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
 atlas-ai workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
-atlas-ai add-workspace mi_area "C:\proyectos\gis"                      # alias corto de 'workspace add'
+atlas-ai workspace create mi_proyecto --utm 18S                        # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
+atlas-ai workspace add "C:\proyectos\gis" --utm EPSG:32718             # idem al mapear una carpeta
+atlas-ai add-workspace mi_area "C:\proyectos\gis" --utm 18S            # alias corto de 'workspace add'
+atlas-ai add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # --create: crea la carpeta (+ .atlas/) si no existe
 
 # Re-escanear y listar
 atlas-ai workspace rescan mi_proyecto                                  # re-escanea el indicado
@@ -298,6 +353,8 @@ Gestiona los dos cerebros: BASE (conocimiento del desarrollador, versionado) y A
 atlas-ai brains status
 atlas-ai brains mode production                 # BASE solo lectura, guarda en APRENDIZAJE
 atlas-ai brains list
+atlas-ai brains stats                           # scripts creados vs reutilizados
+atlas-ai brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro (--capa learning|base)
 atlas-ai brains export brain_base.zip           # empaqueta el cerebro BASE
 atlas-ai brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
@@ -305,6 +362,8 @@ atlas-ai brains import brain_base.zip           # importa un cerebro BASE entren
 - **`status`**: estado de ambos cerebros y del modo de guardado.
 - **`mode <modo>`**: `development` (guarda en BASE) | `production` (BASE solo lectura, guarda en APRENDIZAJE).
 - **`list`**: scripts guardados en el cerebro de escritura.
+- **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
+- **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo en modo development).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
 - **`import <origen.zip>`**: importa un cerebro BASE entrenado.
 
@@ -356,16 +415,46 @@ atlas-ai ui --port 9000
 
 ## 9. Gateway (servidor MCP)
 
-El gateway es el servidor MCP unificado que expone TODAS las herramientas de los backends (qgis, spatialite, obsidian, postgis) a los clientes LLM a través de un solo punto.
+El gateway es el servidor MCP unificado que expone TODAS las herramientas de los backends (qgis, spatialite, postgis, arcgis, lidar, etc.) a los clientes LLM a través de un solo punto. Normalmente **no lo lanzas a mano**: el cliente LLM lo arranca con el comando `atlas-gateway` que `atlas-ai setup --auto` escribe en su config.
+
+Todas las ventanas/clientes comparten **un único daemon** (TCP local) y un solo árbol de backends.
 
 ```bash
-python main.py
+atlas-gateway                  # arranca el gateway (lo que ejecuta el cliente LLM; entry point de pyproject)
+python main.py                 # equivalente sin instalar
+
+atlas-ai gateway status        # daemon compartido (vivo, pid, clientes) + backends up/down + en ejecución + jobs + últimas llamadas
+atlas-ai gateway start         # levanta el daemon compartido si no hay uno (desacoplado de la consola)
+atlas-ai gateway restart       # stop + start: recarga código, config y backends
+atlas-ai gateway stop          # apaga el daemon compartido y todos sus backends
+atlas-ai gateway stop --all    # además cierra los procesos atlas-gateway que lanzaron los clientes LLM
 ```
 
-- **Parámetros:** ninguno (usa `.env` y el registro por defecto).
-- Arranca los backends registrados, conecta sus clientes y supervisa/reinicia si un proceso muere.
+- **`gateway status`**: sonda en vivo al daemon + lectura del registro de actividad. Si no hay daemon: «Sin daemon compartido vivo» (se arranca solo con la próxima ventana que conecte).
+- **`gateway start`**: si ya hay un daemon activo no hace nada; si no, lo lanza en segundo plano y espera a que responda (hasta 45 s).
+- **`gateway restart`**: apaga el daemon (misma lógica que `stop`), espera a que libere el puerto y lo vuelve a lanzar. Útil tras `git pull`, tras editar `atlas_config.json` o al actualizar un MCP. Las ventanas conectadas reconectan solas en su siguiente llamada.
+- **`gateway stop`**: envía la orden de apagado al puerto de control; si no responde, cierra el PID del lock file. Afecta a **todas** las ventanas conectadas: sus relays relanzan el daemon en la siguiente llamada a una tool.
+- **Por qué «el proceso sigue vivo» tras `stop`**: `stop` solo controla el **daemon compartido**. Los procesos `atlas-gateway.exe` que ves en el administrador de tareas los lanza **cada ventana de tu cliente LLM** (relays, o gateways autónomos con sus propios backends) y le pertenecen al cliente, no al daemon. Si no hay daemon (lock obsoleto o puerto libre), `stop` dice «No hay ningún daemon» y lista los `atlas-gateway` que quedan. Para cerrarlos usa `stop --all`, o cierra/reinicia el MCP en tu cliente; el cliente los relanza al abrir una ventana nueva.
+- **`stop --all`**: cierra cada árbol `atlas-gateway` con sus backends (`taskkill /T` en Windows, `SIGTERM` en POSIX). El cliente LLM los verá desconectados hasta que reinicie su MCP. No toca `atlas-ai ui`.
+- Para ver las herramientas disponibles desde un cliente LLM: `list_tools` / `list_generated_scripts`.
 
-Para ver las herramientas disponibles del gateway, pásale un cliente LLM (ej. opencode) y llama a `list_tools` / `list_generated_scripts`.
+---
+
+## 10. Diagnóstico y utilidades
+
+```bash
+atlas-ai doctor                                   # salud del sistema (servidores, deps, binarios, vault)
+atlas-ai memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
+atlas-ai memory save "nota" --topic titulo --tags gis,crs
+atlas-ai ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
+atlas-ai capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
+atlas-ai report latest --formato pdf              # reporte de un job (id | latest | list); --plantilla default|cartographic
+atlas-ai experts list                             # plantel de agentes expertos
+atlas-ai experts show atlas-lidar
+atlas-ai experts install --client claude --scope project   # --only id1,id2
+atlas-ai workspace put mi_proyecto nube.laz capa.shp       # copia archivos al workspace (--force, --no-ingest)
+atlas-ai workspace files mi_proyecto --categoria rasters
+```
 
 ---
 
@@ -401,7 +490,11 @@ atlas-ai setup --auto --client opencode   # luego escribirlo
 
 # 6. Panel web
 atlas-ai ui
+
+# 7. Estado del gateway
+atlas-ai gateway status
 ```
+
 ## Google Earth Engine (`gee`)
 
 Procesa en la nube de Google (composites sin nubes, índices, series de tiempo) y descarga solo el resultado.
@@ -445,6 +538,13 @@ atlas-ai lidar classify hoja2.laz --model zona        # aplica el modelo guardad
 atlas-ai lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas
 atlas-ai lidar models                                 # modelos guardados (~/.atlasai/lidar/models)
 atlas-ai lidar classify nube.laz --method ground|noise|vegetation   # métodos clásicos (SMRF/PMF, ruido, altura)
+atlas-ai lidar classify nube.laz -o salida.laz         # --output: salida (default <nube>_ml.las junto al original)
+atlas-ai lidar classify nube.laz --min-building-height 3   # altura mínima de un edificio en m (default 2.5)
+atlas-ai lidar classify nube.laz --no-smooth           # sin suavizado por vecinos
+atlas-ai lidar classify nube.laz --only-unclassified   # solo toca los puntos sin clasificar (clases 0/1)
+atlas-ai lidar classify nube.laz --device cpu          # auto (default): GPU si funciona, si no CPU/RAM; también gpu | cpu
+atlas-ai lidar train oficial1.laz --name zona --replace   # reemplaza el modelo existente desde cero (default: acumula)
+atlas-ai lidar train oficial1.laz --name zona --device cpu
 atlas-ai lidar info nube.laz
 ```
 
