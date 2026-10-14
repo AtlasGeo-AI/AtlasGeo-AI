@@ -168,6 +168,40 @@ document.addEventListener('click', e => {
   if (b) loadView(b.dataset.goto);
 });
 
+// Atajos del formulario de conexión a PostgreSQL/PostGIS (solo rellenan; nada se guarda hasta pulsar Guardar).
+const DB_PRESETS = {
+  local: {
+    vals: { host: 'localhost', port: '5432', user: 'postgres', dbname: '' },
+    ph: { name: 'ej. postgis_local', dbname: 'nombre de tu base, ej. gis' },
+    hint: 'Servidor instalado en esta computadora. Falta el nombre de tu base de datos y, si la tiene, la contraseña.',
+  },
+  supabase: {
+    vals: { host: '', port: '5432', user: '', dbname: 'postgres' },
+    ph: { name: 'ej. supabase_prod', host: 'aws-0-us-east-1.pooler.supabase.com', user: 'postgres.abcdefghijklmnopqrst' },
+    hint: 'En Supabase: botón Connect → Session pooler. Copia el host y el usuario (postgres.<ID del proyecto>). ' +
+          'La contraseña es la de la base de datos (Project Settings → Database → Reset database password).',
+  },
+  remote: {
+    vals: { host: '', port: '5432', user: '', dbname: '' },
+    ph: { name: 'ej. cloudsql_gis', host: 'ej. 34.123.45.67 o db.miempresa.com', user: 'tu usuario', dbname: 'nombre de la base' },
+    hint: 'Servidor remoto (Google Cloud SQL, AWS RDS, Azure, un VPS…). Pide host, puerto, usuario y base a quien lo administra ' +
+          'y verifica que tu IP tenga permiso de entrada.',
+  },
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-db-preset]');
+  if (!b) return;
+  const p = DB_PRESETS[b.dataset.dbPreset];
+  const form = $('#view').querySelector('form[data-kind="add-postgis"]');
+  if (!p || !form) return;
+  Object.entries(p.vals).forEach(([k, v]) => { const el = form.querySelector('[name="' + k + '"]'); if (el) el.value = v; });
+  Object.entries(p.ph).forEach(([k, v]) => { const el = form.querySelector('[name="' + k + '"]'); if (el) el.placeholder = v; });
+  const hint = $('#view').querySelector('#db-preset-hint');
+  if (hint) hint.textContent = p.hint;
+  const first = form.querySelector('[name="name"]');
+  if (first && !first.value) first.focus();
+});
+
 async function loadView(key, silent) {
   const seq = ++_viewSeq;
   stopWorkflowPolling();
