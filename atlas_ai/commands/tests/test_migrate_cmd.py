@@ -122,4 +122,7 @@ def test_vista_supabase_lista_origenes_y_destinos_sin_password():
         "postgis_conns": [{"name": "supa", "host": "aws-0-us-east-1.pooler.supabase.com", "password_set": True}],
     })
     assert 'id="sb-source"' in html and "campo" in html and "supa" in html
-    assert "contraseña guardada" in html and "https://supabase.com/docs/guides/ai-tools/mcp" in html
+    assert "https://supabase.com/docs/guides/ai-tools/mcp" in html
+    # las dos formas de conectar viven en la misma fila y la guia es emergente (plantillas), no texto fijo
+    assert 'id="sm-token"' in html and 'id="mc-json"' in html and html.count('class="sb-row"') == 1
+    assert html.count("data-guide-tpl=") == 3 and html.count('data-guide="') == 3

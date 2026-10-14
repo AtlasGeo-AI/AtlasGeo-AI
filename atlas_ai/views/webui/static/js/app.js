@@ -166,6 +166,12 @@ let _viewSeq = 0;                                   // la respuesta de una vista
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-goto]');
   if (b) loadView(b.dataset.goto);
+  // «Ver guía»: abre en una ventana emergente el <template data-guide-tpl="..."> de la vista actual.
+  const g = e.target.closest && e.target.closest('[data-guide]');
+  if (g) {
+    const tpl = $('#view').querySelector('template[data-guide-tpl="' + g.dataset.guide + '"]');
+    if (tpl) openModal(tpl.innerHTML);
+  }
 });
 
 // Atajos del formulario de conexión a PostgreSQL/PostGIS (solo rellenan; nada se guarda hasta pulsar Guardar).
@@ -778,9 +784,9 @@ async function initSupabaseMcp(root) {
     q('#sm-write').checked = !!st.allow_write;
     q('#sm-token').value = '';
     msg.innerHTML = st.ready
-      ? `Conectado al proyecto <code>${esc(st.project_ref)}</code> · token guardado · ` +
-        `${st.allow_write ? '<b>lectura y escritura</b>' : 'solo lectura'}. Las herramientas son <code>supabase_*</code>.`
-      : 'Aún no configurado: falta ' + (st.token_set ? '' : 'el token ') + (st.project_ref ? '' : 'el ID del proyecto') + '.';
+      ? `<span class="sb-dot ok"></span>Conectado · <code>${esc(st.project_ref)}</code> · ` +
+        `${st.allow_write ? 'lectura y escritura' : 'solo lectura'}`
+      : '<span class="sb-dot"></span>Sin configurar' + (st.token_set ? ' · falta el ID del proyecto' : '');
   };
   const refresh = async () => { try { paint(await api('/api/supabase-mcp')); } catch (e) { msg.textContent = 'No se pudo leer el estado.'; } };
   q('#sm-save').addEventListener('click', async () => {
@@ -796,7 +802,7 @@ async function initSupabaseMcp(root) {
     if (!ok) { msg.textContent = ''; toast(d.error || 'La conexión falló', true); await refresh(); return; }
     toast(`Conexión correcta: ${d.tools} herramientas`);
     await refresh();
-    msg.innerHTML += ` <br>Prueba: ${d.tools} herramientas disponibles (${d.mode === 'write' ? 'lectura y escritura' : 'solo lectura'}).`;
+    msg.innerHTML += ` · ${d.tools} herramientas`;
   });
   q('#sm-clear').addEventListener('click', async () => {
     const { ok, d } = await post('/api/supabase-mcp/clear');
@@ -830,7 +836,7 @@ async function initMcpConnect(root) {
     });
     list.innerHTML = rows.length
       ? `<table><tr><th>Conexión</th><th>Cliente</th><th>Destino</th><th></th></tr>${rows.join('')}</table>`
-      : '<div class="empty">Aún no hay conexiones MCP guardadas.</div>';
+      : '';
     list.querySelectorAll('[data-mc-del]').forEach(b => b.addEventListener('click', async () => {
       const { ok, d } = await post('/api/mcp-disconnect', { name: b.dataset.mcDel, client: b.dataset.mcClient });
       toast(ok ? 'Conexión quitada' : (d.error || 'No se pudo quitar'), !ok);
@@ -857,8 +863,7 @@ async function initMcpConnect(root) {
       msg.textContent = d.motivo || 'Este cliente no se puede escribir automáticamente: copia la configuración a mano.';
       toast('Revisa el mensaje: configuración manual', true);
     } else {
-      msg.innerHTML = `Listo: <code>${esc(d.name)}</code> agregado a <code>${esc(d.path || '')}</code>. ` +
-        'Reinicia o reconecta tu cliente LLM para que cargue el MCP.';
+      msg.innerHTML = `<span class="sb-dot ok"></span>Listo. Reinicia tu cliente LLM para cargar el MCP.`;
       q('#mc-json').value = '';
       toast('Cliente configurado');
     }
