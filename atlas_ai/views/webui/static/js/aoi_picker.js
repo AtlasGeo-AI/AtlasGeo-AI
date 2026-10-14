@@ -45,7 +45,22 @@
     opts = opts || {};
     await deps();
     const map = L.map(el, { center: [-10, -75], zoom: 5 });
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    // La WebUI envía `Referrer-Policy: no-referrer`; OpenStreetMap exige un Referer en su política de uso y
+    // responde «Access blocked 403» sin él. Las teselas piden SOLO el origen (http://127.0.0.1:puerto/), nada de rutas.
+    const REF = 'strict-origin-when-cross-origin';
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: REF }).addTo(map);
+    // Si el servidor de OSM rechaza igualmente (IP bloqueada, red corporativa...), cambia solo a Esri (sin clave).
+    let tileErrors = 0, fellBack = false;
+    osm.on('tileload', () => { tileErrors = 0; });
+    osm.on('tileerror', () => {
+      if (fellBack || ++tileErrors < 4) return;
+      fellBack = true;
+      map.removeLayer(osm);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, referrerPolicy: REF, attribution: 'Tiles © Esri',
+      }).addTo(map);
+    });
     const drawn = new L.FeatureGroup().addTo(map);
     const ref = new L.FeatureGroup().addTo(map);
     const style = { color: '#58a6ff', weight: 2, fillOpacity: 0.15 };

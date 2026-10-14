@@ -39,7 +39,7 @@ CSP = "; ".join([
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org "
-    "https://earthengine.googleapis.com",
+    "https://server.arcgisonline.com https://earthengine.googleapis.com",
     "connect-src 'self'",
     "worker-src 'self' blob:",
     "frame-src 'self'",
