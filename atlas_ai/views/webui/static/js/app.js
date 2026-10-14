@@ -793,7 +793,8 @@ function initSupabase() {
   const out = q('#sb-result'), runBtn = q('#sb-run'), planBtn = q('#sb-plan');
   let planned = null;                                // parámetros del último plan: Migrar solo vale para ese
   const params = dry => ({
-    source: q('#sb-source').value, target: q('#sb-target').value, tables: q('#sb-tables').value,
+    source: q('#sb-source').value, target: q('#sb-target').value,
+    tables: [...root.querySelectorAll('#sb-tables-list input:checked')].map(i => i.value).join(','),
     schema: q('#sb-schema').value, if_exists: q('#sb-ifexists').value, dry_run: dry,
     confirm_replace: q('#sb-ifexists').value === 'replace',
   });
@@ -851,8 +852,30 @@ function initSupabase() {
     draw(d);
     toast(d.ok ? 'Migración completada' : 'Migración con errores: revisa el estado de cada tabla', !d.ok);
   });
-  ['#sb-source', '#sb-target', '#sb-tables', '#sb-schema', '#sb-ifexists'].forEach(id =>
-    q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; }));
+  // Lista desplegable de tablas del origen elegido (nada marcado = todas)
+  const tblBox = q('#sb-tables-list'), tblSum = q('#sb-tables-sum');
+  const tblSummary = () => {
+    const n = tblBox.querySelectorAll('input:checked').length, t = tblBox.querySelectorAll('input').length;
+    tblSum.textContent = !t ? 'Sin tablas' : (n ? `${n} de ${t} tablas` : `Todas (${t})`);
+  };
+  const loadTables = async () => {
+    const src = q('#sb-source').value;
+    tblBox.innerHTML = ''; tblSum.textContent = 'Cargando…';
+    if (!src) { tblSummary(); return; }
+    const { ok, d } = await postJson('/api/migrate/tables', { source: src });
+    if (src !== q('#sb-source').value) return;                       // el usuario cambió de origen mientras cargaba
+    if (!ok) { tblSum.textContent = d.error || 'No se pudieron listar las tablas'; return; }
+    tblBox.innerHTML = (d.tables || []).map(t =>
+      `<label class="sb-chk"><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`).join('');
+    tblSummary();
+  };
+  q('#sb-source').addEventListener('change', loadTables);
+  tblBox.addEventListener('change', tblSummary);
+  loadTables();
+  ['#sb-source', '#sb-target', '#sb-tables-list', '#sb-schema', '#sb-ifexists'].forEach(id => {
+    q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; });
+    q(id).addEventListener('change', () => { runBtn.disabled = true; planned = null; });
+  });
 }
 
 /* ------------- Supabase a traves de Atlas: token + proyecto ------------- */
@@ -1199,6 +1222,10 @@ async function initGee() {
     const { ok, d } = await post('/api/gee/scripts', { name, lang: codeTab, code: editor.value });
     toast(ok ? 'Script guardado en tu perfil' : (d.error || 'No se pudo guardar'), !ok);
     if (ok) { dirty = false; loadScripts(false); }
+  });
+  q('#gee-script-clear').addEventListener('click', () => {
+    codeBuf.js = ''; codeBuf.py = ''; q('#gee-script-name').value = ''; dirty = false;
+    paintCode();
   });
   q('#gee-script-delete').addEventListener('click', async () => {
     const name = q('#gee-script-name').value.trim();

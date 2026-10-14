@@ -139,3 +139,13 @@ def test_cli_postgis_enable_check_y_endpoints(entorno, capsys):
     entorno(t2)
     r = run(route.api_postgis_enable({"conn": "supabase"}))
     assert r.status_code == 200 and t2.installed is True
+
+
+def test_lista_de_tablas_del_origen_para_la_ui(entorno):
+    from atlas_ai.views.webui.routes import supabase as route
+
+    entorno(NoPostgis())
+    r = run(route.api_migrate_tables({"source": ""}))
+    assert r.status_code == 400
+    r = run(route.api_migrate_tables({"source": "campo"}))
+    assert r.status_code == 200 and isinstance(json.loads(r.body)["tables"], list)

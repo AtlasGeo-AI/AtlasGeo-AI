@@ -103,6 +103,7 @@ def render(state: dict[str, Any]) -> str:
     <label class="btn sm" style="cursor:pointer">Subir<input type="file" id="gee-script-file" accept=".js,.py,.txt" class="hidden"></label>
     <button class="btn sm" id="gee-script-save">Guardar</button>
     <button class="btn sm" id="gee-script-delete">Eliminar</button>
+    <button class="btn sm" id="gee-script-clear" title="Vacía el editor (no borra lo guardado en tu perfil)">Limpiar</button>
     <button class="btn sm" id="gee-copy">Copiar</button>
     <button class="btn sm" id="gee-save-code">Descargar</button>
   </div>

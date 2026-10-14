@@ -180,6 +180,24 @@ async def api_postgis_enable(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
+@router.post("/api/migrate/tables")
+async def api_migrate_tables(payload: dict[str, Any]) -> JSONResponse:
+    """Nombres de tablas del origen elegido (solo lectura) para la lista desplegable."""
+    from atlas_ai.gateway import migrate
+
+    source = str(payload.get("source") or "").strip()
+    if not source:
+        return JSONResponse({"error": "elige el origen"}, status_code=400)
+    try:
+        names = await migrate.list_source_tables(
+            source, str(payload.get("source_schema") or "public").strip() or "public")
+    except migrate.MigrationError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
+    return JSONResponse({"tables": names})
+
+
 @router.post("/api/migrate")
 async def api_migrate(payload: dict[str, Any]) -> JSONResponse:
     from atlas_ai.gateway import migrate
