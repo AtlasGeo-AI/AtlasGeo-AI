@@ -265,7 +265,7 @@ def summary_box(title: str, rows: list[tuple[str, str, str]]) -> None:
         inner = f"  {col(icon)}  {label_text:<20} {col(value)}"
         # Aproximar padding (ANSI no suma a len)
         visible_len = 2 + 3 + 20 + 1 + len(value)
-        padding = max(1, width - 4 - visible_len)
+        padding = max(1, width - 2 - visible_len)
         print(c("\u2551") + inner + " " * padding + c("\u2551"))
     print(c("\u255a" + "\u2550" * (width - 2) + "\u255d"))
     print()
@@ -310,7 +310,86 @@ def label(text: str, status: str) -> str:
     return f"{dim(text)} {color('\u2022')}"
 
 
+# ---------------------------------------------------------------------------
+# Entrada del usuario (asistente): todo es opcional y tolera stdin cerrado
+# ---------------------------------------------------------------------------
+
+def ask(prompt: str, default: str = "") -> str:
+    """Pregunta de texto; Enter (o stdin cerrado) devuelve `default`."""
+    hint = f" [{default}]" if default else ""
+    try:
+        ans = input(c(f"  {prompt}{hint}: ")).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return default
+    return ans or default
+
+
+def ask_secret(prompt: str) -> str:
+    """Secreto: no se muestra ni se repite. Enter vacio = omitir."""
+    import getpass
+
+    try:
+        return getpass.getpass(c(f"  {prompt} (no se muestra): ")).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return ""
+
+
+def confirm(prompt: str, default: bool = False) -> bool:
+    hint = "[S/n]" if default else "[s/N]"
+    try:
+        ans = input(c(f"  {prompt} {hint} ")).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return default
+    if not ans:
+        return default
+    return ans in ("s", "si", "sí", "y", "yes")
+
+
+def checklist(title: str, items: list[tuple[str, str, str, bool]]) -> list[str]:
+    """Lista marcable. items: (clave, nombre, descripcion, marcado). Devuelve las claves marcadas.
+
+    Enter acepta; escribe numeros para alternar (ej. `2 4`), `todo` o `nada`."""
+    marks = {k: on for k, _n, _d, on in items}
+    while True:
+        print()
+        print(f"  {bold(title)}")
+        for i, (k, name, desc, _on) in enumerate(items, 1):
+            box_ = g("[x]") if marks[k] else dim("[ ]")
+            print(f"   {box_} {c(str(i)):>3}  {bold(name):<26} {dim(desc)}")
+        try:
+            ans = input(c("  Enter = continuar · números para cambiar · todo · nada: ")).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return [k for k, on in marks.items() if on]
+        if not ans:
+            return [k for k, on in marks.items() if on]
+        if ans in ("todo", "all", "todos"):
+            marks = {k: True for k in marks}
+        elif ans in ("nada", "none", "ninguno"):
+            marks = {k: False for k in marks}
+        else:
+            for tok in ans.replace(",", " ").split():
+                if tok.isdigit() and 1 <= int(tok) <= len(items):
+                    key = items[int(tok) - 1][0]
+                    marks[key] = not marks[key]
+
+
+def table(rows: list[tuple[str, str, str]], title: str = "") -> None:
+    """Tabla de dos columnas con estado: (etiqueta, valor, ok|warn|err|dim)."""
+    cmap = {"ok": g, "warn": y, "err": r, "dim": dim, "info": c}
+    icon = {"ok": "✓", "warn": "⚠", "err": "✗", "dim": "·", "info": "›"}
+    if title:
+        print(f"  {bold(title)}")
+    for label_, value, status in rows:
+        col = cmap.get(status, dim)
+        print(f"   {col(icon.get(status, '·'))}  {label_:<24} {col(value)}")
+
+
 __all__ = [
+    "ask", "ask_secret", "confirm", "checklist", "table",
     "enable_ansi", "c", "g", "y", "r", "bold", "dim",
     "ok", "err", "warn", "info",
     "Spinner", "step", "step_run", "phase", "sub", "blank",
