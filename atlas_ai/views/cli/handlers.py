@@ -722,6 +722,7 @@ def _cmd_postgis(args) -> None:
         "add": db_cmd.postgis_add,
         "list": db_cmd.postgis_list,
         "remove": db_cmd.postgis_remove,
+        "enable": db_cmd.postgis_enable,
     }[args.action]
     handler(args)
 

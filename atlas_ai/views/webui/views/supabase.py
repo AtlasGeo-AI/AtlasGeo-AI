@@ -50,6 +50,8 @@ details.sb-opts{border:1px solid var(--line);border-radius:8px;padding:10px 14px
 details.sb-opts summary{cursor:pointer;font-size:13px;color:var(--muted)}
 details.sb-opts .sb-grid{margin-top:12px}
 .sb-note{font-size:12px;color:var(--dim);margin:0}
+.sb-warn{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px;
+  padding:10px 12px;border-radius:6px;background:rgba(255,180,171,.1);border:1px solid rgba(255,180,171,.35);font-size:13px}
 .sb-guide ol,.sb-guide ul{margin:8px 0 12px;padding-left:20px;line-height:1.7}
 .sb-guide code{word-break:break-all}
 .sb-guide h4{margin:14px 0 4px;font-size:13px}
@@ -186,6 +188,8 @@ _PAGE = """
     <li>En Supabase: botón <b>Connect</b> → <b>Session pooler</b>.</li>
     <li>Copia host, usuario (<code>postgres.&lt;ID&gt;</code>) y la contraseña de la base de datos.</li>
     <li>Agrégalos en <b>Datos → Bases de datos → Conectar a un servidor</b> (botón «Agregar conexión…»).</li>
+    <li>Al guardarla, Atlas te ofrece <b>instalar PostGIS</b> en el proyecto (requisito). También puedes hacerlo
+      después con el botón <b>PostGIS</b> de la conexión.</li>
   </ol>
   <h4>2. Migra</h4>
   <ul>

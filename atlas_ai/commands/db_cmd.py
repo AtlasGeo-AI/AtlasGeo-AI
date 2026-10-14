@@ -147,7 +147,36 @@ def postgis_remove(args) -> None:
     print()
 
 
+def postgis_enable(args) -> None:
+    """`atlas-ai postgis enable <alias> [--check]`: instala (o comprueba) la extension PostGIS en el servidor.
+
+    Requisito para migrar a Supabase. Es una escritura en el servidor remoto: solo se ejecuta al invocar este comando."""
+    import asyncio
+
+    from atlas_ai.gateway import migrate
+
+    try:
+        st = asyncio.run(migrate.postgis_status(args.alias))
+        print()
+        if st["installed"]:
+            print(f"  PostGIS ya esta instalado en '{args.alias}' (version {st['version']}, esquema {st['schema']}).\n")
+            return
+        if getattr(args, "check", False):
+            print(f"  PostGIS NO esta instalado en '{args.alias}'. Instalalo con: atlas-ai postgis enable {args.alias}\n")
+            return
+        if not st["available"]:
+            raise SystemExit(f"Error: el servidor de '{args.alias}' no ofrece la extension PostGIS.")
+        print("  Instalando PostGIS con:")
+        for stmt in st["sql"]:
+            print(f"    {stmt};")
+        res = asyncio.run(migrate.install_postgis(args.alias))
+    except migrate.MigrationError as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    print(f"\n  Listo: PostGIS {res['version']} instalado en el esquema '{res['schema']}'.\n")
+
+
 __all__ = [
+    "postgis_enable",
     "spatialite_add",
     "spatialite_list",
     "spatialite_remove",

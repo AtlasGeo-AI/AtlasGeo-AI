@@ -199,6 +199,50 @@ function closeGuide() {
   if (p) p.classList.remove('open');
 }
 
+// ---- PostGIS en el servidor: comprobar / instalar (requisito para migrar a Supabase) ----
+async function postJson(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* noop */ }
+  return { ok: r.ok, d };
+}
+async function offerPostgisAfterJob(jobId, conn) {
+  for (let i = 0; i < 20; i++) {                       // espera (hasta ~10 s) a que el job termine de guardar la conexión
+    try { const j = await api('/api/jobs/' + jobId); if (j && j.status && j.status !== 'running') break; } catch (e) { break; }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  postgisCheck(conn);
+}
+async function postgisCheck(conn) {
+  toast('Comprobando PostGIS…');
+  const { ok, d } = await postJson('/api/postgis/status', { conn });
+  if (!ok) { toast(d.error || 'No se pudo comprobar PostGIS', true); return; }
+  if (d.installed) { toast('PostGIS ' + d.version + ' ya está instalado en «' + conn + '»'); return; }
+  if (!d.available) { toast('Este servidor no ofrece la extensión PostGIS', true); return; }
+  openModal(
+    '<h3>Instalar PostGIS en «' + esc(conn) + '»</h3>' +
+    '<p class="sub">PostGIS es un requisito para guardar y migrar datos espaciales. Se ejecutará en tu proyecto:</p>' +
+    '<pre class="md">' + esc((d.sql || []).map(s => s + ';').join('\n')) + '</pre>' +
+    '<div class="frow" style="margin-top:14px;grid-template-columns:auto auto 1fr">' +
+    '<button class="primary" id="pg-install">Instalar PostGIS</button>' +
+    '<button class="ghost" id="pg-later">Ahora no</button><span></span></div>' +
+    '<p id="pg-msg" class="sub" style="margin-top:10px"></p>');
+  const body = $('#modal-body');
+  body.querySelector('#pg-later').addEventListener('click', closeModal);
+  body.querySelector('#pg-install').addEventListener('click', async ev => {
+    ev.target.disabled = true;
+    body.querySelector('#pg-msg').textContent = 'Instalando…';
+    const r = await postJson('/api/postgis/enable', { conn });
+    if (!r.ok) { body.querySelector('#pg-msg').textContent = r.d.error || 'No se pudo instalar'; ev.target.disabled = false; return; }
+    toast('PostGIS ' + r.d.version + ' instalado en «' + conn + '»');
+    closeModal();
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-pg-check]');
+  if (b) postgisCheck(b.dataset.pgCheck);
+});
+
 // Atajos del formulario de conexión a PostgreSQL/PostGIS (solo rellenan; nada se guarda hasta pulsar Guardar).
 const DB_PRESETS = {
   local: {
@@ -371,8 +415,12 @@ function bindView() {
       if (!parent) { toast('Elige la carpeta destino con "Elegir…"', true); return; }
       data.path = parent + '/' + name;
     }
-    await startJob(kind, data);
+    const jobRes = await startJob(kind, data);
     f.reset();
+    // Primera vez que se registra un proyecto de Supabase: ofrecer instalar PostGIS (requisito para migrar).
+    if (jobRes && kind === 'add-postgis' && /supabase\.(co|com)$/i.test(String(data.host || '').trim())) {
+      offerPostgisAfterJob(jobRes.job_id, data.name);
+    }
   }));
   $('#view').querySelectorAll('button[data-job]').forEach(b => b.addEventListener('click', async () => {
     await startJob(b.dataset.job, {
@@ -775,8 +823,22 @@ function initSupabase() {
     if (!ok) { out.textContent = ''; toast(d.error || 'No se pudo calcular el plan', true); return; }
     planned = JSON.stringify(params(false));
     draw(d);
+    if (d.postgis_en_destino === false) { showPostgisRequirement(); return; }   // «Migrar» queda deshabilitado
     runBtn.disabled = false;
   });
+  const showPostgisRequirement = () => {
+    out.insertAdjacentHTML('afterbegin',
+      '<div class="sb-warn"><span><b>Requisito:</b> PostGIS no está instalado en el destino.</span>' +
+      '<button class="primary sm" id="sb-install-pg">Instalar PostGIS</button></div>');
+    out.querySelector('#sb-install-pg').addEventListener('click', async ev => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Instalando…';
+      const r = await postJson('/api/postgis/enable', { conn: q('#sb-target').value });
+      if (!r.ok) { toast(r.d.error || 'No se pudo instalar PostGIS', true); ev.target.disabled = false; ev.target.textContent = 'Instalar PostGIS'; return; }
+      toast('PostGIS ' + r.d.version + ' instalado');
+      planBtn.click();                                   // vuelve a calcular el plan: ya se puede migrar
+    });
+  };
   runBtn.addEventListener('click', async () => {
     if (!planned || planned !== JSON.stringify(params(false))) {
       toast('Vuelve a ver el plan: cambiaron los parámetros', true); runBtn.disabled = true; return;

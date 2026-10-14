@@ -282,6 +282,7 @@ atlas-ai migrate pg_local supabase --origen-esquema gis --ejecutar          # or
 atlas-ai migrate campo supabase --if-exists append --ejecutar   # agrega filas a tablas ya existentes
 atlas-ai migrate campo supabase --if-exists replace --confirmar-reemplazo --ejecutar   # BORRA esas tablas destino
 atlas-ai migrate campo supabase --limite-filas 100 --ejecutar   # solo prueba: 100 filas por tabla
+atlas-ai migrate campo supabase --instalar-postgis --ejecutar   # instala PostGIS en el destino si falta (requisito)
 ```
 
 - **`origen`** (posicional): nombre de una BD espacial (`atlas-ai spatialite list`) o de una conexión PostGIS (`atlas-ai postgis list`).
@@ -289,6 +290,7 @@ atlas-ai migrate campo supabase --limite-filas 100 --ejecutar   # solo prueba: 1
 - **`--tablas`**: lista separada por comas (por defecto todas). **`--esquema`**: esquema destino (por defecto `atlas_<origen>`; los del sistema como `auth`, `storage` o `extensions` están vetados). **`--origen-esquema`**: esquema de origen si es PostGIS (default `public`).
 - **`--if-exists`**: `fail` (default), `append` o `replace`; `replace` exige `--confirmar-reemplazo`.
 - **`--sin-rls`**: no activa Row Level Security en las tablas nuevas (por defecto sí). **`--limite-filas N`**: solo para pruebas.
+- **PostGIS es un requisito**: el plan avisa si el destino no lo tiene y la ejecución **se detiene** (no lo instala en silencio). Instálalo antes con `atlas-ai postgis enable <destino>` o pásalo explícitamente con **`--instalar-postgis`**.
 - Habilita la extensión `postgis` en el destino, crea un índice GIST por tabla y conserva el SRID de origen. Termina con código 1 si alguna tabla falló.
 - La contraseña del destino se configura **solo** en la WebUI o con `postgis add`; no se pasa por este comando ni la ve el LLM.
 
@@ -318,8 +320,11 @@ atlas-ai postgis add --alias prod
 atlas-ai postgis add --alias prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
 atlas-ai postgis list
 atlas-ai postgis remove prod
+atlas-ai postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
+atlas-ai postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 ```
 
+- **`enable <alias>`**: instala la extensión **PostGIS** en el servidor de esa conexión. Es un **requisito** para migrar a Supabase. En Supabase ejecuta `CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;`; en otros servidores `CREATE EXTENSION IF NOT EXISTS postgis`. Es idempotente y solo escribe cuando lo invocas (la WebUI lo ofrece al registrar un proyecto de Supabase y con el botón **PostGIS** de cada conexión). **`--check`** solo comprueba. Si el usuario no tiene permiso para crear extensiones, el mensaje indica cómo activarla desde el panel de Supabase (Database → Extensions).
 - **`add`**: almacena credenciales de una conexión.
   - **`--alias`** (obligatorio): nombre corto (lo verá el LLM).
   - **`--host`**: host del servidor PostgreSQL (default `localhost`).

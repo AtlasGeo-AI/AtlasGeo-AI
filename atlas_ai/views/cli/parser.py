@@ -179,6 +179,10 @@ def build_parser() -> argparse.ArgumentParser:
     pg_sub.add_parser("list", help="Muestra las conexiones PostGIS (oculta contraseñas)")
     pg_rm = pg_sub.add_parser("remove", help="Elimina el registro de una conexión PostGIS")
     pg_rm.add_argument("alias")
+    pg_en = pg_sub.add_parser(
+        "enable", help="Instala la extensión PostGIS en el servidor de una conexión (requisito para migrar a Supabase)")
+    pg_en.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
+    pg_en.add_argument("--check", action="store_true", help="Solo comprueba si PostGIS está instalado; no instala nada")
 
     sbp = sub.add_parser("supabase", help="MCP de Supabase a traves de Atlas: status | connect | test | disconnect")
     sb_sub = sbp.add_subparsers(dest="action", required=True)
@@ -207,6 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
     mg.add_argument("--confirmar-reemplazo", action="store_true", help="Necesario con --if-exists replace (borra la tabla destino)")
     mg.add_argument("--sin-rls", action="store_true", help="No activar Row Level Security en las tablas nuevas")
     mg.add_argument("--limite-filas", type=int, default=None, help="Solo prueba: copia como maximo N filas por tabla")
+    mg.add_argument("--instalar-postgis", action="store_true",
+                    help="Instala la extension PostGIS en el destino si falta (requisito de la migracion)")
 
     ws = sub.add_parser("add-workspace", help="Carga una carpeta de proyecto: escanea y cataloga BDs/vectores/rasters")
     ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")

@@ -28,19 +28,25 @@ areas: [bases-de-datos, gis-fundamentos]
 ## Flujo recomendado
 1. **Plan:** `db_migrate(source, target, dry_run=true)`. Devuelve tablas, filas, columnas, SRID, geometría y avisos.
    Resume el plan al usuario (tablas, filas, esquema destino) y **pide confirmación**.
-2. **Ejecutar:** repite con `dry_run=false`. Crea el esquema `atlas_<origen>`, habilita PostGIS [F2], copia por lotes,
+2. **Requisito PostGIS:** si el plan trae `postgis_en_destino=false` / `requisito`, el destino aún no tiene PostGIS [F2].
+   Dile al usuario que hay que instalarlo (en Supabase: `CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT
+   EXISTS postgis WITH SCHEMA extensions;`) y **pide su confirmación**: es una escritura en su proyecto. Con ella,
+   repite con `install_postgis=true`; también puede instalarlo él con el botón «PostGIS» de la WebUI o
+   `atlas-ai postgis enable <conexión>`. Sin confirmación, **no pases** `install_postgis=true`.
+3. **Ejecutar:** repite con `dry_run=false`. Crea el esquema `atlas_<origen>`, copia por lotes,
    crea un índice GIST por tabla y activa RLS [F4]. Usa `tables=[...]` si solo quiere algunas.
-3. **Verificar:** cada tabla trae `estado`, `filas_copiadas` y `coincide`. Compara además con `postgis_conn_query` (conteo y `ST_IsValid`) sobre el destino.
-4. **Después (si el usuario conectó Supabase en Atlas):** `supabase_get_advisors` para revisar seguridad y
+4. **Verificar:** cada tabla trae `estado`, `filas_copiadas` y `coincide`. Compara además con `postgis_conn_query` (conteo y `ST_IsValid`) sobre el destino.
+5. **Después (si el usuario conectó Supabase en Atlas):** `supabase_get_advisors` para revisar seguridad y
    `supabase_list_tables` para confirmar [F1]. Empieza por `supabase_status`: indica el proyecto fijado y si está en
    solo lectura. Sin esas tools, verifica con `postgis_conn_query`.
-5. Registra el trabajo con `log_execution` (origen, destino, tablas, filas).
+6. Registra el trabajo con `log_execution` (origen, destino, tablas, filas).
 
 ## Parámetros y criterios
 - `schema`: por defecto `atlas_<origen>` (nuevo). Los esquemas del sistema (auth, storage, extensions...) están vetados.
 - `if_exists`: `fail` (default), `append` (las columnas deben coincidir) o `replace` (borra esa tabla destino).
 - `enable_rls`: activo por defecto; sin políticas, la API pública no puede leer ni escribir esas tablas hasta que el usuario las defina [F4].
 - `limit_rows`: solo para una prueba rápida con pocas filas.
+- `install_postgis`: instala la extensión en el destino si falta. Solo con confirmación explícita del usuario.
 - Conexión: usa el *pooler* de Supabase; el host directo `db.<ref>.supabase.co` es solo IPv6 [F3].
 
 ## Reglas duras
