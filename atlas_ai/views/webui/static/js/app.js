@@ -92,13 +92,13 @@ const NAV_GROUPS = [
   { id: 'home', label: 'Inicio', views: ['dashboard', 'workflow'] },
   { id: 'know', label: 'Conocimiento',      views: ['brain', 'graphify', 'skills'] },
   { id: 'work', label: 'Trabajo',           views: ['workspaces', 'files'] },
-  { id: 'data', label: 'Datos',  views: ['databases', 'lidar', 'reports'] },
+  { id: 'data', label: 'Datos',  views: ['databases', 'supabase', 'lidar', 'reports'] },
   { id: 'infra', label: 'Infraestructura',  views: ['mcps', 'system'] },
 ];
 const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', brain: 'Cerebro', graphify: 'Grafo',
   skills: 'Skills', workspaces: 'Workspaces', files: 'Archivos',
-  databases: 'Bases de datos', lidar: 'LiDAR', reports: 'Reportes', mcps: 'Servidores MCP', system: 'Sistema',
+  databases: 'Bases de datos', supabase: 'Supabase', lidar: 'LiDAR', reports: 'Reportes', mcps: 'Servidores MCP', system: 'Sistema',
 };
 let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
 
@@ -162,6 +162,12 @@ function savedView() {
 }
 
 let _viewSeq = 0;                                   // la respuesta de una vista vieja no debe pisar a la elegida despues
+// Enlaces internos entre pestañas (CSP sin inline): <button data-goto="databases">
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-goto]');
+  if (b) loadView(b.dataset.goto);
+});
+
 async function loadView(key, silent) {
   const seq = ++_viewSeq;
   stopWorkflowPolling();
@@ -445,6 +451,7 @@ function bindView() {
   bindFileActions();
   if ($('#view').querySelector('#doc-dropzone')) initDocuments();
   if ($('#view').querySelector('#gee-map')) initGee();
+  if ($('#view').querySelector('#sb-plan')) initSupabase();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-3d')) { bindBrainControls(); startBrainView(); }
   if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
@@ -661,6 +668,61 @@ function loadAoiPicker() {                            // modulo autonomo; carga 
     s.onerror = () => reject(new Error('No se pudo cargar el selector de área'));
     document.head.appendChild(s);
   });
+}
+
+/* ----------------------------- Supabase: migrar -------------------------- */
+function initSupabase() {
+  const root = $('#view');
+  const q = id => root.querySelector(id);
+  const out = q('#sb-result'), runBtn = q('#sb-run'), planBtn = q('#sb-plan');
+  let planned = null;                                // parámetros del último plan: Migrar solo vale para ese
+  const params = dry => ({
+    source: q('#sb-source').value, target: q('#sb-target').value, tables: q('#sb-tables').value,
+    schema: q('#sb-schema').value, if_exists: q('#sb-ifexists').value, dry_run: dry,
+    confirm_replace: q('#sb-ifexists').value === 'replace',
+  });
+  const draw = rep => {
+    const rows = (rep.tablas || []).map(t => {
+      const g = t.geometria ? `${esc(t.geometria.tipo)} · SRID ${esc(t.geometria.srid)}` : 'sin geometría';
+      const st = rep.dry_run ? (t.existe_en_destino ? 'ya existe en destino' : 'nueva')
+                             : esc(t.estado || '') + (t.filas_en_destino != null ? ` (${t.filas_en_destino} filas)` : '');
+      const av = (t.avisos || []).map(a => `<div class="sub">⚠ ${esc(a)}</div>`).join('');
+      return `<tr><td>${esc(t.origen)}</td><td>${esc(t.destino)}</td><td>${t.filas}</td><td>${g}</td><td>${st}${av}</td></tr>`;
+    }).join('');
+    out.innerHTML = `<p><b>${rep.dry_run ? 'Plan' : 'Resultado'}:</b> ${esc(rep.origen)} → ${esc(rep.destino)} ` +
+      `/ esquema <code>${esc(rep.esquema_destino)}</code> · ${rep.filas_totales} filas</p>` +
+      `<table><tr><th>Origen</th><th>Destino</th><th>Filas</th><th>Geometría</th><th>Estado</th></tr>${rows}</table>`;
+  };
+  const call = async dry => {
+    const r = await fetch('/api/migrate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(params(dry)) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, d };
+  };
+  planBtn.addEventListener('click', async () => {
+    runBtn.disabled = true; planned = null;
+    out.textContent = 'Calculando plan…';
+    const { ok, d } = await call(true);
+    if (!ok) { out.textContent = ''; toast(d.error || 'No se pudo calcular el plan', true); return; }
+    planned = JSON.stringify(params(false));
+    draw(d);
+    runBtn.disabled = false;
+  });
+  runBtn.addEventListener('click', async () => {
+    if (!planned || planned !== JSON.stringify(params(false))) {
+      toast('Vuelve a ver el plan: cambiaron los parámetros', true); runBtn.disabled = true; return;
+    }
+    runBtn.disabled = true; planBtn.disabled = true;
+    out.textContent = 'Migrando… (puede tardar según el tamaño)';
+    const { ok, d } = await call(false);
+    planBtn.disabled = false;
+    if (!ok) { out.textContent = ''; toast(d.error || 'La migración falló', true); return; }
+    draw(d);
+    toast(d.ok ? 'Migración completada' : 'Migración con errores: revisa el estado de cada tabla', !d.ok);
+  });
+  ['#sb-source', '#sb-target', '#sb-tables', '#sb-schema', '#sb-ifexists'].forEach(id =>
+    q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; }));
 }
 
 async function initGee() {

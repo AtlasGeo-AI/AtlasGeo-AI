@@ -169,6 +169,21 @@ def build_parser() -> argparse.ArgumentParser:
     pg_rm = pg_sub.add_parser("remove", help="Elimina el registro de una conexión PostGIS")
     pg_rm.add_argument("alias")
 
+    mg = sub.add_parser(
+        "migrate",
+        help="Migra una BD espacial registrada (SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS (p. ej. Supabase)")
+    mg.add_argument("origen", help="Nombre de la BD espacial o conexion PostGIS de origen (spatialite list / postgis list)")
+    mg.add_argument("destino", help="Nombre de la conexion PostGIS de destino (p. ej. tu proyecto Supabase)")
+    mg.add_argument("--tablas", default="", help="Tablas separadas por coma (por defecto todas)")
+    mg.add_argument("--esquema", default="", help="Esquema destino (por defecto atlas_<origen>)")
+    mg.add_argument("--origen-esquema", default="public", help="Esquema de origen si es PostGIS (default public)")
+    mg.add_argument("--if-exists", choices=["fail", "append", "replace"], default="fail",
+                    help="Si la tabla ya existe en destino (default fail)")
+    mg.add_argument("--ejecutar", action="store_true", help="Ejecuta la migracion (sin esto solo muestra el plan)")
+    mg.add_argument("--confirmar-reemplazo", action="store_true", help="Necesario con --if-exists replace (borra la tabla destino)")
+    mg.add_argument("--sin-rls", action="store_true", help="No activar Row Level Security en las tablas nuevas")
+    mg.add_argument("--limite-filas", type=int, default=None, help="Solo prueba: copia como maximo N filas por tabla")
+
     ws = sub.add_parser("add-workspace", help="Carga una carpeta de proyecto: escanea y cataloga BDs/vectores/rasters")
     ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")
     ws.add_argument("path", help="Ruta de la carpeta de trabajo (absoluta o relativa al repo)")
@@ -322,10 +337,14 @@ def build_parser() -> argparse.ArgumentParser:
     rp.add_argument("--formato", choices=["pdf", "html"], default="pdf")
     rp.add_argument("--plantilla", choices=["default", "cartographic"], default="default")
 
-    gw = sub.add_parser("gateway", help="Estado del gateway (backends conectados + actividad reciente)")
+    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
     gw_sub.add_parser("status", help="Daemon compartido (vivo/clientes) + backends up/down + últimas llamadas")
-    gw_sub.add_parser("stop", help="Apaga el daemon compartido del gateway (y sus backends)")
+    gw_stop = gw_sub.add_parser("stop", help="Apaga el daemon compartido del gateway (y sus backends)")
+    gw_stop.add_argument("--all", action="store_true",
+                         help="Cierra tambien los procesos atlas-gateway que lanzaron los clientes LLM (relays/autonomos)")
+    gw_sub.add_parser("start", help="Levanta el daemon compartido si no hay uno")
+    gw_sub.add_parser("restart", help="Reinicia el daemon compartido (stop + start)")
 
     return p
 

@@ -1,0 +1,589 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_migrate
+# DESCRIPTION: Migra una base espacial YA registrada en Atlas (SpatiaLite/GeoPackage o PostGIS) a un
+#   PostgreSQL/PostGIS de destino registrado (p. ej. un proyecto Supabase). Todo ocurre en Python y por
+#   lotes (COPY binario): las filas NUNCA pasan por el contexto del LLM. Origen y destino se referencian
+#   por NOMBRE; las contrasenas viven solo en la config local (WebUI) y no salen en ninguna respuesta.
+#   Por defecto no destructivo: esquema nuevo `atlas_<origen>`, dry_run, fail si la tabla existe.
+# INPUTS: {"source": "str nombre de BD espacial o conexion PostGIS", "target": "str conexion PostGIS destino",
+#          "tables": "list[str]|None", "schema": "str|None", "if_exists": "fail|append|replace", "dry_run": "bool"}
+# OUTPUTS: {"report": "dict con plan o resultado por tabla"}
+# DEPENDENCIES: [asyncpg, aiosqlite]
+# EPSG_TARGET: dynamic (se conserva el SRID de origen)
+# ==============================================================================
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any, AsyncIterator, Callable
+
+import asyncpg
+
+from atlas_ai.gateway import postgis, spatial
+
+BATCH_ROWS = 5000
+MAX_TABLES = 200
+
+# Esquemas del sistema (Supabase/Postgres): nunca se escribe en ellos.
+RESERVED_SCHEMAS = {
+    "auth", "storage", "extensions", "information_schema", "realtime", "vault", "graphql", "graphql_public",
+    "net", "cron", "pgsodium", "pgsodium_masks", "supabase_functions", "supabase_migrations", "pgbouncer",
+    "topology", "tiger", "tiger_data",
+}
+_GEOM_TYPES = {
+    "POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION",
+    "GEOMETRY",
+}
+_SPATIALITE_INT_TYPES = {
+    1: "POINT", 2: "LINESTRING", 3: "POLYGON", 4: "MULTIPOINT", 5: "MULTILINESTRING", 6: "MULTIPOLYGON",
+    7: "GEOMETRYCOLLECTION",
+}
+_PG_SIMPLE = re.compile(
+    r"^(smallint|integer|bigint|numeric(\(\d+(,\s*\d+)?\))?|real|double precision|text|boolean|date|uuid|json|jsonb|"
+    r"bytea|character varying(\(\d+\))?|character(\(\d+\))?|timestamp( \(\d\))?( with(out)? time zone)?|"
+    r"time( \(\d\))?( with(out)? time zone)?)$"
+)
+
+
+class MigrationError(RuntimeError):
+    """Error de migracion con mensaje apto para el usuario (nunca incluye secretos)."""
+
+
+# ------------------------------------------------------------------ utilidades
+
+def slug(name: Any, fallback: str = "x") -> str:
+    """Identificador PostgreSQL seguro: minusculas, [a-z0-9_], sin empezar por digito, <= 63."""
+    s = re.sub(r"[^a-z0-9_]+", "_", str(name or "").strip().lower()).strip("_")
+    if not s:
+        s = fallback
+    if s[0].isdigit():
+        s = f"t_{s}"
+    return s[:63]
+
+
+def _qi(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _unique(names: list[str]) -> list[str]:
+    seen: dict[str, int] = {}
+    out = []
+    for n in names:
+        k = seen.get(n, 0)
+        seen[n] = k + 1
+        out.append(n if k == 0 else f"{n[:60]}_{k + 1}")
+    return out
+
+
+def to_ewkb(wkb: bytes, srid: int) -> bytes:
+    """WKB -> EWKB con SRID (PostGIS lo recibe tal cual por COPY binario). Si ya trae SRID no se toca."""
+    if not wkb or len(wkb) < 5:
+        raise ValueError("WKB vacio o truncado")
+    order = "little" if wkb[0] == 1 else "big"
+    t = int.from_bytes(wkb[1:5], order)
+    if t & 0x20000000 or srid <= 0:
+        return bytes(wkb)
+    t |= 0x20000000
+    return wkb[:1] + t.to_bytes(4, order) + int(srid).to_bytes(4, order, signed=True) + bytes(wkb[5:])
+
+
+def gpkg_to_ewkb(blob: bytes, srid_hint: int = 0) -> bytes | None:
+    """Blob de GeoPackage (cabecera GP + envolvente + WKB) -> EWKB. Geometria vacia -> None."""
+    if blob is None:
+        return None
+    b = bytes(blob)
+    if len(b) < 8 or b[:2] != b"GP":
+        raise ValueError("blob no es una geometria GeoPackage")
+    flags = b[3]
+    if flags & 0x10:                                   # bit 'empty'
+        return None
+    little = bool(flags & 0x01)
+    env = {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}.get((flags >> 1) & 0x07)
+    if env is None:
+        raise ValueError("indicador de envolvente GeoPackage invalido")
+    srid = int.from_bytes(b[4:8], "little" if little else "big", signed=True)
+    return to_ewkb(b[8 + env:], srid if srid > 0 else srid_hint)
+
+
+def _parse_dt(v: Any, cls: type) -> Any:
+    if isinstance(v, cls) and not (cls is date and isinstance(v, datetime)):
+        return v
+    s = str(v).strip().replace("Z", "+00:00")
+    return datetime.fromisoformat(s) if cls is datetime else date.fromisoformat(s[:10])
+
+
+def _coercer(pgtype: str) -> Callable[[Any], Any]:
+    t = pgtype.lower()
+    if t == "bigint":
+        return lambda v: int(v)
+    if t == "double precision":
+        return lambda v: float(v)
+    if t == "boolean":
+        def _b(v: Any) -> bool:
+            if isinstance(v, str):
+                return v.strip().lower() in ("1", "t", "true", "y", "yes", "si", "s")
+            return bool(v)
+        return _b
+    if t == "bytea":
+        return lambda v: bytes(v) if isinstance(v, (bytes, bytearray, memoryview)) else str(v).encode()
+    if t.startswith("timestamp"):
+        return lambda v: _parse_dt(v, datetime)
+    if t == "date":
+        return lambda v: _parse_dt(v, date)
+    return lambda v: v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) else str(v)
+
+
+def pg_type_from_sqlite(decl: str | None) -> str:
+    d = (decl or "").upper()
+    if "BOOL" in d:
+        return "boolean"
+    if "INT" in d:
+        return "bigint"
+    if any(k in d for k in ("CHAR", "CLOB", "TEXT")):
+        return "text"
+    if "BLOB" in d:
+        return "bytea"
+    if any(k in d for k in ("REAL", "FLOA", "DOUB", "NUM", "DEC")):
+        return "double precision"
+    if "DATETIME" in d or "TIMESTAMP" in d:
+        return "timestamp"
+    if d == "DATE":
+        return "date"
+    return "text"
+
+
+def _norm_geom_type(raw: Any, dims: int | None = 2) -> str:
+    if isinstance(raw, int):
+        return _SPATIALITE_INT_TYPES.get(raw, "GEOMETRY")
+    t = str(raw or "").strip().upper().replace(" ", "")
+    if dims and dims > 2:
+        return "GEOMETRY"
+    return t if t in _GEOM_TYPES else "GEOMETRY"
+
+
+# ------------------------------------------------------------------ modelo
+
+@dataclass
+class Col:
+    src: str                 # nombre en origen
+    dst: str                 # nombre en destino (saneado)
+    pgtype: str              # tipo en destino ("geometry" para la geometria)
+    is_geom: bool = False
+    cast: bool = False       # origen PG: se leyo con ::text
+
+
+@dataclass
+class TableSpec:
+    src: str
+    dst: str
+    cols: list[Col]
+    geom_type: str = "GEOMETRY"
+    srid: int = 0
+    rows: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def geom(self) -> Col | None:
+        return next((c for c in self.cols if c.is_geom), None)
+
+
+def _build_cols(names_types: list[tuple[str, str, bool, bool]]) -> list[Col]:
+    dsts = _unique([slug(n, "col") for n, _, _, _ in names_types])
+    return [Col(n, d, t, g, c) for (n, t, g, c), d in zip(names_types, dsts)]
+
+
+# ------------------------------------------------------------------ origen
+
+class _Source:
+    kind = ""
+
+    async def tables(self, wanted: list[str] | None) -> list[TableSpec]: ...
+    def rows(self, spec: TableSpec, batch: int, limit: int | None) -> AsyncIterator[list[tuple]]: ...
+    async def close(self) -> None: ...
+
+
+class _SqliteSource(_Source):
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        self.kind = "spatialite/geopackage"
+        self._conn = None
+        self._gpkg = False
+
+    async def _c(self):
+        if self._conn is None:
+            self._conn = await spatial.connect(self.db_path, readonly=True)
+        return self._conn
+
+    async def tables(self, wanted):
+        conn = await self._c()
+        layers = {l["table"]: l for l in await spatial.list_layers(self.db_path)}
+        self._gpkg = await spatial._object_exists(self.db_path, "gpkg_geometry_columns")
+        names = [t for t in await spatial.list_tables(self.db_path)]
+        if wanted:
+            low = {n.lower(): n for n in names}
+            missing = [w for w in wanted if w.lower() not in low]
+            if missing:
+                raise MigrationError(f"tablas que no existen en el origen: {', '.join(missing)}")
+            names = [low[w.lower()] for w in wanted]
+        out: list[TableSpec] = []
+        for name in names[:MAX_TABLES]:
+            async with conn.execute(f"PRAGMA table_info({spatial._quote_ident(name)})") as cur:
+                info = await cur.fetchall()
+            layer = layers.get(name)
+            gcol = layer["geometry_column"] if layer else None
+            cols = []
+            for _, cname, ctype, *_ in info:
+                if gcol and cname == gcol:
+                    cols.append((cname, "geometry", True, False))
+                else:
+                    cols.append((cname, pg_type_from_sqlite(ctype), False, False))
+            spec = TableSpec(name, slug(name, "tabla"), _build_cols(cols))
+            if layer:
+                spec.srid = int(layer.get("srid") or 0)
+                spec.geom_type = _norm_geom_type(layer.get("type"))
+                if not self._gpkg and not spatial.spatialite_enabled():
+                    spec.warnings.append(
+                        "mod_spatialite no esta disponible: la geometria de SpatiaLite no se puede leer "
+                        "(ejecuta 'atlas-ai install spatialite' o define MOD_SPATIALITE)."
+                    )
+            async with conn.execute(f"SELECT count(*) FROM {spatial._quote_ident(name)}") as cur:
+                spec.rows = int((await cur.fetchone())[0])
+            out.append(spec)
+        return out
+
+    async def rows(self, spec, batch, limit):
+        conn = await self._c()
+        coerce = []
+        for c in spec.cols:
+            coerce.append(None if c.is_geom else _coercer(c.pgtype))
+        sel = []
+        for c in spec.cols:
+            q = spatial._quote_ident(c.src)
+            sel.append(f"AsBinary({q})" if c.is_geom and not self._gpkg else q)
+        sql = f"SELECT {', '.join(sel)} FROM {spatial._quote_ident(spec.src)}"
+        if limit:
+            sql += f" LIMIT {int(limit)}"
+        async with conn.execute(sql) as cur:
+            while True:
+                chunk = await cur.fetchmany(batch)
+                if not chunk:
+                    return
+                out = []
+                for row in chunk:
+                    rec = []
+                    for v, c, fn in zip(row, spec.cols, coerce):
+                        if v is None:
+                            rec.append(None)
+                        elif c.is_geom:
+                            rec.append(gpkg_to_ewkb(v, spec.srid) if self._gpkg else to_ewkb(bytes(v), spec.srid))
+                        else:
+                            try:
+                                rec.append(fn(v))
+                            except Exception:  # noqa: BLE001 - SQLite es de tipado dinamico
+                                rec.append(None)
+                    out.append(tuple(rec))
+                yield out
+
+    async def close(self):
+        if self._conn is not None:
+            await self._conn.close()
+            self._conn = None
+
+
+def _conn_kwargs(name: str) -> dict[str, Any]:
+    """Parametros asyncpg de una conexion registrada. Resuelve password_env; exige SSL en Supabase."""
+    conns = postgis.registered_conns()
+    if name not in conns:
+        raise MigrationError(
+            f"conexion PostGIS '{name}' no registrada. Registradas: {', '.join(sorted(conns)) or '(ninguna)'}. "
+            "Agregala en la WebUI (Bases de datos > PostGIS)."
+        )
+    from atlas_ai.tools.config_store import resolve_postgis_password
+
+    e = conns[name]
+    kw: dict[str, Any] = {
+        "host": e["host"], "port": int(e["port"]), "user": e["user"],
+        "password": resolve_postgis_password(e), "database": e["dbname"],
+        "command_timeout": 600, "server_settings": {"application_name": "atlasai-migrate"},
+    }
+    mode = str(e.get("sslmode") or "").strip()
+    if mode:
+        kw["ssl"] = mode
+    elif str(e["host"]).endswith(("supabase.co", "supabase.com")):
+        kw["ssl"] = "require"
+    return kw
+
+
+class _PgSource(_Source):
+    def __init__(self, conn_name: str, schema: str):
+        self.name, self.schema = conn_name, schema
+        self.kind = "postgis"
+        self._conn: asyncpg.Connection | None = None
+
+    async def _c(self) -> asyncpg.Connection:
+        if self._conn is None:
+            try:
+                self._conn = await asyncpg.connect(**_conn_kwargs(self.name))
+            except (OSError, asyncpg.PostgresError) as exc:
+                raise MigrationError(f"no se pudo conectar al origen '{self.name}': {exc}") from exc
+        return self._conn
+
+    async def tables(self, wanted):
+        c = await self._c()
+        rows = await c.fetch(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema=$1 AND table_type='BASE TABLE' "
+            "AND table_name <> 'spatial_ref_sys' ORDER BY table_name", self.schema)
+        names = [r["table_name"] for r in rows]
+        if wanted:
+            low = {n.lower(): n for n in names}
+            missing = [w for w in wanted if w.lower() not in low]
+            if missing:
+                raise MigrationError(f"tablas que no existen en {self.schema}: {', '.join(missing)}")
+            names = [low[w.lower()] for w in wanted]
+        geo = {}
+        try:
+            for r in await c.fetch(
+                "SELECT f_table_name t, f_geometry_column c, type, srid, coord_dimension d "
+                "FROM geometry_columns WHERE f_table_schema=$1", self.schema):
+                geo.setdefault(r["t"], r)
+        except asyncpg.PostgresError:
+            pass                                       # sin PostGIS: tablas sin geometria
+        out: list[TableSpec] = []
+        for name in names[:MAX_TABLES]:
+            attrs = await c.fetch(
+                "SELECT a.attname n, format_type(a.atttypid, a.atttypmod) t FROM pg_attribute a "
+                "WHERE a.attrelid = ($1||'.'||$2)::regclass AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum",
+                _qi(self.schema), _qi(name))
+            g = geo.get(name)
+            cols = []
+            for a in attrs:
+                if g and a["n"] == g["c"]:
+                    cols.append((a["n"], "geometry", True, False))
+                elif _PG_SIMPLE.match(a["t"].lower()):
+                    cols.append((a["n"], a["t"], False, False))
+                else:
+                    cols.append((a["n"], "text", False, True))
+            spec = TableSpec(name, slug(name, "tabla"), _build_cols(cols))
+            if g:
+                spec.srid = int(g["srid"] or 0)
+                spec.geom_type = _norm_geom_type(g["type"], int(g["d"] or 2))
+            if any(x.cast for x in spec.cols):
+                spec.warnings.append("columnas de tipo no estandar copiadas como texto: "
+                                     + ", ".join(x.src for x in spec.cols if x.cast))
+            spec.rows = int(await c.fetchval(f"SELECT count(*) FROM {_qi(self.schema)}.{_qi(name)}"))
+            out.append(spec)
+        return out
+
+    async def rows(self, spec, batch, limit):
+        c = await self._c()
+        sel = []
+        for col in spec.cols:
+            q = _qi(col.src)
+            if col.is_geom:
+                sel.append(f"ST_AsEWKB({q}) AS {q}")
+            elif col.cast:
+                sel.append(f"{q}::text AS {q}")
+            else:
+                sel.append(q)
+        sql = f"SELECT {', '.join(sel)} FROM {_qi(self.schema)}.{_qi(spec.src)}"
+        if limit:
+            sql += f" LIMIT {int(limit)}"
+        async with c.transaction(readonly=True):
+            cur = c.cursor(sql, prefetch=batch)
+            while True:
+                chunk = await cur.fetch(batch)
+                if not chunk:
+                    return
+                yield [tuple(r.values()) for r in chunk]
+
+    async def close(self):
+        if self._conn is not None:
+            await self._conn.close()
+            self._conn = None
+
+
+async def _open_source(source: str, schema: str) -> _Source:
+    if source in postgis.registered_conns():
+        return _PgSource(source, schema)
+    try:
+        return _SqliteSource(spatial.resolve_db_path(source))
+    except ValueError as exc:
+        raise MigrationError(
+            f"'{source}' no es una conexion PostGIS ni una BD espacial registrada ({exc}). "
+            "Mira spatial_db_list y postgis_conn_list."
+        ) from exc
+
+
+# ------------------------------------------------------------------ destino
+
+async def _geom_namespace(conn: asyncpg.Connection) -> str | None:
+    return await conn.fetchval(
+        "SELECT n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace "
+        "WHERE t.typname='geometry' ORDER BY (n.nspname='public') DESC, n.nspname LIMIT 1")
+
+
+async def _ensure_postgis(conn: asyncpg.Connection) -> str:
+    ns = await _geom_namespace(conn)
+    if ns:
+        return ns
+    has_ext_schema = await conn.fetchval("SELECT 1 FROM pg_namespace WHERE nspname='extensions'")
+    try:
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS postgis" + (' WITH SCHEMA "extensions"' if has_ext_schema else ""))
+    except asyncpg.PostgresError as exc:
+        raise MigrationError(f"el destino no tiene PostGIS y no se pudo habilitar: {exc}") from exc
+    ns = await _geom_namespace(conn)
+    if not ns:
+        raise MigrationError("PostGIS no quedo disponible en el destino.")
+    return ns
+
+
+def _col_ddl(c: Col, spec: TableSpec, ns: str, generic: bool) -> str:
+    if c.is_geom:
+        gt = "GEOMETRY" if generic else spec.geom_type
+        return f"{_qi(c.dst)} {_qi(ns)}.geometry({gt}, {max(spec.srid, 0)})"
+    return f"{_qi(c.dst)} {c.pgtype}"
+
+
+def validate_schema(schema: str) -> str:
+    s = slug(schema, "atlas")
+    if s in RESERVED_SCHEMAS or s.startswith(("pg_", "supabase_")):
+        raise MigrationError(f"el esquema '{schema}' es del sistema; elige otro (por defecto atlas_<origen>).")
+    return s
+
+
+async def _load_table(
+    tgt: asyncpg.Connection, src: _Source, spec: TableSpec, schema: str, ns: str, *, if_exists: str,
+    confirm_replace: bool, enable_rls: bool, batch: int, limit: int | None, generic: bool,
+) -> dict[str, Any]:
+    full = f"{_qi(schema)}.{_qi(spec.dst)}"
+    exists = bool(await tgt.fetchval(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema=$1 AND table_name=$2", schema, spec.dst))
+    if exists and if_exists == "fail":
+        raise MigrationError(f"la tabla {schema}.{spec.dst} ya existe (usa if_exists='append' o 'replace').")
+    if exists and if_exists == "replace" and not confirm_replace:
+        raise MigrationError(f"'replace' borra {schema}.{spec.dst}: repite con confirm_replace=true.")
+    async with tgt.transaction():
+        if exists and if_exists == "replace":
+            await tgt.execute(f"DROP TABLE {full}")
+            exists = False
+        if not exists:
+            ddl = ", ".join(_col_ddl(c, spec, ns, generic) for c in spec.cols)
+            await tgt.execute(f"CREATE TABLE {full} ({ddl})")
+        names = [c.dst for c in spec.cols]
+        copied = 0
+        async for chunk in src.rows(spec, batch, limit):
+            await tgt.copy_records_to_table(spec.dst, records=chunk, columns=names, schema_name=schema)
+            copied += len(chunk)
+        g = spec.geom
+        if g and not (exists and if_exists == "append"):
+            await tgt.execute(f"CREATE INDEX IF NOT EXISTS {_qi(spec.dst[:50] + '_geom_gix')} ON {full} USING gist ({_qi(g.dst)})")
+        if enable_rls and not exists:
+            await tgt.execute(f"ALTER TABLE {full} ENABLE ROW LEVEL SECURITY")
+    total = await tgt.fetchval(f"SELECT count(*) FROM {full}")
+    return {"filas_copiadas": copied, "filas_en_destino": int(total)}
+
+
+# ------------------------------------------------------------------ API publica
+
+def _default_schema(source: str) -> str:
+    return validate_schema(f"atlas_{slug(source)}")
+
+
+def _spec_summary(s: TableSpec) -> dict[str, Any]:
+    g = s.geom
+    return {
+        "origen": s.src, "destino": s.dst, "filas": s.rows,
+        "columnas": [{"origen": c.src, "destino": c.dst, "tipo": c.pgtype} for c in s.cols if not c.is_geom][:60],
+        "geometria": ({"columna": g.dst, "tipo": s.geom_type, "srid": s.srid} if g else None),
+        "avisos": s.warnings + (
+            ["sin SRID: la geometria queda con SRID 0"] if g and s.srid <= 0 else []),
+    }
+
+
+async def migrate(
+    source: str,
+    target: str,
+    *,
+    tables: list[str] | None = None,
+    schema: str | None = None,
+    source_schema: str = "public",
+    if_exists: str = "fail",
+    dry_run: bool = True,
+    confirm_replace: bool = False,
+    enable_rls: bool = True,
+    batch_rows: int = BATCH_ROWS,
+    limit_rows: int | None = None,
+) -> dict[str, Any]:
+    """Plan (dry_run) o migracion real de ``source`` a la conexion PostGIS ``target``."""
+    if if_exists not in ("fail", "append", "replace"):
+        raise MigrationError("if_exists debe ser fail, append o replace.")
+    if source == target:
+        raise MigrationError("origen y destino son la misma conexion.")
+    batch = max(100, min(int(batch_rows or BATCH_ROWS), 50_000))
+    dst_schema = validate_schema(schema) if schema else _default_schema(source)
+    kw = _conn_kwargs(target)                           # valida que el destino exista antes de tocar el origen
+    src = await _open_source(source, source_schema)
+    try:
+        specs = await src.tables(tables)
+        if not specs:
+            raise MigrationError("el origen no tiene tablas para migrar.")
+        report: dict[str, Any] = {
+            "origen": source, "tipo_origen": src.kind, "destino": target, "esquema_destino": dst_schema,
+            "dry_run": dry_run, "if_exists": if_exists,
+            "tablas": [_spec_summary(s) for s in specs],
+            "filas_totales": sum(s.rows for s in specs),
+        }
+        try:
+            tgt = await asyncpg.connect(**kw)
+        except (OSError, asyncpg.PostgresError) as exc:
+            hint = ""
+            if str(kw["host"]).startswith("db.") and str(kw["host"]).endswith("supabase.co"):
+                hint = " (el host directo de Supabase es solo IPv6: usa el host del pooler, aws-0-<region>.pooler.supabase.com)"
+            raise MigrationError(f"no se pudo conectar al destino '{target}': {exc}{hint}") from exc
+        try:
+            if dry_run:
+                ns = await _geom_namespace(tgt)
+                report["postgis_en_destino"] = bool(ns)
+                existing = {r["table_name"] for r in await tgt.fetch(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema=$1", dst_schema)}
+                for t in report["tablas"]:
+                    t["existe_en_destino"] = t["destino"] in existing
+                report["siguiente_paso"] = "Repite con dry_run=false para ejecutar la migracion."
+                return report
+            ns = await _ensure_postgis(tgt)
+            # COPY binario necesita un codec para `geometry` (EWKB tal cual en ambos sentidos).
+            await tgt.set_type_codec("geometry", schema=ns, encoder=bytes, decoder=bytes, format="binary")
+            await tgt.execute(f"CREATE SCHEMA IF NOT EXISTS {_qi(dst_schema)}")
+            for spec, tab in zip(specs, report["tablas"]):
+                if any("mod_spatialite" in w for w in spec.warnings):
+                    tab["estado"] = "omitida: " + spec.warnings[0]
+                    continue
+                last: Exception | None = None
+                for generic in (False, True):
+                    try:
+                        res = await _load_table(
+                            tgt, src, spec, dst_schema, ns, if_exists=if_exists,
+                            confirm_replace=confirm_replace, enable_rls=enable_rls, batch=batch,
+                            limit=limit_rows, generic=generic)
+                        tab.update(res)
+                        tab["estado"] = "ok" + (" (geometria generica por tipos mezclados)" if generic and spec.geom else "")
+                        tab["coincide"] = res["filas_copiadas"] == (min(spec.rows, limit_rows) if limit_rows else spec.rows)
+                        last = None
+                        break
+                    except MigrationError as exc:
+                        last = exc
+                        break
+                    except (asyncpg.PostgresError, ValueError) as exc:
+                        last = exc
+                        if generic or not spec.geom or "geometry" not in str(exc).lower():
+                            break
+                if last is not None:
+                    tab["estado"] = f"error: {last}"
+            report["ok"] = all(str(t.get("estado", "")).startswith("ok") for t in report["tablas"])
+            return report
+        finally:
+            await tgt.close()
+    finally:
+        await src.close()

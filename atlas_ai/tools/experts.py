@@ -34,7 +34,7 @@ BASE_TOOLS = (
 )
 SPATIAL_DB_TOOLS = (
     "spatial_db_list", "spatial_db_schema", "spatial_db_query", "spatial_db_create_index", "spatial_db_extent",
-    "postgis_conn_list", "postgis_conn_schema", "postgis_conn_query",
+    "postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate",
 )
 
 # MCP de fabrica -> archivo servidor (relativo a builtin_mcps) del que se leen sus tools.
@@ -132,7 +132,7 @@ EXPERTS: tuple[Expert, ...] = (
         cuando=("Usar para PostGIS y SpatiaLite/GeoPackage: esquema, SQL espacial, índices, validez de geometrías, cargas y consultas lentas."),
         mcps=("postgis",),
         extra_tools=SPATIAL_DB_TOOLS,
-        skills=("gis-postgis-bases-de-datos-espaciales", "gis-geopackage-spatialite", "gis-crs-datums-proyecciones",
+        skills=("gis-postgis-bases-de-datos-espaciales", "gis-geopackage-spatialite", "gis-migracion-a-supabase-postgis", "gis-crs-datums-proyecciones",
                 "gis-calidad-y-limpieza-de-datos", "gis-formatos-y-conversion-de-datos", "gis-metadatos-y-linaje",
                 "gis-geoprocesamiento-vectorial", "gis-modelado-de-geodatabases", "gis-tiempo-real-iot-geocercas"),
         areas=("bases-de-datos", "gis-fundamentos"),

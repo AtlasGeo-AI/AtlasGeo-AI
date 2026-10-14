@@ -515,6 +515,64 @@ POSTGIS_QUERY_SCHEMA = {
     "required": ["conn", "sql"],
 }
 
+DB_MIGRATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "source": {
+            "type": "string",
+            "description": "BD de ORIGEN por NOMBRE registrado: una BD espacial (spatial_db_list: SpatiaLite/GeoPackage) "
+                           "o una conexion PostGIS (postgis_conn_list).",
+        },
+        "target": {
+            "type": "string",
+            "description": "Conexion PostGIS de DESTINO por NOMBRE (p. ej. el proyecto Supabase que el usuario registro "
+                           "en la WebUI). Nunca pidas ni escribas contrasenas.",
+        },
+        "tables": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Tablas a migrar. Si se omite, todas las del origen.",
+        },
+        "schema": {
+            "type": "string",
+            "description": "Esquema destino. Por defecto atlas_<origen> (nuevo, no pisa nada).",
+        },
+        "source_schema": {
+            "type": "string",
+            "default": "public",
+            "description": "Esquema de origen (solo si el origen es PostGIS).",
+        },
+        "if_exists": {
+            "type": "string",
+            "enum": ["fail", "append", "replace"],
+            "default": "fail",
+            "description": "Si la tabla ya existe en destino: fail (default), append o replace (requiere confirm_replace).",
+        },
+        "dry_run": {
+            "type": "boolean",
+            "default": True,
+            "description": "true (default): solo el plan (tablas, filas, SRID, avisos) sin escribir. false: ejecuta. "
+                           "Muestra el plan al usuario y pide confirmacion antes de poner false.",
+        },
+        "confirm_replace": {
+            "type": "boolean",
+            "default": False,
+            "description": "Solo con if_exists=replace y confirmacion explicita del usuario: borra esa tabla destino.",
+        },
+        "enable_rls": {
+            "type": "boolean",
+            "default": True,
+            "description": "Activa Row Level Security en las tablas nuevas (recomendado en Supabase).",
+        },
+        "limit_rows": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Solo para pruebas: copia como maximo N filas por tabla.",
+        },
+    },
+    "required": ["source", "target"],
+}
+
 ATLAS_PATHS_SCHEMA = {"type": "object"}
 
 ATLAS_EXPERTS_SCHEMA = {"type": "object", "properties": {}}

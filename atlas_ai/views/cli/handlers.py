@@ -679,6 +679,12 @@ def _cmd_gee(args) -> None:
      "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout}[args.action](args)
 
 
+def _cmd_migrate(args) -> None:
+    from atlas_ai.commands import migrate_cmd
+
+    migrate_cmd.cmd_migrate(args)
+
+
 def _cmd_experts(args) -> None:
     from atlas_ai.commands import experts_cmd
 
@@ -942,7 +948,12 @@ def _cmd_memory_save(args) -> None:
 
 
 def _cmd_gateway(args) -> None:
-    {"status": _cmd_gateway_status, "stop": _cmd_gateway_stop}[args.gateway_cmd](args)
+    {
+        "status": _cmd_gateway_status,
+        "stop": _cmd_gateway_stop,
+        "start": _cmd_gateway_start,
+        "restart": _cmd_gateway_restart,
+    }[args.gateway_cmd](args)
 
 
 def _probe_daemon_status() -> dict | None:
@@ -1043,7 +1054,78 @@ def _cmd_gateway_status(_args) -> None:
     print()
 
 
-def _cmd_gateway_stop(_args) -> None:
+def _gateway_relay_pids() -> list[int]:
+    """PIDs de procesos `atlas-gateway` (relays/gateways que lanzan los clientes LLM), sin el propio.
+    Solo nombre de ejecutable; vacio si no se puede listar."""
+    import csv
+    import os
+    import subprocess
+
+    me = os.getpid()
+    out: list[int] = []
+    try:
+        if os.name == "nt":
+            res = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq atlas-gateway.exe", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=15, check=False)
+            for row in csv.reader(res.stdout.splitlines()):
+                if len(row) > 1 and row[0].lower() == "atlas-gateway.exe" and row[1].isdigit():
+                    out.append(int(row[1]))
+        else:
+            res = subprocess.run(["pgrep", "-x", "atlas-gateway"], capture_output=True, text=True,
+                                 timeout=15, check=False)
+            out = [int(x) for x in res.stdout.split() if x.isdigit()]
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [p for p in out if p != me]
+
+
+def _kill_tree(pid: int) -> bool:
+    import os
+    import subprocess
+
+    try:
+        if os.name == "nt":
+            r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+                               timeout=30, check=False)
+            return r.returncode == 0
+        import signal as _signal
+
+        os.kill(pid, _signal.SIGTERM)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _cmd_gateway_stop(args) -> None:
+    """Apaga el daemon compartido (ver _stop_daemon). Con --all cierra ADEMAS los procesos atlas-gateway que
+    lanzaron los clientes LLM (relays o gateways autonomos con sus backends): el cliente los muestra como
+    desconectados hasta que reinicie su MCP / abra una ventana nueva."""
+    _stop_daemon(args)
+    if not getattr(args, "all", False):
+        remaining = _gateway_relay_pids()
+        if remaining:
+            print(ux.warn(
+                f"Quedan {len(remaining)} proceso(s) atlas-gateway lanzados por clientes LLM (pid {', '.join(map(str, remaining))}). "
+                "'stop' solo apaga el daemon compartido; esos procesos son de cada ventana de tu cliente. "
+                "Usa 'atlas-ai gateway stop --all' para cerrarlos tambien."))
+            print()
+        return
+    pids = _gateway_relay_pids()
+    if not pids:
+        print(ux.ok("No quedan procesos atlas-gateway."))
+        print()
+        return
+    for pid in pids:
+        if _kill_tree(pid):
+            print(ux.ok(f"atlas-gateway pid={pid}: cerrado (con sus backends)."))
+        else:
+            print(ux.err(f"atlas-gateway pid={pid}: no se pudo cerrar."))
+    print(ux.dim("  Tu cliente LLM los relanzará al reiniciar su MCP o abrir una ventana nueva."))
+    print()
+
+
+def _stop_daemon(_args) -> None:
     """Apaga el daemon compartido del gateway (y con él, todos los backends).
     Afecta a TODAS las ventanas conectadas -- sus relays se reconectarán
     (y relanzarán el daemon) en la siguiente llamada a una tool."""
@@ -1094,6 +1176,57 @@ def _cmd_gateway_stop(_args) -> None:
         print(ux.err(f"No se pudo cerrar el pid={pid}: {exc}"))
     gw_daemon.remove_lock_file()
     print()
+
+
+def _wait_daemon_down(port: int, timeout: float = 20.0) -> bool:
+    import asyncio
+    import time
+
+    from atlas_ai.gateway import daemon as gw_daemon
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not asyncio.run(gw_daemon._port_accepts(port)):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def _cmd_gateway_start(_args) -> None:
+    """Levanta el daemon compartido si no hay uno (desacoplado de esta consola)."""
+    import asyncio
+
+    from atlas_ai.gateway import daemon as gw_daemon
+
+    ux.enable_ansi()
+    port = gw_daemon.daemon_port()
+    if _probe_daemon_status():
+        print(ux.ok(f"El daemon compartido ya está activo en el puerto {port}."))
+        print()
+        return
+    gw_daemon.spawn_detached_daemon(port)
+    print(ux.dim(f"  Arrancando el daemon en el puerto {port} y sus backends..."))
+    if asyncio.run(gw_daemon.wait_for_daemon(port, timeout=45.0)):
+        st = _probe_daemon_status() or {}
+        print(ux.ok(f"Daemon compartido activo (pid={st.get('pid', '?')})."))
+    else:
+        print(ux.err("El daemon no respondió a tiempo; revisa ~/.atlasai/logs/gateway.log"))
+        print()
+        raise SystemExit(1)
+    print()
+
+
+def _cmd_gateway_restart(args) -> None:
+    """stop + start: reinicia el daemon compartido (recarga código, config y backends)."""
+    from atlas_ai.gateway import daemon as gw_daemon
+
+    ux.enable_ansi()
+    _stop_daemon(args)
+    if not _wait_daemon_down(gw_daemon.daemon_port()):
+        print(ux.err("El daemon no liberó el puerto a tiempo; usa 'atlas-ai gateway stop' y reintenta."))
+        print()
+        raise SystemExit(1)
+    _cmd_gateway_start(args)
 
 
 def _cmd_capabilities(args) -> None:
