@@ -176,3 +176,5 @@
 {"src":"lesson:leccion_test_remote_sensing_huancabamba","dst":"job:20261010_150027_test_remote_sensing_huancabamba","rel":"learned_from","weight":1.0,"seq":1791662427693905}
 {"src":"skill:teledeteccion_procesamiento_en_la_nube","dst":"concept:area_teledeteccion","rel":"part_of","weight":1.0,"seq":1791667212289014}
 {"src":"skill:teledeteccion_procesamiento_en_la_nube","dst":"concept:area_nube","rel":"part_of","weight":1.0,"seq":1791667212307958}
+{"src":"lesson:leccion_extraer_distritos_oxapampa_para_supabase","dst":"job:20261014_120015_extraer_distritos_oxapampa_para_supabase","rel":"learned_from","weight":1.0,"seq":1791997215996281}
+{"src":"lesson:leccion_migrar_distritos_oxapampa_supabase","dst":"job:20261014_122513_migrar_distritos_oxapampa_supabase","rel":"learned_from","weight":1.0,"seq":1791998713666328}
