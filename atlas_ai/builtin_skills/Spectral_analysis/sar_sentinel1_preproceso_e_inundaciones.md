@@ -92,7 +92,7 @@ El umbral de ese ejemplo es específico de su escena y sensor: debe recalibrarse
 Escenas (fecha, órbita, polarización), preproceso aplicado, umbral y método, área inundada (con unidad y CRS de cálculo), zonas poco fiables (urbano, relieve, vegetación) y limitaciones.
 
 ## Herramientas
-Atlas: `search_stac` y `download_assets` para obtener las escenas; `clip_raster` y `change_detection` para recorte y cambios. El preproceso SAR lo ejecuta una herramienta nativa especializada (`find_tool_for_task`); registra los parámetros con `generate_job_report`.
+Atlas: `search_stac` y `download_assets` para obtener las escenas; `clip_raster` y `change_detection` para recorte y cambios. El preproceso SAR lo ejecuta una herramienta nativa especializada (`find_tool_for_task`); registra los parámetros con `log_execution`.
 
 ## Fuentes
 - [F1] Esri (vigente). Analysis ready Sentinel-1 GRD data generation: cadena de preproceso (órbita, ruido de borde, ruido térmico, calibración, speckle, corrección de terreno). https://pro.arcgis.com/en/pro-app/3.3/help/analysis/image-analyst/analysis-ready-sentinel-1-grd-data-generation.htm — verificado: 2026-10-10 — tipo: doc-oficial

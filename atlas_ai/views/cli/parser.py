@@ -346,12 +346,6 @@ def build_parser() -> argparse.ArgumentParser:
     ld_i = ld_sub.add_parser("info", help="Puntos, CRS y clases de una nube")
     ld_i.add_argument("input")
 
-    rp = sub.add_parser("report", help="Reporte profesional automático de un trabajo (sin LLM) o lista de reportes")
-    rp.add_argument("job_id", nargs="?", default="latest",
-                    help="Id del job, 'latest' (default) o 'list' para listar los reportes generados")
-    rp.add_argument("--formato", choices=["pdf", "html"], default="pdf")
-    rp.add_argument("--plantilla", choices=["default", "cartographic"], default="default")
-
     gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
     gw_sub.add_parser("status", help="Daemon compartido (vivo/clientes) + backends up/down + últimas llamadas")

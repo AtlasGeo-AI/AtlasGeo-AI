@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import inspect
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Literal
@@ -57,7 +56,6 @@ class Job:
     memory_note: str | None = None
     parent_job_id: str | None = None
     error: str | None = None
-    report_path: str | None = None
     params: dict[str, Any] = field(default_factory=dict)
     sources: list[str] = field(default_factory=list)
 
@@ -73,7 +71,6 @@ class Job:
             "memory_note": self.memory_note,
             "parent_job_id": self.parent_job_id,
             "error": self.error,
-            "report_path": self.report_path,
             "params": self.params,
             "sources": self.sources,
             "duration_s": self._duration(),
@@ -108,12 +105,8 @@ class JobOrchestrator:
         logger: Any = None,
         *,
         max_jobs: int = 200,
-        report_hook: Callable[[Job], Awaitable[str | None]] | None = None,
     ) -> None:
         self.event_bus = event_bus
-        # Corrutina opcional (job) -> ruta del reporte: se invoca al terminar los
-        # jobs creados con report=True para generar el reporte SIN el LLM (F3).
-        self.report_hook = report_hook
         self.vault = vault
         self.logger = logger
         self._jobs: dict[str, Job] = {}
@@ -172,7 +165,6 @@ class JobOrchestrator:
         lineage: bool = False,
         sources: list[str] | None = None,
         params: dict[str, Any] | None = None,
-        report: bool = False,
     ) -> Any:
         """Ejecuta ``fn(job)`` como Job visible (F1) y devuelve SU resultado.
 
@@ -186,18 +178,10 @@ class JobOrchestrator:
             box["result"] = await fn(j)
             return box["result"]
 
-        await self.run(job, _wrapped, sources=sources, params=params, lineage=lineage, report=report)
+        await self.run(job, _wrapped, sources=sources, params=params, lineage=lineage)
         if "result" not in box:
             raise RuntimeError(job.error or f"job '{name}' no produjo resultado")
-        result = box["result"]
-        if isinstance(result, dict) and job.report_path:
-            result = {**result, "report_path": job.report_path}
-            if isinstance(result.get("content"), list):
-                result["content"] = [
-                    *result["content"],
-                    {"type": "text", "text": f"[atlas] reporte automático generado: {job.report_path}"},
-                ]
-        return result
+        return box["result"]
 
     async def run(
         self,
@@ -207,14 +191,13 @@ class JobOrchestrator:
         sources: list[str] | None = None,
         params: dict[str, Any] | None = None,
         lineage: bool = True,
-        report: bool = False,
     ) -> Job:
         """Ejecuta ``coro_fn(job)`` como task supervisada: publica job_started/
         job_done en el EventBus y registra linaje automático en el vault
         (Regla Memory-First) al terminar, sin que el llamador tenga que
         acordarse de hacerlo."""
         task = asyncio.get_running_loop().create_task(
-            self._run(job, coro_fn, sources or [], params or {}, lineage, report)
+            self._run(job, coro_fn, sources or [], params or {}, lineage)
         )
         self._tasks[job.id] = task
         # Sin esto _tasks crecia sin limite (una entrada por job para siempre).
@@ -231,7 +214,6 @@ class JobOrchestrator:
         sources: list[str],
         params: dict[str, Any],
         lineage: bool = True,
-        report: bool = False,
     ) -> None:
         job.status = "running"
         job.params, job.sources = params, sources
@@ -267,24 +249,12 @@ class JobOrchestrator:
             if lineage:
                 # El cerebro escribe a disco (sincrono): fuera del event loop.
                 await asyncio.to_thread(self._log_lineage, job, sources, params, duration)
-            if report and self.report_hook is not None and job.output_files:
-                with contextlib.suppress(Exception):
-                    if inspect.iscoroutinefunction(self.report_hook):
-                        job.report_path = await self.report_hook(job)
-                    else:  # hook sincrono (puede ser pesado): a un hilo
-                        res = await asyncio.to_thread(self.report_hook, job)
-                        job.report_path = await res if inspect.isawaitable(res) else res
-                    if job.report_path and job.memory_note and hasattr(self.vault, "record_report"):
-                        await asyncio.to_thread(
-                            self.vault.record_report,
-                            f"Reporte: {job.name}", job.report_path, job_node=job.memory_note,
-                        )
             await self._safe_publish(
                 "job_done",
                 {
                     "id": job.id, "status": job.status, "error": job.error,
                     "output_files": job.output_files, "memory_note": job.memory_note,
-                    "report_path": job.report_path, "duration_s": round(duration, 2),
+                    "duration_s": round(duration, 2),
                 },
             )
 

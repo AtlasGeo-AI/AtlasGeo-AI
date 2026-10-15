@@ -65,14 +65,6 @@ VALIDATE_SCRIPT_SCHEMA = {
             "default": False,
             "description": "Conserva el directorio temporal del sandbox para inspección (default: se limpia).",
         },
-        "report": {
-            "type": "boolean",
-            "default": False,
-            "description": (
-                "Con save=true: el sistema genera solo un reporte profesional (PDF) del script y sus "
-                "productos, sin que tú lo redactes. Devuelve su ruta."
-            ),
-        },
     },
     "required": ["script", "script_id"],
 }
@@ -99,18 +91,6 @@ FIND_TOOL_SCHEMA = {
         "limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
     },
     "required": ["query"],
-}
-
-GENERATE_JOB_REPORT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "job_id": {
-            "type": "string",
-            "description": "Id del job (ver workflow/gateway status). Omítelo o 'latest' = el último trabajo.",
-        },
-        "formato": {"type": "string", "enum": ["pdf", "html"], "default": "pdf"},
-        "template": {"type": "string", "enum": ["default", "cartographic"], "default": "default"},
-    },
 }
 
 LIST_SCRIPTS_SCHEMA = {
@@ -264,29 +244,6 @@ READ_MEMORY_SCHEMA = {
 }
 
 GATEWAY_HEALTH_SCHEMA = {"type": "object", "properties": {}}
-
-GENERATE_REPORT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "title": {"type": "string", "description": "Título del reporte."},
-        "sections": {
-            "type": "array",
-            "description": (
-                "Bloques del reporte en orden. Cada uno es un objeto con UNA de estas formas: "
-                "{\"heading\": str, \"body\": str} (texto), "
-                "{\"map\": geojson_o_ruta, \"title\": str} (mapa), "
-                "{\"table\": [ {col: val, ...}, ... ], \"headers\": [str, ...]?} (tabla), "
-                "{\"chart\": {\"type\": str, \"data\": {\"labels\": [...], \"datasets\": [...]}}} (gráfico), "
-                "{\"lineage\": {\"sources\": [...], \"params\": {...}, \"script\": str, "
-                "\"duration_seconds\": num}} (linaje de datos)."
-            ),
-            "items": {"type": "object"},
-        },
-        "output_format": {"type": "string", "enum": ["pdf", "html"], "default": "pdf"},
-        "template": {"type": "string", "enum": ["default", "cartographic"], "default": "default"},
-    },
-    "required": ["title", "sections"],
-}
 
 MEMORY_SEARCH_SCHEMA = {
     "type": "object",

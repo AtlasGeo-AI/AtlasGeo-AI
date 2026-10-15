@@ -25,8 +25,7 @@ def _files_ws_options(state: dict[str, Any]) -> str:
     opts = "".join(
         f"<option value='{esc(w['name'])}' " + ("selected" if w["name"] == active else "") +
         f">{esc(w['name'])}</option>" for w in ws)
-    return (f"<select id='files-workspace'><option value=''>Todos los workspaces</option>{opts}</select>"
-            + active_note(active))
+    return f"<select id='files-workspace'><option value=''>Todos los workspaces</option>{opts}</select>"
 
 
 def _drop_ws_options(state: dict[str, Any]) -> str:
@@ -52,38 +51,39 @@ def active_note(active: str) -> str:
       "Suelta archivos en tus workspaces y búscalos", order=45)
 def render(state: dict[str, Any]) -> str:
     return f"""
-<div class="grid">
-  <div class="card"><h3>Soltar archivos en un workspace</h3>
-    <p class="sub">Arrastra archivos o carpetas a un workspace ya creado: Atlas los copia dentro
-       y re-escanea su catálogo automáticamente (soporta subcarpetas). Los documentos
-       (Word, PDF, Excel, PowerPoint, HTML) además se convierten solos a Markdown con
-       MarkItDown, sin gastar tokens: las normas/teoría van a Docs del cerebro y los
-       procedimientos ejecutables se registran como skill.</p>
-    <div>
-      <label style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px">Workspace destino</label>
-      <div style="margin:6px 0 12px">{_drop_ws_options(state)}</div>
+<div class="card">
+  <div class="card-head"><h3>Soltar archivos en un workspace</h3></div>
+  <div class="upload-layout">
+    <div class="upload-side">
+      <label class="field-label" for="drop-workspace">Workspace destino</label>
+      {_drop_ws_options(state)}
+      <p class="sub">Atlas copia los archivos dentro del workspace y re-escanea su catálogo (soporta
+         subcarpetas). Los documentos (Word, PDF, Excel, PowerPoint, HTML) se convierten solos a
+         Markdown, sin gastar tokens: normas y teoría van a Docs del cerebro y los procedimientos
+         ejecutables se registran como skill.</p>
     </div>
-    <div class="dropzone" id="dropzone">
+    <div class="dropzone drop-wide" id="dropzone">
+      <span class="material-symbols-outlined drop-ico">cloud_upload</span>
       <div class="big">Arrastra archivos o carpetas aquí</div>
-      <small>o selecciona: archivos sueltos o una carpeta completa (con subcarpetas)</small>
+      <small>o elige archivos sueltos / una carpeta completa (con subcarpetas)</small>
       <div class="drop-actions">
         <span class="drop-pick" id="pick-files-btn">Seleccionar archivos</span>
         <span class="drop-pick" id="pick-folder-btn">Seleccionar carpeta</span>
       </div>
     </div>
-    <input type="file" id="pick-files-input" multiple hidden>
-    <input type="file" id="pick-folder-input" webkitdirectory hidden>
-    <div id="upload-body" style="margin-top:10px"></div>
-    <div class="upload-progress hidden" id="upload-bar"><div class="bar"></div></div>
   </div>
+  <input type="file" id="pick-files-input" multiple hidden>
+  <input type="file" id="pick-folder-input" webkitdirectory hidden>
+  <div id="upload-body"></div>
+  <div class="upload-progress hidden" id="upload-bar"><div class="bar"></div></div>
+</div>
 
-  <div class="card"><h3>Buscar archivos</h3>
-    <p class="sub">Busca por nombre/ruta dentro de los workspaces registrados y abre el
-       resultado en el sistema operativo.</p>
-    <div class="search-row">{_files_ws_options(state)}<input id="files-search" placeholder="término (ej. ndvi, graph, atlas)…"></div>
-    <div class="wrap-gap" style="margin-top:12px" id="files-results">
-      <div class="empty">Escribe un término o elige un workspace para buscar.</div>
-    </div>
+<div class="card">
+  <div class="card-head"><h3>Buscar archivos</h3></div>
+  <p class="sub">Busca por nombre o ruta dentro de los workspaces registrados y ábrelos en el sistema operativo.</p>
+  <div class="search-bar">{_files_ws_options(state)}<input id="files-search" placeholder="Término (ej. ndvi, graph, atlas)…"></div>
+  <div class="scroll-y" id="files-results">
+    <div class="empty">Escribe un término o elige un workspace para buscar.</div>
   </div>
 </div>
 """

@@ -29,7 +29,7 @@ GATEWAY_SERVER = "atlas-gateway"            # nombre del gateway en los clientes
 BASE_TOOLS = (
     "find_tool_for_task", "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro",
     "listar_notas_cerebro", "list_generated_scripts", "validate_script", "run_generated_script",
-    "log_execution", "generate_job_report", "workspace_list", "workspace_catalog", "gateway_health",
+    "log_execution", "workspace_list", "workspace_catalog", "gateway_health",
     "atlas_experts",
 )
 SPATIAL_DB_TOOLS = (
@@ -175,11 +175,11 @@ EXPERTS: tuple[Expert, ...] = (
              "Reporta qué guardaste y qué descartaste."),
     ),
     Expert(
-        id="atlas-conocimiento", titulo="Experto en conocimiento y reportes",
-        cuando=("Usar para consultar o registrar conocimiento en el cerebro, ingerir documentos (normas, artículos) y generar reportes "
+        id="atlas-conocimiento", titulo="Experto en conocimiento y trazabilidad",
+        cuando=("Usar para consultar o registrar conocimiento en el cerebro, ingerir documentos (normas, artículos) y revisar el linaje "
                 "de jobs. Delegar aquí la documentación y la trazabilidad."),
         mcps=(),
-        extra_tools=("ingest_document", "generate_report", "learning_stats", "list_components"),
+        extra_tools=("ingest_document", "learning_stats", "list_components"),
         skills=("gis-metodo-de-trabajo-geoespacial", "gis-metadatos-y-linaje", "gis-seleccion-de-software-y-motor"),
         areas=("calidad",),
         rol=("Eres el experto en conocimiento de Atlas. Consulta el cerebro antes de responder, cita las fuentes de cada skill y "
@@ -267,7 +267,7 @@ def _body(expert: Expert, skills_root: Path | None = None) -> str:
         "2. Reutiliza antes de crear: `find_tool_for_task`, `list_skills`/`read_skill`, `list_generated_scripts` y las tools nativas de tu software. Programar (`execute_code`, `run_idl_code`, `validate_script`) es el ÚLTIMO recurso y el gateway lo rechaza si no consultaste antes.",
         "3. Trabaja dentro de un workspace; nunca sobrescribas datos originales (salidas en una carpeta nueva).",
         "4. Si falla, corrige y reintenta (máx. 3) y registra el patrón en el cerebro (`log_execution` con `status=error`).",
-        "5. Cierra con `generate_job_report` y devuelve **rutas de salida, parámetros y métricas**, no logs.",
+        "5. Cierra registrando el trabajo con `log_execution` y devuelve **rutas de salida, parámetros y métricas**, no logs.",
         "",
     ]
     if expert.exclusivos:

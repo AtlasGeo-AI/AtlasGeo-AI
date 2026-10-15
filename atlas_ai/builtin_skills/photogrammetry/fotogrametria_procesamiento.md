@@ -67,7 +67,7 @@ Motor y parámetros, número de fotos reconstruidas, tiempo, productos con CRS y
 
 ## Herramientas
 Atlas: motor abierto — `start_reconstruction(images_dir, options)`, `get_task_status`, `get_task_output`, `download_outputs`, `cancel_task`, `remove_task`, `list_tasks`. Motor comercial — `metashape_check`, `list_photos`, `process_photos(photos_dir, output_dir, name, quality, products, crs_epsg)`, `get_job_status`, `list_jobs`, `cancel_job`.
-Cierra con `generate_job_report`.
+Cierra con `log_execution`.
 
 ## Fuentes
 - [F1] OpenDroneMap (vigente). Documentación de procesamiento, argumentos y resolución limitada por el GSD. https://docs.opendronemap.org/arguments/ — verificado: 2026-10-10 — tipo: doc-oficial

@@ -48,6 +48,26 @@ def empty(text: str) -> str:
     return f'<div class="empty">{esc(text)}</div>'
 
 
+def stat_bars(rows: list[tuple[str, float, float, str]], tone: str = "") -> str:
+    """Barras horizontales de estadística: (etiqueta, valor, parte_con_error, texto).
+    Mismo marcado que static/js/stats.js, para vistas que se renderizan en servidor."""
+    if not rows:
+        return empty("Aún sin datos registrados.")
+    top = max([r[1] for r in rows] + [1])
+    out = []
+    for label, val, bad, txt in rows:
+        w = max(3, round(100 * val / top))
+        wb = round(100 * min(bad, val) / val) if val else 0
+        fill = f"bar-fill {tone}".strip()
+        bad_html = f'<i class="bar-bad" style="width:{wb}%"></i>' if wb else ""
+        out.append(
+            f'<div class="bar-row" title="{esc(label)}"><span class="bar-label">{esc(label)}</span>'
+            f'<span class="bar-track"><span class="{fill}" style="width:{w}%">{bad_html}</span></span>'
+            f'<span class="bar-val">{esc(txt)}</span></div>'
+        )
+    return f'<div class="bars">{"".join(out)}</div>'
+
+
 def filter_input(target: str, placeholder: str) -> str:
     """Input de filtro en vivo para una tabla (`data-filter` -> selector de la
     tabla). app.js oculta las filas que no contengan el término."""

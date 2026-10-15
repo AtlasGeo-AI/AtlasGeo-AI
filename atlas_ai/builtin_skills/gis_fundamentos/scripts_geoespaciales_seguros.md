@@ -67,7 +67,7 @@ Aclara: **entradas** (rutas, formatos, CRS), **salidas** (carpeta nueva, formato
 Qué hace el script, entradas/salidas, parámetros, tiempo, resultados de la validación, dónde quedó guardado y cómo repetirlo.
 
 ## Herramientas
-`validate_script` (valida y guarda), `run_generated_script` (ejecuta), `list_generated_scripts` (reutiliza), `log_execution` (linaje) y `generate_job_report`.
+`validate_script` (valida y guarda), `run_generated_script` (ejecuta), `list_generated_scripts` (reutiliza) y `log_execution` (linaje).
 
 ## Fuentes
 - [F1] GDAL (vigente). Peculiaridades de la API de Python (gotchas): referencias a datasets, excepciones y CRS. https://gdal.org/en/stable/api/python/python_gotchas.html — verificado: 2026-10-10 — tipo: doc-oficial

@@ -71,10 +71,9 @@ from atlas_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
 from atlas_ai.views.webui.routes import logs as _r_logs  # noqa: E402
 from atlas_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
 from atlas_ai.views.webui.routes import processes as _r_proc  # noqa: E402
-from atlas_ai.views.webui.routes import reports as _r_reports  # noqa: E402
 from atlas_ai.views.webui.routes.common import _abs, _within, runner, take_secret, within_workspace  # noqa: E402,F401
 
-for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_reports, _r_docs, _r_proc, _r_gee, _r_supabase):
+for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase):
     app.include_router(_r.router)
 # Nombres que los tests y otros modulos siguen importando desde `server`.
 from atlas_ai.views.webui.routes.connections import _parse_ini_conn, _parse_kv_conn, _parse_pgpass  # noqa: E402,F401
@@ -414,11 +413,6 @@ async def api_upload(
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
                          "created": False, "files": names, "ingested": ingested})
 
-
-# ---------------------------------------------------------------------------
-# Reportes generados por la tool MCP `generate_report` (Fase 3) en
-# ~/.atlasai/reports/ — la WebUI solo lista y sirve la descarga.
-# ---------------------------------------------------------------------------
 
 _TEL_LAST: dict[str, float] = {"t": 0.0, "c": 0.0, "lat": 0.0}
 

@@ -90,14 +90,6 @@ class BrainVault:
     def script_used(self, script_id: str) -> None:
         self.brain.script_used(script_id)
 
-    def record_report(self, title: str, path: str, *, job_node: str | None = None) -> str:
-        b = self.brain
-        node = b.add("report", title, node_id=f"report:{Path(path).stem}", summary=title,
-                     body=f"Reporte generado: {path}", tags=["reporte"], source=path, meta={"path": path})
-        if job_node and b.write_store.get_node(job_node):
-            b.link(job_node, node["id"], "produced", accumulate=False)
-        return node["id"]
-
     def note(self, title: str, body: str, **kw: Any) -> str:
         return self.brain.note(title, body, **kw)["id"]
 

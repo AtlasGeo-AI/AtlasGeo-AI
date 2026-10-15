@@ -18,9 +18,9 @@ LLM (Claude, Cursor, opencode, Antigravity…)
 
 | Pieza | Para qué |
 |---|---|
-| **Gateway** (`atlas-gateway`) | Expone las herramientas de todos los MCP + herramientas locales (memoria, workspaces, reportes). Reintentos, circuit breaker, bus de eventos. |
+| **Gateway** (`atlas-gateway`) | Expone las herramientas de todos los MCP + herramientas locales (memoria, workspaces). Reintentos, circuit breaker, bus de eventos. |
 | **CLI** (`atlas-ai`) | Instala, configura clientes LLM, gestiona MCPs/skills/BDs/workspaces. Determinista: no usa LLM. |
-| **WebUI** (`atlas-ai ui`) | Panel en `http://127.0.0.1:8787`: estado del gateway, workflow en vivo, cerebro 3D, LiDAR, workspaces, reportes. |
+| **WebUI** (`atlas-ai ui`) | Panel en `http://127.0.0.1:8787`: estado del gateway, workflow en vivo, cerebro 3D, LiDAR, workspaces. |
 | **Cerebro** | Grafo de conocimiento con dos capas: BASE (versionada) y APRENDIZAJE (`~/.atlasai/brain_learning`). |
 | **Skills y expertos** | Skills en español con fuentes citadas (`atlas-ai skill validate`) y agentes expertos por software (`atlas-ai experts install`). |
 | **Sandbox** | Valida con AST los scripts que escribe el LLM antes de guardarlos o ejecutarlos. |
@@ -36,7 +36,7 @@ LLM (Claude, Cursor, opencode, Antigravity…)
 ```bash
 git clone <repo> && cd AtlasAI
 uv sync                          # núcleo
-uv sync --extra lidar --extra lidar-ml --extra reporting   # extras que necesites
+uv sync --extra lidar --extra lidar-ml   # extras que necesites
 atlas-ai init --default          # crea ~/.atlasai e inyecta el gateway en tus clientes LLM
 atlas-ai doctor                  # verifica el entorno
 ```
@@ -63,7 +63,6 @@ atlas_ai/
   executor/        sandbox + inspector AST + guard SQL
   tools/           instalador, config, workspaces, proyectos, consola
   views/cli        CLI                views/webui   panel web (FastAPI + JS sin framework)
-  reporting/       reportes PDF/HTML de los jobs
 ```
 
 ## Desarrollo

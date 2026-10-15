@@ -1,21 +1,55 @@
 /* ============================================================================
  * AtlasAI WebUI — ui.js
- * Efectos transversales (sin tocar las vistas): foco de luz que sigue al cursor
- * en tarjetas, onda al pulsar botones, contadores animados en los KPI y atajo
- * "/" para buscar. Respeta prefers-reduced-motion.
+ * Efectos transversales (sin tocar las vistas): selector de tema claro/oscuro,
+ * onda al pulsar botones, contadores animados en los KPI y atajo "/" para
+ * buscar. Respeta prefers-reduced-motion.
  * ========================================================================== */
 'use strict';
 (function () {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Foco por cursor (delegado: sirve para tarjetas que aparecen después)
-  document.addEventListener('pointermove', (e) => {
-    const c = e.target.closest && e.target.closest('.card,.kpi');
-    if (!c) return;
-    const r = c.getBoundingClientRect();
-    c.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-    c.style.setProperty('--my', (e.clientY - r.top) + 'px');
-  }, { passive: true });
+  // Tema claro / oscuro: botón de la barra superior; la elección se recuerda (theme-init.js la aplica al cargar).
+  function applyThemeIcon() {
+    const t = document.documentElement.getAttribute('data-theme');
+    const ico = document.getElementById('theme-ico');
+    if (ico) ico.textContent = t === 'dark' ? 'light_mode' : 'dark_mode';
+  }
+  applyThemeIcon();
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('#theme-btn');
+    if (!b) return;
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.classList.add('theme-fade');
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('theme', next); } catch (err) { /* sin almacenamiento */ }
+    applyThemeIcon();
+    setTimeout(() => document.documentElement.classList.remove('theme-fade'), 400);
+  });
+
+  // Ayuda de zona UTM: longitud/latitud -> zona WGS84 (misma regla que parse_utm: 6° por zona, N/S por la latitud).
+  document.addEventListener('input', (e) => {
+    const box = e.target.closest && e.target.closest('.utm-helper');
+    if (!box) return;
+    const lon = parseFloat(String(box.querySelector('[name=lon]').value).replace(',', '.'));
+    const lat = parseFloat(String(box.querySelector('[name=lat]').value).replace(',', '.'));
+    const out = box.querySelector('.utm-out');
+    if (!isFinite(lon) || !isFinite(lat)) { out.textContent = ''; return; }
+    if (Math.abs(lon) > 180 || lat < -80 || lat > 84) {
+      out.textContent = 'Fuera del rango UTM (longitud ±180°, latitud −80° a 84°).'; return;
+    }
+    const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
+    const hemi = lat >= 0 ? 'N' : 'S';
+    const epsg = (lat >= 0 ? 32600 : 32700) + zone;
+    out.innerHTML = 'Zona <b>' + zone + hemi + '</b> · EPSG:' + epsg +
+      ' <button type="button" class="btn sm" data-utm-use="' + zone + hemi + '">Usar</button>';
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-utm-use]');
+    if (!b) return;
+    const scope = b.closest('form, .card') || document;
+    const inp = scope.querySelector('input[list="utm-zones"]');
+    if (inp) { inp.value = b.dataset.utmUse; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); }
+  });
 
   // Onda al pulsar
   document.addEventListener('pointerdown', (e) => {

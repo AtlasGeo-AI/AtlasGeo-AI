@@ -69,7 +69,7 @@ Conjunto mínimo recomendado de campos:
 La ficha completada (o su ruta), la lista de campos "no declarado" que el usuario debe aportar y el formato elegido.
 
 ## Herramientas
-El cerebro de Atlas conserva el linaje de cada ejecución: registra el trabajo con `log_execution` (nodo `job`) y genera el informe con `generate_job_report`. Para
+El cerebro de Atlas conserva el linaje de cada ejecución: registra el trabajo con `log_execution` (nodo `job`), con fuentes, parámetros y script. Para
 metadatos normalizados, produce un archivo hermano del dato.
 
 ## Fuentes

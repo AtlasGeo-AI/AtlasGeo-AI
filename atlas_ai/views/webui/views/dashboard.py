@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from atlas_ai.tools.gateway_activity import gateway_activity
-from atlas_ai.views.webui.helpers import esc, icons_svg, render_pending_alerts
+from atlas_ai.views.webui.helpers import esc, icons_svg, render_pending_alerts, stat_bars
 from atlas_ai.views.webui.registry import view
 
 
@@ -27,8 +27,29 @@ def render(state: dict[str, Any]) -> str:
     except Exception:  # noqa: BLE001 - el dashboard nunca debe caer por la telemetria
         _act = {}
 
+    try:
+        _usage = gateway_activity().get("usage") or []
+    except Exception:  # noqa: BLE001
+        _usage = []
+    _by: dict[str, list[float]] = {}
+    for u in _usage:
+        o = _by.setdefault("gateway·local" if u.get("server") == "__local__" else str(u.get("server") or "?"), [0.0, 0.0])
+        o[0] += float(u.get("calls") or 0)
+        o[1] += float(u.get("fail") or 0)
+    _calls = sum(v[0] for v in _by.values())
+    _fail = sum(v[1] for v in _by.values())
+    _rate = f"{round(100 * (_calls - _fail) / _calls, 1)} %" if _calls else "—"
+    _top = sorted(_by.items(), key=lambda kv: kv[1][0], reverse=True)[:6]
+    usage_card = (
+        '<div class="card"><div class="card-head"><h3>Uso del gateway</h3>'
+        f'<span class="h3-note">{int(_calls):,} llamadas · éxito {esc(_rate)}</span></div>'
+        '<p class="sub">Llamadas por backend. El detalle completo está en Inicio › Workflow en vivo.</p>'
+        + stat_bars([(k, v[0], v[1], f"{int(v[0]):,}") for k, v in _top])
+        + '<div class="card-foot"><button class="btn sm" data-goto="workflow">Ver estadísticas completas</button></div></div>'
+    )
+
     kpis = [
-        ("Skills", len(state.get("skills") or []), "ok", "skills"),
+        ("Skills", len(state.get("skills") or []), "", "skills"),
         ("MCPs en el gateway", len([b for b, v in _act.items() if v.get("status") != "down"]) or len(state.get("mcps") or []), "", "mcps"),
         ("BDs", len(state.get("spatial_dbs") or []) + len(state.get("postgis_conns") or []), "", "databases"),
         ("Workspaces", len(state.get("workspaces") or []), "", "workspaces"),
@@ -63,5 +84,8 @@ def render(state: dict[str, Any]) -> str:
     return f"""
 {alerts_html}
 <div class="kpis">{kpi_html}</div>
-{experts_card}
+<div class="cols-main">
+  {experts_card}
+  {usage_card}
+</div>
 """

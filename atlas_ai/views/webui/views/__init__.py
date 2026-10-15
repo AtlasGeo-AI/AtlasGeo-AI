@@ -22,8 +22,6 @@ from atlas_ai.views.webui.views import (  # noqa: F401
     gee,
     graphify,
     lidar,
-    mcps,
-    reports,
     skills,
     supabase,
     system,
@@ -31,5 +29,5 @@ from atlas_ai.views.webui.views import (  # noqa: F401
     workspaces,
 )
 
-__all__ = ["registry", "dashboard", "skills", "mcps", "databases", "files",
-           "workspaces", "graphify", "system", "workflow", "lidar", "reports", "brain", "documents", "gee", "supabase"]
+__all__ = ["registry", "dashboard", "skills", "databases", "files",
+           "workspaces", "graphify", "system", "workflow", "lidar", "brain", "documents", "gee", "supabase"]

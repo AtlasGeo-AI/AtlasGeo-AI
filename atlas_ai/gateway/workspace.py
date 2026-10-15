@@ -148,8 +148,8 @@ class UtmRequired(ValueError):
     """Crear o registrar un workspace exige indicar su zona UTM de trabajo."""
 
 
-UTM_REQUIRED_MSG = ("La zona UTM de trabajo es obligatoria: indícala (ej. 18S o 17N, o un EPSG como 32718). "
-                    "En Perú: 17S, 18S o 19S.")
+UTM_REQUIRED_MSG = ("La zona UTM de trabajo es obligatoria: indícala como número de zona (1-60) y hemisferio "
+                    "(ej. 18S Lima, 50N Pekín, 30N Madrid) o como EPSG (32718, 32650).")
 
 
 def parse_utm(value: Any) -> dict[str, Any]:
@@ -167,7 +167,7 @@ def parse_utm(value: Any) -> dict[str, Any]:
         m = re.fullmatch(r"(\d{1,2})(s|sur|south|n|norte|north)", t)
         if not m:
             raise ValueError(
-                f"zona UTM no reconocida: '{raw}'. Usa por ejemplo 18S (sur), 17N (norte) o un EPSG como 32718."
+                f"zona UTM no reconocida: '{raw}'. Usa por ejemplo 18S (sur), 50N (norte) o un EPSG como 32718 / 32650."
             )
         zone, hemi = int(m.group(1)), ("S" if m.group(2).startswith("s") else "N")
     if not 1 <= zone <= 60:

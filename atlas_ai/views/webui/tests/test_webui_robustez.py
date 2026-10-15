@@ -81,18 +81,9 @@ def test_lidar_limites_numericos_invalidos(client, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["..%2f..%2fsecreto.md", "..%5c..%5cx.md", "%2e%2e%2fx", "a%00b.md", "con"])
 def test_descargas_sin_traversal(client, name):
-    for base in ("/api/reports/", "/api/documents/"):
+    for base in ("/api/documents/",):
         r = client.get(base + name)
         assert r.status_code in (400, 404, 422), (base, name, r.status_code)
-
-
-def test_reporte_html_va_sandboxeado(client, tmp_path, monkeypatch):
-    import atlas_ai.paths as paths
-
-    monkeypatch.setattr(paths, "reports_dir", lambda: tmp_path)
-    (tmp_path / "r.html").write_text("<script>alert(1)</script>", encoding="utf-8")
-    r = client.get("/api/reports/r.html?inline=1")
-    assert r.status_code == 200 and "sandbox" in r.headers["content-security-policy"]
 
 
 def test_upload_rutas_hostiles(tmp_path, monkeypatch, client):

@@ -452,7 +452,6 @@ atlas-ai memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlas-ai memory save "nota" --topic titulo --tags gis,crs
 atlas-ai ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
 atlas-ai capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
-atlas-ai report latest --formato pdf              # reporte de un job (id | latest | list); --plantilla default|cartographic
 atlas-ai experts list                             # plantel de agentes expertos
 atlas-ai experts show atlas-lidar
 atlas-ai experts install --client claude --scope project   # --only id1,id2

@@ -15,7 +15,6 @@ from __future__ import annotations
 GLYPHS: dict[str, str] = {
     "dashboard": "dashboard",
     "skills": "auto_stories",
-    "mcps": "dns",
     "databases": "database",
     "files": "folder_open",
     "workspaces": "workspaces",
@@ -39,7 +38,7 @@ GLYPHS: dict[str, str] = {
     "arrow_upward": "arrow_upward",
     "health_and_safety": "health_and_safety",
     "speed": "speed",
-    "reports": "description",
+    "documents": "description",
     "brain": "psychology",
 }
 
@@ -47,7 +46,6 @@ GLYPHS: dict[str, str] = {
 SVG_BODY = {
     "dashboard": '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
     "skills": '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M19.4 4.6l-2.1 2.1M6.7 17.3l-2.1 2.1"/>',
-    "mcps": '<path d="M7 4h10v4a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4V4z"/><path d="M12 12v4"/><path d="M9 20h6"/>',
     "databases": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
     "workspaces": '<path d="M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>',
     "projects": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',

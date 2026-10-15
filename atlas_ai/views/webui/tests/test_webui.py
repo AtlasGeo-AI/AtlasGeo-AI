@@ -26,7 +26,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 
 def test_all_views_registered():
     keys = [v["key"] for v in registry.all_views()]
-    for expected in ("dashboard", "skills", "mcps", "databases", "files",
+    for expected in ("dashboard", "skills", "databases", "files",
                      "workspaces", "graphify", "system"):
         assert expected in keys
 
@@ -420,7 +420,7 @@ def test_views_include_filters_and_edit_buttons():
 
     state = console.state()
     for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills"),
-                       ("mcps", "tbl-mcps"), ("databases", "tbl-sdbs")):
+                       ("databases", "tbl-sdbs")):
         html = registry.render(key, state)
         assert f'data-filter="#{table}"' in html
     # Databases también tiene el filtro de PostGIS
@@ -430,7 +430,7 @@ def test_views_include_filters_and_edit_buttons():
         html = registry.render(key, state)
         assert f'data-edit-tpl="{tpl}"' in html
     # Skills y MCPs NO exponen botón/plantilla de edición
-    for key in ("skills", "mcps"):
+    for key in ("skills",):
         html = registry.render(key, state)
         assert "data-edit-tpl=" not in html
         assert 'data-edit="' not in html

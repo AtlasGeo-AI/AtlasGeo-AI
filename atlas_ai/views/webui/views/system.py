@@ -26,53 +26,37 @@ def _num(value: Any) -> float:
 
 
 def _gateway_html() -> str:
-    """Tarjetas de estado por backend + feed de actividad reciente (Fase 2.3/7.2),
-    reconstruidos de gateway.log (el gateway corre en otro proceso — ver nota en
-    gateway_activity.py sobre por qué esto lee el log en vez de un canal en vivo)."""
+    """Estado por backend (arriba/caído, herramientas, llamadas), reconstruido de
+    gateway.log. La actividad y el uso se ven como estadísticas en Workflow."""
     data = gateway_activity()
     backends = data.get("backends") or {}
-    activity = data.get("activity") or []
 
     if not backends:
-        backends_html = empty("Sin datos aún: arranca el gateway (atlas-gateway) para ver su estado aquí.")
+        body = empty("Sin datos aún: arranca el gateway (atlas-gateway) para ver su estado aquí.")
     else:
-        cards = []
+        tiles = []
         for name, info in sorted(backends.items()):
-            up = info.get("status") == "up"
-            dot = "🟢" if up else "🔴"
-            reason = f'<div class="sub">{esc(info.get("reason") or "")}</div>' if info.get("reason") else ""
-            calls = info.get("calls")
-            calls_html = (
-                f'<div class="sub">{esc(calls.get("total", 0))} llamadas · {esc(calls.get("success", 0))} ok / '
-                f'{esc(calls.get("error", 0))} error · {_num(calls.get("avg_latency_ms")):.0f} ms prom.</div>'
-                if calls else ""
+            st = info.get("status")
+            tone = "ok" if st == "up" else ("warn" if st in ("idle", "unconfigured", "degraded") else "err")
+            word = {"up": "conectado", "down": "caído", "idle": "sin iniciar",
+                    "unconfigured": "sin configurar", "degraded": "degradado"}.get(st, str(st or "—"))
+            calls = info.get("calls") or {}
+            meta = f'{esc(info.get("tools", 0))} herramientas'
+            if calls:
+                meta += f' · {esc(calls.get("total", 0))} llamadas · {_num(calls.get("avg_latency_ms")):.0f} ms'
+            reason = f'<small>{esc(info.get("reason") or info.get("note") or "")}</small>' if (info.get("reason") or info.get("note")) else ""
+            tiles.append(
+                f'<div class="status-tile"><span class="dot {tone}"></span>'
+                f'<div><b>{esc(name)}</b><span class="st-{tone}">{esc(word)}</span>'
+                f'<small>{meta}</small>{reason}</div></div>'
             )
-            cards.append(
-                f'<div class="card" style="padding:10px 14px">'
-                f'<div><strong>{dot} {esc(name)}</strong> — {"conectado" if up else "caído"}</div>'
-                f'<div class="sub">{esc(info.get("tools", 0))} herramientas · visto {esc(info.get("last_seen") or "-")}</div>'
-                f'{calls_html}{reason}</div>'
-            )
-        backends_html = f'<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">{"".join(cards)}</div>'
-
-    if not activity:
-        activity_html = empty("Sin llamadas registradas todavía.")
-    else:
-        rows = "".join(
-            f'<tr><td>{esc(a.get("ts") or "")}</td><td>{esc(a.get("tool") or "")}</td><td>{esc(a.get("server") or "")}</td>'
-            f'<td>{"✓" if a.get("state") == "ok" else ("⛔" if a.get("state") == "circuito abierto" else "✗")} {esc(a.get("state") or "")}</td>'
-            f'<td>{_num(a.get("duration_ms")):.0f} ms</td></tr>'
-            for a in activity
-        )
-        activity_html = f'<table><thead><tr><th>Hora</th><th>Tool</th><th>Backend</th><th>Estado</th><th>Latencia</th></tr></thead><tbody>{rows}</tbody></table>'
+        body = f'<div class="status-grid">{"".join(tiles)}</div>'
 
     return f"""
-<div class="card" style="margin-bottom:16px"><h3>Gateway — backends</h3>
+<div class="card"><div class="card-head"><h3>Backends del gateway</h3>
+  <button class="btn sm" data-goto="workflow">Ver estadísticas</button></div>
   <p class="sub">Reconstruido de gateway.log (el gateway corre en un proceso aparte de esta WebUI).</p>
-  {backends_html}
-</div>
-<div class="card" style="margin-bottom:16px"><h3>Gateway — actividad reciente</h3>
-  {activity_html}
+  {body}
 </div>
 """
 
@@ -134,6 +118,13 @@ def render(state: dict[str, Any]) -> str:
     <div class="wrap-gap" style="margin-top:14px">{ob_html}</div></div>
 </div>
 </details>
+<div class="card"><h3>Software de escritorio</h3>
+  <p class="sub">Copia o detecta lo necesario para conectar QGIS y ArcGIS Pro con el gateway.</p>
+  <div class="grid-2">
+    <button class="ghost" data-job="install-qgis-plugin">Configurar QGIS (copiar plugin)</button>
+    <button class="ghost" data-job="install-arcgis">Configurar ArcGIS Pro (detectar arcpy)</button>
+  </div>
+</div>
 <div class="card" style="margin-top:16px"><h3>Mantenimiento</h3>
   <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
     <button class="primary" data-job="install-deps">Instalar dependencias (uv sync)</button>

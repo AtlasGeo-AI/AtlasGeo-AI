@@ -33,7 +33,6 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
     ("graphify", "Grafo de conocimiento y skills de graphify (runtime, externo al repo)"),
     ("binarios", "Binarios descargados del sistema (mod_spatialite, etc.)"),
-    ("reports", "Reportes PDF/HTML generados por el agente (Fase 3 - producto derivado)"),
 )
 
 # Archivos de perfil que no son carpetas.
@@ -136,15 +135,6 @@ def workspace_dir() -> Path:
 
 def generated_scripts_dir() -> Path:
     return user_home() / "generated_scripts"
-
-
-def reports_dir() -> Path:
-    """Reportes PDF/HTML generados por el motor de reportes (~/.atlasai/reports/).
-
-    Producto derivado (REGLA 3.2): nunca se sobrescriben datos originales, todo
-    reporte generado por atlas_ai.reporting.ReportBuilder vive aquí.
-    """
-    return user_home() / "reports"
 
 
 def human_size(size: float) -> str:

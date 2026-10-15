@@ -65,7 +65,7 @@ Define con el usuario, **antes de procesar**: **definición de bosque** (umbrale
 Definiciones y leyenda, fuentes de datos, método, áreas por categoría de cambio con intervalo, tasa anual, exactitud, limitaciones y archivos de salida.
 
 ## Herramientas
-Flujo de teledetección de Atlas (`search_stac`, `download_assets`, `apply_cloud_mask`, `compute_spectral_index`, `change_detection`), clasificación y evaluación en las skills citadas, y `generate_job_report` para trazabilidad.
+Flujo de teledetección de Atlas (`search_stac`, `download_assets`, `apply_cloud_mask`, `compute_spectral_index`, `change_detection`), clasificación y evaluación en las skills citadas, y `log_execution` para trazabilidad.
 
 ## Fuentes
 - [F1] FAO (2018). Global Forest Resources Assessment 2020: Terms and Definitions (definición de bosque). https://www.fao.org/3/I8661EN/I8661en.pdf — verificado: 2026-10-10 — tipo: doc-oficial

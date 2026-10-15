@@ -927,42 +927,6 @@ def _cmd_capabilities(args) -> None:
     print()
 
 
-def _cmd_report(args) -> None:
-    """Genera el reporte profesional de un job (o lista los reportes). Sin LLM."""
-    from atlas_ai.paths import reports_dir
-    from atlas_ai.reporting.job_report import generate_job_report
-
-    ux.enable_ansi()
-    print(ux.rule("Reportes"))
-    if args.job_id == "list":
-        d = reports_dir()
-        entries: list[tuple[float, int, Path]] = []
-        for p in (d.glob("*") if d.exists() else []):
-            if p.suffix not in (".pdf", ".html"):
-                continue
-            try:  # el archivo pudo borrarse entre el glob y el stat
-                st = p.stat()
-            except OSError:
-                continue
-            entries.append((st.st_mtime, st.st_size, p))
-        entries.sort(key=lambda e: e[0], reverse=True)
-        if not entries:
-            print(ux.dim("  Aún no hay reportes."))
-        for _mt, size, p in entries[:20]:
-            print(f"  {p.name}  {ux.dim(str(size // 1024) + ' KB')}")
-        print()
-        return
-    res = generate_job_report(args.job_id, formato=args.formato, template=args.plantilla)
-    if not res["ok"]:
-        print(ux.err(res["error"]))
-        print()
-        raise SystemExit(1)
-    else:
-        print(ux.ok(f"Reporte de «{res['job']}» generado"))
-        print(f"    {ux.dim(res['path'])}")
-    print()
-
-
 def _cmd_ingest(args) -> None:
     """Convierte documentos a Markdown localmente (MarkItDown) y los guarda según
     su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill."""
@@ -1036,8 +1000,6 @@ def _cmd_doctor(_args) -> None:
     # --- Dependencias opcionales ---
     print(f"\n  {ux.bold('Dependencias opcionales')}")
     optional = {
-        "weasyprint": "reportes PDF",
-        "reportlab": "reportes PDF (fallback)",
         "laspy": "LiDAR",
         "rasterio": "LiDAR / remote sensing",
         "pdal": "LiDAR (motor SMRF/PMF real para classify_ground; via conda, no pip)",

@@ -77,22 +77,13 @@ class Gateway:
         self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
         self.vault = BrainVault(logger=logger)
-        self.orchestrator = JobOrchestrator(
-            self.event_bus, vault=self.vault, logger=logger, report_hook=self._auto_report
-        )
+        self.orchestrator = JobOrchestrator(self.event_bus, vault=self.vault, logger=logger)
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
         self._specs: dict[str, ServerSpec] = {}  # spec con el que arranco cada backend (para reload)
         self._reload_lock = asyncio.Lock()
         self._local_tools: list[tuple[Any, Any]] = []
-
-    async def _auto_report(self, job) -> str | None:
-        """Reporte profesional automático al terminar un job con productos (F3)."""
-        from atlas_ai.reporting.job_report import export_job_report
-
-        path = await export_job_report(job.to_dict())
-        return str(path)
 
     # ---------------------------------------------------------- Arranque
 

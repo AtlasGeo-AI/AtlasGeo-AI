@@ -72,11 +72,9 @@ def test_brain_vault_interfaz_compatible(brain):
                  dependencies=["rasterio"], code="print(1)", inputs="{}", outputs="{}")
     jid = v.log_execution(task="Análisis", status="ok", summary="listo", sources=["a.tif"], memory_note="Usa UTM.",
                           script_id="ndvi")
-    rid = v.record_report("Reporte X", "/r/x.pdf", job_node=jid)
     doc = v.ingest_text("# Norma\n\n## Alcance\nTexto del alcance de la norma técnica.\n", "Norma", source="n.docx")
     ids = {n["id"] for n in brain.learning.nodes()}
-    assert {"script:ndvi", "mcp:executor", jid, rid, doc["full_doc"]} <= ids
-    assert any(e["rel"] == "produced" and e["src"] == jid and e["dst"] == rid for e in brain.learning.edges())
+    assert {"script:ndvi", "mcp:executor", jid, doc["full_doc"]} <= ids
     assert doc["section_count"] == 1 and doc["layer"] == "learning"
     recent = v.read_recent(5)
     assert recent["scripts"][0]["id"] == "script:ndvi" and recent["logs"][0]["id"] == jid
@@ -150,27 +148,18 @@ def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
 # ------------------------------------------------------------------ orquestador
 
 
-def test_lineage_del_job_y_su_reporte_quedan_en_el_cerebro(brain, tmp_path):
+def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
     vault = BrainVault(None, brain)
-    report = tmp_path / "rep.pdf"
-    report.write_bytes(b"%PDF")
     out = tmp_path / "o.png"
     out.write_bytes(b"png")
-
-    async def hook(job):
-        return str(report)
-
-    orch = JobOrchestrator(EventBus(), vault=vault, report_hook=hook)
+    orch = JobOrchestrator(EventBus(), vault=vault)
 
     async def fn(job):
         return {"isError": False, "output_files": [str(out)], "content": []}
 
-    _run(orch.track("analisis_dem", fn, lineage=True, report=True, params={"epsg": 32718}))
-    types = {n["type"] for n in brain.learning.nodes()}
-    assert {"job", "report"} <= types
+    _run(orch.track("analisis_dem", fn, lineage=True, params={"epsg": 32718}))
     job = next(n for n in brain.learning.nodes(type="job"))
     assert "epsg: 32718" in job["body"] and "o.png" in job["summary"]
-    assert any(e["rel"] == "produced" and e["src"] == job["id"] for e in brain.learning.edges())
 
 
 # ------------------------------------------------------------------ ingesta e instalaciones

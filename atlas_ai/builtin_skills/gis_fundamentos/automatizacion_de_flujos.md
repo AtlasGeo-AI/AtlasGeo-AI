@@ -64,7 +64,7 @@ primero una vez paso a paso** y registra cada paso antes de automatizar.
 Flujo (pasos y parámetros), cuántos elementos se procesaron/fallaron y por qué, tiempo total, dónde están las salidas y cómo repetir.
 
 ## Herramientas
-`list_generated_scripts`, `validate_script`, `run_generated_script`, `log_execution` y `generate_job_report` del gateway; guía de scripts en `gis-scripts-geoespaciales-seguros`; para lotes de archivos, las utilidades de línea de comandos de GDAL [F3].
+`list_generated_scripts`, `validate_script`, `run_generated_script` y `log_execution` del gateway; guía de scripts en `gis-scripts-geoespaciales-seguros`; para lotes de archivos, las utilidades de línea de comandos de GDAL [F3].
 
 ## Fuentes
 - [F1] Sandve, G. K., Nekrutenko, A., Taylor, J. y Hovig, E. (2013). Ten simple rules for reproducible computational research. PLoS Computational Biology 9(10):e1003285. https://doi.org/10.1371/journal.pcbi.1003285 — verificado: 2026-10-10 — tipo: paper

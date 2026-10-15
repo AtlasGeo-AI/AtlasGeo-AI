@@ -24,7 +24,6 @@ import contextlib
 import json
 import os
 import re
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +43,6 @@ from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extr
     VALIDATE_SCRIPT_SCHEMA,
     RUN_SCRIPT_SCHEMA,
     FIND_TOOL_SCHEMA,
-    GENERATE_JOB_REPORT_SCHEMA,
     LIST_SCRIPTS_SCHEMA,
     LIST_COMPONENTS_SCHEMA,
     LOG_EXECUTION_SCHEMA,
@@ -54,7 +52,6 @@ from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extr
     ENSURE_VAULT_SCHEMA,
     READ_MEMORY_SCHEMA,
     GATEWAY_HEALTH_SCHEMA,
-    GENERATE_REPORT_SCHEMA,
     MEMORY_SEARCH_SCHEMA,
     BRAIN_SEARCH_SCHEMA,
     BRAIN_READ_SCHEMA,
@@ -472,35 +469,6 @@ async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(learning_stats(), indent=2, ensure_ascii=False)}]}
 
 
-async def _handle_generate_job_report(orch, args: dict[str, Any], vault=None) -> dict[str, Any]:
-    """Reporte automático de un job ya registrado (sin que el LLM redacte nada)."""
-    from atlas_ai.reporting.job_report import export_job_report, find_job
-
-    job = find_job(args.get("job_id"))
-    if job is None:
-        return _error(
-            f"[gateway] generate_job_report: no hay job '{args.get('job_id') or 'latest'}' registrado "
-            "(ver `atlas-ai gateway status`)"
-        )
-    try:
-        path = await export_job_report(
-            job, formato=args.get("formato", "pdf"), template=args.get("template", "default")
-        )
-    except Exception as exc:  # noqa: BLE001
-        return _error(f"[gateway] generate_job_report falló: {exc}")
-    with contextlib.suppress(Exception):
-        if vault is not None and hasattr(vault, "record_report"):
-            vault.record_report(f"Reporte: {job['name']}", str(path), job_node=job.get("memory_note"))
-    return {
-        "isError": False,
-        "output_files": [str(path)],
-        "content": [{"type": "text", "text": json.dumps(
-            {"path": str(path), "filename": path.name, "job": job["name"], "job_id": job["id"]},
-            ensure_ascii=False,
-        )}],
-    }
-
-
 async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
     """Catálogo de scripts reutilizables (runtime + cerebros) con su contrato, para el
     check-first: el LLM decide si reutilizar sin abrir cada archivo. Con ``query``
@@ -674,81 +642,6 @@ async def _handle_read_memory(vault, args: dict[str, Any]) -> dict[str, Any]:
 
 async def _handle_gateway_health(router, args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(router.health(), indent=2, ensure_ascii=False)}]}
-
-
-async def _handle_generate_report(args: dict[str, Any], orch=None, job=None, vault=None) -> dict[str, Any]:
-    from atlas_ai.paths import reports_dir
-    from atlas_ai.reporting import ReportBuilder, ReportingDependencyError, ReportTemplateError
-
-    title = args.get("title")
-    sections = args.get("sections")
-    if not title or not sections:
-        return _error("[gateway] generate_report requiere 'title' y 'sections'")
-
-    output_format = args.get("output_format", "pdf")
-    template = args.get("template", "default")
-    st_build = await _jbegin(orch, job, "Armar secciones")
-    try:
-        builder = ReportBuilder(title, template=template)
-    except ReportTemplateError as exc:
-        await _jend(orch, job, st_build, "error", str(exc))
-        return _error(f"[gateway] {exc}")
-
-    for i, block in enumerate(sections):
-        try:
-            if "heading" in block:
-                builder.add_section(block["heading"], block.get("body", ""))
-            elif "map" in block:
-                builder.add_map(block["map"], block.get("title", ""))
-            elif "table" in block:
-                builder.add_table(block["table"], block.get("headers"))
-            elif "chart" in block:
-                chart = block["chart"]
-                builder.add_chart(chart.get("type", "bar"), chart.get("data", {}))
-            elif "lineage" in block:
-                lin = block["lineage"]
-                builder.add_lineage(
-                    sources=lin.get("sources"),
-                    params=lin.get("params"),
-                    script=lin.get("script"),
-                    duration_seconds=lin.get("duration_seconds"),
-                )
-            else:
-                await _jend(orch, job, st_build, "error", f"sections[{i}] tipo desconocido")
-                return _error(f"[gateway] generate_report: sections[{i}] no reconoce ningún tipo de bloque válido")
-        except Exception as exc:  # noqa: BLE001
-            await _jend(orch, job, st_build, "error", f"sections[{i}]: {exc}")
-            return _error(f"[gateway] generate_report: sections[{i}] inválida: {exc}")
-    await _jend(orch, job, st_build, "success", f"{len(sections)} bloque(s)")
-
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    slug = "".join(c if c.isalnum() else "_" for c in title.lower())[:48].strip("_") or "reporte"
-    dest = reports_dir() / f"{stamp}_{slug}"
-    st_export = await _jbegin(orch, job, f"Exportar {output_format.upper()}")
-    try:
-        if output_format == "html":
-            path = await builder.export_html(dest)
-        else:
-            path = await builder.export_pdf(dest)
-    except ReportingDependencyError as exc:
-        await _jend(orch, job, st_export, "error", str(exc))
-        return _error(f"[gateway] {exc}")
-    except Exception as exc:  # noqa: BLE001
-        await _jend(orch, job, st_export, "error", str(exc))
-        return _error(f"[gateway] generate_report falló: {exc}")
-    await _jend(orch, job, st_export, "success", path.name)
-    with contextlib.suppress(Exception):
-        if vault is not None and hasattr(vault, "record_report"):
-            vault.record_report(title, str(path))
-
-    return {
-        "isError": False,
-        "output_files": [str(path)],
-        "content": [{
-            "type": "text",
-            "text": json.dumps({"path": str(path), "format": output_format, "filename": path.name}, ensure_ascii=False),
-        }],
-    }
 
 
 async def _handle_memory_search(args: dict[str, Any]) -> dict[str, Any]:
@@ -1230,7 +1123,6 @@ def build_local_tools(
                 orchestrator,
                 f"validar_script:{args.get('script_id', '?')}",
                 lambda job: _handle_validate_script(router, sandbox, vault, args, orchestrator, job),
-                report=bool(args.get("report")) and bool(args.get("save")),
                 params={"server": args.get("server", "executor"), "save": bool(args.get("save"))},
             ),
         ),
@@ -1347,26 +1239,6 @@ def build_local_tools(
         ),
         (
             Tool(
-                name="generate_report",
-                description=(
-                    "Genera un reporte PDF/HTML ejecutivo (Fase 3) con secciones de texto, mapas "
-                    "(GeoJSON), tablas, gráficos y linaje de datos, listo para entregar al usuario. "
-                    "En PDF los mapas/gráficos se resumen en texto/tabla (usa output_format='html' "
-                    "para mapa/gráfico interactivo real). Guarda el archivo en ~/.atlasai/reports/ "
-                    "y devuelve su ruta."
-                ),
-                inputSchema=GENERATE_REPORT_SCHEMA,
-            ),
-            lambda args: _tracked(
-                orchestrator,
-                f"reporte:{args.get('title', '?')[:40]}",
-                lambda job: _handle_generate_report(args, orchestrator, job, vault),
-                lineage=True,
-                params={"formato": args.get("output_format", "pdf"), "plantilla": args.get("template", "default")},
-            ),
-        ),
-        (
-            Tool(
                 name="run_generated_script",
                 description=(
                     "REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra tokens): "
@@ -1401,19 +1273,6 @@ def build_local_tools(
                 inputSchema=FIND_TOOL_SCHEMA,
             ),
             lambda args: _handle_find_tool(args),
-        ),
-        (
-            Tool(
-                name="generate_job_report",
-                description=(
-                    "Reporte profesional AUTOMÁTICO de un trabajo ya ejecutado (F3): el sistema arma "
-                    "resumen, pasos, productos (imágenes/mapas/tablas) y linaje desde el registro; tú "
-                    "NO redactas nada (ahorra tokens). Úsala al terminar un análisis: job_id o 'latest'. "
-                    "Devuelve la ruta del PDF/HTML en ~/.atlasai/reports/."
-                ),
-                inputSchema=GENERATE_JOB_REPORT_SCHEMA,
-            ),
-            lambda args: _handle_generate_job_report(orchestrator, args, vault),
         ),
         (
             Tool(

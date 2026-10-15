@@ -63,7 +63,7 @@ con poca) y **punto de referencia estable**. Pregunta qué movimiento se espera 
 Imágenes y periodo, técnica, referencia, velocidades y series con incertidumbre, zonas sin datos fiables, geometría y validación.
 
 ## Herramientas
-Procesamiento InSAR con herramientas especializadas del motor disponible (`find_tool_for_task`); obtención de imágenes con `search_stac` y `download_assets`; reporte con `generate_job_report`.
+Procesamiento InSAR con herramientas especializadas del motor disponible (`find_tool_for_task`); obtención de imágenes con `search_stac` y `download_assets`; registro con `log_execution`.
 
 ## Fuentes
 - [F1] Ferretti, A., Prati, C. y Rocca, F. (2001). Permanent scatterers in SAR interferometry. IEEE TGRS 39(1):8–20. https://doi.org/10.1109/36.898661 — verificado: 2026-10-10 — tipo: paper

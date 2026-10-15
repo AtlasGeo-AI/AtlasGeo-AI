@@ -245,16 +245,6 @@ def test_list_models_usa_sidecar_sin_cargar_el_pickle(ml, monkeypatch):
 # ------------------------------------------------------------ pdf / config
 
 
-def test_pdf_js_json_escapa_script_y_separadores():
-    from atlas_ai.reporting.pdf_report import _js_json
-
-    out = _js_json({"a": "</script><!-- x \u2028 \u2029 &"})
-    assert "</" not in out and "<!--" not in out and "\u2028" not in out and "\u2029" not in out
-    import json
-
-    assert json.loads(out)["a"] == "</script><!-- x \u2028 \u2029 &"
-
-
 def test_config_password_env_y_vista_publica(profile, monkeypatch):
     cfg = AtlasConfig()
     cfg.add_postgis_conn("pg", password="secreto")

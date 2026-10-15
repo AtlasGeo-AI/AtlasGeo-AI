@@ -86,19 +86,22 @@ function setPickLabel(el, path) {
 }
 
 /* ----------------------------- Navegación -------------------------------- */
-// 14 pestañas -> pocos grupos con sub-pestañas. Las vistas siguen siendo las del
-// servidor (/api/views); un MCP/vista nueva que no esté aquí cae solo en "Otros".
+// Las vistas se agrupan por lo que el usuario quiere HACER (no por la tecnología): pocos grupos en la
+// barra lateral y, dentro de cada uno, pestañas. Las vistas siguen siendo las del servidor
+// (/api/views); una vista/MCP nueva que no esté aquí cae sola en "Otros".
+// `icon` = vista cuyo icono representa al grupo.
 const NAV_GROUPS = [
-  { id: 'home', label: 'Inicio', views: ['dashboard', 'workflow'] },
-  { id: 'know', label: 'Conocimiento',      views: ['brain', 'graphify', 'skills'] },
-  { id: 'work', label: 'Trabajo',           views: ['workspaces', 'files'] },
-  { id: 'data', label: 'Datos',  views: ['databases', 'supabase', 'lidar', 'reports'] },
-  { id: 'infra', label: 'Infraestructura',  views: ['mcps', 'system'] },
+  { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
+  { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'lidar', 'documents'] },
+  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'gee', 'supabase'] },
+  { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills', 'graphify'] },
+  { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system'] },
 ];
 const TAB_LABELS = {
-  dashboard: 'Panel', workflow: 'Workflow en vivo', brain: 'Cerebro', graphify: 'Grafo',
-  skills: 'Skills', workspaces: 'Workspaces', files: 'Archivos',
-  databases: 'Bases de datos', supabase: 'Supabase', lidar: 'LiDAR', reports: 'Reportes', mcps: 'Servidores MCP', system: 'Sistema',
+  dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
+  lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', gee: 'Earth Engine',
+  supabase: 'Supabase', brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
+  system: 'Sistema',
 };
 let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
 
@@ -108,7 +111,8 @@ function resolveGroups() {
   navGroups = NAV_GROUPS.map(g => {
     const vs = g.views.map(k => byKey[k]).filter(Boolean);
     vs.forEach(v => used.add(v.key));
-    return { ...g, views: vs, icon: vs[0] ? vs[0].icon : '' };
+    const rep = byKey[g.icon] || vs[0];
+    return { ...g, views: vs, icon: rep ? rep.icon : '' };
   }).filter(g => g.views.length);
   const rest = views.filter(v => !used.has(v.key));
   if (rest.length) navGroups.push({ id: 'other', label: 'Otros', views: rest, icon: rest[0].icon });
@@ -532,21 +536,6 @@ function bindView() {
       lidarUpInput.value = '';
     });
   }
-  $('#view').querySelectorAll('button[data-report-job]').forEach(b => b.addEventListener('click', async () => {
-    b.disabled = true;
-    const label = b.textContent;
-    b.textContent = 'Generando…';
-    try {
-      const d = await api('/api/reports/job', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_id: b.dataset.reportJob, formato: b.dataset.formato || 'pdf' }),
-      });
-      if (d.error) throw new Error(d.error);
-      toast('Reporte generado: ' + d.filename);
-      window.open('/api/reports/' + encodeURIComponent(d.filename) + '?inline=1', '_blank');
-      await refresh();
-    } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = label; }
-  }));
   $('#view').querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path, 'explorer');
   }));
@@ -1318,7 +1307,7 @@ async function initDocuments() {
           (r.destino === 'destilado' ? ' → conservó ' + esc(String(r.bloques_conservados)) + ' de ' + esc(String(r.bloques_totales)) + ' bloques (' + Math.round((r.ratio || 0) * 100) + '%)' : '') +
           ' (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)' +
           (r.path ? ' · <code>' + esc(r.path) + '</code>' : '') + '</div>'
-        : '<div class="sub" style="color:#dc2626">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('');
+        : '<div class="sub t-err">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('');
       toast(d.ok ? 'Documentos convertidos' : 'Algunos documentos fallaron', !d.ok);
       loadDocList();
     } catch (e) { out.innerHTML = ''; toast(e.message, true); }
@@ -1335,9 +1324,16 @@ async function loadDocList() {
   try {
     const d = await api('/api/documents');
     const docs = d.documents || [];
-    box.innerHTML = docs.length ? docs.map(x =>
-      '<div class="sub"><a href="#" data-doc="' + esc(x.filename) + '">' + esc(x.filename) + '</a> · ' +
-      Math.round(x.size / 1024) + ' KB</div>').join('') : '<div class="empty">Aún no hay documentos convertidos.</div>';
+    box.innerHTML = docs.length
+      ? '<table><thead><tr><th>Documento</th><th class="num">Tamaño</th><th></th></tr></thead><tbody>' +
+        docs.map(x => '<tr><td><a href="#" data-doc="' + esc(x.filename) + '">' + esc(x.filename) + '</a></td>' +
+          '<td class="num">' + Math.round(x.size / 1024) + ' KB</td>' +
+          '<td class="num"><button class="btn sm" data-doc-btn="' + esc(x.filename) + '">Ver</button></td></tr>').join('') +
+        '</tbody></table>'
+      : '<div class="empty">Aún no hay documentos convertidos.</div>';
+    box.querySelectorAll('button[data-doc-btn]').forEach(b => b.addEventListener('click', () => {
+      const a = box.querySelector('a[data-doc="' + b.dataset.docBtn.replace(/"/g, '\\"') + '"]'); if (a) a.click();
+    }));
     box.querySelectorAll('a[data-doc]').forEach(a => a.addEventListener('click', async ev => {
       ev.preventDefault();
       const r = await fetch('/api/documents/' + encodeURIComponent(a.dataset.doc));
@@ -1555,14 +1551,17 @@ async function startTelemetry() {
   const set = (id, v) => { const el = $(id); if (!el) return; const t = el.querySelector('.txt'); (t || el).textContent = v; };
   const tick = async () => {
     const t0 = performance.now();
-    let d = {};
-    try { d = await api('/api/telemetry'); } catch (e) { /* topbar opcional */ }
+    let d = {}, up = true;
+    try { d = await api('/api/telemetry'); } catch (e) { up = false; /* topbar opcional */ }
     const lat = Math.round(performance.now() - t0);
-    set('#tel-cpu', 'CPU: ' + (d.cpu != null ? d.cpu + '%' : '--'));
-    set('#tel-mem', 'MEM: ' + (d.mem_used != null ? (d.mem_total != null
+    const dot = $('#side-dot'), sub = $('#side-gw-sub');
+    if (dot) dot.className = 'side-foot-dot ' + (!up ? 'err' : lat < 400 ? 'ok' : 'warn');
+    if (sub) sub.textContent = up ? 'en línea · ' + lat + ' ms' : 'sin respuesta';
+    set('#tel-cpu', 'CPU ' + (d.cpu != null ? d.cpu + '%' : '--'));
+    set('#tel-mem', 'RAM ' + (d.mem_used != null ? (d.mem_total != null
       ? d.mem_used + ' / ' + d.mem_total + ' GB' : d.mem_used + ' GB') : '--'));
     const latEl = $('#tel-lat');
-    set('#tel-lat', 'LAT: ' + lat + ' ms');
+    set('#tel-lat', lat + ' ms');
     if (latEl) latEl.className = 'tel ' + (lat < 120 ? 'ok' : lat < 400 ? 'warn' : 'err');
   };
   tick();
@@ -1682,47 +1681,34 @@ function startWorkflowPolling() {
     if (all) all.addEventListener('click', async () => { if (await post('/api/running/cancel', {})) toast('Lista limpiada'); });
   };
 
+  const jobHtml = (j) => {
+    const steps = (j.steps || []).map(s =>
+      `<span class="wf-step wf-${esc(s.status)}" title="${esc(s.detail || '')}">${esc(s.name)}</span>`
+    ).join('<span class="wf-arrow">›</span>');
+    const dur = j.duration_s != null ? ` · ${j.duration_s}s` : '';
+    return `<div class="wf-job"><div><b>${esc(j.name)}</b> <span class="wf-badge wf-${esc(j.status)}">${esc(j.status)}</span>` +
+      `<span class="sub"> ${esc(j.started_at || '')}${dur}</span></div>` +
+      `<div class="wf-steps">${steps || '<span class="sub">sin pasos</span>'}</div>` +
+      `${j.error ? `<div class="sub t-err">${esc(j.error)}</div>` : ''}</div>`;
+  };
   const renderJobs = (d) => {
     const el = $('#view').querySelector('#workflow-jobs');
     if (!el) return;
     const jobs = d.jobs || [];
-    if (!jobs.length) { el.innerHTML = '<p class="empty">Sin jobs todavía (validar scripts, generar reportes...).</p>'; return; }
-    el.innerHTML = jobs.map(j => {
-      const steps = (j.steps || []).map(s =>
-        `<span class="wf-step wf-${esc(s.status)}" title="${esc(s.detail || '')}">${esc(s.name)}</span>`
-      ).join('<span class="wf-arrow">›</span>');
-      const dur = j.duration_s != null ? ` · ${j.duration_s}s` : '';
-      return `<div class="wf-job"><div><b>${esc(j.name)}</b> <span class="wf-badge wf-${esc(j.status)}">${esc(j.status)}</span>` +
-        `<span class="sub"> ${esc(j.started_at || '')}${dur}</span></div>` +
-        `<div class="wf-steps">${steps || '<span class="sub">sin pasos</span>'}</div>` +
-        `${j.error ? `<div class="sub" style="color:#dc2626">${esc(j.error)}</div>` : ''}</div>`;
-    }).join('');
+    if (!jobs.length) { el.innerHTML = '<p class="empty">Sin jobs todavía (validar scripts, etc.).</p>'; return; }
+    const open = el.querySelector('details') && el.querySelector('details').open;
+    const head = jobs.slice(0, 5).map(jobHtml).join('');
+    const rest = jobs.slice(5);
+    el.innerHTML = head + (rest.length
+      ? `<details class="more"${open ? ' open' : ''}><summary>Ver ${rest.length} más</summary>${rest.map(jobHtml).join('')}</details>` : '');
   };
 
-  const renderActivity = (d) => {
-    const el = $('#view').querySelector('#workflow-activity');
+  let stats = null;
+  const renderStats = (d) => {
+    const el = $('#view').querySelector('#workflow-stats');
     if (!el) return;
-    if (!(d.activity || []).length) { el.innerHTML = '<p class="empty">Sin llamadas registradas todavía.</p>'; return; }
-    const rows = (d.activity || []).map(a => {
-      const mark = a.state === 'ok' ? '✓' : (a.state === 'circuito abierto' ? '⛔' : '✗');
-      return `<tr><td>${esc(a.ts)}</td><td>${esc(a.tool)}</td><td>${esc(label(a.server))}</td>` +
-        `<td>${mark} ${esc(a.state)}</td><td>${Math.round(a.duration_ms)} ms</td></tr>`;
-    }).join('');
-    el.innerHTML = `<table><thead><tr><th>Hora</th><th>Tool</th><th>Backend</th><th>Estado</th><th>Latencia</th></tr></thead><tbody>${rows}</tbody></table>`;
-  };
-
-  const renderUsage = (d) => {
-    const el = $('#view').querySelector('#workflow-usage');
-    if (!el) return;
-    const rows = d.usage || [];
-    if (!rows.length) { el.innerHTML = '<p class="empty">Aún sin llamadas registradas.</p>'; return; }
-    const max = Math.max(1, ...rows.map(r => Number(r.calls) || 0));
-    el.innerHTML = '<table><thead><tr><th>Herramienta</th><th>Backend</th><th>Llamadas</th><th>Fallos</th><th>Latencia media</th><th>Última</th></tr></thead><tbody>' +
-      rows.map(r => `<tr><td><b>${esc(r.tool)}</b></td><td>${esc(label(r.server))}</td>` +
-        `<td><span class="usage-bar" style="--w:${Math.max(4, Math.round(100 * r.calls / max))}%"></span>${r.calls}</td>` +
-        `<td>${r.fail ? `<span style="color:var(--err)">${r.fail}</span>` : '0'}</td>` +
-        `<td>${Math.round(r.avg_ms)} ms</td><td class="sub">${esc((r.last || '').replace('T', ' ').slice(0, 19))}</td></tr>`).join('') +
-      '</tbody></table>';
+    if (!stats || stats.root !== el) stats = new GatewayStats(el);
+    stats.update(d);
   };
 
   let busy = false;                                   // sin solapar consultas si el servidor tarda mas de 1 s
@@ -1735,9 +1721,8 @@ function startWorkflowPolling() {
       if (!d || workflowTimer === null) return;      // se salio de la vista mientras llegaba la respuesta
       renderDiagram(d);
       renderRunning(d);
-      renderUsage(d);
+      renderStats(d);
       renderJobs(d);
-      renderActivity(d);
     } finally { busy = false; }
   };
   workflowTimer = setInterval(tick, 1000);

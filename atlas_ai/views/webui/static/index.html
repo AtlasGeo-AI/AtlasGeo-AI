@@ -7,23 +7,27 @@
   <meta name="atlas-token" content="__ATLAS_TOKEN__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&amp;family=JetBrains+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="stylesheet" href="/static/css/theme.css">
+  <script src="/static/js/theme-init.js"></script>
 </head>
 <body>
-<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 <!-- SideNavBar (Shared Component) -->
 <aside>
   <div class="brand">
     <div class="brand-icon"><span class="material-symbols-outlined">hexagon</span></div>
     <div class="brand-text">
       <h1 class="brand-title">AtlasAI</h1>
-      <span class="brand-sub">Gateway Orchestrator</span>
+      <span class="brand-sub">Orquestador GIS</span>
     </div>
   </div>
-  <nav id="nav"></nav>
+  <nav id="nav" aria-label="Secciones"></nav>
+  <div class="side-foot">
+    <span class="side-foot-dot" id="side-dot"></span>
+    <div class="side-foot-text"><b id="side-gw">Gateway</b><small id="side-gw-sub">conectando…</small></div>
+  </div>
 </aside>
 
 <!-- Main Content Wrapper -->
@@ -45,6 +49,8 @@
     <div class="status-chips" id="chips"></div>
     <!-- Trailing Icon Actions -->
     <div class="top-actions">
+      <button class="icon-btn" id="theme-btn" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
+        <span class="material-symbols-outlined" id="theme-ico">dark_mode</span></button>
       <button class="icon-btn" id="log-btn" title="Registro en vivo (logs/*.log)">
         <span class="material-symbols-outlined">terminal</span></button>
       <button class="icon-btn" id="refresh" title="Refrescar estado">
@@ -55,7 +61,7 @@
   <!-- Canvas -->
   <main>
     <div class="page-head">
-      <p class="crumb" id="view-crumb">System / Overview</p>
+      <p class="crumb" id="view-crumb">Inicio</p>
       <h1 class="view-title" id="view-title">Panel de control</h1>
     </div>
     <div class="tabs" id="tabs" role="tablist" hidden></div>
@@ -89,6 +95,7 @@
 
 <script src="/static/js/brain3d.js"></script>
 <script src="/static/js/flow.js"></script>
+<script src="/static/js/stats.js"></script>
 <script src="/static/js/lidar3d.js"></script>
 <script src="/static/js/app.js"></script>
 <script src="/static/js/ui.js"></script>
