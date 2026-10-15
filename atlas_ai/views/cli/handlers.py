@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlas_ai.tools import graphify_mgr, mcp_mgr, projects, resources  # noqa: E402
+from atlas_ai.tools import graphify_mgr, projects, resources  # noqa: E402
 from atlas_ai.tools.clients import autoconfigure, detect  # noqa: E402
 from atlas_ai.tools.config_store import AtlasConfig  # noqa: E402
 from atlas_ai.views.cli import ux  # noqa: E402
@@ -269,18 +269,12 @@ def _cmd_mcp(args) -> None:
     from atlas_ai.commands import mcp_cmd
 
     handler = {
-        "add": mcp_cmd.cmd_add,
         "list": mcp_cmd.cmd_list,
-        "remove": mcp_cmd.cmd_remove,
-        "update": mcp_cmd.cmd_update,
         "connect": mcp_cmd.cmd_connect,
         "disconnect": mcp_cmd.cmd_disconnect,
         "connections": mcp_cmd.cmd_connections,
     }[args.action]
     handler(args)
-    if args.action in ("add", "remove", "update"):
-        # Aplica el cambio en el daemon vivo sin que el usuario tenga que pedirle al LLM atlas_reload.
-        _print_reload(_request_reload(), announce_missing=False)
 
 
 def _cmd_skill(args) -> None:
@@ -344,17 +338,6 @@ def _cmd_postgis(args) -> None:
         "enable": db_cmd.postgis_enable,
     }[args.action]
     handler(args)
-
-
-def _cmd_use(args) -> None:
-    names = ["*"] if "all" in args.names else list(dict.fromkeys(args.names))
-    rep = mcp_mgr.use_mcps(names, AtlasConfig())
-    if "error" in rep:
-        print(ux.err(rep["error"]))
-        return
-    print(ux.ok(f"MCPs activos: {', '.join(rep['use_mcps'])}"))
-    _print_reload(_request_reload(), announce_missing=False)
-    print()
 
 
 def _cmd_arcgis(args) -> None:

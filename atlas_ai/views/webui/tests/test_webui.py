@@ -465,13 +465,7 @@ def test_edit_mcp_and_skill_handlers(monkeypatch, tmp_path):
     cfg_path = tmp_path / "perfil" / "atlas_config.json"
     monkeypatch.setattr(config_store, "CONFIG_PATH", cfg_path)
     cfg = AtlasConfig()
-    cfg.register_mcp("qgis", source="local", path=str(tmp_path), entry="main.py", active=True)
     cfg.register_skill("gis_ml", path=str(tmp_path), active=True)
-
-    job = console.Job("edit-mcp", "Editar MCP")
-    asyncio.run(console.h_edit_mcp(job, {"name": "qgis", "new_name": "qgis2", "entry": "server.py"}))
-    mcps = cfg.list_mcps()
-    assert "qgis2" in mcps and mcps["qgis2"]["entry"] == "server.py"
 
     job = console.Job("edit-skill", "Editar skill")
     asyncio.run(console.h_edit_skill(job, {"name": "gis_ml", "active": "0"}))
@@ -724,14 +718,13 @@ def test_picker_un_dialogo_a_la_vez(monkeypatch):
     assert r.status_code == 409
 
 
-def test_dashboard_ofrece_perfil_de_mcps_y_ya_no_duplica_acciones(monkeypatch):
+def test_dashboard_no_ofrece_perfil_de_mcps_ni_duplica_acciones(monkeypatch):
     from atlas_ai.views.webui.views import dashboard
 
     monkeypatch.setattr(dashboard, "gateway_activity",
                         lambda: {"backends": {"qgis": {"status": "up"}, "envi": {"status": "down"}}})
-    html = registry.render("dashboard", {"use_mcps": ["qgis"], "skills": [], "mcps": []})
-    assert 'data-kind="use-mcps"' in html and 'value="qgis" checked' in html
-    assert 'value="envi"' in html and 'value="envi" checked' not in html      # solo qgis activo
+    html = registry.render("dashboard", {"skills": [], "mcps": []})
+    assert 'data-kind="use-mcps"' not in html and "mcp-profile" not in html
     assert "graphify-update" not in html and "install-deps" not in html        # sin acciones repetidas
     assert "Proyectos" not in html
 

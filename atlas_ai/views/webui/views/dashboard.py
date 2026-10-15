@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from atlas_ai.tools.gateway_activity import gateway_activity
-from atlas_ai.views.webui.helpers import empty, esc, icons_svg, render_pending_alerts
+from atlas_ai.views.webui.helpers import esc, icons_svg, render_pending_alerts
 from atlas_ai.views.webui.registry import view
 
 
@@ -22,32 +22,10 @@ from atlas_ai.views.webui.registry import view
 def render(state: dict[str, Any]) -> str:
     alerts_html = render_pending_alerts(state)
 
-    active_mcps = [m for m in (state.get("use_mcps") or []) if m != "*"]
-    all_active = not active_mcps
     try:
         _act = gateway_activity().get("backends") or {}
     except Exception:  # noqa: BLE001 - el dashboard nunca debe caer por la telemetria
         _act = {}
-    backends = sorted(_act.keys())
-    gateway_activity_status = {k: v.get("status") for k, v in _act.items()}
-    names = sorted(set(backends) | set(active_mcps))
-    if names:
-        boxes = "".join(
-            f'<label class="{"down" if (gateway_activity_status.get(n) == "down") else ""}">'
-            f'<input type="checkbox" value="{esc(n)}"{" checked" if (all_active or n in active_mcps) else ""}> {esc(n)}</label>'
-            for n in names
-        )
-        picker = f"""<form data-kind="use-mcps" class="mcp-profile">
-    <div class="mcp-pick">{boxes}</div>
-    <input type="hidden" name="names" value="{esc(",".join(active_mcps) if active_mcps else "all")}">
-    <div class="row-actions">
-      <button class="primary" type="submit">Aplicar selección</button>
-      <button class="ghost" type="button" data-mcp-all>Usar todos</button>
-    </div>
-    <p class="sub">Menos MCPs expuestos = menos herramientas en el contexto del LLM (ahorra tokens). Se aplica al
-    reconectar el gateway (<code>atlas_reload</code>).</p></form>"""
-    else:
-        picker = empty("Aún no hay backends registrados: arranca el gateway.")
 
     kpis = [
         ("Skills", len(state.get("skills") or []), "ok", "skills"),
@@ -85,6 +63,5 @@ def render(state: dict[str, Any]) -> str:
     return f"""
 {alerts_html}
 <div class="kpis">{kpi_html}</div>
-<div class="card"><h3>MCPs que ve el LLM</h3>{picker}</div>
 {experts_card}
 """

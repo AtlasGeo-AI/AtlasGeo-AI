@@ -94,19 +94,9 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--manual", nargs="?", const=True, choices=_CLIENTS,
                        help="Solo mostrar el JSON exacto por cliente (default). Opcional: cliente concreto")
 
-    mc = sub.add_parser("mcp", help="Gestiona MCPs: add/list/remove/update/connect/disconnect/connections")
+    mc = sub.add_parser("mcp", help="Gestiona MCPs: list/connect/disconnect/connections")
     mc_sub = mc.add_subparsers(dest="action", required=True)
-    mc_add = mc_sub.add_parser("add", help="Clona/copia un MCP a ~/.atlasai/mcps/ y lo registra")
-    mc_add.add_argument("source", help="https://github.com/... o /ruta/local")
-    mc_add.add_argument("--name", default=None, help="Nombre del MCP (default: del origen)")
-    mc_add.add_argument("--yes", action="store_true", help="Auto-confirmar")
-    mc_add.add_argument("--allow-risky", dest="allow_risky", action="store_true",
-                        help="Permitir instalar aunque la revisión detecte código de riesgo")
     mc_sub.add_parser("list", help="Muestra MCPs nativos y del usuario")
-    mc_rm = mc_sub.add_parser("remove", help="Elimina la carpeta del MCP en ~/.atlasai/mcps/")
-    mc_rm.add_argument("name")
-    mc_up = mc_sub.add_parser("update", help="Actualiza el repositorio clonado del MCP")
-    mc_up.add_argument("name")
     mc_cn = mc_sub.add_parser(
         "connect", help="Conecta el MCP oficial de Supabase a un cliente LLM (pega su JSON de conexion)")
     mc_cn.add_argument("client", help="Cliente LLM: claude | cursor | opencode | gemini | ... (ver `atlas-ai setup list`)")
@@ -271,10 +261,6 @@ def build_parser() -> argparse.ArgumentParser:
     prj_r.add_argument("name")
     prj_rm = prj_sub.add_parser("rm", help="Quita un proyecto del registro maestro")
     prj_rm.add_argument("name")
-
-    use = sub.add_parser("use", help="Activa MCPs en el gateway: use mcp <nombres...|all>")
-    use.add_argument("resource", choices=["mcp"])
-    use.add_argument("names", nargs="+")
 
     gf = sub.add_parser(
         "graphify",

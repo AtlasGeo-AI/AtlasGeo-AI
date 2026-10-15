@@ -1,10 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: brain_hooks
 # DESCRIPTION: Ganchos "fire and forget" para que el cerebro crezca solo cuando
-#   ocurre algo aprendible fuera del gateway (instalar un MCP o una skill, convertir
+#   ocurre algo aprendible fuera del gateway (instalar una skill, convertir
 #   un documento). NUNCA lanzan: aprender es un extra, no debe romper la accion
 #   principal. Escriben en la capa de escritura segun el modo.
-# INPUTS: {"kind": "mcp|skill", "name": "str"}
+# INPUTS: {"kind": "skill", "name": "str"}
 # OUTPUTS: {"str|None": "id del nodo creado"}
 # DEPENDENCIES: [brain.brain]
 # EPSG_TARGET: n/a
@@ -32,7 +32,7 @@ _ORIGIN_SOURCES = ("learning",)
 
 
 def learn_installed(kind: str, name: str, *, source: str = "", description: str = "", body: str = "") -> str | None:
-    """Registra un MCP o una skill instalados como nodo del cerebro."""
+    """Registra una skill instalada como nodo del cerebro."""
     with contextlib.suppress(Exception):
         from atlas_ai.brain import get_brain
         from atlas_ai.brain.store import slugify

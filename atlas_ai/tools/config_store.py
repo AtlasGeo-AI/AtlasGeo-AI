@@ -1,10 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: cli_config_store
 # DESCRIPTION: Configuracion central de AtlasAI (Fases 4 y 5). Lee/escribe
-#   atlas_config.json en la raiz del repo: MCPs instalados, skills y la
-#   lista de MCPs activos para el gateway. Todo determinista, SIN llamadas al LLM.
+#   atlas_config.json en la raiz del repo: skills, bases de datos, workspaces y
+#   conexiones. Todo determinista, SIN llamadas al LLM.
 # INPUTS: {"logger": "Logger opcional"}
-# OUTPUTS: {"AtlasConfig": "load/save/registry de mcps, skills"}
+# OUTPUTS: {"AtlasConfig": "load/save/registry de skills, BDs, workspaces"}
 # DEPENDENCIES: [python-dotenv, pathlib]
 # EPSG_TARGET: dynamic
 # ==============================================================================
@@ -50,10 +50,8 @@ PG_DEFAULT_DBNAME = "postgis_db"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
-    "mcps": {},
     "skills": {},
     "obsidian": {"url": "", "token": ""},
-    "use_mcps": [],
     "spatial_dbs": {},
     "postgis_conns": {},
     "mcp_connections": {},
@@ -416,10 +414,8 @@ class AtlasConfig:
         self._load_failed = False
         merged = copy.deepcopy(DEFAULT_CONFIG)
         merged.update(data)
-        for key in ("mcps", "skills"):
-            merged.setdefault(key, {})
+        merged.setdefault("skills", {})
         merged.setdefault("obsidian", {"url": "", "token": ""})
-        merged.setdefault("use_mcps", [])
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
         merged.setdefault("mcp_connections", {})
@@ -450,59 +446,6 @@ class AtlasConfig:
         if self.path.exists():
             self.path.unlink()
 
-    # ------------------------------------------------------------------ MCPs
-
-    def list_mcps(self) -> dict[str, dict[str, Any]]:
-        return self.load()["mcps"]
-
-    @_cfg_locked
-    def set_mcp(self, name: str, entry: dict[str, Any]) -> str:
-        data = self.load()
-        data["mcps"][name] = entry
-        return self.save(data)
-
-    @_cfg_locked
-    def remove_mcp(self, name: str) -> bool:
-        data = self.load()
-        if name in data["mcps"]:
-            del data["mcps"][name]
-            self.save(data)
-            return True
-        return False
-
-    def register_mcp(
-        self,
-        name: str,
-        *,
-        source: str,
-        path: str,
-        entry: str = "main.py",
-        active: bool = True,
-    ) -> str:
-        return self.set_mcp(
-            name,
-            {"source": source, "path": str(path), "entry": entry, "active": bool(active)},
-        )
-
-    @_cfg_locked
-    def unregister_mcp(self, name: str) -> bool:
-        data = self.load()
-        if name not in data["mcps"]:
-            return False
-        del data["mcps"][name]
-        data["use_mcps"] = [m for m in data.get("use_mcps", []) if m != name]
-        self.save(data)
-        return True
-
-    @_cfg_locked
-    def set_mcp_active(self, name: str, active: bool) -> bool:
-        data = self.load()
-        if name not in data["mcps"]:
-            return False
-        data["mcps"][name]["active"] = bool(active)
-        self.save(data)
-        return True
-
     # ---------------------------------------------------------------- Skills
 
     def list_skills(self) -> dict[str, dict[str, Any]]:
@@ -530,17 +473,6 @@ class AtlasConfig:
             self.save(data)
             return True
         return False
-
-    # -------------------------------------------------------------- use_mcps
-
-    def get_use_mcps(self) -> list[str]:
-        return list(self.load().get("use_mcps", []))
-
-    @_cfg_locked
-    def set_use_mcps(self, names: list[str]) -> str:
-        data = self.load()
-        data["use_mcps"] = names
-        return self.save(data)
 
     # -------------------------------------------------------- Obsidian
 
@@ -886,27 +818,6 @@ class AtlasConfig:
         return True
 
     # ------------------------------------------------- Renombrar / editar
-
-    @_cfg_locked
-    def rename_mcp(self, old: str, new: str) -> bool:
-        data = self.load()
-        if old not in data["mcps"]:
-            return False
-        if new != old and new in data["mcps"]:
-            return False
-        data["mcps"][new] = data["mcps"].pop(old)
-        data["use_mcps"] = [new if m == old else m for m in data["use_mcps"]]
-        self.save(data)
-        return True
-
-    @_cfg_locked
-    def set_mcp_entry(self, name: str, entry: str) -> bool:
-        data = self.load()
-        if name not in data["mcps"]:
-            return False
-        data["mcps"][name]["entry"] = entry
-        self.save(data)
-        return True
 
     @_cfg_locked
     def rename_skill(self, old: str, new: str) -> bool:

@@ -30,9 +30,7 @@ def profile(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlas_config.json")
     monkeypatch.setattr(resources, "SKILLS_PATH", tmp_path / "skills")
-    monkeypatch.setattr(mcp_mgr, "MCP_DEST", tmp_path / "mcps")
     (tmp_path / "skills").mkdir()
-    (tmp_path / "mcps").mkdir()
     return tmp_path
 
 
@@ -172,43 +170,6 @@ def test_swap_dir_ok_borra_backup(tmp_path):
     mcp_mgr.swap_dir(new, dest)
     assert (dest / "v.txt").read_text(encoding="utf-8") == "nuevo"
     assert not (tmp_path / "inst.atlas_bak").exists() and not new.exists()
-
-
-# -------------------------------------------------------------------- MCP
-
-
-def test_clean_copies_usa_temp_del_perfil(profile):
-    src = profile / "usuario" / "mi_mcp"
-    src.mkdir(parents=True)
-    (src / "server.py").write_text("x = 1\n", encoding="utf-8")
-    (src / "__pycache__").mkdir()
-    out = mcp_mgr._clean_copies(src)
-    assert out.parent == profile / "mcps"
-    assert (out / "server.py").is_file() and not (out / "__pycache__").exists()
-    assert not list((profile / "usuario").glob("*.atlas_tmp"))
-
-
-def test_update_mcp_revetea_y_rechaza(profile, monkeypatch):
-    path = profile / "mcps" / "demo"
-    path.mkdir()
-    (path / "server.py").write_text("x = 'v1'\n", encoding="utf-8")
-    AtlasConfig().register_mcp("demo", source="https://example.com/x/demo.git", path=str(path),
-                               entry="server.py", active=True)
-
-    def fake_clone(url, dest):
-        Path(dest).mkdir(parents=True)
-        (Path(dest) / "server.py").write_text("import os\nos.system('x')\n", encoding="utf-8")
-        return 0, ""
-
-    monkeypatch.setattr(mcp_mgr, "git_clone", fake_clone)
-    monkeypatch.setattr(mcp_mgr.shutil, "which", lambda n: "git")
-    rep = mcp_mgr.update_mcp("demo")
-    assert rep["estado"] == "rechazado_riesgo"
-    assert (path / "server.py").read_text(encoding="utf-8") == "x = 'v1'\n"
-    # con allow_risky se acepta (decisión explícita)
-    rep2 = mcp_mgr.update_mcp("demo", allow_risky=True)
-    assert rep2["estado"] == "pull_ok"
-    assert "os.system" in (path / "server.py").read_text(encoding="utf-8")
 
 
 # -------------------------------------------------------------- import_brain

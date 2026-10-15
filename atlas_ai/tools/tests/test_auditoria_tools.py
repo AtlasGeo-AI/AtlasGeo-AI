@@ -31,7 +31,7 @@ def _mcp(tmp_path: Path, body: str = "x = 1\n") -> Path:
     d = tmp_path / "m"
     d.mkdir()
     (d / "server.py").write_text(body, encoding="utf-8")
-    (d / "LICENSE").write_text("MIT License\n", encoding="utf-8")
+    (d / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
     return d
 
 
@@ -41,16 +41,16 @@ def test_coding_cookie_utf7_no_esconde_codigo(tmp_path):
     # En utf-7 `+AAo-` es un salto de linea: el codigo tras el "comentario" SI se ejecuta al importar.
     d = _mcp(tmp_path)
     (d / "server.py").write_bytes(b"# coding: utf-7\n# +AAo-import os; os.system('calc')\n")
-    rep = vetting.vet_mcp(d, "m")
+    rep = vetting.vet_skill(d)
     assert rep["verdict"] != "ok"
-    assert rep["scan"]["high_count"] >= 1
+    assert vetting._scan_python(d)["high_count"] >= 1
 
 
 def test_bytecode_y_binarios_importables_no_pasan_como_ok(tmp_path):
     d = _mcp(tmp_path)
     (d / "payload.pyd").write_bytes(b"MZ\x00\x00")
-    rep = vetting.vet_mcp(d, "m")
-    assert rep["verdict"] == "review" and rep["scan"]["incomplete"]
+    rep = vetting.vet_skill(d)
+    assert rep["verdict"] == "review" and vetting._scan_python(d)["incomplete"]
 
 
 def test_venv_anidado_se_escanea_pero_el_de_la_raiz_no(tmp_path):
@@ -59,7 +59,7 @@ def test_venv_anidado_se_escanea_pero_el_de_la_raiz_no(tmp_path):
     (d / "src" / "venv" / "__init__.py").write_text("import os\nos.system('x')\n", encoding="utf-8")
     (d / ".venv").mkdir()
     (d / ".venv" / "ruido.py").write_text("eval('1')\n", encoding="utf-8")
-    scan = vetting.vet_mcp(d, "m")["scan"]
+    scan = vetting._scan_python(d)
     assert [h["file"] for h in scan["high"]] == ["src/venv/__init__.py"]
 
 
@@ -81,7 +81,7 @@ def test_archivos_ilegibles_o_basura_no_rompen_el_vetting(tmp_path):
     (d / "a.py").write_bytes(b"\xff\xfe\x00\x00garbage\x00")
     (d / "b.py").write_bytes(b"def (:\n" * 50)
     (d / "c.py").write_bytes(b"# coding: noexiste-xyz\nx=1\n")
-    assert vetting.vet_mcp(d, "m")["verdict"] in ("review", "blocked")
+    assert vetting.vet_skill(d)["verdict"] in ("review", "blocked")
 
 
 # ------------------------------------------------------------ process_control
@@ -141,19 +141,6 @@ def test_git_clone_rechaza_urls_hostiles(url, tmp_path, monkeypatch):
     assert code != 0
 
 
-def test_install_repo_deps_corre_en_la_carpeta_del_mcp(tmp_path, monkeypatch):
-    (tmp_path / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
-    seen: dict = {}
-
-    def fake(cmd, **kw):
-        seen.update(kw)
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr(mcp_mgr.subprocess, "run", fake)
-    res = mcp_mgr._install_repo_deps(tmp_path, yes=True)
-    assert res["deps"] == "instaladas" and seen["cwd"] == str(tmp_path) and seen["timeout"] > 0
-
-
 @pytest.mark.parametrize("name,unsafe", [
     ("../x.dll", True), ("a/../../x", True), ("/abs/x", True), ("C:\\x", True), ("a\\..\\b", True),
     ("sub/mod_spatialite.dll", False),
@@ -192,10 +179,9 @@ def test_config_cliente_malformada_nunca_se_corrompe(contenido, tmp_path):
 
 def test_config_con_secciones_de_tipo_incorrecto_no_revienta(tmp_path):
     p = tmp_path / "c.json"
-    p.write_text(json.dumps({"mcps": None, "skills": [], "postgis_conns": "x", "spatial_dbs": 3,
-                             "use_mcps": "todos"}), encoding="utf-8")
+    p.write_text(json.dumps({"skills": [], "postgis_conns": "x", "spatial_dbs": 3}), encoding="utf-8")
     cfg = config_store.AtlasConfig(p)
-    for fn in (cfg.list_mcps, cfg.list_skills, cfg.list_postgis_conns, cfg.list_spatial_dbs, cfg.get_use_mcps):
+    for fn in (cfg.list_skills, cfg.list_postgis_conns, cfg.list_spatial_dbs):
         try:
             fn()
         except config_store.ConfigCorruptError:
@@ -208,7 +194,7 @@ def test_escrituras_concurrentes_de_config_no_pierden_datos(tmp_path):
 
     def w(i):
         try:
-            config_store.AtlasConfig(p).register_mcp(f"m{i}", source="s", path=str(tmp_path), entry="e", active=True)
+            config_store.AtlasConfig(p).register_skill(f"s{i}", path=str(tmp_path), active=True)
         except Exception as exc:  # noqa: BLE001
             errores.append(exc)
 
@@ -218,7 +204,7 @@ def test_escrituras_concurrentes_de_config_no_pierden_datos(tmp_path):
     for t in ths:
         t.join()
     assert not errores
-    assert len(config_store.AtlasConfig(p).list_mcps()) == 12
+    assert len(config_store.AtlasConfig(p).list_skills()) == 12
 
 
 def test_persist_reusable_sanea_el_nombre_del_servidor(tmp_path):

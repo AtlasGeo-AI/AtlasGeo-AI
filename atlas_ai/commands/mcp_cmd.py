@@ -1,24 +1,17 @@
 # ==============================================================================
 # SCRIPT_ID: commands_mcp_cmd
 # DESCRIPTION: Comandos CLI de MCPs (FASE 3). Subcomandos de `atlas-ai mcp`:
-#   add <url-git|ruta-local>  -> clona/copia a ~/.atlasai/mcps/<nombre>,
-#                                limpia (.git, .venv, tests) e instala deps.
-#   list                      -> tabla rich combinando MCPs nativos
-#                                (builtin_mcps/) con los del usuario (~/.atlasai/mcps/).
-#   remove <nombre>           -> elimina la carpeta en ~/.atlasai/mcps/.
-#   update <nombre>           -> actualiza el repo clonado (git pull).
+#   list                      -> tabla rich con los MCPs de fabrica (builtin_mcps/).
+#   connect/disconnect/connections -> conexiones MCP remotas (Supabase).
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.mcp_mgr, paths]
+# DEPENDENCIES: [rich, tools.mcp_connect, paths]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 
 from __future__ import annotations
 
-from typing import Any
-
 from atlas_ai.paths import builtin_mcps_dir
-from atlas_ai.tools import mcp_mgr
 from atlas_ai.tools.config_store import AtlasConfig
 
 try:  # rich es opcional (fallback a texto plano)
@@ -67,83 +60,14 @@ def _builtin_mcps() -> list[tuple[str, str]]:
     return out
 
 
-def _user_mcps() -> list[tuple[str, dict[str, Any]]]:
-    """MCPs del perfil de usuario registrados: [(nombre, info)]."""
-    return sorted(AtlasConfig().list_mcps().items())
-
-
-def cmd_add(args) -> None:
-    from atlas_ai.views.cli import ux
-
-    try:
-        rep = mcp_mgr.add_mcp(
-            args.source, name=args.name, yes=args.yes,
-            allow_risky=bool(getattr(args, 'allow_risky', False)),
-        )
-    except SystemExit as exc:
-        print(ux.err(f"  {exc}"))
-        print()
-        raise SystemExit(1) from None
-
-    if rep.get("estado") in ("bloqueado", "rechazado_riesgo"):
-        for line in rep.get("revision_lines", []):
-            print(line)
-        why = ("no se puede instalar (falta punto de entrada)" if rep["estado"] == "bloqueado"
-               else "hallazgos de riesgo: revisa el reporte y usa --allow-risky si confías en el origen")
-        print(ux.err(f"MCP '{rep['mcp']}': {why}"))
-        print()
-        raise SystemExit(1)
-    if rep.get("estado") == "cancelado":
-        print(ux.warn(f"MCP '{rep['mcp']}': cancelado"))
-        return
-    print(f"MCP '{rep['mcp']}' registrado -> {rep.get('path', '')}")
-    hc = rep.get("healthcheck")
-    if hc is not None:
-        if hc["ok"]:
-            print(ux.ok(f"  arranca y expone {len(hc['tools'])} tool(s): {', '.join(hc['tools'][:6])}"))
-        else:
-            print(ux.warn(f"  NO responde ({hc['error']}) -> registrado INACTIVO"))
-    if rep.get("install", {}).get("deps") in ("instaladas", "omitido"):
-        print(f"  deps: {rep['install']['deps']}")
-    if rep.get("install", {}).get("deps") == "fallo":
-        print(f"  deps: FALLO -> {rep['install'].get('salida', '')[:300]}")
-    print()
-
-
 def cmd_list(_args) -> None:
     rows: list[list[str]] = []
     for name, _tipo in _builtin_mcps():
         rows.append([name, "nativo", "builtin_mcps/" + name, "-"])
-    for name, info in _user_mcps():
-        active = "si" if info.get("active") else "no"
-        rows.append([name, "usuario", info.get("path", ""), active])
-    _table("MCPs (nativos + usuario)", ["nombre", "tipo", "ruta", "activo"], rows)
+    _table("MCPs de fabrica", ["nombre", "tipo", "ruta", "activo"], rows)
 
 
-def cmd_remove(args) -> None:
-    rep = mcp_mgr.remove_mcp(args.name, yes=True, delete_folder=True)
-    if rep.get("estado") == "no_registrado":
-        print(f"MCP '{args.name}': no registrado")
-    else:
-        print(f"MCP '{rep['mcp']}': {rep['estado']}" +
-              (f" (carpeta {rep['carpeta']})" if rep.get("carpeta") else ""))
-    print()
-
-
-def cmd_update(args) -> None:
-    rep = mcp_mgr.update_mcp(args.name)
-    if rep.get("estado") == "no_registrado":
-        print(f"MCP '{args.name}': no registrado")
-    elif rep.get("estado") == "sin_git":
-        print(f"MCP '{args.name}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
-    else:
-        print(f"MCP '{rep['mcp']}': {rep['estado']}")
-        if rep.get("salida"):
-            print(f"  {rep['salida'][:400]}")
-    print()
-
-
-__all__ = ["cmd_add", "cmd_list", "cmd_remove", "cmd_update"]
+__all__ = ["cmd_list"]
 
 
 # --------------------------------------------------------------- conexiones MCP remotas (Supabase)

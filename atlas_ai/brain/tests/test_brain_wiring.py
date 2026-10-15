@@ -192,11 +192,10 @@ def test_ingesta_por_defecto_entra_al_cerebro(brain, tmp_path, monkeypatch, mode
     assert brain.layer(layer).get_node("doc:norma")
 
 
-def test_learn_installed_registra_mcp_y_skill(brain):
-    assert learn_installed("mcp", "mi_mcp", source="https://x/y", description="externo", body="Tools: a, b")
+def test_learn_installed_registra_skill(brain):
     assert learn_installed("skill", "Mi_Skill", source="/tmp/s")
     ids = {n["id"] for n in brain.learning.nodes()}
-    assert {"mcp:mi_mcp", "skill:mi_skill"} <= ids
+    assert "skill:mi_skill" in ids
 
 
 def test_search_memory_sync_respeta_capas_y_fuentes(brain):

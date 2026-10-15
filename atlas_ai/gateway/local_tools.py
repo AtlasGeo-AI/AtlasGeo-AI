@@ -557,7 +557,7 @@ async def _handle_list_components(args: dict[str, Any]) -> dict[str, Any]:
         payload["skills"] = _filtrar(inventario.get("skills", {}))
     payload["_nota"] = (
         "origen 'builtin' = de fábrica (atlas_ai/builtin_mcps|builtin_skills); "
-        "origen 'user' = perfil del usuario (~/.atlasai/mcps|skills). "
+        "origen 'user' = skills del perfil del usuario (~/.atlasai/skills). "
         "Protocolo check-first: reutiliza lo existente antes de crear."
     )
     return {
@@ -1589,7 +1589,7 @@ def build_local_tools(
                 name="atlas_reload",
                 description=(
                     "Re-sincroniza los backends MCP del gateway SIN reiniciar Atlas: arranca "
-                    "los MCPs nuevos (atlas-ai mcp add o carpetas en ~/.atlasai/mcps/), detiene "
+                    "los MCPs integrados que hayan pasado a estar listos, detiene "
                     "los deshabilitados y reconecta los que cambiaron de config/.env. ÚSALA tras "
                     "agregar un skill o MCP, o al editar atlas_config.json. Las skills y las BDs "
                     "espaciales/PostGIS/workspaces ya se releen en cada llamada (no requieren esto)."

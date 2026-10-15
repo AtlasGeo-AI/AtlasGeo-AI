@@ -2,7 +2,7 @@
 # SCRIPT_ID: gateway_daemon_reload_tests
 # DESCRIPTION: Recarga en caliente por el puerto de control (`{"cmd": "reload"}`): exige token, devuelve el
 #   informe de Gateway.reload() y un fallo de la recarga NO tumba el daemon. Tambien el comando CLI
-#   `atlas-ai gateway reload` y la recarga automatica tras `mcp add` / `use mcp`.
+#   `atlas-ai gateway reload` y la recarga automatica.
 # INPUTS: {}
 # OUTPUTS: {"asserts": "control reload, CLI, auto-recarga"}
 # DEPENDENCIES: [pytest, asyncio]
@@ -89,22 +89,17 @@ def test_reload_sin_daemon_avisa_sin_fallar(monkeypatch: pytest.MonkeyPatch, cap
     monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: None)
     handlers._cmd_gateway_reload(None)
     assert "No hay daemon compartido vivo" in capsys.readouterr().out
-    # tras mcp add el aviso de "sin daemon" no debe ensuciar la salida
+    # tras una recarga automatica el aviso de "sin daemon" no debe ensuciar la salida
     assert handlers._print_reload(None, announce_missing=False) is False
     assert capsys.readouterr().out == ""
 
 
-def test_mcp_add_recarga_el_gateway(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_mcp_list_es_de_solo_lectura_y_no_recarga(monkeypatch: pytest.MonkeyPatch) -> None:
     from atlas_ai.commands import mcp_cmd
 
     llamadas = []
-    monkeypatch.setattr(mcp_cmd, "cmd_add", lambda a: llamadas.append("add"))
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: llamadas.append("reload") or {"ok": True, "reload": REPORT})
-    args = build_parser().parse_args(["mcp", "add", "C:/x/mcp", "--yes"])
-    handlers._cmd_mcp(args)
-    assert llamadas == ["add", "reload"]
-    # `mcp list` es de solo lectura: no recarga
-    llamadas.clear()
+    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: llamadas.append("reload") or {"ok": True})
     monkeypatch.setattr(mcp_cmd, "cmd_list", lambda a: llamadas.append("list"))
     handlers._cmd_mcp(build_parser().parse_args(["mcp", "list"]))
     assert llamadas == ["list"]
+

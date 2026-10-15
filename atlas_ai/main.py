@@ -184,8 +184,8 @@ class Gateway:
     async def reload(self) -> dict[str, Any]:
         """Re-sincroniza los backends MCP con el registro actual SIN reiniciar.
 
-        Re-evalúa get_server_registry() (lee de nuevo .env y atlas_config.json,
-        incluidos los MCPs dinámicos de ~/.atlasai/mcps/), arranca los backends
+        Re-evalúa get_server_registry() (lee de nuevo .env y atlas_config.json),
+        arranca los backends
         nuevos o los que fallaron al arrancar antes, REINICIA los que ya estaban
         corriendo pero cuyo ServerSpec COMPLETO cambió (comando/args/cwd/env...)
         o cuyo supervisor ya terminó (agotó reinicios), detiene los que ya no

@@ -92,24 +92,6 @@
     }).observe(view, { childList: true, subtree: true });
   }
 
-  // Perfil de MCPs: los checkboxes alimentan el campo `names` del formulario use-mcps
-  function syncMcpProfile(form) {
-    const boxes = [...form.querySelectorAll('.mcp-pick input[type=checkbox]')];
-    const on = boxes.filter((b) => b.checked).map((b) => b.value);
-    form.querySelector('input[name=names]').value = (on.length === boxes.length || !on.length) ? 'all' : on.join(',');
-  }
-  document.addEventListener('change', (e) => {
-    const f = e.target.closest && e.target.closest('.mcp-profile');
-    if (f) syncMcpProfile(f);
-  });
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest && e.target.closest('[data-mcp-all]');
-    if (!b) return;
-    const f = b.closest('.mcp-profile');
-    f.querySelectorAll('.mcp-pick input[type=checkbox]').forEach((c) => { c.checked = true; });
-    syncMcpProfile(f);
-  });
-
   // Atajo "/" -> buscar
   document.addEventListener('keydown', (e) => {
     if (e.key !== '/' || /INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
