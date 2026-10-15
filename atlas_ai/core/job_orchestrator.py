@@ -5,8 +5,8 @@
 #   lanzados por herramientas MCP que quieren progreso/estado visible en la
 #   WebUI en tiempo real (vía EventBus) y linaje automático en Obsidian al
 #   terminar (Regla Memory-First). Distinto de `atlas_ai.tools.console.Job`,
-#   que es el motor de trabajos deterministas de la WebUI (instalar MCP,
-#   skill, etc.) — ese ya funciona y no se toca aquí.
+#   que es el motor de trabajos deterministas de la WebUI (skills,
+#   dependencias, etc.) — ese ya funciona y no se toca aquí.
 # INPUTS: {"name": "str", "parent_job_id": "str | None"}
 # OUTPUTS: {"Job": "id, status, steps, output_files"}
 # DEPENDENCIES: [asyncio]

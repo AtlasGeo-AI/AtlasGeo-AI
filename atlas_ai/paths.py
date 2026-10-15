@@ -29,7 +29,6 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("logs", "Historial de ejecuciones y errores del sistema"),
     ("workspace", "Área de trabajo del usuario (proyectos y catálogos)"),
     ("generated_scripts", "Scripts autogenerados y validados por el agente"),
-    ("mcps", "Servidores MCP de terceros descargados por el usuario"),
     ("skills", "Habilidades y prompts personalizados del usuario"),
     ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
     ("graphify", "Grafo de conocimiento y skills de graphify (runtime, externo al repo)"),
@@ -156,10 +155,6 @@ def human_size(size: float) -> str:
             return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} GB"
-
-
-def user_mcps_dir() -> Path:
-    return user_home() / "mcps"
 
 
 def user_skills_dir() -> Path:

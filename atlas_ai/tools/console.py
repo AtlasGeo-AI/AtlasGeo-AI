@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: cli_console
 # DESCRIPTION: Motor async de trabajos para la UI FastAPI de AtlasAI. Cada
-#   accion (instalar MCP, skill, dependencias, graphify, escanear workspace)
+#   accion (skill, dependencias, graphify, escanear workspace)
 #   se ejecuta como un Job con salida por streaming: las lineas van a un buffer
 #   (snapshot) y a un queue async que alimenta un endpoint SSE. Sin LLM.
 # INPUTS: {"kind": "nombre del handler + params"}
@@ -26,9 +26,9 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from atlas_ai.tools import graphify_mgr, lidar_stage, mcp_mgr, projects, resources
+from atlas_ai.tools import graphify_mgr, lidar_stage, projects, resources
 from atlas_ai.tools.config_store import AtlasConfig
-from atlas_ai.paths import logs_dir, user_mcps_dir
+from atlas_ai.paths import logs_dir
 
 CREATE_NO_WINDOW = 0x08000000 if platform.system() == "Windows" else 0
 
@@ -81,151 +81,6 @@ def _py() -> str:
 # ---------------------------------------------------------------------------
 # Handlers (cada uno emit líneas al Job)
 # ---------------------------------------------------------------------------
-
-
-async def h_install_mcp(job: "Job", p: dict[str, Any]) -> None:
-    import re
-
-    source = p["source"]
-    name = p.get("name") or None
-    MCP_DEST = user_mcps_dir()
-
-    job.emit("sys", f"Preparando MCP desde {source}")
-    src = Path(source)
-    base_name = name or (src.name if src.is_dir() else mcp_mgr._guess_from_url(source))
-    safe = mcp_mgr.sanitize_name(base_name) if hasattr(mcp_mgr, "sanitize_name") else base_name
-
-    if re.match(r"^https?://", source):
-        if not mcp_mgr._git_available():
-            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
-        tmp = MCP_DEST / f".{safe}_download"
-        if tmp.exists():
-            shutil.rmtree(tmp, ignore_errors=True)
-        job.emit("sys", f"Descargando {source} (git clone --depth 1)...")
-        code = await _exec(["git", "clone", "--depth", "1", source, str(tmp)], MCP_DEST, job)
-        if code != 0:
-            raise SystemExit(f"fallo al clonar {source}")
-        mcp_mgr._clean_tree(tmp)
-        prepared = tmp
-    elif src.is_dir():
-        job.emit("sys", f"Copiando '{src}' sin .git/.venv/...")
-        prepared = mcp_mgr._clean_copies(src)
-    else:
-        raise SystemExit(f"ruta inválida: {source}")
-
-    from atlas_ai.tools import vetting
-
-    review = vetting.vet_mcp(prepared, safe)
-    for line in vetting.format_report(review):
-        job.emit("warn" if review["verdict"] != "ok" else "sys", line)
-    if review["verdict"] == "blocked":
-        shutil.rmtree(prepared, ignore_errors=True)
-        raise SystemExit("MCP bloqueado: " + "; ".join(review["reasons"]))
-    allow_risky = str(p.get("allow_risky", "")).lower() in ("1", "true", "on", "yes")
-    if review["verdict"] == "review" and not allow_risky:
-        shutil.rmtree(prepared, ignore_errors=True)
-        raise SystemExit(
-            "Se detectaron hallazgos de riesgo (ver arriba). Si confías en el origen, "
-            "vuelve a instalar marcando 'Permitir código de riesgo'."
-        )
-    entry = review["entry"]["path"]
-    job.emit("sys", f"Entry point detectado: {entry}")
-
-    final = MCP_DEST / safe
-    if final.exists():
-        shutil.rmtree(final, ignore_errors=True)
-    shutil.move(str(prepared), str(final))
-    job.emit("ok", f"Carpeta instalada en {final}")
-
-    manifest = None
-    for fname in ("pyproject.toml", "requirements.txt"):
-        if (final / fname).exists():
-            manifest = final / fname
-            break
-    if manifest is not None:
-        job.emit("sys", f"Instalando dependencias ({manifest.name})...")
-        if shutil.which("uv"):
-            if manifest.name == "requirements.txt":
-                cmd = ["uv", "pip", "install", "-r", str(manifest)]
-            else:
-                cmd = ["uv", "pip", "install", "-e", str(final)]
-        else:
-            cmd = [_py(), "-m", "pip", "install", "-r", str(manifest)]
-        code = await _exec(cmd, None, job)
-        if code != 0:
-            raise SystemExit("fallo al instalar dependencias")
-        job.emit("ok", "Dependencias instaladas")
-    else:
-        job.emit("warn", "Sin manifest de dependencias (omitido)")
-
-    job.emit("sys", "Comprobando que el MCP arranca y expone tools...")
-    health = await asyncio.to_thread(vetting.healthcheck_mcp, final, entry, python=_py())
-    if health["ok"]:
-        job.emit("ok", f"Arranca y expone {len(health['tools'])} tool(s): {', '.join(health['tools'][:8])}")
-    else:
-        job.emit("warn", f"El MCP no respondió ({health['error']}): se registra INACTIVO")
-
-    config = AtlasConfig()
-    config.register_mcp(safe, source=source, path=str(final), entry=entry, active=bool(health["ok"]))
-    from atlas_ai.brain.hooks import learn_installed
-
-    learn_installed("mcp", safe, source=source, description=f"MCP externo ({len(health.get('tools', []))} tools)",
-                    body="Tools: " + ", ".join(health.get("tools", [])))
-    if health["ok"]:
-        data = config.load()
-        use = data.get("use_mcps", [])
-        # lista vacia o "*" ya cargan todos; si hay una lista concreta, agregar SOLO este MCP
-        if use and "*" not in use and safe not in use:
-            use.append(safe)
-        data["use_mcps"] = use
-        config.save(data)
-        job.emit("ok", f"MCP '{safe}' registrado y activado en el gateway")
-    else:
-        job.emit("warn", f"MCP '{safe}' registrado pero INACTIVO (corrige y actívalo desde Servidores MCP)")
-
-
-async def h_update_mcp(job: "Job", p: dict[str, Any]) -> None:
-    name = p["name"]
-    config = AtlasConfig()
-    entry = config.list_mcps().get(name)
-    if entry is None:
-        raise SystemExit(f"MCP '{name}': no registrado")
-    path = Path(entry["path"])
-    if not path.exists():
-        raise SystemExit("carpeta faltante")
-    if entry.get("source", "").startswith(("http://", "https://")):
-        if not mcp_mgr._git_available():
-            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
-        job.emit("sys", f"git pull en {path}")
-        code = await _exec(["git", "-C", str(path), "pull"], None, job)
-        if code != 0:
-            raise SystemExit("git pull falló")
-        job.emit("ok", f"MCP '{name}' actualizado")
-    else:
-        job.emit("warn", "Origen local: sin git remoto, nada que actualizar")
-
-
-async def h_remove_mcp(job: "Job", p: dict[str, Any]) -> None:
-    name = p["name"]
-    delete = bool(p.get("delete", True))
-    rep = mcp_mgr.remove_mcp(name, yes=True, delete_folder=delete)
-    if rep.get("estado") == "no_registrado":
-        raise SystemExit(f"MCP '{name}': no registrado")
-    if rep.get("estado") == "eliminado":
-        job.emit("ok", f"MCP '{name}' eliminado (carpeta borrada)")
-    else:
-        job.emit("ok", f"MCP '{name}' desregistrado ({rep.get('carpeta', '-')})")
-
-
-async def h_use_mcps(job: "Job", p: dict[str, Any]) -> None:
-    raw = p.get("names", "all")
-    names = ["*"] if isinstance(raw, str) and raw.strip().lower() == "all" else [
-        n.strip() for n in (raw.split(",") if isinstance(raw, str) else raw) if n.strip()
-    ]
-    rep = mcp_mgr.use_mcps(["*"] if names == ["all"] else names, AtlasConfig())
-    if "error" in rep:
-        raise SystemExit(rep["error"])
-    job.emit("ok", "MCPs activos: " + ", ".join(rep["use_mcps"]))
 
 
 async def h_install_skill(job: "Job", p: dict[str, Any]) -> None:
@@ -1095,25 +950,6 @@ async def h_edit_workspace(job: "Job", p: dict[str, Any]) -> None:
         job.emit("ok", f"Zona UTM de '{new_name}': {rep['utm_zone']} (EPSG:{rep['epsg']})")
 
 
-async def h_edit_mcp(job: "Job", p: dict[str, Any]) -> None:
-    config = AtlasConfig()
-    name = p["name"]
-    entry = config.list_mcps().get(name)
-    if entry is None:
-        raise SystemExit(f"MCP '{name}': no registrado")
-    new_name = (p.get("new_name") or "").strip() or name
-    if new_name != name:
-        if not config.rename_mcp(name, new_name):
-            raise SystemExit(f"MCP '{new_name}': ya existe")
-    entry_new = (p.get("entry") or "").strip()
-    if entry_new:
-        config.set_mcp_entry(new_name, entry_new)
-    active = (p.get("active") or "").strip()
-    if active in ("1", "0"):
-        config.set_mcp_active(new_name, active == "1")
-    job.emit("ok", f"MCP '{name}' editado")
-
-
 async def h_edit_skill(job: "Job", p: dict[str, Any]) -> None:
     config = AtlasConfig()
     name = p["name"]
@@ -1396,10 +1232,6 @@ async def h_atlas_init_default(job: "Job", p: dict[str, Any]) -> None:
 HANDLERS: dict[str, Any] = {
     "atlas-init": h_atlas_init,
     "atlas-init-default": h_atlas_init_default,
-    "install-mcp": h_install_mcp,
-    "update-mcp": h_update_mcp,
-    "remove-mcp": h_remove_mcp,
-    "use-mcps": h_use_mcps,
     "install-skill": h_install_skill,
     "update-skill": h_update_skill,
     "remove-skill": h_remove_skill,
@@ -1414,7 +1246,6 @@ HANDLERS: dict[str, Any] = {
     "remove-workspace": h_remove_workspace,
     "set-active-workspace": h_set_active_workspace,
     "edit-workspace": h_edit_workspace,
-    "edit-mcp": h_edit_mcp,
     "edit-skill": h_edit_skill,
     "edit-spatial-db": h_edit_spatial_db,
     "edit-postgis": h_edit_postgis,
@@ -1448,10 +1279,6 @@ HANDLERS: dict[str, Any] = {
 TITLES: dict[str, str] = {
     "atlas-init": "Inicializar AtlasAI",
     "atlas-init-default": "Inicialización Rápida (Default)",
-    "install-mcp": "Instalar MCP",
-    "update-mcp": "Actualizar MCP",
-    "remove-mcp": "Eliminar MCP",
-    "use-mcps": "Activar MCPs",
     "install-skill": "Instalar skill",
     "update-skill": "Actualizar skill",
     "remove-skill": "Eliminar skill",
@@ -1466,7 +1293,6 @@ TITLES: dict[str, str] = {
     "remove-workspace": "Eliminar workspace",
     "set-active-workspace": "Activar workspace",
     "edit-workspace": "Editar workspace",
-    "edit-mcp": "Editar MCP",
     "edit-skill": "Editar skill",
     "edit-spatial-db": "Editar BD espacial",
     "edit-postgis": "Editar PostGIS",
@@ -1716,18 +1542,18 @@ class JobRunner:
 
 
 def state() -> dict[str, Any]:
+    from atlas_ai.gateway.discovery import discover_mcps
+
     config = AtlasConfig()
     return {
         "active_workspaces": config.get_active_workspaces(),
         "active_workspace": config.get_active_workspace(),
         "skills": [{"name": k, "path": v.get("path", ""), "active": v.get("active", True)}
                    for k, v in resources.list_skills(config).items()],
-        "mcps": [{"name": k, "path": v.get("path", ""), "entry": v.get("entry", ""),
-                  "active": v.get("active", True), "source": v.get("source", "")}
-                 for k, v in mcp_mgr.list_mcps(config).items()],
+        "mcps": [{"name": k, "path": v.get("path", ""), "entry": v.get("entry", ""), "active": True}
+                 for k, v in discover_mcps().items()],
         "obsidian": {"url": config.get_obsidian().get("url", ""),
                      "token_set": bool(config.get_obsidian().get("token", ""))},
-        "use_mcps": config.get_use_mcps(),
         "workspaces": [
             {"name": k, "path": v.get("path", ""), "counts": v.get("counts", {}),
              "scanned_at": v.get("scanned_at", ""), "active": bool(v.get("active", False)),
@@ -1751,7 +1577,6 @@ def state() -> dict[str, Any]:
             "uv": shutil.which("uv"),
             "graphify_bin": shutil.which("graphify"),
             "git": shutil.which("git"),
-            "mcp_dir": str(user_mcps_dir()),
         },
     }
 

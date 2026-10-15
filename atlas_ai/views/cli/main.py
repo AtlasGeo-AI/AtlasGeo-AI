@@ -50,7 +50,6 @@ from atlas_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_spatialite,
     _cmd_ui,
     _cmd_update,
-    _cmd_use,
     _cmd_workspace,
 )
 from atlas_ai.views.cli.parser import build_parser  # noqa: E402
@@ -67,7 +66,6 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "skill": _cmd_skill,
         "spatialite": _cmd_spatialite,
         "postgis": _cmd_postgis,
-        "use": _cmd_use,
         "graphify": _cmd_graphify,
         "add-workspace": _cmd_add_workspace,
         "list-workspaces": _cmd_list_workspaces,

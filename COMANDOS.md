@@ -108,57 +108,12 @@ atlas-ai setup --auto --target "C:\ruta\config.json"  # escribe en un archivo co
 
 ## 2. Gestión de MCPs (`mcp`)
 
-### `mcp add`
-Instala y registra un MCP desde GitHub o desde una ruta local.
-
-```bash
-atlas-ai mcp add https://github.com/usuario/repo
-atlas-ai mcp add https://github.com/usuario/repo --name miproceso --yes
-atlas-ai mcp add "C:\ruta\local\mcp"
-```
-
-- **`source`** (posicional): URL `https://github.com/...` o `/ruta/local`.
-- **`--name`**: nombre del MCP (default: derivado del origen).
-- **`--yes`**: auto-confirmar (instala dependencias, activa).
-- **`--allow-risky`**: instala aunque la revisión de seguridad detecte código de riesgo.
-- **Recarga automática**: tras `mcp add`, `mcp update`, `mcp remove` y `use mcp`, Atlas ejecuta `gateway reload` solo si hay un daemon vivo (no hay nada que hacer a mano). Un MCP copiado a mano en `~/.atlasai/mcps/` o un `atlas_config.json` editado se aplica con `atlas-ai gateway reload`.
-
 ### `mcp list`
-Muestra los MCPs de fábrica y los del usuario.
+Muestra los MCPs de fábrica.
 
 ```bash
 atlas-ai mcp list
 ```
-
-### `mcp remove`
-Des-registra un MCP y opcionalmente borra su carpeta.
-
-```bash
-atlas-ai mcp remove qgis
-```
-
-- **`name`** (posicional): nombre del MCP.
-
-### `mcp update`
-Actualiza el repositorio clonado del MCP (`git pull`).
-
-```bash
-atlas-ai mcp update qgis
-```
-
-- **`name`** (posicional): nombre del MCP.
-
-### `use`
-Activa MCPs en el gateway (determina a qué backends se conecta el LLM).
-
-```bash
-atlas-ai use mcp all                          # activa todos
-atlas-ai use mcp qgis obsidian                # activa solo qgis y obsidian
-```
-
-- **`resource`** (posicional): fijo `mcp`.
-- **`names`** (posicional, varios): nombres de MCPs o `all`.
-
 
 ### `mcp connect` / `mcp disconnect` / `mcp connections`
 Conecta el **MCP oficial de Supabase** a un cliente LLM sin editar archivos a mano: pegas el JSON de conexión que muestra la guía de Supabase para tu cliente y Atlas lo valida, lo agrega a la configuración de ese cliente (sin tocar el resto, con copia `.bak`) y lo guarda en `atlas_config.json` junto a tus demás conexiones.
@@ -518,9 +473,6 @@ atlas-ai init --default          # todo con valores por defecto (o 'atlas-ai ini
 atlas-ai detect
 atlas-ai mcp list
 atlas-ai skill list
-
-# 2. Activar backends
-atlas-ai use mcp all
 
 # 3. Registrar datos espaciales
 atlas-ai spatialite add atlas_spatial.sqlite --alias atlas

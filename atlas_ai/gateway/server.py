@@ -158,7 +158,7 @@ INSTRUCTIONS = (
     "RECARGA EN CALIENTE Y RUTAS FÍSICAS (no hace falta reiniciar Atlas):\n"
     "21) Cuando el usuario agregue un skill, MCP o edite atlas_config.json, usa atlas_reload "
     "para re-sincronizar los backends del gateway SIN reiniciarlo: arranca los MCPs nuevos "
-    "(atlas-ai mcp add o ~/.atlasai/mcps/), detiene los deshabilitados y reconecta los que "
+    "integrados que ya estén listos, detiene los deshabilitados y reconecta los que "
     "cambiaron. Las skills y las BDs espaciales/PostGIS/workspaces ya se releen solas en cada "
     "llamada (list_components, spatial_db_list, postgis_conn_list, workspace_list) y NO "
     "necesitan atlas_reload. Tras atlas_reload, abre una conversación nueva para que el "
