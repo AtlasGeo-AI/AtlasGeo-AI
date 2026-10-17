@@ -54,9 +54,9 @@
   color-scheme:dark;
 }
 
-/* Superficies que SIEMPRE son oscuras (visores 3D, lienzo del workflow, consola):
-   dentro de ellas los tokens vuelven a su valor oscuro aunque el panel sea claro. */
-.brain-stage,.lidar-stage,.flow-card,.console-wrap{
+/* Superficies que SIEMPRE son oscuras (solo la consola): dentro de ella los tokens vuelven a su valor oscuro aunque el
+   panel sea claro. El Cerebro, el Workflow y el visor LiDAR SIGUEN el tema (claro/oscuro). */
+.console-wrap{
   --ink:#e6e9ff; --muted:#a9afd2; --dim:#7d84aa;
   --brand:#a5a3ff; --brand2:#6bd8cb; --ok:#4cd697; --warn:#f2b255; --err:#ff8b8b;
   --line:rgba(170,175,235,.16); --card:#161a33; --card-low:#121530; --card-high:#1e2345; --card-highest:#292f5c;
@@ -297,8 +297,17 @@ td code,.alert-item code{background:var(--card-high);color:var(--ink);border-rad
   box-shadow:var(--shadow-lg);font-weight:500}
 .toast.err{border-color:color-mix(in srgb,var(--err) 50%,var(--line))}
 
-/* ---------- Workflow (lienzo oscuro en ambos temas) ---------- */
-.flow-card{background:radial-gradient(900px 380px at 18% 0%,rgba(76,110,245,.20),transparent 62%),
+/* ---------- Workflow (sigue el tema claro/oscuro) ---------- */
+/* Tokens del diagrama: claro por defecto, oscuro con [data-theme="dark"]. Todo el SVG los usa, asi el cambio de tema es inmediato. */
+:root{--f-card-a:#ffffff;--f-card-b:#eaf0ff;--f-hub-a:#ffffff;--f-hub-b:#d9ddff;--f-grid:rgba(79,70,229,.09);
+  --f-beam:#8b9ccd;--f-idle:#9fb0dc;--f-ring:rgba(79,70,229,.5);--f-run:#d98a00;--f-ok:#15874f;--f-fail:#d64545;
+  --f-badge:rgba(79,70,229,.07);--f-llm:#0891b2;--f-hubline:#6d5ef0}
+:root[data-theme="dark"]{--f-card-a:#1d2250;--f-card-b:#10142b;--f-hub-a:#33307a;--f-hub-b:#0f1230;--f-grid:rgba(157,140,255,.07);
+  --f-beam:#3b5a86;--f-idle:#4a5aa8;--f-ring:rgba(143,165,255,.55);--f-run:#ffba61;--f-ok:#4be277;--f-fail:#ff6b6b;
+  --f-badge:rgba(255,255,255,.04);--f-llm:#3dd9f5;--f-hubline:#9d8cff}
+.flow-card{background:radial-gradient(900px 380px at 18% 0%,rgba(79,70,229,.07),transparent 62%),
+  radial-gradient(700px 320px at 100% 100%,rgba(10,125,114,.06),transparent 60%),var(--card);border-color:var(--line)}
+:root[data-theme="dark"] .flow-card{background:radial-gradient(900px 380px at 18% 0%,rgba(76,110,245,.20),transparent 62%),
   radial-gradient(700px 320px at 100% 100%,rgba(79,209,191,.10),transparent 60%),#0e1424;border-color:rgba(160,175,225,.16)}
 .flow-head h3{color:var(--ink)}
 .flow-live{color:var(--ok)}
@@ -311,17 +320,26 @@ td code,.alert-item code{background:var(--card-high);color:var(--ink);border-rad
 .flow-tools{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:-2px 0 4px}
 .flow-tools button{font-size:12px;padding:6px 12px}
 .flow-hint{color:var(--dim);font:500 11px var(--body);margin-right:auto}
-.flow-hub-ring{stroke:rgba(143,165,255,.55)}
+.flow-hub-ring{stroke:var(--f-ring)}
 .flow-hub-halo{fill:var(--brand)}
 .fnode-card{fill:url(#fcard);stroke:var(--st,#3b4a86)}
-.fnode.idle{--st:#4a5aa8}
+.fnode.idle{--st:var(--f-idle)}.fnode.run{--st:var(--f-run)}.fnode.ok{--st:var(--f-ok)}.fnode.fail{--st:var(--f-fail)}
+.flow-beam{stroke:var(--f-beam)}
+.fnode-badge{fill:var(--f-badge)}
+.fnode .flow-glyph{stroke:var(--accv,var(--acc))}
+:root:not([data-theme="dark"]) .fnode{--accv:color-mix(in srgb,var(--acc) 66%,#10162e)}   /* acentos mas oscuros para leerse sobre claro */
+.fnode-badge.has-icon{fill:#ffffff;stroke-opacity:.35}
 
 /* ---------- Visores 3D / cerebro ---------- */
 .brain-stage,.lidar-stage{background:#0a0f1d;border-color:var(--line);border-radius:var(--r)}
-.brain-stats,.brain-search,.brain-chip{background:rgba(10,15,29,.78);backdrop-filter:blur(8px)}
+.brain-stage{background:#f6f8ff}
+:root[data-theme="dark"] .brain-stage{background:#0a0f1d}
+.lidar-stage{background:#eef2fc}   /* = fondo del canvas (lidar3d.js) para que no se note el marco */
+:root[data-theme="dark"] .lidar-stage{background:#060e20}
+.brain-stats,.brain-search,.brain-chip{background:color-mix(in srgb,var(--card) 92%,transparent)}   /* sin backdrop-filter: re-desenfocaba el canvas en cada fotograma */
 .brain-tags span,.brain-link,.brain-body{background:var(--card-low);border-color:var(--line)}
 .brain-badge{color:#06131c}
-.lidar-stagebar,.lchip2{background:rgba(10,15,29,.85);border-color:rgba(143,165,255,.4)}
+.lidar-stagebar,.lchip2{background:color-mix(in srgb,var(--card) 90%,transparent);border-color:var(--line)}
 .lidar-tools{background:var(--card);border-color:var(--line);border-radius:var(--r);box-shadow:var(--shadow-sm)}
 .lbtn{background:var(--card-low);border-radius:10px}
 .lbtn:hover:not(:disabled){background:var(--brand-soft);color:var(--brand);border-color:var(--brand)}

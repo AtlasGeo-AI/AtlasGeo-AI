@@ -52,6 +52,13 @@ function lidarHeightRamp() {
 }
 const LIDAR_RAMP = lidarHeightRamp();
 
+// El marco del visor sigue el tema claro/oscuro (data-theme en <html>; claro por defecto). `bg` es el fondo del canvas (RGB).
+const LIDAR_THEMES = {
+  dark:  { bg: [6, 14, 32],     cBg: 'rgba(6,14,32,0.65)',     cLine: 'rgba(154,164,178,0.7)', cArm: 'rgba(154,164,178,0.8)', cE: '#c9d1dc' },
+  light: { bg: [238, 242, 252], cBg: 'rgba(255,255,255,0.8)',  cLine: 'rgba(70,84,120,0.55)',  cArm: 'rgba(70,84,120,0.8)',   cE: '#33405f' },
+};
+const lidarPalette = () => (document.documentElement.getAttribute('data-theme') === 'dark' ? LIDAR_THEMES.dark : LIDAR_THEMES.light);
+
 class LidarViewer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -64,10 +71,12 @@ class LidarViewer {
     this.data = null;
     this.classRgb = {};
     this.raf = requestAnimationFrame(this.loop.bind(this));
+    this.themeObs = new MutationObserver(() => { this.dirty = true; });
+    this.themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     this.bind();
   }
 
-  destroy() { cancelAnimationFrame(this.raf); this.ro && this.ro.disconnect(); }
+  destroy() { cancelAnimationFrame(this.raf); this.ro && this.ro.disconnect(); this.themeObs && this.themeObs.disconnect(); }
 
   bind() {
     const c = this.canvas, cam = lidarGlobal.cam;
@@ -151,21 +160,22 @@ class LidarViewer {
     };
     const n = dir(-Math.sin(cam.yaw), Math.cos(cam.yaw) * sp);
     const e = dir(Math.cos(cam.yaw), Math.sin(cam.yaw) * sp);
+    const pal = lidarPalette();
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(6,14,32,0.65)'; ctx.fill();
-    ctx.lineWidth = 1.5 * k; ctx.strokeStyle = 'rgba(154,164,178,0.7)'; ctx.stroke();
+    ctx.fillStyle = pal.cBg; ctx.fill();
+    ctx.lineWidth = 1.5 * k; ctx.strokeStyle = pal.cLine; ctx.stroke();
     ctx.lineCap = 'round'; ctx.font = `bold ${Math.round(12 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const arm = (v, len, col, w) => {
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + v[0] * len * Math.max(v[2], 0.3), y + v[1] * len * Math.max(v[2], 0.3));
       ctx.strokeStyle = col; ctx.lineWidth = w * k; ctx.stroke();
     };
-    arm([-n[0], -n[1], n[2]], r * 0.55, 'rgba(154,164,178,0.8)', 2);                 // sur
-    arm(e, r * 0.6, 'rgba(154,164,178,0.8)', 2);                                      // este
+    arm([-n[0], -n[1], n[2]], r * 0.55, pal.cArm, 2);                 // sur
+    arm(e, r * 0.6, pal.cArm, 2);                                      // este
     arm(n, r * 0.7, '#ff4d4d', 3.5);                                                  // norte
     const m = Math.max(n[2], 0.3);
     ctx.fillStyle = '#ff4d4d'; ctx.fillText('N', x + n[0] * (r * 0.7 * m + 8 * k), y + n[1] * (r * 0.7 * m + 8 * k));
-    ctx.fillStyle = '#c9d1dc'; ctx.fillText('E', x + e[0] * (r * 0.6 * Math.max(e[2], 0.3) + 8 * k), y + e[1] * (r * 0.6 * Math.max(e[2], 0.3) + 8 * k));
+    ctx.fillStyle = pal.cE; ctx.fillText('E', x + e[0] * (r * 0.6 * Math.max(e[2], 0.3) + 8 * k), y + e[1] * (r * 0.6 * Math.max(e[2], 0.3) + 8 * k));
     ctx.restore();
   }
 
@@ -196,7 +206,8 @@ class LidarViewer {
     const { canvas, ctx, img, zbuf } = this;
     const W = canvas.width, H = canvas.height;
     const buf = img.data;
-    for (let i = 0; i < buf.length; i += 4) { buf[i] = 6; buf[i + 1] = 14; buf[i + 2] = 32; buf[i + 3] = 255; }
+    const bg = lidarPalette().bg;
+    for (let i = 0; i < buf.length; i += 4) { buf[i] = bg[0]; buf[i + 1] = bg[1]; buf[i + 2] = bg[2]; buf[i + 3] = 255; }
     if (!this.data) { ctx.putImageData(img, 0, 0); return; }
     zbuf.fill(1e9);
     const cam = lidarGlobal.cam, zx = lidarGlobal.zx * this.sz;

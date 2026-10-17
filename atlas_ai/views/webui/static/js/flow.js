@@ -9,7 +9,8 @@
  * ========================================================================== */
 'use strict';
 
-const FLOW_COLORS = { idle: '#5b7aa6', run: '#ffba61', ok: '#4be277', fail: '#ff6b6b', down: '#6b7280' };
+// variables CSS (definidas por tema en theme.css): el diagrama cambia de claro a oscuro al instante
+const FLOW_COLORS = { idle: 'var(--f-idle)', run: 'var(--f-run)', ok: 'var(--f-ok)', fail: 'var(--f-fail)', down: '#6b7280' };
 
 // Glifos 24x24 (trazos) por tipo de MCP.
 const FLOW_GLYPHS = {
@@ -51,6 +52,18 @@ class FlowView {
     this.seen = null;            // firmas de actividad ya animadas
     this.state = {};             // server -> estado pintado
     this.timers = new Set();
+    this.icons = null;           // iconos que puso el usuario en static/img/mcp (nombre -> url); null = aun sin cargar
+  }
+
+  iconFor(name) {
+    const ic = this.icons || {}, k = String(name).toLowerCase();
+    return ic[k] || ic[k.replace(/^_+|_+$/g, '')] || null;
+  }
+
+  async loadIcons() {
+    this.icons = {};
+    try { this.icons = (await api('/api/flow/icons')) || {}; } catch (e) { return; }
+    if (Object.keys(this.icons).length && this.names && this.names.length) this.build(this.names, null);   // reconstruye con los iconos
   }
 
   destroy() { this.timers.forEach(clearTimeout); this.timers.clear(); }
@@ -132,9 +145,9 @@ class FlowView {
       <defs>
         <filter id="fglow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
         <filter id="fsoft" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="9"/></filter>
-        <linearGradient id="fcard" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d2250"/><stop offset="1" stop-color="#10142b"/></linearGradient>
-        <radialGradient id="fhub" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#33307a"/><stop offset="1" stop-color="#0f1230"/></radialGradient>
-        <pattern id="fgrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="rgba(157,140,255,.07)" stroke-width="1"/></pattern>
+        <linearGradient id="fcard" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--f-card-a)"/><stop offset="1" style="stop-color:var(--f-card-b)"/></linearGradient>
+        <radialGradient id="fhub" cx=".5" cy=".5" r=".5"><stop offset="0" style="stop-color:var(--f-hub-a)"/><stop offset="1" style="stop-color:var(--f-hub-b)"/></radialGradient>
+        <pattern id="fgrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" style="stroke:var(--f-grid)" stroke-width="1"/></pattern>
       </defs>`;
     let fx = `<rect width="${W}" height="${H}" fill="url(#fgrid)"/>`;   // capa inferior: lo que anima sin parar
     let body = '';                                                          // capa superior: tarjetas (estaticas)
@@ -150,8 +163,8 @@ class FlowView {
     // LLM
     body += `<g class="flow-llm fdrag" data-drag="__llm__" transform="translate(${g.llm.x},${g.llm.y})">
       <circle r="46" class="flow-llm-halo" filter="url(#fsoft)"/>
-      <circle r="40" fill="url(#fhub)" stroke="#3dd9f5" stroke-width="2"/>
-      <g transform="translate(-14,-22) scale(1.15)" class="flow-glyph" stroke="#3dd9f5">${FLOW_GLYPHS.llm}</g>
+      <circle r="40" fill="url(#fhub)" style="stroke:var(--f-llm)" stroke-width="2"/>
+      <g transform="translate(-14,-22) scale(1.15)" class="flow-glyph" style="stroke:var(--f-llm)">${FLOW_GLYPHS.llm}</g>
       <text y="30" text-anchor="middle" class="flow-t1">LLM</text></g>`;
 
     // Gateway (hexágono con anillo giratorio)
@@ -159,19 +172,20 @@ class FlowView {
     body += `<g class="flow-hub fdrag" data-drag="__hub__" transform="translate(${g.hub.x},${g.hub.y})">
       <polygon points="${hex(66)}" class="flow-hub-halo" filter="url(#fsoft)"/>
       <polygon points="${hex(70)}" class="flow-hub-ring"/>
-      <polygon points="${hex(58)}" fill="url(#fhub)" stroke="#9d8cff" stroke-width="2.2"/>
+      <polygon points="${hex(58)}" fill="url(#fhub)" style="stroke:var(--f-hubline)" stroke-width="2.2"/>
       <text y="-4" text-anchor="middle" class="flow-t1">GATEWAY</text>
       <text y="14" text-anchor="middle" class="flow-t3" id="flow-hub-sub">Atlas</text></g>`;
 
     // MCP
     names.forEach((name, i) => {
-      const n = nodes[name], kind = flowKind(name), accent = FLOW_ACCENT[kind];
+      const n = nodes[name], kind = flowKind(name), accent = FLOW_ACCENT[kind], icon = this.iconFor(name);
       const enter = entering && entering.has(name) ? ' enter' : '';
       body += `<g class="fnode idle fdrag${enter}" data-drag="${esc(name)}" id="n-${i}" transform="translate(${n.x},${n.y})" style="--acc:${accent}">
         <rect width="${cardW}" height="${cardH}" rx="14" class="fnode-halo" filter="url(#fsoft)"/>
         <rect width="${cardW}" height="${cardH}" rx="14" class="fnode-card"/>
-        <rect x="10" y="10" width="38" height="38" rx="10" class="fnode-badge"/>
-        <g transform="translate(17,17) scale(.88)" class="flow-glyph" stroke="${accent}">${FLOW_GLYPHS[kind]}</g>
+        ${icon ? `<rect x="10" y="10" width="38" height="38" rx="10" class="fnode-badge has-icon"/>
+        <image href="${esc(icon)}" x="15" y="15" width="28" height="28" preserveAspectRatio="xMidYMid meet"/>` : `<rect x="10" y="10" width="38" height="38" rx="10" class="fnode-badge"/>
+        <g transform="translate(17,17) scale(.88)" class="flow-glyph" stroke="${accent}">${FLOW_GLYPHS[kind]}</g>`}
         <text x="60" y="26" class="flow-t1 fnode-name">${esc(this.label(name))}</text>
         <text x="60" y="44" class="flow-t3 fnode-sub" id="ns-${i}">…</text>
         <circle cx="${cardW - 16}" cy="16" r="4.5" class="fnode-led"/></g>`;
@@ -251,7 +265,7 @@ class FlowView {
     const layer = this.q('#flow-shots');
     pathIds.forEach((pid, idx) => {
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      c.setAttribute('r', '6'); c.setAttribute('fill', color); c.setAttribute('filter', 'url(#fglow)');
+      c.setAttribute('r', '6'); c.style.fill = color; c.setAttribute('filter', 'url(#fglow)');
       c.setAttribute('class', 'flow-pk shot'); c.style.visibility = 'hidden';
       const m = document.createElementNS('http://www.w3.org/2000/svg', 'animateMotion');
       m.setAttribute('dur', delayStep + 's'); m.setAttribute('begin', 'indefinite'); m.setAttribute('fill', 'freeze');
@@ -267,6 +281,7 @@ class FlowView {
   qa(sel) { return this.box.querySelectorAll(sel); }
 
   update(d) {
+    if (this.icons === null) this.loadIcons();
     const names = Object.keys(d.backends || {}).sort();
     if (!names.length) { this.box.innerHTML = ''; this.key = ''; return; }
     const key = names.join('|');

@@ -813,3 +813,19 @@ def test_documentos_modo_destilar_va_al_cerebro_de_aprendizaje(tmp_path, monkeyp
     res = r.json()["results"][0]
     assert res["ok"] and res["destino"] == "destilado" and res["layer"] == "learning"
     assert "0.5 m" in res["preview"] and "Gracias a todos" not in res["preview"]
+
+
+def test_iconos_de_mcp_se_listan_por_nombre_de_archivo(tmp_path, monkeypatch):
+    """El usuario copia qgis.svg etc. en static/img/mcp y el diagrama del Workflow los usa; lo demas se ignora."""
+    from fastapi.testclient import TestClient
+
+    from atlas_ai.views.webui import server
+
+    carpeta = tmp_path / "img" / "mcp"
+    carpeta.mkdir(parents=True)
+    for nombre in ("QGIS.svg", "arcgispro.png", "README.md", "raro nombre.svg", "notas.txt"):
+        (carpeta / nombre).write_text("x", encoding="utf-8")
+    monkeypatch.setattr(server, "STATIC_DIR", tmp_path)
+    res = TestClient(server.app).get("/api/flow/icons")
+    assert res.status_code == 200
+    assert res.json() == {"qgis": "/static/img/mcp/QGIS.svg", "arcgispro": "/static/img/mcp/arcgispro.png"}

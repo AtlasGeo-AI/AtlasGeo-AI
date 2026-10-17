@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil  # noqa: F401  (los tests parchean server.shutil.which)
 import sys
 import warnings
@@ -118,6 +119,21 @@ async def api_telemetry() -> JSONResponse:
     """Telemetría ligera del sistema (CPU, memoria, nodos) para el topbar.
     Sin dependencias externas: usa stdlib (os/ctypes) si psutil no está."""
     return JSONResponse(_telemetry())
+
+
+_ICON_EXT = (".svg", ".png", ".webp", ".jpg", ".jpeg")
+
+
+@app.get("/api/flow/icons")
+async def api_flow_icons() -> JSONResponse:
+    """Iconos de los MCP que el usuario puso en static/img/mcp/ (nombre del archivo = nombre del backend)."""
+    out: dict[str, str] = {}
+    folder = STATIC_DIR / "img" / "mcp"
+    if folder.is_dir():
+        for f in sorted(folder.iterdir()):
+            if f.is_file() and f.suffix.lower() in _ICON_EXT and re.fullmatch(r"[A-Za-z0-9_.-]+", f.name):
+                out[f.stem.lower()] = f"/static/img/mcp/{f.name}"
+    return JSONResponse(out)
 
 
 @app.get("/api/gateway/activity")

@@ -417,8 +417,8 @@ body.console-open main{padding-bottom:340px}
 .flow-llm.busy .flow-llm-halo{opacity:.4;animation:flowBreath 1.4s steps(8) infinite}
 .flow-hub-halo{fill:var(--brand);opacity:.14}
 .flow-hub.busy .flow-hub-halo{opacity:.4;animation:flowBreath 1.2s steps(8) infinite}
-.flow-hub-ring{fill:none;stroke:rgba(157,140,255,.45);stroke-width:1.5;stroke-dasharray:14 10;transform-box:fill-box;transform-origin:center;animation:flowSpin 22s steps(110) infinite}
-.flow-hub.busy .flow-hub-ring{stroke:var(--warn);animation-duration:5s;animation-timing-function:steps(100)}
+.flow-hub-ring{fill:none;stroke:rgba(157,140,255,.45);stroke-width:1.5;stroke-dasharray:14 10;transform-box:fill-box;transform-origin:center;animation:flowSpin 8s steps(80) infinite}
+.flow-hub.busy .flow-hub-ring{stroke:var(--warn);animation-duration:2.2s;animation-timing-function:steps(44)}
 .fnode-card{fill:url(#fcard);stroke:var(--st,#2a3a5c);stroke-width:1.6;transition:stroke .3s}
 .fnode-halo{fill:var(--st,#2a3a5c);opacity:.0;transition:opacity .3s}
 .fnode-badge{fill:rgba(255,255,255,.04);stroke:var(--acc);stroke-opacity:.5}
