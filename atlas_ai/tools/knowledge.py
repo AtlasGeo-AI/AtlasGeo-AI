@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: cli_knowledge
 # DESCRIPTION: Gestion de los DOS cerebros de AtlasAI (Fase 2).
-#   Cerebro BASE  -> obsidian/AtlasAI/ (boveda Obsidian, conocimiento del
+#   Cerebro BASE  -> grafo atlas_ai/brain_base/*.jsonl (conocimiento del
 #                    desarrollador, versionado en el repo).
 #   Cerebro APRENDIZAJE -> ~/.atlasai/brain_learning/ (conocimiento del usuario,
 #                    NO versionado).
@@ -39,8 +39,7 @@ LEARNING_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("docs", "Documentos ingeridos (MarkItDown) y síntesis de conocimiento"),
 )
 
-# Subcarpetas del cerebro BASE (conocimiento del desarrollador). Usan la
-# estructura de la bóveda Obsidian (obsidian/AtlasAI).
+# Subcarpetas de los archivos auxiliares del cerebro BASE (en el perfil, no en el repo).
 BASE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("Scripts", "Scripts validados en desarrollo y versionados"),
     ("Memoria", "Lecciones aprendidas y errores frecuentes del desarrollador"),
@@ -154,25 +153,6 @@ def _brain_index(brain: str) -> Path:
     return _brain_subdirs(brain)["scripts"] / "_indice_scripts.json"
 
 
-def _ensure_brain_obsidian_config() -> dict[str, Any]:
-    """Clona el .obsidian del cerebro BASE al cerebro de APRENDIZAJE.
-
-    El .obsidian (config del cliente Obsidian + plugins) viaja incrustado en el
-    paquete (atlas_ai/obsidian/.obsidian) gracias al build hook, o vive en el
-    repo en desarrollo (obsidian/.obsidian). Al asegurar el cerebro de
-    APRENDIZAJE lo copiamos a ~/.atlasai/brain_learning/.obsidian para que
-    Obsidian abra ese cerebro como vault con todos sus plugins.
-    """
-    target = brain_learning_dir() / ".obsidian"
-    if target.exists():
-        return {"estado": "ya_existia", "ruta": str(target)}
-    source = builtin_knowledge_dir().parent / ".obsidian"
-    if not source.is_dir():
-        return {"estado": "sin_origen", "origen": str(source)}
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, target)
-    return {"estado": "clonado", "ruta": str(target), "origen": str(source)}
-
 
 def ensure_brains(*, include_base: bool = True) -> dict[str, Any]:
     """Asegura la estructura de ambos cerebros. Devuelve un reporte.
@@ -211,8 +191,6 @@ def ensure_brains(*, include_base: bool = True) -> dict[str, Any]:
             "solo_lectura": False,
         }
 
-    # Obsidian: clona el .obsidian (plugins) del cerebro BASE al APRENDIZAJE.
-    obsidian_cfg = _ensure_brain_obsidian_config()
     return {
         "base": brains["base"],
         "learning": brains["learning"],
@@ -220,7 +198,6 @@ def ensure_brains(*, include_base: bool = True) -> dict[str, Any]:
         "learning_subdirs": {n: str(brain_learning_dir() / n) for n, _ in LEARNING_SUBDIRS},
         "modo": mode,
         "created": created,
-        "obsidian": obsidian_cfg,
     }
 
 
@@ -359,7 +336,7 @@ _IMPORT_MAX_TOTAL = 1024 * 1024 * 1024
 def import_brain(src: str | Path) -> dict[str, Any]:
     """Importa un cerebro BASE entrenado (.zip) a este entorno.
 
-    Fusiona sobre lo existente en obsidian/AtlasAI/ sin borrar nada.
+    Fusiona sobre lo existente sin borrar nada.
     En producción ese BASE queda como base de solo lectura.
     """
     src = Path(src).expanduser()

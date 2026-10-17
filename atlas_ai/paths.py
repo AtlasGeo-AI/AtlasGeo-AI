@@ -200,31 +200,13 @@ def obsidian_vault_dir() -> Path:
     return brain_learning_dir()
 
 
-def embedded_brain_dir() -> Path:
-    """Cerebro BASE incrustado en el wheel (producción, SOLO LECTURA).
-
-    Con `uv build` el conocimiento de obsidian/AtlasAI se empaqueta dentro del
-    paquete (atlas_ai/obsidian/AtlasAI) mediante el build hook de hatch. En
-    runtime se resuelve con importlib.resources para leerlo desde site-packages
-    (los wheels se instalan descomprimidos, así que devuelve un Path real).
-    """
-    try:
-        from importlib.resources import files
-
-        return Path(files("atlas_ai").joinpath("obsidian", "AtlasAI"))
-    except Exception:  # noqa: BLE001
-        return repo_root() / "atlas_ai" / "obsidian" / "AtlasAI"
-
-
 def builtin_knowledge_dir() -> Path:
     """Archivos auxiliares del cerebro BASE (el conocimiento en sí es el grafo atlas_ai/brain_base/*.jsonl).
 
-    En desarrollo viven en el perfil (~/.atlasai/brain_base_dev), NO en el repo: obsidian/ ya no es el almacén del
-    BASE. En producción (paquete instalado) es la copia INCRUSTADA en el wheel (solo lectura).
+    Viven en el perfil (~/.atlasai/brain_base_dev), NUNCA en el repo ni dentro del paquete: el proyecto se compila y
+    se distribuye sin carpetas de datos.
     """
-    if is_development_repo():
-        return user_home() / "brain_base_dev"
-    return embedded_brain_dir()
+    return user_home() / "brain_base_dev"
 
 
 def ensure_user_environment() -> dict[str, Any]:

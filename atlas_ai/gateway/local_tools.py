@@ -223,7 +223,7 @@ def _persist_script(
     description = contract.get("DESCRIPTION") or f"Script '{script_id}' validado en el sandbox ({server})."
 
     # Cerebro de escritura según el modo: en development se guarda en el BASE
-    # (obsidian/AtlasAI/Scripts/), en production en el APRENDIZAJE
+    # (archivos auxiliares en ~/.atlasai/brain_base_dev), en production en el APRENDIZAJE
     # (~/.atlasai/brain_learning/scripts/). El gateway registra cada script
     # validado en el índice del cerebro correspondiente.
     try:

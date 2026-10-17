@@ -43,7 +43,6 @@ def test_init_no_toca_el_cerebro_base(tmp_path, monkeypatch):
     monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
     monkeypatch.setattr(knowledge, "brain_learning_dir", lambda: learning)
     monkeypatch.setattr(knowledge, "get_mode", lambda: "development")
-    monkeypatch.setattr(knowledge, "_ensure_brain_obsidian_config", lambda: {"estado": "omitido"})
     rep = knowledge.ensure_brains(include_base=False)
     assert not base.exists()
     assert learning.exists() and rep["base"]["solo_lectura"] is True

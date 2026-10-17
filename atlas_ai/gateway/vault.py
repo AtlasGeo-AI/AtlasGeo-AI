@@ -66,7 +66,7 @@ class VaultManager:
     def _key_parts(self, key: str) -> tuple[str, ...]:
         if self._is_learning_vault():
             return (key.lower(),)
-        # Bóveda de desarrollo del repo (obsidian/AtlasAI/...)
+        # Bóveda personalizada (vault_path del config): estructura AtlasAI/<Seccion>
         sub_name = {"logs": "Logs", "scripts": "Scripts", "memoria": "Memoria", "docs": "Docs"}.get(key, key.capitalize())
         return ("AtlasAI", sub_name)
 

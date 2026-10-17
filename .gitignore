@@ -26,16 +26,12 @@ graphify-out/
 __pycache__/
 *.pyc
 
-# Staging del cerebro BASE incrustado en el wheel (build hook de hatch)
-build_embed/
-atlas_ai/obsidian/
 
 logs/*
 !logs/.gitkeep
 
-# Bóveda Obsidian (obsidian/) — cerebro BASE versionado; solo Logs (bitácora) es runtime
-obsidian/AtlasAI/Logs/*
-!obsidian/AtlasAI/Logs/_indice_logs.md
+# Obsidian ya no es el cerebro de Atlas (el BASE es el grafo atlas_ai/brain_base): esta carpeta no debe existir en el repo
+/obsidian/
 
 # Memoria temporal de workspaces (catálogos escaneados, runtime)
 workspace_index/*
