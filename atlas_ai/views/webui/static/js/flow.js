@@ -86,7 +86,7 @@ class FlowView {
     return { go: `M${a} L${b}`, back: `M${b} L${a}` };
   }
   applyPaths(name) {
-    const set = (id, d) => { const el = this.svg.querySelector('#' + id); if (el) el.setAttribute('d', d); };
+    const set = (id, d) => { const el = this.q('#' + id); if (el) el.setAttribute('d', d); };
     if (name === undefined) {            // todo (se movio el hub)
       const l = this.llmPaths(); set('e-lg', l.go); set('e-gl', l.back);
       this.names.forEach((nm, i) => { const q = this.linkPaths(nm); set('e-g-' + i, q.out); set('e-b-' + i, q.back); });
@@ -136,14 +136,15 @@ class FlowView {
         <radialGradient id="fhub" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#33307a"/><stop offset="1" stop-color="#0f1230"/></radialGradient>
         <pattern id="fgrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="rgba(157,140,255,.07)" stroke-width="1"/></pattern>
       </defs>`;
-    let body = `<rect width="${W}" height="${H}" fill="url(#fgrid)"/>`;
+    let fx = `<rect width="${W}" height="${H}" fill="url(#fgrid)"/>`;   // capa inferior: lo que anima sin parar
+    let body = '';                                                          // capa superior: tarjetas (estaticas)
 
     // enlaces (visibles + rutas invisibles de vuelta para los paquetes)
     const lp = this.llmPaths();
-    body += `<path id="e-lg" d="${lp.go}" class="flow-beam" data-edge="llm"/><path id="e-gl" d="${lp.back}" fill="none" stroke="none"/>`;
+    fx += `<path id="e-lg" d="${lp.go}" class="flow-beam" data-edge="llm"/><path id="e-gl" d="${lp.back}" fill="none" stroke="none"/>`;
     names.forEach((name, i) => {
       const q = this.linkPaths(name);
-      body += `<path id="e-g-${i}" d="${q.out}" class="flow-beam" data-edge="${i}"/><path id="e-b-${i}" d="${q.back}" fill="none" stroke="none"/>`;
+      fx += `<path id="e-g-${i}" d="${q.out}" class="flow-beam" data-edge="${i}"/><path id="e-b-${i}" d="${q.back}" fill="none" stroke="none"/>`;
     });
 
     // LLM
@@ -187,9 +188,12 @@ class FlowView {
     this.box.innerHTML =
       `<div class="flow-tools"><span class="flow-hint">Arrastra cualquier nodo · un MCP nuevo aparece solo</span>` +
       `<button class="ghost sm" data-flow="reset" title="Volver a la disposición automática">Reordenar</button></div>` +
-      `<svg viewBox="0 0 ${W} ${H}" class="flow-svg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo LLM, gateway y MCP">${defs}${body}${streams}</svg>` +
+      `<div class="flow-stack">` +
+      `<svg viewBox="0 0 ${W} ${H}" class="flow-svg flow-fx" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${defs}${fx}${streams}</svg>` +
+      `<svg viewBox="0 0 ${W} ${H}" class="flow-svg flow-cards" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo LLM, gateway y MCP">${body}</svg></div>` +
       `<div class="flow-legend"><span><i style="background:${FLOW_COLORS.run}"></i>ejecutando</span><span><i style="background:${FLOW_COLORS.ok}"></i>respuesta ok</span><span><i style="background:${FLOW_COLORS.fail}"></i>error</span><span><i style="background:${FLOW_COLORS.down}"></i>caído</span></div>`;
-    this.svg = this.box.querySelector('svg');
+    this.svg = this.box.querySelector('.flow-cards');    // la capa superior recibe el mouse (arrastre)
+    this.fx = this.box.querySelector('.flow-fx');
     this.names = names;
     this.state = {};
     this.bindDrag();
@@ -244,7 +248,7 @@ class FlowView {
   }
 
   shot(pathIds, color, delayStep = 0.95) {
-    const layer = this.svg.querySelector('#flow-shots');
+    const layer = this.q('#flow-shots');
     pathIds.forEach((pid, idx) => {
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       c.setAttribute('r', '6'); c.setAttribute('fill', color); c.setAttribute('filter', 'url(#fglow)');
@@ -258,6 +262,9 @@ class FlowView {
       this.timers.add(t1); this.timers.add(t2);
     });
   }
+
+  q(sel) { return this.box.querySelector(sel); }
+  qa(sel) { return this.box.querySelectorAll(sel); }
 
   update(d) {
     const names = Object.keys(d.backends || {}).sort();
@@ -302,9 +309,9 @@ class FlowView {
       let st = (info.status === 'down' || info.status === 'unconfigured') ? 'down' : (run ? 'run' : (fl && fl.until > now ? fl.state : 'idle'));
       if (run) anyRun = true;
       totalCalls += (info.calls && info.calls.total) || 0;
-      const g = this.svg.querySelector('#n-' + i);
+      const g = this.q('#n-' + i);
       if (g && this.state[name] !== st) { g.classList.remove('idle', 'run', 'ok', 'fail', 'down'); g.classList.add(st); this.state[name] = st; }
-      const sub = this.svg.querySelector('#ns-' + i);
+      const sub = this.q('#ns-' + i);
       if (sub) {
         let txt;
         if (run) txt = `${run[0].tool}${run.length > 1 ? ' +' + (run.length - 1) : ''} · ${Math.round(run[0].elapsed_s)}s`;
@@ -314,18 +321,18 @@ class FlowView {
         else txt = `${info.tools || 0} tools` + (info.calls ? ` · ${info.calls.total} llamadas` : '');
         if (sub.textContent !== txt) sub.textContent = txt;
       }
-      const edge = this.svg.querySelector(`#e-g-${i}`);
+      const edge = this.q(`#e-g-${i}`);
       if (edge) edge.setAttribute('class', 'flow-beam ' + st);
-      this.svg.querySelectorAll(`[data-s="${i}"]`).forEach(c => { c.style.display = run ? '' : 'none'; });
+      this.qa(`[data-s="${i}"]`).forEach(c => { c.style.display = run ? '' : 'none'; });
     });
-    this.svg.querySelectorAll('[data-s="llm"]').forEach(c => { c.style.display = anyRun ? '' : 'none'; });
-    const lg = this.svg.querySelector('#e-lg');
+    this.qa('[data-s="llm"]').forEach(c => { c.style.display = anyRun ? '' : 'none'; });
+    const lg = this.q('#e-lg');
     if (lg) lg.setAttribute('class', 'flow-beam ' + (anyRun ? 'run' : 'idle'));
-    const hub = this.svg.querySelector('.flow-hub');
+    const hub = this.q('.flow-hub');
     if (hub) hub.classList.toggle('busy', anyRun);
-    const llm = this.svg.querySelector('.flow-llm');
+    const llm = this.q('.flow-llm');
     if (llm) llm.classList.toggle('busy', anyRun);
-    const hs = this.svg.querySelector('#flow-hub-sub');
+    const hs = this.q('#flow-hub-sub');
     if (hs) hs.textContent = anyRun ? 'activo' : (totalCalls ? totalCalls + ' llamadas' : 'listo');
   }
 }

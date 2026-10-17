@@ -32,9 +32,29 @@ function brainLoadLib() {
   });
 }
 
+// three.js dibuja a 60 fps aunque nada cambie (~27% de la GPU Intel). Se pausa cuando el layout se asienta y nadie
+// interactua; se reanuda con el mouse, con datos nuevos, al orbitar o al filtrar.
+function brainWake(st, hold = 2500) {
+  if (!st || brainState !== st) return;
+  if (st.paused) { st.paused = false; try { st.graph.resumeAnimation(); } catch (e) { /* noop */ } }
+  clearTimeout(st.idleTimer);
+  st.idleTimer = setTimeout(() => brainSettle(st), hold);
+}
+
+function brainSettle(st) {
+  if (!st || brainState !== st || st.paused || st.orbit || st.engineRunning) return;   // el motor avisa al terminar
+  const now = Date.now();
+  for (const t of st.flash.values()) {
+    if (now - t < 4300) { st.idleTimer = setTimeout(() => brainSettle(st), 800); return; }   // destello en curso
+  }
+  st.paused = true;
+  try { st.graph.pauseAnimation(); } catch (e) { /* noop */ }
+}
+
 function stopBrainView() {
   brainTok++;
   if (!brainState) return;
+  clearTimeout(brainState.idleTimer);
   clearInterval(brainState.timer);
   clearInterval(brainState.flashTimer);
   if (brainState.resizeObs) brainState.resizeObs.disconnect();
@@ -118,17 +138,25 @@ async function startBrainView() {
     .linkDirectionalParticleSpeed(0.012)
     .linkDirectionalParticleWidth(2)
     .d3VelocityDecay(0.35)
-    .onNodeClick(n => brainSelect(n));
+    .warmupTicks(160)                  // el layout se calcula ANTES de dibujar (sin GPU) y no se ve 15 s de simulacion en vivo
+    .cooldownTicks(140)                // y el asentamiento visible dura ~2 s en vez de ~15 s
+    .onEngineTick(() => { st.engineRunning = true; })
+    .onEngineStop(() => { st.engineRunning = false; brainWake(st, 600); })
+    .onNodeClick(n => { brainWake(st); brainSelect(n); });
 
   st.graph = graph;
   graph.graphData(brainGraphData(st));
-  const resize = () => { graph.width(box.clientWidth).height(box.clientHeight); };
+  const resize = () => { graph.width(box.clientWidth).height(box.clientHeight); brainWake(st); };
   resize();
   st.resizeObs = new ResizeObserver(resize);
   st.resizeObs.observe(box);
   graph.cameraPosition({ x: 0, y: 0, z: 260 });
 
   brainState = st;
+  let lastWake = 0;
+  const wake = () => { const t = Date.now(); if (st.paused || t - lastWake > 300) { lastWake = t; brainWake(st); } };
+  ['pointermove', 'pointerdown', 'wheel', 'touchstart'].forEach(ev => box.addEventListener(ev, wake, { passive: true }));
+  brainWake(st, 4000);
   brainRenderStats(data.stats);
   brainRenderLegend();
   if (empty) empty.style.display = st.nodes.size ? 'none' : 'flex';
@@ -183,7 +211,7 @@ async function brainPoll() {
       const a = st.nodes.get(l.source.id || l.source), b = st.nodes.get(l.target.id || l.target);
       if (a) a.degree++; if (b) b.degree++;
     });
-    try { st.graph.graphData(brainGraphData(st)); }
+    try { st.graph.graphData(brainGraphData(st)); st.engineRunning = true; brainWake(st); }
     catch (err) { console.warn('brain: grafo inconsistente, reconstruyendo', err); startBrainView(); return; }
     brainRenderLegend();
     const empty = $('#brain-empty');
@@ -228,6 +256,7 @@ function brainRenderLegend() {
     else if (st.hidden.has(t)) st.hidden.delete(t); else st.hidden.add(t);
     st.graph.nodeVisibility(st.graph.nodeVisibility()).linkVisibility(st.graph.linkVisibility());
     st.graph.refresh();
+    brainWake(st);
     brainRenderLegend();
   }));
 }
@@ -263,11 +292,13 @@ function bindBrainControls() {
     if (!brainState) return;
     brainState.query = q.value.trim().toLowerCase();
     brainState.graph.refresh();
+    brainWake(brainState);
   }, 150));
   if (orbit) orbit.addEventListener('click', () => {
     if (!brainState) return;
     brainState.orbit = !brainState.orbit;
     orbit.classList.toggle('on', brainState.orbit);
+    brainWake(brainState);
   });
   if (reset) reset.addEventListener('click', () => brainState && brainState.graph.cameraPosition({ x: 0, y: 0, z: 260 }, { x: 0, y: 0, z: 0 }, 900));
 }
