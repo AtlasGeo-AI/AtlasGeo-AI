@@ -31,6 +31,31 @@ _lock = threading.Lock()
 MAX_VERSIONS = 10      # copias en _versions/ que se conservan por script
 
 
+# Scripts de ESTILO (simbologia, etiquetas, vista del mapa) no se guardan: no procesan nada y no se reutilizan.
+_STYLE_CODE = (
+    "setRenderer(", "SingleSymbolRenderer", "GraduatedSymbolRenderer", "CategorizedSymbolRenderer", "RuleBasedRenderer",
+    "QgsMarkerSymbol", "QgsFillSymbol", "QgsLineSymbol", "QgsSymbol.", "setColorRamp", "QgsPalLayerSettings", "setLabeling",
+    "setLabelsEnabled", "saveNamedStyle", "loadNamedStyle", "triggerRepaint", "zoomToFeatureExtent", "zoomToFullExtent",
+    "setOpacity(", "QgsLayoutItem",
+)
+_STYLE_WORDS = re.compile(r"estil|style|simbolog|symbol|colore|paleta|palette|etiquet|label|apariencia|visualiz|zoom|layout", re.I)
+_PROCESS_CODE = (
+    "processing.run", "gdal", "ogr.", "rasterio", "geopandas", "gpd.", "to_file(", "sqlite3", "psycopg",
+    "QgsVectorFileWriter", "QgsRasterCalculator", "QgsRasterFileWriter", ".overlay(", "sjoin", "numpy", "pandas",
+    "arcpy", "laspy", "pdal", ".buffer(", ".dissolve(", ".clip(", "ee.Image", "ee.Feature", "ST_",
+)
+
+
+def style_only_reason(code: str, script_id: str = "", description: str = "") -> str | None:
+    """Motivo por el que NO se guarda (script de estilo/simbologia/vista sin procesamiento), o None si se puede guardar."""
+    if any(m in code for m in _PROCESS_CODE):
+        return None
+    if any(m in code for m in _STYLE_CODE) or _STYLE_WORDS.search(f"{script_id} {description}"):
+        return ("Script de estilo/simbología/vista: no procesa datos, así que no se guarda en generated_scripts "
+                "(solo se guardan scripts de procesamiento reutilizables).")
+    return None
+
+
 def brain_script_dirs() -> list[tuple[str, Path]]:
     """Carpetas con copias .py de scripts en cada cerebro: [(origen, ruta)]."""
     from atlas_ai.tools import knowledge
@@ -231,6 +256,9 @@ def persist_reusable(
     sid = re.sub(r"[^A-Za-z0-9_\-]", "_", script_id).strip("_") or "script"
     # `server` tambien se sanea: un valor con ".." o separadores no debe escribir fuera de la raiz.
     srv_dir = re.sub(r"[^A-Za-z0-9_\-]", "_", server or "").strip("_") or "misc"
+    style = style_only_reason(code, sid, description)
+    if style:
+        return {"saved": False, "style_only": True, "script_id": sid, "hint": style}
     folder = (runtime_root or generated_scripts_dir()) / srv_dir
     dup = find_duplicate(code, folder, ignore=sid)
     if dup:

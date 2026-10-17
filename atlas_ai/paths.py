@@ -187,8 +187,8 @@ def is_development_repo() -> bool:
 
 
 def obsidian_vault_dir() -> Path:
-    """Bóveda de Obsidian: prioridad atlas_config.json (vault_path) ->
-    repo/obsidian (desarrollo) o ~/.atlasai/obsidian (distribuido)."""
+    """Bóveda de notas del gateway: atlas_config.json (vault_path) -> cerebro de APRENDIZAJE del perfil.
+    Nunca dentro del repo: el proyecto se compila y se distribuye sin carpetas runtime."""
     try:
         from atlas_ai.tools.config_store import AtlasConfig
 
@@ -197,8 +197,6 @@ def obsidian_vault_dir() -> Path:
             return Path(vp).expanduser().resolve()
     except Exception:  # noqa: BLE001
         pass
-    if is_development_repo():
-        return repo_root() / "obsidian"
     return brain_learning_dir()
 
 
@@ -219,15 +217,13 @@ def embedded_brain_dir() -> Path:
 
 
 def builtin_knowledge_dir() -> Path:
-    """Cerebro BASE: conocimiento del desarrollador.
+    """Archivos auxiliares del cerebro BASE (el conocimiento en sí es el grafo atlas_ai/brain_base/*.jsonl).
 
-    En desarrollo es la bóveda Obsidian del repo (obsidian/AtlasAI, escribible).
-    En producción (sin repo, paquete instalado) es el cerebro INCRUSTADO en el
-    wheel (solo lectura). El cerebro BASE es del desarrollador: NO sigue a
-    vault_path del config (esa es la bóveda del usuario para el gateway).
+    En desarrollo viven en el perfil (~/.atlasai/brain_base_dev), NO en el repo: obsidian/ ya no es el almacén del
+    BASE. En producción (paquete instalado) es la copia INCRUSTADA en el wheel (solo lectura).
     """
     if is_development_repo():
-        return repo_root() / "obsidian" / "AtlasAI"
+        return user_home() / "brain_base_dev"
     return embedded_brain_dir()
 
 
