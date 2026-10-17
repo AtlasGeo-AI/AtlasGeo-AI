@@ -74,8 +74,8 @@ def get_mode() -> str:
 
     Prioridad: env ATLAS_MEMORY (alias: learning=production; `MEMORY` se acepta pero esta
     obsoleto) > env ATLAS_AI_MODE > atlas_config.json brains.mode > fallback según entorno.
-    - development: lo aprendido se guarda en el cerebro BASE (se entrena).
-    - production : el cerebro BASE es solo lectura; todo va al APRENDIZAJE.
+    - development: el BASE es escribible, pero SOLO con skills y documentos (explicito). Lo aprendido va a APRENDIZAJE.
+    - production : el cerebro BASE es solo lectura.
     """
     from atlas_ai.paths import is_development_repo
 
@@ -129,8 +129,10 @@ def set_mode(mode: str) -> dict[str, Any]:
 
 
 def writable_brain() -> str:
-    """Cerebro de escritura según el modo: development->base, production->learning."""
-    return "base" if get_mode() == "development" else "learning"
+    """Cerebro donde se guarda lo aprendido: SIEMPRE aprendizaje, también en modo desarrollo.
+
+    El BASE solo recibe skills y documentos, de forma explícita (`skill sync-brain`, `ingest --base`)."""
+    return "learning"
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +232,7 @@ def register_validated(
 ) -> dict[str, Any]:
     """Registra un script ya validado en el cerebro de escritura según el modo.
 
-    En development se copia al cerebro BASE; en production al APRENDIZAJE.
+    Siempre se copia al cerebro de APRENDIZAJE (el BASE solo guarda skills y documentos).
     """
     src = Path(path)
     if not src.exists():

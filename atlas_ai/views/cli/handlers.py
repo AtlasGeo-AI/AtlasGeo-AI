@@ -120,8 +120,8 @@ def _cmd_brains(args) -> None:
         if rep.get("estado") == "modo_invalido":
             print(ux.err(f"Modo inválido: {rep['modo']} (usa {rep['valido']})"))
         else:
-            escritura = "cerebro BASE" if rep["modo"] == "development" else "cerebro APRENDIZAJE"
-            print(ux.ok(f"Modo {rep['modo']}: los scripts guardados van al {escritura}."))
+            print(ux.ok(f"Modo {rep['modo']}: lo aprendido y los scripts guardados van al cerebro APRENDIZAJE "
+                        "(el BASE solo guarda skills y documentos)."))
         print()
         return
     if args.action == "list":
@@ -939,7 +939,7 @@ def _cmd_ingest(args) -> None:
 
     ux.enable_ansi()
     print(ux.rule("Ingesta de documentos"))
-    kw = {"destino": args.destino}
+    kw = {"destino": args.destino, "base": bool(getattr(args, "base", False))}
     if args.nombre and len(args.paths) == 1:
         kw["name"] = args.nombre
     failed = 0

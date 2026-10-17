@@ -3,8 +3,7 @@
 # DESCRIPTION: Ingesta automatica de documentos (F2): convierte Word/PDF/Excel/
 #   PowerPoint/HTML a Markdown con MarkItDown, LOCALMENTE y sin LLM (cero
 #   tokens), y lo guarda donde corresponde segun su contenido y el modo:
-#   - normas/teoria -> Docs del cerebro (development: AtlasAI/Docs del BASE;
-#     production: brain_learning/docs, el BASE es solo lectura),
+#   - normas/teoria -> Docs del cerebro de APRENDIZAJE (con --base y en modo development, al BASE),
 #   - procedimiento ejecutable -> skill en ~/.atlasai/skills/<nombre>/SKILL.md.
 #   La clasificacion es heuristica (pasos numerados, encabezados de
 #   procedimiento, bloques de codigo). Reutilizado por WebUI, CLI y la tool MCP.
@@ -94,13 +93,14 @@ def _write_skill(markdown: str, slug: str, source: str, skills_dir: Path | None)
     return {"skill": slug, "path": str(skill_md)}
 
 
-def _write_docs(markdown: str, name: str, source: str, vault: Any, mode: str, docs_root: Path | None) -> dict[str, Any]:
+def _write_docs(markdown: str, name: str, source: str, vault: Any, mode: str, docs_root: Path | None,
+                base: bool = False) -> dict[str, Any]:
     if vault is None:
         # Por defecto el documento entra al CEREBRO (capa segun el modo); la ruta con
         # `vault` explícito es la vieja bóveda de Obsidian (solo para exportar/compat).
         from atlas_ai.brain.vault_adapter import BrainVault
 
-        return BrainVault(_LOGGER).ingest_text(markdown, name, source=source)
+        return BrainVault(_LOGGER).ingest_text(markdown, name, source=source, layer="base" if base else None)
     if mode == "production":
         from atlas_ai.paths import brain_learning_dir
 
@@ -122,8 +122,11 @@ def ingest_file(
     converter: Callable[[Path], str] | None = None,
     skills_dir: Path | None = None,
     docs_root: Path | None = None,
+    base: bool = False,
 ) -> dict[str, Any]:
-    """Convierte y guarda UN documento. Lanza IngestError si no se puede."""
+    """Convierte y guarda UN documento. Lanza IngestError si no se puede.
+
+    `base=True` (solo desarrollo) lo guarda en el cerebro BASE; por defecto va al de aprendizaje."""
     src = Path(path)
     if destino not in VALID_DESTINOS:
         raise IngestError(f"destino inválido '{destino}' (usa: {', '.join(VALID_DESTINOS)})")
@@ -157,7 +160,7 @@ def ingest_file(
     if resolved == "skill":
         out = _write_skill(markdown, stem, str(src), skills_dir)
     else:
-        out = _write_docs(markdown, stem, str(src), vault, mode, docs_root)
+        out = _write_docs(markdown, stem, str(src), vault, mode, docs_root, base)
 
     return {
         "file": src.name,

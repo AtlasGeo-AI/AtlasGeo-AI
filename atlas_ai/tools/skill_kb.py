@@ -266,6 +266,9 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
     from atlas_ai.brain.store import slugify
 
     brain = brain or get_brain()
+    # Las skills respaldadas son conocimiento del desarrollador: van al BASE cuando es escribible (modo desarrollo);
+    # si no, al cerebro de aprendizaje.
+    layer = "base" if brain.base.writable else "learning"
     synced: list[str] = []
     skipped: list[dict[str, Any]] = []
     files = iter_skill_files(root)
@@ -283,28 +286,29 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
         node = brain.add(
             "skill", name, node_id=f"skill:{slugify(name)}", summary=sk.meta.get("description", "")[:300],
             body=sk.body, tags=[*areas, *software, "skill-respaldada", f"confianza-{sk.meta['confianza']}"],
-            source=f"builtin_skills/{rel}",
+            source=f"builtin_skills/{rel}", layer=layer,
             meta={"version": sk.meta["version"], "actualizado": sk.meta["actualizado"],
                   "revisar_antes": sk.meta["revisar_antes"], "confianza": sk.meta["confianza"],
                   "fuentes": len(sk.sources)},
         )
         for area in areas:
             cid = f"concept:{slugify('area_' + area)}"
-            if brain.write_store.get_node(cid) is None:
-                brain.add("concept", f"Área: {area}", node_id=cid, summary=f"Conocimiento de {area}", tags=["area", area])
-            brain.link(node["id"], cid, "part_of", accumulate=False)
+            if brain.layer(layer).get_node(cid) is None:
+                brain.add("concept", f"Área: {area}", node_id=cid, summary=f"Conocimiento de {area}", tags=["area", area],
+                          layer=layer)
+            brain.link(node["id"], cid, "part_of", accumulate=False, layer=layer)
         synced.append(name)
-    pruned = _prune_missing_skills(root, brain) if files else []
+    pruned = _prune_missing_skills(root, brain, layer) if files else []
     return {"synced": synced, "skipped": skipped, "pruned": pruned}
 
 
-def _prune_missing_skills(root: Path, brain: Any) -> list[str]:
+def _prune_missing_skills(root: Path, brain: Any, layer: str = "base") -> list[str]:
     """Borra del cerebro los nodos `skill` cuyo archivo origen ya no existe.
 
     Solo actua sobre la capa BASE (el desarrollador que entrena): en produccion la capa de
     escritura es APRENDIZAJE y ahi no se toca nada. Una skill que sigue existiendo pero hoy no
     valida NO se poda (su archivo existe)."""
-    store = brain.write_store
+    store = brain.layer(layer)
     if getattr(store, "layer", "") != "base":
         return []
     prefix = "builtin_skills/"

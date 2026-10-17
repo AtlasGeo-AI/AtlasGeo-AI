@@ -94,12 +94,12 @@ class BrainVault:
         return self.brain.note(title, body, **kw)["id"]
 
     def ingest_text(
-        self, content: str, doc_name: str, *, source: str = "", **_vault_compat: Any,
+        self, content: str, doc_name: str, *, source: str = "", layer: str | None = None, **_vault_compat: Any,
     ) -> dict[str, Any]:
         """`**_vault_compat` absorbe `dest_root`/`update_index` de la interfaz de VaultManager: el
         cerebro no escribe archivos ni indices, asi que no tienen efecto aqui."""
         sections = split_markdown(content)
-        doc = self.brain.record_document(doc_name, content, source=source, sections=sections)
+        doc = self.brain.record_document(doc_name, content, source=source, sections=sections, layer=layer)
         self._log(f"[brain] documento '{doc['title']}' ingerido ({len(sections)} secciones"
                   f"{', troceado en ' + str(doc['parts']) + ' partes' if doc['truncated'] else ''})")
         return {
@@ -108,7 +108,7 @@ class BrainVault:
             "index": doc["id"], "section_count": len(doc["section_ids"]),
             "sections_dropped": doc["sections_dropped"],
             "truncated": doc["truncated"], "parts": doc["parts"],
-            "layer": self.brain.write_store.layer,
+            "layer": layer or self.brain.write_store.layer,
         }
 
     def ingest_document(self, file_path: str, doc_name: str | None = None) -> dict[str, Any]:

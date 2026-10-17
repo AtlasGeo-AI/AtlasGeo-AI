@@ -28,16 +28,16 @@ def perfil(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_register_validated_en_development_indexa_en_base(perfil, monkeypatch):
+def test_register_validated_en_development_indexa_en_aprendizaje(perfil, monkeypatch):
     base = perfil / "base"
     monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
     monkeypatch.setattr(knowledge, "get_mode", lambda: "development")
     src = perfil / "mi_script.py"
     src.write_text("print('hola')\n", encoding="utf-8")
     rep = knowledge.register_validated("mi_script", src, {"server": "executor"})
-    assert rep["estado"] == "guardado" and rep["cerebro"] == "base"
-    assert (base / "Scripts" / "mi_script.py").is_file()
-    assert "mi_script" in knowledge.list_scripts("base")
+    assert rep["estado"] == "guardado" and rep["cerebro"] == "learning"      # el BASE no recibe scripts ni en desarrollo
+    assert Path(rep["destino"]).is_file() and not (base / "Scripts" / "mi_script.py").exists()
+    assert "mi_script" in knowledge.list_scripts("learning") and knowledge.list_scripts("base") == {}
 
 
 def test_indice_corrupto_se_conserva_como_corrupt(perfil, monkeypatch):

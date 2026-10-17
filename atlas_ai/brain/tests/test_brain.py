@@ -133,15 +133,21 @@ def test_touch_suma_usos_y_reemite(tmp_path):
 # ------------------------------------------------------------------ brain
 
 
-def test_produccion_escribe_en_aprendizaje_y_desarrollo_en_base(tmp_path):
+def test_lo_aprendido_va_siempre_a_aprendizaje_y_el_base_solo_guarda_skills_y_documentos(tmp_path):
     prod = _brain(tmp_path / "p", "production")
     prod.note("Leccion", "cuerpo")
     assert len(prod.learning.nodes()) == 1 and prod.base.nodes() == []
     with pytest.raises(PermissionError):
-        prod.add("note", "x", layer="base")                   # BASE no se toca en producción
+        prod.add("skill", "x", layer="base")                  # BASE de solo lectura en producción
     dev = _brain(tmp_path / "d", "development")
     dev.note("Leccion", "cuerpo")
-    assert len(dev.base.nodes()) == 1 and dev.learning.nodes() == []
+    dev.record_execution("tarea", "ok", "resumen")
+    assert dev.base.nodes() == [] and len(dev.learning.nodes()) >= 2        # también en desarrollo
+    for tipo in ("lesson", "error", "job", "script"):
+        with pytest.raises(PermissionError):
+            dev.add(tipo, "x", layer="base")
+    assert dev.add("skill", "Una skill", layer="base")["layer"] == "base"
+    assert dev.record_document("Norma", "# Norma\ntexto", layer="base")["layer"] == "base"
 
 
 def test_learn_script_enlaza_mcp_y_similares(tmp_path):

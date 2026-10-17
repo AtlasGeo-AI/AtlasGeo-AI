@@ -222,10 +222,8 @@ def _persist_script(
     contract = parse_contract_header(code)
     description = contract.get("DESCRIPTION") or f"Script '{script_id}' validado en el sandbox ({server})."
 
-    # Cerebro de escritura según el modo: en development se guarda en el BASE
-    # (archivos auxiliares en ~/.atlasai/brain_base_dev), en production en el APRENDIZAJE
-    # (~/.atlasai/brain_learning/scripts/). El gateway registra cada script
-    # validado en el índice del cerebro correspondiente.
+    # El script validado se registra SIEMPRE en el cerebro de APRENDIZAJE
+    # (~/.atlasai/brain_learning/scripts/), tambien en modo desarrollo: el BASE solo guarda skills y documentos.
     try:
         saved["learning"] = register_validated(
             script_id,
@@ -1515,7 +1513,7 @@ def build_local_tools(
                     "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
                     "(~/.atlasai), cerebros (BASE y APRENDIZAJE), generated_scripts, logs y "
                     "graphify_out. Incluye el modo y el cerebro de escritura según el modo "
-                    "(development->base, production->learning). ÚSALA cuando necesites saber "
+                    "(siempre learning: el BASE solo guarda skills y documentos). ÚSALA cuando necesites saber "
                     "DÓNDE guardar una nota, script o memoria en el cerebro de Atlas."
                 ),
                 inputSchema=ATLAS_PATHS_SCHEMA,

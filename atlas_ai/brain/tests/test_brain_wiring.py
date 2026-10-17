@@ -165,8 +165,12 @@ def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
 # ------------------------------------------------------------------ ingesta e instalaciones
 
 
-@pytest.mark.parametrize("mode", ["development", "production"])
-def test_ingesta_por_defecto_entra_al_cerebro(brain, tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("mode,base,layer", [
+    ("development", False, "learning"),     # por defecto va a aprendizaje, también en desarrollo
+    ("development", True, "base"),          # solo con --base (documento del desarrollador)
+    ("production", False, "learning"),
+])
+def test_ingesta_por_defecto_entra_al_cerebro(brain, tmp_path, monkeypatch, mode, base, layer):
     from atlas_ai.tools import ingest
 
     if mode == "development":
@@ -174,9 +178,8 @@ def test_ingesta_por_defecto_entra_al_cerebro(brain, tmp_path, monkeypatch, mode
         brain.base.writable = True
     doc = tmp_path / "norma.docx"
     doc.write_bytes(b"x")
-    rep = ingest.ingest_file(doc, mode=mode, destino="docs",
+    rep = ingest.ingest_file(doc, mode=mode, destino="docs", base=base,
                              converter=lambda p: "# Norma\n\n## Alcance\nEl alcance de la norma técnica es amplio.\n")
-    layer = "base" if mode == "development" else "learning"
     assert rep["layer"] == layer and rep["section_count"] == 1
     assert brain.layer(layer).get_node("doc:norma")
 

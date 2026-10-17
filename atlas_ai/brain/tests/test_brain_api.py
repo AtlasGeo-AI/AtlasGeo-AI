@@ -93,7 +93,7 @@ def test_en_desarrollo_se_ve_el_cerebro_que_se_entrena(tmp_path, monkeypatch):
     monkeypatch.setattr("atlas_ai.views.webui.brain_api.get_brain", lambda: brain)
     from atlas_ai.views.webui import server
 
-    brain.note("Entrenando la base", "x")
+    brain.add("skill", "Skill del desarrollador", layer="base")
     brain.add("lesson", "Lo aprendido por el usuario", layer="learning")
     d = TestClient(server.app).get("/api/brain/graph").json()
     assert d["mode"] == "development" and d["layer"] == "base+learning"

@@ -7,8 +7,8 @@
 #   - APRENDIZAJE: lo que Atlas aprende en el equipo del usuario
 #     (~/.atlasai/brain_learning/graph/). Es el que la WebUI muestra en 3D
 #     creciendo en tiempo real.
-#   La capa de escritura depende del modo (development -> BASE, production ->
-#   APRENDIZAJE). Reemplaza a Obsidian como almacen de memoria: scripts,
+#   Lo aprendido se escribe SIEMPRE en APRENDIZAJE; el BASE solo guarda skills y
+#   documentos (y solo en modo desarrollo, de forma explicita). Reemplaza a Obsidian como almacen de memoria: scripts,
 #   lecciones, errores, documentos y jobs son nodos enlazados del grafo.
 # INPUTS: {"tipo/titulo/cuerpo": "nodos", "src/dst/rel": "aristas"}
 # OUTPUTS: {"nodos": "dict", "search": "resultados con capa y score"}
@@ -56,8 +56,13 @@ def _mode() -> str:
         return "production"
 
 
+# El cerebro BASE solo guarda conocimiento de SKILLS y DOCUMENTOS (y sus conceptos/secciones). Lecciones, errores,
+# jobs, scripts y notas de uso van SIEMPRE a APRENDIZAJE, tambien en modo desarrollo.
+BASE_TYPES = frozenset({"skill", "concept", "doc", "note"})
+
+
 class Brain:
-    """Cerebro = capa BASE + capa APRENDIZAJE."""
+    """Cerebro = capa BASE (skills y documentos) + capa APRENDIZAJE (todo lo demas)."""
 
     def __init__(
         self,
@@ -75,7 +80,8 @@ class Brain:
 
     @property
     def write_store(self) -> GraphStore:
-        return self.base if self.mode == "development" else self.learning
+        """Capa de escritura por defecto: SIEMPRE aprendizaje (el BASE solo se escribe pidiendolo con layer='base')."""
+        return self.learning
 
     def layer(self, name: str) -> GraphStore:
         return self.base if name == "base" else self.learning
@@ -85,6 +91,10 @@ class Brain:
     def add(self, type: str, title: str, **kw: Any) -> dict[str, Any]:
         layer = kw.pop("layer", None)
         store = self.layer(layer) if layer else self.write_store
+        if store is self.base and type not in BASE_TYPES:
+            raise PermissionError(
+                f"el cerebro BASE solo guarda skills y documentos; '{type}' va al cerebro de aprendizaje"
+            )
         return store.upsert_node(type=type, title=title, **kw)
 
     def link(
@@ -188,7 +198,7 @@ class Brain:
 
     def record_document(
         self, name: str, content: str, *, source: str = "", sections: list[tuple[str, str]] | None = None,
-        type: str = "doc",
+        type: str = "doc", layer: str | None = None,
     ) -> dict[str, Any]:
         """Guarda un documento como nodo. Si supera `MAX_BODY` NO se trunca en silencio: se trocea en
         nodos `note` encadenados (`related`) y enlazados al documento (`part_of`).
@@ -199,19 +209,19 @@ class Brain:
         meta = {"parts": len(parts)} if len(parts) > 1 else None
         doc = self.add(type, name, node_id=f"{type}:{slugify(name)}",
                        summary=content.strip().splitlines()[0][:300] if content.strip() else "",
-                       body=parts[0], tags=["documento"], source=source, meta=meta)
+                       body=parts[0], tags=["documento"], source=source, meta=meta, layer=layer)
         prev = doc["id"]
         for i, chunk in enumerate(parts[1:], start=2):
             part = self.add("note", f"{name} · parte {i}", node_id=f"note:{slugify(name)}_parte_{i}",
-                            body=chunk, tags=["parte", slugify(name)])
-            self.link(part["id"], doc["id"], "part_of", accumulate=False)
-            self.link(prev, part["id"], "related", accumulate=False)
+                            body=chunk, tags=["parte", slugify(name)], layer=layer)
+            self.link(part["id"], doc["id"], "part_of", accumulate=False, layer=layer)
+            self.link(prev, part["id"], "related", accumulate=False, layer=layer)
             prev = part["id"]
         section_ids: list[str] = []
         all_sections = list(sections or [])
         for title, body in all_sections[:MAX_SECTIONS]:
-            sec = self.add("note", f"{name} · {title}", body=body, tags=["seccion", slugify(name)])
-            self.link(sec["id"], doc["id"], "part_of", accumulate=False)
+            sec = self.add("note", f"{name} · {title}", body=body, tags=["seccion", slugify(name)], layer=layer)
+            self.link(sec["id"], doc["id"], "part_of", accumulate=False, layer=layer)
             section_ids.append(sec["id"])
         return {**doc, "truncated": len(parts) > 1, "parts": len(parts), "section_ids": section_ids,
                 "sections_dropped": max(0, len(all_sections) - MAX_SECTIONS)}
