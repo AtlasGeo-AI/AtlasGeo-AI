@@ -22,8 +22,10 @@ SC = {
     "python": "3.12.1", "uv": "uv", "graphify": None,
     "clients": {"claude": {"bin_detected": True, "configured": False},
                 "cursor": {"bin_detected": False}},
-    "postgres": {"instalado": False}, "qgis": True, "arcgis": {"instalado": False},
-    "pdal": False, "gee_pkg": True,
+    "postgres": {"instalado": False}, "qgis": True, "arcgis": {"instalado": False}, "arcgis_addin": False,
+    "metashape": None, "envi": False, "pdal": False, "gpu": False, "spatialite": True, "gee_pkg": True,
+    "gee_login": False, "gee_project": "", "supabase": False, "profile": True, "docs": False,
+    "git": "git", "rustgis": {"instalado": False},
 }
 
 
@@ -48,19 +50,24 @@ def test_default_no_pregunta(monkeypatch):
         raise AssertionError("no debe preguntar en --default")
     monkeypatch.setattr(builtins, "input", boom)
     plan = wizard.ask_plan(SC, default=True)
-    assert plan.selected == ["graphify", "spatialite"] and plan.clients == ["claude"]
+    assert plan.selected == ["graphify", "spatialite", "qgis"] and plan.clients == ["claude"]
+
+
+def _n(key):
+    """Numero (1-based) de un componente en el checklist, para no depender del orden."""
+    return str([k for k, _n_, _d in wizard.COMPONENTS].index(key) + 1)
 
 
 def test_enter_omite_todos_los_datos(monkeypatch):
-    # checklist: marca supabase(6) y gee(7); luego Enter en cada dato
-    feed(monkeypatch, ["6 7", "", "", "", ""])
+    # checklist: marca supabase y gee; luego Enter en cada dato
+    feed(monkeypatch, [f"{_n('supabase')} {_n('gee')}", "", "", "", ""])
     plan = wizard.ask_plan(SC, default=False)
     assert {"supabase", "gee"} <= set(plan.selected)
     assert plan.clients == ["claude"] and plan.sb_ref == "" and plan.sb_token == "" and plan.gee_project == ""
 
 
 def test_supabase_valida_id_y_pide_token_oculto(monkeypatch):
-    feed(monkeypatch, ["6", "", "", "abcdefghijklmnopqrst"])
+    feed(monkeypatch, [_n("supabase"), "", "", "abcdefghijklmnopqrst"])
     plan = wizard.ask_plan(SC, default=False)
     assert plan.sb_ref == "abcdefghijklmnopqrst" and plan.sb_token == "TOKEN-SECRETO"
 
@@ -83,3 +90,43 @@ def test_un_componente_roto_no_corta_el_asistente(monkeypatch):
     res = wizard.execute(wizard.Plan(selected=["spatialite", "qgis"]), SC)
     labels = {r[0]: r[2] for r in res.rows}
     assert labels["SpatiaLite"] == "err" and labels["Plugin de QGIS"] == "ok"
+
+
+def test_escaneo_por_secciones(capsys):
+    wizard.show_scan(SC)
+    out = capsys.readouterr().out
+    orden = [out.index(t) for t in ("1 · Software GIS", "2 · Clientes LLM", "3 · Herramientas necesarias",
+                                    "4 · Nube y servicios", "5 · Piezas de Atlas")]
+    assert orden == sorted(orden)
+    for etiqueta in ("QGIS", "Metashape", "PDAL", "claude", "uv", "Graphify", "Supabase", "Add-in de ArcGIS Pro"):
+        assert etiqueta in out
+
+
+def test_arcgis_instala_addin(monkeypatch):
+    from atlas_ai.commands import arcgis_cmd
+    from atlas_ai.tools import installer
+
+    monkeypatch.setattr(installer, "_configure_arcgis_pro", lambda: {"instalado": True})
+    monkeypatch.setattr(arcgis_cmd, "install", lambda: {"ok": True, "variant": "net8"})
+    res = wizard.Result()
+    wizard._arcgis(res)
+    assert res.rows[0][2] == "ok" and "add-in" in res.rows[0][1]
+    assert any("ArcGIS Pro" in n for n, _ in res.pending)
+
+
+def test_rustgis_detectado_se_registra(monkeypatch):
+    from atlas_ai.tools import installer
+
+    monkeypatch.setattr(installer, "_configure_rustgis", lambda: {"instalado": True, "cli_path": "x"})
+    res = wizard.Result()
+    wizard._rustgis(res)
+    assert ("RustGIS", "rustgis-cli registrado", "ok") in res.rows
+
+
+def test_rustgis_ausente_queda_pendiente(monkeypatch):
+    from atlas_ai.tools import installer
+
+    monkeypatch.setattr(installer, "_configure_rustgis", lambda: {"instalado": False})
+    res = wizard.Result()
+    wizard._rustgis(res)
+    assert res.rows[0][2] == "warn" and res.pending

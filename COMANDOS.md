@@ -64,13 +64,22 @@ atlas-ai install all --no-obsidian   # todo excepto Obsidian
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
 ### `init`
-Asistente de instalación por primera vez, en 5 pasos. **Todo lo que pide el usuario es opcional**: Enter lo omite y se termina en la WebUI (`atlas-ai ui`).
+Asistente de instalación por primera vez. **Todo lo que pide el usuario es opcional**: Enter lo omite y se termina en la WebUI (`atlas-ai ui`).
 
-1. **Tu equipo** — panel de solo lectura: Python, uv, clientes LLM, QGIS, ArcGIS Pro, PostgreSQL, PDAL y `earthengine-api`.
-2. **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro, Supabase y Google Earth Engine.
-3. **Tus datos (opcional)** — clientes LLM donde inyectar Atlas; PostgreSQL local (host/usuario/contraseña); Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y, si quieres, abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
-4. **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean: perfil `~/.atlasai/`, cerebros BASE y APRENDIZAJE (el modo de aprendizaje queda como estaba) y la conexión con tus clientes LLM.
-5. **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
+**Escaneo (solo lectura, por secciones):**
+1. **Software GIS** — QGIS, ArcGIS Pro, ENVI/IDL, Agisoft Metashape, PDAL, PostgreSQL local (qué habilita cada uno).
+2. **Clientes LLM** — cuáles están instalados y cuáles ya tienen Atlas conectado.
+3. **Herramientas necesarias** — Python, uv, git, Graphify, SpatiaLite, `earthengine-api`, conversor de documentos, GPU.
+4. **Nube y servicios** — Google Earth Engine y Supabase (si ya hay sesión/proyecto).
+5. **Piezas de Atlas** — perfil `~/.atlasai`, add-in de ArcGIS Pro.
+
+Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica cómo) · · opcional / no aplica.
+
+**Luego:**
+- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), Metashape, Supabase y Google Earth Engine.
+- **Tus datos (opcional)** — clientes LLM donde inyectar Atlas; PostgreSQL local; Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
+- **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasai/`, cerebros BASE y APRENDIZAJE (el modo queda como estaba) y la conexión con tus clientes LLM.
+- **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
 
 Obsidian ya no forma parte del asistente (el cerebro es propio): si traes notas, `atlas-ai brains import-obsidian <ruta>`.
 
@@ -79,7 +88,8 @@ atlas-ai init                  # asistente guiado
 atlas-ai init --default        # sin preguntas
 ```
 
-- **`--default`**: instala perfil, cerebros, clientes LLM detectados, Graphify y SpatiaLite; PostGIS, QGIS, ArcGIS, Supabase y GEE quedan como pendientes con su comando.
+- **`--default`**: instala perfil, cerebros, clientes LLM detectados, Graphify, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in) y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
+- En el **Workflow** de la WebUI todos los backends (incluidos Supabase, PostGIS, Metashape y las herramientas locales) aparecen desde el inicio: los que faltan por configurar figuran como «sin configurar»; no hace falta `atlas-ai gateway start`.
 
 ### `setup`
 Gestiona el cliente(s) LLM con el JSON MCP del gateway: muestra el JSON exacto por cliente (default), lista, escribe con `--auto` o lo quita con `--remove`.

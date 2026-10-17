@@ -1,11 +1,12 @@
 # ==============================================================================
 # SCRIPT_ID: views_cli_wizard
-# DESCRIPTION: Asistente `atlas-ai init`: (1) panel de lo detectado en el equipo, (2) checklist de componentes,
-#   (3) datos opcionales que solo el usuario puede dar (cliente LLM, PostGIS, Supabase, GEE; Enter = omitir y
-#   completar luego en la WebUI), (4) instalacion con progreso y (5) resumen con los pendientes exactos.
-#   Los secretos se piden con entrada oculta y nunca se imprimen. `--default` no pregunta nada.
+# DESCRIPTION: Asistente `atlas-ai init`: (1) escaneo por secciones (software GIS, clientes LLM, herramientas, nube,
+#   piezas de Atlas), (2) checklist de componentes, (3) datos opcionales que solo el usuario puede dar (cliente LLM,
+#   PostGIS, Supabase, GEE; Enter = omitir y completar luego en la WebUI), (4) instalacion con progreso y
+#   (5) resumen con los pendientes exactos. Los secretos se piden con entrada oculta y nunca se imprimen.
+#   `--default` no pregunta nada.
 # INPUTS: {"default": "bool (sin preguntas)"}
-# OUTPUTS: {"stdout": "panel, progreso y resumen"}
+# OUTPUTS: {"stdout": "escaneo, progreso y resumen"}
 # DEPENDENCIES: [tools.installer, tools.clients, tools.knowledge, tools.gee_auth, tools.supabase_mcp, views.cli.ux]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -13,9 +14,12 @@
 from __future__ import annotations
 
 import asyncio
+import glob
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from atlas_ai.views.cli import ux
@@ -26,17 +30,23 @@ COMPONENTS: list[tuple[str, str, str]] = [
     ("spatialite", "SpatiaLite", "SQL espacial sobre SQLite / GeoPackage"),
     ("postgis", "PostGIS local", "PostgreSQL espacial (pide usuario y contraseña)"),
     ("qgis", "Plugin de QGIS", "puente en vivo con QGIS Desktop"),
-    ("arcgis", "ArcGIS Pro", "intérprete arcpy (solo Windows)"),
+    ("arcgis", "ArcGIS Pro", "intérprete arcpy + add-in del puente en vivo"),
+    ("metashape", "Metashape", "registra metashape.exe para fotogrametría"),
+    ("rustgis", "RustGIS", "registra rustgis-cli: el MCP trabaja en su ventana abierta"),
     ("supabase", "Supabase", "proyecto en la nube vía Atlas (token + ID)"),
     ("gee", "Google Earth Engine", "procesamiento en la nube (proyecto + cuenta Google)"),
 ]
-# con --default solo se instala lo que no necesita datos del usuario
+NAMES = {k: n for k, n, _d in COMPONENTS}
+# con --default solo se instala lo que no necesita datos del usuario (y lo detectado en el equipo)
 DEFAULT_SELECTION = ("graphify", "spatialite")
+AUTO_IF_DETECTED = ("qgis", "arcgis", "metashape", "rustgis")
 
 LATER = {
     "postgis": "atlas-ai install postgis   (o WebUI → Datos → Bases de datos)",
     "qgis": "atlas-ai install qgis       (luego actívalo en QGIS)",
-    "arcgis": "atlas-ai install arcgis",
+    "arcgis": "atlas-ai install arcgis && atlas-ai arcgis install-addin",
+    "metashape": "define METASHAPE_EXE en ~/.atlasai/.env (ruta a metashape.exe)",
+    "rustgis": "instala RustGIS y ejecuta: atlas-ai install rustgis   (opcional)",
     "supabase": "atlas-ai supabase connect --project-ref <ID>   (o WebUI → Supabase)",
     "gee": "atlas-ai gee login && atlas-ai gee project <ID>   (o WebUI → GEE)",
     "graphify": "atlas-ai install graphify",
@@ -69,47 +79,155 @@ class Result:
 
 # ------------------------------------------------------------------ 1. deteccion
 
+def _find_metashape() -> str | None:
+    exe = os.getenv("METASHAPE_EXE", "").strip()
+    if exe and Path(exe).is_file():
+        return exe
+    found = shutil.which("metashape")
+    if found:
+        return found
+    hits: list[str] = []
+    for pf in {os.getenv("ProgramFiles", r"C:\Program Files"), os.getenv("ProgramW6432", "")}:
+        if pf:
+            hits += glob.glob(str(Path(pf) / "Agisoft" / "Metashape*" / "metashape.exe"))
+    for pat in ("/opt/metashape*/metashape.sh", "/Applications/Metashape*.app"):
+        hits += glob.glob(pat)
+    return sorted(hits)[-1] if hits else None
+
+
+def _check(fn) -> tuple[str, str]:
+    """(nivel, detalle) de una comprobacion de doctor; nunca lanza."""
+    try:
+        level, _label, detail = fn()[0]
+        return level, str(detail)
+    except Exception as exc:  # noqa: BLE001
+        return "warn", f"no se pudo comprobar ({type(exc).__name__})"
+
+
+def _safe(fn, default):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001 - una deteccion rota no detiene el asistente
+        return default
+
+
 def scan() -> dict[str, Any]:
     """Todo lo que el equipo ya tiene, sin instalar ni escribir nada."""
-    from atlas_ai.tools import gee_auth
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")           # avisos de librerias (pydantic, etc.) no son del usuario
+        return _scan()
+
+
+def _scan() -> dict[str, Any]:
+    from atlas_ai.commands import arcgis_cmd, doctor_cmd
+    from atlas_ai.paths import user_home
+    from atlas_ai.tools import config_store, gee_auth
     from atlas_ai.tools.clients import detect
-    from atlas_ai.tools.installer import _detect_arcgis_pro, _detect_postgres, _detect_qgis_profile_dirs
+    from atlas_ai.tools.installer import (
+        _detect_arcgis_pro,
+        _detect_postgres,
+        _detect_qgis_profile_dirs,
+        _detect_rustgis,
+        _find_spatialite_lib,
+    )
 
-    def safe(fn, default):
-        try:
-            return fn()
-        except Exception:  # noqa: BLE001 - una deteccion rota no detiene el asistente
-            return default
-
+    cfg = _safe(lambda: config_store.AtlasConfig().load(), {})
+    qgis_lvl, qgis_txt = _check(doctor_cmd.check_qgis)
+    envi_lvl, envi_txt = _check(doctor_cmd.check_envi)
+    pdal_lvl, pdal_txt = _check(doctor_cmd.check_pdal)
+    sb = cfg.get("supabase_mcp") or {}
+    gee = _safe(gee_auth.status, {})
     return {
         "python": sys.version.split()[0],
         "uv": shutil.which("uv"),
+        "git": shutil.which("git"),
         "graphify": shutil.which("graphify"),
-        "clients": safe(detect, {}),
-        "postgres": safe(_detect_postgres, {"instalado": False}),
-        "qgis": bool(shutil.which("qgis") or safe(_detect_qgis_profile_dirs, [])),
-        "arcgis": safe(_detect_arcgis_pro, {"instalado": False}),
-        "pdal": bool(shutil.which("pdal")),
-        "gee_pkg": safe(gee_auth.installed, False),
+        "clients": _safe(detect, {}),
+        "postgres": _safe(_detect_postgres, {"instalado": False}),
+        "qgis": qgis_lvl == "ok" or bool(_safe(_detect_qgis_profile_dirs, [])),
+        "qgis_txt": qgis_txt,
+        "arcgis": _safe(_detect_arcgis_pro, {"instalado": False}),
+        "rustgis": _safe(_detect_rustgis, {"instalado": False}),
+        "arcgis_addin": bool(_safe(arcgis_cmd._installed, None)),
+        "envi": envi_lvl == "ok",
+        "envi_txt": envi_txt,
+        "metashape": _safe(_find_metashape, None),
+        "pdal": pdal_lvl == "ok",
+        "pdal_txt": pdal_txt,
+        "gpu": bool(shutil.which("nvidia-smi")),
+        "spatialite": bool(_safe(_find_spatialite_lib, None)),
+        "gee_pkg": bool(gee.get("installed")),
+        "gee_login": bool(gee.get("logged_in")),
+        "gee_project": gee.get("project") or "",
+        "supabase": bool(sb.get("project_ref")) and bool(sb.get("token") or sb.get("token_env")),
+        "profile": user_home().is_dir(),
+        "docs": bool(shutil.which("markitdown")),
     }
 
 
+def _row(label: str, have: bool, yes: str, no: str, optional: bool = False) -> tuple[str, str, str]:
+    return (label, yes if have else no, "ok" if have else ("dim" if optional else "warn"))
+
+
 def show_scan(sc: dict[str, Any]) -> None:
-    ux.phase("Tu equipo", "◈")
-    llm = [n for n, i in sc["clients"].items() if i.get("bin_detected") or i.get("installed") or i.get("configured")]
-    rows = [
+    """Escaneo por secciones: software GIS -> clientes LLM -> herramientas -> nube -> piezas de Atlas."""
+    arc = bool(sc["arcgis"].get("instalado"))
+
+    ux.phase("1 · Software GIS", "◈")
+    ux.sub("Programas que Atlas controla. Si falta uno, solo se desactiva su parte; no es un error.")
+    ux.table([
+        _row("QGIS", sc["qgis"], "detectado · geoproceso y mapas", "no detectado (qgis.org/download)", True),
+        _row("ArcGIS Pro", arc, "detectado · arcpy y layouts", "no detectado (solo Windows)", True),
+        _row("ENVI / IDL", sc["envi"], "detectado · teledetección", "no detectado (licencia propia)", True),
+        _row("RustGIS", bool(sc["rustgis"].get("instalado")), "detectado · GIS de escritorio en Rust", "no detectado (opcional)", True),
+        _row("Agisoft Metashape", bool(sc["metashape"]), "detectado · fotogrametría", "no detectado", True),
+        _row("PDAL", sc["pdal"], "detectado · LiDAR nativo", "no detectado (LiDAR usará laspy, más lento)", True),
+        _row("PostgreSQL local", bool(sc["postgres"].get("instalado")), "detectado · PostGIS local",
+             "no detectado (opcional; también sirve Supabase)", True),
+    ])
+
+    ux.phase("2 · Clientes LLM", "◈")
+    ux.sub("Donde Atlas se conecta para que el modelo use sus herramientas.")
+    rows: list[tuple[str, str, str]] = []
+    for name, info in sc["clients"].items():
+        if info.get("configured"):
+            rows.append((name, "ya conectado a Atlas", "ok"))
+        elif info.get("bin_detected") or info.get("installed"):
+            rows.append((name, "instalado · se conectará", "ok"))
+        else:
+            rows.append((name, "no detectado", "dim"))
+    ux.table(rows or [("(ninguno)", "no hay clientes conocidos", "warn")])
+
+    ux.phase("3 · Herramientas necesarias", "◈")
+    ux.sub("Lo que Atlas necesita para funcionar. Lo marcado ⚠ lo instala el asistente o te dice cómo.")
+    ux.table([
         ("Python", sc["python"], "ok"),
-        ("uv", "instalado" if sc["uv"] else "no está en el PATH", "ok" if sc["uv"] else "warn"),
-        ("Clientes LLM", ", ".join(llm) or "ninguno detectado", "ok" if llm else "warn"),
-        ("QGIS", "detectado" if sc["qgis"] else "no detectado", "ok" if sc["qgis"] else "dim"),
-        ("ArcGIS Pro", "detectado" if sc["arcgis"].get("instalado") else "no detectado",
-         "ok" if sc["arcgis"].get("instalado") else "dim"),
-        ("PostgreSQL local", "detectado" if sc["postgres"].get("instalado") else "no detectado",
-         "ok" if sc["postgres"].get("instalado") else "dim"),
-        ("PDAL (LiDAR)", "detectado" if sc["pdal"] else "no detectado", "ok" if sc["pdal"] else "dim"),
-        ("Earth Engine API", "instalada" if sc["gee_pkg"] else "falta (uv sync)", "ok" if sc["gee_pkg"] else "warn"),
-    ]
-    ux.table(rows)
+        _row("uv", bool(sc["uv"]), "instalado", "falta (astral.sh/uv)"),
+        _row("git", bool(sc["git"]), "instalado", "falta (git-scm.com)", True),
+        _row("Graphify", bool(sc["graphify"]), "instalado · grafo de conocimiento", "se instalará"),
+        _row("SpatiaLite", sc["spatialite"], "instalado · SQL espacial local", "se instalará"),
+        _row("Earth Engine API", sc["gee_pkg"], "instalada", "falta: uv sync"),
+        _row("Conversor de documentos", sc["docs"], "markitdown listo", "opcional (ingesta de PDF/DOCX)", True),
+        _row("GPU NVIDIA", sc["gpu"], "detectada · LiDAR ML acelerado", "sin GPU: el ML corre en CPU", True),
+    ])
+
+    ux.phase("4 · Nube y servicios", "◈")
+    ux.table([
+        _row("Google Earth Engine", sc["gee_login"] and bool(sc["gee_project"]),
+             f"sesión iniciada · {sc['gee_project']}", "sin conectar (se pide el proyecto luego)", True),
+        _row("Supabase", sc["supabase"], "proyecto y token guardados", "sin conectar (se pide el proyecto luego)", True),
+    ])
+
+    ux.phase("5 · Piezas de Atlas", "◈")
+    ux.table([
+        _row("Perfil ~/.atlasai", sc["profile"], "existe", "se creará"),
+        _row("Add-in de ArcGIS Pro", sc["arcgis_addin"], "instalado",
+             "se instalará" if arc else "no aplica (sin ArcGIS Pro)", not arc),
+    ])
+    print()
+    print(ux.dim("  ✓ listo   ⚠ falta y es necesario   · opcional / no aplica"))
 
 
 # ------------------------------------------------------------------ 2-3. preguntas
@@ -118,23 +236,28 @@ def _llm_candidates(sc: dict[str, Any]) -> list[str]:
     return [n for n, i in sc["clients"].items() if i.get("bin_detected") or i.get("configured")]
 
 
+def _detected(sc: dict[str, Any]) -> dict[str, bool]:
+    return {
+        "graphify": True, "spatialite": True,
+        "postgis": bool(sc["postgres"].get("instalado")),
+        "qgis": bool(sc["qgis"]), "arcgis": bool(sc["arcgis"].get("instalado")),
+        "metashape": bool(sc["metashape"]), "rustgis": bool(sc["rustgis"].get("instalado")),
+        "supabase": False, "gee": False,
+    }
+
+
 def ask_plan(sc: dict[str, Any], default: bool) -> Plan:
     from atlas_ai.tools import supabase_mcp as sm
 
     plan = Plan()
     cands = _llm_candidates(sc)
+    detected = _detected(sc)
     if default:
-        plan.selected = list(DEFAULT_SELECTION)
+        plan.selected = list(DEFAULT_SELECTION) + [k for k in AUTO_IF_DETECTED if detected[k]]
         plan.clients = cands
         return plan
 
     # --- componentes
-    detected = {
-        "graphify": True, "spatialite": True,
-        "postgis": bool(sc["postgres"].get("instalado")),
-        "qgis": sc["qgis"], "arcgis": bool(sc["arcgis"].get("instalado")),
-        "supabase": False, "gee": False,
-    }
     ux.phase("Qué instalar", "◈")
     ux.sub("Siempre se crean: perfil, cerebros y la conexión con tu cliente LLM.")
     ux.sub("Marca lo opcional. Lo que omitas lo completas luego (WebUI o un comando).")
@@ -183,7 +306,7 @@ def ask_plan(sc: dict[str, Any], default: bool) -> Plan:
 
 # ------------------------------------------------------------------ 4. instalacion
 
-def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> dict[str, Any]:
+def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
     from atlas_ai.paths import ensure_user_environment
     from atlas_ai.tools import knowledge
     from atlas_ai.tools.clients import autoconfigure
@@ -208,7 +331,7 @@ def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> dict[str, Any]:
         res.add("Clientes LLM", "sin configurar", "warn")
         res.pending.append(("Clientes LLM", "atlas-ai setup --auto   (o instala un cliente y repite)"))
 
-    brains = ux.step_run("Cerebros BASE y APRENDIZAJE", knowledge.ensure_brains, pause=0.1)
+    ux.step_run("Cerebro de aprendizaje", lambda: knowledge.ensure_brains(include_base=False), pause=0.1)
     mode = knowledge.get_mode()
     knowledge.set_mode(mode)
     res.add("Cerebros", f"modo {mode}", "ok")
@@ -216,7 +339,6 @@ def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> dict[str, Any]:
            else "Scripts validados → cerebro BASE ('brains mode production' para cambiar)")
     knowledge.config_brains()
     AtlasConfig().save(AtlasConfig().load())
-    return brains
 
 
 def _graphify(res: Result, plan: Plan) -> None:
@@ -224,7 +346,7 @@ def _graphify(res: Result, plan: Plan) -> None:
     from atlas_ai.tools.installer import _install_graphify_tool
 
     if not shutil.which("graphify"):
-        ok, out = ux.step_run("Instalando graphify", lambda: _install_graphify_tool(shutil.which("uv")), pause=0.1)
+        ok, _out = ux.step_run("Instalando graphify", lambda: _install_graphify_tool(shutil.which("uv")), pause=0.1)
         if not ok:
             res.add("Graphify", "no se pudo instalar", "err")
             res.later("graphify", "Graphify")
@@ -278,6 +400,7 @@ def _qgis(res: Result) -> None:
     r = ux.step_run("Plugin de QGIS", lambda: _install_qgis_plugin(yes=True), pause=0.1)
     if r.get("instalado"):
         res.add("Plugin de QGIS", "copiado (actívalo en QGIS)", "ok")
+        res.pending.append(("Plugin de QGIS", "en QGIS: Complementos → Administrar → activa «Atlas»"))
     else:
         res.add("Plugin de QGIS", "no se pudo copiar", "warn")
         ux.sub(str(r.get("mensaje", ""))[:200])
@@ -285,13 +408,48 @@ def _qgis(res: Result) -> None:
 
 
 def _arcgis(res: Result) -> None:
+    from atlas_ai.commands import arcgis_cmd
     from atlas_ai.tools.installer import _configure_arcgis_pro
 
     r = ux.step_run("ArcGIS Pro (arcpy)", _configure_arcgis_pro, pause=0.1)
-    ok = bool(r.get("configurado") or r.get("instalado") or r.get("python_path"))
-    res.add("ArcGIS Pro", "configurado" if ok else "no detectado", "ok" if ok else "warn")
-    if not ok:
+    if not r.get("instalado"):
+        res.add("ArcGIS Pro", "no detectado", "warn")
         res.later("arcgis", "ArcGIS Pro")
+        return
+    a = ux.step_run("Add-in «Atlas AI Bridge» de ArcGIS Pro", arcgis_cmd.install, pause=0.1)
+    if a.get("ok"):
+        res.add("ArcGIS Pro", f"arcpy + add-in ({a.get('variant')})", "ok")
+        res.pending.append(("ArcGIS Pro", "abre (o reinicia) ArcGIS Pro: el puente conecta al iniciar"))
+    else:
+        res.add("ArcGIS Pro", "arcpy listo, add-in pendiente", "warn")
+        ux.sub(str(a.get("error", ""))[:220])
+        res.pending.append(("Add-in ArcGIS", "cierra ArcGIS Pro y ejecuta: atlas-ai arcgis install-addin"))
+
+
+def _rustgis(res: Result) -> None:
+    from atlas_ai.tools.installer import _configure_rustgis
+
+    r = ux.step_run("RustGIS (rustgis-cli)", _configure_rustgis, pause=0.1)
+    if not r.get("instalado"):
+        res.add("RustGIS", "no detectado", "warn")
+        res.later("rustgis", "RustGIS")
+        return
+    res.add("RustGIS", "rustgis-cli registrado", "ok")
+    res.pending.append(("RustGIS", "abre la app y activa Ayuda → MCP Relay (Ctrl+K) para ver los resultados en su ventana"))
+
+
+def _metashape(res: Result) -> None:
+    from atlas_ai.paths import user_home
+    from atlas_ai.tools.installer import _write_env_var
+
+    exe = _find_metashape()
+    if not exe:
+        res.add("Metashape", "no detectado", "warn")
+        res.later("metashape", "Metashape")
+        return
+    ux.step_run("Registrando Metashape", lambda: _write_env_var(user_home() / ".env", "METASHAPE_EXE", exe), pause=0.1)
+    os.environ["METASHAPE_EXE"] = exe
+    res.add("Metashape", "registrado", "ok")
 
 
 def _supabase(res: Result, plan: Plan) -> None:
@@ -350,6 +508,8 @@ def execute(plan: Plan, sc: dict[str, Any]) -> Result:
         "postgis": lambda: _postgis(res, plan, sc),
         "qgis": lambda: _qgis(res),
         "arcgis": lambda: _arcgis(res),
+        "metashape": lambda: _metashape(res),
+        "rustgis": lambda: _rustgis(res),
         "supabase": lambda: _supabase(res, plan),
         "gee": lambda: _gee(res, plan, sc),
     }
@@ -358,12 +518,12 @@ def execute(plan: Plan, sc: dict[str, Any]) -> Result:
             try:
                 runners[key]()
             except Exception as exc:  # noqa: BLE001 - un componente roto no corta el resto del asistente
-                res.add(dict((k, n) for k, n, _ in COMPONENTS)[key], f"fallo: {type(exc).__name__}", "err")
+                res.add(NAMES[key], f"fallo: {type(exc).__name__}", "err")
                 ux.sub(str(exc)[:200])
-                res.later(key, dict((k, n) for k, n, _ in COMPONENTS)[key])
+                res.later(key, NAMES[key])
         else:
-            res.later(key, dict((k, n) for k, n, _ in COMPONENTS)[key])
-            res.rows.append((dict((k, n) for k, n, _ in COMPONENTS)[key], "no seleccionado", "dim"))
+            res.later(key, NAMES[key])
+            res.rows.append((NAMES[key], "no seleccionado", "dim"))
     return res
 
 
@@ -390,12 +550,11 @@ def run(default: bool = False) -> None:
     print(ux.banner())
     if default:
         print(ux.dim("  Modo --default: instalación desatendida, sin preguntas."))
-    sc = ux.step_run("Revisando tu equipo", scan, pause=0.1)
+    sc = ux.step_run("Escaneando tu equipo", scan, pause=0.1)
     show_scan(sc)
     plan = ask_plan(sc, default)
     res = execute(plan, sc)
     show_result(res)
 
 
-__all__ = ["run", "scan", "ask_plan", "execute", "Plan", "Result", "COMPONENTS"]
-
+__all__ = ["run", "scan", "show_scan", "ask_plan", "execute", "Plan", "Result", "COMPONENTS"]
