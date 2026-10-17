@@ -1,9 +1,13 @@
 .env
 .venv
+
 .opencode
 .agents
 .gemini
 .claude
+.cursorignore
+
+
 .ruff_cache
 .pytest_cache
 
@@ -45,3 +49,11 @@ workspace_index/*
 # Server no runtime
 **/metashape/*
 **/Pix4D/*
+
+# Instrucciones y planes locales (no se versionan)
+.cursorignore
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+PLAN_DE_DESARROLLO.md
+PLAN_FASES_GEE_COLAB_SUPABASE.md
