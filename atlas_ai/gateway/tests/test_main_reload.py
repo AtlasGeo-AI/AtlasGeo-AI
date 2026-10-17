@@ -124,3 +124,19 @@ def test_reload_concurrente_se_serializa_y_shutdown_limpia(gateway) -> None:
         assert not gateway.managed and not gateway._super_tasks and not gateway.clients
 
     asyncio.run(_run())
+
+
+def test_reload_relanza_backend_con_pid_muerto_y_respeta_restart(gateway) -> None:
+    async def _run() -> None:
+        await gateway.start_backends()
+        first = gateway.managed["alfa"]
+        first.running = False                                   # el proceso murio sin que el supervisor lo note
+        dead = await gateway.reload()
+        assert dead["reiniciados"] == ["alfa"] and gateway.managed["alfa"] is not first
+
+        second = gateway.managed["beta"]
+        forced = await gateway.reload(restart=["beta"])         # vivo, pero se fuerza el reinicio
+        assert forced["reiniciados"] == ["beta"] and gateway.managed["beta"] is not second
+        await gateway.shutdown()
+
+    asyncio.run(_run())

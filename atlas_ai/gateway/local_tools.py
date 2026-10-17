@@ -1020,11 +1020,12 @@ async def _handle_workspace_refresh(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(rep, indent=2, ensure_ascii=False)}]}
 
 
-async def _handle_atlas_reload(reload) -> dict[str, Any]:
+async def _handle_atlas_reload(reload, args: dict[str, Any] | None = None) -> dict[str, Any]:
     if reload is None:
         return _error("[gateway] atlas_reload no disponible en este contexto")
     try:
-        report = await reload()
+        restart = (args or {}).get("restart")
+        report = await (reload(restart=restart) if restart else reload())
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] atlas_reload falló: {exc}")
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
@@ -1451,11 +1452,13 @@ def build_local_tools(
                     "los MCPs integrados que hayan pasado a estar listos, detiene "
                     "los deshabilitados y reconecta los que cambiaron de config/.env. ÚSALA tras "
                     "agregar un skill o MCP, o al editar atlas_config.json. Las skills y las BDs "
-                    "espaciales/PostGIS/workspaces ya se releen en cada llamada (no requieren esto)."
+                    "espaciales/PostGIS/workspaces ya se releen en cada llamada (no requieren esto). "
+                    "Relanza con PID nuevo los backends cuyo proceso murio; `restart` fuerza el reinicio de los "
+                    "indicados (p. ej. [\"qgis\"])."
                 ),
                 inputSchema=RELOAD_SCHEMA,
             ),
-            lambda args: _handle_atlas_reload(reload),
+            lambda args: _handle_atlas_reload(reload, args),
         ),
         (
             Tool(

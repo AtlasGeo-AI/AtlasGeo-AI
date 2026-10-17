@@ -172,7 +172,7 @@ class Gateway:
 
     # ----------------------------------------------------- Recarga en caliente
 
-    async def reload(self) -> dict[str, Any]:
+    async def reload(self, restart: list[str] | tuple[str, ...] | None = None) -> dict[str, Any]:
         """Re-sincroniza los backends MCP con el registro actual SIN reiniciar.
 
         Re-evalúa get_server_registry() (lee de nuevo .env y atlas_config.json),
@@ -188,18 +188,27 @@ class Gateway:
         `ServerSpec.env`, así que comparar specs no detecta ese caso. Por eso se
         compara también el .env (valores antes/después de `load_dotenv`
         override=True) y, si CUALQUIER variable cambió, se reinician TODOS los
-        backends ya corriendo."""
-        async with self._reload_lock:
-            return await self._reload_locked()
+        backends ya corriendo.
 
-    async def _reload_locked(self) -> dict[str, Any]:
+        Antes de decidir se verifica que el PID de cada backend siga vivo: un proceso
+        muerto (o cuyo supervisor terminó) se relanza con un PID nuevo en lugar de
+        quedarse con el anterior. `restart` fuerza el reinicio de esos backends aunque
+        estén vivos (p. ej. un backend que guarda estado en memoria que puede quedar
+        obsoleto)."""
+        async with self._reload_lock:
+            return await self._reload_locked(restart)
+
+    async def _reload_locked(self, restart: list[str] | tuple[str, ...] | None = None) -> dict[str, Any]:
         from dotenv import dotenv_values, load_dotenv
 
         from atlas_ai.gateway.config import get_server_registry, repo_root
 
-        env_path = repo_root() / ".env"
-        before = {k: os.environ.get(k) for k in dotenv_values(env_path)}
-        load_dotenv(env_path, override=True)
+        from atlas_ai.paths import user_home
+
+        env_files = [repo_root() / ".env", user_home() / ".env"]
+        before = {k: os.environ.get(k) for f in env_files for k in dotenv_values(f)}
+        for f in env_files:
+            load_dotenv(f, override=True)
         env_changed = any(os.environ.get(k) != v for k, v in before.items())
 
         specs = get_server_registry()
@@ -212,13 +221,16 @@ class Gateway:
 
         # 0) Backends corriendo que hay que reiniciar: .env cambió (todos los
         # que sigan en el registro), spec distinto, o supervisor ya terminado.
+        forced = {str(n).strip() for n in (restart or []) if str(n).strip()}
         changed: set[str] = set()
         for name in list(self.managed):
             spec = by_name.get(name)
             if spec is None:
                 continue
             task = self._super_tasks.get(name)
-            if env_changed or self._specs.get(name) != spec or (task is not None and task.done()):
+            pid_dead = not getattr(self.managed[name], "running", True)   # el PID guardado ya no existe
+            if (env_changed or self._specs.get(name) != spec or (task is not None and task.done())
+                    or pid_dead or name in forced):
                 changed.add(name)
         for name in changed:
             await self._stop_backend(name)  # ya hace managed.pop / _specs.pop

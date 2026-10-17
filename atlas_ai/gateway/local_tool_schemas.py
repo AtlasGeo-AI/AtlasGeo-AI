@@ -540,7 +540,16 @@ ATLAS_PATHS_SCHEMA = {"type": "object"}
 
 ATLAS_EXPERTS_SCHEMA = {"type": "object", "properties": {}}
 
-RELOAD_SCHEMA = {"type": "object"}
+RELOAD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "restart": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Backends a reiniciar aunque esten vivos (p. ej. [\"qgis\"] para descartar su estado).",
+        },
+    },
+}
 
 WORKSPACE_LIST_SCHEMA = {"type": "object"}
 
