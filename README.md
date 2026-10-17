@@ -164,8 +164,8 @@ atlas-ai brains import <origen.zip>         # lo importa en otro entorno
 atlas-ai brains import-obsidian <carpeta>   # importa notas .md a tu cerebro
 atlas-ai skill add|list|remove|update       # skills personales
 atlas-ai skill validate                     # fuentes, fechas y cifras citadas de las skills de fábrica
-atlas-ai skill sync-brain                   # (desarrollo) sube las skills válidas al cerebro BASE
-atlas-ai ingest <archivo> --base            # (desarrollo) guarda un documento en el cerebro BASE
+atlas-ai skill sync-brain                   # (mantenedores) sube las skills válidas al cerebro BASE
+atlas-ai ingest <archivo> --base            # (mantenedores) guarda un documento en el cerebro BASE
 atlas-ai experts list|show|install          # agentes expertos por software
 atlas-ai graphify install|rm|list|update    # grafo de conocimiento del código
 atlas-ai capabilities [consulta] [--gaps]   # qué tareas GIS cubren las herramientas y cuáles faltan

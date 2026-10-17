@@ -1269,7 +1269,7 @@ def save_obsidian_note(estado: str, release: str = "", exe: str = "") -> dict[st
         "manualmente desde Community Plugins dentro de Obsidian.\n"
     )
     guardados: list[str] = []
-    for memoria in (knowledge.brain_base_dir() / "Memoria", brain_learning_dir() / "memoria"):
+    for memoria in (brain_learning_dir() / "memoria",):
         memoria.mkdir(parents=True, exist_ok=True)
         destino = memoria / "obsidian_instalado.md"
         destino.write_text(note, encoding="utf-8")

@@ -42,7 +42,7 @@ def test_init_no_toca_el_cerebro_base(tmp_path, monkeypatch):
     learning = tmp_path / "perfil" / "brain_learning"
     monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
     monkeypatch.setattr(knowledge, "brain_learning_dir", lambda: learning)
-    monkeypatch.setattr(knowledge, "get_mode", lambda: "development")
-    rep = knowledge.ensure_brains(include_base=False)
+    monkeypatch.setattr(knowledge, "base_writable", lambda: False)
+    rep = knowledge.ensure_brains()
     assert not base.exists()
     assert learning.exists() and rep["base"]["solo_lectura"] is True

@@ -3,7 +3,7 @@
 # DESCRIPTION: Ingesta automatica de documentos (F2): convierte Word/PDF/Excel/
 #   PowerPoint/HTML a Markdown con MarkItDown, LOCALMENTE y sin LLM (cero
 #   tokens), y lo guarda donde corresponde segun su contenido y el modo:
-#   - normas/teoria -> Docs del cerebro de APRENDIZAJE (con --base y en modo development, al BASE),
+#   - normas/teoria -> Docs del cerebro de APRENDIZAJE (con --base, al BASE),
 #   - procedimiento ejecutable -> skill en ~/.atlasai/skills/<nombre>/SKILL.md.
 #   La clasificacion es heuristica (pasos numerados, encabezados de
 #   procedimiento, bloques de codigo). Reutilizado por WebUI, CLI y la tool MCP.
@@ -93,22 +93,14 @@ def _write_skill(markdown: str, slug: str, source: str, skills_dir: Path | None)
     return {"skill": slug, "path": str(skill_md)}
 
 
-def _write_docs(markdown: str, name: str, source: str, vault: Any, mode: str, docs_root: Path | None,
+def _write_docs(markdown: str, name: str, source: str, vault: Any, docs_root: Path | None,
                 base: bool = False) -> dict[str, Any]:
     if vault is None:
-        # Por defecto el documento entra al CEREBRO (capa segun el modo); la ruta con
-        # `vault` explícito es la vieja bóveda de Obsidian (solo para exportar/compat).
+        # Por defecto el documento entra al CEREBRO (aprendizaje; al BASE solo con base=True); la ruta con
+        # `vault` explícito es la vieja bóveda de notas (solo para exportar/compat).
         from atlas_ai.brain.vault_adapter import BrainVault
 
         return BrainVault(_LOGGER).ingest_text(markdown, name, source=source, layer="base" if base else None)
-    if mode == "production":
-        from atlas_ai.paths import brain_learning_dir
-
-        return vault.ingest_text(
-            markdown, name, source=source,
-            dest_root=Path(docs_root) if docs_root else brain_learning_dir() / "docs",
-            update_index=False,
-        )
     return vault.ingest_text(markdown, name, source=source, dest_root=Path(docs_root) if docs_root else None)
 
 
@@ -118,7 +110,6 @@ def ingest_file(
     destino: str = "auto",
     name: str | None = None,
     vault: Any = None,
-    mode: str | None = None,
     converter: Callable[[Path], str] | None = None,
     skills_dir: Path | None = None,
     docs_root: Path | None = None,
@@ -126,7 +117,7 @@ def ingest_file(
 ) -> dict[str, Any]:
     """Convierte y guarda UN documento. Lanza IngestError si no se puede.
 
-    `base=True` (solo desarrollo) lo guarda en el cerebro BASE; por defecto va al de aprendizaje."""
+    `base=True` (solo desde un checkout del código) lo guarda en el cerebro BASE; por defecto va al de aprendizaje."""
     src = Path(path)
     if destino not in VALID_DESTINOS:
         raise IngestError(f"destino inválido '{destino}' (usa: {', '.join(VALID_DESTINOS)})")
@@ -151,23 +142,17 @@ def ingest_file(
     if destino == "auto":
         resolved, signals = classify_markdown(markdown)
 
-    if mode is None:
-        from atlas_ai.tools.knowledge import get_mode
-
-        mode = get_mode()
-
     stem = _slug(name or src.stem)
     if resolved == "skill":
         out = _write_skill(markdown, stem, str(src), skills_dir)
     else:
-        out = _write_docs(markdown, stem, str(src), vault, mode, docs_root, base)
+        out = _write_docs(markdown, stem, str(src), vault, docs_root, base)
 
     return {
         "file": src.name,
         "destino": resolved,
         "clasificado_auto": destino == "auto",
         "signals": signals,
-        "modo": mode,
         "caracteres": len(markdown),
         **out,
     }

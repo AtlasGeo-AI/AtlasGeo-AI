@@ -76,7 +76,7 @@ def import_markdown(
     brain = brain or Brain()
     store = brain.layer(layer)
     if not store.writable:
-        return {"error": f"la capa '{layer}' es de solo lectura en este modo (usa modo development para entrenar la BASE)"}
+        return {"error": f"la capa '{layer}' es de solo lectura (el BASE solo se escribe desde un checkout del código)"}
     root = Path(root).expanduser()
     if not root.is_dir():
         return {"error": f"no existe la carpeta: {root}"}

@@ -506,13 +506,13 @@ async function startBrainView() {
   if (!box) return;
   const empty = $('#brain-empty');
 
-  const st = { nodes: new Map(), links: [], pending: [], seq: 0, flash: new Map(), hidden: new Set(), hiddenLayers: new Set(), mode: 'production', query: '', orbit: false, cv: null, timer: 0 };
+  const st = { nodes: new Map(), links: [], pending: [], seq: 0, flash: new Map(), hidden: new Set(), hiddenLayers: new Set(), baseWritable: false, query: '', orbit: false, cv: null, timer: 0 };
   let data;
   try { data = await api('/api/brain/graph'); }
   catch (e) { if (tok === brainTok) box.innerHTML = '<p class="empty">' + esc(e.message) + '</p>'; return; }
   if (tok !== brainTok || !box.isConnected) return;      // el usuario ya cambio de vista
   st.seq = data.seq || 0;
-  st.mode = data.mode;
+  st.baseWritable = !!data.base_writable;
   for (const n of (data.nodes || [])) st.nodes.set(n.id, { ...n, degree: 0 });
   for (const e of (data.edges || [])) st.links.push({ source: e.src, target: e.dst, rel: e.rel, weight: e.weight });
 
@@ -585,9 +585,9 @@ function brainRenderLegend() {
   const counts = {};
   st.nodes.forEach(n => { counts[n.type] = (counts[n.type] || 0) + 1; });
   const types = Object.keys(BRAIN_LABELS).filter(t => counts[t] || st.hidden.has(t));
-  const layerChip = st.mode === 'development'
+  const layerChip = st.baseWritable
     ? `<button type="button" class="brain-chip${st.hiddenLayers.has('base') ? ' off' : ''}" data-layer="base">` +
-      `<i style="background:${brainDim('#89ceff')}"></i>Capa BASE (desarrollo)</button>` : '';
+      `<i style="background:${brainDim('#89ceff')}"></i>Capa BASE</button>` : '';
   el.innerHTML = layerChip + types.map(t =>
     `<button type="button" class="brain-chip${st.hidden.has(t) ? ' off' : ''}" data-type="${t}">` +
     `<i style="background:${BRAIN_COLORS[t]}"></i>${esc(BRAIN_LABELS[t])} <b>${counts[t] || 0}</b></button>`).join('');

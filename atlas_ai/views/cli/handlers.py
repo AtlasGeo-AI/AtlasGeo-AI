@@ -98,30 +98,22 @@ def _cmd_brains(args) -> None:
 
     if args.action == "status":
         st = knowledge.status()
-        modo = ux.ok(st["modo"]) if st["modo"] == "development" else ux.warn(st["modo"])
         print(ux.rule("Cerebros de conocimiento"))
-        print(f"  {ux.bold('modo'):<10} {modo}   -> guarda en {ux.bold(st['escritura'])}")
+        print(f"  {ux.dim('lo aprendido se guarda en')} {ux.bold(st['escritura'])}   (el BASE solo guarda skills y documentos)")
         print()
         for key in ("base", "learning"):
             info = st.get(key) or {}
-            estado = ux.ok("existe") if info.get("existe") else ux.err("no existe")
             extra = ux.dim("  (SOLO LECTURA)") if info.get("solo_lectura") else ""
-            print(f"  {ux.bold(key):<10} {estado}  {info.get('dir', '?')}{extra}")
-            print(f"  {ux.dim('archivos'):<10} {info.get('archivos', 0)}   ({info.get('tipo', '?')})")
+            print(f"  {ux.bold(key):<10} {info.get('dir', '?')}{extra}")
+            if key == "learning":
+                print(f"  {ux.dim('archivos'):<10} {info.get('archivos', 0)}   ({info.get('tipo', '?')})")
+            else:
+                print(f"  {ux.dim('contenido'):<10} {info.get('contenido', '?')}   ({info.get('tipo', '?')})")
         legacy = knowledge.drop_legacy_external_notes()
         if legacy:
             print(ux.warn("Las carpetas de notas 'conectadas' ya no se usan; se quitaron de tu configuracion:"))
             for ruta in legacy:
                 print(ux.dim(f'  {ruta}  ->  atlas-ai brains import-obsidian "{ruta}"'))
-        print()
-        return
-    if args.action == "mode":
-        rep = knowledge.set_mode(args.modo)
-        if rep.get("estado") == "modo_invalido":
-            print(ux.err(f"Modo inválido: {rep['modo']} (usa {rep['valido']})"))
-        else:
-            print(ux.ok(f"Modo {rep['modo']}: lo aprendido y los scripts guardados van al cerebro APRENDIZAJE "
-                        "(el BASE solo guarda skills y documentos)."))
         print()
         return
     if args.action == "list":
@@ -953,7 +945,7 @@ def _cmd_ingest(args) -> None:
         print(ux.ok(f"{r['file']} -> {destino}{auto}"))
         print(f"    {ux.dim(r.get('path') or r.get('full_doc', ''))}")
         if r.get("section_count"):
-            print(f"    {ux.dim(str(r['section_count']) + ' nota(s) por sección · modo ' + r['modo'])}")
+            print(f"    {ux.dim(str(r['section_count']) + ' nota(s) por sección')}")
     print()
     if failed:
         raise SystemExit(1)

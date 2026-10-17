@@ -43,7 +43,7 @@ HEADER = (
 def brain(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
     b = Brain(learning=GraphStore(tmp_path / "learning", "learning"),
-              base=GraphStore(tmp_path / "base", "base", writable=False), mode="production")
+              base=GraphStore(tmp_path / "base", "base", writable=False))
     monkeypatch.setattr("atlas_ai.brain.get_brain", lambda: b)       # handlers y hooks usan get_brain()
     monkeypatch.setattr("atlas_ai.brain.brain.get_brain", lambda: b)
     return b
@@ -165,20 +165,17 @@ def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
 # ------------------------------------------------------------------ ingesta e instalaciones
 
 
-@pytest.mark.parametrize("mode,base,layer", [
-    ("development", False, "learning"),     # por defecto va a aprendizaje, también en desarrollo
-    ("development", True, "base"),          # solo con --base (documento del desarrollador)
-    ("production", False, "learning"),
+@pytest.mark.parametrize("base,layer", [
+    (False, "learning"),     # por defecto va a aprendizaje
+    (True, "base"),          # solo con --base (documento del desarrollador)
 ])
-def test_ingesta_por_defecto_entra_al_cerebro(brain, tmp_path, monkeypatch, mode, base, layer):
+def test_ingesta_por_defecto_entra_al_cerebro(brain, tmp_path, monkeypatch, base, layer):
     from atlas_ai.tools import ingest
 
-    if mode == "development":
-        brain.mode = "development"
-        brain.base.writable = True
+    brain.base.writable = base
     doc = tmp_path / "norma.docx"
     doc.write_bytes(b"x")
-    rep = ingest.ingest_file(doc, mode=mode, destino="docs", base=base,
+    rep = ingest.ingest_file(doc, destino="docs", base=base,
                              converter=lambda p: "# Norma\n\n## Alcance\nEl alcance de la norma técnica es amplio.\n")
     assert rep["layer"] == layer and rep["section_count"] == 1
     assert brain.layer(layer).get_node("doc:norma")

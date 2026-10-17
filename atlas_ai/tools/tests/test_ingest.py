@@ -68,10 +68,10 @@ def _vault(tmp_path: Path) -> VaultManager:
     return VaultManager(logging.getLogger("t"), str(tmp_path / "vault"))
 
 
-def test_ingest_docs_en_desarrollo_escribe_en_vault(tmp_path):
+def test_ingest_docs_sin_docs_root_escribe_en_el_vault(tmp_path):
     vault = _vault(tmp_path)
     rep = ingest.ingest_file(
-        _doc(tmp_path), vault=vault, mode="development", converter=lambda p: TEORIA,
+        _doc(tmp_path), vault=vault, converter=lambda p: TEORIA,
     )
     assert rep["destino"] == "docs" and rep["clasificado_auto"] is True
     assert Path(rep["full_doc"]).is_file()
@@ -79,11 +79,11 @@ def test_ingest_docs_en_desarrollo_escribe_en_vault(tmp_path):
     assert rep["section_count"] >= 2
 
 
-def test_ingest_docs_en_produccion_no_toca_el_base(tmp_path):
+def test_ingest_docs_con_docs_root_no_toca_el_vault(tmp_path):
     vault = _vault(tmp_path)
     learning = tmp_path / "learning_docs"
     rep = ingest.ingest_file(
-        _doc(tmp_path), vault=vault, mode="production",
+        _doc(tmp_path), vault=vault,
         converter=lambda p: TEORIA, docs_root=learning,
     )
     assert Path(rep["full_doc"]).is_relative_to(learning)
@@ -93,7 +93,7 @@ def test_ingest_docs_en_produccion_no_toca_el_base(tmp_path):
 def test_ingest_skill_escribe_skill_md(tmp_path):
     skills = tmp_path / "skills"
     rep = ingest.ingest_file(
-        _doc(tmp_path, "ndvi.pdf"), mode="development",
+        _doc(tmp_path, "ndvi.pdf"),
         converter=lambda p: PROCEDIMIENTO, skills_dir=skills,
     )
     assert rep["destino"] == "skill"
@@ -103,7 +103,7 @@ def test_ingest_skill_escribe_skill_md(tmp_path):
 
 def test_destino_forzado_ignora_la_heuristica(tmp_path):
     rep = ingest.ingest_file(
-        _doc(tmp_path), destino="docs", vault=_vault(tmp_path), mode="development",
+        _doc(tmp_path), destino="docs", vault=_vault(tmp_path),
         converter=lambda p: PROCEDIMIENTO,
     )
     assert rep["destino"] == "docs" and rep["clasificado_auto"] is False
@@ -135,7 +135,7 @@ def test_ingest_many_no_se_detiene_ante_un_fallo(tmp_path):
     ok = _doc(tmp_path, "a.docx")
     res = ingest.ingest_many(
         [tmp_path / "no_existe.pdf", ok],
-        vault=_vault(tmp_path), mode="development", converter=lambda p: TEORIA,
+        vault=_vault(tmp_path), converter=lambda p: TEORIA,
     )
     assert [r["ok"] for r in res] == [False, True]
 

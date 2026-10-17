@@ -26,9 +26,9 @@ def _store(tmp_path: Path, name="g", layer="learning", writable=True) -> GraphSt
     return GraphStore(tmp_path / name, layer, writable=writable)
 
 
-def _brain(tmp_path: Path, mode="production") -> Brain:
+def _brain(tmp_path: Path, base_writable=False) -> Brain:
     return Brain(learning=_store(tmp_path, "learning", "learning"),
-                 base=_store(tmp_path, "base", "base", writable=(mode == "development")), mode=mode)
+                 base=_store(tmp_path, "base", "base", writable=base_writable))
 
 
 # ------------------------------------------------------------------ store
@@ -134,12 +134,12 @@ def test_touch_suma_usos_y_reemite(tmp_path):
 
 
 def test_lo_aprendido_va_siempre_a_aprendizaje_y_el_base_solo_guarda_skills_y_documentos(tmp_path):
-    prod = _brain(tmp_path / "p", "production")
+    prod = _brain(tmp_path / "p")
     prod.note("Leccion", "cuerpo")
     assert len(prod.learning.nodes()) == 1 and prod.base.nodes() == []
     with pytest.raises(PermissionError):
         prod.add("skill", "x", layer="base")                  # BASE de solo lectura en producción
-    dev = _brain(tmp_path / "d", "development")
+    dev = _brain(tmp_path / "d", True)
     dev.note("Leccion", "cuerpo")
     dev.record_execution("tarea", "ok", "resumen")
     assert dev.base.nodes() == [] and len(dev.learning.nodes()) >= 2        # también en desarrollo

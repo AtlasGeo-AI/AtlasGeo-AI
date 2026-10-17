@@ -47,13 +47,13 @@ def learning_root() -> Path:
     return user_home() / "brain_learning" / "graph"
 
 
-def _mode() -> str:
+def _base_writable() -> bool:
     try:
-        from atlas_ai.tools.knowledge import get_mode
+        from atlas_ai.tools.knowledge import base_writable
 
-        return get_mode()
+        return base_writable()
     except Exception:  # noqa: BLE001
-        return "production"
+        return False
 
 
 # El cerebro BASE solo guarda conocimiento de SKILLS y DOCUMENTOS (y sus conceptos/secciones). Lecciones, errores,
@@ -69,12 +69,12 @@ class Brain:
         *,
         learning: GraphStore | None = None,
         base: GraphStore | None = None,
-        mode: str | None = None,
+        base_writable: bool | None = None,
     ) -> None:
-        self.mode = mode or _mode()
         self.learning = learning or GraphStore(learning_root(), "learning", writable=True)
-        # BASE solo es escribible en desarrollo (el desarrollador la entrena).
-        self.base = base or GraphStore(base_root(), "base", writable=(self.mode == "development"))
+        # El BASE solo es escribible desde un checkout del código y solo con skills y documentos (ver BASE_TYPES).
+        writable = _base_writable() if base_writable is None else base_writable
+        self.base = base or GraphStore(base_root(), "base", writable=writable)
 
     # ------------------------------------------------------------- capas
 
@@ -243,7 +243,7 @@ class Brain:
         return nodes[:limit]
 
     def stats(self) -> dict[str, Any]:
-        return {"mode": self.mode, "write_layer": self.write_store.layer,
+        return {"base_writable": self.base.writable, "write_layer": self.write_store.layer,
                 "learning": self.learning.stats(), "base": self.base.stats()}
 
 
@@ -274,15 +274,15 @@ def get_brain() -> Brain:
 
     Se cachea por (carpeta del grafo de aprendizaje, carpeta BASE, modo): evita crear dos GraphStore y
     releer el grafo entero en cada llamada; los stores se ponen al dia solos con `refresh()` incremental.
-    Si cambian ATLAS_AI_HOME, ATLAS_AI_BRAIN_BASE o el modo, la clave cambia y se construye otro."""
-    mode = _mode()
-    key = (str(learning_root()), str(base_root()), mode)
+    Si cambian ATLAS_AI_HOME o ATLAS_AI_BRAIN_BASE, la clave cambia y se construye otro."""
+    writable = _base_writable()
+    key = (str(learning_root()), str(base_root()), writable)
     with _BRAIN_LOCK:
         brain = _BRAIN_CACHE.get(key)
         if brain is None:
             if len(_BRAIN_CACHE) >= _BRAIN_CACHE_MAX:
                 _BRAIN_CACHE.clear()
-            brain = _BRAIN_CACHE[key] = Brain(mode=mode)
+            brain = _BRAIN_CACHE[key] = Brain(base_writable=writable)
         return brain
 
 

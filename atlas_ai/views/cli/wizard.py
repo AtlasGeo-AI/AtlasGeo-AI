@@ -331,12 +331,9 @@ def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
         res.add("Clientes LLM", "sin configurar", "warn")
         res.pending.append(("Clientes LLM", "atlas-ai setup --auto   (o instala un cliente y repite)"))
 
-    ux.step_run("Cerebro de aprendizaje", lambda: knowledge.ensure_brains(include_base=False), pause=0.1)
-    mode = knowledge.get_mode()
-    knowledge.set_mode(mode)
-    res.add("Cerebros", f"modo {mode}", "ok")
-    ux.sub("BASE solo lectura; lo aprendido va a ~/.atlasai/brain_learning/" if mode == "production"
-           else "Scripts validados → cerebro BASE ('brains mode production' para cambiar)")
+    ux.step_run("Cerebro de aprendizaje", knowledge.ensure_brains, pause=0.1)
+    res.add("Cerebros", "listos", "ok")
+    ux.sub("Lo aprendido va a ~/.atlasai/brain_learning/; el BASE (skills y documentos) viene con el paquete")
     knowledge.config_brains()
     AtlasConfig().save(AtlasConfig().load())
 

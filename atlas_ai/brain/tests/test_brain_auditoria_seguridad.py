@@ -136,7 +136,7 @@ def cfg(tmp_path, monkeypatch):
 
 def _brain(tmp_path: Path) -> Brain:
     return Brain(learning=GraphStore(tmp_path / "l", "learning"),
-                 base=GraphStore(tmp_path / "b", "base", writable=False), mode="production")
+                 base=GraphStore(tmp_path / "b", "base", writable=False))
 
 
 def test_importar_no_sigue_enlaces_fuera_de_la_carpeta(tmp_path):

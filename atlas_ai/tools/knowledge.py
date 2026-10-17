@@ -23,7 +23,6 @@ import json
 import os
 import re
 import shutil
-import warnings
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -48,90 +47,28 @@ BASE_SUBDIRS: tuple[tuple[str, str], ...] = (
 
 
 def brain_base_dir() -> Path:
-    """Cerebro BASE: conocimiento del desarrollador en la bóveda Obsidian
-    (obsidian/AtlasAI, versionado en el repo)."""
+    """Archivos auxiliares del cerebro BASE (en el perfil, no en el repo). El conocimiento BASE es el grafo
+    atlas_ai/brain_base/*.jsonl, que viaja en el paquete."""
     return builtin_knowledge_dir()
 
 
 # ---------------------------------------------------------------------------
-# Modo (development | production)
+# Escritura
 # ---------------------------------------------------------------------------
 
-_legacy_memory_warned = False
 
+def base_writable() -> bool:
+    """¿Se puede escribir el cerebro BASE? Solo desde un checkout del código (no en una instalación del paquete).
 
-def _warn_legacy_memory_env() -> None:
-    """La variable `MEMORY` es un nombre demasiado generico para el entorno: avisa una sola vez."""
-    global _legacy_memory_warned
-    if not _legacy_memory_warned:
-        _legacy_memory_warned = True
-        warnings.warn("la variable de entorno MEMORY esta obsoleta; usa ATLAS_MEMORY",
-                      DeprecationWarning, stacklevel=3)
-
-
-def get_mode() -> str:
-    """Modo de guardado: 'development' (default en repo dev) o 'production' (default distribuido).
-
-    Prioridad: env ATLAS_MEMORY (alias: learning=production; `MEMORY` se acepta pero esta
-    obsoleto) > env ATLAS_AI_MODE > atlas_config.json brains.mode > fallback según entorno.
-    - development: el BASE es escribible, pero SOLO con skills y documentos (explicito). Lo aprendido va a APRENDIZAJE.
-    - production : el cerebro BASE es solo lectura.
-    """
+    No es un modo configurable: el BASE solo recibe skills y documentos y solo de forma explícita
+    (`skill sync-brain`, `ingest --base`); todo lo aprendido va al cerebro de aprendizaje."""
     from atlas_ai.paths import is_development_repo
 
-    env = os.getenv("ATLAS_MEMORY", "").strip().lower()
-    if not env:
-        legacy = os.getenv("MEMORY", "").strip().lower()
-        if legacy:
-            _warn_legacy_memory_env()
-            env = legacy
-    env = env or os.getenv("ATLAS_AI_MODE", "").strip().lower()
-    if env in ("learning", "prod", "production"):
-        return "production"
-    if env in ("dev", "development"):
-        return "development"
-    try:
-        cfg = AtlasConfig().load()
-        mode = str(cfg.get("brains", {}).get("mode", ""))
-        if mode in ("learning", "prod", "production"):
-            return "production"
-        if mode in ("dev", "development"):
-            return "development"
-    except Exception:  # noqa: BLE001
-        pass
-    return "development" if is_development_repo() else "production"
-
-
-def _base_config_marker() -> str:
-    """Valor de brains.base a persistir: ruta real (dev) o marcador 'builtin' (prod)."""
-    if get_mode() == "production":
-        return "builtin"
-    return str(brain_base_dir())
-
-
-def set_mode(mode: str) -> dict[str, Any]:
-    """Define el modo de guardado ('development' | 'production')."""
-    mode = mode.strip().lower()
-    if mode in ("prod", "production", "learning"):
-        mode = "production"
-    elif mode in ("dev", "development"):
-        mode = "development"
-    else:
-        return {"estado": "modo_invalido", "valido": ["development", "production"]}
-    cfg = AtlasConfig()
-    data = cfg.load()
-    data.setdefault("brains", {"base": "", "learning": ""})
-    data["brains"]["mode"] = mode
-    data["brains"]["base"] = _base_config_marker()
-    data["brains"]["learning"] = str(brain_learning_dir())
-    cfg.save(data)
-    return {"estado": "modo_guardado", "modo": mode}
+    return is_development_repo()
 
 
 def writable_brain() -> str:
-    """Cerebro donde se guarda lo aprendido: SIEMPRE aprendizaje, también en modo desarrollo.
-
-    El BASE solo recibe skills y documentos, de forma explícita (`skill sync-brain`, `ingest --base`)."""
+    """Cerebro donde se guarda lo aprendido: siempre aprendizaje."""
     return "learning"
 
 
@@ -156,49 +93,33 @@ def _brain_index(brain: str) -> Path:
 
 
 
-def ensure_brains(*, include_base: bool = True) -> dict[str, Any]:
-    """Asegura la estructura de ambos cerebros. Devuelve un reporte.
-
-    `include_base=False` (lo usa `atlas-ai init`): NO crea ni escribe el cerebro BASE, aunque el modo sea
-    development; una instalacion nunca debe tocar la carpeta de desarrollo.
-
-    En producción el cerebro BASE es el INCRUSTADO en el paquete (solo lectura):
-    NO se crea ni se escribe. Solo el cerebro de APRENDIZAJE se asegura.
-    """
+def ensure_brains() -> dict[str, Any]:
+    """Asegura la estructura del cerebro de APRENDIZAJE (el BASE es un grafo versionado en el paquete). Devuelve un reporte."""
     created: list[str] = []
-    mode = get_mode()
-    brains: dict[str, Any] = {}
-    for brain, root in (("base", brain_base_dir()), ("learning", brain_learning_dir())):
-        subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
-        if brain == "base" and (mode == "production" or not include_base):
-            brains[brain] = {
-                "dir": "builtin (incrustado en el paquete)",
-                "tipo": "conocimiento_desarrollador",
-                "versionado": True,
-                "solo_lectura": True,
-            }
-            continue
-        if not root.exists():
-            root.mkdir(parents=True, exist_ok=True)
-            created.append(str(root))
-        for name, _desc in subs:
-            path = root / name
-            if not path.exists():
-                path.mkdir(parents=True, exist_ok=True)
-                created.append(str(path))
-        brains[brain] = {
-            "dir": str(root),
-            "tipo": "conocimiento_desarrollador" if brain == "base" else "aprendizaje_usuario",
-            "versionado": brain == "base",
-            "solo_lectura": False,
-        }
-
+    root = brain_learning_dir()
+    if not root.exists():
+        root.mkdir(parents=True, exist_ok=True)
+        created.append(str(root))
+    for name, _desc in LEARNING_SUBDIRS:
+        path = root / name
+        if not path.exists():
+            path.mkdir(parents=True, exist_ok=True)
+            created.append(str(path))
     return {
-        "base": brains["base"],
-        "learning": brains["learning"],
-        "base_subdirs": {n: str(brain_base_dir() / n) for n, _ in BASE_SUBDIRS},
-        "learning_subdirs": {n: str(brain_learning_dir() / n) for n, _ in LEARNING_SUBDIRS},
-        "modo": mode,
+        "base": {
+            "dir": "grafo atlas_ai/brain_base (en el paquete)",
+            "tipo": "conocimiento_desarrollador",
+            "contenido": "skills y documentos",
+            "versionado": True,
+            "solo_lectura": not base_writable(),
+        },
+        "learning": {
+            "dir": str(root),
+            "tipo": "aprendizaje_usuario",
+            "versionado": False,
+            "solo_lectura": False,
+        },
+        "learning_subdirs": {n: str(root / n) for n, _ in LEARNING_SUBDIRS},
         "created": created,
     }
 
@@ -283,32 +204,29 @@ def list_scripts(brain: str | None = None) -> dict[str, dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def config_brains() -> dict[str, Any]:
-    """Persiste las rutas y el modo de ambos cerebros en atlas_config.json.
-
-    En producción el cerebro BASE es el incrustado en el paquete (solo lectura):
-    se guarda el marcador 'builtin' en vez de una ruta absoluta vacía del perfil.
-    """
+    """Persiste las rutas de ambos cerebros en atlas_config.json (el BASE es el grafo incluido en el paquete)."""
     cfg = AtlasConfig()
     data = cfg.load()
-    data["brains"] = {
-        "base": _base_config_marker(),
-        "learning": str(brain_learning_dir()),
-        "mode": get_mode(),
-    }
+    data["brains"] = {"base": "builtin", "learning": str(brain_learning_dir())}
     cfg.save(data)
     return data["brains"]
 
 
 def export_brain(dest: str | Path) -> dict[str, Any]:
-    """Exporta el cerebro BASE entrenado (el que se 'sube' a producción).
+    """Exporta el cerebro BASE (grafo de skills y documentos) a un .zip.
 
-    En development es donde se guarda lo aprendido, así que es el que se
-    empaqueta para desplegar. Si `dest` termina en .zip se crea un zip; si es
-    una carpeta, se copian los archivos tal cual.
-    """
+    Si `dest` termina en .zip se crea un zip; si es una carpeta, se crea `brain_base.zip` dentro."""
+    from atlas_ai.brain import base_root
+
     base = brain_base_dir()
-    if not base.exists() or not any(base.rglob("*")):
-        return {"estado": "vacio", "dir": str(base)}
+    graph = base_root()
+    graph_files = sorted(graph.glob("*.jsonl")) if graph.is_dir() else []
+    files = []
+    if base.exists():
+        # Logs es linaje runtime (bitacora de ejecuciones), no conocimiento: se excluye.
+        files = [p for p in base.rglob("*") if p.is_file() and not p.relative_to(base).parts[0].startswith("Logs")]
+    if not graph_files and not files:
+        return {"estado": "vacio", "dir": str(graph)}
 
     dest = Path(dest).expanduser()
     if dest.suffix.lower() != ".zip":
@@ -316,19 +234,12 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
-        from atlas_ai.brain import base_root
+        for path in graph_files:  # el grafo del cerebro BASE viaja bajo graph/
+            zf.write(path, arcname=Path("graph") / path.name)
+        for path in files:
+            zf.write(path, arcname=path.relative_to(base))
 
-        graph = base_root()
-        if graph.is_dir():  # el grafo del cerebro BASE viaja bajo graph/
-            for path in graph.glob("*.jsonl"):
-                zf.write(path, arcname=Path("graph") / path.name)
-        for path in base.rglob("*"):
-            # Logs es linaje runtime (bitacora de ejecuciones), no conocimiento
-            # del cerebro: se excluye del paquete del cerebro BASE.
-            if path.is_file() and not path.relative_to(base).parts[0].startswith("Logs"):
-                zf.write(path, arcname=path.relative_to(base))
-
-    return {"estado": "exportado", "destino": str(dest), "archivos": sum(1 for _ in base.rglob("*") if _.is_file())}
+    return {"estado": "exportado", "destino": str(dest), "archivos": len(graph_files) + len(files)}
 
 
 _IMPORT_MAX_MEMBER = 100 * 1024 * 1024
@@ -408,15 +319,8 @@ def drop_legacy_external_notes() -> list[str]:
 
 
 def status() -> dict[str, Any]:
-    """Estado de ambos cerebros + modo + cerebro de escritura."""
-    def _count(path: Path) -> int:
-        if not path.exists():
-            return 0
-        return sum(1 for p in path.rglob("*") if p.is_file())
-    base = brain_base_dir()
+    """Estado de ambos cerebros (el BASE solo guarda skills y documentos; lo aprendido va a APRENDIZAJE)."""
     learning = brain_learning_dir()
-    mode = get_mode()
-    base_dir = "builtin (incrustado en el paquete)" if mode == "production" else str(base)
     graph: dict[str, Any] = {}
     try:
         from atlas_ai.brain import get_brain
@@ -425,21 +329,20 @@ def status() -> dict[str, Any]:
         graph = {"aprendizaje": st["learning"]["nodes"], "base": st["base"]["nodes"]}
     except Exception:  # noqa: BLE001
         pass
+    learning_files = sum(1 for p in learning.rglob("*") if p.is_file()) if learning.exists() else 0
     return {
-        "modo": mode,
         "grafo": graph,
         "escritura": writable_brain(),
         "base": {
-            "dir": base_dir,
-            "existe": base.exists() if mode == "development" else True,
-            "archivos": _count(base),
+            "dir": "grafo atlas_ai/brain_base (en el paquete)",
             "tipo": "conocimiento_desarrollador",
-            "solo_lectura": mode == "production",
+            "contenido": "skills y documentos",
+            "solo_lectura": not base_writable(),
         },
         "learning": {
             "dir": str(learning),
             "existe": learning.exists(),
-            "archivos": _count(learning),
+            "archivos": learning_files,
             "tipo": "aprendizaje_usuario",
         },
     }
@@ -452,8 +355,7 @@ __all__ = [
     "register_validated",
     "list_scripts",
     "config_brains",
-    "get_mode",
-    "set_mode",
+    "base_writable",
     "writable_brain",
     "export_brain",
     "import_brain",

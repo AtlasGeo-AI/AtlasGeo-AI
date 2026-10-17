@@ -1090,13 +1090,12 @@ async def _handle_atlas_paths(args: dict[str, Any]) -> dict[str, Any]:
     )
     from atlas_ai.brain import base_root, learning_root
     from atlas_ai.gateway.config import GRAPHIFY_OUT_PATH
-    from atlas_ai.tools.knowledge import brain_base_dir, get_mode, writable_brain
+    from atlas_ai.tools.knowledge import brain_base_dir, writable_brain
 
     profile = user_home()
     base = brain_base_dir()
     learning = brain_learning_dir()
     payload = {
-        "modo": get_mode(),
         "cerebro_escritura": writable_brain(),
         "paths": {
             "repo": str(repo_root()),
@@ -1512,7 +1511,7 @@ def build_local_tools(
                     "Devuelve las rutas FISICAS en disco de AtlasAI: bóveda de Obsidian "
                     "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
                     "(~/.atlasai), cerebros (BASE y APRENDIZAJE), generated_scripts, logs y "
-                    "graphify_out. Incluye el modo y el cerebro de escritura según el modo "
+                    "graphify_out. Incluye el cerebro de escritura "
                     "(siempre learning: el BASE solo guarda skills y documentos). ÚSALA cuando necesites saber "
                     "DÓNDE guardar una nota, script o memoria en el cerebro de Atlas."
                 ),

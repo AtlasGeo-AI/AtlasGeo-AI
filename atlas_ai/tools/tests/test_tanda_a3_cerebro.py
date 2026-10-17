@@ -31,7 +31,6 @@ def perfil(tmp_path, monkeypatch):
 def test_register_validated_en_development_indexa_en_aprendizaje(perfil, monkeypatch):
     base = perfil / "base"
     monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
-    monkeypatch.setattr(knowledge, "get_mode", lambda: "development")
     src = perfil / "mi_script.py"
     src.write_text("print('hola')\n", encoding="utf-8")
     rep = knowledge.register_validated("mi_script", src, {"server": "executor"})
@@ -43,7 +42,6 @@ def test_register_validated_en_development_indexa_en_aprendizaje(perfil, monkeyp
 def test_indice_corrupto_se_conserva_como_corrupt(perfil, monkeypatch):
     base = perfil / "base"
     monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
-    monkeypatch.setattr(knowledge, "get_mode", lambda: "development")
     idx = base / "Scripts" / "_indice_scripts.json"
     idx.parent.mkdir(parents=True)
     idx.write_text("{roto", encoding="utf-8")

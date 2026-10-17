@@ -76,7 +76,7 @@ def test_no_duplica_bloques_repetidos():
 
 def test_save_va_siempre_al_cerebro_de_aprendizaje_aun_en_desarrollo(tmp_path):
     brain = Brain(learning=GraphStore(tmp_path / "L", "learning", writable=True),
-                  base=GraphStore(tmp_path / "B", "base", writable=True), mode="development")
+                  base=GraphStore(tmp_path / "B", "base", writable=True))
     r = distill.distill_markdown(DOC, name="norma")
     out = distill.save_distilled(r, "norma", source="norma.pdf", focus="exactitud", brain=brain)
     assert out["layer"] == "learning"
@@ -89,6 +89,6 @@ def test_distill_file_con_convertidor_inyectado(tmp_path):
     f = tmp_path / "norma.pdf"
     f.write_bytes(b"%PDF")
     brain = Brain(learning=GraphStore(tmp_path / "L", "learning", writable=True),
-                  base=GraphStore(tmp_path / "B", "base", writable=True), mode="production")
+                  base=GraphStore(tmp_path / "B", "base", writable=True))
     out = distill.distill_file(f, converter=lambda p: DOC, brain=brain)
     assert out["destino"] == "destilado" and out["bloques_conservados"] > 0 and out["doc"].startswith("doc:")

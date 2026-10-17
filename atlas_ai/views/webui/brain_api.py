@@ -27,9 +27,9 @@ _COMPACT = ("id", "type", "title", "summary", "tags", "uses", "created", "update
 
 
 def viewed_stores(brain: Brain | None = None) -> list[GraphStore]:
-    """Capas que se dibujan: en DESARROLLO la BASE y el aprendizaje; en PRODUCCION solo el aprendizaje."""
+    """Capas que se dibujan: el aprendizaje y, si el BASE es escribible (checkout del código), también la BASE."""
     b = brain or get_brain()
-    return [b.base, b.learning] if b.mode == "development" else [b.learning]
+    return [b.base, b.learning] if b.base.writable else [b.learning]
 
 
 def viewed_store(brain: Brain | None = None) -> GraphStore:
@@ -73,7 +73,7 @@ async def brain_graph() -> JSONResponse:
                 edges.append(e)
     return JSONResponse({
         "layer": "+".join(s.layer for s in stores),
-        "mode": brain.mode,
+        "base_writable": brain.base.writable,
         "seq": max(s.changes(0)["seq"] for s in stores),
         "stats": _merged_stats(stores),
         "nodes": [_compact(n) for n in nodes],

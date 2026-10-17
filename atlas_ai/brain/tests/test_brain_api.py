@@ -26,7 +26,7 @@ from atlas_ai.brain import Brain, GraphStore  # noqa: E402
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
     brain = Brain(learning=GraphStore(tmp_path / "learning", "learning"),
-                  base=GraphStore(tmp_path / "base", "base", writable=False), mode="production")
+                  base=GraphStore(tmp_path / "base", "base", writable=False))
     monkeypatch.setattr("atlas_ai.brain.get_brain", lambda: brain)
     monkeypatch.setattr("atlas_ai.views.webui.brain_api.get_brain", lambda: brain)
     from atlas_ai.views.webui import server
@@ -78,10 +78,11 @@ def test_busqueda(api):
     assert client.get("/api/brain/search", params={"q": "  "}).json() == {"results": []}
 
 
-def test_en_produccion_la_capa_base_no_se_dibuja(api):
+def test_con_el_base_de_solo_lectura_no_se_dibuja(api):
     client, brain = api
     brain.base.writable = True
     brain.base.upsert_node(type="lesson", title="Secreto del desarrollador", body="x")
+    brain.base.writable = False                       # instalacion del paquete: BASE solo lectura y no se dibuja
     brain.note("Aprendido por el usuario", "y")
     titles = {n["title"] for n in client.get("/api/brain/graph").json()["nodes"]}
     assert titles == {"Aprendido por el usuario"}
@@ -89,14 +90,14 @@ def test_en_produccion_la_capa_base_no_se_dibuja(api):
 
 
 def test_en_desarrollo_se_ve_el_cerebro_que_se_entrena(tmp_path, monkeypatch):
-    brain = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base"), mode="development")
+    brain = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base"))
     monkeypatch.setattr("atlas_ai.views.webui.brain_api.get_brain", lambda: brain)
     from atlas_ai.views.webui import server
 
     brain.add("skill", "Skill del desarrollador", layer="base")
     brain.add("lesson", "Lo aprendido por el usuario", layer="learning")
     d = TestClient(server.app).get("/api/brain/graph").json()
-    assert d["mode"] == "development" and d["layer"] == "base+learning"
+    assert d["base_writable"] is True and d["layer"] == "base+learning"
     assert {n["layer"] for n in d["nodes"]} == {"base", "learning"} and d["stats"]["layers"] == {"base": 1, "learning": 1}
     ch = TestClient(server.app).get("/api/brain/changes", params={"since": 0}).json()
     assert {n["layer"] for n in ch["nodes"]} == {"base", "learning"}

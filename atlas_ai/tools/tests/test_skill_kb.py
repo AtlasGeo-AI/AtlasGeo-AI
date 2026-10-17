@@ -117,7 +117,7 @@ def test_sync_sube_solo_skills_validas_al_cerebro(tmp_path):
     _write(skills, GOOD, "bueno.md")
     _write(skills, GOOD.replace("name: demo-skill", "name: malo").replace("[F1][F2]", "[F7]"), "malo.md")
     brain = Brain(learning=GraphStore(tmp_path / "L", "learning", writable=True),
-                  base=GraphStore(tmp_path / "B", "base", writable=True), mode="development")
+                  base=GraphStore(tmp_path / "B", "base", writable=True))
     rep = skill_kb.sync_to_brain(skills, brain, TODAY)
     assert rep["synced"] == ["demo-skill"] and rep["skipped"][0]["file"] == "malo.md"
     node = brain.base.get_node("skill:demo_skill")

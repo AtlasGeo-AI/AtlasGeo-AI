@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     sk_sub.add_parser("list", help="Muestra skills de fábrica y personalizadas")
     sk_val = sk_sub.add_parser("validate", help="Valida las skills de fabrica (fuentes, fechas, cifras citadas)")
     sk_val.add_argument("path", nargs="?", default=None, help="Carpeta de skills (default: builtin_skills)")
-    sk_sub.add_parser("sync-brain", help="Sube las skills validas al cerebro (al BASE en modo development)")
+    sk_sub.add_parser("sync-brain", help="Sube las skills validas al cerebro BASE (solo desde un checkout del código)")
     sk_rm = sk_sub.add_parser("remove", help="Elimina la skill del perfil de usuario")
     sk_rm.add_argument("name")
     sk_up = sk_sub.add_parser("update", help="Sincroniza/actualiza la skill")
@@ -278,14 +278,12 @@ def build_parser() -> argparse.ArgumentParser:
     br = sub.add_parser("brains", help="Gestiona los dos cerebros: base (dev) y aprendizaje (usuario)")
     br_sub = br.add_subparsers(dest="action", required=True)
     br_sub.add_parser("status", help="Estado de ambos cerebros y del modo de guardado")
-    br_mode = br_sub.add_parser("mode", help="Cambia el modo de guardado (development|production)")
-    br_mode.add_argument("modo", help="development (BASE escribible solo con skills y documentos) | production (BASE solo lectura). Lo aprendido va siempre a APRENDIZAJE")
     br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
     br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
     br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")
     br_io.add_argument("ruta", help="Carpeta con las notas .md")
     br_io.add_argument("--capa", choices=["learning", "base"], default="learning",
-                       help="learning (default) o base (solo en modo development)")
+                       help="learning (default) o base (solo desde un checkout del código)")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
@@ -321,7 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
     ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
     ing.add_argument("--base", action="store_true",
-                     help="Solo desarrollo: guarda el documento en el cerebro BASE (se distribuye); sin esto va a APRENDIZAJE")
+                     help="Solo desde un checkout del código: guarda el documento en el cerebro BASE (se distribuye); sin esto va a APRENDIZAJE")
 
     cp = sub.add_parser("capabilities", help="Qué tareas GIS cubren las tools de Atlas (sin programar) y qué falta")
     cp.add_argument("query", nargs="*", help="Tarea a buscar (ej. 'calcular ndvi'); vacío = resumen de cobertura")

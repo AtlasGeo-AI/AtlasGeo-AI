@@ -169,7 +169,7 @@ atlas-ai skill list
 ```
 
 ### `skill validate` / `skill sync-brain`
-Valida las skills de fábrica (fuentes, fechas, cifras citadas) y sube las válidas al cerebro (capa BASE en modo development).
+Valida las skills de fábrica (fuentes, fechas, cifras citadas) y sube las válidas al cerebro BASE (solo desde un checkout del código).
 
 ```bash
 atlas-ai skill validate                 # valida builtin_skills
@@ -363,7 +363,6 @@ Gestiona los dos cerebros: BASE (conocimiento del desarrollador, versionado) y A
 
 ```bash
 atlas-ai brains status
-atlas-ai brains mode production                 # BASE solo lectura, guarda en APRENDIZAJE
 atlas-ai brains list
 atlas-ai brains stats                           # scripts creados vs reutilizados
 atlas-ai brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro (--capa learning|base)
@@ -372,10 +371,9 @@ atlas-ai brains import brain_base.zip           # importa un cerebro BASE entren
 ```
 
 - **`status`**: estado de ambos cerebros y del modo de guardado.
-- **`mode <modo>`**: `development` (guarda en BASE) | `production` (BASE solo lectura, guarda en APRENDIZAJE).
 - **`list`**: scripts guardados en el cerebro de escritura.
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
-- **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo en modo development).
+- **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
 - **`import <origen.zip>`**: importa un cerebro BASE entrenado.
 

@@ -30,8 +30,7 @@ from atlas_ai.brain.vault_adapter import BrainVault  # noqa: E402
 def profile(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLAS_AI_HOME", str(tmp_path / "perfil"))
     monkeypatch.setenv("ATLAS_AI_BRAIN_BASE", str(tmp_path / "base"))
-    monkeypatch.delenv("MEMORY", raising=False)       # el .env del repo define MEMORY=development
-    monkeypatch.setenv("ATLAS_MEMORY", "production")
+    monkeypatch.setattr("atlas_ai.tools.knowledge.base_writable", lambda: False)    # como una instalacion del paquete
     brain_mod.clear_brain_cache()
     yield tmp_path
     brain_mod.clear_brain_cache()
@@ -51,25 +50,16 @@ def test_get_brain_reutiliza_la_instancia_y_ve_escrituras_externas(profile):
     assert titles == {"Primera", "Desde otro proceso"}
 
 
-def test_get_brain_se_invalida_con_el_perfil_y_el_modo(profile, monkeypatch):
+def test_get_brain_se_invalida_con_el_perfil_y_si_el_base_es_escribible(profile, monkeypatch):
     a = get_brain()
     monkeypatch.setenv("ATLAS_AI_HOME", str(profile / "otro_perfil"))
     b = get_brain()
     assert b is not a and b.learning.root != a.learning.root
-    monkeypatch.setenv("ATLAS_MEMORY", "development")
+    monkeypatch.setattr("atlas_ai.tools.knowledge.base_writable", lambda: True)
     c = get_brain()
-    assert c is not b and c.mode == "development" and c.base.writable
+    assert c is not b and c.base.writable
 
 
-def test_env_memory_generico_es_obsoleto_pero_se_acepta(profile, monkeypatch):
-    from atlas_ai.tools import knowledge
-
-    monkeypatch.delenv("ATLAS_MEMORY")
-    monkeypatch.setenv("MEMORY", "learning")
-    monkeypatch.setattr(knowledge, "_legacy_memory_warned", False)
-    with pytest.warns(DeprecationWarning, match="ATLAS_MEMORY"):
-        assert knowledge.get_mode() == "production"
-    assert knowledge.set_mode("inventado")["valido"] == ["development", "production"]
 
 
 # ------------------------------------------------------------------ cache de tokens
@@ -99,7 +89,7 @@ def test_touch_no_rompe_la_busqueda_con_cache(tmp_path):
 
 def _brain_with(tmp_path, monkeypatch) -> Brain:
     b = Brain(learning=GraphStore(tmp_path / "learning", "learning"),
-              base=GraphStore(tmp_path / "base", "base", writable=False), mode="production")
+              base=GraphStore(tmp_path / "base", "base", writable=False))
     monkeypatch.setattr("atlas_ai.brain.get_brain", lambda: b)
     return b
 
@@ -132,15 +122,13 @@ def test_learning_con_otras_fuentes_filtra_tipos_y_capa(tmp_path, monkeypatch):
 
 
 def test_documento_pequeno_no_se_trunca(tmp_path):
-    b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False),
-              mode="production")
+    b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False))
     doc = b.record_document("Norma", "# Norma\ntexto corto", sections=[("Alcance", "a" * 30)])
     assert doc["truncated"] is False and doc["parts"] == 1 and len(doc["section_ids"]) == 1
 
 
 def test_documento_grande_se_trocea_en_notas_encadenadas(tmp_path):
-    b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False),
-              mode="production")
+    b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False))
     content = "".join(f"linea {i} " + "x" * 90 + "\n" for i in range(5000))     # ~480 KB
     assert len(content) > 2 * MAX_BODY
     doc = b.record_document("Informe grande", content)
@@ -156,8 +144,7 @@ def test_documento_grande_se_trocea_en_notas_encadenadas(tmp_path):
 
 
 def test_ingest_text_devuelve_secciones_y_aviso_de_troceo(tmp_path):
-    b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False),
-              mode="production")
+    b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False))
     v = BrainVault(brain=b)
     md = "# T\n\n## Alcance\n" + "texto del alcance de la norma tecnica\n" * 3 + "\n## Otro\n" + "mas texto aqui y alla\n" * 3
     res = v.ingest_text(md, "Norma", source="n.md", dest_root=tmp_path, update_index=False)

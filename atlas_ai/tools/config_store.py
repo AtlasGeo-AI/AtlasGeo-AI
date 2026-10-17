@@ -56,7 +56,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "postgis_conns": {},
     "mcp_connections": {},
     "supabase_mcp": {},
-    "brains": {"base": "", "learning": "", "mode": "development"},
+    "brains": {"base": "", "learning": ""},
     "mod_spatialite": "",
 }
 
@@ -422,7 +422,7 @@ class AtlasConfig:
         merged.setdefault("postgis_conns", {})
         merged.setdefault("mcp_connections", {})
         merged.setdefault("supabase_mcp", {})
-        merged.setdefault("brains", {"base": "", "learning": "", "mode": "development"})
+        merged.setdefault("brains", {"base": "", "learning": ""})
         merged.setdefault("mod_spatialite", "")
         return merged
 

@@ -34,9 +34,9 @@ def cfg(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _brain(tmp_path: Path, mode="production") -> Brain:
+def _brain(tmp_path: Path, base_writable=False) -> Brain:
     return Brain(learning=GraphStore(tmp_path / "l", "learning"),
-                 base=GraphStore(tmp_path / "b", "base", writable=(mode == "development")), mode=mode)
+                 base=GraphStore(tmp_path / "b", "base", writable=base_writable))
 
 
 def _vault(tmp_path: Path) -> Path:
@@ -85,9 +85,9 @@ def test_import_idempotente(cfg):
 
 def test_import_a_base_solo_en_desarrollo(cfg):
     v = _vault(cfg)
-    prod = _brain(cfg / "p", "production")
+    prod = _brain(cfg / "p")
     assert "solo lectura" in import_markdown(v, layer="base", brain=prod)["error"]
-    dev = _brain(cfg / "d", "development")
+    dev = _brain(cfg / "d", True)
     assert import_markdown(v, layer="base", brain=dev)["nodos"] == 5
     assert dev.base.stats()["nodes"] == 5 and dev.learning.stats()["nodes"] == 0
 
