@@ -761,7 +761,19 @@ def _write_env_var(env_path: Path, key: str, value: str) -> None:
     ``export KEY=v`` y valores entre comillas; reemplaza esa línea o añade al
     final. Conserva el fin de línea original.
     """
-    linea = f'{key}="{value}"' if re.search(r'\s|#|"', value) else f"{key}={value}"
+    if re.search(r"\s|#|['\"\\]", value):
+        # python-dotenv interpreta escapes (barra+b, barra+a, barra+n) dentro de comillas dobles: una ruta de
+        # Windows con espacios quedaba corrupta (Pro\bin -> Pro<BS>in) y el backend no arrancaba.
+        # Las comillas simples son literales.
+        if "\\" not in value and '"' not in value:
+            linea = f'{key}="{value}"'              # sin barras invertidas: las comillas dobles son seguras
+        elif "'" not in value:
+            linea = f"{key}='{value}'"
+        else:
+            esc_v = value.replace("\\", "\\\\").replace('"', '\\"')
+            linea = f'{key}="{esc_v}"'
+    else:
+        linea = f"{key}={value}"
     if not env_path.is_file():
         env_path.parent.mkdir(parents=True, exist_ok=True)
         env_path.write_text(linea + "\n", encoding="utf-8")

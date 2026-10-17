@@ -174,8 +174,11 @@ def _ensure_brain_obsidian_config() -> dict[str, Any]:
     return {"estado": "clonado", "ruta": str(target), "origen": str(source)}
 
 
-def ensure_brains() -> dict[str, Any]:
+def ensure_brains(*, include_base: bool = True) -> dict[str, Any]:
     """Asegura la estructura de ambos cerebros. Devuelve un reporte.
+
+    `include_base=False` (lo usa `atlas-ai init`): NO crea ni escribe el cerebro BASE, aunque el modo sea
+    development; una instalacion nunca debe tocar la carpeta de desarrollo.
 
     En producción el cerebro BASE es el INCRUSTADO en el paquete (solo lectura):
     NO se crea ni se escribe. Solo el cerebro de APRENDIZAJE se asegura.
@@ -185,7 +188,7 @@ def ensure_brains() -> dict[str, Any]:
     brains: dict[str, Any] = {}
     for brain, root in (("base", brain_base_dir()), ("learning", brain_learning_dir())):
         subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
-        if brain == "base" and mode == "production":
+        if brain == "base" and (mode == "production" or not include_base):
             brains[brain] = {
                 "dir": "builtin (incrustado en el paquete)",
                 "tipo": "conocimiento_desarrollador",
