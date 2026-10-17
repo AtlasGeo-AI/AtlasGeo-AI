@@ -823,6 +823,58 @@ def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
     }
 
 
+def _detect_rustgis() -> dict[str, Any]:
+    """Detecta `rustgis-cli` (RustGIS). Orden: RUSTGIS_CLI_PATH, PATH, rutas por defecto.
+
+    RustGIS es opcional: no detectarlo no es un error. Su MCP no es un plugin, es el subcomando
+    `rustgis-cli mcp`, asi que "instalar" = encontrar el binario y registrar su ruta."""
+    exe_name = "rustgis-cli.exe" if _is_win() else "rustgis-cli"
+    candidatos: list[Path] = []
+    explicit = os.environ.get("RUSTGIS_CLI_PATH", "").strip()
+    if explicit:
+        candidatos.append(Path(explicit))
+    found = shutil.which("rustgis-cli")
+    if found:
+        candidatos.append(Path(found))
+    bases = [Path.home() / ".cargo" / "bin"]
+    if _is_win():
+        for env_var in ("LOCALAPPDATA", "ProgramFiles", "ProgramW6432"):
+            base = os.environ.get(env_var)
+            if base:
+                bases += [Path(base) / "RustGIS", Path(base) / "Programs" / "RustGIS"]
+    else:
+        bases += [Path("/usr/local/bin"), Path.home() / ".local" / "bin"]
+    candidatos += [b / exe_name for b in bases]
+    for c in candidatos:
+        if c.is_file():
+            return {"instalado": True, "cli_path": str(c)}
+    return {
+        "instalado": False,
+        "cli_path": None,
+        "mensaje": "No se detectó rustgis-cli. RustGIS es opcional; si lo instalas, define RUSTGIS_CLI_PATH en ~/.atlasai/.env.",
+    }
+
+
+def _configure_rustgis(cli_path: str | None = None) -> dict[str, Any]:
+    """Detecta (o recibe) rustgis-cli y guarda RUSTGIS_CLI_PATH en ~/.atlasai/.env para que el gateway registre su MCP."""
+    if cli_path is None:
+        det = _detect_rustgis()
+        if not det.get("instalado"):
+            return det
+        cli_path = det["cli_path"]
+    elif not Path(cli_path).is_file():
+        return {"instalado": False, "cli_path": None, "mensaje": f"La ruta indicada no existe o no es un archivo: {cli_path}"}
+    env_path = user_home() / ".env"
+    _write_env_var(env_path, "RUSTGIS_CLI_PATH", str(cli_path))
+    os.environ["RUSTGIS_CLI_PATH"] = str(cli_path)
+    return {
+        "instalado": True,
+        "cli_path": str(cli_path),
+        "env_file": str(env_path),
+        "mensaje": "RUSTGIS_CLI_PATH configurado en ~/.atlasai/.env. Con la app abierta y MCP Relay activo (Ctrl+K), Atlas trabaja en su ventana.",
+    }
+
+
 def _detect_postgres() -> dict[str, Any]:
     """Detecta una instalación local de PostgreSQL (binario psql).
 
@@ -1041,6 +1093,10 @@ def install_component(
         report["arcgis"] = _configure_arcgis_pro()
         return report
 
+    if component == "rustgis":
+        report["rustgis"] = _configure_rustgis()
+        return report
+
     if component == "git":
         git_bin = shutil.which("git")
         if git_bin:
@@ -1055,7 +1111,7 @@ def install_component(
         return report
 
     report["steps"].append(
-        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | git | all)"}
+        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | rustgis | git | all)"}
     )
     return report
 

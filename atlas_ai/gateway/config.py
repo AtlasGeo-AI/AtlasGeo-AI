@@ -167,6 +167,16 @@ def _metashape_configured() -> bool:
     return bool(os.getenv("METASHAPE_PYTHON_PATH") or os.getenv("METASHAPE_EXE"))
 
 
+def _rustgis_cli() -> str:
+    """Ruta de rustgis-cli (RUSTGIS_CLI_PATH del instalador, o el PATH). Vacio si no hay."""
+    import shutil
+
+    exe = os.getenv("RUSTGIS_CLI_PATH", "").strip()
+    if exe and Path(exe).is_file():
+        return exe
+    return shutil.which("rustgis-cli") or ""
+
+
 def _envi_configured() -> bool:
     """¿Hay un ENVI utilizable? ENVI_IDL_EXE / ENVI_HOME del .env o autodeteccion en Program Files."""
     import glob
@@ -344,6 +354,24 @@ def get_server_registry() -> list[ServerSpec]:
                 env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("envi"))},
                 description="ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en headless",
                 entry_check=envi_src,
+            )
+        )
+
+    # MCP de RustGIS (opcional): solo si hay rustgis-cli. Trabaja en la ventana abierta (attach) o en un proyecto propio.
+    rustgis_exe = _rustgis_cli()
+    if rustgis_exe:
+        rustgis_src = _server_dir("rustgis", "server.py")
+        servers.append(
+            ServerSpec(
+                name="rustgis",
+                command=python,
+                args=(str(rustgis_src),),
+                cwd=_server_dir("rustgis"),
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("rustgis")),
+                     "RUSTGIS_CLI_PATH": rustgis_exe},
+                description="RustGIS: GIS de escritorio en Rust (trabaja en la ventana abierta o en un proyecto propio; tools rustgis_*)",
+                entry_check=rustgis_src,
+                init_timeout=60.0,
             )
         )
 

@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (deps|graphify|obsidian|spatialite|postgis|qgis|arcgis|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (deps|graphify|obsidian|spatialite|postgis|qgis|arcgis|rustgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
     inst.add_argument("--no-obsidian", action="store_true",
@@ -61,6 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("postgis", "Activa PostGIS en un PostgreSQL local (pide credenciales)"),
         ("qgis", "Copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)"),
         ("arcgis", "Detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env"),
+        ("rustgis", "Detecta rustgis-cli (RustGIS) y registra su MCP en ~/.atlasai/.env"),
         ("all", "Todo lo anterior (equivalente al install clásico)"),
     ):
         _sp = inst_sub.add_parser(_name, help=_help)
