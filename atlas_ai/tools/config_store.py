@@ -247,6 +247,8 @@ def quarantine_corrupt(path: Path) -> Path:
 def read_json_or_quarantine(path: Path) -> Any:
     """Lee JSON. Si esta corrupto lo aparta (.corrupt-<ts>) y lanza ConfigCorruptError."""
     text = path.read_text(encoding="utf-8")  # OSError se propaga: no es corrupcion
+    if not text.strip():
+        return {}                                 # archivo vacio (recien creado): no es corrupcion
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:

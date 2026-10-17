@@ -293,7 +293,8 @@ def ensure_user_environment() -> dict[str, Any]:
     for fname in PROFILE_FILES:
         path = root / fname
         if not path.exists():
-            path.touch(exist_ok=True)
+            # JSON valido desde el inicio: un archivo vacio lo leia el cargador como "corrupto".
+            path.write_text("{}\n", encoding="utf-8")
             created_files.append(str(path))
         ensured[fname] = str(path)
 
