@@ -5,7 +5,6 @@
 .agents
 .gemini
 .claude
-.cursorignore
 
 
 .ruff_cache
@@ -14,7 +13,6 @@
 atlas_config.json
 vault_obsidian/
 *.sqlite
-PLAN_DE_DESARROLLO.md
 
 # Arcvhivos de arquitectura y documentación
 Arquitectura.txt
