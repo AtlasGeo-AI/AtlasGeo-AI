@@ -1124,114 +1124,7 @@ async def h_set_active_workspace(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"Workspace '{name}' " + ("ACTIVADO" if add else "desactivado"))
 
 
-async def h_atlas_init(job: "Job", p: dict[str, Any]) -> None:
-    """Ejecuta el proceso completo de inicialización de AtlasAI (equivalente a atlas-ai init)."""
-    from atlas_ai.paths import ensure_user_environment
-    from atlas_ai.tools import knowledge
-    from atlas_ai.tools.clients import autoconfigure, detect
-    from atlas_ai.tools.installer import (
-        _detect_obsidian,
-        _detect_postgres,
-        _install_graphify_tool,
-        _install_spatialite_ext_async,
-    )
-
-    job.emit("sys", "Iniciando asistente de inicialización de AtlasAI...")
-
-    # Paso 1: Perfil y entorno
-    job.emit("sys", "Paso 1/7 · Perfil de usuario y entorno")
-    env = ensure_user_environment()
-    job.emit("ok", f"Perfil verificado en {env['profile_dir']}")
-    if env["created_dirs"] or env["created_files"]:
-        job.emit("ok", f"Creado: {len(env['created_dirs'])} carpetas, {len(env['created_files'])} archivos")
-
-    # Paso 2: Clientes LLM
-    job.emit("sys", "Paso 2/7 · Clientes LLM (inyección de atlas-gateway)")
-    detected = detect()
-    clients_to_inject = p.get("clients")
-    if not clients_to_inject:
-        clients_to_inject = [n for n, info in detected.items() if info.get("bin_detected") or info.get("configured")]
-    if clients_to_inject:
-        for name in clients_to_inject:
-            rep = autoconfigure(name, runner="venv")
-            for w in rep.get("written", []):
-                for n, info in w.items():
-                    job.emit("ok", f"{n}: config escrito en {info['path']}")
-            for s in rep.get("skipped", []):
-                for n, why in s.items():
-                    job.emit("warn", f"{n}: {why}")
-    else:
-        job.emit("out", "Sin clientes detectados o seleccionados.")
-
-    # Paso 3: Cerebros
-    job.emit("sys", "Paso 3/7 · Cerebros de conocimiento y modo")
-    brains = knowledge.ensure_brains()
-    modo = str(p.get("mode") or knowledge.get_mode())
-    knowledge.set_mode(modo)
-    job.emit("ok", f"Modo configurado: {modo.upper()}")
-    job.emit("ok", f"Cerebro BASE: {brains['base']['dir']}")
-    job.emit("ok", f"Cerebro APRENDIZAJE: {brains['learning']['dir']}")
-
-    # Paso 4: Graphify
-    if p.get("install_graphify", True):
-        job.emit("sys", "Paso 4/7 · Graphify (grafo de conocimiento)")
-        if not shutil.which("graphify"):
-            uv = shutil.which("uv")
-            ok_bool, out = _install_graphify_tool(uv)
-            if ok_bool:
-                job.emit("ok", "graphify CLI instalado")
-            else:
-                job.emit("warn", f"No se pudo instalar graphify: {out[:150]}")
-        else:
-            job.emit("ok", "graphify ya instalado")
-        if shutil.which("graphify"):
-            graphify_mgr.register()
-            targets = [c for c in clients_to_inject if c in graphify_mgr.VALID_PLATFORMS] or list(graphify_mgr.DEFAULT_PLATFORMS)
-            graphify_mgr.install(targets)
-            upd = graphify_mgr.update()
-            if upd.get("code") == 0:
-                job.emit("ok", "Grafo generado en ~/.atlasai/graphify/graphify-out/")
-
-    # Paso 5: Obsidian
-    job.emit("sys", "Paso 5/7 · Obsidian (memoria a largo plazo)")
-    det_obs = _detect_obsidian()
-    if det_obs["instalado"]:
-        job.emit("ok", f"Obsidian detectado en {det_obs.get('ruta')}")
-    else:
-        job.emit("out", "Obsidian no detectado (opcional).")
-
-    # Paso 6: SpatiaLite
-    if p.get("install_spatialite", True):
-        job.emit("sys", "Paso 6/7 · SpatiaLite (extensión SQLite espacial)")
-        res_sp = await _install_spatialite_ext_async(yes=True)
-        job.emit("ok", f"mod_spatialite: {res_sp.get('estado')} -> {res_sp.get('ruta') or res_sp.get('dir')}")
-
-    # Paso 7: PostGIS
-    job.emit("sys", "Paso 7/7 · PostGIS local")
-    det_pg = _detect_postgres()
-    if det_pg["instalado"]:
-        job.emit("ok", f"PostgreSQL detectado: {det_pg.get('psql')}")
-    else:
-        job.emit("out", "PostgreSQL no detectado.")
-
-    # Guardar config
-    knowledge.config_brains()
-    AtlasConfig().save(AtlasConfig().load())
-    job.emit("ok", "¡Inicialización de AtlasAI completada con éxito!")
-
-
-async def h_atlas_init_default(job: "Job", p: dict[str, Any]) -> None:
-    """Ejecuta atlas-ai init con valores por defecto (--default)."""
-    p_def = dict(p)
-    p_def["default"] = True
-    p_def["install_graphify"] = True
-    p_def["install_spatialite"] = True
-    await h_atlas_init(job, p_def)
-
-
 HANDLERS: dict[str, Any] = {
-    "atlas-init": h_atlas_init,
-    "atlas-init-default": h_atlas_init_default,
     "install-skill": h_install_skill,
     "update-skill": h_update_skill,
     "remove-skill": h_remove_skill,
@@ -1277,8 +1170,6 @@ HANDLERS: dict[str, Any] = {
 }
 
 TITLES: dict[str, str] = {
-    "atlas-init": "Inicializar AtlasAI",
-    "atlas-init-default": "Inicialización Rápida (Default)",
     "install-skill": "Instalar skill",
     "update-skill": "Actualizar skill",
     "remove-skill": "Eliminar skill",

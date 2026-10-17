@@ -167,7 +167,9 @@ def _qwen_targets() -> list[Path]:
 
 
 def _codex_targets() -> list[Path]:
-    return [
+    codex_home = os.getenv("CODEX_HOME")
+    base = [Path(codex_home) / "config.toml"] if codex_home else []
+    return base + [
         _home() / ".codex" / "config.toml",
         REPO_ROOT / ".codex" / "config.toml",
     ]
@@ -189,6 +191,26 @@ def _aider_targets() -> list[Path]:
         _home() / ".aider" / "mcp.json",
         _home() / ".aider.conf.yml",
     ]
+
+
+def _local_programs() -> list[Path]:
+    """Carpetas de instaladores por-usuario (Windows): Programs/<App>/bin y similares."""
+    local = os.getenv("LOCALAPPDATA")
+    if not local:
+        return []
+    root = Path(local)
+    out = [root / "agy" / "bin"]
+    programs = root / "Programs"
+    if programs.is_dir():
+        for app in programs.iterdir():
+            if app.name.lower().startswith("antigravity"):
+                out.extend([app, app / "bin"])
+    return out
+
+
+def _npm_global_dirs() -> list[Path]:
+    apdata = os.getenv("APPDATA")
+    return [Path(apdata) / "npm"] if apdata else []
 
 
 def _hermes_targets() -> list[Path]:
@@ -218,13 +240,15 @@ CLIENTS: dict[str, dict[str, Any]] = {
     "antigravity": {
         "label": "Antigravity",
         "targets": _antigravity_targets,
-        "bin_hint": ["antigravity"],
+        "bin_hint": ["agy", "antigravity", "antigravity-ide"],
+        "extra_dirs": _local_programs,
         "format": "json",
     },
     "gemini": {
         "label": "Gemini CLI",
         "targets": _gemini_targets,
         "bin_hint": ["gemini"],
+        "extra_dirs": _npm_global_dirs,
         "format": "json",
     },
     "qwen": {
@@ -237,6 +261,8 @@ CLIENTS: dict[str, dict[str, Any]] = {
         "label": "OpenAI Codex",
         "targets": _codex_targets,
         "bin_hint": ["codex"],
+        "extra_dirs": _npm_global_dirs,
+        "store_packages": ["OpenAI.Codex"],
         "format": "toml",
     },
     "cline": {
@@ -269,22 +295,57 @@ CLIENTS: dict[str, dict[str, Any]] = {
 CLIENT_NAMES: tuple[str, ...] = tuple(CLIENTS)
 
 
+def _which_in(names: list[str], dirs: list[Path]) -> bool:
+    """True si algún nombre existe como ejecutable en las carpetas dadas (fuera del PATH)."""
+    exts = (".exe", ".cmd", ".bat", "") if os.name == "nt" else ("",)
+    return any((d / f"{n}{e}").is_file() for d in dirs for n in names for e in exts)
+
+
+def _store_package_installed(packages: list[str]) -> bool:
+    """Apps de Microsoft Store (MSIX): su binario no esta en el PATH; se consulta el registro de paquetes."""
+    if os.name != "nt" or not packages:
+        return False
+    import subprocess
+
+    names = ",".join(f"'{p}'" for p in packages)
+    cmd = f"if (Get-AppxPackage -Name {names}) {{ 'yes' }}"
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd],
+            capture_output=True, text=True, timeout=3,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "yes" in out
+
+
+def _binary_installed(spec: dict[str, Any]) -> bool:
+    """Instalado = binario en el PATH, o en carpetas conocidas del instalador, o paquete de Store."""
+    if any(shutil.which(b) is not None for b in spec["bin_hint"]):
+        return True
+    extra = spec.get("extra_dirs")
+    if extra and _which_in(spec["bin_hint"], extra()):
+        return True
+    return _store_package_installed(spec.get("store_packages", []))
+
+
 def detect() -> dict[str, dict[str, Any]]:
     """Devuelve por cliente: detección de binario y ruta de config existente.
 
-    Solo cuenta como instalado si el binario está en el PATH (o ya está
-    configurado con atlas-gateway). Un carpeta de perfil suelta (creada por un
-    run anterior) NO es señal de instalación.
+    Instalado = binario (PATH, carpetas conocidas o paquete de Store) o ya
+    configurado con atlas-gateway. Una carpeta de perfil suelta NO basta: se
+    informa aparte como `possible` (sin escribir nada en silencio).
     """
     result: dict[str, dict[str, Any]] = {}
     for name, spec in CLIENTS.items():
-        bin_found = any(shutil.which(b) is not None for b in spec["bin_hint"])
+        bin_found = _binary_installed(spec)
         config_path = next((p for p in spec["targets"]() if p.exists()), None)
         result[name] = {
             "label": spec["label"],
             "format": spec.get("format", "json"),
             "bin_detected": bin_found,
             "installed": bin_found,
+            "possible": bool(config_path) and not bin_found,
             "configured": _gateway_configured(name),
             "config_existing": str(config_path) if config_path else None,
             "candidates": [str(p) for p in spec["targets"]()],
@@ -905,7 +966,7 @@ def _client_json_path(client: str, target: str | None, *, create: bool) -> tuple
         return existing, None
     if not create:
         return None, "no_encontrado"
-    if any(shutil.which(b) is not None for b in spec["bin_hint"]):
+    if _binary_installed(spec):
         return candidates[0], None
     return None, "cliente sin binario instalado ni archivo de configuracion: no se crea su config"
 

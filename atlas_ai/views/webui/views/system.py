@@ -86,12 +86,11 @@ def render(state: dict[str, Any]) -> str:
 {alerts_html}
 {_gateway_html()}
 <div class="card" style="margin-bottom:16px">
-  <h3>Inicialización de AtlasAI (Asistente Init)</h3>
-  <p class="sub">Configura el perfil de usuario (~/.atlasai), inyecta el gateway en los clientes LLM detectados, asegura los dos cerebros de conocimiento, instala SpatiaLite y compila el grafo de Graphify.</p>
-  <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
-    <button class="primary" data-job="atlas-init-default">Inicialización Rápida (atlas-ai init --default)</button>
-    <button class="ghost" data-job="atlas-init">Inicialización Completa (atlas-ai init)</button>
-  </div>
+  <h3>Instalación y clientes LLM</h3>
+  <p class="sub">La instalación se hace solo por consola, para que sea siempre la misma:
+    <code>atlas-ai init</code> (asistente) o <code>atlas-ai init --default</code> (sin preguntas).
+    Para conectar otro cliente LLM después: <code>atlas-ai detect</code> y
+    <code>atlas-ai setup --auto --client &lt;cliente&gt;</code>.</p>
 </div>
 
 <div class="grid">
