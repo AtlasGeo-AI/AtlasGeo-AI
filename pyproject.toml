@@ -75,7 +75,10 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["atlas_ai"]
 artifacts = [
-    "atlas_ai/builtin_skills/**/*"
+    "atlas_ai/builtin_skills/**/*",
+    # El cerebro BASE (grafo) viaja en el paquete aunque brain_base/ este en .gitignore; sin .graph.lock
+    "atlas_ai/brain_base/nodes.jsonl",
+    "atlas_ai/brain_base/edges.jsonl",
 ]
 
 [tool.ruff]
