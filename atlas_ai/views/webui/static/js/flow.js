@@ -59,21 +59,31 @@ class FlowView {
 
   // ---- posiciones (arrastrables, guardadas por nombre en localStorage) ----
   loadPos() {
-    try { return JSON.parse(localStorage.getItem('flow:pos') || '{}') || {}; } catch (e) { return {}; }
+    try { return JSON.parse(localStorage.getItem('flow:pos2') || '{}') || {}; } catch (e) { return {}; }
   }
   savePos() {
-    try { localStorage.setItem('flow:pos', JSON.stringify(this.saved)); } catch (e) { /* noop */ }
+    try { localStorage.setItem('flow:pos2', JSON.stringify(this.saved)); } catch (e) { /* noop */ }
   }
   linkPaths(name) {
     const g = this.geo, h = g.hub, n = g.nodes[name], cy = n.y + g.cardH / 2;
+    const side = (n.x + g.cardW / 2) < h.x ? -1 : 1;       // -1: nodo a la izquierda del hub
+    const x0 = h.x + side * 62, x1 = side > 0 ? n.x : n.x + g.cardW;
     return {
-      out: `M${h.x + 62},${h.y} C${h.x + 150},${h.y} ${n.x - 90},${cy} ${n.x},${cy}`,
-      back: `M${n.x},${cy} C${n.x - 90},${cy} ${h.x + 150},${h.y} ${h.x + 62},${h.y}`,
+      out: `M${x0},${h.y} C${x0 + side * 88},${h.y} ${x1 - side * 90},${cy} ${x1},${cy}`,
+      back: `M${x1},${cy} C${x1 - side * 90},${cy} ${x0 + side * 88},${h.y} ${x0},${h.y}`,
     };
   }
   llmPaths() {
-    const g = this.geo;
-    return { go: `M${g.llm.x + 46},${g.llm.y} L${g.hub.x - 62},${g.hub.y}`, back: `M${g.hub.x - 62},${g.hub.y} L${g.llm.x + 46},${g.llm.y}` };
+    const g = this.geo, l = g.llm, h = g.hub;
+    const dx = h.x - l.x, dy = h.y - l.y;
+    if (Math.abs(dy) > Math.abs(dx) * 0.6) {                // LLM encima/debajo del hub
+      const s = dy >= 0 ? 1 : -1;
+      const a = `${l.x},${l.y + 46 * s}`, b = `${h.x},${h.y - 70 * s}`;
+      return { go: `M${a} L${b}`, back: `M${b} L${a}` };
+    }
+    const s = dx >= 0 ? 1 : -1;
+    const a = `${l.x + 46 * s},${l.y}`, b = `${h.x - 62 * s},${h.y}`;
+    return { go: `M${a} L${b}`, back: `M${b} L${a}` };
   }
   applyPaths(name) {
     const set = (id, d) => { const el = this.svg.querySelector('#' + id); if (el) el.setAttribute('d', d); };
@@ -89,22 +99,32 @@ class FlowView {
   }
 
   build(names, entering) {
-    const W = 850, slot = 78, H = Math.max(380, names.length * slot + 60);
-    const lx = 90, gx = 350, sx = 560, cy = H / 2;
+    const split = names.length > 6;                         // muchos backends: mitad a cada lado del hub
+    const rows = split ? Math.ceil(names.length / 2) : names.length;
+    const W = split ? 1100 : 850, slot = split ? 72 : 78;
+    const H = split ? Math.max(420, rows * slot + 150) : Math.max(380, names.length * slot + 60);
+    const lx = split ? W / 2 : 90, gx = split ? W / 2 : 350, sx = 560, cy = split ? H / 2 + 40 : H / 2;
     const cardW = 250, cardH = 58;
     this.saved = this.loadPos();
     const clampX = (x) => Math.max(8, Math.min(W - cardW - 8, x));
     const clampY = (y) => Math.max(8, Math.min(H - cardH - 8, y));
     const nodes = {};
     names.forEach((name, i) => {
-      const dy = names.length === 1 ? cy - cardH / 2 : 60 + i * slot + (H - 60 - names.length * slot) / 2 - 8;
+      let x = sx, dy;
+      if (split) {
+        const left = i >= rows, k = left ? i - rows : i;
+        x = left ? 24 : W - cardW - 24;
+        dy = 130 + k * slot + (H - 130 - rows * slot) / 2 - 8;
+      } else {
+        dy = names.length === 1 ? cy - cardH / 2 : 60 + i * slot + (H - 60 - names.length * slot) / 2 - 8;
+      }
       const sv = this.saved['n:' + name];
-      nodes[name] = sv ? { x: clampX(sv.x), y: clampY(sv.y) } : { x: sx, y: dy };
+      nodes[name] = sv ? { x: clampX(sv.x), y: clampY(sv.y) } : { x, y: dy };
     });
     const sl = this.saved.llm, sh = this.saved.hub;
     this.geo = {
       W, H, cardW, cardH, nodes,
-      llm: sl ? { x: Math.max(50, Math.min(W - 50, sl.x)), y: Math.max(50, Math.min(H - 50, sl.y)) } : { x: lx, y: cy },
+      llm: sl ? { x: Math.max(50, Math.min(W - 50, sl.x)), y: Math.max(50, Math.min(H - 50, sl.y)) } : { x: lx, y: split ? 62 : cy },
       hub: sh ? { x: Math.max(80, Math.min(W - 80, sh.x)), y: Math.max(80, Math.min(H - 80, sh.y)) } : { x: gx, y: cy },
     };
     const g = this.geo;
@@ -279,7 +299,7 @@ class FlowView {
       const info = d.backends[name] || {};
       const run = running[name];
       const fl = this.flashes && this.flashes[name];
-      let st = info.status === 'down' ? 'down' : (run ? 'run' : (fl && fl.until > now ? fl.state : 'idle'));
+      let st = (info.status === 'down' || info.status === 'unconfigured') ? 'down' : (run ? 'run' : (fl && fl.until > now ? fl.state : 'idle'));
       if (run) anyRun = true;
       totalCalls += (info.calls && info.calls.total) || 0;
       const g = this.svg.querySelector('#n-' + i);
@@ -288,7 +308,9 @@ class FlowView {
       if (sub) {
         let txt;
         if (run) txt = `${run[0].tool}${run.length > 1 ? ' +' + (run.length - 1) : ''} · ${Math.round(run[0].elapsed_s)}s`;
+        else if (info.status === 'unconfigured') txt = 'sin configurar';
         else if (st === 'down') txt = 'caído';
+        else if (!info.tools && !info.calls) txt = 'listo';
         else txt = `${info.tools || 0} tools` + (info.calls ? ` · ${info.calls.total} llamadas` : '');
         if (sub.textContent !== txt) sub.textContent = txt;
       }

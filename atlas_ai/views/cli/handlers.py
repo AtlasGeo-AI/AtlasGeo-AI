@@ -632,6 +632,11 @@ def _cmd_gateway_status(_args) -> None:
 
     print(f"\n  {ux.bold('Backends')}")
     for name, info in sorted(backends.items()):
+        if info["status"] in ("idle", "unconfigured"):      # del catalogo: aun sin eventos del gateway
+            note = info.get("note") or ""
+            label = "sin configurar" if info["status"] == "unconfigured" else "sin iniciar"
+            print(ux.dim(f"  ·  {name:<16} {label:<15} {note}"))
+            continue
         up = info["status"] == "up"
         line = f"{name:<16} {'conectado' if up else 'caído':<10} {info.get('tools', 0)} herramientas · visto {info.get('last_seen') or '-'}"
         print(ux.ok(line) if up else ux.err(line))

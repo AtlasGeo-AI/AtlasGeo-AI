@@ -173,3 +173,24 @@ def test_from_events_descarta_running_obsoleto():
     now = datetime(2026, 9, 18, 13, 0, 0)
     events = [_evt("tool_started", {"call_id": "z", "server": "s", "tool": "t"}, "2026-09-18T12:00:00")]
     assert _from_events(events, now=now)["running"] == []
+
+
+def test_workflow_muestra_backends_del_catalogo_sin_arrancar_el_gateway(monkeypatch):
+    """Antes el workflow solo mostraba backends con eventos: supabase/local/postgis/metashape no aparecian."""
+    from atlas_ai.tools import gateway_activity as ga
+
+    monkeypatch.setattr(ga, "_catalog_cache", None)
+    monkeypatch.setattr(ga, "read_events", lambda *a, **k: [])
+    monkeypatch.setattr(ga, "_from_log", lambda *a, **k: {"backends": {}, "activity": []})
+    d = ga.gateway_activity()
+    for name in ("__local__", "postgis", "metashape", "supabase", "arcgispro"):
+        assert name in d["backends"], name
+    assert d["backends"]["supabase"]["status"] in ("unconfigured", "idle")
+
+
+def test_el_catalogo_no_pisa_el_estado_real(monkeypatch):
+    from atlas_ai.tools import gateway_activity as ga
+
+    monkeypatch.setattr(ga, "_catalog_cache", None)
+    data = ga._with_catalog({"backends": {"qgis": {"status": "down", "tools": 3, "last_seen": "x"}}})
+    assert data["backends"]["qgis"]["status"] == "down" and data["backends"]["qgis"]["tools"] == 3

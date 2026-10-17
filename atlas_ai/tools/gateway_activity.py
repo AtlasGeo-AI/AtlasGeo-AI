@@ -166,21 +166,70 @@ def from_events(
 _from_events = from_events      # alias historico (tests y llamadores previos)
 
 
+# Backends que el gateway solo registra si el usuario los configuro. Se muestran siempre en el workflow para que
+# se vea que existen y que les falta (antes solo aparecian tras arrancar el gateway y con configuracion hecha).
+_OPTIONAL_BACKENDS = {
+    "postgis": "sin configurar (credenciales POSTGRES_* o conexiones en Bases de datos)",
+    "arcgispro": "sin configurar (ArcGIS Pro: atlas-ai install arcgis)",
+    "metashape": "sin configurar (METASHAPE_EXE)",
+    "envi": "sin configurar (ENVI / IDL)",
+    "supabase": "sin configurar (token + proyecto en la vista Supabase)",
+}
+_LOCAL = "__local__"
+_CATALOG_TTL_S = 20.0
+_catalog_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
+
+
+def catalog_backends() -> dict[str, dict[str, Any]]:
+    """Backends que existen en esta instalacion, tengan o no el gateway arrancado.
+
+    `status`: "idle" (configurado, aun sin eventos) o "unconfigured" (falta configuracion). Nunca lanza."""
+    global _catalog_cache
+    import time
+
+    now = time.monotonic()
+    if _catalog_cache and now - _catalog_cache[0] < _CATALOG_TTL_S:
+        return _catalog_cache[1]
+    out: dict[str, dict[str, Any]] = {
+        _LOCAL: {"status": "idle", "tools": 0, "last_seen": None, "note": "herramientas locales del gateway"},
+    }
+    try:
+        from atlas_ai.gateway.config import get_server_registry
+
+        for spec in get_server_registry():
+            out[spec.name] = {"status": "idle", "tools": 0, "last_seen": None, "note": spec.description[:80]}
+    except Exception:  # noqa: BLE001 - config ilegible: se muestra al menos lo opcional
+        pass
+    for name, note in _OPTIONAL_BACKENDS.items():
+        out.setdefault(name, {"status": "unconfigured", "tools": 0, "last_seen": None, "note": note})
+    _catalog_cache = (now, out)
+    return out
+
+
+def _with_catalog(data: dict[str, Any]) -> dict[str, Any]:
+    """Anade al estado los backends del catalogo que aun no tienen eventos (sin pisar los reales)."""
+    backends = data.setdefault("backends", {})
+    for name, info in catalog_backends().items():
+        backends.setdefault(name, dict(info))
+    return data
+
+
 def gateway_activity(tail_lines: int = 1000) -> dict[str, Any]:
     """Estado del gateway para WebUI/CLI. Prefiere el JSONL de eventos (tiene
-    llamadas en ejecución y jobs); si no existe, cae al parseo de gateway.log."""
+    llamadas en ejecución y jobs); si no existe, cae al parseo de gateway.log.
+    Siempre incluye el catalogo de backends: el workflow no depende de haber arrancado el gateway."""
     events = read_events()
     if events:
         data = from_events(events)
         if data["backends"] or data["activity"] or data["running"] or data["jobs"]:
             data["usage"] = read_tool_usage()
-            return data
+            return _with_catalog(data)
     data = _from_log(tail_lines)
     data.setdefault("running", [])
     data.setdefault("jobs", [])
     data.setdefault("source", "log")
     data["usage"] = read_tool_usage()
-    return data
+    return _with_catalog(data)
 
 
 def _tail_lines(path: Any, n: int, *, block: int = 64 * 1024, max_bytes: int = 8 * 1024 * 1024) -> list[str]:

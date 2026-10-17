@@ -27,9 +27,10 @@ from atlas_ai.views.webui.registry import view
       "Qué backend está haciendo qué, ahora mismo", order=65)
 def render(state: dict[str, Any]) -> str:
     data = gateway_activity()
-    has_data = bool(data["backends"])
-    empty_html = "" if has_data else empty(
-        "Sin datos aún: arranca el gateway (atlas-gateway) para ver el flujo aquí."
+    live = any(i.get("last_seen") for i in data["backends"].values())
+    empty_html = "" if live else empty(
+        "Aún no hay actividad: los backends aparecen en cuanto tu cliente LLM (o 'atlas-ai gateway start') "
+        "arranque el gateway. Los marcados «sin configurar» necesitan un paso previo."
     )
 
     return f"""
@@ -46,8 +47,8 @@ def render(state: dict[str, Any]) -> str:
   <h2>Estadísticas del gateway</h2>
   <p class="sub">Acumulado desde que el gateway empezó a registrar: qué se usa de verdad, cuánto tarda y cuánto falla.</p>
 </div>
-<div class="card">
 <div id="workflow-stats"></div>
+<div class="card">
   <h3>Jobs recientes</h3>
   <p class="sub">Validación de scripts y demás trabajos con seguimiento paso a paso.</p>
   <div id="workflow-jobs"></div>

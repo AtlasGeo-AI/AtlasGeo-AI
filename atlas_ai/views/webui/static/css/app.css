@@ -397,7 +397,7 @@ body.console-open main{padding-bottom:340px}
 .flow-head h3{margin:0}
 .flow-live{display:inline-flex;align-items:center;gap:7px;font:600 11px var(--mono);color:var(--brand);letter-spacing:.08em;text-transform:uppercase}
 .flow-live i{width:8px;height:8px;border-radius:50%;background:var(--brand);box-shadow:0 0 10px var(--brand);animation:flowBlink 1.6s ease-in-out infinite}
-.flow-svg{width:100%;height:auto;display:block;max-height:640px}
+.flow-svg{width:100%;height:auto;display:block;max-height:min(82vh,780px)}
 .flow-t1{font:700 13px var(--body);fill:var(--ink)}
 .flow-t3{font:500 11px var(--mono);fill:var(--muted)}
 .flow-glyph{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
