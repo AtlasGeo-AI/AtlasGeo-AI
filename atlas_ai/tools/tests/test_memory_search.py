@@ -21,13 +21,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from atlas_ai.brain.hooks import search_memory_sync  # noqa: E402
 
 
-def test_search_memory_encuentra_leccion_real_del_cerebro_base():
-    # La leccion 'multiplataforma_auditoria' vive como nodo del grafo BASE versionado (busqueda solo lectura).
-    resultados = search_memory_sync("multiplataforma", sources=["memoria"], limit=10)
+def test_search_memory_encuentra_skill_real_del_cerebro_base():
+    # El BASE versionado solo tiene skills, conceptos y documentos (busqueda solo lectura).
+    resultados = search_memory_sync("lidar", sources=["skills"], limit=10)
 
     assert resultados, "se esperaba al menos un resultado en el cerebro BASE"
     ids = [r["id"] for r in resultados]
-    assert any("multiplataforma_auditoria" in i for i in ids)
+    assert any(i.startswith("skill:") and "lidar" in i for i in ids)
 
     top = resultados[0]
     assert top["score"] > 0
