@@ -1,8 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_brain
-# DESCRIPTION: Vista "Cerebro": el cerebro de aprendizaje de Atlas dibujado en 3D
-#   (3d-force-graph) y creciendo en tiempo real. La logica vive en
-#   static/js/brain3d.js y los datos en /api/brain/* (brain_api.py). El cerebro
+# DESCRIPTION: Vista "Cerebro": el cerebro de aprendizaje de Atlas dibujado en 2D
+#   (canvas propio, estilo Obsidian) y creciendo en tiempo real. La logica vive en
+#   static/js/brain2d.js y los datos en /api/brain/* (brain_api.py). El cerebro
 #   BASE solo se muestra en modo desarrollo. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
@@ -23,7 +23,7 @@ def render(state: dict[str, Any]) -> str:
     return """
 <div class="brain-wrap">
   <div class="brain-stage">
-    <div id="brain-3d" class="brain-canvas"></div>
+    <div id="brain-graph" class="brain-canvas"></div>
     <div id="brain-empty" class="brain-empty" style="display:none">
       <div><b>El cerebro está vacío</b><p>Cada script validado, lección, documento o instalación
       que Atlas aprenda aparecerá aquí como un nodo nuevo, en tiempo real.</p></div>

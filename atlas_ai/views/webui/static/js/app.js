@@ -556,7 +556,7 @@ function bindView() {
   if ($('#view').querySelector('#gee-map')) initGee();
   if ($('#view').querySelector('#sb-plan')) initSupabase();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
-  if ($('#view').querySelector('#brain-3d')) { bindBrainControls(); startBrainView(); }
+  if ($('#view').querySelector('#brain-graph')) { bindBrainControls(); startBrainView(); }
   if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
 }
 

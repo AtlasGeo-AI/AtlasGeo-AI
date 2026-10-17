@@ -16,7 +16,7 @@ jobs:
       - name: JS syntax
         run: |
           for f in atlas_ai/views/webui/static/js/app.js atlas_ai/views/webui/static/js/flow.js \
-                   atlas_ai/views/webui/static/js/ui.js atlas_ai/views/webui/static/js/brain3d.js \
+                   atlas_ai/views/webui/static/js/ui.js atlas_ai/views/webui/static/js/brain2d.js \
                    atlas_ai/views/webui/static/js/lidar3d.js; do node --check "$f"; done
 
   tests:

@@ -35,7 +35,7 @@ def test_local_storage_de_app_va_protegido():
 
 
 def test_cerebro_invalida_arranques_asincronos_viejos():
-    s = _src("brain3d.js")
+    s = _src("brain2d.js")
     assert "brainTok" in s and "tok !== brainTok" in s
 
 

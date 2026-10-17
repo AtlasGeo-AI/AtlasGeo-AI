@@ -106,7 +106,7 @@ def test_vista_y_estaticos_disponibles(api):
     client, _ = api
     assert any(v["key"] == "brain" for v in client.get("/api/views").json())
     html = client.get("/api/view/brain").json()["html"]
-    assert 'id="brain-3d"' in html and 'id="brain-legend"' in html and "brain-search" in html
-    assert client.get("/static/js/brain3d.js").status_code == 200
-    lib = client.get("/static/js/vendor/3d-force-graph.min.js")
-    assert lib.status_code == 200 and b"ForceGraph3D" in lib.content[:2000] or b"ForceGraph3D" in lib.content
+    assert 'id="brain-graph"' in html and 'id="brain-legend"' in html and "brain-search" in html
+    js = client.get("/static/js/brain2d.js")
+    assert js.status_code == 200 and b"class BrainCanvas" in js.content      # canvas propio, sin librerias de terceros
+    assert client.get("/static/js/brain3d.js").status_code == 404            # el motor 3D (three.js) ya no se sirve
