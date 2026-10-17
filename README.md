@@ -11,7 +11,7 @@
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6E56CF">
   <img alt="Plataforma: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white">
   <img alt="Linux y macOS en progreso" src="https://img.shields.io/badge/Linux%20%7C%20macOS-en%20progreso-lightgrey">
-  <img alt="Licencia MIT" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="Licencia Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-D22128">
   <img alt="Versión 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue">
   <img alt="uv" src="https://img.shields.io/badge/built%20with-uv-DE5FE9">
 </p>
@@ -198,6 +198,8 @@ atlas_ai/
 
 ## Contribuir
 
+Lee [CONTRIBUTING.md](CONTRIBUTING.md): cómo funciona Atlas por dentro, cómo preparar el entorno y cómo añadir herramientas, skills y soporte para otros sistemas.
+
 <details>
 <summary>Entorno de desarrollo y pruebas</summary>
 
@@ -216,4 +218,4 @@ uv run ruff check atlas_ai           # lint
 
 ## Licencia
 
-[MIT](LICENSE)
+[Apache 2.0](LICENSE) · ver [NOTICE](NOTICE) para componentes de terceros.

@@ -17,13 +17,14 @@ version = "0.1.0"
 description = "AtlasAI: orquestador de agentes geoespaciales (gateway MCP + CLI determinista sin LLM)"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 authors = [{ name = "AtlasAI" }]
 keywords = ["gis", "mcp", "qgis", "spatialite", "obsidian", "agent"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Operating System :: OS Independent",
+    "License :: OSI Approved :: Apache Software License",
 ]
 dependencies = [
     "aiosqlite>=0.22.1",
