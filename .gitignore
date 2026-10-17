@@ -51,3 +51,6 @@ CLAUDE.md
 GEMINI.md
 PLAN_DE_DESARROLLO.md
 PLAN_FASES_GEE_COLAB_SUPABASE.md
+
+# Cerrojo del grafo del cerebro (runtime): no se versiona ni viaja en el paquete
+atlas_ai/brain_base/.graph.lock
