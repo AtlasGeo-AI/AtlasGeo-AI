@@ -47,14 +47,6 @@ def _utm_datalist() -> str:
 
 UTM_DATALIST = _utm_datalist()
 
-# Ayuda: calcula la zona a partir de la longitud/latitud (la lógica vive en static/js/ui.js).
-UTM_HELPER = (
-    '<div class="utm-helper"><span class="utm-q">¿No conoces tu zona? Escribe una coordenada de tu área de trabajo:</span>'
-    '<div class="utm-row"><input name="lon" inputmode="decimal" placeholder="Longitud (ej. -77.03)">'
-    '<input name="lat" inputmode="decimal" placeholder="Latitud (ej. -12.04)">'
-    '<span class="utm-out"></span></div></div>'
-)
-
 
 @view("workspaces", "Workspaces", "workspaces", "Workspaces",
       "Crea tu espacio de trabajo, mapea carpetas y gestiona proyectos", order=50)
@@ -103,40 +95,53 @@ def render(state: dict[str, Any]) -> str:
                   'el LLM se centre solo en ellos (ahorra tokens).</p>')
 
     return f"""
-<div class="grid">
-  <div class="card"><h3>Crear espacio de trabajo</h3>
-    <p class="sub">Crea una carpeta NUEVA para tu proyecto en tu computador (donde quieras
-      guardarla). Atlas genera su mapeo <code>.atlas/</code> dentro y la registra.</p>
-    <form data-kind="add-workspace" data-create-workspace="1">
-      <input name="name" placeholder="nombre (ej. catastro_pasco)" required>
-      <div class="dropzone" data-pick="#ws-create-path" data-pick-label="Elegir carpeta (dónde guardarla)">
-        <div class="big">Elegir carpeta</div>
-        <small>haz clic para buscar dónde guardarla en tu computador</small>
+<div class="card">
+  <div class="card-head"><h3>Crear espacio de trabajo</h3></div>
+  <form data-kind="add-workspace" data-create-workspace="1">
+    <div class="upload-layout">
+      <div class="upload-side">
+        <p class="sub">Crea una carpeta NUEVA para tu proyecto en tu computador (donde quieras
+          guardarla). Atlas genera su mapeo <code>.atlas/</code> dentro y la registra.</p>
+        <div><label class="field-label" for="ws-create-name">Nombre del workspace</label>
+          <input id="ws-create-name" name="name" placeholder="nombre (ej. catastro_pasco)" required></div>
+        <div><label class="field-label" for="ws-create-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
+          <input id="ws-create-utm" name="utm_zone" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
+        {UTM_DATALIST}
       </div>
-      <input type="hidden" name="path" id="ws-create-path">
-      <label class="edit-field"><span>Zona UTM de trabajo <b>(obligatoria)</b></span>
-        <input name="utm_zone" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  EPSG:32650" required></label>
-      {UTM_HELPER}
-      {UTM_DATALIST}
-      <button class="primary">Crear espacio de trabajo</button>
-      <input type="hidden" name="create" value="1">
-    </form>
-  </div>
+      <div class="upload-main">
+        <div class="dropzone drop-wide" data-pick="#ws-create-path" data-pick-label="Elegir carpeta (dónde guardarla)">
+          <span class="material-symbols-outlined drop-ico">create_new_folder</span>
+          <div class="big">Elegir carpeta (dónde guardarla)</div>
+          <small>haz clic para buscar dónde guardarla en tu computador</small>
+        </div>
+        <input type="hidden" name="path" id="ws-create-path">
+        <input type="hidden" name="create" value="1">
+        <button class="primary">Crear espacio de trabajo</button>
+      </div>
+    </div>
+  </form>
+</div>
 
-  <div class="card"><h3>Registrar carpeta existente</h3>
-    <p class="sub">¿Ya tienes la carpeta (te la compartieron o ya existe), con o sin mapeo?
-      Elígela y Atlas crea su <code>.atlas/</code> en su lugar y la registra con el nombre de la carpeta.</p>
-    <label class="edit-field"><span>Zona UTM de trabajo <b>(obligatoria)</b></span>
-      <input id="ws-map-utm" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  EPSG:32650" required></label>
-    {UTM_HELPER}
-    <div class="dropzone" data-pick-map data-pick-label="Buscar carpeta y mapear">
-      <div class="big">Elegir carpeta</div>
-      <small>haz clic para buscar tu carpeta de workspace</small>
+<div class="card">
+  <div class="card-head"><h3>Registrar carpeta existente</h3></div>
+  <div class="upload-layout">
+    <div class="upload-side">
+      <p class="sub">¿Ya tienes la carpeta (te la compartieron o ya existe), con o sin mapeo?
+        Elígela y Atlas crea su <code>.atlas/</code> en su lugar y la registra con el nombre de la carpeta.</p>
+      <div><label class="field-label" for="ws-map-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
+        <input id="ws-map-utm" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
+    </div>
+    <div class="upload-main">
+      <div class="dropzone drop-wide" data-pick-map data-pick-label="Buscar carpeta y mapear">
+        <span class="material-symbols-outlined drop-ico">folder_open</span>
+        <div class="big">Buscar carpeta y mapear</div>
+        <small>haz clic para buscar tu carpeta de workspace</small>
+      </div>
     </div>
   </div>
-
 </div>
-<div class="card" style="margin-top:16px"><h3>Mis espacios de trabajo</h3>
+
+<div class="card"><h3>Mis espacios de trabajo</h3>
   {banner}
   <div style="margin:14px 0 10px">{filter_input('#tbl-workspaces', 'Filtrar por nombre o ruta…')}</div>
   <div class="wrap-gap">{rows()}</div></div>

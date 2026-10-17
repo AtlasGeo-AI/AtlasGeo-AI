@@ -26,31 +26,6 @@
     setTimeout(() => document.documentElement.classList.remove('theme-fade'), 400);
   });
 
-  // Ayuda de zona UTM: longitud/latitud -> zona WGS84 (misma regla que parse_utm: 6° por zona, N/S por la latitud).
-  document.addEventListener('input', (e) => {
-    const box = e.target.closest && e.target.closest('.utm-helper');
-    if (!box) return;
-    const lon = parseFloat(String(box.querySelector('[name=lon]').value).replace(',', '.'));
-    const lat = parseFloat(String(box.querySelector('[name=lat]').value).replace(',', '.'));
-    const out = box.querySelector('.utm-out');
-    if (!isFinite(lon) || !isFinite(lat)) { out.textContent = ''; return; }
-    if (Math.abs(lon) > 180 || lat < -80 || lat > 84) {
-      out.textContent = 'Fuera del rango UTM (longitud ±180°, latitud −80° a 84°).'; return;
-    }
-    const zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
-    const hemi = lat >= 0 ? 'N' : 'S';
-    const epsg = (lat >= 0 ? 32600 : 32700) + zone;
-    out.innerHTML = 'Zona <b>' + zone + hemi + '</b> · EPSG:' + epsg +
-      ' <button type="button" class="btn sm" data-utm-use="' + zone + hemi + '">Usar</button>';
-  });
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest && e.target.closest('[data-utm-use]');
-    if (!b) return;
-    const scope = b.closest('form, .card') || document;
-    const inp = scope.querySelector('input[list="utm-zones"]');
-    if (inp) { inp.value = b.dataset.utmUse; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); }
-  });
-
   // Onda al pulsar
   document.addEventListener('pointerdown', (e) => {
     if (reduce) return;
