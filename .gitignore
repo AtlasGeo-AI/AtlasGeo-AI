@@ -1,6 +1,12 @@
 .env
 .venv
 .opencode
+.agents
+.gemini
+.claude
+.ruff_cache
+.pytest_cache
+
 atlas_config.json
 vault_obsidian/
 *.sqlite
