@@ -59,3 +59,57 @@ def test_attach_no_avisa_salvo_al_cambiar_de_modo():
     assert rg._notice("attach", "attach", False) is None
     assert rg._notice("attach", None, True) is None
     assert "proyecto propio" in rg._notice("attach", "standalone", True)
+
+
+def test_hijo_muerto_se_reinicia_y_reintenta_una_vez(monkeypatch):
+    import asyncio
+
+    import anyio
+
+    class Sess:
+        def __init__(self, fail):
+            self.fail = fail
+
+        async def call_tool(self, name, args):
+            if self.fail:
+                raise anyio.ClosedResourceError()          # str() vacio: era el "error vacio" que veia el usuario
+            from mcp.types import CallToolResult, TextContent
+            return CallToolResult(content=[TextContent(type="text", text="ok")], isError=False)
+
+    sessions = [Sess(True), Sess(False)]
+    stops = []
+
+    async def ensure():
+        rg._child.mode = "attach"
+        return sessions.pop(0)
+
+    async def stop():
+        stops.append(1)
+
+    monkeypatch.setattr(rg._child, "ensure", ensure)
+    monkeypatch.setattr(rg._child, "stop", stop)
+    out = asyncio.run(rg._call_tool("rustgis_list_layers", {}))
+    assert out[-1].text == "ok" and stops == [1]
+
+
+def test_si_el_reintento_tambien_falla_el_error_no_es_vacio(monkeypatch):
+    import asyncio
+
+    import anyio
+    import pytest
+
+    class Dead:
+        async def call_tool(self, name, args):
+            raise anyio.BrokenResourceError()
+
+    async def ensure():
+        rg._child.mode = "attach"
+        return Dead()
+
+    async def stop():
+        return None
+
+    monkeypatch.setattr(rg._child, "ensure", ensure)
+    monkeypatch.setattr(rg._child, "stop", stop)
+    with pytest.raises(RuntimeError, match="BrokenResourceError"):
+        asyncio.run(rg._call_tool("rustgis_list_layers", {}))

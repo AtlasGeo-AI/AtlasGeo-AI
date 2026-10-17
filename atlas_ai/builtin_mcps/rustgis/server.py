@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import anyio
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.server.lowlevel import Server
@@ -39,6 +40,9 @@ PREFIX = "rustgis_"
 STATUS_TOOL = "rustgis_status"
 DEFAULT_RELAY_PORT = 8767
 START_TIMEOUT_S = 30.0
+# Errores de un hijo `rustgis-cli` muerto o con la conexion al relay rota. Su str() suele ser VACIO, por eso se
+# reportan siempre con el nombre del tipo.
+_DEAD_CHILD = (anyio.ClosedResourceError, anyio.BrokenResourceError, anyio.EndOfStream, ConnectionError, OSError)
 
 
 def cli_path() -> str | None:
@@ -238,13 +242,30 @@ async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
         raise ValueError(f"herramienta desconocida: {name}")
     previous = _child.mode
     session = await _child.ensure()
+    result = None
+    for attempt in (1, 2):
+        try:
+            result = await session.call_tool(name[len(PREFIX):], arguments or {})
+            break
+        except _DEAD_CHILD as exc:
+            # El hijo murio o perdio el relay (app cerrada/reabierta, relay reiniciado) pero la sesion seguia "viva":
+            # se reinicia y se reintenta UNA vez, para que el usuario no tenga que reiniciar Atlas.
+            log.warning(f"rustgis-cli dejo de responder ({type(exc).__name__}: {exc}); reiniciando (intento {attempt})")
+            await _child.stop()
+            if attempt == 2:
+                raise RuntimeError(
+                    f"rustgis-cli dejo de responder ({type(exc).__name__}). Comprueba que RustGIS siga abierta con "
+                    "Ayuda > MCP Relay activo y repite la orden."
+                ) from exc
+            session = await _child.ensure()
+        except Exception as exc:  # noqa: BLE001 - nunca devolver un error sin texto
+            raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
     mode = _child.mode or "standalone"
     # El aviso completo sale una vez por tramo sin ventana (list_tools ya pudo haber arrancado el hijo).
     global _full_warned
     first = not _full_warned
     aviso = _notice(mode, previous, first)
     _full_warned = mode == "standalone"
-    result = await session.call_tool(name[len(PREFIX):], arguments or {})
     if result.isError:
         text = " ".join(getattr(c, "text", "") for c in result.content).strip()
         prefijo = f"{aviso}\n" if aviso else ""
