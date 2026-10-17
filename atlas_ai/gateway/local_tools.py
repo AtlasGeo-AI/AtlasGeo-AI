@@ -35,7 +35,9 @@ from atlas_ai.executor.sandbox import Sandbox, check_contract_header, parse_cont
 from atlas_ai.gateway import postgis
 from atlas_ai.gateway import spatial
 from atlas_ai.gateway import workspace
+from atlas_ai.gateway import workspace_gate
 from atlas_ai.gateway.vault import VaultManager
+from atlas_ai.tools.script_registry import style_only_reason
 from atlas_ai.tools.knowledge import register_validated
 
 from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
@@ -71,6 +73,8 @@ from atlas_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extr
     WORKSPACE_LIST_SCHEMA,
     WORKSPACE_CATALOG_SCHEMA,
     WORKSPACE_REFRESH_SCHEMA,
+    WORKSPACE_SELECT_SCHEMA,
+    WORKSPACE_CREATE_SCHEMA,
 )
 
 # ---------------------------------------------------------------------------
@@ -308,7 +312,10 @@ async def _handle_validate_script(
         }
         if is_error and save:
             payload["note"] += "; NO se persistio: la ejecucion fallo"
-        if not is_error and save:
+        style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
+        if not is_error and save and style_note:
+            payload["not_saved"] = style_note
+        elif not is_error and save:
             st = await _jbegin(orch, job, "Persistir script")
             payload["contract_warnings"] = check_contract_header(script)
             payload["saved"] = _persist_script(
@@ -337,7 +344,10 @@ async def _handle_validate_script(
         "vuelve a llamar validate_script. No se persiste hasta que exit_code == 0."
     )
 
-    if result.success and save:
+    style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
+    if result.success and save and style_note:
+        payload["not_saved"] = style_note
+    elif result.success and save:
         st = await _jbegin(orch, job, "Persistir script")
         payload["contract_warnings"] = check_contract_header(script)
         with contextlib.suppress(Exception):
@@ -366,7 +376,7 @@ async def _handle_validate_script(
                 summary=(
                     f"Validación de '{script_id}' en sandbox ({server}). "
                     f"exit_code={result.exit_code}. "
-                    + ("Script persistido." if (result.success and save) else "Sin persistir.")
+                    + ("Script persistido." if payload.get("saved") else "Sin persistir.")
                 ),
                 params={"server": server, "timeout": timeout, "save": save},
                 duration_seconds=getattr(result, "duration", None),
@@ -977,6 +987,31 @@ async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+async def _handle_workspace_select(args: dict[str, Any]) -> dict[str, Any]:
+    res = workspace_gate.select(args.get("name", ""))
+    if res.get("estado") != "seleccionado":
+        return _error(f"[gateway] workspace_select: {json.dumps(res, ensure_ascii=False)}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_create(args: dict[str, Any]) -> dict[str, Any]:
+    from atlas_ai.paths import workspace_dir
+    from atlas_ai.tools import resources
+
+    name = str(args.get("name") or "").strip()
+    path = str(args.get("path") or "").strip() or str(workspace_dir() / name)
+    rep = await asyncio.to_thread(
+        resources.add_workspace, name, path, create=not Path(path).exists(),
+        utm_zone=str(args.get("utm_zone") or ""), require_utm=True,
+    )
+    if rep.get("estado") in ("no_encontrado", "sin_nombre", "utm_requerida"):
+        return _error(f"[gateway] workspace_create: {rep.get('detalle') or rep.get('ruta') or rep.get('estado')}")
+    sel = workspace_gate.select(rep.get("workspace", name))          # queda elegido para esta sesion
+    out = {"estado": "creado", "workspace": rep.get("workspace", name), "path": rep.get("path", path),
+           "seleccionado": sel.get("estado") == "seleccionado"}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(out, indent=2, ensure_ascii=False)}]}
+
+
 async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
     # Sin 'workspace' explícito se usa el FOCO de este proceso (ATLAS_WORKSPACE
     # o el primer workspace activo): el LLM no gasta tokens en otros proyectos.
@@ -1501,6 +1536,30 @@ def build_local_tools(
                 inputSchema=WORKSPACE_LIST_SCHEMA,
             ),
             lambda args: _handle_workspace_list(args),
+        ),
+        (
+            Tool(
+                name="workspace_select",
+                description=(
+                    "ELIGE el workspace de esta sesión. OBLIGATORIO antes de usar cualquier otra herramienta de Atlas: "
+                    "hasta entonces el gateway las rechaza. Pregunta al usuario qué workspace usar (o míralo en su mensaje: "
+                    "un token '/nombre' o '//nombre' en cualquier parte del texto es el workspace elegido) y llama "
+                    "esta herramienta con ese nombre. Para cambiar de workspace llámala de nuevo."
+                ),
+                inputSchema=WORKSPACE_SELECT_SCHEMA,
+            ),
+            lambda args: _handle_workspace_select(args),
+        ),
+        (
+            Tool(
+                name="workspace_create",
+                description=(
+                    "CREA (o mapea una carpeta existente como) un workspace nuevo y lo deja elegido para esta sesión. "
+                    "Pide al usuario nombre, zona UTM (p. ej. 18S) y, si quiere, la carpeta; no inventes la zona UTM."
+                ),
+                inputSchema=WORKSPACE_CREATE_SCHEMA,
+            ),
+            lambda args: _handle_workspace_create(args),
         ),
         (
             Tool(

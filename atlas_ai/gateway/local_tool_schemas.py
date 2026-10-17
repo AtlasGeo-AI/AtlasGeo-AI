@@ -58,7 +58,7 @@ VALIDATE_SCRIPT_SCHEMA = {
         "save": {
             "type": "boolean",
             "default": False,
-            "description": "Si exit_code == 0, persiste el script en generated_scripts/<server>/ y sus salidas en outputs/.",
+            "description": "Si exit_code == 0, persiste el script en generated_scripts/<server>/ y sus salidas en outputs/. SOLO scripts de PROCESAMIENTO reutilizables; los de estilo/simbología/vista no se guardan (el gateway los descarta).",
         },
         "keep_sandbox": {
             "type": "boolean",
@@ -552,6 +552,34 @@ RELOAD_SCHEMA = {
 }
 
 WORKSPACE_LIST_SCHEMA = {"type": "object"}
+
+WORKSPACE_SELECT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {
+            "type": "string",
+            "description": "Nombre del workspace elegido por el usuario (acepta '/nombre' o '//nombre').",
+        },
+    },
+    "required": ["name"],
+}
+
+WORKSPACE_CREATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "description": "Nombre del workspace nuevo."},
+        "utm_zone": {
+            "type": "string",
+            "description": "Zona UTM de trabajo para cálculos métricos (p. ej. '18S'). La da el usuario; no la inventes.",
+        },
+        "path": {
+            "type": "string",
+            "description": "Carpeta del proyecto. Opcional: si se omite se crea en ~/.atlasai/workspaces/<name>; "
+                           "si ya existe se mapea tal cual.",
+        },
+    },
+    "required": ["name", "utm_zone"],
+}
 
 WORKSPACE_CATALOG_SCHEMA = {
     "type": "object",

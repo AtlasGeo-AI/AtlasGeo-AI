@@ -279,6 +279,7 @@ async def run_daemon(gw: Any, port: int) -> None:
         f"[gateway] daemon compartido escuchando en 127.0.0.1:{port}; arrancando backends..."
     )
 
+    await _publish_event(gw, "daemon_started", {})     # el Workflow descarta las sesiones de un daemon anterior
     state.serve_task = asyncio.create_task(server.serve_forever())
     watchdog = asyncio.create_task(_idle_watchdog(state, gw))
     try:
@@ -370,6 +371,7 @@ async def _handle_connection(
                     )
         finally:
             state.client_disconnected()
+            await _publish_event(gw, "client_left", {"session": info.id})
             check_first = getattr(getattr(gw, "router", None), "check_first", None)
             if check_first is not None:
                 with contextlib.suppress(Exception):
@@ -379,6 +381,15 @@ async def _handle_connection(
     finally:
         with contextlib.suppress(Exception):
             writer.close()
+
+
+async def _publish_event(gw: Any, name: str, payload: dict[str, Any]) -> None:
+    """Evento de telemetria para el Workflow; sin bus o con error no afecta al daemon."""
+    bus = getattr(getattr(gw, "router", None), "event_bus", None)
+    if bus is None:
+        return
+    with contextlib.suppress(Exception):
+        await bus.publish(name, payload)
 
 
 async def _handle_control(

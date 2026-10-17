@@ -7,7 +7,7 @@
 #   asyncio copia el contexto a cada tarea hija, asi que las tools que corren
 #   dentro (check_first, workspace.focus_workspace) la ven sin pasar argumentos.
 #   Fuera del daemon (CLI, WebUI, modo un-proceso) no hay sesion: current() es None.
-# INPUTS: {"id": "str", "workspace": "str"}
+# INPUTS: {"id": "str", "workspace": "str", "client": "str (nombre del cliente LLM)"}
 # OUTPUTS: {"current()": "SessionInfo | None"}
 # DEPENDENCIES: [contextvars]
 # EPSG_TARGET: n/a
@@ -21,10 +21,11 @@ from dataclasses import dataclass
 from typing import Iterator
 
 
-@dataclass(frozen=True)
+@dataclass
 class SessionInfo:
     id: str
     workspace: str = ""
+    client: str = ""       # clientInfo.name del initialize MCP (p. ej. "claude-code"); se completa en la 1a peticion
 
 
 _CURRENT: contextvars.ContextVar[SessionInfo | None] = contextvars.ContextVar(

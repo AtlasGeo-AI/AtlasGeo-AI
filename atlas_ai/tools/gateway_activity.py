@@ -35,6 +35,40 @@ _CALL_RE = re.compile(
 _MAX_ACTIVITY = 30
 
 
+# clientInfo.name que declara cada cliente MCP -> nombre que entiende el usuario (se busca por fragmento, sin
+# distinguir mayusculas; el primero que coincida gana). Solo "local-agent-mode" esta verificado en esta instalacion;
+# el resto son los nombres habituales de cada cliente. Lo desconocido se muestra tal cual.
+_CLIENT_LABELS: tuple[tuple[str, str], ...] = (
+    ("local-agent-mode", "Claude"),
+    ("claude-code", "Claude Code"),
+    ("claude", "Claude"),
+    ("codex", "Codex (ChatGPT)"),
+    ("chatgpt", "ChatGPT"),
+    ("openai", "ChatGPT"),
+    ("antigravity", "Antigravity"),
+    ("agy", "Antigravity"),
+    ("gemini", "Gemini"),
+    ("opencode", "OpenCode"),
+    ("cursor", "Cursor"),
+    ("cline", "Cline"),
+    ("qwen", "Qwen"),
+    ("copilot", "Copilot"),
+    ("aider", "Aider"),
+    ("hermes", "Hermes"),
+    ("vscode", "VS Code"),
+)
+
+
+def client_label(raw: str | None) -> str:
+    """Nombre legible del cliente LLM a partir del clientInfo.name del protocolo MCP."""
+    name = str(raw or "").strip()
+    low = name.lower()
+    for fragment, label in _CLIENT_LABELS:
+        if fragment in low:
+            return label
+    return name or "cliente"
+
+
 _STALE_RUNNING_S = 15 * 60  # una llamada "en ejecución" sin cierre tras 15 min se descarta
 
 
@@ -58,11 +92,20 @@ def from_events(
     running: dict[str, dict[str, Any]] = {}
     activity: list[dict[str, Any]] = []
     jobs: dict[str, dict[str, Any]] = {}
+    sessions: dict[str, str] = {}      # sesion -> cliente LLM (client_seen; client_left la quita)
 
     for evt in events:
         name = evt.get("name")
         p = evt.get("payload") or {}
         ts = str(evt.get("ts", "")).replace("T", " ")
+
+        if name == "daemon_started":
+            sessions.clear()
+            running.clear()
+        elif name == "client_seen" and p.get("session"):
+            sessions[str(p["session"])] = client_label(p.get("client"))
+        elif name == "client_left":
+            sessions.pop(str(p.get("session")), None)
 
         if name in ("backend_up", "backend_down"):
             # Si el backend se reinicio o cayo, sus llamadas pendientes ya no pueden terminar: no se quedan "pegadas".
@@ -90,7 +133,7 @@ def from_events(
         elif name == "tool_started":
             running[p.get("call_id") or f"{p.get('server')}:{p.get('tool')}:{ts}"] = {
                 "call_id": p.get("call_id"), "server": p.get("server"), "tool": p.get("tool"),
-                "started_at": ts, "arg_keys": p.get("arg_keys") or [],
+                "started_at": ts, "arg_keys": p.get("arg_keys") or [], "client": client_label(p.get("client")) if p.get("client") else None,
             }
         elif name == "tool_called":
             key = p.get("call_id")
@@ -107,6 +150,7 @@ def from_events(
             activity.append({
                 "ts": ts, "tool": p.get("tool"), "server": server, "state": state,
                 "duration_ms": ms, "error": p.get("error"),
+                "client": client_label(p.get("client")) if p.get("client") else None,
             })
             st = call_stats.setdefault(server, {"total": 0, "success": 0, "error": 0, "total_ms": 0.0})
             st["total"] += 1
@@ -154,8 +198,16 @@ def from_events(
         a, b = _parse_ts(j["started_at"]), _parse_ts(j["finished_at"]) or now
         j["duration_s"] = round((b - a).total_seconds(), 1) if a else None
 
+    clients: dict[str, dict[str, Any]] = {}
+    for client in sessions.values():
+        clients.setdefault(client, {"name": client, "sessions": 0, "running": 0})["sessions"] += 1
+    for r in live:
+        if r.get("client") in clients:
+            clients[r["client"]]["running"] += 1
+
     return {
         "backends": backends,
+        "clients": sorted(clients.values(), key=lambda c: c["name"]),
         "activity": activity[-_MAX_ACTIVITY:][::-1],
         "running": live,
         "jobs": job_list,

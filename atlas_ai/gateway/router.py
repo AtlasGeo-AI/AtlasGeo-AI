@@ -19,7 +19,9 @@ from mcp.types import Tool
 
 from atlas_ai.core.metrics import MetricsCollector
 from atlas_ai.gateway.check_first import CheckFirst
+from atlas_ai.gateway import session as _session
 from atlas_ai.gateway import settings
+from atlas_ai.gateway import workspace_gate
 from atlas_ai.gateway.client import BackendClient, BackendDownError
 
 
@@ -104,6 +106,14 @@ def _down_message(server: str, tool_name: str, description: str = "") -> dict[st
             }
         ],
     }
+
+
+def _caller() -> dict[str, str]:
+    """Quien hizo la llamada (cliente LLM y sesion) para el Workflow; vacio fuera del daemon."""
+    info = _session.current()
+    if info is None or not info.client:
+        return {}
+    return {"client": info.client, "session": info.id}
 
 
 class Router:
@@ -234,6 +244,11 @@ class Router:
             self.logger.warning(f"[gateway] check-first: '{name}' rechazada (sin consulta previa de lo existente)")
             await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="check-first", call_id=call_id)
             return {"isError": True, "content": [{"type": "text", "text": blocked}]}
+        no_ws = workspace_gate.block_message(name)
+        if no_ws:
+            self.logger.warning(f"[gateway] workspace: '{name}' rechazada (sesión sin workspace elegido)")
+            await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="sin-workspace", call_id=call_id)
+            return {"isError": True, "content": [{"type": "text", "text": no_ws}]}
         handler = self._local_handlers.get(name)
         if handler is not None:
             started = time.monotonic()
@@ -327,7 +342,7 @@ class Router:
             keys = sorted(str(k) for k in arguments.keys())[:12] if isinstance(arguments, dict) else []
             await self.event_bus.publish(
                 "tool_started",
-                {"call_id": call_id, "server": server, "tool": tool, "arg_keys": keys},
+                {"call_id": call_id, "server": server, "tool": tool, "arg_keys": keys, **_caller()},
             )
         except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada
             self.logger.debug(f"[gateway] tool_started no publicado: {exc!r}")
@@ -361,6 +376,7 @@ class Router:
                     "duration_ms": duration_ms,
                     "call_id": call_id,
                     "error": (error or "")[:200] or None,
+                    **_caller(),
                 },
             )
         except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada

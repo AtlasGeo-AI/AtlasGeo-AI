@@ -17,6 +17,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, Tool
 
+from atlas_ai.gateway import session as _session
 from atlas_ai.gateway.router import Router
 
 GATEWAY_NAME = "atlas-gateway"
@@ -28,6 +29,12 @@ INSTRUCTIONS = (
     "Cada llamada se enruta automáticamente al servidor que posee la herramienta.\n"
     "\n"
     "══════════════════════════════════════════════════════════════════════\n"
+    "REGLA -1 — WORKSPACE PRIMERO (el gateway lo APLICA: sin workspace elegido rechaza TODAS las demás herramientas):\n"
+    "  Al iniciar la sesión, si el mensaje del usuario trae un token '/nombre' o '//nombre' (en cualquier parte del "
+    "texto) que coincide con un workspace, llama workspace_select(name). Si no lo trae, pregunta al usuario qué "
+    "workspace usar (lista con workspace_list) o si prefiere crear uno (workspace_create: nombre, zona UTM y carpeta "
+    "opcional). NUNCA guardes archivos en la raíz del usuario ni fuera del workspace elegido.\n"
+    "\n"
     "REGLA 0 — NO PROGRAMES SIN CONSULTAR (el gateway lo APLICA: execute_code, run_idl_code y "
     "validate_script se rechazan hasta que consultes lo existente):\n"
     "  a) find_tool_for_task(query) → ¿ya hay una herramienta?  b) list_skills / read_skill → ¿hay un "
@@ -185,10 +192,32 @@ class GatewayFastMCP(FastMCP):
         super().__init__(name=name, instructions=instructions)
         self._mcp_server.version = GATEWAY_VERSION
 
+    async def _note_client(self) -> None:
+        """Registra UNA vez por sesion que cliente LLM esta conectado (clientInfo del initialize) para el Workflow.
+        Nunca rompe una peticion: sin nombre disponible simplemente reintenta en la siguiente."""
+        info = _session.current()
+        if info is None or info.client:
+            return
+        try:
+            name = str(self._mcp_server.request_context.session.client_params.clientInfo.name or "").strip()
+        except Exception:  # noqa: BLE001 - sin contexto de peticion o cliente sin clientInfo
+            return
+        if not name:
+            return
+        info.client = name[:40]
+        bus = getattr(self._router, "event_bus", None)
+        if bus is not None:
+            try:
+                await bus.publish("client_seen", {"session": info.id, "client": info.client})
+            except Exception:  # noqa: BLE001 - la telemetria nunca rompe una peticion
+                pass
+
     async def list_tools(self) -> list[Tool]:
+        await self._note_client()
         return self._router.list_tools()
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        await self._note_client()
         result = await self._router.call_tool(name, arguments)
         if isinstance(result, CallToolResult):
             return result

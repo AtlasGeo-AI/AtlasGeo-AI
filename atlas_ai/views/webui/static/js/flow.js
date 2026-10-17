@@ -165,7 +165,9 @@ class FlowView {
       <circle r="46" class="flow-llm-halo" filter="url(#fsoft)"/>
       <circle r="40" fill="url(#fhub)" style="stroke:var(--f-llm)" stroke-width="2"/>
       <g transform="translate(-14,-22) scale(1.15)" class="flow-glyph" style="stroke:var(--f-llm)">${FLOW_GLYPHS.llm}</g>
-      <text y="30" text-anchor="middle" class="flow-t1">LLM</text></g>`;
+      <title id="flow-llm-tip">Cliente LLM</title>
+      <text y="30" text-anchor="middle" class="flow-t1" id="flow-llm-name">LLM</text>
+      <text y="45" text-anchor="middle" class="flow-t3" id="flow-llm-more"></text></g>`;
 
     // Gateway (hexágono con anillo giratorio)
     const hex = (r) => [0, 1, 2, 3, 4, 5].map(k => `${(Math.cos(Math.PI / 3 * k + Math.PI / 6) * r).toFixed(1)},${(Math.sin(Math.PI / 3 * k + Math.PI / 6) * r).toFixed(1)}`).join(' ');
@@ -347,7 +349,21 @@ class FlowView {
     if (hub) hub.classList.toggle('busy', anyRun);
     const llm = this.q('.flow-llm');
     if (llm) llm.classList.toggle('busy', anyRun);
+    const nRun = (d.running || []).length;
     const hs = this.q('#flow-hub-sub');
-    if (hs) hs.textContent = anyRun ? 'activo' : (totalCalls ? totalCalls + ' llamadas' : 'listo');
+    if (hs) hs.textContent = nRun > 1 ? nRun + ' en paralelo' : (anyRun ? 'activo' : (totalCalls ? totalCalls + ' llamadas' : 'listo'));
+
+    // Cliente(s) LLM conectado(s): un solo nodo con el nombre del primero y "+N más" si hay mas (no un circulo por cliente)
+    const cl = d.clients || [];
+    const nm = this.q('#flow-llm-name'), more = this.q('#flow-llm-more'), tip = this.q('#flow-llm-tip');
+    if (nm) {
+      const first = cl.length ? String(cl[0].name) : 'LLM';
+      const t1 = first.length > 16 ? first.slice(0, 15) + '…' : first;
+      const t2 = cl.length > 1 ? '+' + (cl.length - 1) + ' más' : '';
+      if (nm.textContent !== t1) nm.textContent = t1;
+      if (more && more.textContent !== t2) more.textContent = t2;
+      const tt = cl.length ? cl.map(x => x.name + (x.sessions > 1 ? ' ×' + x.sessions : '') + (x.running ? ' · ' + x.running + ' en curso' : '')).join('\n') : 'Sin cliente LLM conectado';
+      if (tip && tip.textContent !== tt) tip.textContent = tt;
+    }
   }
 }

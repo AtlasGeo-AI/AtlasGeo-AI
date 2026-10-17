@@ -194,3 +194,36 @@ def test_el_catalogo_no_pisa_el_estado_real(monkeypatch):
     monkeypatch.setattr(ga, "_catalog_cache", None)
     data = ga._with_catalog({"backends": {"qgis": {"status": "down", "tools": 3, "last_seen": "x"}}})
     assert data["backends"]["qgis"]["status"] == "down" and data["backends"]["qgis"]["tools"] == 3
+
+
+def _ev_cli(name: str, **payload) -> dict:
+    return {"name": name, "payload": payload, "ts": "2026-01-01T10:00:00"}
+
+
+def test_clientes_llm_agrupados_por_nombre_y_sesiones_cerradas():
+    events = [
+        _ev_cli("client_seen", session="a", client="claude-code"),
+        _ev_cli("client_seen", session="b", client="claude-code"),
+        _ev_cli("client_seen", session="c", client="codex"),
+        _ev_cli("tool_started", call_id="1", server="qgis", tool="t", client="codex", session="c"),
+        _ev_cli("client_left", session="b"),
+    ]
+    out = _from_events(events, now=datetime(2026, 1, 1, 10, 0, 5))
+    by_name = {c["name"]: c for c in out["clients"]}
+    assert by_name["Claude Code"]["sessions"] == 1
+    assert by_name["Codex (ChatGPT)"] == {"name": "Codex (ChatGPT)", "sessions": 1, "running": 1}
+
+
+def test_daemon_started_descarta_sesiones_de_un_daemon_anterior():
+    events = [_ev_cli("client_seen", session="a", client="claude-code"), _ev_cli("daemon_started")]
+    assert _from_events(events)["clients"] == []
+
+
+def test_nombre_legible_del_cliente_llm():
+    from atlas_ai.tools.gateway_activity import client_label
+
+    assert client_label("local-agent-mode-atlas-gateway") == "Claude"
+    assert client_label("codex-mcp-client") == "Codex (ChatGPT)"
+    assert client_label("gemini-cli-mcp-client") == "Gemini"
+    assert client_label("algo-raro") == "algo-raro"
+    assert client_label("") == "cliente"
