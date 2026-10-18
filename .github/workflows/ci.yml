@@ -12,12 +12,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - name: ruff
-        run: uvx ruff check atlas_ai
+        run: uvx ruff check atlasgeo_ai
       - name: JS syntax
         run: |
-          for f in atlas_ai/views/webui/static/js/app.js atlas_ai/views/webui/static/js/flow.js \
-                   atlas_ai/views/webui/static/js/ui.js atlas_ai/views/webui/static/js/brain2d.js \
-                   atlas_ai/views/webui/static/js/lidar3d.js; do node --check "$f"; done
+          for f in atlasgeo_ai/views/webui/static/js/app.js atlasgeo_ai/views/webui/static/js/flow.js \
+                   atlasgeo_ai/views/webui/static/js/ui.js atlasgeo_ai/views/webui/static/js/brain2d.js \
+                   atlasgeo_ai/views/webui/static/js/lidar3d.js; do node --check "$f"; done
 
   tests:
     runs-on: windows-latest   # plataforma principal (ArcGIS/ENVI/QGIS en Windows)

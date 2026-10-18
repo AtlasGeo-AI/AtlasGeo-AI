@@ -1,0 +1,1587 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_local_tools
+# DESCRIPTION: Herramientas locales del gateway:
+#   Fase 2 (Sandbox de Validación):
+#   - validate_script: ejecuta código Python en el sandbox aislado, devuelve el
+#     feedback (exit_code/stdout/stderr/error) para el bucle de autocorrección y,
+#     si save=True y exit_code==0, persiste el script en generated_scripts/<server>/.
+#   - list_generated_scripts: lista los scripts persistidos por servidor.
+#   Fase 3 (Memoria en Obsidian):
+#   - ensure_vault_structure: crea la estructura AtlasGeo AI/{Logs,Scripts,Memoria,Docs}.
+#   - log_execution: registra el resumen de una tarea (lineage) + nota de memoria.
+#   - ingest_document: convierte un archivo a markdown y lo parte en notas pequeñas.
+#   - read_memory: devuelve memoria/lecciones y ejecuciones recientes del vault.
+#   validate_script con save=True también crea la ficha del script en el vault.
+# INPUTS: {"router": "Router", "sandbox": "Sandbox", "vault": "VaultManager", "logger": "Logger"}
+# OUTPUTS: {"list[(Tool, handler)]": "tools locales para router.register_local"}
+# DEPENDENCIES: [mcp, gateway.sandbox, gateway.vault, gateway.config]
+# ==============================================================================
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from mcp.types import Tool
+
+from atlasgeo_ai.gateway.config import SCRIPTS_PATH
+from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
+from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
+from atlasgeo_ai.gateway import postgis
+from atlasgeo_ai.gateway import spatial
+from atlasgeo_ai.gateway import workspace
+from atlasgeo_ai.gateway import workspace_gate
+from atlasgeo_ai.gateway.vault import VaultManager
+from atlasgeo_ai.tools.script_registry import style_only_reason
+from atlasgeo_ai.tools.knowledge import register_validated
+
+from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
+    ALLOWED_SERVERS,
+    VALIDATE_SCRIPT_SCHEMA,
+    RUN_SCRIPT_SCHEMA,
+    FIND_TOOL_SCHEMA,
+    LIST_SCRIPTS_SCHEMA,
+    LIST_COMPONENTS_SCHEMA,
+    LOG_EXECUTION_SCHEMA,
+    INGEST_DOCUMENT_SCHEMA,
+    DISTILL_DOCUMENT_SCHEMA,
+    SAVE_TO_BRAIN_SCHEMA,
+    ENSURE_VAULT_SCHEMA,
+    READ_MEMORY_SCHEMA,
+    GATEWAY_HEALTH_SCHEMA,
+    MEMORY_SEARCH_SCHEMA,
+    BRAIN_SEARCH_SCHEMA,
+    BRAIN_READ_SCHEMA,
+    BRAIN_LIST_SCHEMA,
+    SPATIAL_DB_LIST_SCHEMA,
+    SPATIAL_DB_SCHEMA_SCHEMA,
+    SPATIAL_DB_QUERY_SCHEMA,
+    SPATIAL_DB_CREATE_INDEX_SCHEMA,
+    SPATIAL_DB_EXTENT_SCHEMA,
+    POSTGIS_LIST_SCHEMA,
+    POSTGIS_SCHEMA_SCHEMA,
+    POSTGIS_QUERY_SCHEMA,
+    DB_MIGRATE_SCHEMA,
+    ATLASGEO_EXPERTS_SCHEMA,
+    ATLASGEO_PATHS_SCHEMA,
+    RELOAD_SCHEMA,
+    WORKSPACE_LIST_SCHEMA,
+    WORKSPACE_CATALOG_SCHEMA,
+    WORKSPACE_REFRESH_SCHEMA,
+    WORKSPACE_SELECT_SCHEMA,
+    WORKSPACE_CREATE_SCHEMA,
+)
+
+# ---------------------------------------------------------------------------
+# Handlers
+# ---------------------------------------------------------------------------
+
+def _error(message: str) -> dict[str, Any]:
+    return {"isError": True, "content": [{"type": "text", "text": message}]}
+
+
+MAX_TIMEOUT = 300  # igual que el 'maximum' del schema de validate_script
+
+
+def _clamp_timeout(value: Any, default: Any) -> Any:
+    try:
+        t = float(value) if value else 0.0
+    except (TypeError, ValueError):
+        t = 0.0
+    if t <= 0:
+        return default
+    return min(t, MAX_TIMEOUT)
+
+
+def _safe_script_id(script_id: Any) -> str:
+    """Misma regla que script_registry.persist_reusable/find_script; '' si queda vacio."""
+    return re.sub(r"[^A-Za-z0-9_\-]", "_", str(script_id or "")).strip("_")
+
+
+def _ensure_internal_key() -> None:
+    """Clave del canal interno gateway -> backend QGIS (la heredan los backends al lanzarse).
+    El LLM no la ve: sin ella un `reason` que empiece por `gateway:` no salta los filtros."""
+    import secrets
+
+    os.environ.setdefault("ATLASGEO_INTERNAL_KEY", secrets.token_hex(32))
+
+
+_ensure_internal_key()
+
+
+def _internal_reason(code: str, text: str) -> str:
+    """`reason` firmado (HMAC del codigo) para execute_code interno; sin clave, prefijo legado."""
+    import hashlib
+    import hmac
+
+    key = os.environ.get("ATLASGEO_INTERNAL_KEY", "")
+    if not key:
+        return f"gateway: {text}"
+    digest = hashlib.sha256(code.encode()).hexdigest().encode()
+    sig = hmac.new(key.encode(), digest, hashlib.sha256).hexdigest()
+    return f"gateway:{sig}: {text}"
+
+
+def _result_is_error(res: Any) -> bool:
+    """``router.call_tool`` devuelve un CallToolResult o un dict (backend caido,
+    check-first, herramienta desconocida). Ambas formas se leen igual; None = error."""
+    if res is None:
+        return True
+    if isinstance(res, dict):
+        return bool(res.get("isError"))
+    return bool(getattr(res, "isError", False))
+
+
+def _result_text(res: Any) -> str:
+    """Texto concatenado del contenido de un CallToolResult o de un dict equivalente."""
+    if res is None:
+        return ""
+    content = res.get("content") if isinstance(res, dict) else getattr(res, "content", None)
+    parts: list[str] = []
+    for c in content or []:
+        if isinstance(c, dict):
+            kind, text = c.get("type", ""), c.get("text", "")
+        else:
+            kind, text = getattr(c, "type", ""), getattr(c, "text", "")
+        if kind == "text" and text:
+            parts.append(str(text))
+    return "\n".join(parts)
+
+
+async def _jbegin(orch, job, name: str):
+    """Abre un paso del Job (F1); no-op si el gateway no pasó orquestador."""
+    if orch is None or job is None:
+        return None
+    st = orch.add_step(job, name)
+    await orch.start_step(job, st)
+    return st
+
+
+async def _jend(orch, job, st, status: str, detail: str = "") -> None:
+    if orch is None or job is None or st is None:
+        return
+    await orch.finish_step(job, st, status, detail[:300])
+
+
+async def _tracked(orch, name: str, fn, **kw):
+    """Ejecuta ``fn(job)`` como Job visible en el workflow (o directo sin orquestador)."""
+    if orch is None:
+        return await fn(None)
+    return await orch.track(name, fn, **kw)
+
+
+class _NoSandboxResult:
+    """Resultado vacío para persistir scripts validados fuera del sandbox local (PyQGIS)."""
+
+    produced_files: list = []
+    workdir = None
+
+
+def _persist_script(
+    code: str,
+    script_id: str,
+    server: str,
+    result,
+    logger: Any,
+    vault: VaultManager | None = None,
+    similar: list[str] | None = None,
+) -> dict[str, Any]:
+    """Guarda el script validado, sus salidas y la ficha en el vault."""
+    dest_dir = Path(SCRIPTS_PATH) / server
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / f"{script_id}.py"
+    from atlasgeo_ai.tools import script_registry
+
+    previous = script_registry.archive_previous(dest, code)
+    dest.write_text(code, encoding="utf-8")
+
+    outputs = []
+    if result.produced_files and result.workdir:
+        out_dir = dest_dir / "outputs"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        workdir = Path(result.workdir)
+        for item in result.produced_files:
+            src = workdir / item["path"]
+            if src.is_file():
+                target = out_dir / Path(item["path"]).name
+                target.write_bytes(src.read_bytes())
+                outputs.append(str(target))
+
+    saved = {"path": str(dest), "outputs": outputs, "server": server}
+    if previous is not None:
+        saved["replaced_version"] = str(previous)
+    with contextlib.suppress(Exception):
+        script_registry.record_created(script_id, server, replaced=previous is not None)
+    logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
+
+    contract = parse_contract_header(code)
+    description = contract.get("DESCRIPTION") or f"Script '{script_id}' validado en el sandbox ({server})."
+
+    # El script validado se registra SIEMPRE en el cerebro de APRENDIZAJE
+    # (~/.atlasgeo/brain_learning/scripts/), tambien en modo desarrollo: el BASE solo guarda skills y documentos.
+    try:
+        saved["learning"] = register_validated(
+            script_id,
+            dest,
+            metadata={
+                "server": server,
+                "descripcion": description,
+                "inputs": contract.get("INPUTS", ""),
+                "outputs": contract.get("OUTPUTS", ""),
+                "dependencias": contract.get("DEPENDENCIES", ""),
+                "epsg_target": contract.get("EPSG_TARGET", ""),
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 - el script ya quedo en disco; se avisa, no se oculta
+        logger.warning(f"[sandbox] no se pudo registrar '{script_id}' en el cerebro: {exc}")
+        saved["learning_error"] = str(exc)
+
+    if vault is not None:
+        with contextlib.suppress(Exception):
+            saved["ficha"] = vault.log_script(
+                script_id=script_id,
+                server=server,
+                script_path=str(dest),
+                description=description,
+                dependencies=[contract["DEPENDENCIES"]] if contract.get("DEPENDENCIES") else [],
+                code=code,
+                inputs=contract.get("INPUTS", ""),
+                outputs=contract.get("OUTPUTS", ""),
+                similar=similar,
+            )
+
+    # Regla 4.2: el script nuevo debe quedar en el grafo (sin bloquear la respuesta).
+    with contextlib.suppress(Exception):
+        from atlasgeo_ai.tools.graphify_mgr import schedule_update
+
+        saved["graphify"] = schedule_update(logger)
+
+    return saved
+
+
+async def _handle_validate_script(
+    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any],
+    orch=None, job=None,
+) -> dict[str, Any]:
+    script = args.get("script")
+    raw_id = args.get("script_id")
+    if not script or not raw_id:
+        return _error("[gateway] validate_script requiere 'script' y 'script_id'")
+    script_id = _safe_script_id(raw_id)
+    if not script_id:
+        return _error(
+            "[gateway] validate_script: 'script_id' invalido (usa letras, numeros, '_' o '-'; ej. ndvi_landsat)"
+        )
+
+    st = await _jbegin(orch, job, "Inspección AST")
+    violations = ast_inspect(script)
+    detalle = "; ".join(v.message for v in violations)
+    await _jend(orch, job, st, "error" if violations else "success", detalle)
+    if violations:
+        return _error(
+            f"[gateway] AST inspector bloqueó '{script_id}': {len(violations)} "
+            f"violación(es) de seguridad ({detalle}). Reescribe el script sin usar "
+            "llamadas del sistema/eval/exec/imports dinámicos."
+        )
+
+    server = args.get("server") or "executor"
+    if server not in ALLOWED_SERVERS:
+        server = "executor"
+    timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
+    save = bool(args.get("save", False))
+    keep_sandbox = bool(args.get("keep_sandbox", False))
+
+    # PyQGIS: se valida en el entorno QGIS vivo vía el backend (execute_code).
+    if server == "qgis":
+        st = await _jbegin(orch, job, "Ejecución PyQGIS")
+        qgis_result = await router.call_tool("execute_code", {"code": script, "reason": _internal_reason(script, "validate_script ejecuta el script en QGIS vivo")})
+        is_error = _result_is_error(qgis_result)
+        text = _result_text(qgis_result)
+        await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
+        payload: dict[str, Any] = {
+            "success": not is_error,
+            "output": text or str(qgis_result),
+            "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
+        }
+        if is_error and save:
+            payload["note"] += "; NO se persistio: la ejecucion fallo"
+        style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
+        if not is_error and save and style_note:
+            payload["not_saved"] = style_note
+        elif not is_error and save:
+            st = await _jbegin(orch, job, "Persistir script")
+            payload["contract_warnings"] = check_contract_header(script)
+            payload["saved"] = _persist_script(
+                script, script_id, server, _NoSandboxResult(), sandbox.logger, vault=vault
+            )
+            await _jend(orch, job, st, "success", payload["saved"]["path"])
+        return {
+            "isError": is_error,
+            "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
+        }
+
+    st = await _jbegin(orch, job, "Sandbox")
+    result = await sandbox.run_python(
+        script,
+        script_id=script_id,
+        args=args.get("args") or [],
+        timeout=timeout,
+        env_extra=args.get("env"),
+    )
+    await _jend(orch, job, st, "success" if result.success else "error",
+                "" if result.success else (result.error or (result.stderr or "")[-200:]))
+
+    payload = result.to_dict()
+    payload["feedback"] = (
+        "PILAR 1 (autocorrección): si success=false, corrige el script según stderr/error y "
+        "vuelve a llamar validate_script. No se persiste hasta que exit_code == 0."
+    )
+
+    style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
+    if result.success and save and style_note:
+        payload["not_saved"] = style_note
+    elif result.success and save:
+        st = await _jbegin(orch, job, "Persistir script")
+        payload["contract_warnings"] = check_contract_header(script)
+        with contextlib.suppress(Exception):
+            from atlasgeo_ai.tools import script_registry
+
+            similar = script_registry.find_similar(
+                script_id, parse_contract_header(script).get("DESCRIPTION", ""), Path(SCRIPTS_PATH)
+            )
+            if similar:
+                payload["similar_existing"] = similar
+                payload["similar_hint"] = (
+                    "Ya existen scripts parecidos: la próxima vez reutilízalos con "
+                    "run_generated_script(script_id) en vez de reescribir."
+                )
+        payload["saved"] = _persist_script(
+            script, script_id, server, result, sandbox.logger, vault=vault,
+            similar=[s["script_id"] for s in payload.get("similar_existing", [])],
+        )
+        await _jend(orch, job, st, "success", payload["saved"]["path"])
+
+    if vault is not None:
+        with contextlib.suppress(Exception):
+            payload["memory"] = vault.log_execution(
+                task=f"validar_script:{script_id}",
+                status="ok" if result.success else "error",
+                summary=(
+                    f"Validación de '{script_id}' en sandbox ({server}). "
+                    f"exit_code={result.exit_code}. "
+                    + ("Script persistido." if payload.get("saved") else "Sin persistir.")
+                ),
+                params={"server": server, "timeout": timeout, "save": save},
+                duration_seconds=getattr(result, "duration", None),
+                tags=["validacion", server],
+            )
+
+    if not keep_sandbox and result.workdir:
+        sandbox.clean_session_dir(Path(result.workdir))
+        payload["workdir"] = "(sandbox limpio)"
+
+    outputs = (payload.get("saved") or {}).get("outputs") or []
+    return {
+        "isError": False,
+        "output_files": outputs,
+        "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_find_tool(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools.capabilities import find_tool_for_task
+
+    matches = find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
+    payload: dict[str, Any] = {"query": args["query"], "matches": matches}
+    if not matches:
+        payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
+    elif all(m["status"] == "gap" for m in matches):
+        payload["note"] = "Ninguna tool cubre esto todavía (gap): escribe el script, valídalo con validate_script(save=true) y quedará registrado."
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_run_script(
+    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any], orch=None, job=None
+) -> dict[str, Any]:
+    """Ejecuta un script YA guardado por su id (sin reenviar el código: ahorra tokens)."""
+    from atlasgeo_ai.tools import script_registry
+
+    script_id = args.get("script_id")
+    if not script_id:
+        return _error("[gateway] run_generated_script requiere 'script_id' (ver list_generated_scripts)")
+
+    st = await _jbegin(orch, job, "Cargar script")
+    entry = script_registry.find_script(script_id, Path(SCRIPTS_PATH), args.get("server"))
+    if entry is None:
+        await _jend(orch, job, st, "error", "no existe")
+        return _error(
+            f"[gateway] no existe el script '{script_id}'. Usa list_generated_scripts(query=...) "
+            "para ver los disponibles; si falta, créalo con validate_script(save=true)."
+        )
+    if str(entry["path"]).lower().endswith(".js"):
+        await _jend(orch, job, st, "error", "javascript")
+        return _error(
+            f"[gateway] '{script_id}' es JavaScript del Code Editor de Earth Engine: no se ejecuta aqui. "
+            f"Abrelo en {entry['path']} o pide su version Python."
+        )
+    code = Path(entry["path"]).read_text(encoding="utf-8")
+    await _jend(orch, job, st, "success", f"{entry['origin']}:{entry['path']}")
+
+    st = await _jbegin(orch, job, "Inspección AST")
+    violations = ast_inspect(code)
+    await _jend(orch, job, st, "error" if violations else "success", "; ".join(v.message for v in violations))
+    if violations:
+        return _error(f"[gateway] el script '{script_id}' no pasa la inspección de seguridad: "
+                      + "; ".join(v.message for v in violations))
+
+    server = entry["server"] if entry["server"] in ALLOWED_SERVERS else "executor"
+    timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
+    if server == "qgis":
+        st = await _jbegin(orch, job, "Ejecución PyQGIS")
+        qres = await router.call_tool("execute_code", {"code": code, "reason": _internal_reason(code, "run_generated_script ejecuta un script ya validado")})
+        ok = not _result_is_error(qres)
+        text = _result_text(qres)
+        await _jend(orch, job, st, "success" if ok else "error", "" if ok else text[:200])
+        payload: dict[str, Any] = {"success": ok, "output": text}
+    else:
+        st = await _jbegin(orch, job, "Sandbox")
+        result = await sandbox.run_python(
+            code, script_id=script_id, args=args.get("args") or [], timeout=timeout,
+            env_extra=args.get("env"),
+        )
+        ok = bool(result.success)
+        await _jend(orch, job, st, "success" if ok else "error",
+                    "" if ok else (result.error or (result.stderr or "")[-200:]))
+        payload = result.to_dict()
+        if result.workdir:
+            sandbox.clean_session_dir(Path(result.workdir))
+            payload["workdir"] = "(sandbox limpio)"
+    with contextlib.suppress(Exception):
+        script_registry.record_run(script_id, server, success=ok)
+    with contextlib.suppress(Exception):
+        if vault is not None and hasattr(vault, "script_used"):
+            vault.script_used(script_id)  # el nodo del script late en el cerebro
+    payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
+    # Sandbox: el fallo viaja en payload["success"] (bucle de autocorreccion); el error del backend QGIS es isError.
+    return {"isError": server == "qgis" and not ok, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools.script_registry import learning_stats
+
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(learning_stats(), indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
+    """Catálogo de scripts reutilizables (runtime + cerebros) con su contrato, para el
+    check-first: el LLM decide si reutilizar sin abrir cada archivo. Con ``query``
+    filtra y ordena por coincidencia. Reutilizar = run_generated_script(script_id)."""
+    from atlasgeo_ai.tools import script_registry
+
+    server = args.get("server")
+    words = [w for w in str(args.get("query") or "").lower().split() if w]
+    listing: dict[str, list[dict[str, Any]]] = {}
+    rows: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for e in script_registry.iter_scripts(Path(SCRIPTS_PATH), server=server):
+        c = e["contract"]
+        entry = {
+            "script_id": e["script_id"],
+            "origin": e["origin"],
+            "description": c.get("DESCRIPTION", ""),
+            "inputs": c.get("INPUTS", ""),
+            "outputs": c.get("OUTPUTS", ""),
+            "dependencies": c.get("DEPENDENCIES", ""),
+        }
+        score = 0
+        if words:
+            haystack = " ".join([e["script_id"], *[str(v) for v in entry.values()]]).lower()
+            score = sum(haystack.count(w) for w in words)
+            if score == 0:
+                continue
+        rows.setdefault(e["server"], []).append((score, entry))
+    for srv in sorted(rows):
+        items = sorted(rows[srv], key=lambda r: -r[0])
+        listing[srv] = [it for _, it in items]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(listing, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_list_components(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.gateway.discovery import discover_components
+
+    tipo = args.get("tipo") or "todos"
+    origen = args.get("origen") or "todos"
+    inventario = discover_components()
+
+    def _filtrar(componentes: dict) -> dict:
+        if origen == "todos":
+            return componentes
+        return {
+            name: meta
+            for name, meta in componentes.items()
+            if meta.get("origen") == origen
+        }
+
+    payload = {}
+    if tipo in ("mcps", "todos"):
+        payload["mcps"] = _filtrar(inventario.get("mcps", {}))
+    if tipo in ("skills", "todos"):
+        payload["skills"] = _filtrar(inventario.get("skills", {}))
+    payload["_nota"] = (
+        "origen 'builtin' = de fábrica (atlasgeo_ai/builtin_mcps|builtin_skills); "
+        "origen 'user' = skills del perfil del usuario (~/.atlasgeo/skills). "
+        "Protocolo check-first: reutiliza lo existente antes de crear."
+    )
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_ensure_vault(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    report = vault.ensure_structure()
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}],
+    }
+
+
+async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        note = vault.log_execution(
+            task=args["task"],
+            status=args.get("status", "ok"),
+            summary=args["summary"],
+            sources=args.get("sources"),
+            params=args.get("params"),
+            script=args.get("script"),
+            duration_seconds=args.get("duration_seconds"),
+            tags=args.get("tags"),
+            memory_note=args.get("memory_note"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] log_execution falló: {exc}")
+    return {
+        "isError": False,
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "Ejecución registrada (REGLA 3.1 - lineage).\n"
+                    f"Nota: {note}\n"
+                    "Memoria persistida para próximas sesiones."
+                    if args.get("memory_note")
+                    else f"Nota: {note}"
+                ),
+            }
+        ],
+    }
+
+
+async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools.ingest import IngestError, ingest_file
+
+    try:
+        report = await asyncio.to_thread(
+            ingest_file,
+            args["file_path"],
+            destino=args.get("destino", "auto"),
+            name=args.get("doc_name"),
+            vault=vault,
+        )
+    except IngestError as exc:
+        return _error(f"[gateway] ingest_document falló: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] ingest_document falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_distill_document(args: dict[str, Any]) -> dict[str, Any]:
+    """Convierte (MarkItDown, local) y se queda solo con lo relevante; por defecto NO guarda (lo revisa el LLM)."""
+    from atlasgeo_ai.tools.distill import distill_file
+    from atlasgeo_ai.tools.ingest import IngestError
+
+    try:
+        res = await asyncio.to_thread(
+            distill_file, args["file_path"], focus=str(args.get("focus", "")),
+            max_chars=args.get("max_chars"), save=bool(args.get("save", False)),
+        )
+    except IngestError as exc:
+        return _error(f"[gateway] distill_document falló: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] distill_document falló: {exc}")
+    res.pop("preview", None)
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_save_to_brain(args: dict[str, Any]) -> dict[str, Any]:
+    """Guarda conocimiento curado en el cerebro de APRENDIZAJE (nunca en BASE)."""
+    from atlasgeo_ai.brain import get_brain
+
+    title, body = str(args.get("title", "")).strip(), str(args.get("body", "")).strip()
+    if not title or not body:
+        return _error("[gateway] save_to_brain requiere 'title' y 'body'")
+    ntype = str(args.get("type", "note"))
+    if ntype not in ("note", "lesson", "doc", "concept"):
+        return _error("[gateway] save_to_brain: type debe ser note|lesson|doc|concept")
+    brain = get_brain()
+    node = brain.add(ntype, title, layer="learning", body=body, summary=body.splitlines()[0][:300],
+                     tags=[str(t) for t in args.get("tags") or []], source=str(args.get("source", "")))
+    linked = []
+    for rid in args.get("related") or []:
+        for layer in ("learning", "base"):
+            if brain.layer(layer).get_node(str(rid)) is not None:
+                brain.link(node["id"], str(rid), "related", layer="learning")
+                linked.append(str(rid))
+                break
+    out = {"id": node["id"], "layer": "learning", "related": linked}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
+
+
+async def _handle_read_memory(vault, args: dict[str, Any]) -> dict[str, Any]:
+    """Lo último que AtlasGeo aprendió (lecciones, ejecuciones, scripts) desde el cerebro."""
+    result = vault.read_recent(int(args.get("limit", 10)))
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_gateway_health(router, args: dict[str, Any]) -> dict[str, Any]:
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(router.health(), indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_memory_search(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.brain.hooks import search_memory_sync
+
+    try:
+        results = await asyncio.to_thread(
+            search_memory_sync, args["query"], args.get("sources"), int(args.get("limit", 10))
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] search_memory falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(results, indent=2, ensure_ascii=False)}]}
+
+
+def _brain_layers(choice: str) -> tuple[str, ...]:
+    return {"base": ("base",), "learning": ("learning",)}.get(choice, ("learning", "base"))
+
+
+async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.brain import get_brain
+
+    try:
+        results = get_brain().search(
+            args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=int(args.get("limit", 10))
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
+    payload = {
+        "resultados": [
+            {"id": n["id"], "tipo": n["type"], "capa": n["layer"], "titulo": n["title"],
+             "extracto": (n.get("summary") or n.get("body", ""))[:200], "score": n["score"]}
+            for n in results
+        ],
+        "_nota": (
+            "EFICIENCIA DE CONTEXTO: esto devuelve solo títulos y extractos. "
+            "Usa leer_nota_cerebro con el `id` SOLO para el/los nodo(s) estrictamente relevante(s)."
+        ),
+    }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.brain import get_brain
+
+    brain = get_brain()
+    key = str(args["nota"])
+    layers = _brain_layers(args.get("brain", "ambos"))
+    node = None
+    for layer in layers:
+        node = brain.layer(layer).get_node(key)
+        if node:
+            break
+    if node is None:  # también acepta el título
+        hits = brain.search(key, layers=layers, limit=1)
+        node = hits[0] if hits else None
+    if node is None:
+        return _error(f"[gateway] leer_nota_cerebro: no existe el nodo '{key}' (usa buscar_en_cerebro)")
+    links = [
+        {"rel": e["rel"], "con": e["dst"] if e["src"] == node["id"] else e["src"]}
+        for layer in layers
+        for e in brain.layer(layer).edges() if node["id"] in (e["src"], e["dst"])
+    ]
+    payload = {k: node.get(k) for k in ("id", "type", "layer", "title", "summary", "body", "tags", "uses", "updated")}
+    payload["enlaces"] = links[:40]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_brain_list(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.brain import get_brain
+
+    brain = get_brain()
+    payload: dict[str, Any] = {}
+    for layer in _brain_layers(args.get("brain", "ambos")):
+        st = brain.layer(layer).stats()
+        recent = sorted(brain.layer(layer).nodes(), key=lambda n: -int(n["seq"]))[:15]
+        payload[layer] = {"nodos": st["nodes"], "aristas": st["edges"], "por_tipo": st["by_type"],
+                          "recientes": [n["id"] for n in recent]}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+def _cell(value: Any) -> Any:
+    """Valor JSON-serializable de una celda (tipos no basicos -> texto; bytes -> hex, p. ej. EWKB)."""
+    if isinstance(value, (str, int, float, bool, type(None))):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    return str(value)
+
+
+def _rows_to_serializable(res: dict[str, Any]) -> dict[str, Any]:
+    """Filas -> listas de valores en el orden de `columns`.
+
+    SpatiaLite entrega filas como secuencias; PostGIS (asyncpg) como diccionarios {columna: valor}. Iterar un
+    diccionario da sus CLAVES: antes el LLM recibia los nombres de las columnas en lugar de los valores."""
+    columns = list(res.get("columns", []))
+    rows: list[list[Any]] = []
+    for row in res.get("rows", []):
+        if isinstance(row, dict):
+            values = [row.get(c) for c in columns] if columns else list(row.values())
+        else:
+            values = list(row)
+        rows.append([_cell(c) for c in values])
+    return {"columns": columns, "rows": rows, "truncated": res.get("truncated", False)}
+
+
+async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
+    detail = bool(args.get("detail", True))
+    dbs = spatial.registered_dbs()
+    payload: dict[str, Any] = {
+        "spatialite_dll": spatial.spatialite_enabled(),
+        "bases_de_datos": {},
+    }
+    for name, entry in sorted(dbs.items()):
+        p = Path(entry["path"])
+        info: dict[str, Any] = {"path": str(p), "existe": p.is_file()}
+        if detail and p.is_file():
+            with contextlib.suppress(Exception):
+                info["tablas"] = await spatial.list_tables(str(p))
+            with contextlib.suppress(Exception):
+                info["capas"] = await spatial.list_layers(str(p))
+        payload["bases_de_datos"][name] = info
+
+    # Solo workspaces ACTIVOS: son los unicos cuyas BDs puede abrir spatial.resolve_db_path (confinamiento).
+    for name, full in sorted(spatial.workspace_dbs().items()):
+        payload["bases_de_datos"][name] = {
+            "path": full,
+            "existe": Path(full).is_file(),
+            "workspace": name.split(":", 1)[0],
+        }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_schema(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        table = args.get("table")
+        if table:
+            payload = {
+                "db": args["db"],
+                "tabla": table,
+                "esquema": await spatial.table_schema(db_path, table),
+            }
+        else:
+            payload = {
+                "db": args["db"],
+                "tablas": await spatial.list_tables(db_path),
+                "capas_vectoriales": await spatial.list_layers(db_path),
+            }
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_schema fallo: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        # El SQL se pasa tal cual: sql_guard (dentro de spatial.query) normaliza comentarios y valida UNA sentencia
+        # de lectura; reemplazar saltos de linea aqui convertiria un `-- comentario` en un comentario que se
+        # come el resto de la consulta.
+        res = await spatial.query(
+            db_path,
+            args["sql"],
+            tuple(args.get("params") or []),
+            is_select=True,
+            limit=args.get("limit", 20),
+            attach=args.get("attach") or None,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_query fallo: {exc}")
+    payload = _rows_to_serializable(res)
+    payload["db"] = args["db"]
+    payload["spatialite_disponible"] = spatial.spatialite_enabled()
+    if not spatial.spatialite_enabled() and (
+        "ST_" in args["sql"].upper()
+    ):
+        payload["aviso"] = "mod_spatialite no encontrado; ejecuta 'atlasgeo install spatialite' o define MOD_SPATIALITE."
+    return {
+        "isError": False,
+        "content": [
+            {"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}
+        ],
+    }
+
+
+async def _handle_spatial_db_create_index(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        if args.get("spatial"):
+            payload = await spatial.create_spatial_index(db_path, args["table"], args["column"])
+        else:
+            payload = await spatial.create_index(db_path, args["table"], args["column"])
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_create_index fallo: {exc}")
+    payload["db"] = args["db"]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_spatial_db_extent(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    try:
+        payload = await spatial.layer_extent(db_path, args["table"], args.get("geom_column", "geom"))
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] spatial_db_extent fallo: {exc}")
+    payload["db"] = args["db"]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_postgis_list(args: dict[str, Any]) -> dict[str, Any]:
+    conns = postgis.registered_conns()
+    if not conns:
+        return {
+            "isError": False,
+            "content": [{
+                "type": "text",
+                "text": (
+                    "No hay conexiones PostGIS registradas. Configúralas con "
+                    "'atlasgeo add-postgis <nombre> --host ... --user ... --password ... --db ...' "
+                    "o en la Web UI ('atlasgeo ui')."
+                ),
+            }],
+        }
+    return {
+        "isError": False,
+        "content": [{"type": "text", "text": postgis.conns_to_json(conns)}],
+    }
+
+
+async def _handle_postgis_schema(args: dict[str, Any]) -> dict[str, Any]:
+    conn = args["conn"]
+    schema = args.get("schema", "public")
+    try:
+        table = args.get("table")
+        if table:
+            payload = {
+                "conn": conn,
+                "schema": schema,
+                "tabla": table,
+                "esquema": await postgis.table_schema(conn, table, schema),
+            }
+        else:
+            payload = {
+                "conn": conn,
+                "schema": schema,
+                "tablas": await postgis.list_tables(conn, schema),
+                "capas_vectoriales": await postgis.list_layers(conn, schema),
+            }
+    except (KeyError, ValueError) as exc:
+        return _error(f"[gateway] {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] postgis_conn_schema fallo: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_postgis_query(args: dict[str, Any]) -> dict[str, Any]:
+    conn = args["conn"]
+    try:
+        res = await postgis.query(
+            conn,
+            args["sql"],            # sql_guard (en postgis.query) normaliza comentarios y valida UNA sentencia
+            tuple(args.get("params") or []),
+            limit=args.get("limit", 20),
+        )
+    except (KeyError, ValueError) as exc:
+        return _error(f"[gateway] {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] postgis_conn_query fallo: {exc}")
+    payload = _rows_to_serializable(res)
+    payload["conn"] = conn
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
+    """Migra una BD espacial registrada a una conexion PostGIS (p. ej. Supabase). Python puro, por lotes."""
+    from atlasgeo_ai.gateway import migrate
+
+    try:
+        report = await migrate.migrate(
+            args["source"], args["target"],
+            tables=args.get("tables") or None,
+            schema=args.get("schema") or None,
+            source_schema=args.get("source_schema") or "public",
+            if_exists=args.get("if_exists") or "fail",
+            dry_run=args.get("dry_run", True) is not False,
+            confirm_replace=bool(args.get("confirm_replace")),
+            enable_rls=args.get("enable_rls", True) is not False,
+            limit_rows=args.get("limit_rows"),
+            install_postgis=bool(args.get("install_postgis")),
+        )
+    except migrate.MigrationError as exc:
+        return _error(f"[gateway] db_migrate: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] db_migrate fallo: {type(exc).__name__}: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False, default=str)}]}
+
+
+async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
+    workspaces = workspace.list_workspaces()
+    actives = workspace.active_workspaces()
+    focus = workspace.focus_workspace()
+    # Aislamiento por cliente: si este proceso define ATLASGEO_WORKSPACE, el LLM
+    # SOLO ve ese workspace (no puede tocar los demás ni gastar tokens).
+    isolated = workspace.focus_is_isolated()
+    shown = {k: v for k, v in workspaces.items() if (k == focus if isolated else True)}
+    payload: dict[str, Any] = {
+        "workspaces_activos": actives,
+        "foco": focus,
+        "aislamiento": isolated,
+        "workspaces": {},
+    }
+    for name, ws in sorted(shown.items()):
+        counts = {k: v for k, v in ws.get("counts", {}).items() if v}
+        payload["workspaces"][name] = {
+            "path": ws["path"],
+            "scanned_at": ws.get("scanned_at", ""),
+            "catalogo": counts,
+            "activo": bool(ws.get("active", False)) or name in actives,
+        }
+        if ws.get("epsg"):                       # CRS metrico de trabajo elegido por el usuario
+            payload["workspaces"][name]["utm_zone"] = ws.get("utm_zone", "")
+            payload["workspaces"][name]["epsg"] = ws["epsg"]
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_select(args: dict[str, Any]) -> dict[str, Any]:
+    res = workspace_gate.select(args.get("name", ""))
+    if res.get("estado") != "seleccionado":
+        return _error(f"[gateway] workspace_select: {json.dumps(res, ensure_ascii=False)}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_create(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.paths import workspace_dir
+    from atlasgeo_ai.tools import resources
+
+    name = str(args.get("name") or "").strip()
+    path = str(args.get("path") or "").strip() or str(workspace_dir() / name)
+    rep = await asyncio.to_thread(
+        resources.add_workspace, name, path, create=not Path(path).exists(),
+        utm_zone=str(args.get("utm_zone") or ""), require_utm=True,
+    )
+    if rep.get("estado") in ("no_encontrado", "sin_nombre", "utm_requerida"):
+        return _error(f"[gateway] workspace_create: {rep.get('detalle') or rep.get('ruta') or rep.get('estado')}")
+    sel = workspace_gate.select(rep.get("workspace", name))          # queda elegido para esta sesion
+    out = {"estado": "creado", "workspace": rep.get("workspace", name), "path": rep.get("path", path),
+           "seleccionado": sel.get("estado") == "seleccionado"}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(out, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
+    # Sin 'workspace' explícito se usa el FOCO de este proceso (ATLASGEO_WORKSPACE
+    # o el primer workspace activo): el LLM no gasta tokens en otros proyectos.
+    name = (args.get("workspace") or "").strip() or workspace.focus_workspace()
+    if not name:
+        actives = workspace.active_workspaces()
+        hint = ", ".join(actives) if actives else "(activa uno en la UI Workspaces o define ATLASGEO_WORKSPACE)"
+        return _error(f"[gateway] sin workspace: indica 'workspace' o usa un activo: {hint}")
+    try:
+        data = workspace.get_catalog(name)
+    except (KeyError, FileNotFoundError) as exc:
+        return _error(f"[gateway] {exc}")
+    category = args.get("category")
+    try:                                        # del LLM: "abc"/None/negativo rompian el slice o devolvian el final
+        max_files = max(0, min(int(args.get("max_files", 200)), 5000))
+    except (TypeError, ValueError):
+        max_files = 200
+    root = Path(str(data.get("path") or ""))
+    raw_catalog = data.get("catalog")
+    raw_catalog = raw_catalog if isinstance(raw_catalog, dict) else {}   # catalog.json corrupto pero JSON valido
+    catalog: dict[str, Any] = {}
+    for cat in workspace.CATEGORY_ORDER:
+        files = raw_catalog.get(cat, [])
+        files = [f for f in files if isinstance(f, dict) and isinstance(f.get("path"), str)] if isinstance(files, list) else []
+        if category and cat != category:
+            continue
+        total = len(files)
+        shown = [
+            {"ruta": str(root / f["path"]), "rel": f["path"], "size": f.get("size", 0)}
+            for f in files[:max_files]
+        ]
+        catalog[cat] = {"total": total, "archivos": shown}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps({"workspace": name, "path": str(root), "catalogo": catalog}, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_workspace_refresh(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        rep = workspace.refresh_workspace(args["workspace"])
+    except KeyError as exc:
+        return _error(f"[gateway] {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(rep, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_atlasgeo_reload(reload, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    if reload is None:
+        return _error("[gateway] atlasgeo_reload no disponible en este contexto")
+    try:
+        restart = (args or {}).get("restart")
+        report = await (reload(restart=restart) if restart else reload())
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] atlasgeo_reload falló: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_atlasgeo_experts(args: dict[str, Any]) -> dict[str, Any]:
+    """Plantel de expertos con estado (libre/ocupado/degradado) y uso acumulado."""
+    from atlasgeo_ai.tools import experts
+
+    payload = {
+        "expertos": experts.roster(),
+        "uso": experts.usage(),
+        "nota": ("Delega por área. Un experto 'ocupado' usa un recurso de sesión única (ENVI, QGIS, ArcGIS Pro, Metashape): "
+                 "serializa sus tareas. Detalle de cada skill: leer_nota_cerebro con skill:<nombre>."),
+    }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.paths import (
+        atlasgeo_config_path,
+        brain_learning_dir,
+        generated_scripts_dir,
+        logs_dir,
+        repo_root,
+        user_home,
+        user_skills_dir,
+        workspace_dir,
+    )
+    from atlasgeo_ai.brain import base_root, learning_root
+    from atlasgeo_ai.gateway.config import GRAPHIFY_OUT_PATH
+    from atlasgeo_ai.tools.knowledge import brain_base_dir, writable_brain
+
+    profile = user_home()
+    base = brain_base_dir()
+    learning = brain_learning_dir()
+    payload = {
+        "cerebro_escritura": writable_brain(),
+        "paths": {
+            "repo": str(repo_root()),
+            "perfil": str(profile),
+            "config": str(atlasgeo_config_path()),
+            "brain_graph_aprendizaje": str(learning_root()),
+            "brain_graph_base": str(base_root()),
+            "generated_scripts": str(generated_scripts_dir()),
+            "logs": str(logs_dir()),
+            "workspace": str(workspace_dir()),
+            "skills": str(user_skills_dir()),
+            "brain_base": str(base),
+            "brain_base_scripts": str(base / "scripts"),
+            "brain_learning": str(learning),
+            "brain_learning_scripts": str(learning / "scripts"),
+            "graphify_out": str(GRAPHIFY_OUT_PATH),
+            "binarios": str(spatial.binarios_dir()),
+            "mod_spatialite": spatial._ext_path() or "",
+        },
+        "_nota": (
+            "GUARDAR EN EL CEREBRO DE ATLASGEO (opciones recomendadas): "
+            "(1) Para registrar una ejecucion/leccion usa la tool 'log_execution' "
+            "(crea nodos en el grafo del cerebro: job, leccion, error). "
+            "(2) Para persistir un script validado usa 'validate_script' con save=true "
+            "(guarda en generated_scripts y lo enlaza en el cerebro). "
+            "(3) NO escribas archivos en las rutas del cerebro: el grafo se alimenta solo por estas tools."
+        ),
+    }
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+# ---------------------------------------------------------------------------
+# Registro
+# ---------------------------------------------------------------------------
+
+def build_local_tools(
+    router, sandbox: Sandbox, vault: VaultManager, logger: Any, reload=None, orchestrator=None
+) -> list[tuple[Tool, Any]]:
+    """Devuelve las herramientas locales listas para router.register_local().
+
+    ``reload`` es una corrutina opcional (gateway.reload) que re-sincroniza los
+    backends MCP en caliente para la tool ``atlasgeo_reload``.
+    """
+    return [
+        (
+            Tool(
+                name="validate_script",
+                description=(
+                    "Valida código Python en un sandbox aislado (Fase 2). Captura stdout/stderr, "
+                    "aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
+                    "autocorrección. Con save=true y exit_code==0, persiste el script en "
+                    "generated_scripts/<server>/, crea su ficha en AtlasGeo AI/Scripts/ y registra "
+                    "la ejecución en AtlasGeo AI/Logs/."
+                ),
+                inputSchema=VALIDATE_SCRIPT_SCHEMA,
+            ),
+            lambda args: _tracked(
+                orchestrator,
+                f"validar_script:{args.get('script_id', '?')}",
+                lambda job: _handle_validate_script(router, sandbox, vault, args, orchestrator, job),
+                params={"server": args.get("server", "executor"), "save": bool(args.get("save"))},
+            ),
+        ),
+        (
+            Tool(
+                name="list_generated_scripts",
+                description=(
+                    "Catálogo de scripts ya persistidos (check-first): id, descripción, entradas, "
+                    "salidas y dependencias de cada uno. Pasa query='palabras clave' para filtrar "
+                    "por tarea ANTES de escribir código nuevo; reutilizar es más barato que reprogramar."
+                ),
+                inputSchema=LIST_SCRIPTS_SCHEMA,
+            ),
+            lambda args: _handle_list_scripts(args),
+        ),
+        (
+            Tool(
+                name="list_components",
+                description=(
+                    "Descubrimiento híbrido (Fase 4): lista los MCPs y skills disponibles con "
+                    "su origen ('builtin' de fábrica o 'user' del perfil ~/.atlasgeo). PRIMER PASO "
+                    "del protocolo check-first: antes de crear algo, mira aquí qué tools/skills "
+                    "ya existen para reutilizar."
+                ),
+                inputSchema=LIST_COMPONENTS_SCHEMA,
+            ),
+            lambda args: _handle_list_components(args),
+        ),
+        (
+            Tool(
+                name="ensure_vault_structure",
+                description=(
+                    "Crea automáticamente la estructura de la bóveda de Obsidian si no existe: "
+                    "AtlasGeo AI/Logs/, AtlasGeo AI/Scripts/, AtlasGeo AI/Memoria/ y AtlasGeo AI/Docs/, con sus "
+                    "notas índice. Idempotente (Fase 3)."
+                ),
+                inputSchema=ENSURE_VAULT_SCHEMA,
+            ),
+            lambda args: _handle_ensure_vault(vault, args),
+        ),
+        (
+            Tool(
+                name="log_execution",
+                description=(
+                    "Registra un resumen indexado de una tarea completada en AtlasGeo AI/Logs/ "
+                    "(lineage REGLA 3.1): fuentes, parámetros, script exacto y métricas. "
+                    "Con memory_note, guarda la lección en AtlasGeo AI/Memoria/ para recordar "
+                    "contexto entre sesiones. LLÁMALA SIEMPRE tras completar una tarea."
+                ),
+                inputSchema=LOG_EXECUTION_SCHEMA,
+            ),
+            lambda args: _handle_log_execution(vault, args),
+        ),
+        (
+            Tool(
+                name="ingest_document",
+                description=(
+                    "Ingiere un documento (PDF, DOCX, XLSX, ...) en la bóveda: lo convierte a "
+                    "Markdown localmente (MarkItDown, sin tokens de LLM). Clasifica solo: normas/"
+                    "teoría -> notas por sección en Docs del cerebro (según el modo dev/prod); "
+                    "procedimiento ejecutable -> skill en ~/.atlasgeo/skills/. NOTA: subir el "
+                    "archivo desde la WebUI o `atlasgeo ingest` ya hace esto sin gastar tokens."
+                ),
+                inputSchema=INGEST_DOCUMENT_SCHEMA,
+            ),
+            lambda args: _handle_ingest_document(vault, args),
+        ),
+        (
+            Tool(
+                name="distill_document",
+                description=(
+                    "Extrae SOLO lo relevante de un documento grande (norma, informe, paper): lo convierte a "
+                    "Markdown en local y conserva tablas con cifras, requisitos, definiciones, parámetros y "
+                    "procedimientos, descartando índices, agradecimientos y relleno. Por defecto devuelve el "
+                    "destilado SIN guardar para que lo revises y lo vuelques con save_to_brain."
+                ),
+                inputSchema=DISTILL_DOCUMENT_SCHEMA,
+            ),
+            lambda args: _handle_distill_document(args),
+        ),
+        (
+            Tool(
+                name="save_to_brain",
+                description=(
+                    "Guarda en el cerebro de APRENDIZAJE un conocimiento ya curado (nota, lección, doc o "
+                    "concepto) con etiquetas y fuente. Úsala tras distill_document o al sintetizar un documento."
+                ),
+                inputSchema=SAVE_TO_BRAIN_SCHEMA,
+            ),
+            lambda args: _handle_save_to_brain(args),
+        ),
+        (
+            Tool(
+                name="read_memory",
+                description=(
+                    "Devuelve la memoria del agente entre sesiones: últimas entradas de "
+                    "AtlasGeo AI/Memoria/, AtlasGeo AI/Logs/ y fichas de AtlasGeo AI/Scripts/."
+                ),
+                inputSchema=READ_MEMORY_SCHEMA,
+            ),
+            lambda args: _handle_read_memory(vault, args),
+        ),
+        (
+            Tool(
+                name="gateway_health",
+                description=(
+                    "Salud del gateway (Fase 7): estado por backend (up/down/degraded), nº de "
+                    "llamadas, tasa de error, latencia media y estado del circuit breaker. "
+                    "Úsala para diagnosticar 'algo no responde' antes de asumir que es un bug tuyo."
+                ),
+                inputSchema=GATEWAY_HEALTH_SCHEMA,
+            ),
+            lambda args: _handle_gateway_health(router, args),
+        ),
+        (
+            Tool(
+                name="run_generated_script",
+                description=(
+                    "REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra tokens): "
+                    "se carga de generated_scripts o de los cerebros (aprendizaje/base), pasa la inspección "
+                    "de seguridad y corre en el sandbox. Encuentra el id con list_generated_scripts(query=...)."
+                ),
+                inputSchema=RUN_SCRIPT_SCHEMA,
+            ),
+            lambda args: _tracked(
+                orchestrator,
+                f"reusar_script:{args.get('script_id', '?')}",
+                lambda job: _handle_run_script(router, sandbox, vault, args, orchestrator, job),
+            ),
+        ),
+        (
+            Tool(
+                name="learning_stats",
+                description="Métrica del ciclo de aprendizaje: scripts creados, reutilizados y % de reutilización.",
+                inputSchema={"type": "object", "properties": {}},
+            ),
+            lambda args: _handle_learning_stats(args),
+        ),
+        (
+            Tool(
+                name="find_tool_for_task",
+                description=(
+                    "PRIMER PASO antes de programar: dado una tarea GIS/teledetección en lenguaje natural "
+                    "devuelve la tool MCP que ya la resuelve (con el algoritmo/parámetro a usar). Ej. "
+                    "'calcular NDVI' -> remote_sensing.compute_spectral_index; 'buffer' -> qgis.run_processing "
+                    "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."
+                ),
+                inputSchema=FIND_TOOL_SCHEMA,
+            ),
+            lambda args: _handle_find_tool(args),
+        ),
+        (
+            Tool(
+                name="search_memory",
+                description=(
+                    "Búsqueda léxica RANKEADA por relevancia, multi-fuente, sobre AtlasGeo AI/Scripts, "
+                    "AtlasGeo AI/Logs, AtlasGeo AI/Memoria, AtlasGeo AI/Docs y el cerebro de aprendizaje a la vez, "
+                    "con snippet de contexto por resultado. Úsala cuando 'buscar_en_cerebro' (solo "
+                    "memoria/aprendizaje) o 'read_memory' (solo los últimos N, sin relevancia) no "
+                    "basten, p. ej. para encontrar en qué log/script se tocó algo concreto."
+                ),
+                inputSchema=MEMORY_SEARCH_SCHEMA,
+            ),
+            lambda args: _handle_memory_search(args),
+        ),
+        (
+            Tool(
+                name="buscar_en_cerebro",
+                description=(
+                    "Busca notas por palabras clave en el cerebro de AtlasGeo (base = conocimiento "
+                    "del desarrollador, incrustado en el paquete en producción; learning = "
+                    "aprendizaje del usuario). PRIMER PASO ante cualquier pregunta técnica: "
+                    "devuelve SOLO títulos y extractos (eficiencia de contexto), no el contenido "
+                    "completo. Luego usa leer_nota_cerebro solo para la(s) nota(s) relevante(s)."
+                ),
+                inputSchema=BRAIN_SEARCH_SCHEMA,
+            ),
+            lambda args: _handle_brain_search(args),
+        ),
+        (
+            Tool(
+                name="leer_nota_cerebro",
+                description=(
+                    "Lee el contenido COMPLETO de una nota concreta del cerebro (base o learning). "
+                    "ÚSALA SOLO después de buscar_en_cerebro y solo para la(s) nota(s) "
+                    "estrictamente relevante(s): no cargues todo el conocimiento de golpe."
+                ),
+                inputSchema=BRAIN_READ_SCHEMA,
+            ),
+            lambda args: _handle_brain_read(args),
+        ),
+        (
+            Tool(
+                name="listar_notas_cerebro",
+                description=(
+                    "Lista los títulos de las notas disponibles en cada cerebro (base y learning) "
+                    "sin contenido. Útil para orientarse cuando no se sabe qué nota buscar."
+                ),
+                inputSchema=BRAIN_LIST_SCHEMA,
+            ),
+            lambda args: _handle_brain_list(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_list",
+                description=(
+                    "Lista las bases de datos espaciales registradas (atlasgeo_config.json -> spatial_dbs) "
+                    "con su ruta, existencia, tablas y capas vectoriales (columna geom + SRID). "
+                    "Paso 1 para analizar una o varias BDs espaciales."
+                ),
+                inputSchema=SPATIAL_DB_LIST_SCHEMA,
+            ),
+            lambda args: _handle_spatial_dbs(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_schema",
+                description=(
+                    "Inspecciona una BD espacial por NOMBRE registrado o RUTA directa: con 'table' "
+                    "devuelve las columnas y tipos (PRAGMA table_info); sin 'table' devuelve todas "
+                    "las tablas y sus capas vectoriales con SRID."
+                ),
+                inputSchema=SPATIAL_DB_SCHEMA_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_schema(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_query",
+                description=(
+                    "Ejecuta una consulta de LECTURA sobre una BD espacial (SpatiaLite/GeoPackage)"
+                    " por NOMBRE registrado o RUTA directa. Habilita funciones ST_* si "
+                    "mod_spatialite está disponible. Para geometrías usa ST_AsGeoJSON(geom) o "
+                    "ST_AsText(geom). Solo SELECT/WITH/PRAGMA (nunca escribe). El límite se aplica "
+                    "en SQL (nunca trae la tabla entera a memoria): seguro para tablas grandes. Usa "
+                    "'attach' para JOIN entre varias BDs registradas en una sola consulta."
+                ),
+                inputSchema=SPATIAL_DB_QUERY_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_query(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_create_index",
+                description=(
+                    "Crea un índice sobre una tabla de una BD espacial (por NOMBRE registrado o RUTA). "
+                    "spatial=false: índice B-Tree normal para WHERE/JOIN/ORDER BY (columnas "
+                    "alfanuméricas). spatial=true: índice espacial R-Tree sobre una columna de "
+                    "geometría -- IMPRESCINDIBLE antes de correr ST_Intersects/ST_Contains/etc. sobre "
+                    "tablas de miles o millones de registros, si no ya existe. Operación segura "
+                    "(IF NOT EXISTS, no toca datos, reversible con DROP INDEX)."
+                ),
+                inputSchema=SPATIAL_DB_CREATE_INDEX_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_create_index(args),
+        ),
+        (
+            Tool(
+                name="spatial_db_extent",
+                description=(
+                    "Calcula el bounding box (extent) de una capa de una BD espacial: WKT y "
+                    "[minx, miny, maxx, maxy]. Útil para conocer el área de un dataset antes de "
+                    "cruzarlo con otro, definir un zoom/mapa, o validar que una carga de datos cayó "
+                    "en el lugar esperado."
+                ),
+                inputSchema=SPATIAL_DB_EXTENT_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_extent(args),
+        ),
+        (
+            Tool(
+                name="postgis_conn_list",
+                description=(
+                    "Lista las conexiones PostGIS registradas (atlasgeo_config.json -> postgis_conns) "
+                    "con host, puerto, usuario y base de datos (sin contraseñas). Si no hay ninguna, "
+                    "indica cómo configurarlas: atlasgeo add-postgis o la Web UI."
+                ),
+                inputSchema=POSTGIS_LIST_SCHEMA,
+            ),
+            lambda args: _handle_postgis_list(args),
+        ),
+        (
+            Tool(
+                name="postgis_conn_schema",
+                description=(
+                    "Inspecciona una conexión PostGIS por NOMBRE registrado: con 'table' devuelve "
+                    "las columnas y tipos; sin 'table' devuelve todas las tablas y las capas "
+                    "vectoriales con SRID (geometry_columns)."
+                ),
+                inputSchema=POSTGIS_SCHEMA_SCHEMA,
+            ),
+            lambda args: _handle_postgis_schema(args),
+        ),
+        (
+            Tool(
+                name="postgis_conn_query",
+                description=(
+                    "Ejecuta una consulta de LECTURA (SELECT/WITH) sobre una conexión PostGIS "
+                    "registrada por NOMBRE. Habilita funciones ST_* (ST_Intersects, ST_Buffer, "
+                    "ST_AsGeoJSON). Solo SELECT/WITH (nunca escribe)."
+                ),
+                inputSchema=POSTGIS_QUERY_SCHEMA,
+            ),
+            lambda args: _handle_postgis_query(args),
+        ),
+        (
+            Tool(
+                name="db_migrate",
+                description=(
+                    "Migra una BD espacial REGISTRADA (SpatiaLite/GeoPackage o PostGIS) a una conexion PostGIS de destino "
+                    "(p. ej. un proyecto Supabase configurado en la WebUI), en Python y por lotes: las filas no pasan por "
+                    "el contexto. SIEMPRE primero dry_run=true (plan: tablas, filas, SRID, avisos), muestra el plan al "
+                    "usuario y solo con su confirmacion repite con dry_run=false. Crea el esquema atlasgeo_<origen>, la "
+                    "extension postgis, indices GIST y RLS. Referencia origen y destino por NOMBRE; nunca manejes "
+                    "contrasenas ni API keys."
+                ),
+                inputSchema=DB_MIGRATE_SCHEMA,
+            ),
+            lambda args: _handle_db_migrate(args),
+        ),
+        (
+            Tool(
+                name="atlasgeo_reload",
+                description=(
+                    "Re-sincroniza los backends MCP del gateway SIN reiniciar AtlasGeo: arranca "
+                    "los MCPs integrados que hayan pasado a estar listos, detiene "
+                    "los deshabilitados y reconecta los que cambiaron de config/.env. ÚSALA tras "
+                    "agregar un skill o MCP, o al editar atlasgeo_config.json. Las skills y las BDs "
+                    "espaciales/PostGIS/workspaces ya se releen en cada llamada (no requieren esto). "
+                    "Relanza con PID nuevo los backends cuyo proceso murio; `restart` fuerza el reinicio de los "
+                    "indicados (p. ej. [\"qgis\"])."
+                ),
+                inputSchema=RELOAD_SCHEMA,
+            ),
+            lambda args: _handle_atlasgeo_reload(reload, args),
+        ),
+        (
+            Tool(
+                name="atlasgeo_experts",
+                description=(
+                    "Plantel de agentes EXPERTOS de AtlasGeo (LiDAR, teledetección, SIG, datos, fotogrametría, conocimiento) "
+                    "con su estado: libre, ocupado (usa un recurso de sesión única) o degradado (MCP caído), y su uso "
+                    "acumulado. ÚSALA para decidir a quién delegar y para no lanzar dos trabajos sobre ENVI/QGIS/ArcGIS/Metashape."
+                ),
+                inputSchema=ATLASGEO_EXPERTS_SCHEMA,
+            ),
+            lambda args: _handle_atlasgeo_experts(args),
+        ),
+        (
+            Tool(
+                name="atlasgeo_get_paths",
+                description=(
+                    "Devuelve las rutas FISICAS en disco de AtlasGeo AI: bóveda de Obsidian "
+                    "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
+                    "(~/.atlasgeo), cerebros (BASE y APRENDIZAJE), generated_scripts, logs y "
+                    "graphify_out. Incluye el cerebro de escritura "
+                    "(siempre learning: el BASE solo guarda skills y documentos). ÚSALA cuando necesites saber "
+                    "DÓNDE guardar una nota, script o memoria en el cerebro de AtlasGeo."
+                ),
+                inputSchema=ATLASGEO_PATHS_SCHEMA,
+            ),
+            lambda args: _handle_atlasgeo_paths(args),
+        ),
+        (
+            Tool(
+                name="workspace_list",
+                description=(
+                    "Lista los workspaces (carpetas de proyecto) cargados con atlasgeo "
+                    "add-workspace: ruta, fecha de escaneo, conteo por categoría "
+                    "(BDs espaciales, vectores, rasters, proyectos QGIS, scripts, documentos) "
+                    "y cuáles están ACTIVOS. Si este proceso define ATLASGEO_WORKSPACE "
+                    "(aislamiento por cliente) SOLO verás ese workspace ('foco'). "
+                    "PRIMER PASO para saber qué proyecto es TU foco."
+                ),
+                inputSchema=WORKSPACE_LIST_SCHEMA,
+            ),
+            lambda args: _handle_workspace_list(args),
+        ),
+        (
+            Tool(
+                name="workspace_select",
+                description=(
+                    "ELIGE el workspace de esta sesión. OBLIGATORIO antes de usar cualquier otra herramienta de AtlasGeo: "
+                    "hasta entonces el gateway las rechaza. Pregunta al usuario qué workspace usar (o míralo en su mensaje: "
+                    "un token '/nombre' o '//nombre' en cualquier parte del texto es el workspace elegido) y llama "
+                    "esta herramienta con ese nombre. Para cambiar de workspace llámala de nuevo."
+                ),
+                inputSchema=WORKSPACE_SELECT_SCHEMA,
+            ),
+            lambda args: _handle_workspace_select(args),
+        ),
+        (
+            Tool(
+                name="workspace_create",
+                description=(
+                    "CREA (o mapea una carpeta existente como) un workspace nuevo y lo deja elegido para esta sesión. "
+                    "Pide al usuario nombre, zona UTM (p. ej. 18S) y, si quiere, la carpeta; no inventes la zona UTM."
+                ),
+                inputSchema=WORKSPACE_CREATE_SCHEMA,
+            ),
+            lambda args: _handle_workspace_create(args),
+        ),
+        (
+            Tool(
+                name="workspace_catalog",
+                description=(
+                    "Devuelve el catálogo completo de un workspace (desde memoria en disco, sin "
+                    "re-escanear): rutas ABSOLUTAS de cada archivo por categoría. Usa estas rutas "
+                    "directamente en spatial_db_query, run_processing (QGIS) o validate_script. "
+                    "Si omites 'workspace' usa TU FOCO (ATLASGEO_WORKSPACE o el primer activo). "
+                    "Filtra con 'category' y acota con 'max_files' para no saturar el contexto."
+                ),
+                inputSchema=WORKSPACE_CATALOG_SCHEMA,
+            ),
+            lambda args: _handle_workspace_catalog(args),
+        ),
+        (
+            Tool(
+                name="workspace_refresh",
+                description=(
+                    "Re-escanea un workspace en disco y actualiza su catálogo (determinista, sin "
+                    "LLM). Útil cuando se añaden o quitan archivos. El conteo también se refleja "
+                    "en workspace_list y spatial_db_list."
+                ),
+                inputSchema=WORKSPACE_REFRESH_SCHEMA,
+            ),
+            lambda args: _handle_workspace_refresh(args),
+        ),
+    ]

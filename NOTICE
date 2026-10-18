@@ -1,10 +1,10 @@
-AtlasAI
-Copyright 2026 AtlasAI contributors
+AtlasGeo AI
+Copyright 2026 Isaias Cesar Quintana Errazabal
 
 This product includes software developed by third parties:
 
 - Leaflet 1.9.4 (BSD-2-Clause), (c) Vladimir Agafonkin - https://leafletjs.com
 - Leaflet.draw 1.0.4 (MIT) - https://github.com/Leaflet/Leaflet.draw
 
-Some directories keep their own license file (for example atlas_ai/builtin_skills/LICENCE and
-atlas_ai/builtin_mcps/qgis/LICENCE); both are permissive (MIT) and compatible with Apache-2.0.
+Some directories keep their own license file (for example atlasgeo_ai/builtin_skills/LICENCE and
+atlasgeo_ai/builtin_mcps/qgis/LICENCE); both are permissive (MIT) and compatible with Apache-2.0.

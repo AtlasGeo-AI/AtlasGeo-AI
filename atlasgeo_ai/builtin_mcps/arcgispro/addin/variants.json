@@ -1,0 +1,10 @@
+{
+  "_comment": "FUENTE UNICA de la matriz de variantes del add-in (la leen build.py y atlasgeo_ai/commands/arcgis_cmd.py). ArcGIS Pro 3.0-3.4 corre sobre .NET 6; Pro 3.5+ sobre .NET 8. Si cambias algo aqui, revisa los comentarios de AtlasBridge.csproj y Config.daml (desktopVersion = min_pro).",
+  "min_pro": "3.1",
+  "bridge_version": "1.5.0",
+  "variants": [
+    {"name": "net6", "tfm": "net6.0-windows", "pro_min": "3.1", "pro_max": "3.4", "dotnet": 6},
+    {"name": "net8", "tfm": "net8.0-windows", "pro_min": "3.5", "pro_max": null, "dotnet": 8}
+  ],
+  "dist_note": "dist/ puede traer solo net8 si net6 no se pudo compilar (requiere un Pro 3.1-3.4 con las referencias net6). Con Pro 3.1-3.4 y sin AtlasBridge_net6.esriAddinX, `atlasgeo arcgis install-addin` falla con instrucciones de compilacion."
+}

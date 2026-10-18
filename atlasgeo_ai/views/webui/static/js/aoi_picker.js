@@ -1,0 +1,124 @@
+/* Selector de area de interes (AOI) sobre un mapa Leaflet.
+ *
+ * Modulo autonomo (sin dependencias de GEE ni de AtlasGeo): dibuja rectangulos/poligonos y muestra
+ * una geometria externa (archivo cargado). Solo habla en GeoJSON WGS84, asi que se puede copiar tal cual.
+ *
+ *   const aoi = await AtlasAoi.create(elemento, { onChange: geom => ... });
+ *   aoi.setReference(geojson)   // muestra un archivo cargado (no editable) y encuadra
+ *   aoi.setRectangle([w, s, e, n])
+ *   aoi.clear(); aoi.getGeometry();   // geometria dibujada o null
+ *   aoi.setEnabled(false)            // oculta la barra de dibujo
+ *
+ * Carga Leaflet y leaflet-draw (vendorizados) solo al crear el primer mapa.
+ */
+(function () {
+  'use strict';
+  const BASE = '/static/js/vendor/';
+
+  function loadCss(href) {
+    return new Promise(resolve => {
+      const l = document.createElement('link');
+      l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = () => resolve();
+      document.head.appendChild(l);
+    });
+  }
+  function loadJs(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = () => resolve();
+      s.onerror = () => reject(new Error('No se pudo cargar ' + src));
+      document.head.appendChild(s);
+    });
+  }
+  let _deps = null;
+  function deps() {
+    if (!_deps) {
+      _deps = (async () => {
+        if (!window.L) { await loadCss(BASE + 'leaflet.css'); await loadJs(BASE + 'leaflet.js'); }
+        if (!(window.L && L.Control && L.Control.Draw)) { await loadCss(BASE + 'leaflet.draw.css'); await loadJs(BASE + 'leaflet.draw.js'); }
+      })().catch(e => { _deps = null; throw e; });
+    }
+    return _deps;
+  }
+
+  async function create(el, opts) {
+    opts = opts || {};
+    await deps();
+    const map = L.map(el, { center: [-10, -75], zoom: 5 });
+    // La WebUI envía `Referrer-Policy: no-referrer`; OpenStreetMap exige un Referer en su política de uso y
+    // responde «Access blocked 403» sin él. Las teselas piden SOLO el origen (http://127.0.0.1:puerto/), nada de rutas.
+    const REF = 'strict-origin-when-cross-origin';
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '© OpenStreetMap', referrerPolicy: REF }).addTo(map);
+    // Si el servidor de OSM rechaza igualmente (IP bloqueada, red corporativa...), cambia solo a Esri (sin clave).
+    let tileErrors = 0, fellBack = false;
+    osm.on('tileload', () => { tileErrors = 0; });
+    osm.on('tileerror', () => {
+      if (fellBack || ++tileErrors < 4) return;
+      fellBack = true;
+      map.removeLayer(osm);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, referrerPolicy: REF, attribution: 'Tiles © Esri',
+      }).addTo(map);
+    });
+    const drawn = new L.FeatureGroup().addTo(map);
+    const ref = new L.FeatureGroup().addTo(map);
+    const style = { color: '#58a6ff', weight: 2, fillOpacity: 0.15 };
+
+    const drawControl = new L.Control.Draw({
+      position: 'topleft',
+      draw: { polygon: { shapeOptions: style, allowIntersection: false }, rectangle: { shapeOptions: style },
+              polyline: false, circle: false, marker: false, circlemarker: false },
+      edit: { featureGroup: drawn },
+    });
+    map.addControl(drawControl);
+
+    const geometry = () => {
+      const layers = drawn.getLayers();
+      if (!layers.length) return null;
+      return layers[0].toGeoJSON().geometry;
+    };
+    const emit = () => { if (opts.onChange) opts.onChange(geometry()); };
+
+    let enabled = true;
+    map.on(L.Draw.Event.CREATED, e => {
+      if (!enabled) return;
+      drawn.clearLayers(); ref.clearLayers();           // una sola area a la vez
+      drawn.addLayer(e.layer); emit();
+    });
+    map.on(L.Draw.Event.EDITED, emit);
+    map.on(L.Draw.Event.DELETED, emit);
+
+    const api = {
+      map,
+      getGeometry: geometry,
+      clear() { drawn.clearLayers(); ref.clearLayers(); emit(); },
+      setReference(geojson) {                            // archivo cargado: se ve, no se edita
+        drawn.clearLayers(); ref.clearLayers();
+        if (!geojson) return;
+        const g = L.geoJSON(geojson, { style: { color: '#f0883e', weight: 2, fillOpacity: 0.15 } }).addTo(ref);
+        try { map.fitBounds(g.getBounds(), { padding: [20, 20] }); } catch (e) { /* vacio */ }
+      },
+      setRectangle(b) {                                  // [oeste, sur, este, norte]
+        drawn.clearLayers(); ref.clearLayers();
+        if (!b || b.length !== 4 || b.some(v => !isFinite(v))) return;
+        const r = L.rectangle([[b[1], b[0]], [b[3], b[2]]], style);
+        drawn.addLayer(r);
+        map.fitBounds(r.getBounds(), { padding: [20, 20] });
+      },
+      setEnabled(on) {                                   // sin destino donde guardar no se dibuja
+        enabled = !!on;
+        const box = drawControl._container;
+        if (box) box.style.display = enabled ? '' : 'none';
+        if (!enabled) {
+          try { drawControl._toolbars.draw.disable(); } catch (e) { /* sin herramienta activa */ }
+        }
+      },
+      destroy() { map.remove(); },
+    };
+    setTimeout(() => map.invalidateSize(), 150);
+    return api;
+  }
+
+  window.AtlasAoi = { create };
+})();

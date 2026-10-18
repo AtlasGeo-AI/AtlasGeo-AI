@@ -1,16 +1,16 @@
-# Contribuir a AtlasAI
+# Contribuir a AtlasGeo AI
 
-Gracias por querer ayudar. Esta guía explica cómo funciona Atlas por dentro, cómo preparar el entorno y qué
+Gracias por querer ayudar. Esta guía explica cómo funciona AtlasGeo por dentro, cómo preparar el entorno y qué
 esperamos de un cambio. Si algo no queda claro, abre un issue antes de empezar.
 
-## Atlas en dos minutos
+## AtlasGeo en dos minutos
 
-AtlasAI es un **gateway MCP**: una sola conexión entre tu cliente LLM (Claude, Codex, Cursor, Gemini, opencode…) y el
+AtlasGeo AI es un **gateway MCP**: una sola conexión entre tu cliente LLM (Claude, Codex, Cursor, Gemini, opencode…) y el
 software GIS y de teledetección. La idea central es **gastar pocos tokens**: el LLM usa herramientas ya hechas y solo
 programa cuando ninguna sirve.
 
 ```text
-cliente LLM ── MCP (stdio) ──► relay ──► daemon compartido (atlas-gateway) ──► backends MCP
+cliente LLM ── MCP (stdio) ──► relay ──► daemon compartido (atlasgeo-gateway) ──► backends MCP
                                           │                                    QGIS · ArcGIS Pro · ENVI · LiDAR
                                           ├─ router, reintentos, circuit        PostGIS · SpatiaLite · ODM · …
                                           ├─ herramientas locales (memoria, workspaces)
@@ -19,12 +19,12 @@ cliente LLM ── MCP (stdio) ──► relay ──► daemon compartido (atla
 
 | Pieza | Dónde vive | Qué hace |
 |---|---|---|
-| **Gateway y daemon** | `atlas_ai/gateway/` | Un daemon atiende a todas las ventanas; cada ventana (relay) es una sesión con su workspace. |
-| **Backends MCP** | `atlas_ai/builtin_mcps/` | Un servidor por software. Cada herramienta tiene un JSON Schema estricto. |
-| **Cerebro** | `atlas_ai/brain/`, `atlas_ai/brain_base/` | Grafo en JSONL con dos capas: **BASE** (solo skills y documentos, viaja con el paquete) y **APRENDIZAJE** (lo que aprende cada usuario, en `~/.atlasai`). |
-| **Skills** | `atlas_ai/builtin_skills/` | Procedimientos con fuentes citadas, validados con `atlas-ai skill validate`. |
-| **Sandbox** | `atlas_ai/executor/` | Valida con AST los scripts que escribe el LLM antes de ejecutarlos o guardarlos. |
-| **CLI y panel** | `atlas_ai/views/` | `atlas-ai` (determinista, sin LLM) y el panel web local (`atlas-ai ui`). |
+| **Gateway y daemon** | `atlasgeo_ai/gateway/` | Un daemon atiende a todas las ventanas; cada ventana (relay) es una sesión con su workspace. |
+| **Backends MCP** | `atlasgeo_ai/builtin_mcps/` | Un servidor por software. Cada herramienta tiene un JSON Schema estricto. |
+| **Cerebro** | `atlasgeo_ai/brain/`, `atlasgeo_ai/brain_base/` | Grafo en JSONL con dos capas: **BASE** (solo skills y documentos, viaja con el paquete) y **APRENDIZAJE** (lo que aprende cada usuario, en `~/.atlasgeo`). |
+| **Skills** | `atlasgeo_ai/builtin_skills/` | Procedimientos con fuentes citadas, validados con `atlasgeo skill validate`. |
+| **Sandbox** | `atlasgeo_ai/executor/` | Valida con AST los scripts que escribe el LLM antes de ejecutarlos o guardarlos. |
+| **CLI y panel** | `atlasgeo_ai/views/` | `atlasgeo` (determinista, sin LLM) y el panel web local (`atlasgeo ui`). |
 
 ### Los workspaces
 
@@ -33,31 +33,31 @@ las herramientas, para que nada se guarde fuera de él. Ejemplo:
 
 ```bash
 # 1. Crea un workspace (la zona UTM sirve para los cálculos métricos)
-atlas-ai workspace create demo --path D:/proyectos/demo --utm 18S
+atlasgeo workspace create demo --path D:/proyectos/demo --utm 18S
 
-# 2. Copia datos dentro de él: Atlas los cataloga (vectores, rasters, BDs, documentos…)
-atlas-ai workspace put demo capas.gpkg ortofoto.tif
+# 2. Copia datos dentro de él: AtlasGeo los cataloga (vectores, rasters, BDs, documentos…)
+atlasgeo workspace put demo capas.gpkg ortofoto.tif
 
 # 3. Compruébalo
-atlas-ai workspace list
-atlas-ai workspace files demo
+atlasgeo workspace list
+atlasgeo workspace files demo
 ```
 
 En tu cliente LLM puedes indicar el workspace escribiendo `/demo` (o `//demo`) en cualquier parte del mensaje; el
-LLM lo elige con la herramienta `workspace_select`. Si no lo haces, Atlas se lo pedirá antes de seguir.
+LLM lo elige con la herramienta `workspace_select`. Si no lo haces, AtlasGeo se lo pedirá antes de seguir.
 
 ## Preparar el entorno
 
 Requisitos: Python 3.12+ y [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/LeoDev2p/AltasAI && cd AltasAI
+git clone https://github.com/LeoDev2p/AtlasGeo-AI && cd AtlasGeo-AI
 uv sync --extra dev                    # añade --extra lidar --extra geo --extra remote_sensing según lo que toques
-atlas-ai init --default                # crea ~/.atlasai (no toca nada del repo)
-atlas-ai doctor                        # qué falta en tu equipo
+atlasgeo init --default                # crea ~/.atlasgeo (no toca nada del repo)
+atlasgeo doctor                        # qué falta en tu equipo
 
-uv run pytest -q -p no:cacheprovider   # suite completa (~3 min); un módulo: uv run pytest atlas_ai/gateway -q
-uv run ruff check atlas_ai             # lint
+uv run pytest -q -p no:cacheprovider   # suite completa (~3 min); un módulo: uv run pytest atlasgeo_ai/gateway -q
+uv run ruff check atlasgeo_ai             # lint
 ```
 
 Los tests no necesitan QGIS, ArcGIS ni ENVI: usan dobles. El CI ejecuta la suite en Windows.
@@ -67,7 +67,7 @@ Los tests no necesitan QGIS, ArcGIS ni ENVI: usan dobles. El CI ejecuta la suite
 1. Abre un issue (o comenta uno existente) para acordar el cambio, sobre todo si es grande.
 2. Crea una rama desde `master`: `feat/<tema>`, `fix/<tema>`, `docs/<tema>`.
 3. Haz commits pequeños, con mensajes tipo `feat(gateway): …`, `fix(rustgis): …`, `docs: …`, `test: …`, `chore: …`.
-4. Antes de abrir el pull request: `uv run pytest -q` y `uv run ruff check atlas_ai` en verde.
+4. Antes de abrir el pull request: `uv run pytest -q` y `uv run ruff check atlasgeo_ai` en verde.
 5. En el PR cuenta **qué** cambia y **por qué**, y cómo lo probaste (qué sistema, qué software).
 
 ## Reglas del proyecto
@@ -79,9 +79,9 @@ Los tests no necesitan QGIS, ArcGIS ni ENVI: usan dobles. El CI ejecuta la suite
 - **Scripts generados:** llevan la cabecera de contrato (`SCRIPT_ID`, `DESCRIPTION`, `INPUTS`, `OUTPUTS`,
   `DEPENDENCIES`, `EPSG_TARGET`) y limpian sus temporales.
 - **Cerebro:** lo aprendido (lecciones, errores, jobs, scripts) va siempre a APRENDIZAJE. Al BASE solo entran skills y
-  documentos, con `atlas-ai skill sync-brain` o `atlas-ai ingest --base`. No subas nodos con datos personales, rutas
+  documentos, con `atlasgeo skill sync-brain` o `atlasgeo ingest --base`. No subas nodos con datos personales, rutas
   de tu equipo o nombres de proyectos.
-- **Datos de usuario fuera del repo:** scripts generados, logs y notas viven en `~/.atlasai`. No los versiones.
+- **Datos de usuario fuera del repo:** scripts generados, logs y notas viven en `~/.atlasgeo`. No los versiones.
 - **Privacidad:** antes de subir capturas, logs o ejemplos, quita rutas con tu usuario, claves y datos de terceros.
 
 ## Añadir cosas
@@ -89,20 +89,20 @@ Los tests no necesitan QGIS, ArcGIS ni ENVI: usan dobles. El CI ejecuta la suite
 <details>
 <summary><b>Una herramienta a un backend existente</b></summary>
 
-1. Añádela en el `server.py` del backend (`atlas_ai/builtin_mcps/<backend>/`) como función `async` con su esquema.
+1. Añádela en el `server.py` del backend (`atlasgeo_ai/builtin_mcps/<backend>/`) como función `async` con su esquema.
 2. Si llama a algo bloqueante (disco, subprocesos, red), ejecútalo con `asyncio.to_thread`.
 3. Añade pruebas en la carpeta `tests/` del backend.
-4. Si cubre una tarea nueva, regístrala para que `atlas-ai capabilities` la vea.
+4. Si cubre una tarea nueva, regístrala para que `atlasgeo capabilities` la vea.
 </details>
 
 <details>
 <summary><b>Una skill</b></summary>
 
-1. Crea el archivo en `atlas_ai/builtin_skills/<área>/` con el encabezado YAML (`name`, `description`, `version`,
+1. Crea el archivo en `atlasgeo_ai/builtin_skills/<área>/` con el encabezado YAML (`name`, `description`, `version`,
    `actualizado`, `revisar_antes`, `confianza`, `areas`) y las secciones obligatorias.
 2. Describe el **método**, no un programa concreto; cita al menos tres fuentes (una fuerte) y marca como
    `(criterio práctico)` las cifras sin fuente.
-3. `atlas-ai skill validate` debe pasar sin errores. Si eres mantenedor: `atlas-ai skill sync-brain`.
+3. `atlasgeo skill validate` debe pasar sin errores. Si eres mantenedor: `atlasgeo skill sync-brain`.
 </details>
 
 <details>
@@ -116,14 +116,14 @@ repartidas por el código. Indica en el PR qué sistema y qué versión usaste.
 <details>
 <summary><b>Un cliente LLM nuevo</b></summary>
 
-Se declara en `atlas_ai/tools/clients.py` (`CLIENTS`): nombre, binarios a buscar, rutas de configuración y formato
+Se declara en `atlasgeo_ai/tools/clients.py` (`CLIENTS`): nombre, binarios a buscar, rutas de configuración y formato
 (JSON, TOML o YAML). Añade una prueba con un `HOME` simulado.
 </details>
 
 ## Qué incluir al reportar un fallo
 
-Sistema operativo y versión de Python, salida de `atlas-ai doctor`, el comando o la tarea que fallaba y el fragmento
-relevante de `~/.atlasai/logs/gateway.log` (sin rutas privadas ni claves).
+Sistema operativo y versión de Python, salida de `atlasgeo doctor`, el comando o la tarea que fallaba y el fragmento
+relevante de `~/.atlasgeo/logs/gateway.log` (sin rutas privadas ni claves).
 
 ## Licencia
 

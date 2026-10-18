@@ -1,24 +1,24 @@
 # ==============================================================================
 # SCRIPT_ID: pyproject
-# DESCRIPTION: Empaquetado del paquete AtlasAI (Fase 5). Define los datos del
+# DESCRIPTION: Empaquetado del paquete AtlasGeo AI (Fase 5). Define los datos del
 #   paquete (metadatos, dependencias) y el script ejecutable instalable:
-#       atlas-ai = "atlas_ai.views.cli:app"
-#   El entry point apunta al paquete atlas_ai.views.cli (función app en
+#       atlasgeo = "atlasgeo_ai.views.cli:app"
+#   El entry point apunta al paquete atlasgeo_ai.views.cli (función app en
 #   __init__.py) que delega en main.main. Así, tras `pip install -e .` o
-#   `uv sync`, `atlas-ai` queda disponible en el PATH del entorno.
+#   `uv sync`, `atlasgeo` queda disponible en el PATH del entorno.
 # INPUTS: {"pip/uv": "instalador del paquete"}
-# OUTPUTS: {"wheel": "atlasai-0.1.0-py3-none-any.whl + entry point atlas-ai"}
+# OUTPUTS: {"wheel": "atlasgeo_ai-0.1.0-py3-none-any.whl + entry point atlasgeo"}
 # DEPENDENCIES: [hatchling]
 # ==============================================================================
 
 [project]
-name = "atlasai"
+name = "atlasgeo-ai"
 version = "0.1.0"
-description = "AtlasAI: orquestador de agentes geoespaciales (gateway MCP + CLI determinista sin LLM)"
+description = "AtlasGeo AI: orquestador de agentes geoespaciales (gateway MCP + CLI determinista sin LLM)"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
-authors = [{ name = "AtlasAI" }]
+authors = [{ name = "AtlasGeo AI" }]
 keywords = ["gis", "mcp", "qgis", "spatialite", "obsidian", "agent"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -49,13 +49,13 @@ dependencies = [
 # LiDAR / sensores remotos (Fase 6). Opcionales: los servidores MCP degradan
 # con un mensaje claro si faltan, en vez de crashear al arrancar.
 lidar = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "rasterio>=1.3.0", "pyproj>=3.6.0"]
-# PDAL: Atlas lo usa por LINEA DE COMANDOS (ejecutable `pdal` de QGIS/OSGeo4W, conda o PATH;
-# o ATLAS_PDAL_EXE). El paquete pip 'pdal' solo compila si ya hay libpdal nativo, asi que
+# PDAL: AtlasGeo lo usa por LINEA DE COMANDOS (ejecutable `pdal` de QGIS/OSGeo4W, conda o PATH;
+# o ATLASGEO_PDAL_EXE). El paquete pip 'pdal' solo compila si ya hay libpdal nativo, asi que
 # este extra es opcional (`conda install -c conda-forge python-pdal`).
 lidar-pdal = ["pdal>=3.4"]
-# Clasificación LiDAR por machine learning (atlas-ai lidar classify / botón "ML auto" de la WebUI).
+# Clasificación LiDAR por machine learning (atlasgeo lidar classify / botón "ML auto" de la WebUI).
 lidar-ml = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "scipy>=1.11", "scikit-learn>=1.4", "joblib>=1.3"]
-# GPU opcional (XGBoost CUDA) para entrenar/predecir; sin GPU utilizable Atlas sigue solo en CPU/RAM.
+# GPU opcional (XGBoost CUDA) para entrenar/predecir; sin GPU utilizable AtlasGeo sigue solo en CPU/RAM.
 lidar-gpu = ["xgboost>=2.0", "psutil>=5.9"]
 # Librerias que los scripts del LLM (sandbox) usan a menudo: analisis raster/vectorial y PostGIS.
 geo = ["scipy>=1.11", "shapely>=2.0", "geopandas>=1.0", "pyogrio>=0.7", "fiona>=1.9", "psycopg[binary]>=3.1"]
@@ -66,26 +66,26 @@ remote_sensing = ["pystac-client>=0.8.0", "rasterio>=1.3.0", "numpy>=1.26.0"]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]
-atlas-ai = "atlas_ai.views.cli:app"
-atlas-gateway = "atlas_ai.main:main"
+atlasgeo = "atlasgeo_ai.views.cli:app"
+atlasgeo-gateway = "atlasgeo_ai.main:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["atlas_ai"]
+packages = ["atlasgeo_ai"]
 artifacts = [
-    "atlas_ai/builtin_skills/**/*",
+    "atlasgeo_ai/builtin_skills/**/*",
     # El cerebro BASE (grafo) viaja en el paquete aunque brain_base/ este en .gitignore; sin .graph.lock
-    "atlas_ai/brain_base/nodes.jsonl",
-    "atlas_ai/brain_base/edges.jsonl",
+    "atlasgeo_ai/brain_base/nodes.jsonl",
+    "atlasgeo_ai/brain_base/edges.jsonl",
 ]
 
 [tool.ruff]
 line-length = 140
 target-version = "py312"
-extend-exclude = ["graphify-out", "atlas_ai/views/webui/static/js/vendor"]
+extend-exclude = ["graphify-out", "atlasgeo_ai/views/webui/static/js/vendor"]
 
 [tool.ruff.lint]
 # Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso). Estilo: sin imponer.
@@ -93,7 +93,7 @@ select = ["E9", "F"]
 
 [tool.ruff.lint.per-file-ignores]
 # Fragmentos que el servidor ejecuta en QGIS anteponiendo `P = {...}` (parametros inyectados).
-"atlas_ai/builtin_mcps/qgis/src/mcp_qgis/snippets/*.py" = ["F821"]
+"atlasgeo_ai/builtin_mcps/qgis/src/mcp_qgis/snippets/*.py" = ["F821"]
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]

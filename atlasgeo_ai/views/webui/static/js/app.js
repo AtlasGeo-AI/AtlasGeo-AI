@@ -1,0 +1,1730 @@
+/* ============================================================================
+ * AtlasGeo AI WebUI — app.js
+ * Núcleo de la SPA: navegación por vistas (fragmentos servidos por
+ * /api/view/{key}), jobs con consola SSE, drag&drop y búsqueda de archivos.
+ * Sin framework: vanilla JS + Fetch + EventSource, fácil de escalar.
+ * ========================================================================== */
+'use strict';
+
+const $ = s => document.querySelector(s);
+
+let state = {};
+let views = [];            // [{key,label,icon,title,crumb}] de /api/views
+let activeJob = null, es = null, liveEs = null;
+
+/* Token de sesion: el servidor lo inyecta en <meta name="atlasgeo-token"> y exige la cabecera X-AtlasGeo-Token en toda
+ * peticion que cambia estado (POST/DELETE...). Se envuelve fetch UNA vez para cubrir api() y los fetch directos. */
+(function () {
+  try {
+    const meta = document.querySelector('meta[name="atlasgeo-token"]');
+    const token = meta ? String(meta.content || '') : '';
+    const orig = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      try {
+        const isReq = typeof Request !== 'undefined' && input instanceof Request;
+        const method = String((init && init.method) || (isReq ? input.method : '') || 'GET').toUpperCase();
+        const url = new URL(isReq ? input.url : String(input), location.href);
+        if (token && !['GET', 'HEAD', 'OPTIONS'].includes(method) && url.origin === location.origin) {
+          const h = new Headers((init && init.headers) || (isReq ? input.headers : undefined));
+          h.set('X-AtlasGeo-Token', token);
+          init = Object.assign({}, init, { headers: h });
+        }
+      } catch (e) { /* sin token: el servidor rechazara y api() mostrara el error */ }
+      return orig(input, init);
+    };
+  } catch (e) { /* entorno sin fetch (pruebas) */ }
+})();
+
+/* localStorage puede lanzar (modo privado, datos bloqueados): la UI no debe romperse por eso. */
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } }
+
+/* ----------------------------- Utilidades -------------------------------- */
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  let t = {};
+  try { t = await r.json(); } catch (e) { /* noop */ }
+  if (!r.ok) throw new Error(t.error || ('HTTP ' + r.status));
+  return t;
+}
+function toast(m, err) {
+  const t = $('#toast');
+  t.textContent = m;
+  t.className = 'toast' + (err ? ' show err' : ' show');
+  clearTimeout(toast._t);                           // un toast nuevo no debe ocultarse por el temporizador del anterior
+  toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtBytes(n) {
+  if (n == null) return '-';
+  const u = ['B','KB','MB','GB','TB']; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + u[i];
+}
+function debounce(fn, ms) {
+  let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+function basename(p) {
+  const s = String(p || '').replace(/[\\/]+$/, '');
+  const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  return i >= 0 ? s.slice(i + 1) : s;
+}
+function syncPathInputs(path) {
+  $('#view').querySelectorAll('input.sync-path').forEach(inp => { inp.value = path; });
+  if (path && $('#view').querySelector('#lidar-canvas') && typeof lidarSelect === 'function') lidarSelect(path);
+}
+function setPickLabel(el, path) {
+  if (!el) return;
+  const fallback = el.dataset.pickLabel || 'Elegir carpeta';
+  const big = el.querySelector('.big');
+  const small = el.querySelector('small');
+  if (big) big.textContent = path ? basename(path) : fallback;
+  if (small) small.textContent = path ? path : 'haz clic para buscar en tu computador';
+}
+
+/* ----------------------------- Navegación -------------------------------- */
+// Las vistas se agrupan por lo que el usuario quiere HACER (no por la tecnología): pocos grupos en la
+// barra lateral y, dentro de cada uno, pestañas. Las vistas siguen siendo las del servidor
+// (/api/views); una vista/MCP nueva que no esté aquí cae sola en "Otros".
+// `icon` = vista cuyo icono representa al grupo.
+const NAV_GROUPS = [
+  { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
+  { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'lidar', 'documents'] },
+  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'gee', 'supabase'] },
+  { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills', 'graphify'] },
+  { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system'] },
+];
+const TAB_LABELS = {
+  dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
+  lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', gee: 'Earth Engine',
+  supabase: 'Supabase', brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
+  system: 'Sistema',
+};
+let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
+
+function resolveGroups() {
+  const byKey = Object.fromEntries(views.map(v => [v.key, v]));
+  const used = new Set();
+  navGroups = NAV_GROUPS.map(g => {
+    const vs = g.views.map(k => byKey[k]).filter(Boolean);
+    vs.forEach(v => used.add(v.key));
+    const rep = byKey[g.icon] || vs[0];
+    return { ...g, views: vs, icon: rep ? rep.icon : '' };
+  }).filter(g => g.views.length);
+  const rest = views.filter(v => !used.has(v.key));
+  if (rest.length) navGroups.push({ id: 'other', label: 'Otros', views: rest, icon: rest[0].icon });
+}
+function groupOf(key) { return navGroups.find(g => g.views.some(v => v.key === key)); }
+
+async function buildNav() {
+  views = await api('/api/views');
+  resolveGroups();
+  $('#nav').innerHTML = navGroups.map(g =>
+    `<button class="nav-item" data-g="${esc(g.id)}" title="${esc(g.views.map(v => TAB_LABELS[v.key] || v.label).join(' · '))}">` +
+    `${g.icon}<span>${esc(g.label)}</span><em class="nav-count">${g.views.length > 1 ? g.views.length : ''}</em></button>`).join('');
+  document.querySelectorAll('nav .nav-item').forEach(b => b.addEventListener('click', () => {
+    const g = navGroups.find(x => x.id === b.dataset.g);
+    if (!g) return;
+    const cur = lsGet('view');
+    // vuelve a la última pestaña usada de ese grupo; si no, a la primera
+    const last = lsGet('tab:' + g.id);
+    const key = g.views.some(v => v.key === last) ? last : g.views[0].key;
+    loadView(g.views.some(v => v.key === cur) ? cur : key);
+  }));
+}
+
+function renderTabs(key) {
+  const bar = $('#tabs');
+  if (!bar) return;
+  const g = groupOf(key);
+  if (!g || g.views.length < 2) { bar.hidden = true; bar.innerHTML = ''; return; }
+  bar.hidden = false;
+  bar.innerHTML = g.views.map(v =>
+    `<button class="tab${v.key === key ? ' on' : ''}" data-v="${esc(v.key)}">${esc(TAB_LABELS[v.key] || v.label)}</button>`).join('') +
+    '<i class="tab-ink"></i>';
+  bar.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => loadView(t.dataset.v)));
+  const on = bar.querySelector('.tab.on'), ink = bar.querySelector('.tab-ink');
+  if (on && ink) { ink.style.width = on.offsetWidth + 'px'; ink.style.transform = `translateX(${on.offsetLeft}px)`; }
+}
+
+function setViewMeta(key, crumb) {
+  const v = views.find(x => x.key === key) || {};
+  const g = groupOf(key);
+  $('#view-title').textContent = v.title || key;
+  $('#view-crumb').textContent = (g && g.views.length > 1 ? g.label + ' / ' : '') + (v.crumb || '');
+  $('#nav').querySelectorAll('.nav-item').forEach(n => n.classList.toggle('on', !!g && n.dataset.g === g.id));
+  if (g) lsSet('tab:' + g.id, key);
+  renderTabs(key);
+}
+
+function savedView() {
+  const k = lsGet('view');
+  return views.some(v => v.key === k) ? k : 'dashboard';   // vistas retiradas (map, projects) -> dashboard
+}
+
+let _viewSeq = 0;                                   // la respuesta de una vista vieja no debe pisar a la elegida despues
+// Enlaces internos entre pestañas (CSP sin inline): <button data-goto="databases">
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-goto]');
+  if (b) loadView(b.dataset.goto);
+  // «Ver guía»: abre en una ventana emergente el <template data-guide-tpl="..."> de la vista actual.
+  const g = e.target.closest && e.target.closest('[data-guide]');
+  if (g) {
+    const tpl = $('#view').querySelector('template[data-guide-tpl="' + g.dataset.guide + '"]');
+    const pop = $('#guide-pop');
+    if (tpl && pop && pop.classList.contains('open') && pop.dataset.id === g.dataset.guide) closeGuide();   // 2.º clic = cerrar
+    else if (tpl) openGuide(tpl.innerHTML, g.dataset.guide);
+  }
+  if (e.target.closest && e.target.closest('[data-guide-close]')) closeGuide();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGuide(); });
+
+// Guía flotante: panel sin fondo oscuro ni desenfoque; la página principal sigue visible y usable.
+function openGuide(html, id) {
+  let p = $('#guide-pop');
+  if (!p) {
+    p = document.createElement('div');
+    p.id = 'guide-pop';
+    p.className = 'guide-pop';
+    p.innerHTML = '<div class="gp-head"><span class="label-caps">Guía</span>' +
+      '<button class="icon-btn sm" data-guide-close title="Cerrar"><span class="material-symbols-outlined">close</span></button></div>' +
+      '<div class="gp-body"></div>';
+    document.body.appendChild(p);
+  }
+  p.querySelector('.gp-body').innerHTML = html;
+  p.dataset.id = id || '';
+  p.classList.add('open');
+}
+function closeGuide() {
+  const p = $('#guide-pop');
+  if (p) p.classList.remove('open');
+}
+
+// ---- PostGIS en el servidor: comprobar / instalar (requisito para migrar a Supabase) ----
+async function postJson(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* noop */ }
+  return { ok: r.ok, d };
+}
+async function offerPostgisAfterJob(jobId, conn) {
+  for (let i = 0; i < 20; i++) {                       // espera (hasta ~10 s) a que el job termine de guardar la conexión
+    try { const j = await api('/api/jobs/' + jobId); if (j && j.status && j.status !== 'running') break; } catch (e) { break; }
+    await new Promise(r => setTimeout(r, 500));
+  }
+  postgisCheck(conn);
+}
+async function postgisCheck(conn) {
+  toast('Comprobando PostGIS…');
+  const { ok, d } = await postJson('/api/postgis/status', { conn });
+  if (!ok) { toast(d.error || 'No se pudo comprobar PostGIS', true); return; }
+  if (d.installed) { toast('PostGIS ' + d.version + ' ya está instalado en «' + conn + '»'); return; }
+  if (!d.available) { toast('Este servidor no ofrece la extensión PostGIS', true); return; }
+  openModal(
+    '<h3>Instalar PostGIS en «' + esc(conn) + '»</h3>' +
+    '<p class="sub">PostGIS es un requisito para guardar y migrar datos espaciales. Se ejecutará en tu proyecto:</p>' +
+    '<pre class="md">' + esc((d.sql || []).map(s => s + ';').join('\n')) + '</pre>' +
+    '<div class="frow" style="margin-top:14px;grid-template-columns:auto auto 1fr">' +
+    '<button class="primary" id="pg-install">Instalar PostGIS</button>' +
+    '<button class="ghost" id="pg-later">Ahora no</button><span></span></div>' +
+    '<p id="pg-msg" class="sub" style="margin-top:10px"></p>');
+  const body = $('#modal-body');
+  body.querySelector('#pg-later').addEventListener('click', closeModal);
+  body.querySelector('#pg-install').addEventListener('click', async ev => {
+    ev.target.disabled = true;
+    body.querySelector('#pg-msg').textContent = 'Instalando…';
+    const r = await postJson('/api/postgis/enable', { conn });
+    if (!r.ok) { body.querySelector('#pg-msg').textContent = r.d.error || 'No se pudo instalar'; ev.target.disabled = false; return; }
+    toast('PostGIS ' + r.d.version + ' instalado en «' + conn + '»');
+    closeModal();
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-pg-check]');
+  if (b) postgisCheck(b.dataset.pgCheck);
+});
+
+// Atajos del formulario de conexión a PostgreSQL/PostGIS (solo rellenan; nada se guarda hasta pulsar Guardar).
+const DB_PRESETS = {
+  local: {
+    vals: { host: 'localhost', port: '5432', user: 'postgres', dbname: '' },
+    ph: { name: 'ej. postgis_local', dbname: 'nombre de tu base, ej. gis' },
+    hint: 'Servidor instalado en esta computadora. Falta el nombre de tu base de datos y, si la tiene, la contraseña.',
+  },
+  supabase: {
+    vals: { host: '', port: '5432', user: '', dbname: 'postgres' },
+    ph: { name: 'ej. supabase_prod', host: 'aws-0-us-east-1.pooler.supabase.com', user: 'postgres.abcdefghijklmnopqrst' },
+    hint: 'En Supabase: botón Connect → Session pooler. Copia el host y el usuario (postgres.<ID del proyecto>). ' +
+          'La contraseña es la de la base de datos (Project Settings → Database → Reset database password).',
+  },
+  remote: {
+    vals: { host: '', port: '5432', user: '', dbname: '' },
+    ph: { name: 'ej. cloudsql_gis', host: 'ej. 34.123.45.67 o db.miempresa.com', user: 'tu usuario', dbname: 'nombre de la base' },
+    hint: 'Servidor remoto (Google Cloud SQL, AWS RDS, Azure, un VPS…). Pide host, puerto, usuario y base a quien lo administra ' +
+          'y verifica que tu IP tenga permiso de entrada.',
+  },
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-db-preset]');
+  if (!b) return;
+  const p = DB_PRESETS[b.dataset.dbPreset];
+  const form = $('#view').querySelector('form[data-kind="add-postgis"]');
+  if (!p || !form) return;
+  Object.entries(p.vals).forEach(([k, v]) => { const el = form.querySelector('[name="' + k + '"]'); if (el) el.value = v; });
+  Object.entries(p.ph).forEach(([k, v]) => { const el = form.querySelector('[name="' + k + '"]'); if (el) el.placeholder = v; });
+  const hint = $('#view').querySelector('#db-preset-hint');
+  if (hint) hint.textContent = p.hint;
+  const first = form.querySelector('[name="name"]');
+  if (first && !first.value) first.focus();
+});
+
+async function loadView(key, silent) {
+  if (!silent) closeGuide();   // una recarga silenciosa (tras un job) no debe cerrar la guía abierta
+  const seq = ++_viewSeq;
+  stopWorkflowPolling();
+  if (typeof lidarView !== 'undefined' && lidarView) { lidarView.destroy(); lidarView = null; }
+  if (typeof stopBrainView === 'function') stopBrainView();
+  lsSet('view', key);
+  const data = await api('/api/view/' + encodeURIComponent(key));
+  if (seq !== _viewSeq) return;
+  $('#view').innerHTML = (data && data.html != null) ? data.html : '';
+  setViewMeta(key);
+  bindView();
+  if (!silent) { try { state = await api('/api/state'); bindChips(); } catch (e) {} }
+}
+
+/* ----------------------------- Consola / jobs ---------------------------- */
+async function startJob(kind, params = {}) {
+  try {
+    const res = await api('/api/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind, ...params }),
+    });
+    openConsole(res.job_id);
+    return res;
+  } catch (e) { toast(e.message, true); return null; }
+}
+
+function openConsole(jobId) {
+  if (liveEs) { liveEs.close(); liveEs = null; }
+  $('#console').classList.add('open');
+  document.body.classList.add('console-open');
+  $('#console-title').textContent = 'Ejecutando...';
+  $('#console-status').textContent = 'job ' + jobId;
+  const dot = $('#console-dot');
+  if (dot) { dot.style.background = 'var(--brand)'; dot.classList.add('running'); }
+  $('#console-body').innerHTML = '';
+  if (es) es.close();
+  activeJob = jobId;
+  const stopBtn = $('#console-stop'); if (stopBtn) stopBtn.hidden = false;
+  es = new EventSource('/api/jobs/' + jobId + '/stream');
+  const thisEs = es;
+  // Conexión perdida (servidor reiniciado, job podado o evento `error` del stream): cerrar, avisar y
+  // reconsultar el estado real del job; sin esto la consola quedaba en "Ejecutando..." y LiDAR con botones bloqueados.
+  es.addEventListener('error', async () => {
+    if (es !== thisEs) return;                       // ya cerrado por 'done' o sustituido por otro job
+    thisEs.close(); es = null;
+    if (dot) dot.classList.remove('running');
+    const sb = $('#console-stop'); if (sb) sb.hidden = true;
+    let status = 'error', err = 'conexión perdida';
+    try {
+      const j = await api('/api/jobs/' + jobId);
+      if (j && j.status && j.status !== 'running') { status = j.status; err = j.error || null; }
+    } catch (_) { /* job inexistente o servidor caído: se queda en "conexión perdida" */ }
+    if (activeJob !== jobId) return;                  // el usuario ya abrió otro job
+    if (status === 'error' && err) addLine('err', new Date().toLocaleTimeString(), '[' + err + ']', 'job');
+    if (typeof lidarJobDone === 'function') lidarJobDone(status, err);
+    $('#console-title').textContent = status === 'success' ? 'Completado' : (status === 'cancelled' ? 'Detenido' : 'Conexión perdida');
+    $('#console-status').textContent = status === 'error' ? 'conexión perdida' : status;
+    if (dot) dot.style.background = status === 'success' || status === 'cancelled' ? 'var(--brand)' : 'var(--err)';
+    setTimeout(refresh, 350);
+  });
+  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); if (!/^\[(autodtm|productos)\] /.test(d.text || '')) addLine(d.stream, d.ts, d.text, 'job');   // JSON interno: no se muestra
+      if (typeof lidarJobLine === 'function') lidarJobLine(d.text); });
+  es.addEventListener('done', ev => {
+    const d = JSON.parse(ev.data);
+    es.close(); es = null;
+    if (dot) dot.classList.remove('running');
+    const sb = $('#console-stop'); if (sb) sb.hidden = true;
+    if (typeof lidarJobDone === 'function') lidarJobDone(d.status, d.error);
+    $('#console-title').textContent = d.status === 'success' ? 'Completado' : (d.status === 'cancelled' ? 'Detenido' : 'Error');
+    $('#console-status').textContent = d.status;
+    if (dot) dot.style.background = d.status === 'error' ? 'var(--err)' : 'var(--brand)';
+    setTimeout(refresh, 350);
+    // La salida del proceso se queda en pantalla (antes se sustituía a los 0,9 s por el registro en vivo). El registro en
+    // vivo se abre con el botón de terminal.
+  });
+}
+
+function openLiveLog() {
+  // Registro CENTRALIZADO en vivo (~/.atlasgeo/logs/*.log): la consola queda
+  // abierta mostrando TODO lo que ocurre en AtlasGeo (jobs, gateway, conexiones
+  // MCP, errores, advertencias, procesos que ejecuta cada MCP).
+  if (es) {                                    // hay un Job en curso: solo se vuelve a mostrar su consola (no se corta su stream)
+    $('#console').classList.add('open');
+    document.body.classList.add('console-open');
+    return;
+  }
+  if (liveEs) { liveEs.close(); liveEs = null; }
+  $('#console').classList.add('open');
+  document.body.classList.add('console-open');
+  $('#console-title').textContent = 'Registro en vivo';
+  $('#console-status').textContent = 'logs/*.log';
+  const dot = $('#console-dot');
+  if (dot) dot.style.background = 'var(--brand)';
+  if (dot) dot.classList.remove('running');
+  $('#console-body').innerHTML = '';
+  liveEs = new EventSource('/api/logs/stream?lines=60');
+  liveEs.addEventListener('line', ev => {
+    const d = JSON.parse(ev.data);
+    addLine(d.level || 'out', d.ts, d.text, d.src || '');
+  });
+  liveEs.onerror = () => { if (liveEs) liveEs.close(); liveEs = null; };
+}
+function addLine(level, ts, text, src) {
+  const body = $('#console-body');
+  const cls = ['sys','ok','warn','err','cmd','out','info','debug','mcp'].includes(level) ? level : 'out';
+  const div = document.createElement('div');
+  div.className = 'ln ' + cls;
+  const lvl = (cls === 'out' || cls === 'cmd') ? '' : `<span class="lvl ${esc(cls)}">${esc(cls)}</span>`;
+  const source = src ? `<span class="src">[${esc(src)}]</span>` : '';
+  div.innerHTML = `<span class="ts">${esc(ts || '')}</span>${source}${lvl}${esc(text || '')}`;
+  body.appendChild(div);
+  body.scrollTop = body.scrollHeight;
+}
+/* ----------------------------- Bind de la vista --------------------------- */
+function bindView() {
+  // Filtros en vivo por tabla (input[data-filter] -> selector de la tabla)
+  $('#view').querySelectorAll('input[data-filter]').forEach(inp => {
+    inp.addEventListener('input', debounce(() => applyFilter(inp), 150));
+  });
+  // Botones de edición: abren el modal con la plantilla data-edit-tpl de la vista
+  $('#view').querySelectorAll('button[data-edit]').forEach(b => b.addEventListener('click', async () => {
+    openEditModal(b.dataset.edit, b.dataset.editName);
+  }));
+  $('#view').querySelectorAll('form[data-kind]').forEach(f => f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const kind = f.dataset.kind;
+    const data = Object.fromEntries(new FormData(f));
+    if (!data.name && data.path) {
+      data.name = basename(data.path); // nombre derivado de la carpeta elegida
+    }
+    if (f.dataset.createWorkspace) {
+      const parent = String(data.path || '').trim().replace(/[\\/]+$/, '');
+      const name = String(data.name || '').trim();
+      if (!parent) { toast('Elige la carpeta destino con "Elegir…"', true); return; }
+      data.path = parent + '/' + name;
+    }
+    const jobRes = await startJob(kind, data);
+    f.reset();
+    // Primera vez que se registra un proyecto de Supabase: ofrecer instalar PostGIS (requisito para migrar).
+    if (jobRes && kind === 'add-postgis' && /supabase\.(co|com)$/i.test(String(data.host || '').trim())) {
+      offerPostgisAfterJob(jobRes.job_id, data.name);
+    }
+  }));
+  $('#view').querySelectorAll('button[data-job]').forEach(b => b.addEventListener('click', async () => {
+    await startJob(b.dataset.job, {
+      name: b.dataset.name,
+      workspace: b.dataset.workspace,
+      platform: b.dataset.platform,
+      active: b.dataset.active,
+      path: b.dataset.path,
+    });
+  }));
+  $('#view').querySelectorAll('[data-pick]').forEach(el => el.addEventListener('click', async () => {
+    const target = $('#view').querySelector(el.dataset.pick);
+    if (!target) return toast('destino no encontrado', true);
+    const path = await openDirPicker();
+    if (path) {
+      target.value = path;
+      setPickLabel(el, path);
+    }
+  }));
+  // Selector de UN archivo (ruta absoluta real) hacia un input de texto —
+  // p.ej. la vista LiDAR para elegir un .las/.laz. Todos los inputs con la
+  // clase 'sync-path' dentro de la vista quedan sincronizados con la ruta
+  // elegida (o tecleada a mano), incluso si viven dentro de <form> distintos.
+  $('#view').querySelectorAll('input.sync-path').forEach(inp => inp.addEventListener('input', () => {
+    syncPathInputs(inp.value);
+  }));
+  $('#view').querySelectorAll('[data-pick-file]').forEach(el => el.addEventListener('click', async () => {
+    const target = $('#view').querySelector(el.dataset.pickFile);
+    if (!target) return toast('destino no encontrado', true);
+    const paths = await openFilePicker({
+      title: el.dataset.pickLabel || 'Elegir archivo',
+      filter: el.dataset.pickFilter || 'Todos los archivos|*.*',
+      multiselect: false,
+    });
+    if (!paths || !paths.length) return;
+    const path = String(paths[0]).replace(/\\/g, '/');
+    target.value = path;
+    syncPathInputs(path);
+  }));
+  $('#view').querySelectorAll('[data-pick-map]').forEach(el => el.addEventListener('click', async () => {
+    const utmEl = $('#ws-map-utm');                   // la zona UTM es obligatoria al registrar
+    const utm = utmEl ? utmEl.value.trim() : '';
+    if (!utm) { toast('Indica primero la zona UTM de trabajo (ej. 18S)', true); if (utmEl) utmEl.focus(); return; }
+    const path = await openDirPicker();
+    if (!path) return;
+    setPickLabel(el, path);
+    const name = basename(path) || 'workspace';
+    await startJob('add-workspace', { name, path, utm_zone: utm });
+  }));
+  // Cargar archivos de BD espacial (uno o varios) con el selector nativo del SO
+  $('#view').querySelectorAll('button[data-pick-dbs]').forEach(b => b.addEventListener('click', async () => {
+    const paths = await openFilePicker({
+      title: b.dataset.pickLabel || 'Elegir archivos de BD',
+      filter: 'Bases de datos espaciales|*.sqlite;*.sqlite3;*.db;*.gpkg;*.gdb;*.spatialite|Todos los archivos|*.*',
+      multiselect: true,
+    });
+    if (!paths || !paths.length) return;
+    await startJob('add-spatial-dbs', { files: paths });
+  }));
+  // PostGIS: Explorar carpeta — detecta tipo (BD local / .pgpass / .ini)
+  $('#view').querySelectorAll('button[data-pick-conn]').forEach(b => b.addEventListener('click', async () => {
+    const paths = await openFilePicker({
+      title: b.dataset.pickLabel || 'Explorar carpeta',
+      filter: 'Archivos de conexión y BDs|*.pgpass;*.ini;*.conf;*.cfg;*.txt;*.sqlite;*.sqlite3;*.db;*.gpkg;*.gdb;*.spatialite|Todos los archivos|*.*',
+      multiselect: true,
+    });
+    if (!paths || !paths.length) return;
+    const dbRe = /\.(sqlite|sqlite3|db|gpkg|gdb|spatialite)$/i;
+    const dbs = paths.filter(p => dbRe.test(p));
+    if (dbs.length) await startJob('add-spatial-dbs', { files: dbs });
+    for (const p of paths.filter(x => !dbRe.test(x))) {
+      let d;
+      try {
+        d = await api('/api/parse-conn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: p }),
+        });
+      } catch (e) { toast(e.message, true); continue; }
+      if (d.error) { toast(d.error, true); continue; }
+      fillPostgisForm(d.fields);
+      toast('Conexión cargada de ' + basename(p) + ' — revisa y pulsa "Registrar conexión"');
+    }
+  }));
+  $('#view').querySelectorAll('button[data-catalog]').forEach(b => b.addEventListener('click', async () => {
+    try {
+      const d = await api('/api/workspace/' + encodeURIComponent(b.dataset.catalog) + '/catalog');
+      if (d.error) return toast(d.error, true);
+      openModalCatalog(d);
+    } catch (e) { toast(e.message, true); }
+  }));
+  $('#view').querySelectorAll('button[data-resume]').forEach(b => b.addEventListener('click', async () => {
+    try {
+      const d = await api('/api/project/' + encodeURIComponent(b.dataset.resume) + '/resume');
+      if (!d.markdown) return toast('sin mapa .atlasgeo/ATLASGEO.md', true);
+      openModalMd('Proyecto · ' + d.name, d.markdown);
+    } catch (e) { toast(e.message, true); }
+  }));
+  $('#view').querySelectorAll('button[data-open]').forEach(b => b.addEventListener('click', async () => {
+    await openFile(b.dataset.path);
+  }));
+  // Panel LiDAR: subir nuevas nubes (.las/.laz) al workspace elegido.
+  const lidarUpBtn = $('#lidar-upload-btn'), lidarUpInput = $('#lidar-upload-input');
+  if (lidarUpBtn && lidarUpInput) {
+    lidarUpBtn.addEventListener('click', () => lidarUpInput.click());
+    lidarUpInput.addEventListener('change', async () => {
+      const files = Array.from(lidarUpInput.files || []);
+      if (files.length) await uploadFiles(files.map(f => ({ file: f, rel: f.name })));
+      lidarUpInput.value = '';
+    });
+  }
+  $('#view').querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
+    await openFile(b.dataset.path, 'explorer');
+  }));
+  $('#view').querySelectorAll('button[data-graph-open]').forEach(b => b.addEventListener('click', () => {
+    window.open('/api/graph', '_blank');
+  }));
+  // Drag & drop zone de la vista Archivos (subida real de archivos/carpetas)
+  const dz = $('#view').querySelector('#dropzone');
+  if (dz) initDropzone(dz);
+  const sbox = $('#view').querySelector('#files-search');
+  if (sbox) {
+    sbox.addEventListener('input', debounce(() => searchFiles(), 250));
+    const wsel = $('#view').querySelector('#files-workspace');
+    if (wsel) wsel.addEventListener('change', () => searchFiles());
+  }
+  bindFileActions();
+  if ($('#view').querySelector('#doc-dropzone')) initDocuments();
+  if ($('#view').querySelector('#gee-map')) initGee();
+  if ($('#view').querySelector('#sb-plan')) initSupabase();
+  if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
+  if ($('#view').querySelector('#brain-graph')) { bindBrainControls(); startBrainView(); }
+  if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
+}
+
+/* ----------------------------- Búsqueda / apertura ------------------------ */
+function applyFilter(inp) {
+  const table = $('#view').querySelector(inp.dataset.filter);
+  if (!table) return;
+  const q = inp.value.trim().toLowerCase();
+  table.querySelectorAll('tr').forEach((tr, i) => {
+    if (i === 0) return; // cabecera
+    tr.style.display = (!q || tr.textContent.toLowerCase().includes(q)) ? '' : 'none';
+  });
+}
+
+/* ----------------------------- Edición (modal) ---------------------------- */
+function openEditModal(kind, name) {
+  const tpl = $('#view').querySelector('template[data-edit-tpl="' + kind + '"]');
+  if (!tpl) return toast('Sin plantilla de edición para ' + kind, true);
+  const node = tpl.content.cloneNode(true);
+  const form = node.querySelector('form');
+  if (form) form.dataset.name = name || '';
+  // Pre-rellena el nombre actual
+  form.querySelectorAll('[data-edit-field="new_name"]').forEach(el => { el.value = name || ''; });
+  // Pre-rellena el resto de campos según el item en state
+  const item = findEditItem(kind, name);
+  if (item) {
+    form.querySelectorAll('[data-edit-field]').forEach(el => {
+      const key = el.dataset.editField;
+      if (key === 'new_name') return;
+      const v = item[key];
+      if (v != null) {
+        if (el.tagName === 'SELECT') {
+          const sv = String(v);                    // sin interpolar en un selector: un valor con comillas lanzaba SyntaxError
+          if ([...el.options].some(o => o.value === sv)) el.value = sv;
+        } else {
+          el.value = String(v);
+        }
+      }
+    });
+  }
+  // outerHTML NO serializa `.value` asignado por JS (se perdían los valores pre-rellenados): se mueve el nodo.
+  openModal('<h3>Editar ' + esc(name) + '</h3>');
+  $('#modal-body').appendChild(node.firstElementChild);
+  $('#modal').querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const kind = e.target.dataset.kind;
+    const data = Object.fromEntries(new FormData(e.target));
+    await startJob(kind, data);
+    closeModal();
+  });
+}
+
+function findEditItem(kind, name) {
+  const map = {
+    'edit-workspace': 'workspaces',
+    'edit-spatial-db': 'spatial_dbs',
+    'edit-postgis': 'postgis_conns',
+  };
+  const arr = state[map[kind]] || [];
+  return arr.find(x => String(x.name) === String(name));
+}
+
+async function searchFiles() {
+  const q = $('#files-search').value.trim();
+  const ws = ($('#files-workspace') || {}).value || '';
+  const el = $('#files-results');
+  if (!q && !ws) { el.innerHTML = '<div class="empty">Escribe un término o elige un workspace para buscar.</div>'; return; }
+  const d = await api('/api/search?q=' + encodeURIComponent(q) + '&workspace=' + encodeURIComponent(ws));
+  if (d.error) { el.innerHTML = '<div class="empty">' + esc(d.error) + '</div>'; return; }
+  if (!d.files.length) { el.innerHTML = '<div class="empty">Sin resultados.</div>'; return; }
+  el.innerHTML = `<table><tr><th>Archivo</th><th>Tamaño</th><th>Workspace</th><th>Acciones</th></tr>` +
+    d.files.map(f => `<tr>
+      <td><code>${esc(f.path)}</code></td><td>${fmtBytes(f.size)}</td>
+      <td>${esc(f.workspace || '-')}</td>
+      <td><div class="row-actions">
+        <button class="ghost sm" data-open="${esc(f.abs_path)}">Abrir</button>
+        <button class="ghost sm" data-reveal="${esc(f.abs_path)}">En Explorador</button>
+        <button class="ghost sm" data-rename-file="${esc(f.abs_path)}">Renombrar</button>
+        <button class="danger sm" data-delete-file="${esc(f.abs_path)}">Eliminar</button>
+      </div></td></tr>`).join('') + '</table>';
+  bindSearchResults(el);       // acotado al contenedor: bindView() completo apilaba listeners en todo #view
+}
+
+function bindSearchResults(root) {
+  root.querySelectorAll('button[data-open]').forEach(b => b.addEventListener('click', async () => {
+    await openFile(b.dataset.open);
+  }));
+  root.querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
+    await openFile(b.dataset.reveal, 'explorer');
+  }));
+  bindFileActions(root);
+}
+
+/* ----------------------------- Acciones de archivos ----------------------- */
+function bindFileActions(root) {
+  root = root || $('#view');
+  root.querySelectorAll('button[data-rename-file]').forEach(b => b.addEventListener('click', () => {
+    const path = b.dataset.renameFile;
+    const base = basename(path);
+    openModal(
+      '<h3>Renombrar archivo</h3>' +
+      '<form id="file-rename-form">' +
+      '<input type="hidden" name="path" value="' + esc(path) + '">' +
+      '<input name="new_name" value="' + esc(base) + '" placeholder="nuevo nombre" required>' +
+      '<button class="primary">Renombrar</button></form>'
+    );
+    $('#file-rename-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      closeModal();
+      await startJob('rename-file', data);
+    });
+  }));
+  root.querySelectorAll('button[data-delete-file]').forEach(b => b.addEventListener('click', () => {
+    const path = b.dataset.deleteFile;
+    openModal(
+      '<h3>Eliminar archivo</h3>' +
+      '<p class="sub">Se moverá a la papelera de AtlasGeo (~/.atlasgeo/trash).</p>' +
+      '<form id="file-delete-form">' +
+      '<input type="hidden" name="path" value="' + esc(path) + '">' +
+      '<button class="danger">Mover a la papelera</button></form>'
+    );
+    $('#file-delete-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      closeModal();
+      await startJob('delete-file', data);
+    });
+  }));
+}
+
+async function openFile(path, mode) {
+  try {
+    const d = await api('/api/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, mode: mode || 'open' }),
+    });
+    if (d.error) return toast(d.error, true);
+    toast(d.message || 'abierto');
+  } catch (e) { toast(e.message, true); }
+}
+
+/* ----------------------------- Drag & drop ------------------------------- */
+function initDropzone(dz) {
+  ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+  dz.addEventListener('drop', async e => {
+    const items = Array.from(e.dataTransfer?.items || []);
+    const files = [];
+    const walk = async entry => {
+      if (entry.isFile) {
+        const file = await new Promise((res, rej) => entry.file(res, rej));
+        const rel = file.webkitRelativePath || file.name;
+        files.push({ file, rel });
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        let done = false;
+        while (!done) {
+          const batch = await new Promise((res) => reader.readEntries(res));
+          if (!batch.length) { done = true; break; }
+          await Promise.all(batch.map(walk));
+        }
+      }
+    };
+    for (const it of items) {
+      const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+      if (entry) await walk(entry);
+    }
+    if (!files.length) { toast('No se pudieron leer los archivos', true); return; }
+    await uploadFiles(files);
+  });
+  dz.addEventListener('click', e => {
+    // Dos modos de selección: archivos sueltos o una carpeta completa.
+    if (e.target.closest && e.target.closest('#pick-folder-btn')) {
+      e.stopPropagation();
+      if (folderInput) folderInput.click();
+      return;
+    }
+    if (e.target.closest && e.target.closest('#pick-files-btn')) {
+      e.stopPropagation();
+      if (filesInput) filesInput.click();
+      return;
+    }
+    if (filesInput) filesInput.click(); // clic neutro → archivos
+  });
+  const container = dz.parentElement;
+  const filesInput = container.querySelector('#pick-files-input');
+  const folderInput = container.querySelector('#pick-folder-input');
+  const bindSel = (inp, rel) => {
+    if (!inp) return;
+    inp.addEventListener('change', async () => {
+      const files = Array.from(inp.files).map(f => ({ file: f, rel: rel(f) }));
+      inp.value = '';
+      await uploadFiles(files);
+    });
+  };
+  bindSel(filesInput, f => f.name);
+  bindSel(folderInput, f => f.webkitRelativePath || f.name);
+}
+
+/* ----------------------- Google Earth Engine (procesar en la nube) --------- */
+let _geeTimer = null;
+let _geeAoi = null;                                   // selector de area (static/js/aoi_picker.js)
+let _geeScriptsTimer = null;
+function loadAoiPicker() {                            // modulo autonomo; carga Leaflet + leaflet-draw al abrir la vista GEE
+  if (window.AtlasAoi) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/static/js/aoi_picker.js';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('No se pudo cargar el selector de área'));
+    document.head.appendChild(s);
+  });
+}
+
+/* ----------------------------- Supabase: migrar -------------------------- */
+function initSupabase() {
+  const root = $('#view');
+  const q = id => root.querySelector(id);
+  initMcpConnect(root);
+  initSupabaseMcp(root);
+  const out = q('#sb-result'), runBtn = q('#sb-run'), planBtn = q('#sb-plan');
+  let planned = null;                                // parámetros del último plan: Migrar solo vale para ese
+  const params = dry => ({
+    source: q('#sb-source').value, target: q('#sb-target').value,
+    tables: [...root.querySelectorAll('#sb-tables-list input:checked')].map(i => i.value).join(','),
+    schema: q('#sb-schema').value, if_exists: q('#sb-ifexists').value, dry_run: dry,
+    confirm_replace: q('#sb-ifexists').value === 'replace',
+  });
+  const draw = rep => {
+    const rows = (rep.tablas || []).map(t => {
+      const g = t.geometria ? `${esc(t.geometria.tipo)} · SRID ${esc(t.geometria.srid)}` : 'sin geometría';
+      const st = rep.dry_run ? (t.existe_en_destino ? 'ya existe en destino' : 'nueva')
+                             : esc(t.estado || '') + (t.filas_en_destino != null ? ` (${t.filas_en_destino} filas)` : '');
+      const av = (t.avisos || []).map(a => `<div class="sub">⚠ ${esc(a)}</div>`).join('');
+      return `<tr><td>${esc(t.origen)}</td><td>${esc(t.destino)}</td><td>${t.filas}</td><td>${g}</td><td>${st}${av}</td></tr>`;
+    }).join('');
+    out.innerHTML = `<p><b>${rep.dry_run ? 'Plan' : 'Resultado'}:</b> ${esc(rep.origen)} → ${esc(rep.destino)} ` +
+      `/ esquema <code>${esc(rep.esquema_destino)}</code> · ${rep.filas_totales} filas</p>` +
+      `<table><tr><th>Origen</th><th>Destino</th><th>Filas</th><th>Geometría</th><th>Estado</th></tr>${rows}</table>`;
+  };
+  const call = async dry => {
+    const r = await fetch('/api/migrate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(params(dry)) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, d };
+  };
+  planBtn.addEventListener('click', async () => {
+    runBtn.disabled = true; planned = null;
+    out.textContent = 'Calculando plan…';
+    const { ok, d } = await call(true);
+    if (!ok) { out.textContent = ''; toast(d.error || 'No se pudo calcular el plan', true); return; }
+    planned = JSON.stringify(params(false));
+    draw(d);
+    if (d.postgis_en_destino === false) { showPostgisRequirement(); return; }   // «Migrar» queda deshabilitado
+    runBtn.disabled = false;
+  });
+  const showPostgisRequirement = () => {
+    out.insertAdjacentHTML('afterbegin',
+      '<div class="sb-warn"><span><b>Requisito:</b> PostGIS no está instalado en el destino.</span>' +
+      '<button class="primary sm" id="sb-install-pg">Instalar PostGIS</button></div>');
+    out.querySelector('#sb-install-pg').addEventListener('click', async ev => {
+      ev.target.disabled = true;
+      ev.target.textContent = 'Instalando…';
+      const r = await postJson('/api/postgis/enable', { conn: q('#sb-target').value });
+      if (!r.ok) { toast(r.d.error || 'No se pudo instalar PostGIS', true); ev.target.disabled = false; ev.target.textContent = 'Instalar PostGIS'; return; }
+      toast('PostGIS ' + r.d.version + ' instalado');
+      planBtn.click();                                   // vuelve a calcular el plan: ya se puede migrar
+    });
+  };
+  runBtn.addEventListener('click', async () => {
+    if (!planned || planned !== JSON.stringify(params(false))) {
+      toast('Vuelve a ver el plan: cambiaron los parámetros', true); runBtn.disabled = true; return;
+    }
+    runBtn.disabled = true; planBtn.disabled = true;
+    out.textContent = 'Migrando… (puede tardar según el tamaño)';
+    const { ok, d } = await call(false);
+    planBtn.disabled = false;
+    if (!ok) { out.textContent = ''; toast(d.error || 'La migración falló', true); return; }
+    draw(d);
+    toast(d.ok ? 'Migración completada' : 'Migración con errores: revisa el estado de cada tabla', !d.ok);
+  });
+  // Lista desplegable de tablas del origen elegido (nada marcado = todas)
+  const tblBox = q('#sb-tables-list'), tblSum = q('#sb-tables-sum');
+  const tblSummary = () => {
+    const n = tblBox.querySelectorAll('input:checked').length, t = tblBox.querySelectorAll('input').length;
+    tblSum.textContent = !t ? 'Sin tablas' : (n ? `${n} de ${t} tablas` : `Todas (${t})`);
+  };
+  const loadTables = async () => {
+    const src = q('#sb-source').value;
+    tblBox.innerHTML = ''; tblSum.textContent = 'Cargando…';
+    if (!src) { tblSummary(); return; }
+    const { ok, d } = await postJson('/api/migrate/tables', { source: src });
+    if (src !== q('#sb-source').value) return;                       // el usuario cambió de origen mientras cargaba
+    if (!ok) { tblSum.textContent = d.error || 'No se pudieron listar las tablas'; return; }
+    tblBox.innerHTML = (d.tables || []).map(t =>
+      `<label class="sb-chk"><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`).join('');
+    tblSummary();
+  };
+  q('#sb-source').addEventListener('change', loadTables);
+  tblBox.addEventListener('change', tblSummary);
+  loadTables();
+  ['#sb-source', '#sb-target', '#sb-tables-list', '#sb-schema', '#sb-ifexists'].forEach(id => {
+    q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; });
+    q(id).addEventListener('change', () => { runBtn.disabled = true; planned = null; });
+  });
+}
+
+/* ------------- Supabase a traves de AtlasGeo: token + proyecto ------------- */
+async function initSupabaseMcp(root) {
+  const q = id => root.querySelector(id);
+  const msg = q('#sm-msg');
+  if (!msg) return;
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, d };
+  };
+  const paint = st => {
+    q('#sm-ref').value = st.project_ref || '';
+    q('#sm-write').checked = !!st.allow_write;
+    q('#sm-token').value = '';
+    msg.innerHTML = st.ready
+      ? `<span class="sb-dot ok"></span>Conectado · <code>${esc(st.project_ref)}</code> · ` +
+        `${st.allow_write ? 'lectura y escritura' : 'solo lectura'}`
+      : '<span class="sb-dot"></span>Sin configurar' + (st.token_set ? ' · falta el ID del proyecto' : '');
+  };
+  const refresh = async () => { try { paint(await api('/api/supabase-mcp')); } catch (e) { msg.textContent = 'No se pudo leer el estado.'; } };
+  q('#sm-save').addEventListener('click', async () => {
+    const { ok, d } = await post('/api/supabase-mcp', {
+      token: q('#sm-token').value, project_ref: q('#sm-ref').value, allow_write: q('#sm-write').checked });
+    if (!ok) { toast(d.error || 'No se pudo guardar', true); return; }
+    toast(d.reloaded ? 'Guardado y gateway recargado' : 'Guardado (se aplicará al reiniciar el gateway)');
+    paint(d);
+  });
+  q('#sm-test').addEventListener('click', async () => {
+    msg.textContent = 'Probando conexión…';
+    const { ok, d } = await post('/api/supabase-mcp/test');
+    if (!ok) { msg.textContent = ''; toast(d.error || 'La conexión falló', true); await refresh(); return; }
+    toast(`Conexión correcta: ${d.tools} herramientas`);
+    await refresh();
+    msg.innerHTML += ` · ${d.tools} herramientas`;
+  });
+  q('#sm-clear').addEventListener('click', async () => {
+    const { ok, d } = await post('/api/supabase-mcp/clear');
+    toast(ok ? 'Supabase quitado de AtlasGeo' : (d.error || 'No se pudo quitar'), !ok);
+    refresh();
+  });
+  refresh();
+}
+
+/* ------------- Supabase: pegar el JSON del MCP y configurar un cliente LLM ------------- */
+async function initMcpConnect(root) {
+  const q = id => root.querySelector(id);
+  const sel = q('#mc-client'), msg = q('#mc-msg'), list = q('#mc-list');
+  if (!sel) return;
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, d };
+  };
+  const drawList = conns => {
+    const rows = [];
+    Object.entries(conns || {}).forEach(([name, c]) => {
+      Object.entries(c.clients || {}).forEach(([client, v]) => {
+        const e = v.entry || {};
+        const where = e.url || e.httpUrl || e.serverUrl || (e.command ? [].concat(e.command).join(' ') : '');
+        rows.push(`<tr><td><b>${esc(name)}</b></td><td>${esc(client)}</td><td><code>${esc(where)}</code></td>` +
+          `<td><button class="danger sm" data-mc-del="${esc(name)}" data-mc-client="${esc(client)}">Quitar</button></td></tr>`);
+      });
+    });
+    list.innerHTML = rows.length
+      ? `<table><tr><th>Conexión</th><th>Cliente</th><th>Destino</th><th></th></tr>${rows.join('')}</table>`
+      : '';
+    list.querySelectorAll('[data-mc-del]').forEach(b => b.addEventListener('click', async () => {
+      const { ok, d } = await post('/api/mcp-disconnect', { name: b.dataset.mcDel, client: b.dataset.mcClient });
+      toast(ok ? 'Conexión quitada' : (d.error || 'No se pudo quitar'), !ok);
+      refresh();
+    }));
+  };
+  const refresh = async () => {
+    try { drawList((await api('/api/mcp-connections')).connections); } catch (e) { list.textContent = ''; }
+  };
+  try {
+    const { clients } = await api('/api/mcp-clients');
+    sel.innerHTML = '<option value="">— elige tu cliente —</option>' + clients.map(c =>
+      `<option value="${esc(c.name)}">${esc(c.label)}${c.installed ? '' : ' (no detectado)'}` +
+      `${c.writable ? '' : ' · copia manual'}</option>`).join('');
+    const saved = (typeof lsGet === 'function') ? lsGet('mc-client') : '';
+    if (saved && clients.some(c => c.name === saved)) sel.value = saved;
+  } catch (e) { sel.innerHTML = '<option value="">No se pudo leer la lista de clientes</option>'; }
+  sel.addEventListener('change', () => { try { if (typeof lsSet === 'function') lsSet('mc-client', sel.value); } catch (e) { /* noop */ } });
+  q('#mc-save').addEventListener('click', async () => {
+    msg.textContent = '';
+    const { ok, d } = await post('/api/mcp-connect', { client: sel.value, json: q('#mc-json').value, name: q('#mc-name').value });
+    if (!ok) { toast(d.error || 'No se pudo configurar', true); msg.textContent = d.error || d.motivo || ''; return; }
+    if (d.estado === 'manual') {
+      msg.textContent = d.motivo || 'Este cliente no se puede escribir automáticamente: copia la configuración a mano.';
+      toast('Revisa el mensaje: configuración manual', true);
+    } else {
+      msg.innerHTML = `<span class="sb-dot ok"></span>Listo. Reinicia tu cliente LLM para cargar el MCP.`;
+      q('#mc-json').value = '';
+      toast('Cliente configurado');
+    }
+    refresh();
+  });
+  refresh();
+}
+
+async function initGee() {
+  if (_geeAoi) { try { _geeAoi.destroy(); } catch (e) { /* mapa ya retirado */ } _geeAoi = null; }
+  const root = $('#view');
+  const q = id => root.querySelector(id);
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await r.json(); } catch (e) { /* noop */ }
+    return { ok: r.ok, status: r.status, d };
+  };
+  let codeTab = 'js';
+  const codeBuf = { js: '', py: '' };                 // lo que hay en el editor por lenguaje
+  let changingProject = false;
+
+  /* ---------------- conexión ---------------- */
+  const render = st => {
+    const done = { login: st.logged_in, project: !!st.project, verified: st.verified };
+    const order = ['login', 'project', 'verified'];
+    const now = order.find(k => !done[k]);
+    root.querySelectorAll('.gee-step').forEach(el => {
+      const k = el.dataset.step;
+      el.classList.toggle('done', !!done[k]);
+      el.classList.toggle('now', k === now);
+    });
+    let msg;
+    if (!st.installed) msg = st.next_step;
+    else if (!st.logged_in) msg = st.login_pending ? 'Esperando que termines en el navegador…' : 'Conecta tu cuenta de Google para empezar.';
+    else if (!st.project) msg = 'Indica el ID de tu proyecto de Google Cloud.';
+    else if (!st.verified) msg = 'Verifica el proyecto para poder calcular.';
+    else msg = `Conectado · proyecto <b>${esc(st.project)}</b> · <a href="#" id="gee-change-project">cambiar proyecto</a>`;
+    q('#gee-status').innerHTML = st.ready ? msg : esc(msg);
+    const inp = q('#gee-project');
+    if (inp && !inp.value && st.project) inp.value = st.project;
+    q('#gee-project-row').classList.toggle('hidden', st.ready && !changingProject);
+    q('#gee-login').classList.toggle('hidden', st.logged_in);
+    q('#gee-relogin').classList.toggle('hidden', !st.logged_in);
+    q('#gee-logout').classList.toggle('hidden', !st.logged_in);
+  };
+  const refresh = async () => {
+    try { const st = await api('/api/gee/status'); render(st); return st; }
+    catch (e) { q('#gee-status').textContent = 'No se pudo leer el estado: ' + e.message; return null; }
+  };
+  const watchLogin = () => {                          // sondea hasta que aparezca la sesión (máx. 3 min)
+    clearInterval(_geeTimer);
+    const t0 = Date.now();
+    _geeTimer = setInterval(async () => {
+      if (!q('#gee-status') || Date.now() - t0 > 180000) { clearInterval(_geeTimer); return; }
+      const st = await refresh();
+      if (st && st.logged_in) { clearInterval(_geeTimer); toast('Sesión de Google iniciada'); }
+    }, 2500);
+  };
+  const login = async force => {
+    const { ok, d } = await post('/api/gee/login', { force });
+    if (!ok) { toast(d.error || 'No se pudo iniciar sesión', true); return false; }
+    if (d.already_logged_in) { toast('Ya hay una sesión de Google'); await refresh(); return true; }
+    toast('Se abrió la página de Google en tu navegador');
+    await refresh(); watchLogin();
+    return true;
+  };
+  q('#gee-login').addEventListener('click', () => login(false));
+  q('#gee-relogin').addEventListener('click', () => login(true));
+  q('#gee-logout').addEventListener('click', async () => {
+    const { ok, d } = await post('/api/gee/logout');
+    toast(ok ? 'Sesión cerrada' : (d.error || 'Error'), !ok); refresh();
+  });
+  q('#gee-status').addEventListener('click', e => {
+    if (e.target.id === 'gee-change-project') {
+      e.preventDefault(); changingProject = true; q('#gee-project-row').classList.remove('hidden');
+    }
+  });
+  q('#gee-save-project').addEventListener('click', async () => {
+    const project = q('#gee-project').value.trim();
+    const s = await post('/api/gee/project', { project });
+    if (!s.ok) { toast(s.d.error || 'Proyecto no válido', true); return; }
+    toast('Verificando con Google…');
+    const v = await post('/api/gee/verify', { project });
+    toast(v.ok ? 'Earth Engine listo' : (v.d.error || 'No se pudo verificar'), !v.ok);
+    if (v.ok) changingProject = false;
+    refresh();
+  });
+
+  /* ---------------- área de interés (mapa + archivo) + asset ---------------- */
+  const paintAoi = aoi => {
+    const info = q('#gee-region-info');
+    q('#gee-aoi-clear').classList.toggle('hidden', !aoi);
+    if (!aoi) { info.textContent = 'Aún no hay área activa.'; return; }
+    const label = aoi.kind === 'drawn' ? 'Área dibujada' : 'Archivo ' + esc(aoi.name || '');
+    const b = aoi.bbox || [];
+    info.innerHTML = `<b>Área activa:</b> ${label} · ${aoi.features || 1} polígono(s)` +
+      (aoi.area_km2 ? ` · ${aoi.area_km2} km²` : '') +
+      (b.length === 4 ? ` · O ${b[0]}, S ${b[1]}, E ${b[2]}, N ${b[3]}` : '') +
+      `<br><span class="sub">El LLM la recibe con <code>gee_status → ui_context</code>.</span>`;
+  };
+  let drawTimer = null;
+  try {
+    await loadAoiPicker();
+    _geeAoi = await AtlasAoi.create(q('#gee-map'), {
+      onChange: geom => {
+        clearTimeout(drawTimer);
+        drawTimer = setTimeout(async () => {
+          if (!geom) { await fetch('/api/gee/aoi', { method: 'DELETE' }); paintAoi(null); return; }
+          const { ok, d } = await post('/api/gee/aoi', { geometry: geom, workspace: q('#gee-ws-target').value, name: q('#gee-aoi-name').value.trim() });
+          if (!ok) { toast(d.error || 'No se pudo guardar el área', true); return; }
+          paintAoi({ kind: 'drawn', name: q('#gee-aoi-name').value.trim() || 'aoi_dibujada', bbox: d.bbox, area_km2: d.area_km2, features: d.features });
+          loadWorkspaceFiles();
+          toast('Área guardada en el workspace «' + d.workspace + '» y activa');
+        }, 250);
+      },
+    });
+  } catch (e) {
+    q('#gee-map').innerHTML = `<div class="empty">${esc(e.message)}. Puedes cargar un archivo de polígonos.</div>`;
+  }
+  const useFile = (d, path) => {
+    paintAoi({ kind: 'file', name: d.name, bbox: d.bbox, area_km2: d.area_km2, features: d.features, path });
+    if (_geeAoi && d.geometry) _geeAoi.setReference(d.geometry);
+  };
+  let wsFirst = true;
+  let wsRegistered = 0;
+  const applyWsGate = () => {                         // sin workspace elegido no se puede dibujar
+    const has = !!q('#gee-ws-target').value;
+    if (_geeAoi) _geeAoi.setEnabled(has);
+    const h = q('#gee-draw-hint');
+    h.classList.toggle('hidden', has);
+    if (!has) {
+      h.innerHTML = q('#gee-ws-target').options.length > 1
+        ? '<b>Primero elige un workspace</b> para poder dibujar: el área se guarda en esa carpeta.'
+        : (wsRegistered > 0
+          ? '<b>Ningún workspace está activo.</b> Actívalo en Trabajo → Workspaces para dibujar: el área se guarda ahí.'
+          : '<b>Aún no tienes un workspace.</b> Créalo y actívalo en Trabajo → Workspaces: el área dibujada se guarda ahí.');
+    }
+  };
+  const loadWorkspaceFiles = async () => {
+    try {
+      const d = await api('/api/gee/workspace-vectors');
+      const sel = q('#gee-ws-files');
+      const hint = q('#gee-ws-hint');
+      const files = d.files || [];
+      wsRegistered = d.registered || 0;
+      sel.innerHTML = '<option value="">— elige un archivo —</option>' + files
+        .map(f => `<option value="${esc(f.abs_path)}">${esc(f.workspace)} · ${esc(f.path)}</option>`).join('');
+      hint.classList.toggle('hidden', files.length > 0);
+      if (!files.length) {
+        hint.textContent = (d.workspaces || []).length
+          ? 'Tus workspaces activos no tienen archivos de polígonos. Agrégalos a la carpeta y reescanea el workspace, o dibuja un área.'
+          : (wsRegistered > 0 ? 'Ningún workspace está activo: actívalo en Trabajo → Workspaces.'
+                              : 'Aún no tienes un workspace: créalo y actívalo en Trabajo → Workspaces.');
+      }
+      const tgt = q('#gee-ws-target');
+      const keep = tgt.value;
+      tgt.innerHTML = '<option value="">— elige un workspace —</option>' +
+        (d.workspaces || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+      if (wsFirst) {                                   // por defecto: el de la última área o el workspace activo
+        const pref = (await api('/api/gee/context')).workspace || d.active || '';
+        if ((d.workspaces || []).includes(pref)) tgt.value = pref;
+        wsFirst = false;
+      } else if (keep) tgt.value = keep;
+      applyWsGate();
+    } catch (e) { /* noop */ }
+  };
+  q('#gee-ws-target').addEventListener('change', applyWsGate);
+  q('#gee-ws-files').addEventListener('change', async e => {
+    const path = e.target.value;
+    if (!path) return;
+    const { ok, d } = await post('/api/gee/aoi/file', { path });
+    if (ok) { useFile(d, path); toast('Área activa: ' + d.name); } else toast(d.error || 'No se pudo leer el archivo', true);
+  });
+  q('#gee-aoi-clear').addEventListener('click', async () => {
+    await fetch('/api/gee/aoi', { method: 'DELETE' });
+    if (_geeAoi) _geeAoi.clear();
+    paintAoi(null);
+  });
+  q('#gee-asset-save').addEventListener('click', async () => {
+    const asset = q('#gee-asset').value.trim();
+    const { ok, d } = await post('/api/gee/asset', { asset });
+    toast(ok ? (asset ? 'Asset activo para el LLM' : 'Asset quitado') : (d.error || 'Asset no válido'), !ok);
+  });
+  try {
+    const ctx = await api('/api/gee/context');
+    q('#gee-asset').value = ctx.asset || '';
+    if (ctx.aoi) {
+      paintAoi(ctx.aoi);
+      try {
+        const { ok, d } = await post('/api/gee/aoi/file', { path: ctx.aoi.path });
+        if (ok && _geeAoi && d.geometry) _geeAoi.setReference(d.geometry);
+      } catch (e) { /* el archivo pudo haberse borrado */ }
+    }
+  } catch (e) { /* sin contexto previo */ }
+
+  /* ---------------- código (editable; se guarda, no se ejecuta en AtlasGeo) ---------------- */
+  const editor = q('#gee-code-pre');
+  let dirty = false;                                  // el usuario tocó el editor: no lo pisamos con código nuevo del LLM
+  const syncBuf = () => { codeBuf[codeTab] = editor.value; };
+  const paintCode = () => {
+    editor.value = codeBuf[codeTab] || '';
+    root.querySelectorAll('[data-gee-tab]').forEach(b => {
+      b.style.outline = b.dataset.geeTab === codeTab ? '2px solid var(--accent,#58a6ff)' : 'none';
+    });
+    q('#gee-code-hint').textContent = codeTab === 'js'
+      ? 'JavaScript del Code Editor: pégalo en code.earthengine.google.com y pulsa Run.'
+      : 'Python: requiere earthengine-api y ee.Initialize(project=...) en tu entorno.';
+  };
+  const openScript = s => {
+    syncBuf();
+    codeTab = s.lang === 'py' ? 'py' : 'js';
+    codeBuf[codeTab] = s.code;
+    q('#gee-script-name').value = s.name;
+    dirty = false; paintCode();
+  };
+  editor.addEventListener('input', () => { syncBuf(); dirty = true; });
+  root.querySelectorAll('[data-gee-tab]').forEach(b => b.addEventListener('click', () => {
+    syncBuf(); codeTab = b.dataset.geeTab; paintCode();
+  }));
+  q('#gee-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(editor.value); toast('Código copiado'); }
+    catch (e) { toast('No se pudo copiar: selecciónalo manualmente', true); }
+  });
+  q('#gee-save-code').addEventListener('click', () => {
+    if (!editor.value.trim()) { toast('No hay código', true); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([editor.value], { type: 'text/plain' }));
+    a.download = (q('#gee-script-name').value.trim() || 'atlasgeo_gee') + (codeTab === 'js' ? '.js' : '.py');
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  q('#gee-script-file').addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    if (f.size > 512 * 1024) { toast('El script supera 512 KB', true); return; }
+    openScript({ name: f.name.replace(/\.[^.]+$/, ''), lang: /\.py$/i.test(f.name) ? 'py' : 'js', code: await f.text() });
+    dirty = true;
+    toast('Script cargado en el editor. Pulsa «Guardar» para conservarlo en tu perfil.');
+  });
+  q('#gee-script-save').addEventListener('click', async () => {
+    const name = q('#gee-script-name').value.trim();
+    if (!name) { toast('Ponle un nombre al script', true); return; }
+    const { ok, d } = await post('/api/gee/scripts', { name, lang: codeTab, code: editor.value });
+    toast(ok ? 'Script guardado en tu perfil' : (d.error || 'No se pudo guardar'), !ok);
+    if (ok) { dirty = false; loadScripts(false); }
+  });
+  q('#gee-script-clear').addEventListener('click', () => {
+    codeBuf.js = ''; codeBuf.py = ''; q('#gee-script-name').value = ''; dirty = false;
+    paintCode();
+  });
+  q('#gee-script-delete').addEventListener('click', async () => {
+    const name = q('#gee-script-name').value.trim();
+    if (!name) { toast('No hay un script cargado', true); return; }
+    if (!window.confirm(`¿Eliminar ${name} (${codeTab}) de tu perfil?`)) return;
+    try {
+      await api(`/api/gee/scripts/${codeTab}/${encodeURIComponent(name)}`, { method: 'DELETE' });
+      codeBuf[codeTab] = ''; q('#gee-script-name').value = ''; dirty = false;
+      paintCode(); loadScripts(false); toast('Script eliminado');
+    } catch (e) { toast('Ese script aún no está guardado en tu perfil', true); }
+  });
+
+  /* ---------------- scripts guardados (incluye el código que escribe el LLM) ---------------- */
+  let lastTop = '';
+  const loadScripts = async autoOpen => {
+    const box = q('#gee-scripts');
+    if (!box) return;
+    let d = {};
+    try { d = await api('/api/gee/scripts'); } catch (e) { box.textContent = e.message; return; }
+    const rows = d.scripts || [];
+    if (!rows.length) { box.innerHTML = '<div class="empty">Aún no hay scripts guardados.</div>'; return; }
+    box.innerHTML = '<table><tr><th>Nombre</th><th>Tipo</th><th>Modificado</th><th></th></tr>' +
+      rows.map(r => `<tr><td>${esc(r.name)}</td><td>${r.lang === 'py' ? 'Python' : 'JavaScript'}</td>` +
+        `<td>${esc((r.updated || '').replace('T', ' '))}</td>` +
+        `<td><button class="btn sm" data-s-load="${esc(r.lang)}/${esc(r.name)}">Abrir</button> ` +
+        `<button class="btn sm" data-s-del="${esc(r.lang)}/${esc(r.name)}">Eliminar</button></td></tr>`).join('') + '</table>';
+    const open = async key => openScript(await api('/api/gee/scripts/' + key.split('/').map(encodeURIComponent).join('/')));
+    box.querySelectorAll('[data-s-load]').forEach(b => b.addEventListener('click', async () => {
+      try { await open(b.dataset.sLoad); editor.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      catch (e) { toast(e.message, true); }
+    }));
+    box.querySelectorAll('[data-s-del]').forEach(b => b.addEventListener('click', async () => {
+      if (!window.confirm('¿Eliminar el script ' + b.dataset.sDel + ' de tu perfil?')) return;
+      try {
+        await api('/api/gee/scripts/' + b.dataset.sDel.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE' });
+        loadScripts(false);
+      } catch (e) { toast(e.message, true); }
+    }));
+    // código nuevo (p. ej. el que acaba de escribir el LLM): se muestra si el editor no tiene cambios tuyos
+    const top = rows[0], key = top.lang + '/' + top.name + '@' + top.updated;
+    const changed = key !== lastTop;
+    lastTop = key;
+    if ((autoOpen || changed) && (!dirty || !editor.value.trim())) {
+      try { await open(top.lang + '/' + top.name); } catch (e) { /* noop */ }
+    }
+  };
+  q('#gee-scripts-refresh').addEventListener('click', () => loadScripts(true));
+  const langSel = q('#gee-lang');                      // lenguaje en que AtlasGeo guarda el codigo del LLM
+  api('/api/gee/prefs').then(d => { if (d.script_lang) langSel.value = d.script_lang; }).catch(() => {});
+  langSel.addEventListener('change', async () => {
+    const { ok, d } = await post('/api/gee/prefs', { script_lang: langSel.value });
+    toast(ok ? 'El código se guardará en: ' + langSel.options[langSel.selectedIndex].text : (d.error || 'No se pudo guardar'), !ok);
+  });
+  clearInterval(_geeScriptsTimer);
+  _geeScriptsTimer = setInterval(() => {              // el LLM puede escribir código mientras miras esta vista
+    if (!q('#gee-scripts')) { clearInterval(_geeScriptsTimer); return; }
+    loadScripts(false);
+  }, 8000);
+
+  paintCode();
+  const st = await refresh();
+  if (st && st.login_pending) watchLogin();
+  loadWorkspaceFiles(); loadScripts(true);
+}
+
+/* ----------------------- Documentos -> Markdown (MarkItDown) --------------- */
+async function initDocuments() {
+  const dz = $('#doc-dropzone'), input = $('#doc-input'), out = $('#doc-results');
+  const destRow = $('#doc-destino-row');
+  const modo = () => (document.querySelector('input[name="doc-modo"]:checked') || {}).value || 'convertir';
+  document.querySelectorAll('input[name="doc-modo"]').forEach(r => r.addEventListener('change', () => {
+    if (destRow) destRow.classList.toggle('hidden', modo() !== 'cerebro');
+    const fr = $('#doc-foco-row'); if (fr) fr.classList.toggle('hidden', modo() !== 'destilar');
+  }));
+  const send = async files => {
+    if (!files.length) return;
+    const fd = new FormData();
+    files.forEach(f => fd.append('files', f));
+    fd.append('modo', modo());
+    fd.append('destino', ($('#doc-destino') || {}).value || 'auto');
+    fd.append('foco', ($('#doc-foco') || {}).value || '');
+    out.innerHTML = '<span class="sub">Convirtiendo ' + files.length + ' documento(s) en tu equipo…</span>';
+    try {
+      const d = await api('/api/documents/upload', { method: 'POST', body: fd });
+      if (d.error) throw new Error(d.error);
+      out.innerHTML = d.results.map(r => r.ok
+        ? '<div class="sub">✓ <b>' + esc(r.file) + '</b> → ' +
+          esc(r.destino === 'markdown' ? 'Markdown' : (r.destino === 'skill' ? 'skill' : (r.destino === 'destilado' ? 'cerebro de aprendizaje (destilado)' : 'Docs del cerebro'))) +
+          ' · ' + esc(String(r.caracteres)) + ' caracteres' +
+          (r.destino === 'destilado' ? ' → conservó ' + esc(String(r.bloques_conservados)) + ' de ' + esc(String(r.bloques_totales)) + ' bloques (' + Math.round((r.ratio || 0) * 100) + '%)' : '') +
+          ' (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)' +
+          (r.path ? ' · <code>' + esc(r.path) + '</code>' : '') + '</div>'
+        : '<div class="sub t-err">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('');
+      toast(d.ok ? 'Documentos convertidos' : 'Algunos documentos fallaron', !d.ok);
+      loadDocList();
+    } catch (e) { out.innerHTML = ''; toast(e.message, true); }
+  };
+  ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+  dz.addEventListener('drop', e => send(Array.from(e.dataTransfer.files || [])));
+  dz.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => { const fs = Array.from(input.files || []); input.value = ''; send(fs); });
+  loadDocList();
+}
+async function loadDocList() {
+  const box = $('#doc-list'); if (!box) return;
+  try {
+    const d = await api('/api/documents');
+    const docs = d.documents || [];
+    box.innerHTML = docs.length
+      ? '<table><thead><tr><th>Documento</th><th class="num">Tamaño</th><th></th></tr></thead><tbody>' +
+        docs.map(x => '<tr><td><a href="#" data-doc="' + esc(x.filename) + '">' + esc(x.filename) + '</a></td>' +
+          '<td class="num">' + Math.round(x.size / 1024) + ' KB</td>' +
+          '<td class="num"><button class="btn sm" data-doc-btn="' + esc(x.filename) + '">Ver</button></td></tr>').join('') +
+        '</tbody></table>'
+      : '<div class="empty">Aún no hay documentos convertidos.</div>';
+    box.querySelectorAll('button[data-doc-btn]').forEach(b => b.addEventListener('click', () => {
+      const a = box.querySelector('a[data-doc="' + b.dataset.docBtn.replace(/"/g, '\\"') + '"]'); if (a) a.click();
+    }));
+    box.querySelectorAll('a[data-doc]').forEach(a => a.addEventListener('click', async ev => {
+      ev.preventDefault();
+      const r = await fetch('/api/documents/' + encodeURIComponent(a.dataset.doc));
+      openModalMd(a.dataset.doc, (await r.text()).slice(0, 60000));
+    }));
+  } catch (e) { box.innerHTML = '<div class="empty">No se pudo cargar la lista.</div>'; }
+}
+
+async function uploadFiles(items) {
+  const bar = $('#upload-bar'), body = $('#upload-body');
+  if (bar) bar.classList.remove('hidden');
+  const sel = $('#drop-workspace');
+  const workspace = sel ? sel.value : '';
+  if (!workspace) { toast('Primero elige un workspace destino', true); return; }
+  const fd = new FormData();
+  fd.append('workspace', workspace);
+  const rels = [];
+  items.filter(x => x.rel).forEach(x => {
+    fd.append('files', x.file);
+    rels.push(x.rel.replace(/\\/g, '/'));
+  });
+  fd.append('rels', JSON.stringify(rels));
+  try {
+    if (body) body.innerHTML = '<span class="sub">Subiendo ' + rels.length + ' archivo(s)…</span>';
+    const d = await api('/api/upload', { method: 'POST', body: fd });
+    if (d.error) throw new Error(d.error);
+    const ing = d.ingested || [];
+    const okIng = ing.filter(r => r.ok), badIng = ing.filter(r => !r.ok);
+    let html = '<span class="sub">' + esc('Subidos ' + d.saved + ' archivo(s) a ' + d.workspace) + '</span>';
+    if (ing.length) {
+      html += '<div style="margin-top:8px">' + okIng.map(r =>
+        '<div class="sub">📄 ' + esc(r.file) + ' → <b>' + esc(r.destino === 'skill' ? 'skill' : 'Docs del cerebro') +
+        '</b>' + (r.clasificado_auto ? ' (clasificado automáticamente)' : '') + '</div>').join('') +
+        badIng.map(r => '<div class="sub" style="color:#dc2626">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('') + '</div>';
+    }
+    if (body) body.innerHTML = html;
+    toast('Subidos ' + d.saved + ' archivo(s) a "' + d.workspace + '"' + (okIng.length ? ' · ' + okIng.length + ' documento(s) convertido(s) a .md' : ''));
+    window.setTimeout(async () => { if (body && !ing.length) body.innerHTML = ''; await refresh(); }, ing.length ? 6000 : 900);
+  } catch (e) {
+    if (body) body.innerHTML = '';
+    toast(e.message, true);
+  }
+}
+
+/* ----------------------------- Estado / chips ---------------------------- */
+async function refresh() {
+  try { state = await api('/api/state'); await loadView(savedView(), 'silent'); }
+  catch (e) { toast('No se pudo refrescar estado', true); }
+}
+function bindChips() {
+  const el = $('#chips'); if (!el) return;
+  const g = state.graphify || {}, s = state.system || {};
+  el.innerHTML =
+    `<span class="chip ${s.uv ? 'ok' : 'no'}">uv ${s.uv ? 'ok' : 'no'}</span>` +
+    `<span class="chip ${g.available ? 'ok' : 'no'}">graphify ${g.available ? 'ok' : 'no'}</span>` +
+    `<span class="chip ${s.git ? 'ok' : 'no'}">git ${s.git ? 'ok' : 'no'}</span>`;
+}
+
+/* ----------------------------- Modal ------------------------------------- */
+function openModal(inner) {
+  $('#modal-body').innerHTML = inner;
+  $('#modal').classList.add('open');
+}
+function closeModal() {
+  $('#modal').classList.remove('open');
+}
+function openModalMd(title, md) {
+  openModal('<h3>' + esc(title) + '</h3><pre class="md">' + esc(md) + '</pre>');
+}
+function openModalCatalog(d) {
+  if (!d.catalog) return toast('sin catálogo', true);
+  let html = '<h3>Catálogo · ' + esc(d.workspace) + '</h3>';
+  for (const [cat, info] of Object.entries(d.catalog)) {
+    html += '<h4 style="margin:12px 0 6px;color:var(--brand2)">' + esc(cat) + ' (' + info.total + ')</h4>';
+    if (!info.files.length) { html += '<p class="sub">vacío</p>'; continue; }
+    html += '<table><tr><th>Archivo</th><th>Bytes</th></tr>' +
+      info.files.map(f => '<tr><td><code>' + esc(f.path) + '</code></td><td>' + f.size + '</td></tr>').join('') + '</table>';
+  }
+  openModal(html);
+}
+
+/* ----------------------------- Selector de carpetas ---------------------- */
+async function openFilePicker(opts = {}) {
+  // Diálogo NATIVO de archivos del SO abierto por el backend (/api/pick-files),
+  // con multiselección y filtro por extensión. Devuelve rutas absolutas o null.
+  let r = {};
+  try {
+    r = await api('/api/pick-files', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: opts.title || 'Elegir archivos',
+        filter: opts.filter || 'Todos los archivos|*.*',
+        multiselect: opts.multiselect !== false,
+      }),
+    });
+  } catch (e) { r = { error: e.message }; }
+  if (r.paths) return r.paths;
+  if (r.error === 'unsupported') { toast('Este equipo no tiene selector nativo de archivos (instala zenity o kdialog en Linux)', true); return null; }
+  if (r.error) { toast(r.error, true); return null; }
+  return null;
+}
+
+function fillPostgisForm(f) {
+  const set = (name, val) => {
+    const el = $('#view').querySelector('[name="' + name + '"]');
+    if (el && val) el.value = val;
+  };
+  set('name', '');
+  set('dbname', f.dbname);
+  set('host', f.host);
+  set('port', f.port);
+  set('user', f.user);
+  // La contraseña del archivo nunca llega al navegador: solo una referencia (conn_ref) que el servidor
+  // resuelve al registrar la conexión.
+  const form = $('#view').querySelector('form[data-kind="add-postgis"]');
+  if (form) {
+    let ref = form.querySelector('input[name="conn_ref"]');
+    if (!ref) { ref = document.createElement('input'); ref.type = 'hidden'; ref.name = 'conn_ref'; form.appendChild(ref); }
+    ref.value = f.conn_ref || '';
+    const pw = form.querySelector('[name="password"]');
+    if (pw) pw.placeholder = f.password_set ? 'contraseña tomada del archivo (déjala vacía)' : 'contraseña (opcional)';
+  }
+}
+
+async function openDirPicker() {
+  // Diálogo NATIVO del SO abierto por el backend (/api/pick-dir): el mismo
+  // tipo de ventana que usa el dropzone de Archivos, pero devolviendo la ruta
+  // absoluta real. El navegador (input file) nunca entrega rutas del sistema.
+  let r = {};
+  try {
+    r = await api('/api/pick-dir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Elegir carpeta' }),
+    });
+  } catch (e) { r = { error: e.message }; }
+  if (r.path) return String(r.path).replace(/\\/g, '/');
+  if (!r.error && r.cancelled) return null;
+  return pickDirBrowser(); // macOS/Linux o si el diálogo nativo no responde
+}
+
+function pickDirBrowser() {
+  const body = $('#modal-body');
+  let current = '';
+  let resolvePick = null;
+  const done = value => { closeModal(); if (resolvePick) resolvePick(value); resolvePick = null; };
+
+  const load = async path => {
+    const q = path ? ('?path=' + encodeURIComponent(path)) : '';
+    let d;
+    try { d = await api('/api/dirs' + q); }
+    catch (e) { toast(e.message, true); return; }
+    if (d.error) { toast(d.error, true); return; }
+    current = d.path;
+    const title = d.quick ? 'Este equipo' : 'Elegir carpeta';
+    const crumb = d.quick ? 'Acceso rápido · Documentos, Descargas, Escritorio…' : esc(current);
+    const up = d.parent && d.parent !== d.path
+      ? '<button class="dir-item" data-p="' + esc(d.parent) + '">↑ subir</button>' : '';
+    const items = (d.dirs || []).map(x =>
+      '<button class="dir-item" data-p="' + esc(x.path) + '">📁 ' + esc(x.name) + '</button>').join('');
+    const newRow = '<div class="dir-new"><input id="dir-new-name" placeholder="nueva carpeta aquí…" autocomplete="off">' +
+      '<button class="ghost sm" id="dir-create">Crear</button></div>';
+    openModal(
+      '<h3>' + title + '</h3>' +
+      '<div class="dir-crumb">' + crumb + '</div>' +
+      '<div class="dir-list">' + up + items +
+      ((d.dirs && d.dirs.length) ? '' : '<div class="empty">Sin subcarpetas.</div>') + '</div>' +
+      newRow +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
+      '<button class="ghost sm" id="dir-cancel">Cancelar</button>' +
+      '<button class="primary sm" id="dir-here">Usar esta carpeta</button></div>');
+
+    $('#dir-create').addEventListener('click', async () => {
+      const name = $('#dir-new-name').value.trim();
+      if (!name) { toast('escribe un nombre de carpeta', true); return; }
+      try {
+        const r = await api('/api/dirs/mkdir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: current, name }),
+        });
+        if (r.error) return toast(r.error, true);
+        load(current);
+      } catch (e) { toast(e.message, true); }
+    });
+    $('#dir-new-name').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('#dir-create').click();
+    });
+    $('#dir-here').addEventListener('click', () => done(current));
+    $('#dir-cancel').addEventListener('click', () => done(null));
+    body.querySelectorAll('.dir-item').forEach(b => b.addEventListener('click', () => load(b.dataset.p)));
+  };
+
+  return new Promise(resolve => { resolvePick = resolve; load(''); });
+}
+
+/* ----------------------------- Bootstrap --------------------------------- */
+document.addEventListener('DOMContentLoaded', async () => {
+  await buildNav();
+  const saved = savedView();
+  await loadView(saved, 'silent');
+  state = await api('/api/state');
+  bindChips();
+  // la consola de registro ya no se abre sola (tapaba el contenido): botón de terminal o al lanzar un job
+  initGlobalSearch();
+  startTelemetry();
+});
+
+/* ----------------------------- Telemetría -------------------------------- */
+async function startTelemetry() {
+  // Refresco del topbar: CPU / MEM desde /api/telemetry (sin psutil: stdlib).
+  // Los pills de telemetría tienen la estructura <i class="dot"></i><span class="txt">…</span>;
+  // el setter actualiza solo el .txt para no borrar el dot "live".
+  const set = (id, v) => { const el = $(id); if (!el) return; const t = el.querySelector('.txt'); (t || el).textContent = v; };
+  const tick = async () => {
+    const t0 = performance.now();
+    let d = {}, up = true;
+    try { d = await api('/api/telemetry'); } catch (e) { up = false; /* topbar opcional */ }
+    const lat = Math.round(performance.now() - t0);
+    const dot = $('#side-dot'), sub = $('#side-gw-sub');
+    if (dot) dot.className = 'side-foot-dot ' + (!up ? 'err' : lat < 400 ? 'ok' : 'warn');
+    if (sub) sub.textContent = up ? 'en línea · ' + lat + ' ms' : 'sin respuesta';
+    set('#tel-cpu', 'CPU ' + (d.cpu != null ? d.cpu + '%' : '--'));
+    set('#tel-mem', 'RAM ' + (d.mem_used != null ? (d.mem_total != null
+      ? d.mem_used + ' / ' + d.mem_total + ' GB' : d.mem_used + ' GB') : '--'));
+    const latEl = $('#tel-lat');
+    set('#tel-lat', lat + ' ms');
+    if (latEl) latEl.className = 'tel ' + (lat < 120 ? 'ok' : lat < 400 ? 'warn' : 'err');
+  };
+  tick();
+  setInterval(tick, 5000);
+}
+
+/* ----------------------------- Búsqueda global --------------------------- */
+function initGlobalSearch() {
+  const input = $('#global-search');
+  const drop = $('#search-drop');
+  if (!input || !drop) return;
+
+  const search = debounce(async () => {
+    const q = input.value.trim();
+    if (!q) { drop.hidden = true; drop.innerHTML = ''; return; }
+    let html = '<div class="s-empty">Buscando…</div>';
+    drop.innerHTML = html; drop.hidden = false;
+    try {
+      const d = await api('/api/search?q=' + encodeURIComponent(q));
+      const files = (d.files || []).slice(0, 12);
+      if (!files.length) { html = '<div class="s-empty">Sin resultados.</div>'; }
+      else {
+        html = files.map(f =>
+          `<button class="s-item" data-open="${esc(f.abs_path)}"><span class="i">${fmtBytes(f.size)}</span>${esc(f.path)}</button>`
+        ).join('');
+      }
+    } catch (e) { html = '<div class="s-empty">' + esc(e.message) + '</div>'; }
+    drop.innerHTML = html; drop.hidden = false;
+    drop.querySelectorAll('.s-item').forEach(b => b.addEventListener('click', async () => {
+      await openFile(b.dataset.open);
+      drop.hidden = true; input.value = '';
+    }));
+  }, 250);
+
+  input.addEventListener('input', search);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { loadView('files'); drop.hidden = true; }
+  });
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.search-wrap')) { drop.hidden = true; }
+  });
+}
+
+$('#refresh').addEventListener('click', async () => { await refresh(); toast('Estado actualizado'); });
+$('#log-btn').addEventListener('click', () => openLiveLog());
+$('#console-stop').addEventListener('click', async () => {
+  if (!activeJob) return;
+  try { await api('/api/jobs/' + activeJob + '/cancel', { method: 'POST' }); toast('Deteniendo…'); }
+  catch (e) { toast(e.message, true); }
+});
+$('#console-close').addEventListener('click', () => {
+  $('#console').classList.remove('open');
+  document.body.classList.remove('console-open');
+  if (liveEs) { liveEs.close(); liveEs = null; }
+});
+$('#modal-close').addEventListener('click', () => $('#modal').classList.remove('open'));
+$('#modal').addEventListener('click', e => { if (e.target === $('#modal')) $('#modal').classList.remove('open'); });
+
+/* ----------------------------- Workflow en vivo --------------------------- */
+// Vista "Workflow" (F1): diagrama LLM -> Gateway -> backends MCP alimentado por
+// polling de /api/gateway/activity, que lee el JSONL de eventos del gateway (el
+// gateway corre en otro proceso; ver core/activity_store.py). Muestra llamadas
+// EN EJECUCIÓN (pulso + punto viajando + herramienta y tiempo), actividad
+// reciente y jobs con sus pasos. El timer se para al salir de la vista.
+let workflowTimer = null;
+
+let flowView = null;
+
+function stopWorkflowPolling() {
+  if (workflowTimer) { clearInterval(workflowTimer); workflowTimer = null; }
+  if (flowView) { flowView.destroy(); flowView = null; }
+}
+
+function startWorkflowPolling() {
+  stopWorkflowPolling();
+  const LOCAL = '__local__';
+  const label = (n) => (n === LOCAL ? 'gateway·local' : n);
+
+  const renderDiagram = (d) => {
+    const box = $('#view').querySelector('#workflow-diagram');
+    if (!box) { stopWorkflowPolling(); return; }
+    if (!flowView || flowView.box !== box) { if (flowView) flowView.destroy(); flowView = new FlowView(box); }
+    flowView.update(d);
+  };
+
+  const KILLABLE = ['envi', 'qgis', 'metashape', 'arcgispro'];
+  const renderRunning = (d) => {
+    const el = $('#view').querySelector('#workflow-running');
+    if (!el) return;
+    const rows = d.running || [];
+    if (!rows.length) { el.innerHTML = '<p class="empty">Nada en ejecución ahora.</p>'; return; }
+    el.innerHTML = rows.map(r =>
+      `<div class="wf-run"><span class="wf-dot"></span><b>${esc(r.tool)}</b> ` +
+      `<span class="sub">en ${esc(label(r.server))} · ${Math.round(r.elapsed_s)}s` +
+      `${(r.arg_keys || []).length ? ' · args: ' + esc(r.arg_keys.join(', ')) : ''}</span> ` +
+      `<button class="btn sm" data-wf-cancel="${esc(r.call_id || '')}" data-wf-server="${esc(r.server || '')}">Descartar</button>` +
+      (KILLABLE.includes(r.server) ? ` <button class="btn sm danger" data-wf-kill="${esc(r.server)}">Matar ${esc(r.server)}</button>` : '') +
+      `</div>`
+    ).join('') + '<div style="margin-top:8px"><button class="btn sm" data-wf-cancel-all>Limpiar todo</button></div>';
+    const post = async (url, body) => {
+      try {
+        const res = await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (res.error) throw new Error(res.error);
+        return res;
+      } catch (e) { toast(e.message, true); return null; }
+    };
+    el.querySelectorAll('button[data-wf-cancel]').forEach(b => b.addEventListener('click', async () => {
+      const cid = b.dataset.wfCancel;
+      if (await post('/api/running/cancel', { call_id: cid, server: cid ? '' : b.dataset.wfServer })) toast('Llamada descartada');
+    }));
+    el.querySelectorAll('button[data-wf-kill]').forEach(b => b.addEventListener('click', async () => {
+      if (!window.confirm('¿Matar ' + b.dataset.wfKill + '? Se cerrará el programa y se perderá lo no guardado.')) return;
+      const r = await post('/api/processes/kill', { software: b.dataset.wfKill, confirm: true });
+      if (r) toast('Cerrado: ' + ((r.killed || []).join(', ') || 'no estaba en ejecución'));
+    }));
+    const all = el.querySelector('button[data-wf-cancel-all]');
+    if (all) all.addEventListener('click', async () => { if (await post('/api/running/cancel', {})) toast('Lista limpiada'); });
+  };
+
+  const jobHtml = (j) => {
+    const steps = (j.steps || []).map(s =>
+      `<span class="wf-step wf-${esc(s.status)}" title="${esc(s.detail || '')}">${esc(s.name)}</span>`
+    ).join('<span class="wf-arrow">›</span>');
+    const dur = j.duration_s != null ? ` · ${j.duration_s}s` : '';
+    return `<div class="wf-job"><div><b>${esc(j.name)}</b> <span class="wf-badge wf-${esc(j.status)}">${esc(j.status)}</span>` +
+      `<span class="sub"> ${esc(j.started_at || '')}${dur}</span></div>` +
+      `<div class="wf-steps">${steps || '<span class="sub">sin pasos</span>'}</div>` +
+      `${j.error ? `<div class="sub t-err">${esc(j.error)}</div>` : ''}</div>`;
+  };
+  const renderJobs = (d) => {
+    const el = $('#view').querySelector('#workflow-jobs');
+    if (!el) return;
+    const jobs = d.jobs || [];
+    if (!jobs.length) { el.innerHTML = '<p class="empty">Sin jobs todavía (validar scripts, etc.).</p>'; return; }
+    const open = el.querySelector('details') && el.querySelector('details').open;
+    const head = jobs.slice(0, 5).map(jobHtml).join('');
+    const rest = jobs.slice(5);
+    el.innerHTML = head + (rest.length
+      ? `<details class="more"${open ? ' open' : ''}><summary>Ver ${rest.length} más</summary>${rest.map(jobHtml).join('')}</details>` : '');
+  };
+
+  let stats = null;
+  const renderStats = (d) => {
+    const el = $('#view').querySelector('#workflow-stats');
+    if (!el) return;
+    if (!stats || stats.root !== el) stats = new GatewayStats(el);
+    stats.update(d);
+  };
+
+  let busy = false;                                   // sin solapar consultas si el servidor tarda mas de 1 s
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      let d;
+      try { d = await api('/api/gateway/activity'); } catch (e) { return; }
+      if (!d || workflowTimer === null) return;      // se salio de la vista mientras llegaba la respuesta
+      renderDiagram(d);
+      renderRunning(d);
+      renderStats(d);
+      renderJobs(d);
+    } finally { busy = false; }
+  };
+  workflowTimer = setInterval(tick, 1000);
+  tick();
+}
