@@ -1,4 +1,9 @@
-<h1 align="center">AtlasGeo AI</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img alt="AtlasGeo AI" src="docs/assets/logo-light.svg" width="420">
+  </picture>
+</p>
 
 <p align="center">
   <b>Un gateway MCP que conecta a tu LLM con el software GIS y de teledetección.</b><br>
@@ -8,49 +13,73 @@
 <p align="center">
   <a href="https://github.com/LeoDev2p/AtlasGeo-AI/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/LeoDev2p/AtlasGeo-AI/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white">
+  <img alt="QGIS" src="https://img.shields.io/badge/QGIS-589632?logo=qgis&logoColor=white">
+  <img alt="ArcGIS Pro" src="https://img.shields.io/badge/ArcGIS%20Pro-2C7AC3?logo=arcgis&logoColor=white">
+  <img alt="PostGIS" src="https://img.shields.io/badge/PostGIS-336791?logo=postgresql&logoColor=white">
+  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white">
+  <img alt="Google Earth Engine" src="https://img.shields.io/badge/Earth%20Engine-4285F4?logo=googleearth&logoColor=white">
+  <img alt="PDAL" src="https://img.shields.io/badge/PDAL-LiDAR-2D7DD2">
   <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6E56CF">
   <img alt="Plataforma: Windows" src="https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white">
-  <img alt="Linux y macOS en progreso" src="https://img.shields.io/badge/Linux%20%7C%20macOS-en%20progreso-lightgrey">
   <img alt="Licencia Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-D22128">
   <img alt="Versión 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue">
   <img alt="uv" src="https://img.shields.io/badge/built%20with-uv-DE5FE9">
 </p>
 
-<!--
-  DEMO: graba un GIF corto (10-20 s) del panel "Workflow" mientras tu LLM ejecuta una tarea, guárdalo como
-  docs/assets/demo.gif y descomenta la línea de abajo.
+<p align="center">
+  <a href="#inicio-rápido">Inicio rápido</a> ·
+  <a href="#por-qué-atlasgeo-ai">Por qué</a> ·
+  <a href="#instalación">Instalación</a> ·
+  <a href="#herramientas">Herramientas</a> ·
+  <a href="#arquitectura">Arquitectura</a> ·
+  <a href="#comandos">Comandos</a> ·
+  <a href="#licencia-y-créditos">Licencia</a>
+</p>
 
-  <p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="820"></p>
--->
+> **⚠️ Proyecto en desarrollo (v0.1.0).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
+> Revisa los resultados antes de usarlos y trabaja sobre copias de tus datos.
 
-```text
-  Claude · Codex · Cursor · Gemini · opencode · Antigravity · …        (tu cliente LLM)
-                          │   MCP (stdio)
-                   atlasgeo-gateway   ← un daemon compartido: varias ventanas, un solo árbol de backends
-                          │
-   ┌──────────┬───────────┼──────────┬───────────┬────────────┐
-  QGIS   ArcGIS Pro    ENVI      LiDAR      PostGIS     SpatiaLite · ODM · Metashape · Earth Engine · …
-```
+
+
+  <p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="800px"></p>
+
+
 
 El LLM **no programa** lo que ya existe: el gateway le ofrece más de 100 herramientas curadas y solo le deja escribir
 código cuando ninguna sirve. Todo lo que se aprende queda en un cerebro propio (un grafo de conocimiento) y se reutiliza.
 
+
 ## Inicio rápido
 
 ```bash
-uv tool install git+https://github.com/LeoDev2p/AtlasGeo-AI   # instala atlasgeo y atlasgeo-gateway
-atlasgeo init                                              # revisa tu equipo y conecta tus clientes LLM
-atlasgeo ui                                                # panel en http://127.0.0.1:8787
+uv tool install atlasgeo-ai   # instala atlasgeo y atlasgeo-gateway
+atlasgeo init                                                   # revisa tu equipo y conecta tus clientes LLM
+atlasgeo ui                                                     # panel en http://127.0.0.1:8787
 ```
 
 Abre tu cliente LLM y pídele una tarea: verá las herramientas de AtlasGeo. `atlasgeo doctor` te dice qué falta.
 
-> **Requiere:** Python 3.12+ y [uv](https://docs.astral.sh/uv/). Opcionales según lo que uses: QGIS, ArcGIS Pro, ENVI,
-> PDAL, PostgreSQL/PostGIS, `mod_spatialite`.
-> Extras: `uv tool install "atlasgeo-ai[lidar,geo,remote_sensing] @ git+https://github.com/LeoDev2p/AtlasGeo-AI"`
-> (`lidar`, `lidar-pdal`, `lidar-ml`, `lidar-gpu`, `geo`, `remote_sensing`).
+## Por qué AtlasGeo AI
 
-## Compatibilidad
+| Sin AtlasGeo | Con AtlasGeo |
+|---|---|
+| El LLM reescribe el mismo script GIS en cada conversación. | Más de 100 herramientas curadas; programa solo cuando ninguna sirve. |
+| Cada cliente LLM necesita su propia configuración de cada software. | Un gateway compartido: Claude, Codex, Cursor y otros usan los mismos backends. |
+| Lo aprendido se pierde al cerrar el chat. | Un cerebro propio (grafo) guarda lecciones, errores y scripts, y los reutiliza. |
+| Scripts generados sin control sobre qué tocan. | Sandbox con validación AST y workspaces obligatorios: nada se guarda fuera. |
+| Gasto alto de tokens en contexto y código repetido. | Herramientas y memoria en vez de código: el mínimo de tokens. |
+
+## Requisitos y compatibilidad
+
+| Component | Version | Notes |
+|-----------|---------|-------|
+| **uv** | Latest | Package manager |
+| **Git** | Latest | Version control (opcional) |
+| **OS** | Windows 10/11 | Linux en progreso, macOS planeado |
+
+
+- **Python 3.12+** y [uv](https://docs.astral.sh/uv/).
+- Opcionales según lo que uses: QGIS, ArcGIS Pro, ENVI, PDAL, PostgreSQL/PostGIS, `mod_spatialite`.
 
 | Sistema | Estado |
 |---|---|
@@ -59,6 +88,33 @@ Abre tu cliente LLM y pídele una tarea: verá las herramientas de AtlasGeo. `at
 | **macOS** | Planeado. |
 
 ArcGIS Pro solo existe en Windows; en otros sistemas ese backend aparece como no disponible.
+
+| Cliente LLM | Estado |
+|---|---|
+| Claude (escritorio y Claude Code), Codex, opencode, Antigravity (IDE y CLI) | Probado |
+| Cursor, Gemini, Qwen, Cline, Copilot, Aider, Hermes | Detectado y configurable, **no probado** |
+
+## Instalación
+
+```bash
+uv tool install atlasgeo-ai
+atlasgeo init            # asistente por pasos (o `atlasgeo init --default` sin preguntas)
+atlasgeo doctor          # diagnóstico de servidores, dependencias y binarios
+```
+
+Extras opcionales: `lidar`, `lidar-pdal`, `lidar-ml`, `lidar-gpu`, `geo`, `remote_sensing`.
+
+```bash
+uv tool install "atlasgeo-ai[lidar,geo,remote_sensing]"
+```
+
+## Véalo en acción
+
+<!-- Graba un GIF corto (10-20 s) del panel "Workflow" mientras tu LLM ejecuta una tarea, guárdalo como
+     docs/assets/demo.gif y reemplaza la línea de abajo por la imagen:
+     <p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="820"></p> -->
+
+_Aquí va el GIF de demostración._
 
 ## Qué obtienes
 
@@ -89,9 +145,38 @@ ArcGIS Pro solo existe en Windows; en otros sistemas ese backend aparece como no
 | **RustGIS** | Trabaja en la ventana abierta de RustGIS. |
 | **Locales** | Memoria, workspaces, scripts validados, ingesta de documentos, reportes. |
 
+## Lo que hace
+
+1. **Consulta primero (Check-First).** Busca en el cerebro y en las herramientas si la tarea ya existe.
+2. **Reutiliza.** Si hay una herramienta o un script validado, lo invoca con los parámetros.
+3. **Crea solo si hace falta.** Escribe el script con su cabecera de contrato y lo valida en el sandbox.
+4. **Se corrige.** Ante un fallo analiza el error y reintenta hasta 3 veces antes de reportarlo.
+5. **Aprende.** Registra el resultado, el linaje y las lecciones en tu cerebro de aprendizaje.
+
+## Arquitectura
+
+```text
+  Claude · Codex · Cursor · Gemini · opencode · Antigravity · …        (tu cliente LLM)
+                          │   MCP (stdio)
+                   atlasgeo-gateway   ← un daemon compartido: varias ventanas, un solo árbol de backends
+                          │
+   ┌──────────┬───────────┼──────────┬───────────┬────────────┐
+  QGIS   ArcGIS Pro    ENVI      LiDAR      PostGIS     SpatiaLite · ODM · Metashape · Earth Engine · …
+```
+
+```text
+atlasgeo_ai/
+  gateway/        servidor MCP, daemon compartido, router, herramientas locales
+  builtin_mcps/   qgis · arcgispro · envi · lidar · postgis · odm · metashape · remote_sensing · gee · rustgis
+  brain/          cerebro (grafo JSONL), búsqueda e ingesta
+  executor/       sandbox, inspector AST y guard SQL
+  tools/          instalador, clientes LLM, configuración, workspaces
+  views/          cli/ (atlasgeo) y webui/ (FastAPI + JS sin framework)
+```
+
 ## Comandos
 
-`atlasgeo <comando> --help` muestra las opciones de cada uno.
+`atlasgeo <comando> --help` muestra las opciones de cada uno. La referencia completa, con todas las opciones y ejemplos, está en [COMANDOS.md](COMANDOS.md).
 
 <details open>
 <summary><b>Instalación y entorno</b></summary>
@@ -158,7 +243,7 @@ atlasgeo ingest <archivos> [--destino auto|docs|skill] [--nombre X]   # Word/PDF
 ```bash
 atlasgeo memory search "<tema>"             # consulta el cerebro antes de programar
 atlasgeo memory save "<lección>" --tags a,b   # guarda una lección en tu cerebro de aprendizaje
-atlasgeo brains status|mode|list|stats      # estado de los dos cerebros y métricas
+atlasgeo brains status|list|stats           # estado de los dos cerebros y métricas
 atlasgeo brains export <destino.zip>        # empaqueta el cerebro BASE
 atlasgeo brains import <origen.zip>         # lo importa en otro entorno
 atlasgeo brains import-obsidian <carpeta>   # importa notas .md a tu cerebro
@@ -184,18 +269,6 @@ atlasgeo lidar models                                  # modelos guardados y GPU
 ```
 </details>
 
-## Estructura
-
-```text
-atlasgeo_ai/
-  gateway/        servidor MCP, daemon compartido, router, herramientas locales
-  builtin_mcps/   qgis · arcgispro · envi · lidar · postgis · odm · metashape · remote_sensing · gee · rustgis
-  brain/          cerebro (grafo JSONL), búsqueda e ingesta
-  executor/       sandbox, inspector AST y guard SQL
-  tools/          instalador, clientes LLM, configuración, workspaces
-  views/          cli/ (atlasgeo) y webui/ (FastAPI + JS sin framework)
-```
-
 ## Contribuir
 
 Lee [CONTRIBUTING.md](CONTRIBUTING.md): cómo funciona AtlasGeo por dentro, cómo preparar el entorno y cómo añadir herramientas, skills y soporte para otros sistemas.
@@ -216,6 +289,6 @@ uv run ruff check atlasgeo_ai           # lint
   recibe skills y documentos (`skill sync-brain`, `ingest --base`).
 </details>
 
-## Licencia
+## Licencia y créditos
 
-[Apache 2.0](LICENSE) · ver [NOTICE](NOTICE) para componentes de terceros.
+Licenciado bajo la [Apache 2.0](LICENCE). Ver [NOTICE](NOTICE) para los componentes de terceros.

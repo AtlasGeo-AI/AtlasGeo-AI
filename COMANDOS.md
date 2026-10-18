@@ -13,29 +13,29 @@ python atlasgeo.py <comando> [parámetros]
 > **IMPORTANTE (PATH):** El binario `atlasgeo` se instala según el caso de uso (este proyecto NO usa `pip`):
 > - **Desarrollo** (editar el código del repo): `uv sync` → instala el paquete editable en `.venv` y el binario
 >   queda en `.venv\Scripts\atlasgeo.exe` (actívelo con `.venv\Scripts\Activate.ps1` o use esa ruta explícita).
-> - **Usuarios normales** (sin el repo, uso global): `uv tool install atlasgeo` → instala el paquete en un
->   entorno aislado y expone `atlasgeo`/`atlasgeo-gateway` (entry points de `pyproject.toml`) en el PATH.
+> - **Usuarios normales** (sin el repo, uso global): `uv tool install atlasgeo-ai` →
+>   instala el paquete en un entorno aislado y expone `atlasgeo`/`atlasgeo-gateway` (entry points de `pyproject.toml`) en el PATH.
 >
 > Si `atlasgeo` da «no se reconoce el término», use la ruta explícita `.\.venv\Scripts\atlasgeo <comando>`
 > desde la raíz del repo.
 
-> Sin argumentos abre el **menú interactivo** (todas las opciones de abajo, guiado).
+> `atlasgeo` sin argumentos solo muestra el banner; usa `atlasgeo --help` para ver todos los comandos y
+> `atlasgeo <comando> --help` para las opciones de cada uno.
+> `atlasgeo --version` (o `-V`) muestra la versión instalada.
 
-> **MULTIPLATAFORMA:** AtlasGeo AI funciona igual en **Windows, Linux y macOS**. Todo lo que
-> depende del SO se resuelve automáticamente: rutas del perfil (`~/.atlasgeo` vía
-> `Path.home()`), instalación de uv (PowerShell en Windows, `curl | sh` en Unix),
-> SpatiaLite (descarga de Gaia-SINS en Windows, gestor de paquetes del sistema en
-> Linux/macOS), detección de PostgreSQL (PATH o rutas típicas de cada SO), instalador
-> de Obsidian (`.exe`/`.dmg`/`.AppImage`) y apertura de archivos en la Web UI
-> (`os.startfile`/`open`/`xdg-open`). Los binarios de ArcGIS Pro (MCP de fábrica) solo
-> existen en Windows por ser producto ESRI.
+> **PLATAFORMAS:** **Windows 10/11** es el entorno completo (donde se desarrolla y se prueba). **Linux** está en
+> progreso (el núcleo es portable, falta verificarlo en CI) y **macOS** está planeado. El código ya resuelve lo que
+> depende del SO: rutas del perfil (`~/.atlasgeo` vía `Path.home()`), instalación de uv (PowerShell en Windows,
+> `curl | sh` en Unix), SpatiaLite (descarga de Gaia-SINS en Windows, gestor de paquetes del sistema en Linux/macOS),
+> detección de PostgreSQL (PATH o rutas típicas de cada SO) y apertura de archivos en la Web UI
+> (`os.startfile`/`open`/`xdg-open`). ArcGIS Pro solo existe en Windows por ser producto de ESRI.
 
 ---
 
 ## 1. Entorno y detección
 
 ### `detect`
-Detecta clientes LLM instalados (claude, opencode, cursor, antigravity) y si tienen configuración.
+Detecta los clientes LLM (`claude`, `opencode`, `cursor`, `antigravity`, `gemini`, `qwen`, `codex`, `cline`, `copilot`, `aider`, `hermes`) y si tienen AtlasGeo configurado, con la ruta de su archivo de configuración.
 
 ```bash
 atlasgeo detect
@@ -55,11 +55,12 @@ atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/
 atlasgeo install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
 atlasgeo install qgis                # copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)
 atlasgeo install arcgis              # detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env
+atlasgeo install rustgis             # instala el puente opcional con rustgis-cli
 atlasgeo install all --yes           # todo, sin preguntar
 atlasgeo install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | all`**: componente a instalar (default `all`).
+- **`deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | rustgis | all`**: componente a instalar (default `all`). `obsidian` es opcional y heredado: el cerebro de AtlasGeo ya no depende de Obsidian.
 - **`--yes`**: auto-aceptar confirmaciones.
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
@@ -78,7 +79,7 @@ Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica
 **Luego:**
 - **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), Metashape, Supabase y Google Earth Engine.
 - **Tus datos (opcional)** — clientes LLM donde inyectar AtlasGeo; PostgreSQL local; Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
-- **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE (el modo queda como estaba) y la conexión con tus clientes LLM.
+- **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE y la conexión con tus clientes LLM.
 - **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
 
 Obsidian ya no forma parte del asistente (el cerebro es propio): si traes notas, `atlasgeo brains import-obsidian <ruta>`.
@@ -93,6 +94,8 @@ atlasgeo init --default        # sin preguntas
 
 ### `setup`
 Gestiona el cliente(s) LLM con el JSON MCP del gateway: muestra el JSON exacto por cliente (default), lista, escribe con `--auto` o lo quita con `--remove`.
+
+> `setup` sabe escribir la configuración de 11 clientes, pero solo se ha probado con Claude (escritorio y Claude Code), Codex, opencode y Antigravity (IDE y CLI). Con los demás puede haber diferencias.
 
 ```bash
 atlasgeo setup                                  # muestra el JSON exacto de todos los clientes (no escribe)
@@ -227,6 +230,7 @@ atlasgeo supabase disconnect                                                 # b
 
 - **`--project-ref`** (obligatorio): el ID de 20 caracteres del proyecto (Project Settings → General → Reference ID), no su nombre.
 - **Token**: crea en Supabase (Account → Access Tokens) un token **con alcance** (solo ese proyecto y lo que necesites). `--token-env` evita dejarlo en el historial del shell; sin ninguno, `connect` lo pide por prompt oculto. Se guarda solo en tu perfil local y no vuelve a mostrarse.
+- **`--token`**: pasa el token directamente en la línea de comandos. No se recomienda porque queda en el historial del shell; prefiere `--token-env` o el prompt oculto.
 - **`--allow-write`**: por defecto todo es **solo lectura** (`read_only=true` en el servidor). Con este permiso se agregan `supabase_apply_migration`, `supabase_deploy_edge_function` y ramas; nunca las tools de cuenta, costos ni creación/pausa de proyectos.
 - **`--features`**: grupos de tools (`docs, account, database, debugging, development, functions, branching, storage`). Por defecto `database, docs, debugging, development`.
 - **Qué cambia respecto a instalarlo en el cliente**: pasa por los controles de AtlasGeo (circuit breaker, métricas, topes de tamaño de respuesta, token fuera del alcance del LLM) y funciona igual en todos los clientes. Una tool nueva de Supabase queda bloqueada hasta revisarla (lista blanca).
@@ -310,7 +314,7 @@ Existen alias cortos globales para comodidad (`add-workspace`, `list-workspaces`
 ```bash
 # Crear o mapear
 atlasgeo workspace create mi_proyecto                                  # crea carpeta en ~/.atlasgeo/workspace/<nombre>
-atlasgeo workspace create mi_proyecto --path "D:\"                     # crea carpeta D:\mi_proyecto
+atlasgeo workspace create mi_proyecto --path "D:\\"                     # crea carpeta D:\mi_proyecto
 atlasgeo workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
 atlasgeo workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
 atlasgeo workspace create mi_proyecto --utm 18S                        # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
@@ -370,8 +374,8 @@ atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
 atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
 
-- **`status`**: estado de ambos cerebros y del modo de guardado.
-- **`list`**: scripts guardados en el cerebro de escritura.
+- **`status`**: estado de ambos cerebros (BASE y APRENDIZAJE).
+- **`list`**: scripts guardados en el cerebro de APRENDIZAJE.
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
 - **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
@@ -467,6 +471,14 @@ atlasgeo workspace put mi_proyecto nube.laz capa.shp       # copia archivos al w
 atlasgeo workspace files mi_proyecto --categoria rasters
 ```
 
+- **`memory search <consulta>`**: consulta el cerebro. `--limit N` limita los resultados (default 10) y `--sources` filtra las fuentes: `scripts,logs,memoria,docs,skills,learning` (default: todas).
+- **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas.
+- **`ingest <archivos...>`**: convierte Word/PDF/Excel/PPT/HTML a Markdown. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.
+- **`ingest --base`** (solo mantenedores): guarda el documento en el cerebro BASE, que se distribuye dentro del paquete. Solo funciona desde un checkout del código; en una instalación con `uv tool install` el BASE es de solo lectura y el comando se rechaza. Los usuarios no deben usarlo.
+- **`capabilities [consulta]`**: sin texto muestra el resumen de lo que cubren las herramientas; `--gaps` lista lo que falta.
+- **`experts`**: `list` muestra el plantel (`atlasgeo-lidar`, `atlasgeo-teledeteccion`, `atlasgeo-sig`, `atlasgeo-datos`, `atlasgeo-fotogrametria`, `atlasgeo-documentalista`, `atlasgeo-conocimiento` y el coordinador `atlasgeo-coordinador`); `show <id>` detalla uno; `install` los instala como agentes del cliente con `--client claude|generic`, `--scope project|user` y `--only id1,id2`.
+- **`workspace put <alias> <archivos...>`**: copia archivos dentro del workspace. `--force` sobrescribe los existentes y `--no-ingest` no convierte los documentos (Word/PDF) a Markdown. **`workspace files <alias> [--categoria C]`** lista lo catalogado.
+
 ---
 
 ## Flujo de prueba recomendado
@@ -536,7 +548,7 @@ Sin puente, escribe un `.aprx` y lo abre en Pro.
 
 ## LiDAR: clasificación con machine learning (`lidar`)
 
-Requiere el extra: `uv pip install "atlasgeo[lidar-ml]"` (scikit-learn + scipy + laspy).
+Requiere el extra: `uv pip install "atlasgeo-ai[lidar-ml]"` (scikit-learn + scipy + laspy).
 
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz

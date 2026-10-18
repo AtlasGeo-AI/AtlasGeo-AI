@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 128" role="img" aria-label="AtlasGeo AI">
+  <title>AtlasGeo AI</title>
+  <defs>
+    <linearGradient id="ag-bg" x1="14" y1="6" x2="114" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4f46e5"/>
+      <stop offset="1" stop-color="#2f9fa0"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 8 112.5 36v56L64 120 15.5 92V36Z" fill="url(#ag-bg)" stroke="url(#ag-bg)" stroke-width="8" stroke-linejoin="round"/>
+  <g fill="none" stroke="#ffffff" stroke-linecap="round" stroke-width="4">
+    <circle cx="64" cy="64" r="28"/>
+    <ellipse cx="64" cy="64" rx="12" ry="28"/>
+    <path d="M36 64h56"/>
+    <path d="M42 48.5c14 6 30 6 44 0M42 79.5c14-6 30-6 44 0" stroke-width="3" opacity=".75"/>
+  </g>
+  <circle cx="92" cy="40" r="9" fill="#f2b255" stroke="#ffffff" stroke-width="3"/>
+  <text x="148" y="78" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="56" font-weight="700" letter-spacing="-1" fill="#14104a">AtlasGeo<tspan fill="#4f46e5" dx="12">AI</tspan></text>
+  <text x="150" y="104" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="15" font-weight="500" letter-spacing="2.4" fill="#5b6385">GATEWAY MCP PARA GIS</text>
+</svg>
