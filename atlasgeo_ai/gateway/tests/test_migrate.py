@@ -1,0 +1,242 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_migrate_tests
+# DESCRIPTION: Tests offline de gateway/migrate.py: saneo de nombres, WKB->EWKB, cabecera GeoPackage,
+#   mapeo de tipos, esquemas reservados y migracion GeoPackage -> PostGIS con un destino simulado
+#   (plan sin escribir, carga por lotes, if_exists, RLS, sin secretos en el reporte).
+# INPUTS: {}
+# OUTPUTS: {"asserts": "plan, DDL, COPY, errores"}
+# DEPENDENCIES: [pytest, asyncpg, aiosqlite]
+# EPSG_TARGET: EPSG:4326
+# ==============================================================================
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+import struct
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+pytest.importorskip("asyncpg")
+pytest.importorskip("aiosqlite")
+from atlasgeo_ai.gateway import migrate, postgis, spatial  # noqa: E402
+
+
+def wkb_point(x: float, y: float) -> bytes:
+    return b"\x01" + struct.pack("<I", 1) + struct.pack("<dd", x, y)
+
+
+def gpkg_blob(x: float, y: float, srid: int = 4326, empty: bool = False) -> bytes:
+    flags = 0x01 | (0x10 if empty else 0)           # little endian, sin envolvente
+    return b"GP" + bytes([0, flags]) + struct.pack("<i", srid) + (b"" if empty else wkb_point(x, y))
+
+
+def make_gpkg(path: Path, n: int = 12) -> None:
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT, geometry_type_name TEXT,
+            srs_id INTEGER, z INTEGER, m INTEGER);
+        CREATE TABLE "Puntos Medicion" (fid INTEGER PRIMARY KEY, nombre TEXT, valor REAL, activo BOOLEAN,
+            fecha DATE, geom BLOB);
+        INSERT INTO gpkg_geometry_columns VALUES ('Puntos Medicion','geom','POINT',4326,0,0);
+        """
+    )
+    for i in range(n):
+        con.execute(
+            'INSERT INTO "Puntos Medicion" VALUES (?,?,?,?,?,?)',
+            (i, f"p{i}", i * 1.5, i % 2, "2026-01-%02d" % (i % 27 + 1), gpkg_blob(-76 + i * 0.01, -10.0)),
+        )
+    con.execute('INSERT INTO "Puntos Medicion" VALUES (99,"vacio",NULL,NULL,NULL,?)', (gpkg_blob(0, 0, empty=True),))
+    con.commit()
+    con.close()
+
+
+# ------------------------------------------------------------------ funciones puras
+
+def test_slug_y_unicos():
+    assert migrate.slug("Red Vial 2024!") == "red_vial_2024"
+    assert migrate.slug("1abc") == "t_1abc"
+    assert migrate.slug("") == "x"
+    assert len(migrate.slug("a" * 200)) == 63
+    assert migrate._unique(["a", "a", "b"]) == ["a", "a_2", "b"]
+
+
+def test_to_ewkb_agrega_srid_y_respeta_el_existente():
+    e = migrate.to_ewkb(wkb_point(1, 2), 32718)
+    assert int.from_bytes(e[1:5], "little") & 0x20000000
+    assert struct.unpack("<i", e[5:9])[0] == 32718
+    assert migrate.to_ewkb(e, 4326) == e               # ya traia SRID
+    assert migrate.to_ewkb(wkb_point(1, 2), 0) == wkb_point(1, 2)
+
+
+def test_gpkg_cabecera_y_vacio():
+    ewkb = migrate.gpkg_to_ewkb(gpkg_blob(5, 6, 4326))
+    assert struct.unpack("<i", ewkb[5:9])[0] == 4326
+    assert migrate.gpkg_to_ewkb(gpkg_blob(0, 0, empty=True)) is None
+    with pytest.raises(ValueError):
+        migrate.gpkg_to_ewkb(b"no es gpkg....")
+
+
+def test_tipos_sqlite():
+    f = migrate.pg_type_from_sqlite
+    assert f("INTEGER") == "bigint" and f("MEDIUMINT") == "bigint"
+    assert f("VARCHAR(20)") == "text" and f("REAL") == "double precision"
+    assert f("BOOLEAN") == "boolean" and f("DATETIME") == "timestamp" and f("DATE") == "date"
+    assert f("BLOB") == "bytea" and f(None) == "text" and f("raro") == "text"
+
+
+def test_esquemas_reservados():
+    for s in ("auth", "storage", "extensions", "pg_catalog", "supabase_functions"):
+        with pytest.raises(migrate.MigrationError):
+            migrate.validate_schema(s)
+    assert migrate.validate_schema("AtlasGeo Proyecto") == "atlasgeo_proyecto"
+
+
+# ------------------------------------------------------------------ migracion con destino simulado
+
+class FakeTarget:
+    def __init__(self, *, existing: set[str] | None = None, fail_typmod: bool = False):
+        self.existing = existing or set()
+        self.fail_typmod = fail_typmod
+        self.executed: list[str] = []
+        self.copied: dict[str, list[tuple]] = {}
+        self.codecs: list[str] = []
+        self.closed = False
+
+    async def fetchval(self, sql, *a):
+        if "pg_type" in sql:
+            return "extensions"
+        if "information_schema.tables" in sql and a:
+            return 1 if a[-1] in self.existing else None
+        if sql.startswith("SELECT count(*)"):
+            return sum(len(v) for v in self.copied.values())
+        return None
+
+    async def fetch(self, sql, *a):
+        return [{"table_name": t} for t in self.existing]
+
+    async def execute(self, sql, *a):
+        self.executed.append(sql)
+        if self.fail_typmod and "geometry(POINT" in sql:
+            import asyncpg
+            raise asyncpg.PostgresError("Geometry type (MultiPoint) does not match column type (Point)")
+
+    def transaction(self):
+        class _T:
+            async def __aenter__(s):
+                return s
+
+            async def __aexit__(s, *e):
+                return False
+        return _T()
+
+    async def copy_records_to_table(self, table, *, records, columns, schema_name):
+        self.copied.setdefault(table, []).extend(records)
+        self.columns = columns
+
+    async def set_type_codec(self, name, **kw):
+        self.codecs.append(name)
+
+    async def close(self):
+        self.closed = True
+
+
+@pytest.fixture()
+def entorno(tmp_path, monkeypatch):
+    gp = tmp_path / "campo.gpkg"
+    make_gpkg(gp)
+    monkeypatch.setattr(postgis, "registered_conns", lambda: {
+        "supabase": {"host": "aws-0-us-east-1.pooler.supabase.com", "port": 5432, "user": "postgres.abc",
+                     "password": "S3creta!@#", "dbname": "postgres"}})
+    monkeypatch.setattr(spatial, "resolve_db_path", lambda n: str(gp) if n == "campo" else (_ for _ in ()).throw(ValueError("no")))
+    holder: dict = {}
+
+    def install(target: FakeTarget):
+        holder["t"] = target
+
+        async def connect(**kw):
+            holder["kw"] = kw
+            return target
+
+        monkeypatch.setattr(migrate.asyncpg, "connect", connect)
+        return holder
+
+    return install
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_plan_no_escribe_y_no_filtra_secretos(entorno):
+    t = FakeTarget()
+    h = entorno(t)
+    rep = run(migrate.migrate("campo", "supabase"))
+    assert rep["dry_run"] is True and rep["esquema_destino"] == "atlasgeo_campo"
+    tab = rep["tablas"][0]
+    assert tab["origen"] == "Puntos Medicion" and tab["destino"] == "puntos_medicion"
+    assert tab["filas"] == 13 and tab["geometria"] == {"columna": "geom", "tipo": "POINT", "srid": 4326}
+    assert t.executed == [] and t.copied == {}
+    assert h["kw"]["ssl"] == "require"                # Supabase exige SSL
+    assert "S3creta" not in json.dumps(rep)
+
+
+def test_migracion_real_carga_filas_geometria_indice_y_rls(entorno):
+    t = FakeTarget()
+    entorno(t)
+    rep = run(migrate.migrate("campo", "supabase", dry_run=False, batch_rows=5))
+    tab = rep["tablas"][0]
+    assert tab["estado"] == "ok" and tab["filas_copiadas"] == 13 and tab["coincide"] is True
+    assert rep["ok"] is True
+    ddl = " ".join(t.executed)
+    assert 'CREATE SCHEMA IF NOT EXISTS "atlasgeo_campo"' in ddl
+    assert '"extensions".geometry(POINT, 4326)' in ddl
+    assert "USING gist" in ddl and "ENABLE ROW LEVEL SECURITY" in ddl
+    assert t.codecs == ["geometry"]
+    rows = t.copied["puntos_medicion"]
+    assert len(rows) == 13
+    geom = rows[0][-1]
+    assert struct.unpack("<i", geom[5:9])[0] == 4326   # EWKB con SRID
+    assert rows[-1][-1] is None                        # geometria vacia -> NULL
+    assert rows[0][3] is False and rows[1][3] is True  # BOOLEAN de SQLite
+
+
+def test_if_exists_fail_por_defecto_y_replace_pide_confirmacion(entorno):
+    entorno(FakeTarget(existing={"puntos_medicion"}))
+    rep = run(migrate.migrate("campo", "supabase", dry_run=False))
+    assert rep["tablas"][0]["estado"].startswith("error") and "ya existe" in rep["tablas"][0]["estado"]
+    rep = run(migrate.migrate("campo", "supabase", dry_run=False, if_exists="replace"))
+    assert "confirm_replace" in rep["tablas"][0]["estado"]
+    t = FakeTarget(existing={"puntos_medicion"})
+    entorno(t)
+    rep = run(migrate.migrate("campo", "supabase", dry_run=False, if_exists="replace", confirm_replace=True))
+    assert rep["tablas"][0]["estado"].startswith("ok")
+    assert any(s.startswith("DROP TABLE") for s in t.executed)
+
+
+def test_reintenta_con_geometria_generica_si_los_tipos_se_mezclan(entorno):
+    t = FakeTarget(fail_typmod=True)
+    entorno(t)
+    rep = run(migrate.migrate("campo", "supabase", dry_run=False))
+    assert rep["tablas"][0]["estado"].startswith("ok (geometria generica")
+    assert any("geometry(GEOMETRY, 4326)" in s for s in t.executed)
+
+
+def test_errores_claros(entorno):
+    entorno(FakeTarget())
+    with pytest.raises(migrate.MigrationError, match="no registrada"):
+        run(migrate.migrate("campo", "no_existe"))
+    with pytest.raises(migrate.MigrationError, match="ni una BD espacial"):
+        run(migrate.migrate("fantasma", "supabase"))
+    with pytest.raises(migrate.MigrationError, match="misma conexion"):
+        run(migrate.migrate("supabase", "supabase"))
+    with pytest.raises(migrate.MigrationError, match="sistema"):
+        run(migrate.migrate("campo", "supabase", schema="auth"))
+    with pytest.raises(migrate.MigrationError, match="no existen"):
+        run(migrate.migrate("campo", "supabase", tables=["nada"]))

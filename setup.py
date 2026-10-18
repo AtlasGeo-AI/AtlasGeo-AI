@@ -5,10 +5,10 @@
 # OUTPUTS: {"stdout": "JSON configurable listo para pegar en el cliente"}
 # DEPENDENCIES: [python-dotenv]
 # NOTA: Este script NO crea archivos ni carpetas. Solo imprime el JSON.
-#       MODO gateway (default): UN solo MCP -> atlas_ai/main.py (orquesta backends).
+#       MODO gateway (default): UN solo MCP -> atlasgeo_ai/main.py (orquesta backends).
 #       MODO direct: los servidores individuales (qgis, obsidian, ...) por separado.
 # RUNNER venv (default): command = python del venv actual.
-# RUNNER uv: command = uv (run atlas_ai/main.py), resuelve el entorno del proyecto.
+# RUNNER uv: command = uv (run atlasgeo_ai/main.py), resuelve el entorno del proyecto.
 # ==============================================================================
 
 import os
@@ -18,7 +18,7 @@ import shutil
 import argparse
 from pathlib import Path
 
-from atlas_ai.paths import (
+from atlasgeo_ai.paths import (
     generated_scripts_dir,
     graphify_out_dir,
     logs_dir,
@@ -27,7 +27,7 @@ from atlas_ai.paths import (
 
 REPO_ROOT = repo_root()
 
-# ---- Rutas base (datos dinamicos en ~/.atlasai, fuente en el paquete) ----
+# ---- Rutas base (datos dinamicos en ~/.atlasgeo, fuente en el paquete) ----
 try:
     from dotenv import load_dotenv
 
@@ -35,21 +35,21 @@ try:
 except ImportError:
     pass
 
-SKILLS_PATH = str(REPO_ROOT / "atlas_ai" / "builtin_skills")
+SKILLS_PATH = str(REPO_ROOT / "atlasgeo_ai" / "builtin_skills")
 SCRIPTS_PATH = str(generated_scripts_dir())
 OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
 GRAPHIFY_OUT_PATH = str(graphify_out_dir())
 LOGS_PATH = str(logs_dir())
 
-BUILTIN = REPO_ROOT / "atlas_ai" / "builtin_mcps"
+BUILTIN = REPO_ROOT / "atlasgeo_ai" / "builtin_mcps"
 
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
     "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
-    "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault read/write"},
+    "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault solo lectura"},
 }
 
-GATEWAY_PATH = REPO_ROOT / "atlas_ai" / "main.py"
+GATEWAY_PATH = REPO_ROOT / "atlasgeo_ai" / "main.py"
 
 
 # ==============================================================================
@@ -93,7 +93,7 @@ def _gateway_config(runner="venv"):
     command, args = _gateway_launch(runner)
     return {
         "mcpServers": {
-            "atlas-gateway": {
+            "atlasgeo-gateway": {
                 "command": command,
                 "args": args,
                 "cwd": str(REPO_ROOT),
@@ -105,7 +105,7 @@ def _gateway_config(runner="venv"):
                     "LOGS_PATH": LOGS_PATH,
                     "PYTHONPATH": str(REPO_ROOT),
                 },
-                "description": "AtlasAI Gateway: orquesta qgis/obsidian/spatial_db_* en un solo MCP",
+                "description": "AtlasGeo AI Gateway: orquesta qgis/obsidian/spatial_db_* en un solo MCP",
             }
         }
     }
@@ -171,7 +171,7 @@ CLIENTS = {
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AtlasAI - Muestra la configuracion JSON MCP para cada cliente LLM (no crea archivos)"
+        description="AtlasGeo AI - Muestra la configuracion JSON MCP para cada cliente LLM (no crea archivos)"
     )
     parser.add_argument(
         "--client",
@@ -193,10 +193,20 @@ def main():
     )
     args = parser.parse_args()
 
+    # Rutas con tildes/unicode (p. ej. C:\\Users\\José) no deben tumbar el print
+    # en consolas cp1252 / tuberias.
+    for _stream in (sys.stdout, sys.stderr):
+        _reconf = getattr(_stream, "reconfigure", None)
+        if _reconf is not None:
+            try:
+                _reconf(errors="replace")
+            except Exception:
+                pass
+
     clients = ["claude", "opencode", "cursor", "antigravity", "gemini"] if args.client == "all" else [args.client]
 
     print("=" * 70)
-    print("  ATLAS AI - Configuracion MCP por cliente LLM (solo vista, no crea .json)")
+    print("  ATLASGEO AI - Configuracion MCP por cliente LLM (solo vista, no crea .json)")
     print(f"  MODO: {args.mode} | RUNNER: {args.runner}")
     print("=" * 70)
 

@@ -1,28 +1,28 @@
-# AtlasAI - Guía rápida de comandos
+# AtlasGeo AI - Guía rápida de comandos
 
 CLI determinista del agente (sin LLM, no consume tokens). Ejecutar desde la raíz del repositorio:
 
 ```bash
 # Instalado en el venv
-.venv\Scripts\atlas-ai <comando> [parámetros]
+.venv\Scripts\atlasgeo <comando> [parámetros]
 
 # O sin instalar (idéntico)
-python atlas-ai.py <comando> [parámetros]
+python atlasgeo.py <comando> [parámetros]
 ```
 
-> **IMPORTANTE (PATH):** El binario `atlas-ai` se instala según el caso de uso (este proyecto NO usa `pip`):
+> **IMPORTANTE (PATH):** El binario `atlasgeo` se instala según el caso de uso (este proyecto NO usa `pip`):
 > - **Desarrollo** (editar el código del repo): `uv sync` → instala el paquete editable en `.venv` y el binario
->   queda en `.venv\Scripts\atlas-ai.exe` (actívelo con `.venv\Scripts\Activate.ps1` o use esa ruta explícita).
-> - **Usuarios normales** (sin el repo, uso global): `uv tool install atlas-ai` → instala el paquete en un
->   entorno aislado y expone `atlas-ai`/`atlas-gateway` (entry points de `pyproject.toml`) en el PATH.
+>   queda en `.venv\Scripts\atlasgeo.exe` (actívelo con `.venv\Scripts\Activate.ps1` o use esa ruta explícita).
+> - **Usuarios normales** (sin el repo, uso global): `uv tool install atlasgeo` → instala el paquete en un
+>   entorno aislado y expone `atlasgeo`/`atlasgeo-gateway` (entry points de `pyproject.toml`) en el PATH.
 >
-> Si `atlas-ai` da «no se reconoce el término», use la ruta explícita `.\.venv\Scripts\atlas-ai <comando>`
+> Si `atlasgeo` da «no se reconoce el término», use la ruta explícita `.\.venv\Scripts\atlasgeo <comando>`
 > desde la raíz del repo.
 
 > Sin argumentos abre el **menú interactivo** (todas las opciones de abajo, guiado).
 
-> **MULTIPLATAFORMA:** AtlasAI funciona igual en **Windows, Linux y macOS**. Todo lo que
-> depende del SO se resuelve automáticamente: rutas del perfil (`~/.atlasai` vía
+> **MULTIPLATAFORMA:** AtlasGeo AI funciona igual en **Windows, Linux y macOS**. Todo lo que
+> depende del SO se resuelve automáticamente: rutas del perfil (`~/.atlasgeo` vía
 > `Path.home()`), instalación de uv (PowerShell en Windows, `curl | sh` en Unix),
 > SpatiaLite (descarga de Gaia-SINS en Windows, gestor de paquetes del sistema en
 > Linux/macOS), detección de PostgreSQL (PATH o rutas típicas de cada SO), instalador
@@ -38,7 +38,7 @@ python atlas-ai.py <comando> [parámetros]
 Detecta clientes LLM instalados (claude, opencode, cursor, antigravity) y si tienen configuración.
 
 ```bash
-atlas-ai detect
+atlasgeo detect
 ```
 
 - **Parámetros:** ninguno.
@@ -47,144 +47,141 @@ atlas-ai detect
 Instala un **componente suelto** para completar lo que omitiste en `init` (sin repetir el asistente completo).
 
 ```bash
-atlas-ai install                     # = install all (todo)
-atlas-ai install uv                  # instala uv (si falta)
-atlas-ai install deps                # dependencias del repo (uv sync / pip install -e .)
-atlas-ai install graphify            # graphify (binario + skill en clientes LLM)
-atlas-ai install obsidian            # configura Obsidian (URL del plugin + API key)
-atlas-ai install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasai/binarios/
-atlas-ai install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
-atlas-ai install all --yes           # todo, sin preguntar
-atlas-ai install all --no-obsidian   # todo excepto Obsidian
+atlasgeo install                     # = install all (todo)
+atlasgeo install deps                # dependencias del repo (uv sync / pip install -e .)
+atlasgeo install graphify            # graphify (binario + skill en clientes LLM)
+atlasgeo install obsidian            # configura Obsidian (URL del plugin + API key)
+atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasgeo/binarios/
+atlasgeo install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
+atlasgeo install qgis                # copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)
+atlasgeo install arcgis              # detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env
+atlasgeo install all --yes           # todo, sin preguntar
+atlasgeo install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`uv | deps | graphify | obsidian | spatialite | postgis | all`**: componente a instalar (default `all`).
+- **`deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | all`**: componente a instalar (default `all`).
 - **`--yes`**: auto-aceptar confirmaciones.
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
 ### `init`
-Asistente de inicialización por primera vez (obligatorio), en 6 pasos:
+Asistente de instalación por primera vez. **Todo lo que pide el usuario es opcional**: Enter lo omite y se termina en la WebUI (`atlasgeo ui`).
 
-1. **1/6 Perfil** — crea `~/.atlasai/` y sus carpetas (generated_scripts, logs, brain_learning, ...).
-2. **2/6 Clientes LLM** — detecta e inyecta el MCP `atlas-gateway` en cada cliente LLM **instalado** (no crea carpetas de clientes inexistentes).
-3. **3/6 Cerebros** — crea los dos cerebros (BASE + APRENDIZAJE) y fija el modo de aprendizaje (development|production).
-4. **4/6 Graphify** — instala el skill de graphify en los clientes LLM del Paso 2 (dentro de `~/.atlasai/graphify/`) y genera el grafo del perfil (`~/.atlasai/graphify/graphify-out`).
-5. **5/6 SpatiaLite** — instala `mod_spatialite`: en Windows lo descarga a `~/.atlasai/binarios/`; en Linux/macOS lo detecta en rutas del sistema o lo instala con el gestor de paquetes (`apt-get`/`dnf`/`pacman`/`brew`...).
-6. **6/6 PostGIS** — detecta PostgreSQL local (PATH o rutas típicas de cada SO) y activa PostGIS (pide credenciales); si no hay, avisa.
+**Escaneo (solo lectura, por secciones):**
+1. **Software GIS** — QGIS, ArcGIS Pro, ENVI/IDL, Agisoft Metashape, PDAL, PostgreSQL local (qué habilita cada uno).
+2. **Clientes LLM** — cuáles están instalados y cuáles ya tienen AtlasGeo conectado.
+3. **Herramientas necesarias** — Python, uv, git, Graphify, SpatiaLite, `earthengine-api`, conversor de documentos, GPU.
+4. **Nube y servicios** — Google Earth Engine y Supabase (si ya hay sesión/proyecto).
+5. **Piezas de AtlasGeo** — perfil `~/.atlasgeo`, add-in de ArcGIS Pro.
 
-Al final guarda la configuración en `~/.atlasai/atlas_config.json` y deja un **mensaje recomendando instalar Obsidian** (https://obsidian.md) para la mejor memoria de Atlas (configúralo luego con `atlas-ai install obsidian`). Si omites algo, complétalo con `atlas-ai install <componente>`.
+Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica cómo) · · opcional / no aplica.
+
+**Luego:**
+- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), Metashape, Supabase y Google Earth Engine.
+- **Tus datos (opcional)** — clientes LLM donde inyectar AtlasGeo; PostgreSQL local; Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
+- **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE (el modo queda como estaba) y la conexión con tus clientes LLM.
+- **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
+
+Obsidian ya no forma parte del asistente (el cerebro es propio): si traes notas, `atlasgeo brains import-obsidian <ruta>`.
 
 ```bash
-atlas-ai init                  # asistente guiado
-atlas-ai init --default        # mismo orden, SIN preguntar (valores por defecto)
+atlasgeo init                  # asistente guiado
+atlasgeo init --default        # sin preguntas
 ```
 
-- **`--default`**: modo no interactivo con valores por defecto; configura TODOS los clientes LLM detectados y, al final, muestra el resumen de configuración manual pendiente (credenciales PostGIS si faltan) y la recomendación de instalar Obsidian.
+- **`--default`**: instala perfil, cerebros, clientes LLM detectados, Graphify, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in) y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
+- En el **Workflow** de la WebUI todos los backends (incluidos Supabase, PostGIS, Metashape y las herramientas locales) aparecen desde el inicio: los que faltan por configurar figuran como «sin configurar»; no hace falta `atlasgeo gateway start`.
 
 ### `setup`
 Gestiona el cliente(s) LLM con el JSON MCP del gateway: muestra el JSON exacto por cliente (default), lista, escribe con `--auto` o lo quita con `--remove`.
 
 ```bash
-atlas-ai setup                                  # muestra el JSON exacto de todos los clientes (no escribe)
-atlas-ai setup --client opencode                # solo este cliente
-atlas-ai setup --manual claude                  # igual que default, pero explícito y con cliente concreto
-atlas-ai setup list                             # lista los clientes LLM configurados con atlas-gateway
-atlas-ai setup --auto                           # ESCRIBE el MCP en la config de todos los clientes detectados
-atlas-ai setup --auto --client gemini           # escribe solo en gemini
-atlas-ai setup --client claude --runner uv      # muestra el JSON usando runner uv (venv por defecto)
-atlas-ai setup --remove claude                  # QUITA atlas-gateway de la config de claude (con backup)
-atlas-ai setup --auto --target "C:\ruta\config.json"  # escribe en un archivo concreto
+atlasgeo setup                                  # muestra el JSON exacto de todos los clientes (no escribe)
+atlasgeo setup --client opencode                # solo este cliente
+atlasgeo setup --manual claude                  # igual que default, pero explícito y con cliente concreto
+atlasgeo setup list                             # lista los clientes LLM configurados con atlasgeo-gateway
+atlasgeo setup --auto                           # ESCRIBE el MCP en la config de todos los clientes detectados
+atlasgeo setup --auto --client gemini           # escribe solo en gemini
+atlasgeo setup --client claude --runner uv      # muestra el JSON usando runner uv (venv por defecto)
+atlasgeo setup --remove claude                  # QUITA atlasgeo-gateway de la config de claude (con backup)
+atlasgeo setup --auto --target "C:\ruta\config.json"  # escribe en un archivo concreto
 ```
 
 - **`list`**: subcomando que lista los clientes LLM configurados (antes `llm list`).
 - **`--client`**: `claude | opencode | cursor | antigravity | gemini | qwen | codex | cline | copilot | aider | hermes` (default: todos).
 - **`--manual [cliente]`**: solo mostrar el JSON exacto por cliente (default); acepta un cliente concreto.
 - **`--auto`**: escribir el MCP en el archivo detectado (sin pedir confirmación).
-- **`--remove [cliente]`**: QUITAR el MCP atlas-gateway de la config del cliente (con backup). Antes `llm rm`.
-- **`--runner`**: `venv | uv` (default `venv`). Cómo se lanza el gateway: `venv` = python del venv, `uv` = `uv run main.py`. Solo aplica si no hay entry point `atlas-gateway` instalado.
+- **`--remove [cliente]`**: QUITAR el MCP atlasgeo-gateway de la config del cliente (con backup). Antes `llm rm`.
+- **`--runner`**: `venv | uv` (default `venv`). Cómo se lanza el gateway: `venv` = python del venv, `uv` = `uv run main.py`. Solo aplica si no hay entry point `atlasgeo-gateway` instalado.
 - **`--target`**: ruta concreta del archivo de configuración del cliente (solo con `--auto`/`--remove`).
 
 ---
 
 ## 2. Gestión de MCPs (`mcp`)
 
-### `mcp add`
-Instala y registra un MCP desde GitHub o desde una ruta local.
-
-```bash
-atlas-ai mcp add https://github.com/usuario/repo
-atlas-ai mcp add https://github.com/usuario/repo --name miproceso --yes
-atlas-ai mcp add "C:\ruta\local\mcp"
-```
-
-- **`source`** (posicional): URL `https://github.com/...` o `/ruta/local`.
-- **`--name`**: nombre del MCP (default: derivado del origen).
-- **`--yes`**: auto-confirmar (instala dependencias, activa).
-
 ### `mcp list`
-Muestra los MCPs de fábrica y los del usuario.
+Muestra los MCPs de fábrica.
 
 ```bash
-atlas-ai mcp list
+atlasgeo mcp list
 ```
 
-### `mcp remove`
-Des-registra un MCP y opcionalmente borra su carpeta.
+### `mcp connect` / `mcp disconnect` / `mcp connections`
+Conecta el **MCP oficial de Supabase** a un cliente LLM sin editar archivos a mano: pegas el JSON de conexión que muestra la guía de Supabase para tu cliente y AtlasGeo lo valida, lo agrega a la configuración de ese cliente (sin tocar el resto, con copia `.bak`) y lo guarda en `atlasgeo_config.json` junto a tus demás conexiones.
 
 ```bash
-atlas-ai mcp remove qgis
+atlasgeo mcp connect cursor --file conexion.json                       # el JSON copiado de la guía de Supabase
+atlasgeo mcp connect claude --json '{"mcpServers":{"supabase":{"url":"https://mcp.supabase.com/mcp?project_ref=TU_REF"}}}'
+atlasgeo mcp connect opencode --file - < conexion.json                  # leer de la entrada estándar
+atlasgeo mcp connections                                               # conexiones guardadas (sin secretos)
+atlasgeo mcp disconnect supabase                                       # quita de todos los clientes y de AtlasGeo
+atlasgeo mcp disconnect supabase --client cursor                       # solo de un cliente
 ```
 
-- **`name`** (posicional): nombre del MCP.
-
-### `mcp update`
-Actualiza el repositorio clonado del MCP (`git pull`).
-
-```bash
-atlas-ai mcp update qgis
-```
-
-- **`name`** (posicional): nombre del MCP.
-
-### `use`
-Activa MCPs en el gateway (determina a qué backends se conecta el LLM).
-
-```bash
-atlas-ai use mcp all                          # activa todos
-atlas-ai use mcp qgis obsidian                # activa solo qgis y obsidian
-```
-
-- **`resource`** (posicional): fijo `mcp`.
-- **`names`** (posicional, varios): nombres de MCPs o `all`.
-
+- **`client`** (posicional): `claude | cursor | opencode | gemini | qwen | antigravity | cline | copilot` (JSON). `codex`, `hermes` y `aider` usan TOML/YAML: AtlasGeo avisa y no escribe (copia la configuración a mano).
+- **`--json` / `--file`**: el JSON pegado (completo, con `mcpServers`/`mcp`/`servers`, o solo la entrada del servidor). Solo se admiten servidores de **Supabase**: URL `https://*.supabase.com|co` o `npx @supabase/mcp-server-supabase` con argumentos de una lista blanca; cualquier otro comando, URL o variable de entorno se rechaza.
+- **`--name`**: nombre del servidor (por defecto el del JSON, p. ej. `supabase`).
+- **Secretos**: un token en `headers`/`env`/URL se guarda en tu perfil local (archivo privado) y **nunca** se muestra de nuevo: `connections`, la WebUI y las respuestas lo enmascaran (`***`).
+- **Misma función en la WebUI**: pestaña **Datos → Supabase**, apartado «Pega aquí la conexión del MCP y elige tu cliente LLM» (lista desplegable de clientes, cuadro para pegar el JSON y tabla de conexiones guardadas con «Quitar»).
+- Tras conectar, reinicia o reconecta tu cliente LLM para que cargue el MCP. No afecta al gateway de AtlasGeo (no hace falta `gateway reload`).
 ---
 
 ## 3. Skills (`skill`)
 
 ### `skill add`
-Registra/copia un skill en `~/.atlasai/skills/`.
+Registra/copia un skill en `~/.atlasgeo/skills/`.
 
 ```bash
-atlas-ai skill add mi_skill
-atlas-ai skill add "C:\ruta\con\SKILL.md" --yes
-atlas-ai skill add https://github.com/usuario/repo --yes
+atlasgeo skill add mi_skill
+atlasgeo skill add "C:\ruta\con\SKILL.md" --yes
+atlasgeo skill add https://github.com/usuario/repo --yes
 ```
 
 - **`source`** (posicional): URL `https://github.com/...`, carpeta con `SKILL.md` o archivo `.md`.
+- **Sin recarga**: el gateway relee las skills en cada llamada (`list_skills` / `read_skill`); tras `skill add` quedan disponibles al instante, no hace falta `gateway reload` ni reiniciar.
 - **`--yes`**: auto-confirmar.
+- **`--allow-risky`**: permite skills con hallazgos sospechosos (prompt-injection, scripts).
 
 ### `skill list`
 Muestra las skills de fábrica y las personalizadas.
 
 ```bash
-atlas-ai skill list
+atlasgeo skill list
+```
+
+### `skill validate` / `skill sync-brain`
+Valida las skills de fábrica (fuentes, fechas, cifras citadas) y sube las válidas al cerebro BASE (solo desde un checkout del código).
+
+```bash
+atlasgeo skill validate                 # valida builtin_skills
+atlasgeo skill validate "C:\ruta\skills"
+atlasgeo skill sync-brain
 ```
 
 ### `skill remove`
 Elimina la skill del perfil de usuario.
 
 ```bash
-atlas-ai skill remove mi_skill
+atlasgeo skill remove mi_skill
 ```
 
 - **`name`** (posicional): nombre de la skill.
@@ -193,7 +190,7 @@ atlas-ai skill remove mi_skill
 Sincroniza/actualiza la skill (re-clona o recopia desde su origen).
 
 ```bash
-atlas-ai skill update mi_skill
+atlasgeo skill update mi_skill
 ```
 
 - **`name`** (posicional): nombre de la skill.
@@ -206,25 +203,92 @@ atlas-ai skill update mi_skill
 Gestiona archivos SpatiaLite/GeoPackage.
 
 ```bash
-atlas-ai spatialite add "C:\datos\catastro.sqlite" --alias catastro
-atlas-ai spatialite list
-atlas-ai spatialite remove catastro
+atlasgeo spatialite add "C:\datos\catastro.sqlite" --alias catastro
+atlasgeo spatialite list
+atlasgeo spatialite remove catastro
 ```
 
 - **`add <path> --alias <nombre>`**: valida el archivo `.sqlite/.sqlite3/.db/.gpkg/.spatialite` y lo registra.
 - **`list`**: lista las BDs espaciales registradas.
 - **`remove <alias>`**: des-registra un archivo.
 
+### `supabase`
+Conecta el **MCP alojado de Supabase a través de AtlasGeo**: solo configuración (token con alcance + ID de proyecto), **sin Node ni `npx`** y sin tocar la configuración de tu cliente LLM. El LLM ve las herramientas con prefijo `supabase_` dentro del gateway, limitadas a **un proyecto** y en **solo lectura** salvo que habilites la escritura.
+
+```bash
+atlasgeo supabase connect --project-ref abcdefghijklmnopqrst                 # pide el token con prompt oculto
+atlasgeo supabase connect --project-ref abcdefghijklmnopqrst --token-env SUPABASE_PAT   # token desde una variable de entorno
+atlasgeo supabase connect --project-ref abcdefghijklmnopqrst --allow-write   # habilita apply_migration, edge functions, ramas
+atlasgeo supabase connect --project-ref abcdefghijklmnopqrst --features database,docs
+atlasgeo supabase status                                                     # proyecto, modo y si hay token (nunca lo muestra)
+atlasgeo supabase test                                                       # prueba el token y cuenta las herramientas
+atlasgeo supabase disconnect                                                 # borra token y proyecto de AtlasGeo
+```
+
+- **`--project-ref`** (obligatorio): el ID de 20 caracteres del proyecto (Project Settings → General → Reference ID), no su nombre.
+- **Token**: crea en Supabase (Account → Access Tokens) un token **con alcance** (solo ese proyecto y lo que necesites). `--token-env` evita dejarlo en el historial del shell; sin ninguno, `connect` lo pide por prompt oculto. Se guarda solo en tu perfil local y no vuelve a mostrarse.
+- **`--allow-write`**: por defecto todo es **solo lectura** (`read_only=true` en el servidor). Con este permiso se agregan `supabase_apply_migration`, `supabase_deploy_edge_function` y ramas; nunca las tools de cuenta, costos ni creación/pausa de proyectos.
+- **`--features`**: grupos de tools (`docs, account, database, debugging, development, functions, branching, storage`). Por defecto `database, docs, debugging, development`.
+- **Qué cambia respecto a instalarlo en el cliente**: pasa por los controles de AtlasGeo (circuit breaker, métricas, topes de tamaño de respuesta, token fuera del alcance del LLM) y funciona igual en todos los clientes. Una tool nueva de Supabase queda bloqueada hasta revisarla (lista blanca).
+- Tras `connect`/`disconnect` el gateway se recarga solo si hay daemon vivo (`gateway reload`).
+- **Misma función en la WebUI**: pestaña **Datos → Supabase**, tarjeta «Conectar Supabase a través de AtlasGeo» (token, ID de proyecto, permiso de escritura, «Probar conexión»).
+- Usa **una sola vía**: si además instalas el MCP oficial en tu cliente (`mcp connect`), el LLM verá las herramientas duplicadas.
+
+### `migrate`
+Migra una base espacial **registrada** (SpatiaLite/GeoPackage o PostGIS) a una conexión **PostGIS registrada**, p. ej. un proyecto Supabase. Python carga por lotes (COPY binario): las filas no pasan por el LLM ni por el contexto. Sin `--ejecutar` solo muestra el plan y **no escribe nada**.
+
+```bash
+atlasgeo migrate campo supabase                                  # PLAN: tablas, filas, SRID, avisos (no escribe)
+atlasgeo migrate campo supabase --ejecutar                       # migra todo a un esquema nuevo atlasgeo_campo
+atlasgeo migrate campo supabase --tablas parcelas,vias --ejecutar
+atlasgeo migrate campo supabase --esquema levantamiento_2026 --ejecutar
+atlasgeo migrate pg_local supabase --origen-esquema gis --ejecutar          # origen PostGIS: esquema de origen
+atlasgeo migrate campo supabase --if-exists append --ejecutar   # agrega filas a tablas ya existentes
+atlasgeo migrate campo supabase --if-exists replace --confirmar-reemplazo --ejecutar   # BORRA esas tablas destino
+atlasgeo migrate campo supabase --limite-filas 100 --ejecutar   # solo prueba: 100 filas por tabla
+atlasgeo migrate campo supabase --instalar-postgis --ejecutar   # instala PostGIS en el destino si falta (requisito)
+```
+
+- **`origen`** (posicional): nombre de una BD espacial (`atlasgeo spatialite list`) o de una conexión PostGIS (`atlasgeo postgis list`).
+- **`destino`** (posicional): nombre de una conexión PostGIS (tu proyecto Supabase registrado).
+- **`--tablas`**: lista separada por comas (por defecto todas). **`--esquema`**: esquema destino (por defecto `atlasgeo_<origen>`; los del sistema como `auth`, `storage` o `extensions` están vetados). **`--origen-esquema`**: esquema de origen si es PostGIS (default `public`).
+- **`--if-exists`**: `fail` (default), `append` o `replace`; `replace` exige `--confirmar-reemplazo`.
+- **`--sin-rls`**: no activa Row Level Security en las tablas nuevas (por defecto sí). **`--limite-filas N`**: solo para pruebas.
+- **PostGIS es un requisito**: el plan avisa si el destino no lo tiene y la ejecución **se detiene** (no lo instala en silencio). Instálalo antes con `atlasgeo postgis enable <destino>` o pásalo explícitamente con **`--instalar-postgis`**.
+- Habilita la extensión `postgis` en el destino, crea un índice GIST por tabla y conserva el SRID de origen. Termina con código 1 si alguna tabla falló.
+- La contraseña del destino se configura **solo** en la WebUI o con `postgis add`; no se pasa por este comando ni la ve el LLM.
+
+**Mismo motor en los tres canales:**
+
+| Canal | Cómo |
+| --- | --- |
+| CLI | `atlasgeo migrate <origen> <destino> [--ejecutar]` |
+| WebUI | pestaña **Datos → Supabase**: «Ver plan» y «Migrar» (solo se habilita tras ver el plan) |
+| LLM | tool `db_migrate` (primero `dry_run=true`, con tu confirmación `dry_run=false`) |
+
+**Flujo con Supabase:**
+1. (Opcional) Instala el MCP oficial de Supabase en tu cliente LLM: en la pestaña **Supabase** de la WebUI, botón «Abrir la guía de instalación», elige tu cliente, copia y pega. Sirve para docs, `get_advisors` y SQL; la carga masiva no pasa por él.
+2. Registra el proyecto como conexión PostGIS: **Session pooler** de Supabase (host `aws-0-<región>.pooler.supabase.com`, usuario `postgres.<ref>`, base `postgres`).
+   ```bash
+   atlasgeo postgis add --alias supabase --host aws-0-us-east-1.pooler.supabase.com --user postgres.<ref> --dbname postgres --password "..."
+   ```
+3. `atlasgeo migrate <origen> supabase` (plan) y luego con `--ejecutar`.
+
+**Qué cubre hoy:** SpatiaLite/GeoPackage → PostGIS/Supabase, PostGIS → PostGIS/Supabase y Supabase → PostGIS. **No cubre aún:** destino GeoPackage/SpatiaLite ni leer un File Geodatabase (`.gdb`) directamente; para una `.gdb` expórtala primero a GeoPackage con QGIS o ArcGIS.
+
 ### `postgis`
 Gestiona conexiones PostGIS (host + credenciales).
 
 ```bash
-atlas-ai postgis add --alias prod
-atlas-ai postgis add --alias prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
-atlas-ai postgis list
-atlas-ai postgis remove prod
+atlasgeo postgis add --alias prod
+atlasgeo postgis add --alias prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
+atlasgeo postgis list
+atlasgeo postgis remove prod
+atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
+atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 ```
 
+- **`enable <alias>`**: instala la extensión **PostGIS** en el servidor de esa conexión. Es un **requisito** para migrar a Supabase. En Supabase ejecuta `CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;`; en otros servidores `CREATE EXTENSION IF NOT EXISTS postgis`. Es idempotente y solo escribe cuando lo invocas (la WebUI lo ofrece al registrar un proyecto de Supabase y con el botón **PostGIS** de cada conexión). **`--check`** solo comprueba. Si el usuario no tiene permiso para crear extensiones, el mensaje indica cómo activarla desde el panel de Supabase (Database → Extensions).
 - **`add`**: almacena credenciales de una conexión.
   - **`--alias`** (obligatorio): nombre corto (lo verá el LLM).
   - **`--host`**: host del servidor PostgreSQL (default `localhost`).
@@ -239,53 +303,56 @@ atlas-ai postgis remove prod
 
 ## 5. Workspaces y Proyectos (`workspace` / `project`)
 
-Gestión unificada de carpetas de proyecto: crear, mapear, re-escanear, listar y des-registrar. Cada workspace guarda su catálogo DENTRO de la propia carpeta en `.atlas/catalog.json` + el mapa `.atlas/ATLAS.md` (rastreo portable). El registro maestro vive en `~/.atlasai/workspace/workspaces.json`.
+Gestión unificada de carpetas de proyecto: crear, mapear, re-escanear, listar y des-registrar. Cada workspace guarda su catálogo DENTRO de la propia carpeta en `.atlasgeo/catalog.json` + el mapa `.atlasgeo/ATLASGEO.md` (rastreo portable). El registro maestro vive en `~/.atlasgeo/workspace/workspaces.json`.
 
-Existen alias cortos globales para comodidad (`add-workspace`, `list-workspaces`, `rescan-workspace`, `rm-workspace`) y el comando estructurado `atlas-ai workspace <acción>`.
+Existen alias cortos globales para comodidad (`add-workspace`, `list-workspaces`, `rescan-workspace`, `rm-workspace`) y el comando estructurado `atlasgeo workspace <acción>`.
 
 ```bash
 # Crear o mapear
-atlas-ai workspace create mi_proyecto                                  # crea carpeta en ~/.atlasai/workspace/<nombre>
-atlas-ai workspace create mi_proyecto --path "D:\"                     # crea carpeta D:\mi_proyecto
-atlas-ai workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
-atlas-ai workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
-atlas-ai add-workspace mi_area "C:\proyectos\gis"                      # alias corto de 'workspace add'
+atlasgeo workspace create mi_proyecto                                  # crea carpeta en ~/.atlasgeo/workspace/<nombre>
+atlasgeo workspace create mi_proyecto --path "D:\"                     # crea carpeta D:\mi_proyecto
+atlasgeo workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
+atlasgeo workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
+atlasgeo workspace create mi_proyecto --utm 18S                        # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
+atlasgeo workspace add "C:\proyectos\gis" --utm EPSG:32718             # idem al mapear una carpeta
+atlasgeo add-workspace mi_area "C:\proyectos\gis" --utm 18S            # alias corto de 'workspace add'
+atlasgeo add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # --create: crea la carpeta (+ .atlasgeo/) si no existe
 
 # Re-escanear y listar
-atlas-ai workspace rescan mi_proyecto                                  # re-escanea el indicado
-atlas-ai rescan-workspace mi_proyecto                                  # alias corto de 'workspace rescan'
-atlas-ai workspace list                                                # creados y mapeados con estado (* = activo)
-atlas-ai list-workspaces                                               # alias corto de 'workspace list'
+atlasgeo workspace rescan mi_proyecto                                  # re-escanea el indicado
+atlasgeo rescan-workspace mi_proyecto                                  # alias corto de 'workspace rescan'
+atlasgeo workspace list                                                # creados y mapeados con estado (* = activo)
+atlasgeo list-workspaces                                               # alias corto de 'workspace list'
 
 # Des-registrar o eliminar
-atlas-ai workspace remove mi_proyecto                                  # des-registra del sistema (NO borra carpetas/archivos)
-atlas-ai rm-workspace mi_proyecto                                      # alias corto de 'workspace remove'
-atlas-ai workspace remove mi_proyecto --delete                         # des-registra Y elimina la carpeta física SOLO si Atlas la creó
-atlas-ai project rm mi_proyecto                                        # alias exacto de 'workspace remove'
+atlasgeo workspace remove mi_proyecto                                  # des-registra del sistema (NO borra carpetas/archivos)
+atlasgeo rm-workspace mi_proyecto                                      # alias corto de 'workspace remove'
+atlasgeo workspace remove mi_proyecto --delete                         # des-registra Y elimina la carpeta física SOLO si AtlasGeo la creó
+atlasgeo project rm mi_proyecto                                        # alias exacto de 'workspace remove'
 ```
 
 ### Diferencias clave entre los comandos de eliminación:
 
 | Comando | Acción en el Registro (`workspaces.json`) | Acción en Disco (Física) | Seguridad / Restricciones |
 | :--- | :--- | :--- | :--- |
-| **`atlas-ai workspace remove <alias>`** | Quita el registro del workspace. | **No borra nada.** Conserva la carpeta física y los archivos `.atlas/`. | 100% Seguro. Vuelve a importar con `workspace add`. |
-| **`atlas-ai rm-workspace <alias>`** | Quita el registro del workspace. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
-| **`atlas-ai project rm <alias>`** | Quita el registro del proyecto. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
-| **`atlas-ai workspace remove <alias> --delete`** | Quita el registro del workspace. | **Borra la carpeta física**, pero **SOLO si fue creada por Atlas** (`origen: "creado"`). | Si la carpeta fue mapeada externamente (`origen: "mapeado"`), **RECHAZA borrarla** para evitar pérdida de datos del usuario. |
+| **`atlasgeo workspace remove <alias>`** | Quita el registro del workspace. | **No borra nada.** Conserva la carpeta física y los archivos `.atlasgeo/`. | 100% Seguro. Vuelve a importar con `workspace add`. |
+| **`atlasgeo rm-workspace <alias>`** | Quita el registro del workspace. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
+| **`atlasgeo project rm <alias>`** | Quita el registro del proyecto. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
+| **`atlasgeo workspace remove <alias> --delete`** | Quita el registro del workspace. | **Borra la carpeta física**, pero **SOLO si fue creada por AtlasGeo** (`origen: "creado"`). | Si la carpeta fue mapeada externamente (`origen: "mapeado"`), **RECHAZA borrarla** para evitar pérdida de datos del usuario. |
 
 ---
 
 ### `project`
-Proyectos registrados (= workspaces con ficha `.atlas/ATLAS.md`) para retomar sin recargar.
+Proyectos registrados (= workspaces con ficha `.atlasgeo/ATLASGEO.md`) para retomar sin recargar.
 
 ```bash
-atlas-ai project list
-atlas-ai project resume mi_proyecto
-atlas-ai project rm mi_proyecto
+atlasgeo project list
+atlasgeo project resume mi_proyecto
+atlasgeo project rm mi_proyecto
 ```
 
 - **`list`**: lista los proyectos registrados.
-- **`resume <name>`**: muestra la ficha y el mapa `.atlas/ATLAS.md` del proyecto.
+- **`resume <name>`**: muestra la ficha y el mapa `.atlasgeo/ATLASGEO.md` del proyecto.
 - **`rm <name>`**: des-registra el proyecto (alias de `workspace remove`, sin borrar archivos físicos).
 
 ---
@@ -295,16 +362,18 @@ atlas-ai project rm mi_proyecto
 Gestiona los dos cerebros: BASE (conocimiento del desarrollador, versionado) y APRENDIZAJE (perfil del usuario, no versionado).
 
 ```bash
-atlas-ai brains status
-atlas-ai brains mode production                 # BASE solo lectura, guarda en APRENDIZAJE
-atlas-ai brains list
-atlas-ai brains export brain_base.zip           # empaqueta el cerebro BASE
-atlas-ai brains import brain_base.zip           # importa un cerebro BASE entrenado
+atlasgeo brains status
+atlasgeo brains list
+atlasgeo brains stats                           # scripts creados vs reutilizados
+atlasgeo brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro (--capa learning|base)
+atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
+atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
 
 - **`status`**: estado de ambos cerebros y del modo de guardado.
-- **`mode <modo>`**: `development` (guarda en BASE) | `production` (BASE solo lectura, guarda en APRENDIZAJE).
 - **`list`**: scripts guardados en el cerebro de escritura.
+- **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
+- **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
 - **`import <origen.zip>`**: importa un cerebro BASE entrenado.
 
@@ -314,30 +383,30 @@ atlas-ai brains import brain_base.zip           # importa un cerebro BASE entren
 
 Gestiona el frontend de conocimiento graphify (instala el skill en clientes LLM y actualiza el grafo).
 
-El grafo de conocimiento del perfil vive en `~/.atlasai/graphify/graphify-out/` (runtime, no versionado); el del repo (`graphify-out/`) es solo para desarrollo. Los skills por cliente LLM (`graphify install`) también se crean en `~/.atlasai/graphify/`, al mismo nivel que `graphify-out/`, mediante `graphify install --project` (NO en las carpetas globales de cada LLM). Un `.graphifyignore` en `~/.atlasai/` limita el rastreo a `generated_scripts/`, `mcps/` y `skills/`.
+El grafo de conocimiento del perfil vive en `~/.atlasgeo/graphify/graphify-out/` (runtime, no versionado); el del repo (`graphify-out/`) es solo para desarrollo. Los skills por cliente LLM (`graphify install`) también se crean en `~/.atlasgeo/graphify/`, al mismo nivel que `graphify-out/`, mediante `graphify install --project` (NO en las carpetas globales de cada LLM). Un `.graphifyignore` en `~/.atlasgeo/` limita el rastreo a `generated_scripts/`, `mcps/` y `skills/`.
 
 ```bash
-atlas-ai graphify install                     # instala el skill en todos los clientes
-atlas-ai graphify install claude opencode     # solo estas plataformas
-atlas-ai graphify rm opencode                 # desinstala de una plataforma
-atlas-ai graphify list                        # plataformas con graphify instalado
-atlas-ai graphify update                      # actualiza el grafo del perfil (~/.atlasai/graphify/graphify-out)
+atlasgeo graphify install                     # instala el skill en todos los clientes
+atlasgeo graphify install claude opencode     # solo estas plataformas
+atlasgeo graphify rm opencode                 # desinstala de una plataforma
+atlasgeo graphify list                        # plataformas con graphify instalado
+atlasgeo graphify update                      # actualiza el grafo del perfil (~/.atlasgeo/graphify/graphify-out)
 ```
 
-- **`install [platforms...]`**: instala el skill de graphify (default: todos) en `~/.atlasai/graphify/` (alcance del perfil).
+- **`install [platforms...]`**: instala el skill de graphify (default: todos) en `~/.atlasgeo/graphify/` (alcance del perfil).
 - **`rm [platforms...]`**: desinstala el skill (alcance del perfil).
 - **`list`**: lista plataformas con graphify instalado.
-- **`update`**: actualiza el grafo de conocimiento en `~/.atlasai/graphify/graphify-out/` (indexa el perfil `~/.atlasai`).
+- **`update`**: actualiza el grafo de conocimiento en `~/.atlasgeo/graphify/graphify-out/` (indexa el perfil `~/.atlasgeo`).
 
 ### `update`
-Actualiza el grafo de conocimiento de graphify para la ruta indicada (o el perfil `~/.atlasai` por defecto).
+Actualiza el grafo de conocimiento de graphify para la ruta indicada (o el perfil `~/.atlasgeo` por defecto).
 
 ```bash
-atlas-ai update                 # grafo del perfil (~/.atlasai/graphify/graphify-out) — default, también '.'
-atlas-ai update C:\ruta         # grafo para una ruta/proyecto concreto
+atlasgeo update                 # grafo del perfil (~/.atlasgeo/graphify/graphify-out) — default, también '.'
+atlasgeo update C:\ruta         # grafo para una ruta/proyecto concreto
 ```
 
-- **`path`** (opcional): ruta a indexar (default: `.`/sin path = perfil `~/.atlasai`).
+- **`path`** (opcional): ruta a indexar (default: `.`/sin path = perfil `~/.atlasgeo`).
 
 ---
 
@@ -346,8 +415,8 @@ atlas-ai update C:\ruta         # grafo para una ruta/proyecto concreto
 Abre el panel FastAPI de administración (dashboard + consola en vivo).
 
 ```bash
-atlas-ai ui
-atlas-ai ui --port 9000
+atlasgeo ui
+atlasgeo ui --port 9000
 ```
 
 - **`--port`**: puerto del servidor web (default `8787`).
@@ -356,58 +425,110 @@ atlas-ai ui --port 9000
 
 ## 9. Gateway (servidor MCP)
 
-El gateway es el servidor MCP unificado que expone TODAS las herramientas de los backends (qgis, spatialite, obsidian, postgis) a los clientes LLM a través de un solo punto.
+El gateway es el servidor MCP unificado que expone TODAS las herramientas de los backends (qgis, spatialite, postgis, arcgis, lidar, etc.) a los clientes LLM a través de un solo punto. Normalmente **no lo lanzas a mano**: el cliente LLM lo arranca con el comando `atlasgeo-gateway` que `atlasgeo setup --auto` escribe en su config.
+
+Todas las ventanas/clientes comparten **un único daemon** (TCP local) y un solo árbol de backends.
 
 ```bash
-python main.py
+atlasgeo-gateway                  # arranca el gateway (lo que ejecuta el cliente LLM; entry point de pyproject)
+python main.py                 # equivalente sin instalar
+
+atlasgeo gateway status        # daemon compartido (vivo, pid, clientes) + backends up/down + en ejecución + jobs + últimas llamadas
+atlasgeo gateway start         # levanta el daemon compartido si no hay uno (desacoplado de la consola)
+atlasgeo gateway reload        # recarga EN CALIENTE: MCPs nuevos/quitados/cambiados y .env, sin cortar ventanas
+atlasgeo gateway restart       # stop + start: recarga código, config y backends
+atlasgeo gateway stop          # apaga el daemon compartido y todos sus backends
+atlasgeo gateway stop --all    # además cierra los procesos atlasgeo-gateway que lanzaron los clientes LLM
 ```
 
-- **Parámetros:** ninguno (usa `.env` y el registro por defecto).
-- Arranca los backends registrados, conecta sus clientes y supervisa/reinicia si un proceso muere.
+- **`gateway status`**: sonda en vivo al daemon + lectura del registro de actividad. Si no hay daemon: «Sin daemon compartido vivo» (se arranca solo con la próxima ventana que conecte).
+- **`gateway start`**: si ya hay un daemon activo no hace nada; si no, lo lanza en segundo plano y espera a que responda (hasta 45 s).
+- **`gateway reload`**: pide al daemon la misma recarga en caliente que la tool `atlasgeo_reload`: arranca los MCPs nuevos, detiene los quitados y reconecta los que cambiaron de config o `.env`; **no corta** las ventanas conectadas ni reinicia lo que no cambió. Imprime qué se inició/reinició/detuvo. Sin daemon vivo avisa y no falla. Si tu cliente LLM no ve las tools nuevas, reconecta su MCP o abre una conversación nueva (cachea la lista al conectar). No recarga **código Python** del gateway: para eso usa `restart`.
+- **`gateway restart`**: apaga el daemon (misma lógica que `stop`), espera a que libere el puerto y lo vuelve a lanzar. Útil tras `git pull`, tras editar `atlasgeo_config.json` o al actualizar un MCP. Las ventanas conectadas reconectan solas en su siguiente llamada.
+- **`gateway stop`**: envía la orden de apagado al puerto de control; si no responde, cierra el PID del lock file. Afecta a **todas** las ventanas conectadas: sus relays relanzan el daemon en la siguiente llamada a una tool.
+- **Por qué «el proceso sigue vivo» tras `stop`**: `stop` solo controla el **daemon compartido**. Los procesos `atlasgeo-gateway.exe` que ves en el administrador de tareas los lanza **cada ventana de tu cliente LLM** (relays, o gateways autónomos con sus propios backends) y le pertenecen al cliente, no al daemon. Si no hay daemon (lock obsoleto o puerto libre), `stop` dice «No hay ningún daemon» y lista los `atlasgeo-gateway` que quedan. Para cerrarlos usa `stop --all`, o cierra/reinicia el MCP en tu cliente; el cliente los relanza al abrir una ventana nueva.
+- **`stop --all`**: cierra cada árbol `atlasgeo-gateway` con sus backends (`taskkill /T` en Windows, `SIGTERM` en POSIX). El cliente LLM los verá desconectados hasta que reinicie su MCP. No toca `atlasgeo ui`.
+- Para ver las herramientas disponibles desde un cliente LLM: `list_tools` / `list_generated_scripts`.
 
-Para ver las herramientas disponibles del gateway, pásale un cliente LLM (ej. opencode) y llama a `list_tools` / `list_generated_scripts`.
+---
+
+## 10. Diagnóstico y utilidades
+
+```bash
+atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, vault)
+atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
+atlasgeo memory save "nota" --topic titulo --tags gis,crs
+atlasgeo ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
+atlasgeo capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
+atlasgeo experts list                             # plantel de agentes expertos
+atlasgeo experts show atlasgeo-lidar
+atlasgeo experts install --client claude --scope project   # --only id1,id2
+atlasgeo workspace put mi_proyecto nube.laz capa.shp       # copia archivos al workspace (--force, --no-ingest)
+atlasgeo workspace files mi_proyecto --categoria rasters
+```
 
 ---
 
 ## Flujo de prueba recomendado
 
 ```bash
-# 0. Si atlas-ai no está en el PATH, usa la ruta del venv:
-.\.venv\Scripts\atlas-ai --help      # ver todos los comandos
+# 0. Si atlasgeo no está en el PATH, usa la ruta del venv:
+.\.venv\Scripts\atlasgeo --help      # ver todos los comandos
 
 # 1. Inicializar y ver qué hay
-atlas-ai init --default          # todo con valores por defecto (o 'atlas-ai init' guiado)
-atlas-ai detect
-atlas-ai mcp list
-atlas-ai skill list
-
-# 2. Activar backends
-atlas-ai use mcp all
+atlasgeo init --default          # todo con valores por defecto (o 'atlasgeo init' guiado)
+atlasgeo detect
+atlasgeo mcp list
+atlasgeo skill list
 
 # 3. Registrar datos espaciales
-atlas-ai spatialite add atlas_spatial.sqlite --alias atlas
-atlas-ai spatialite list
-atlas-ai postgis add --alias prod --host localhost --user postgres --password "clave"
-atlas-ai postgis list
+atlasgeo spatialite add atlasgeo_spatial.sqlite --alias atlas
+atlasgeo spatialite list
+atlasgeo postgis add --alias prod --host localhost --user postgres --password "clave"
+atlasgeo postgis list
 
 # 4. Cargar un proyecto (workspace)
-atlas-ai workspace create demo --path "C:\mis\datos"
-atlas-ai workspace list
-atlas-ai workspace rescan demo
+atlasgeo workspace create demo --path "C:\mis\datos"
+atlasgeo workspace list
+atlasgeo workspace rescan demo
 
 # 5. Configurar el cliente LLM (ej. opencode)
-atlas-ai setup --client opencode          # primero ver el JSON exacto de opencode
-atlas-ai setup --auto --client opencode   # luego escribirlo
+atlasgeo setup --client opencode          # primero ver el JSON exacto de opencode
+atlasgeo setup --auto --client opencode   # luego escribirlo
 
 # 6. Panel web
-atlas-ai ui
+atlasgeo ui
+
+# 7. Estado del gateway
+atlasgeo gateway status
 ```
+
+## Google Earth Engine (`gee`)
+
+Procesa en la nube de Google (composites sin nubes, índices, series de tiempo) y descarga solo el resultado.
+Dependencia incluida en AtlasGeo (`earthengine-api`); si falta: `uv pip install "earthengine-api>=1.0"`.
+
+| Comando | Qué hace |
+|---|---|
+| `atlasgeo gee status` | Muestra si hay paquete, sesión de Google, proyecto y verificación, y el siguiente paso |
+| `atlasgeo gee login [--force]` | Abre la página de Google para iniciar sesión (la primera vez); `--force` cambia de cuenta |
+| `atlasgeo gee project <id>` | Guarda el ID del proyecto de Google Cloud (registrado en Earth Engine, uso no comercial) |
+| `atlasgeo gee verify [--project <id>]` | Comprueba la conexión con una operación mínima en los servidores de Google |
+| `atlasgeo gee logout` | Borra el token local (no toca tu cuenta de Google) |
+
+En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, «Procesar en GEE»). Si pulsas procesar sin sesión,
+se abre la página de Google. La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con filtro
+por nombre); «Vista previa» muestra el resultado en un mapa **antes** de descargar, con estadísticas y el código (JavaScript del Code Editor
+y Python), y cada análisis queda como receta en `~/.atlasgeo/gee/recipes`. Herramientas del LLM: `gee_status`, `gee_search`,
+`gee_preview`, `gee_composite`, `gee_timeseries`, `gee_script`, `gee_list_recipes`, `gee_task_status`.
+Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
+
 ## ArcGIS Pro: puente en vivo
 
 ```
-atlas-ai arcgis install-addin     # instala el add-in "Atlas AI Bridge" (elige la variante segun tu Pro; reinicia Pro)
-atlas-ai arcgis status            # version de Pro, add-in instalado y si el puente esta activo
-atlas-ai arcgis uninstall-addin
+atlasgeo arcgis install-addin     # instala el add-in "AtlasGeo AI Bridge" (elige la variante segun tu Pro; reinicia Pro)
+atlasgeo arcgis status            # version de Pro, add-in instalado y si el puente esta activo
+atlasgeo arcgis uninstall-addin
 ```
 
 Con el puente activo, `load_layers_in_arcgis` carga las capas en el mapa activo de tu sesion, sin crear proyectos.
@@ -415,17 +536,24 @@ Sin puente, escribe un `.aprx` y lo abre en Pro.
 
 ## LiDAR: clasificación con machine learning (`lidar`)
 
-Requiere el extra: `uv pip install "atlas-ai[lidar-ml]"` (scikit-learn + scipy + laspy).
+Requiere el extra: `uv pip install "atlasgeo[lidar-ml]"` (scikit-learn + scipy + laspy).
 
 ```
-atlas-ai lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
-atlas-ai lidar classify nube.laz --preview            # no toca el workspace: queda en la vista previa (abrir en WebUI > LiDAR)
-atlas-ai lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
-atlas-ai lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
-atlas-ai lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas
-atlas-ai lidar models                                 # modelos guardados (~/.atlasai/lidar/models)
-atlas-ai lidar classify nube.laz --method ground|noise|vegetation   # métodos clásicos (SMRF/PMF, ruido, altura)
-atlas-ai lidar info nube.laz
+atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
+atlasgeo lidar classify nube.laz --preview            # no toca el workspace: queda en la vista previa (abrir en WebUI > LiDAR)
+atlasgeo lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
+atlasgeo lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
+atlasgeo lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas
+atlasgeo lidar models                                 # modelos guardados (~/.atlasgeo/lidar/models)
+atlasgeo lidar classify nube.laz --method ground|noise|vegetation   # métodos clásicos (SMRF/PMF, ruido, altura)
+atlasgeo lidar classify nube.laz -o salida.laz         # --output: salida (default <nube>_ml.las junto al original)
+atlasgeo lidar classify nube.laz --min-building-height 3   # altura mínima de un edificio en m (default 2.5)
+atlasgeo lidar classify nube.laz --no-smooth           # sin suavizado por vecinos
+atlasgeo lidar classify nube.laz --only-unclassified   # solo toca los puntos sin clasificar (clases 0/1)
+atlasgeo lidar classify nube.laz --device cpu          # auto (default): GPU si funciona, si no CPU/RAM; también gpu | cpu
+atlasgeo lidar train oficial1.laz --name zona --replace   # reemplaza el modelo existente desde cero (default: acumula)
+atlasgeo lidar train oficial1.laz --name zona --device cpu
+atlasgeo lidar info nube.laz
 ```
 
 En la WebUI (pestaña LiDAR) los botones de clasificar muestran el resultado en el visor ANTES de guardarlo;

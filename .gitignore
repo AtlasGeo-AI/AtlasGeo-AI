@@ -1,10 +1,18 @@
 .env
 .venv
+
 .opencode
-atlas_config.json
+.agents
+.gemini
+.claude
+
+
+.ruff_cache
+.pytest_cache
+
+atlasgeo_config.json
 vault_obsidian/
 *.sqlite
-PLAN_DE_DESARROLLO.md
 
 # Arcvhivos de arquitectura y documentación
 Arquitectura.txt
@@ -18,25 +26,34 @@ graphify-out/
 __pycache__/
 *.pyc
 
-# Staging del cerebro BASE incrustado en el wheel (build hook de hatch)
-build_embed/
-atlas_ai/obsidian/
 
 logs/*
 !logs/.gitkeep
 
-# Bóveda Obsidian (obsidian/) — cerebro BASE versionado; solo Logs (bitácora) es runtime
-obsidian/AtlasAI/Logs/*
-!obsidian/AtlasAI/Logs/_indice_logs.md
+# Obsidian ya no es el cerebro de AtlasGeo (el BASE es el grafo atlasgeo_ai/brain_base): esta carpeta no debe existir en el repo
+/obsidian/
+
+# Archivos de salida de compilación y distribución
+/dist/
 
 # Memoria temporal de workspaces (catálogos escaneados, runtime)
 workspace_index/*
 
-# Registro de workspaces del perfil del usuario (runtime, ~/.atlasai/workspace/)
-# El mapeo vive en .atlas/ dentro de cada workspace; el registro ligero del perfil no se versiona.
-.atlasai/
+# Registro de workspaces del perfil del usuario (runtime, ~/.atlasgeo/workspace/)
+# El mapeo vive en .atlasgeo/ dentro de cada workspace; el registro ligero del perfil no se versiona.
+.atlasgeo/
 
 # Server no runtime
 **/metashape/*
-**/envi/*
 **/Pix4D/*
+
+# Instrucciones y planes locales (no se versionan)
+.cursorignore
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+PLAN_DE_DESARROLLO.md
+PLAN_FASES_GEE_COLAB_SUPABASE.md
+
+# Cerrojo del grafo del cerebro (runtime): no se versiona ni viaja en el paquete
+atlasgeo_ai/brain_base/.graph.lock

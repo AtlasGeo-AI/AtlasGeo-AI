@@ -1,0 +1,71 @@
+# ==============================================================================
+# SCRIPT_ID: gateway_check_first_tests
+# DESCRIPTION: El protocolo Check-First se APLICA por codigo: programar (execute_code,
+#   run_idl_code, validate_script) se rechaza hasta consultar lo existente.
+# INPUTS: {}
+# OUTPUTS: {"asserts": "bloqueo, ventana, descripcion, desactivacion"}
+# DEPENDENCIES: [pytest]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from mcp.types import Tool
+
+from atlasgeo_ai.gateway import check_first as cf
+from atlasgeo_ai.gateway.router import Router
+
+
+def _router() -> Router:
+    r = Router(logging.getLogger("t"))
+
+    async def ok(args):
+        return {"isError": False, "content": [{"type": "text", "text": "ok"}]}
+
+    for name in ("execute_code", "find_tool_for_task", "list_skills", "run_generated_script"):
+        r.register_local(Tool(name=name, description=f"{name} original", inputSchema={"type": "object"}), ok)
+    return r
+
+
+def test_programar_sin_consultar_es_rechazado_con_instrucciones():
+    r = _router()
+    res = asyncio.run(r.call_tool("execute_code", {"code": "print(1)"}))
+    assert res["isError"] and "CHECK-FIRST" in res["content"][0]["text"]
+    assert "find_tool_for_task" in res["content"][0]["text"]
+
+
+def test_tras_consultar_se_permite_programar():
+    r = _router()
+    asyncio.run(r.call_tool("find_tool_for_task", {"query": "ndvi"}))
+    res = asyncio.run(r.call_tool("execute_code", {"code": "print(1)"}))
+    assert not res["isError"]
+
+
+def test_ejecutar_un_script_guardado_no_esta_bloqueado():
+    r = _router()
+    assert not asyncio.run(r.call_tool("run_generated_script", {"script_id": "x"}))["isError"]
+
+
+def test_la_ventana_expira(monkeypatch):
+    r = _router()
+    asyncio.run(r.call_tool("list_skills", {}))
+    monkeypatch.setenv("ATLASGEO_CHECK_FIRST_TTL", "30")
+    r.check_first._last_discovery -= 31          # la consulta fue hace mas de la ventana
+    assert asyncio.run(r.call_tool("execute_code", {"code": "1"}))["isError"]
+
+
+def test_las_tools_que_programan_anuncian_ultimo_recurso():
+    r = _router()
+    schemas = {t.name: t.description for t in r.list_tools()}
+    assert "ÚLTIMO RECURSO" in schemas["execute_code"]
+    assert "ÚLTIMO RECURSO" not in schemas["find_tool_for_task"]
+
+
+def test_se_puede_desactivar_con_la_variable_de_entorno(monkeypatch):
+    monkeypatch.setenv("ATLASGEO_CHECK_FIRST", "0")
+    r = _router()
+    assert not asyncio.run(r.call_tool("execute_code", {"code": "1"}))["isError"]
+    assert cf.CheckFirst().block_message("execute_code") is None
