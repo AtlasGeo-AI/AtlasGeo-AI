@@ -1,11 +1,11 @@
 # Contribuir a AtlasGeo AI
 
-Gracias por querer ayudar. Esta guía explica cómo funciona AtlasGeo por dentro, cómo preparar el entorno y qué
+Gracias por querer ayudar. Esta guía explica cómo funciona AtlasGeo AI por dentro, cómo preparar el entorno y qué
 esperamos de un cambio. Si algo no queda claro, abre un issue antes de empezar.
 
-## AtlasGeo en dos minutos
+## AtlasGeo AI en dos minutos
 
-AtlasGeo AI es un **gateway MCP**: una sola conexión entre tu cliente LLM (Claude, Codex, Cursor, Gemini, opencode…) y el
+AtlasGeo AI es un **gateway MCP**: una sola conexión entre tu cliente LLM (Claude, Codex, Antigravity, Gemini, opencode) y el
 software GIS y de teledetección. La idea central es **gastar pocos tokens**: el LLM usa herramientas ya hechas y solo
 programa cuando ninguna sirve.
 
