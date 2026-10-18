@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 
+from atlasgeo_ai import __version__
 from atlasgeo_ai.tools.clients import CLIENT_NAMES
 
 _CLIENTS = list(CLIENT_NAMES)
@@ -41,6 +42,7 @@ def _positive_int(value: str) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="atlasgeo", description="AtlasGeo AI determinista (sin LLM)")
+    p.add_argument("-V", "--version", action="version", version=f"atlasgeo-ai {__version__}")
     sub = p.add_subparsers(dest="command", required=False)
 
     sub.add_parser("detect", help="Detecta clientes LLM instalados y sus configs")

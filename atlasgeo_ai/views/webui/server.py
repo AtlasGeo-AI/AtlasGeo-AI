@@ -36,6 +36,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
+from atlasgeo_ai import __version__
 from atlasgeo_ai.paths import graphify_out_dir
 from atlasgeo_ai.tools import console, lidar_stage, projects
 from atlasgeo_ai.views.webui import registry
@@ -45,7 +46,7 @@ from atlasgeo_ai.views.webui.helpers import icons_svg
 HOST = "127.0.0.1"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="AtlasGeo AI Console", version="0.1.0")
+app = FastAPI(title="AtlasGeo AI Console", version=__version__)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 from atlasgeo_ai.views.webui.brain_api import router as _brain_router  # noqa: E402
 
@@ -85,7 +86,7 @@ from atlasgeo_ai.views.webui.routes.logs import _all_log_rows, _parse_log_line  
 async def index() -> HTMLResponse:
     """index.html con el token de sesion inyectado (meta atlasgeo-token): app.js lo envia en cada peticion no segura."""
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    html = html.replace(_security.TOKEN_PLACEHOLDER, _security.TOKEN)
+    html = html.replace(_security.TOKEN_PLACEHOLDER, _security.TOKEN).replace("__ATLASGEO_VERSION__", __version__)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 

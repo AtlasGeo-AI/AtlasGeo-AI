@@ -275,7 +275,7 @@ BANNER = r"""
                ▄▄        ▄▄       
                ▀███▄    ▄███▀            ATLASGEO AI - MCP Core Orchestrator
                  ▀███▄▄▄███▀       
-              ▄▄██████████████▄▄         Version:  v0.2.0
+              ▄▄██████████████▄▄         Version:  v0.1.0
             ▄████████████████████▄       Creator:  LeoDev2p
            █████  ▀████████▀  █████ 
           ███████▄▄  ▀▀▀▀  ▄▄███████     Capabilities:
@@ -288,7 +288,7 @@ BANNER = r"""
 
 def banner() -> str:
     line = c(BANNER)
-    return f"{line}\n{c(bold('ATLASGEO AI'))} {dim('v0.2.0')}\n{c('\u2500' * 54)}\n"
+    return f"{line}\n{c(bold('ATLASGEO AI'))} {dim('v0.1.0')}\n{c('\u2500' * 54)}\n"
 
 
 def rule(title: str = "", width: int = 54) -> str:
