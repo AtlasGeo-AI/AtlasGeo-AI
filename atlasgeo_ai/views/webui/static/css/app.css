@@ -399,44 +399,24 @@ body.console-open main{padding-bottom:340px}
 .flow-live{display:inline-flex;align-items:center;gap:7px;font:600 11px var(--mono);color:var(--brand);letter-spacing:.08em;text-transform:uppercase}
 .flow-live i{width:8px;height:8px;border-radius:50%;background:var(--brand);box-shadow:0 0 10px var(--brand);animation:flowBlink 1.6s steps(8) infinite}
 .flow-svg{width:100%;height:auto;display:block;max-height:min(82vh,780px)}
-/* Dos capas apiladas con el mismo viewBox: .flow-fx (lineas, cuadricula y paquetes, que animan sin parar) y .flow-cards (tarjetas,
-   estaticas). La capa fx tiene su propia capa de GPU: cada fotograma solo repinta las lineas y no las tarjetas, textos y degradados. */
+/* Tarjetas en un SVG estatico y, encima, un unico canvas con todo lo que anima (haces, paquetes, halos, LEDs, anillo): sin filtros SVG.
+   El canvas no recibe el mouse, asi que el arrastre de nodos sigue en el SVG. */
 .flow-stack{position:relative}
-.flow-svg.flow-fx{position:absolute;inset:0;height:100%;max-height:none;pointer-events:none;will-change:transform}
 .flow-svg.flow-cards{position:relative}
+canvas.flow-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .flow-t1{font:700 13px var(--body);fill:var(--ink)}
 .flow-t3{font:500 11px var(--mono);fill:var(--muted)}
 .flow-glyph{fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.flow-beam{fill:none;stroke:#3b5a86;stroke-width:1.6;stroke-dasharray:6 8;opacity:.55;animation:flowDash 2.4s steps(24) infinite}   /* ~12 fps: se ve fluido y cuesta 1/5 */
-.flow-beam.run{stroke:var(--warn);stroke-width:2.6;opacity:1;stroke-dasharray:10 6;animation-duration:.7s;animation-timing-function:steps(14);filter:drop-shadow(0 0 5px var(--warn))}
-.flow-beam.ok{stroke:var(--brand);stroke-width:2.2;opacity:.95;filter:drop-shadow(0 0 5px var(--brand))}
-.flow-beam.fail{stroke:#ff6b6b;stroke-width:2.2;opacity:.95;filter:drop-shadow(0 0 5px #ff6b6b)}
-.flow-beam.down{stroke:#6b7280;opacity:.3;animation:none}
-.flow-pk.run{fill:var(--warn)}
-.flow-llm-halo{fill:#89ceff;opacity:.16}
-.flow-llm.busy .flow-llm-halo{opacity:.4;animation:flowBreath 1.4s steps(8) infinite}
-.flow-hub-halo{fill:var(--brand);opacity:.14}
-.flow-hub.busy .flow-hub-halo{opacity:.4;animation:flowBreath 1.2s steps(8) infinite}
-.flow-hub-ring{fill:none;stroke:rgba(157,140,255,.45);stroke-width:1.5;stroke-dasharray:14 10;transform-box:fill-box;transform-origin:center;animation:flowSpin 8s steps(80) infinite}
-.flow-hub.busy .flow-hub-ring{stroke:var(--warn);animation-duration:2.2s;animation-timing-function:steps(44)}
 .fnode-card{fill:url(#fcard);stroke:var(--st,#2a3a5c);stroke-width:1.6;transition:stroke .3s}
-.fnode-halo{fill:var(--st,#2a3a5c);opacity:.0;transition:opacity .3s}
 .fnode-badge{fill:rgba(255,255,255,.04);stroke:var(--acc);stroke-opacity:.5}
-.fnode-led{fill:var(--st,#5b7aa6)}
 .fnode.idle{--st:#3b5a86}
 .fnode.run{--st:#ffba61}.fnode.ok{--st:#4be277}.fnode.fail{--st:#ff6b6b}.fnode.down{--st:#6b7280}
-.fnode.run .fnode-halo{opacity:.55;animation:flowBreath 1.1s steps(8) infinite}
-.fnode.ok .fnode-halo,.fnode.fail .fnode-halo{opacity:.4}
-.fnode.run .fnode-led,.fnode.idle .fnode-led{animation:flowBlink 1.4s steps(8) infinite}
 .fnode.down{opacity:.6}
 .fnode.run .fnode-sub{fill:var(--warn)}
 .flow-legend{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:6px;font:500 11px var(--mono);color:var(--muted)}
 .flow-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:-1px}
-@keyframes flowDash{to{stroke-dashoffset:-28}}
 @keyframes flowBlink{50%{opacity:.35}}
-@keyframes flowBreath{50%{opacity:.15}}
-@keyframes flowSpin{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.flow-beam,.flow-hub-ring,.flow-live i,.fnode .fnode-halo,.fnode-led{animation:none}}
+@media (prefers-reduced-motion:reduce){.flow-live i{animation:none}}
 
 /* ---- Vista LiDAR (lidar3d.js) ---- */
 .lidar-app{display:flex;flex-direction:column;gap:12px}

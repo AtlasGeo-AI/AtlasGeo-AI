@@ -320,11 +320,8 @@ td code,.alert-item code{background:var(--card-high);color:var(--ink);border-rad
 .flow-tools{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:-2px 0 4px}
 .flow-tools button{font-size:12px;padding:6px 12px}
 .flow-hint{color:var(--dim);font:500 11px var(--body);margin-right:auto}
-.flow-hub-ring{stroke:var(--f-ring)}
-.flow-hub-halo{fill:var(--brand)}
 .fnode-card{fill:url(#fcard);stroke:var(--st,#3b4a86)}
 .fnode.idle{--st:var(--f-idle)}.fnode.run{--st:var(--f-run)}.fnode.ok{--st:var(--f-ok)}.fnode.fail{--st:var(--f-fail)}
-.flow-beam{stroke:var(--f-beam)}
 .fnode-badge{fill:var(--f-badge)}
 .fnode .flow-glyph{stroke:var(--accv,var(--acc))}
 :root:not([data-theme="dark"]) .fnode{--accv:color-mix(in srgb,var(--acc) 66%,#10162e)}   /* acentos mas oscuros para leerse sobre claro */
