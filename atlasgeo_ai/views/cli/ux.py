@@ -4,7 +4,7 @@
 #   banner, cajas, spinners dinámicos y pasos fluidos para una salida moderna.
 # INPUTS: {"text": "str", "color": "str"}
 # OUTPUTS: {"str": "texto ansi o plano"}
-# DEPENDENCIES: [os, sys, ctypes, time, threading, itertools]
+# DEPENDENCIES: [os, sys, ctypes, time, threading, itertools, math]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 
@@ -12,10 +12,13 @@ from __future__ import annotations
 
 import ctypes
 import itertools
+import math
 import os
 import sys
 import threading
 import time
+
+from atlasgeo_ai import __version__
 
 _ANSI = False
 
@@ -271,24 +274,70 @@ def summary_box(title: str, rows: list[tuple[str, str, str]]) -> None:
     print()
 
 
-BANNER = r"""
-               ▄▄        ▄▄       
-               ▀███▄    ▄███▀            ATLASGEO AI - MCP Core Orchestrator
-                 ▀███▄▄▄███▀       
-              ▄▄██████████████▄▄         Version:  v0.1.0
-            ▄████████████████████▄       Creator:  LeoDev2p
-           █████  ▀████████▀  █████ 
-          ███████▄▄  ▀▀▀▀  ▄▄███████     Capabilities:
-         ▄██████████████████████████▄      • Hot-Reloading MCP Discovery
-         ███████████▀  ▀█████████████      • Automatic Security Manifests
-         ██████████      ████████████      • Isolated GitHub Repository Venv
-          ▀██████▀        ▀████████▀ 
-"""
+def _logo_pixel(x: float, y: float) -> tuple[int, int, int] | None:
+    """Color del logo (logo-icon.svg, viewBox 128) en el punto (x, y); None si esta fuera del hexagono."""
+    dx, dy = x - 64, y - 64
+    if math.hypot(x - 92, y - 40) <= 9:
+        return (242, 178, 85)                                    # nodo del LLM (ambar)
+    if math.hypot(x - 92, y - 40) <= 11.5:
+        return (255, 255, 255)
+    f = math.hypot(dx / 12, dy / 28)
+    grad = math.hypot(dx / 144, dy / 784) / f if f else 1.0
+    if (abs(math.hypot(dx, dy) - 28) <= 2.6                      # globo: contorno, meridiano y ecuador
+            or (f and abs(f - 1) / grad <= 2.6)
+            or (abs(dy) <= 2.6 and abs(dx) <= 28)):
+        return (255, 255, 255)
+    if abs(dx) <= 52.5 and abs(dy) <= 60.6 - abs(dx) / math.sqrt(3):   # hexagono: el gateway
+        t = min(1.0, max(0.0, (x + y - 20) / 208))
+        return (int(79 + (47 - 79) * t), int(70 + (159 - 70) * t), int(229 + (160 - 229) * t))
+    return None
+
+
+def _logo_rows(size: int = 36) -> list[str]:
+    """Logo en `size` columnas x `size/2` filas: media celda (▀▄) con color de 24 bits y 2x2 muestras por pixel."""
+    step = 128 / size
+
+    def px(i: int, j: int):
+        hits = [p for p in (_logo_pixel((i + a) * step, (j + b) * step) for a in (.25, .75) for b in (.25, .75))
+                if p is not None]
+        if len(hits) < 2:
+            return None
+        return tuple(sum(p[k] for p in hits) // len(hits) for k in range(3))
+
+    rows = []
+    for j in range(0, size, 2):
+        row = ""
+        for i in range(size):
+            top, bot = px(i, j), px(i, j + 1)
+            if top is None and bot is None:
+                row += " "
+            elif bot is None:
+                row += "\033[38;2;%d;%d;%dm▀\033[0m" % top
+            elif top is None:
+                row += "\033[38;2;%d;%d;%dm▄\033[0m" % bot
+            else:
+                row += "\033[38;2;%d;%d;%dm\033[48;2;%d;%d;%dm▀\033[0m" % (*top, *bot)
+        rows.append(row)
+    return rows
+
+
+_BANNER_TEXT = {
+    5: "ATLASGEO AI - MCP Core Orchestrator",
+    7: "Version:  v{version}",
+    10: "Capabilities:",
+    11: "  • Hot-Reloading MCP Discovery",
+    12: "  • Automatic Security Manifests",
+    13: "  • Isolated GitHub Repository Venv",
+}
 
 
 def banner() -> str:
-    line = c(BANNER)
-    return f"{line}\n{c(bold('ATLASGEO AI'))} {dim('v0.1.0')}\n{c('\u2500' * 54)}\n"
+    if _ANSI:   # logo en color de 24 bits, igual a docs/assets/logo-icon.svg, con el texto a su derecha
+        art = "\n".join(
+            row + "    " + _BANNER_TEXT.get(n, "").format(version=__version__) for n, row in enumerate(_logo_rows()))
+    else:
+        art = "\n".join(t.format(version=__version__) for t in _BANNER_TEXT.values())   # sin color: solo texto
+    return f"\n{art}\n{c(bold('ATLASGEO AI'))} {dim(f'v{__version__}')}\n{c(chr(0x2500) * 54)}\n"
 
 
 def rule(title: str = "", width: int = 54) -> str:
