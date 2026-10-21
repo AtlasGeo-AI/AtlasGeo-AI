@@ -106,6 +106,7 @@ atlasgeo setup --auto                           # ESCRIBE el MCP en la config de
 atlasgeo setup --auto --client gemini           # escribe solo en gemini
 atlasgeo setup --client claude --runner uv      # muestra el JSON usando runner uv (venv por defecto)
 atlasgeo setup --remove claude                  # QUITA atlasgeo-gateway de la config de claude (con backup)
+atlasgeo setup --remove --all                   # QUITA atlasgeo-gateway de la config de TODOS los clientes a la vez
 atlasgeo setup --auto --target "C:\ruta\config.json"  # escribe en un archivo concreto
 ```
 
@@ -442,7 +443,7 @@ atlasgeo gateway start         # levanta el daemon compartido si no hay uno (des
 atlasgeo gateway reload        # recarga EN CALIENTE: MCPs nuevos/quitados/cambiados y .env, sin cortar ventanas
 atlasgeo gateway restart       # stop + start: recarga código, config y backends
 atlasgeo gateway stop          # apaga el daemon compartido y todos sus backends
-atlasgeo gateway stop --all    # además cierra los procesos atlasgeo-gateway que lanzaron los clientes LLM
+atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérfanos: todo proceso que corre desde la instalación
 ```
 
 - **`gateway status`**: sonda en vivo al daemon + lectura del registro de actividad. Si no hay daemon: «Sin daemon compartido vivo» (se arranca solo con la próxima ventana que conecte).
@@ -545,6 +546,31 @@ atlasgeo arcgis uninstall-addin
 
 Con el puente activo, `load_layers_in_arcgis` carga las capas en el mapa activo de tu sesion, sin crear proyectos.
 Sin puente, escribe un `.aprx` y lo abre en Pro.
+
+## Desinstalar
+
+Un solo comando hace todo, en el orden correcto:
+
+```bash
+atlasgeo uninstall
+```
+
+Equivale a:
+
+```bash
+atlasgeo setup --remove --all      # 1. quita atlasgeo-gateway de la config de TODOS los clientes LLM (con backup)
+atlasgeo gateway stop --all        # 2. cierra daemon, gateways y backends (si siguen vivos bloquean la carpeta)
+uv tool uninstall atlasgeo-ai      # 3. quita el programa
+```
+
+`atlasgeo uninstall` lanza el paso 3 en segundo plano al terminar, porque en Windows no se puede borrar un `.exe` en
+uso. No ejecutes `uv tool uninstall` con el gateway aún vivo: falla con "el proceso no tiene acceso al archivo" y deja
+la instalación a medias. Si una instalación vieja no tiene `atlasgeo uninstall`, usa los tres pasos a mano.
+Para **actualizar** no hace falta quitar los clientes: `atlasgeo gateway stop --all` y luego `uv tool install --force <.whl>`.
+
+Tus datos (cerebro de aprendizaje, workspaces, skills, `.env`, logs, modelos de LiDAR) viven en `~/.atlasgeo` y
+**no se borran** al desinstalar ni al actualizar. Si ya no los quieres, borra esa carpeta a mano.
+Si desinstalaste sin quitar los clientes, cada cliente mostrará el MCP como fallido hasta que borres su entrada.
 
 ## LiDAR: clasificación con machine learning (`lidar`)
 

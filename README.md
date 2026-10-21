@@ -108,6 +108,9 @@ Extras opcionales: `lidar`, `lidar-pdal`, `lidar-ml`, `lidar-gpu`, `geo`, `remot
 uv tool install "atlasgeo-ai[lidar,geo,remote_sensing]"
 ```
 
+Para desinstalar: `atlasgeo uninstall` (quita AtlasGeo de los clientes LLM, cierra el gateway y todos sus procesos, y desinstala).
+Tus datos viven en `~/.atlasgeo` y no se borran solos.
+
 ## Qué obtienes
 
 - **Herramientas, no código.** Geoproceso, teledetección, LiDAR, bases de datos espaciales y fotogrametría ya empaquetados como
@@ -181,7 +184,9 @@ atlasgeo detect                     # clientes LLM detectados y su configuració
 atlasgeo setup list                 # clientes y rutas de configuración
 atlasgeo setup --auto --client codex   # escribe el MCP de AtlasGeo en ese cliente
 atlasgeo setup --manual [cliente]     # solo muestra el JSON para pegarlo a mano
-atlasgeo setup --remove             # quita AtlasGeo de los clientes
+atlasgeo setup --remove <cliente>   # quita AtlasGeo de ese cliente
+atlasgeo setup --remove --all       # quita AtlasGeo de TODOS los clientes a la vez
+atlasgeo uninstall                  # setup --remove --all + gateway stop --all + uv tool uninstall
 atlasgeo install deps|graphify|spatialite|postgis|qgis|arcgis|rustgis|all   # un componente suelto
 atlasgeo update                     # refresca el grafo de conocimiento del código
 ```
@@ -194,7 +199,7 @@ atlasgeo update                     # refresca el grafo de conocimiento del cód
 atlasgeo ui                         # panel web (dashboard, workflow, cerebro, LiDAR…)
 atlasgeo gateway status             # daemon, clientes conectados, backends y últimas llamadas
 atlasgeo gateway start              # levanta el daemon compartido
-atlasgeo gateway stop [--all]       # lo apaga (--all cierra también los relays de los clientes)
+atlasgeo gateway stop [--all]       # lo apaga (--all cierra también relays, daemon y backends huérfanos de la instalación)
 atlasgeo gateway restart            # stop + start
 atlasgeo gateway reload             # recarga MCPs y configuración sin cortar las ventanas
 ```
