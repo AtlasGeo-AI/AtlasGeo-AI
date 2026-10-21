@@ -29,6 +29,7 @@ __pycache__/
 
 logs/*
 !logs/.gitkeep
+!docs/assets/.gitkeep
 
 # Obsidian ya no es el cerebro de AtlasGeo (el BASE es el grafo atlasgeo_ai/brain_base): esta carpeta no debe existir en el repo
 /obsidian/
@@ -52,8 +53,6 @@ workspace_index/*
 AGENTS.md
 CLAUDE.md
 GEMINI.md
-PLAN_DE_DESARROLLO.md
-PLAN_FASES_GEE_COLAB_SUPABASE.md
 
 # Cerrojo del grafo del cerebro (runtime): no se versiona ni viaja en el paquete
 atlasgeo_ai/brain_base/.graph.lock

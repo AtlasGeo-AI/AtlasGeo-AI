@@ -108,14 +108,6 @@ Extras opcionales: `lidar`, `lidar-pdal`, `lidar-ml`, `lidar-gpu`, `geo`, `remot
 uv tool install "atlasgeo-ai[lidar,geo,remote_sensing]"
 ```
 
-## Véalo en acción
-
-<!-- Graba un GIF corto (10-20 s) del panel "Workflow" mientras tu LLM ejecuta una tarea, guárdalo como
-     docs/assets/demo.gif y reemplaza la línea de abajo por la imagen:
-     <p align="center"><img src="docs/assets/demo.gif" alt="AtlasGeo AI en acción" width="820"></p> -->
-
-_Aquí va el GIF de demostración._
-
 ## Qué obtienes
 
 - **Herramientas, no código.** Geoproceso, teledetección, LiDAR, bases de datos espaciales y fotogrametría ya empaquetados como
@@ -271,7 +263,7 @@ atlasgeo lidar models                                  # modelos guardados y GPU
 
 ## Contribuir
 
-Lee [CONTRIBUTING.md](CONTRIBUTING.md): cómo funciona AtlasGeo por dentro, cómo preparar el entorno y cómo añadir herramientas, skills y soporte para otros sistemas.
+Lee [CONTRIBUTING.md](CONTRIBUTING.md): cómo funciona AtlasGeo AI por dentro, cómo preparar el entorno y cómo añadir herramientas, skills y soporte para otros sistemas.
 
 <details>
 <summary>Entorno de desarrollo y pruebas</summary>

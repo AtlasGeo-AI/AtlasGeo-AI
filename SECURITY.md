@@ -2,7 +2,7 @@
 
 ## Versiones con soporte
 
-AtlasGeo AI está en desarrollo temprano. Solo recibe correcciones de seguridad la última versión publicada en la rama `master`.
+AtlasGeo AI está en desarrollo temprano. Solo recibe correcciones de seguridad la rama `master`; cuando existan versiones etiquetadas, la última publicada.
 
 | Versión | Soporte |
 |---|---|
@@ -15,6 +15,8 @@ AtlasGeo AI está en desarrollo temprano. Solo recibe correcciones de seguridad 
 
 Usa el reporte privado de GitHub: en la pestaña **Security** del repositorio, pulsa **Report a vulnerability**. Así solo lo ve el equipo mantenedor del proyecto.
 
+Si no puedes usar el reporte privado de GitHub, escribe a [@LeoDev2p](https://github.com/LeoDev2p) pidiendo un canal privado, **sin incluir los detalles de la vulnerabilidad** en ese primer mensaje.
+
 Incluye, si puedes:
 - Qué componente afecta (gateway, WebUI, un MCP, el sandbox, el instalador…).
 - Pasos para reproducirlo y la versión o el commit.
@@ -22,10 +24,11 @@ Incluye, si puedes:
 
 ## Qué esperar
 
-- Acusamos recibo en unos 7 días.
-- Te avisamos de si lo consideramos una vulnerabilidad y de cómo lo vamos a tratar.
+- Acusamos recibo en unos 7 días, aunque puede tardar más si el equipo está ocupado.
+- Te contamos si lo confirmamos como vulnerabilidad y por qué, y cómo lo vamos a tratar.
 - Trabajamos contigo en la corrección y, si quieres, te damos el crédito al publicarla.
 - Practicamos la divulgación coordinada: te pedimos que esperes a que haya un arreglo antes de hacer público el detalle, para proteger a quienes ya usan AtlasGeo AI. Te mantendremos al tanto del avance y, si el arreglo se demora más de lo razonable, podemos acordar juntos una fecha de divulgación.
+- Si investigas y reportas de buena fe, no emprenderemos acciones contra ti.
 
 ## Qué cuenta como vulnerabilidad
 
@@ -52,9 +55,9 @@ AtlasGeo AI deja que un LLM ejecute herramientas y código sobre tu equipo. Esto
 | **Software de terceros** | MCPs externos, skills importadas y dependencias pueden tener sus propias vulnerabilidades. | Instala solo lo que conoces y mantén las dependencias al día. |
 | **Resultados automáticos** | Un análisis geoespacial puede salir mal sin avisar (CRS, geometrías inválidas, datos incompletos). | Revisa los resultados antes de usarlos en decisiones reales. |
 
-AtlasGeo AI se ofrece sin garantía (ver [LICENSE](LICENSE)). El usuario es responsable de lo que ejecuta y de sus datos.
+AtlasGeo AI se ofrece sin garantía (ver [LICENSE](LICENSE)). Por eso conviene revisar lo que se ejecuta y respaldar tus datos.
 
 ## Fuera de alcance
 
-- Problemas en software de terceros (QGIS, ArcGIS Pro, ENVI, PostGIS…): repórtalos a sus autores.
+- Problemas en software de terceros (QGIS, ArcGIS Pro, ENVI, PostGIS…): repórtalos a sus autores, salvo que AtlasGeo AI los exponga o los empeore.
 - Ataques que requieren acceso físico al equipo o que el usuario ya ejecute código malicioso por su cuenta.
