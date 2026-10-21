@@ -93,7 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument("--auto", action="store_true",
                        help="ESCRIBIR el MCP en la config del cliente detectado (no solo mostrarlo)")
     setup.add_argument("--remove", nargs="?", const=True, choices=_CLIENTS,
-                       help="QUITAR el MCP atlasgeo-gateway de la config del cliente")
+                       help="QUITAR el MCP atlasgeo-gateway de la config del cliente (o de todos con --all)")
+    setup.add_argument("--all", action="store_true",
+                       help="Con --remove: quita atlasgeo-gateway de TODOS los clientes LLM a la vez")
     setup.add_argument("--manual", nargs="?", const=True, choices=_CLIENTS,
                        help="Solo mostrar el JSON exacto por cliente (default). Opcional: cliente concreto")
 

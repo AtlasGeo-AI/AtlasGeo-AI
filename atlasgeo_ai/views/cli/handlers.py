@@ -198,22 +198,30 @@ def _cmd_setup(args) -> None:
         print()
         return
 
-    # Modo remove: quitar el MCP atlasgeo-gateway de la config del cliente.
+    # Modo remove: quitar el MCP atlasgeo-gateway de la config de un cliente, o de todos con --all.
     if args.remove:
-        client = args.remove if isinstance(args.remove, str) else args.client
-        if not client:
-            print(ux.err("Indica el cliente: atlasgeo setup --remove <cliente>"))
-            print()
-            return
-        rep = remove_client_config(client, args.target)
-        if rep.get("estado") == "no_encontrado":
-            print(ux.warn(f"{client}: no se encontró archivo de config."))
-        elif rep.get("estado") == "no_json":
-            print(ux.err(f"{client}: '{rep['path']}' no es JSON válido."))
-        elif rep.get("estado") == "no_registrado":
-            print(ux.dim(f"{client}: atlasgeo-gateway no estaba registrado en {rep['path']}"))
+        if getattr(args, "all", False):
+            clients = list(CLIENTS)
         else:
-            print(ux.ok(f"{client}: atlasgeo-gateway eliminado de {rep['path']}"))
+            client = args.remove if isinstance(args.remove, str) else args.client
+            if not client:
+                print(ux.err("Indica el cliente (atlasgeo setup --remove <cliente>) o usa --all para quitarlo de todos."))
+                print()
+                return
+            clients = [client]
+        for client in clients:
+            rep = remove_client_config(client, args.target if len(clients) == 1 else None)
+            estado = rep.get("estado")
+            if estado == "no_encontrado":
+                if len(clients) == 1:
+                    print(ux.warn(f"{client}: no se encontró archivo de config."))
+            elif estado == "no_json":
+                print(ux.err(f"{client}: '{rep['path']}' no es JSON válido."))
+            elif estado == "no_registrado":
+                if len(clients) == 1:
+                    print(ux.dim(f"{client}: atlasgeo-gateway no estaba registrado en {rep['path']}"))
+            else:
+                print(ux.ok(f"{client}: atlasgeo-gateway eliminado de {rep['path']}"))
         print()
         return
 
