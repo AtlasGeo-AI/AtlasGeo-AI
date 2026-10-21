@@ -173,3 +173,8 @@
 {"src":"skill:teledeteccion_envi_correccion_atmosferica","dst":"concept:area_envi","rel":"part_of","weight":3.0,"seq":1791651368241019}
 {"src":"skill:teledeteccion_procesamiento_en_la_nube","dst":"concept:area_teledeteccion","rel":"part_of","weight":1.0,"seq":1791667212289014}
 {"src":"skill:teledeteccion_procesamiento_en_la_nube","dst":"concept:area_nube","rel":"part_of","weight":1.0,"seq":1791667212307958}
+{"src":"note:cerebros_1_capa_base_conocimiento_del_desarrollador","dst":"doc:cerebros","rel":"part_of","weight":1.0,"seq":1792544757177180}
+{"src":"note:cerebros_2_capa_de_aprendizaje_conocimiento_del_usuario","dst":"doc:cerebros","rel":"part_of","weight":1.0,"seq":1792544757185428}
+{"src":"note:cerebros_3_donde_se_guarda_lo_aprendido","dst":"doc:cerebros","rel":"part_of","weight":1.0,"seq":1792544757217975}
+{"src":"note:cerebros_4_reglas_obligatorias","dst":"doc:cerebros","rel":"part_of","weight":1.0,"seq":1792544757239119}
+{"src":"note:cerebros_5_gestion_desde_la_cli","dst":"doc:cerebros","rel":"part_of","weight":1.0,"seq":1792544757263292}

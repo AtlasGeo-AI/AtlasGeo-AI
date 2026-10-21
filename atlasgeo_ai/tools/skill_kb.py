@@ -186,7 +186,6 @@ def validate_skill(path: Path, today: date | None = None) -> list[Issue]:
     if named and str(sk.meta.get("menciona_software", "")).lower() != "true":
         warn("software_especifico", f"nombra software concreto ({', '.join(named)}); describe el metodo, no el programa")
 
-    # fuentes
     if len(sk.sources) < MIN_SOURCES:
         err("pocas_fuentes", f"hay {len(sk.sources)} fuentes; se requieren >= {MIN_SOURCES}")
     strong = 0
@@ -305,7 +304,7 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
 def _prune_missing_skills(root: Path, brain: Any, layer: str = "base") -> list[str]:
     """Borra del cerebro los nodos `skill` cuyo archivo origen ya no existe.
 
-    Solo actua sobre la capa BASE (el desarrollador que entrena): en produccion la capa de
+    Solo actua sobre la capa BASE (el desarrollador que entrena): en una instalacion del paquete la capa de
     escritura es APRENDIZAJE y ahi no se toca nada. Una skill que sigue existiendo pero hoy no
     valida NO se poda (su archivo existe)."""
     store = brain.layer(layer)

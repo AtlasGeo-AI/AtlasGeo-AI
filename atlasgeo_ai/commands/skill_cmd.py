@@ -152,7 +152,7 @@ def cmd_validate(args) -> None:
 
 
 def cmd_sync_brain(args) -> None:
-    """`atlasgeo skill sync-brain`: sube las skills validas al cerebro (BASE en modo development)."""
+    """`atlasgeo skill sync-brain`: sube las skills validas al cerebro (capa BASE, desde un checkout del repo)."""
     from atlasgeo_ai.tools import skill_kb
 
     rep = skill_kb.sync_to_brain(builtin_skills_dir())

@@ -513,6 +513,7 @@ async function startBrainView() {
   if (tok !== brainTok || !box.isConnected) return;      // el usuario ya cambio de vista
   st.seq = data.seq || 0;
   st.baseWritable = !!data.base_writable;
+  st.hasBase = !!(data.stats && data.stats.layers && data.stats.layers.base);
   for (const n of (data.nodes || [])) st.nodes.set(n.id, { ...n, degree: 0 });
   for (const e of (data.edges || [])) st.links.push({ source: e.src, target: e.dst, rel: e.rel, weight: e.weight });
 
@@ -585,7 +586,7 @@ function brainRenderLegend() {
   const counts = {};
   st.nodes.forEach(n => { counts[n.type] = (counts[n.type] || 0) + 1; });
   const types = Object.keys(BRAIN_LABELS).filter(t => counts[t] || st.hidden.has(t));
-  const layerChip = st.baseWritable
+  const layerChip = st.hasBase
     ? `<button type="button" class="brain-chip${st.hiddenLayers.has('base') ? ' off' : ''}" data-layer="base">` +
       `<i style="background:${brainDim('#89ceff')}"></i>Capa BASE</button>` : '';
   el.innerHTML = layerChip + types.map(t =>

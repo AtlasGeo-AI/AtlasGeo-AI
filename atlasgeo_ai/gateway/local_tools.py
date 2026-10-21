@@ -1215,7 +1215,7 @@ def build_local_tools(
                 description=(
                     "Ingiere un documento (PDF, DOCX, XLSX, ...) en la bóveda: lo convierte a "
                     "Markdown localmente (MarkItDown, sin tokens de LLM). Clasifica solo: normas/"
-                    "teoría -> notas por sección en Docs del cerebro (según el modo dev/prod); "
+                    "teoría -> notas por sección en Docs del cerebro; "
                     "procedimiento ejecutable -> skill en ~/.atlasgeo/skills/. NOTA: subir el "
                     "archivo desde la WebUI o `atlasgeo ingest` ya hace esto sin gastar tokens."
                 ),

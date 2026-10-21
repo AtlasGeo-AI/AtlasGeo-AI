@@ -1,9 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_brain_api
 # DESCRIPTION: API de la vista "Cerebro" (grafo 3D en tiempo real). Solo lee el
-#   cerebro segun el modo: en DESARROLLO se ven la capa BASE y la de APRENDIZAJE;
-#   en PRODUCCION solo la de APRENDIZAJE (la BASE existe y AtlasGeo la consulta,
-#   pero no se dibuja). El gateway y la WebUI son procesos distintos: la vista se
+#   cerebro: se dibujan la capa BASE (solo lectura salvo en un checkout) y la de
+#   APRENDIZAJE, y la vista deja ocultar el BASE. El gateway y la WebUI son procesos distintos: la vista se
 #   actualiza leyendo lo nuevo del JSONL (changes?since=), sin canal push.
 # INPUTS: {"since": "int seq", "id": "str nodo", "q": "str busqueda"}
 # OUTPUTS: {"json": "grafo compacto, cambios, detalle de nodo, busqueda"}
@@ -27,14 +26,9 @@ _COMPACT = ("id", "type", "title", "summary", "tags", "uses", "created", "update
 
 
 def viewed_stores(brain: Brain | None = None) -> list[GraphStore]:
-    """Capas que se dibujan: el aprendizaje y, si el BASE es escribible (checkout del código), también la BASE."""
+    """Capas que se dibujan: el BASE y el aprendizaje."""
     b = brain or get_brain()
-    return [b.base, b.learning] if b.base.writable else [b.learning]
-
-
-def viewed_store(brain: Brain | None = None) -> GraphStore:
-    """Capa donde AtlasGeo escribe ahora (compatibilidad con quien pide una sola)."""
-    return (brain or get_brain()).write_store
+    return [b.base, b.learning]
 
 
 def _merged_nodes(stores: list[GraphStore]) -> dict[str, dict[str, Any]]:

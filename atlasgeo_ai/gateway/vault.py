@@ -282,7 +282,7 @@ class VaultManager:
         """Guarda un Markdown ya convertido como documento + notas por sección.
 
         ``dest_root`` permite escribir en otra carpeta de docs (p. ej. la del
-        cerebro de APRENDIZAJE en producción, donde el BASE es solo lectura);
+        cerebro de APRENDIZAJE, ya que el BASE es solo lectura en una instalación del paquete);
         por defecto usa AtlasGeo AI/Docs/ de la bóveda.
         """
         stem = _slugify(doc_name)

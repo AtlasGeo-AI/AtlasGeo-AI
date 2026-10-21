@@ -37,7 +37,7 @@ def api(tmp_path, monkeypatch):
 def test_grafo_vacio(api):
     client, _ = api
     d = client.get("/api/brain/graph").json()
-    assert d["layer"] == "learning" and d["nodes"] == [] and d["edges"] == [] and d["stats"]["nodes"] == 0
+    assert d["layer"] == "base+learning" and d["nodes"] == [] and d["edges"] == [] and d["stats"]["nodes"] == 0
 
 
 def test_grafo_compacto_sin_cuerpo(api):
@@ -78,15 +78,16 @@ def test_busqueda(api):
     assert client.get("/api/brain/search", params={"q": "  "}).json() == {"results": []}
 
 
-def test_con_el_base_de_solo_lectura_no_se_dibuja(api):
+def test_con_el_base_de_solo_lectura_tambien_se_dibuja(api):
     client, brain = api
     brain.base.writable = True
     brain.base.upsert_node(type="lesson", title="Secreto del desarrollador", body="x")
-    brain.base.writable = False                       # instalacion del paquete: BASE solo lectura y no se dibuja
+    brain.base.writable = False                       # instalacion del paquete: BASE solo lectura, pero visible
     brain.note("Aprendido por el usuario", "y")
-    titles = {n["title"] for n in client.get("/api/brain/graph").json()["nodes"]}
-    assert titles == {"Aprendido por el usuario"}
-    assert client.get("/api/brain/search", params={"q": "secreto"}).json()["results"] == []
+    d = client.get("/api/brain/graph").json()
+    assert {n["title"] for n in d["nodes"]} == {"Secreto del desarrollador", "Aprendido por el usuario"}
+    assert d["base_writable"] is False and d["stats"]["layers"] == {"base": 1, "learning": 1}
+    assert client.get("/api/brain/search", params={"q": "secreto"}).json()["results"]
 
 
 def test_en_desarrollo_se_ve_el_cerebro_que_se_entrena(tmp_path, monkeypatch):

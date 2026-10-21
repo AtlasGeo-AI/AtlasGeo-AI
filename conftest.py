@@ -16,7 +16,7 @@ if not os.environ.get("ATLASGEO_HOME"):
     atexit.register(shutil.rmtree, _PERFIL_TESTS, ignore_errors=True)
 
 
-# El cerebro BASE esta versionado en el repo y el modo "development" escribe ahi: sin esto, cada corrida de la
+# El cerebro BASE esta versionado en el repo y un checkout del repo puede escribir ahi: sin esto, cada corrida de la
 # suite dejaba fixtures de tests (fuente_ok, skill_mala2...) en atlasgeo_ai/brain_base/nodes.jsonl.
 if not os.environ.get("ATLASGEO_BRAIN_BASE"):
     _BASE_TESTS = tempfile.mkdtemp(prefix="atlasgeo_brain_base_tests_")

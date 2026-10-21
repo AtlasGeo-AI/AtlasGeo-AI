@@ -5,10 +5,9 @@
 #                    desarrollador, versionado en el repo).
 #   Cerebro APRENDIZAJE -> ~/.atlasgeo/brain_learning/ (conocimiento del usuario,
 #                    NO versionado).
-#   MODO DESARROLLO (default): todo lo que el agente valida en el sandbox se
-#     guarda en el cerebro BASE (asi se entrena el conocimiento versionado).
-#   MODO PRODUCCION: el cerebro BASE es SOLO LECTURA (no guarda nada); todo lo
-#     aprendido se guarda en el cerebro de APRENDIZAJE.
+#   Todo lo aprendido se guarda en el cerebro de APRENDIZAJE. El BASE solo
+#   recibe skills y documentos, de forma explicita y desde un checkout del repo;
+#   en una instalacion del paquete es SOLO LECTURA.
 #   `export`/`import` mueven el cerebro BASE entrenado entre entornos.
 # INPUTS: {"script_id": "str", "path": "str", "metadata": "dict"}
 # OUTPUTS: {"dict": "reporte de cerebros / script guardado"}
@@ -80,7 +79,7 @@ def _brain_subdirs(brain: str) -> dict[str, Path]:
     root = brain_base_dir() if brain == "base" else brain_learning_dir()
     subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
     # Claves normalizadas en minusculas ("scripts"): BASE usa nombres con mayuscula en disco
-    # ("Scripts") y indexar por el nombre real provocaba KeyError en modo development.
+    # ("Scripts") y indexar por el nombre real provocaba KeyError.
     return {n.lower(): root / n for n, _ in subs}
 
 
@@ -250,7 +249,7 @@ def import_brain(src: str | Path) -> dict[str, Any]:
     """Importa un cerebro BASE entrenado (.zip) a este entorno.
 
     Fusiona sobre lo existente sin borrar nada.
-    En producción ese BASE queda como base de solo lectura.
+    En una instalación del paquete ese BASE queda de solo lectura.
     """
     src = Path(src).expanduser()
     if not src.exists():
