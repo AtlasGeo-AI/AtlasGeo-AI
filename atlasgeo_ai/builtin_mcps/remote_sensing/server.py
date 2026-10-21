@@ -86,9 +86,9 @@ except ImportError:  # pragma: no cover
     _RASTERIO_AVAILABLE = False
 
 
-_PYSTAC_ERROR = "Falta instalar 'pystac-client': pip install pystac-client."
-_RASTERIO_ERROR = "Falta instalar 'rasterio': pip install rasterio (en Windows, si el wheel falla, prueba 'pip install rasterio --only-binary :all:')."
-_NUMPY_ERROR = "Falta instalar 'numpy': pip install numpy."
+_PYSTAC_ERROR = "Falta instalar 'pystac-client'. Instala el extra de teledetección: `atlasgeo install extras remote_sensing`."
+_RASTERIO_ERROR = "Falta instalar 'rasterio'. Instala el extra de teledetección: `atlasgeo install extras remote_sensing`."
+_NUMPY_ERROR = "Falta instalar 'numpy'. Instala el extra de teledetección: `atlasgeo install extras remote_sensing`."
 
 DEFAULT_STAC_URL = "https://earth-search.aws.element84.com/v1"
 PLANETARY_STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"

@@ -42,6 +42,12 @@ def _cmd_detect(_args) -> None:
 
 
 def _cmd_install(args) -> None:
+    if getattr(args, "action", None) == "extras":
+        from atlasgeo_ai.commands import extras_cmd
+
+        extras_cmd.run(args)
+        return
+
     from atlasgeo_ai.tools.installer import install_component
 
     rep = install_component(

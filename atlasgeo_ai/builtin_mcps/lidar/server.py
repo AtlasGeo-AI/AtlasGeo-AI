@@ -103,9 +103,9 @@ _PDAL_EXE = pdal_cli.find_pdal_exe()
 _PDAL_AVAILABLE = pdal is not None or _PDAL_EXE is not None
 
 
-_LASPY_ERROR = "Falta instalar 'laspy': pip install laspy (recomendado: pip install laspy[lazrs] para soporte .laz)."
-_NUMPY_ERROR = "Falta instalar 'numpy': pip install numpy."
-_RASTERIO_ERROR = "Falta instalar 'rasterio': pip install rasterio (en Windows, si el wheel falla, prueba 'pip install rasterio --only-binary :all:')."
+_LASPY_ERROR = "Falta instalar 'laspy'. Instala el extra de LiDAR: `atlasgeo install extras lidar`."
+_NUMPY_ERROR = "Falta instalar 'numpy'. Instala el extra de LiDAR: `atlasgeo install extras lidar`."
+_RASTERIO_ERROR = "Falta instalar 'rasterio'. Instala el extra de LiDAR: `atlasgeo install extras lidar`."
 _PDAL_ERROR = (
     "No se encontró PDAL (opcional). AtlasGeo usa el ejecutable `pdal` si existe en QGIS/OSGeo4W, conda o el PATH "
     "(o indícalo con la variable ATLASGEO_PDAL_EXE); el paquete pip 'pdal' no se instala en Windows sin libpdal nativo. "
@@ -189,8 +189,8 @@ def _read_las(path: str):
     """
     if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
         raise RuntimeError(
-            "No se puede leer un .laz: falta el backend de compresión de laspy. Instálalo con "
-            "`uv pip install \"laspy[lazrs]\"` (o `pip install lazrs`). PDAL NO es necesario para esto."
+            "No se puede leer un .laz: falta el backend de compresión de laspy (lazrs). Instálalo con "
+            "`atlasgeo install extras lidar`. PDAL NO es necesario para esto."
         )
     return pdal_cli.read_las(path)
 
@@ -304,8 +304,8 @@ def _las_info_impl(path: str) -> dict[str, Any]:
         # Solo header + histograma por bloques: nunca la nube entera en RAM (LAS de varios GB).
         if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
             raise RuntimeError(
-                "No se puede leer un .laz: falta el backend de compresión de laspy. Instálalo con "
-                "`uv pip install \"laspy[lazrs]\"` (o `pip install lazrs`). PDAL NO es necesario para esto."
+                "No se puede leer un .laz: falta el backend de compresión de laspy (lazrs). Instálalo con "
+                "`atlasgeo install extras lidar`. PDAL NO es necesario para esto."
             )
         hist = np.zeros(256, dtype=np.int64)
         with pdal_cli.open_las(path) as reader:
@@ -1564,7 +1564,7 @@ def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None =
     try:
         # Lectura por BLOQUES (nunca la nube entera en RAM): muestrea al vuelo y cuenta las clases de todos los puntos.
         if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
-            raise RuntimeError("No se puede leer un .laz: falta el backend de compresión (uv pip install \"laspy[lazrs]\").")
+            raise RuntimeError("No se puede leer un .laz: falta el backend de compresión (atlasgeo install extras lidar).")
         rng = np.random.default_rng()
         with pdal_cli.open_las(path) as reader:
             h = reader.header

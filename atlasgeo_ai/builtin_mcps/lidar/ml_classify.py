@@ -66,8 +66,6 @@ _PRESERVED_MIN = 8     # clases ASPRS >= 8 que ya traía la nube (agua, puente..
 
 def deps_error() -> str | None:
     """Mensaje accionable si falta algo del stack ML; None si todo está."""
-    import sys
-
     missing = []
     for mod, pip in (("numpy", "numpy"), ("laspy", "laspy[lazrs]"), ("scipy", "scipy"), ("sklearn", "scikit-learn"), ("joblib", "joblib")):
         try:
@@ -75,9 +73,8 @@ def deps_error() -> str | None:
         except ImportError:
             missing.append(pip)
     if missing:
-        return ("Falta instalar para la clasificación ML: " + ", ".join(missing) + ". Este AtlasGeo corre con "
-                + sys.executable + " -> instala ahí:  uv pip install --python \"" + sys.executable + "\" "
-                + " ".join(f'"{m}"' for m in missing) + "   (o: \"" + sys.executable + "\" -m pip install " + " ".join(f'"{m}"' for m in missing) + ")")
+        return ("Falta instalar para la clasificación ML: " + ", ".join(missing)
+                + ". Instala el extra con: `atlasgeo install extras lidar-ml`.")
     return None
 
 
@@ -118,7 +115,7 @@ def gpu_status(refresh: bool = False) -> dict[str, Any]:
 
             import xgboost as xgb
         except ImportError:
-            info["reason"] = "xgboost no instalado (uv pip install xgboost)"
+            info["reason"] = "xgboost no instalado (atlasgeo install extras lidar-gpu)"
         else:
             try:
                 X = np.random.default_rng(0).random((400, 4)).astype(np.float32)
@@ -261,7 +258,7 @@ def list_models() -> list[dict[str, Any]]:
 
 def _read(path: str):
     if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
-        raise RuntimeError("No se puede leer un .laz: instala `uv pip install \"laspy[lazrs]\"`.")
+        raise RuntimeError("No se puede leer un .laz: instala el extra con `atlasgeo install extras lidar`.")
     return pdal_cli.read_las(path)
 
 
@@ -818,23 +815,6 @@ def classify_ml(input_path: str, output_path: str, model: str = "auto", *, min_b
 # Zonas: nubes grandes procesadas por rectángulos, uno tras otro, con memoria acotada
 # ------------------------------------------------------------------------------
 
-def read_region(path: str, bbox: list[float], cancel_tick: Progress = _noop):
-    """Lee SOLO los puntos dentro de `bbox` (minx, miny, maxx, maxy) recorriendo el archivo por bloques:
-    la RAM usada es la de la zona, no la de la nube completa."""
-    minx, miny, maxx, maxy = bbox
-    with pdal_cli.open_las(path) as reader:
-        h = reader.header
-        parts = []
-        for chunk in reader.chunk_iterator(2_000_000):
-            cancel_tick("")
-            x, y = np.asarray(chunk.x), np.asarray(chunk.y)
-            m = (x >= minx) & (x <= maxx) & (y >= miny) & (y <= maxy)
-            if m.any():
-                parts.append(chunk.array[m])
-        arr = np.concatenate(parts) if parts else np.empty(0, dtype=h.point_format.dtype())
-    las = laspy.LasData(h)
-    las.points = laspy.ScaleAwarePointRecord(arr, h.point_format, h.scales, h.offsets)
-    return las
 
 
 def lowest_per_cell(x: "np.ndarray", y: "np.ndarray", z: "np.ndarray", cell: float, x0: float, y0: float,

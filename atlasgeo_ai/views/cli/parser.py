@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (deps|graphify|obsidian|spatialite|postgis|qgis|arcgis|rustgis|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (deps|extras|graphify|obsidian|spatialite|postgis|qgis|arcgis|rustgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
     inst.add_argument("--no-obsidian", action="store_true",
@@ -73,6 +73,15 @@ def build_parser() -> argparse.ArgumentParser:
         if _name == "all":
             _sp.add_argument("--no-obsidian", action="store_true", default=argparse.SUPPRESS,
                              help="No pedir URL/token de Obsidian")
+
+    _ex = inst_sub.add_parser(
+        "extras",
+        help="Instala dependencias opcionales (lidar, lidar-ml, lidar-gpu, lidar-pdal, geo, remote_sensing); sin argumentos las lista",
+    )
+    _ex.add_argument("nombres", nargs="*", help="Extras a instalar, separados por espacio o coma (p. ej. lidar geo)")
+    _ex.add_argument("--all", action="store_true", help="Todos los extras excepto lidar-pdal (necesita libpdal nativo)")
+    _ex.add_argument("--list", action="store_true", help="Lista los extras y qué falta en este entorno")
+    _ex.add_argument("--dry-run", action="store_true", help="Solo muestra el comando, no instala")
 
     init = sub.add_parser(
         "init",
@@ -281,7 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     br = sub.add_parser("brains", help="Gestiona los dos cerebros: base (dev) y aprendizaje (usuario)")
     br_sub = br.add_subparsers(dest="action", required=True)
-    br_sub.add_parser("status", help="Estado de ambos cerebros y del modo de guardado")
+    br_sub.add_parser("status", help="Estado de ambos cerebros")
     br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
     br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
     br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")

@@ -71,7 +71,7 @@ def _thin_file(path: str, cell: float, x0: float, y0: float) -> None:
 
 
 def _read_window(path: str, bbox: list[float], progress: Progress, span: tuple[int, int], what: str, thin_cell: float | None = None):
-    """Como `ml_classify.read_region` pero informando el avance de la lectura (en nubes enormes tarda minutos).
+    """Lee una ventana de la nube informando el avance (en nubes enormes tarda minutos).
     Con `thin_cell`, cada bloque se adelgaza (punto más bajo por celda) al leerlo: una ventana de 200×200 m puede tener
     decenas de millones de puntos y los filtros de suelo serían inviables sin esto."""
     import laspy

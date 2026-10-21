@@ -19,7 +19,6 @@ import shutil
 import socket
 import subprocess
 import sys
-from pathlib import Path
 
 Check = tuple[str, str, str]
 
@@ -93,6 +92,22 @@ def check_gpu() -> list[Check]:
     return [("warn", "GPU", "sin NVIDIA: el ML de LiDAR corre en CPU")]
 
 
+def check_extras() -> list[Check]:
+    """Extras opcionales (lidar, geo...): si faltan paquetes, dice que comando los instala. PDAL va aparte (check_pdal)."""
+    from atlasgeo_ai.commands import extras_cmd
+
+    out: list[Check] = []
+    for row in extras_cmd.status():
+        if row["name"] == "lidar-pdal":
+            continue
+        if row["ok"]:
+            out.append(("ok", f"extra {row['name']}", "instalado"))
+        else:
+            out.append(("warn", f"extra {row['name']}",
+                        f"faltan {', '.join(row['missing'])} (opcional): {extras_cmd.install_hint(row['name'])}"))
+    return out
+
+
 def check_ports(gateway_port: int | None = None, ui_port: int = 8787) -> list[Check]:
     out: list[Check] = []
     if gateway_port is None:
@@ -112,13 +127,10 @@ def check_ports(gateway_port: int | None = None, ui_port: int = 8787) -> list[Ch
 
 def run_checks() -> list[Check]:
     checks: list[Check] = []
-    for fn in (check_envi, check_arcgis, check_qgis, check_pdal, check_gpu, check_ports):
+    for fn in (check_envi, check_arcgis, check_qgis, check_pdal, check_gpu, check_extras, check_ports):
         try:
             checks.extend(fn())
         except Exception as exc:  # noqa: BLE001 - una comprobacion rota no tumba el diagnostico
             checks.append(("warn", fn.__name__.replace("check_", ""), f"no se pudo comprobar: {exc}"))
     return checks
 
-
-def home_hint() -> str:
-    return str(Path.home() / ".atlasgeo")
