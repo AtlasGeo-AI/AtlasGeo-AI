@@ -12,6 +12,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import os
+import weakref
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -20,8 +24,17 @@ from mcp.types import CallToolResult, Tool
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.router import Router
 
+_LOG = logging.getLogger("atlasgeo.gateway")
 GATEWAY_NAME = "atlasgeo-gateway"
 GATEWAY_VERSION = "0.1.0"
+
+def _list_tools_wait_s() -> float:
+    """Tope de espera de list_tools al arranque de los backends (ATLASGEO_LIST_TOOLS_WAIT_S, default 90)."""
+    try:
+        return max(0.0, float(os.getenv("ATLASGEO_LIST_TOOLS_WAIT_S", "").strip() or 90.0))
+    except ValueError:
+        return 90.0
+
 
 INSTRUCTIONS = (
     "AtlasGeo AI Gateway — Orquestador de servidores MCP geoespaciales.\n"
@@ -194,6 +207,25 @@ class GatewayFastMCP(FastMCP):
 
     async def _note_client(self) -> None:
         """Registra UNA vez por sesion que cliente LLM esta conectado (clientInfo del initialize) para el Workflow.
+        self._sessions: "weakref.WeakSet[Any]" = weakref.WeakSet()
+        getattr(router, "_on_change", []).append(self._schedule_list_changed)
+
+    def _schedule_list_changed(self) -> None:
+        """Avisa (tools/list_changed) a las sesiones abiertas de que el catalogo cambio, para que el
+        cliente vuelva a listar y vea las tools de los backends que terminaron de conectar."""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        for session in list(self._sessions):
+            loop.create_task(self._send_list_changed(session))
+
+    @staticmethod
+    async def _send_list_changed(session: Any) -> None:
+        try:
+            await session.send_tool_list_changed()
+        except Exception:  # noqa: BLE001 - sesion cerrada o cliente sin soporte: no es un error
+            pass
         Nunca rompe una peticion: sin nombre disponible simplemente reintenta en la siguiente."""
         info = _session.current()
         if info is None or info.client:
@@ -217,6 +249,14 @@ class GatewayFastMCP(FastMCP):
         return self._router.list_tools()
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        try:
+            self._sessions.add(self._mcp_server.request_context.session)
+        except Exception:  # noqa: BLE001 - sin contexto de peticion (tests): no hay a quien avisar
+            pass
+        # Un cliente que lista durante el arranque veria solo las tools locales y no volveria a listar.
+        wait = getattr(self._router, "wait_backends_ready", None)
+        if wait is not None and not await wait(_list_tools_wait_s()):
+            _LOG.warning("[gateway] list_tools respondio antes de que terminaran de arrancar todos los backends")
         await self._note_client()
         result = await self._router.call_tool(name, arguments)
         if isinstance(result, CallToolResult):

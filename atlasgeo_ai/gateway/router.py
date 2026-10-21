@@ -142,8 +142,37 @@ class Router:
         self.check_first = CheckFirst()   # programar es el ultimo recurso (se aplica por codigo)
         self.event_bus = event_bus  # opcional (EventBus); None = sin notificar (tests, etc.)
         self.metrics = MetricsCollector()
+        # Arranque de backends: por defecto "listo" (tests, modo sin arranque); start_backends lo arma.
+        self._ready = asyncio.Event()
+        self._ready.set()
+        self._on_change: list[Any] = []   # callbacks sin args: el catalogo cambio (list_changed)
 
     # ------------------------------------------------------------- Registro
+
+    def expect_backends(self) -> None:
+        """Marca que los backends estan arrancando: list_tools espera a mark_backends_ready."""
+        self._ready.clear()
+
+    def mark_backends_ready(self) -> None:
+        self._ready.set()
+        self._notify_changed()
+
+    async def wait_backends_ready(self, timeout: float) -> bool:
+        """Espera (con tope) a que termine el arranque; True si ya estan listos."""
+        if self._ready.is_set():
+            return True
+        try:
+            await asyncio.wait_for(self._ready.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            return False
+        return True
+
+    def _notify_changed(self) -> None:
+        for cb in list(self._on_change):
+            try:
+                cb()
+            except Exception:  # noqa: BLE001 - avisar del cambio nunca rompe el registro
+                pass
 
     def register(self, client: BackendClient) -> None:
         """Indexa las herramientas de un backend en la tabla de rutas.
@@ -173,6 +202,7 @@ class Router:
             f"[gateway] router: {len(self.routes)} herramientas totales "
             f"({len(self._clients)} servidores)"
         )
+        self._notify_changed()
 
     def unregister_routes(self, server_name: str) -> None:
         """Quita las rutas cuyo DUEÑO actual es ``server_name`` (no el cliente).

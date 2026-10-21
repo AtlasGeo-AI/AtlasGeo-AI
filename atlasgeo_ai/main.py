@@ -142,6 +142,7 @@ class Gateway:
         self._register_local_tools()
 
         if specs:
+            self.router.expect_backends()   # list_tools espera a que los backends publiquen sus tools
             timeout = _backend_start_timeout()
             try:
                 await asyncio.wait_for(
@@ -153,6 +154,8 @@ class Gateway:
                     f"[gateway] arranque de backends superó {timeout:.0f}s; sin arrancar: {pendientes} "
                     "(reintenta con atlasgeo_reload)"
                 )
+            finally:
+                self.router.mark_backends_ready()
 
         # Una tool local gana ante un backend con el mismo nombre (como antes,
         # cuando las locales se registraban despues de los backends).
