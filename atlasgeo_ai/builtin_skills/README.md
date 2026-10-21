@@ -101,4 +101,4 @@ Plantilla y principios: [skills.md](skills.md) · Cómo contribuir: [CONTRIBUTIN
 
 MIT License — ver [LICENCE](LICENCE).
 
-Copyright (c) 2026 Isaias Quintana
+Copyright (c) 2026 LeoDev2p and AtlasGeo AI contributors

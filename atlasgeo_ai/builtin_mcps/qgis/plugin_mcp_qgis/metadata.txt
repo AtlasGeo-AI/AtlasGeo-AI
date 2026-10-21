@@ -16,7 +16,7 @@ about=Plugin que expone la arquitectura y operaciones de QGIS a la IA a traves d
     - Interfaz nativa TCP en puerto 9876 con ping de vida.
     
 version=0.1.0
-author=Isaias Cesar Quintana Errazabal
+author=LeoDev2p
 email=whoamy0608@gmail.com
 tags=mcp,ai,claude,antigravity,llm,automation,socket,remote,gis
 homepage=https://github.com/LeoDev2p/mcp_qgis
