@@ -13,7 +13,7 @@ AtlasGeo AI está en desarrollo temprano. Solo recibe correcciones de seguridad 
 
 **No abras un issue público** para una vulnerabilidad.
 
-Usa el reporte privado de GitHub: en la pestaña **Security** del repositorio, pulsa **Report a vulnerability**. Así solo lo ve quien mantiene el proyecto.
+Usa el reporte privado de GitHub: en la pestaña **Security** del repositorio, pulsa **Report a vulnerability**. Así solo lo ve el equipo mantenedor del proyecto.
 
 Incluye, si puedes:
 - Qué componente afecta (gateway, WebUI, un MCP, el sandbox, el instalador…).
@@ -24,7 +24,8 @@ Incluye, si puedes:
 
 - Acusamos recibo en unos 7 días.
 - Te avisamos de si lo consideramos una vulnerabilidad y de cómo lo vamos a tratar.
-- Publicamos la corrección y, si quieres, te damos el crédito. Te pedimos que no divulgues el problema hasta que exista un arreglo.
+- Trabajamos contigo en la corrección y, si quieres, te damos el crédito al publicarla.
+- Practicamos la divulgación coordinada: te pedimos que esperes a que haya un arreglo antes de hacer público el detalle, para proteger a quienes ya usan AtlasGeo AI. Te mantendremos al tanto del avance y, si el arreglo se demora más de lo razonable, podemos acordar juntos una fecha de divulgación.
 
 ## Qué cuenta como vulnerabilidad
 
