@@ -81,3 +81,10 @@ def test_fuera_del_daemon_y_desactivada_no_hay_compuerta(monkeypatch):
     monkeypatch.setenv("ATLASGEO_REQUIRE_WORKSPACE", "0")
     with session.bind(session.SessionInfo("s")):
         assert workspace_gate.block_message("spatial_db_list") is None
+
+
+def test_consultar_el_cerebro_no_exige_workspace():
+    with session.bind(session.SessionInfo("s")):
+        for tool in ("search_memory", "read_memory", "buscar_en_cerebro", "find_tool_for_task", "list_generated_scripts"):
+            assert workspace_gate.block_message(tool) is None
+        assert workspace_gate.block_message("execute_code")

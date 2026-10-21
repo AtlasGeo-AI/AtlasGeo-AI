@@ -2,7 +2,8 @@
 # SCRIPT_ID: gateway_workspace_gate
 # DESCRIPTION: Compuerta de WORKSPACE por sesion: dentro del daemon compartido, cada
 #   ventana de un cliente LLM debe elegir (workspace_select) o crear (workspace_create)
-#   un workspace antes de usar el resto de herramientas; si no, el gateway las rechaza
+#   un workspace antes de usar el resto de herramientas (las de consulta del cerebro y de
+#   lo existente quedan libres, no tocan archivos); si no, el gateway las rechaza
 #   con un mensaje que el LLM traduce en una pregunta al usuario. Asi nada se escribe
 #   en la raiz del cliente (p. ej. Codex guardando en C:\Users\<usuario>). El workspace
 #   tambien llega ya elegido si la ventana define ATLASGEO_WORKSPACE. Fuera de una sesion
@@ -21,10 +22,14 @@ from typing import Any
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import workspace
 
-# Lo unico permitido antes de elegir workspace: elegir/crear/ver workspaces y comprobar el estado.
+# Permitido antes de elegir workspace: elegir/crear/ver workspaces, comprobar el estado y CONSULTAR
+# (solo lectura) el cerebro y lo existente. Un workspace solo hace falta cuando se va a usar o guardar archivos.
 ALLOWED_TOOLS = frozenset({
     "workspace_list", "workspace_select", "workspace_create", "workspace_catalog", "workspace_refresh",
     "gateway_health", "atlasgeo_get_paths",
+    "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro", "listar_notas_cerebro",
+    "learning_stats", "find_tool_for_task", "list_generated_scripts", "list_skills", "read_skill",
+    "list_components",
 })
 
 
