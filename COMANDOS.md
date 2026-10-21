@@ -49,6 +49,9 @@ Instala un **componente suelto** para completar lo que omitiste en `init` (sin r
 ```bash
 atlasgeo install                     # = install all (todo)
 atlasgeo install deps                # dependencias del repo (uv sync / pip install -e .)
+atlasgeo install extras              # lista las dependencias opcionales y qué falta (ver abajo)
+atlasgeo install extras lidar geo    # instala uno o varios extras a la vez (también: lidar,geo)
+atlasgeo install extras --all        # todos los extras, excepto lidar-pdal
 atlasgeo install graphify            # graphify (binario + skill en clientes LLM)
 atlasgeo install obsidian            # configura Obsidian (URL del plugin + API key)
 atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasgeo/binarios/
@@ -519,7 +522,7 @@ atlasgeo gateway status
 ## Google Earth Engine (`gee`)
 
 Procesa en la nube de Google (composites sin nubes, índices, series de tiempo) y descarga solo el resultado.
-Dependencia incluida en AtlasGeo (`earthengine-api`); si falta: `uv pip install "earthengine-api>=1.0"`.
+Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasGeo.
 
 | Comando | Qué hace |
 |---|---|
@@ -546,6 +549,39 @@ atlasgeo arcgis uninstall-addin
 
 Con el puente activo, `load_layers_in_arcgis` carga las capas en el mapa activo de tu sesion, sin crear proyectos.
 Sin puente, escribe un `.aprx` y lo abre en Pro.
+
+## Dependencias opcionales (`install extras`)
+
+El paquete base es ligero. Lo que solo necesitan algunas funciones va en **extras**; no se instalan solos.
+Si usas una herramienta cuyo extra falta, AtlasGeo responde con el comando exacto que lo instala,
+y `atlasgeo doctor` muestra qué extras faltan.
+
+| Extra | Desbloquea | Sin él |
+|---|---|---|
+| `lidar` | Leer `.las`/`.laz`, MDT/MDS/CHM y rasters de LiDAR (laspy, lazrs, numpy, rasterio, pyproj) | Las tools de LiDAR devuelven «Falta instalar…» |
+| `lidar-ml` | Clasificación de suelo con machine learning (scikit-learn, scipy) | `lidar classify` (ML) y `lidar train` no están disponibles |
+| `lidar-gpu` | Entrenar y predecir en GPU NVIDIA (xgboost) | El ML corre en CPU |
+| `lidar-pdal` | PDAL nativo (SMRF/PMF). Necesita `libpdal`, mejor con conda | LiDAR usa laspy (más lento) |
+| `geo` | Scripts del LLM con geopandas, fiona, pyogrio, scipy, psycopg | Esos scripts fallan al importar |
+| `remote_sensing` | Búsqueda STAC (pystac-client) y rasters (rasterio) | `search_stac` y `compute_index` no funcionan |
+
+```bash
+atlasgeo install extras                 # lista los extras y qué falta en este entorno
+atlasgeo install extras lidar geo       # instala varios a la vez (se acumulan con los ya instalados)
+atlasgeo install extras lidar,geo       # equivalente
+atlasgeo install extras --all           # todos, excepto lidar-pdal
+atlasgeo install extras lidar --dry-run # solo muestra el comando, no instala
+```
+
+El comando instala **en el mismo entorno donde corre AtlasGeo**, así que funciona con `uv tool install`, donde un
+`pip install` suelto no llegaría a AtlasGeo:
+
+- **Instalado con `uv tool install`:** reinstala la herramienta con `--with <paquetes>`, sumando lo que ya tenías registrado.
+  Los extras quedan en el registro de uv y **sobreviven a `uv tool upgrade atlasgeo-ai`**.
+- **Checkout del repo:** `uv sync --inexact --extra …` (no borra lo que ya hay).
+- **Otro entorno (venv):** `uv pip install --python …`.
+
+Usa `--dry-run` para ver el comando exacto que se ejecutaría en tu caso.
 
 ## Desinstalar
 
@@ -574,7 +610,7 @@ Si desinstalaste sin quitar los clientes, cada cliente mostrará el MCP como fal
 
 ## LiDAR: clasificación con machine learning (`lidar`)
 
-Requiere el extra: `uv pip install "atlasgeo-ai[lidar-ml]"` (scikit-learn + scipy + laspy).
+Requiere el extra `lidar-ml` (scikit-learn + scipy + laspy): `atlasgeo install extras lidar-ml`.
 
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz

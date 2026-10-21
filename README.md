@@ -102,10 +102,23 @@ atlasgeo init            # asistente por pasos (o `atlasgeo init --default` sin 
 atlasgeo doctor          # diagnóstico de servidores, dependencias y binarios
 ```
 
-Extras opcionales: `lidar`, `lidar-pdal`, `lidar-ml`, `lidar-gpu`, `geo`, `remote_sensing`.
+El paquete base es ligero. Las funciones que necesitan librerías pesadas viven en **extras** opcionales:
+
+| Extra | Para qué sirve |
+|---|---|
+| `lidar` | Leer `.las`/`.laz`, MDT/MDS/CHM (laspy, rasterio) |
+| `lidar-ml` | Clasificación de suelo con machine learning |
+| `lidar-gpu` | ML de LiDAR en GPU NVIDIA (xgboost) |
+| `lidar-pdal` | PDAL nativo; necesita `libpdal` (mejor con conda) |
+| `geo` | Scripts del LLM con geopandas, fiona, psycopg |
+| `remote_sensing` | Búsqueda STAC y rasters (pystac-client, rasterio) |
+
+Instálalos cuando los necesites, uno o varios a la vez. Si falta alguno, la herramienta te dice el comando exacto:
 
 ```bash
-uv tool install "atlasgeo-ai[lidar,geo,remote_sensing]"
+atlasgeo install extras                 # lista qué extras hay y cuáles faltan
+atlasgeo install extras lidar geo       # instala los que pidas
+atlasgeo install extras --all           # todos, excepto lidar-pdal
 ```
 
 Para desinstalar: `atlasgeo uninstall` (quita AtlasGeo de los clientes LLM, cierra el gateway y todos sus procesos, y desinstala).
