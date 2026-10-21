@@ -75,17 +75,6 @@ def graphify_out_dir() -> Path:
     return graphify_dir() / "graphify-out"
 
 
-def profile_path() -> Path:
-    r"""Raíz del perfil de usuario (~/.atlasgeo o %USERPROFILE%\.atlasgeo)."""
-    return user_home()
-
-
-def profile_subdirs() -> dict[str, Path]:
-    """Devuelve las subcarpetas del perfil como {nombre: ruta}."""
-    root = user_home()
-    return {name: root / name for name, _ in PROFILE_SUBDIRS}
-
-
 def atlasgeo_config_path() -> Path:
     """Ruta del archivo de configuración/credenciales del usuario."""
     return user_home() / "atlasgeo_config.json"

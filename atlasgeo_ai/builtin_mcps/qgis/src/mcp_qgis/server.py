@@ -64,7 +64,6 @@ from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
 
-# Persistent connection management
 
 _qgis_connection: QgisMCPClient | None = None
 _connection_validated_at: float = 0.0
@@ -518,7 +517,7 @@ async def get_layer_features(
             "filter_expression": filter_expression,
             "include_geometry": include_geometry,
         },
-    ) #LeoDev2p
+    )
 
 
 @mcp.tool()

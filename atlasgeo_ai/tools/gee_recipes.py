@@ -137,10 +137,6 @@ def bbox_geometry(bbox: list[float]) -> dict[str, Any]:
     return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
 
 
-def regions_dir() -> Path:
-    return user_home() / "gee" / "regions"
-
-
 def _count_vertices(geom: Any) -> int:
     polys = list(geom.geoms) if geom.geom_type == "MultiPolygon" else [geom]
     return sum(len(p.exterior.coords) + sum(len(i.coords) for i in p.interiors) for p in polys)

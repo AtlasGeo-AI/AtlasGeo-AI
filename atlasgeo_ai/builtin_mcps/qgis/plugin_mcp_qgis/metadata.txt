@@ -2,7 +2,7 @@
 name=QGIS MCP Server
 qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
-description=Conecta QGIS con LLMs (Claude, Antigravity) usando Model Context Protocol (MCP).
+description=Conecta QGIS con LLMs (Claude, Antigravity, Codex, Opencode) usando Model Context Protocol (MCP).
 about=Plugin que expone la arquitectura y operaciones de QGIS a la IA a traves de un
     socket asincrono integrado con FastMCP. Permite la ejecucion de codigo al vuelo,
     lectura de recursos dinamicos, aplicacion de geoprocesamientos y flujos

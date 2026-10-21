@@ -31,7 +31,12 @@ from mcp.server.fastmcp import FastMCP
 from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.paths import user_home
 from atlasgeo_ai.tools import gee_auth, gee_recipes
-from atlasgeo_ai.tools.gee_recipes import ASSET_PREFIX, INDICES, PRESETS, SCL_MASK_CLASSES
+from atlasgeo_ai.tools.gee_recipes import (
+    ASSET_PREFIX,
+    INDICES,
+    PRESETS,
+    SCL_MASK_CLASSES,
+)
 
 log = get_logger("gee-mcp", server_name="gee")
 
@@ -71,7 +76,10 @@ def _get_ee() -> tuple[Any, str | None]:
     st = gee_auth.status()
     key = (st.get("project"), _credentials_mtime())
     if _state["ee"] is not None and _state.get("key") == key:
-        return _state["ee"], None      # misma sesion; si cambian proyecto o credenciales se reinicializa
+        return (
+            _state["ee"],
+            None,
+        )  # misma sesion; si cambian proyecto o credenciales se reinicializa
     if not st["installed"]:
         return (
             None,
@@ -92,7 +100,9 @@ def _get_ee() -> tuple[Any, str | None]:
 
         ee.Initialize(project=st["project"])
         try:
-            ee.data.setDeadline(API_DEADLINE_MS)   # sin esto una llamada colgada bloquea el hilo para siempre
+            ee.data.setDeadline(
+                API_DEADLINE_MS
+            )  # sin esto una llamada colgada bloquea el hilo para siempre
         except Exception as exc:  # noqa: BLE001 - versiones sin setDeadline
             log.warning(f"[gee] no se pudo fijar el deadline: {exc}")
     except Exception as exc:  # noqa: BLE001
@@ -135,7 +145,10 @@ def _clamp_limit(limit: Any, default: int, hi: int) -> int:
 def _check_orbit(orbit_pass: str) -> tuple[str, str | None]:
     o = (orbit_pass or "").strip().upper()
     if o and o not in ORBIT_PASSES:
-        return o, f"orbit_pass debe ser {' o '.join(ORBIT_PASSES)} (o vacio para ambas)."
+        return (
+            o,
+            f"orbit_pass debe ser {' o '.join(ORBIT_PASSES)} (o vacio para ambas).",
+        )
     return o, None
 
 
@@ -259,7 +272,9 @@ def _mask_clouds(ee: Any, kind: str, img: Any) -> Any:
     if kind == "s2":
         scl = img.select("SCL")
         ok = scl.neq(SCL_MASK_CLASSES[0])
-        for c in SCL_MASK_CLASSES[1:]:  # sombra, nube media/alta, cirro (constante unica)
+        for c in SCL_MASK_CLASSES[
+            1:
+        ]:  # sombra, nube media/alta, cirro (constante unica)
             ok = ok.And(scl.neq(c))
         return img.updateMask(ok)
     qa = img.select("QA_PIXEL")  # Landsat C2: bits 1-4
@@ -429,18 +444,24 @@ def _spec(
     }
 
 
-def _codes(spec: dict[str, Any], r: dict[str, Any], name: str, lang: str | None) -> dict[str, str]:
+def _codes(
+    spec: dict[str, Any], r: dict[str, Any], name: str, lang: str | None
+) -> dict[str, str]:
     """Codigo equivalente SOLO en el lenguaje que quiere el usuario (ahorra tokens): {js?, python?}."""
     out: dict[str, str] = {}
     for lg in gee_recipes._langs(lang):  # noqa: SLF001
         if lg == "js":
             out["js"] = gee_recipes.to_js(spec, r["geometry"], name)
         else:
-            out["python"] = gee_recipes.to_py(spec, r["geometry"], gee_auth.project_id(), name)
+            out["python"] = gee_recipes.to_py(
+                spec, r["geometry"], gee_auth.project_id(), name
+            )
     return out
 
 
-def _save_recipe(spec: dict[str, Any], r: dict[str, Any], lang: str | None = None) -> dict[str, Any] | None:
+def _save_recipe(
+    spec: dict[str, Any], r: dict[str, Any], lang: str | None = None
+) -> dict[str, Any] | None:
     try:
         return gee_recipes.save_recipe(
             spec,
@@ -480,7 +501,7 @@ async def gee_status() -> dict[str, Any]:
         },
         "indices": sorted(INDICES),
         "recipes": len(gee_recipes.list_recipes()),
-        "script_lang": gee_recipes.script_lang(),   # py | js | both: lo que el usuario quiere conservar
+        "script_lang": gee_recipes.script_lang(),  # py | js | both: lo que el usuario quiere conservar
         # lo que el usuario eligio en la WebUI: area dibujada/cargada (`aoi.path` va como `region`,
         # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `sensor=asset:<id>`)
         "ui_context": gee_recipes.load_context(),
@@ -517,7 +538,9 @@ def _search_impl(
         return {"error": err}
     try:
         geom = _geom(ee, r["geometry"])
-        col = _collection(ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass)
+        col = _collection(
+            ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass
+        )
         n = int(col.size().getInfo())
         props = ["system:index", "system:time_start"] + (
             [p["cloud_prop"]] if p.get("cloud_prop") else []
@@ -594,7 +617,8 @@ def _fetch(
     opener: Any = None,
 ) -> bytes:
     """GET con limite de tiempo TOTAL y reintento con backoff en 429/5xx. El motivo de un HTTP 4xx de GEE
-    viene en el cuerpo (urlopen lo reduce a "Bad Request"): se lee y se incluye en el error."""
+    viene en el cuerpo (urlopen lo reduce a "Bad Request"): se lee y se incluye en el error.
+    """
     opener = opener or urllib.request.urlopen
     t0 = time.monotonic()
     for i in range(max(1, attempts)):
@@ -629,7 +653,9 @@ def _fetch(
                 body = ""
             if exc.code in RETRY_HTTP and i < attempts - 1:
                 wait = min(2 ** (i + 1), max(0.0, deadline_s - (time.monotonic() - t0)))
-                log.warning(f"[gee] HTTP {exc.code} al descargar; reintento en {wait:.0f} s")
+                log.warning(
+                    f"[gee] HTTP {exc.code} al descargar; reintento en {wait:.0f} s"
+                )
                 time.sleep(wait)
                 continue
             raise RuntimeError(
@@ -658,7 +684,9 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
     if data[:2] == b"PK":  # varias bandas: viene un zip con un .tif por banda
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             if sum(i.file_size for i in zf.infolist()) > MAX_UNZIPPED_BYTES:
-                raise RuntimeError("el zip descomprimido supera el limite de seguridad (1 GB)")
+                raise RuntimeError(
+                    "el zip descomprimido supera el limite de seguridad (1 GB)"
+                )
             tifs = [n for n in zf.namelist() if n.lower().endswith((".tif", ".tiff"))]
             if len(tifs) == 1:
                 _write_atomic(out_path, zf.read(tifs[0]))
@@ -776,7 +804,7 @@ def _composite_impl(
                 fileFormat="GeoTIFF",
             )
             task.start()
-            recipe = _save_recipe(spec, r)   # solo tras iniciar la exportacion con exito
+            recipe = _save_recipe(spec, r)  # solo tras iniciar la exportacion con exito
             return {
                 "status": "exportando",
                 "task_id": task.id,
@@ -793,7 +821,7 @@ def _composite_impl(
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_composite fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
-    recipe = _save_recipe(spec, r)           # solo tras descargar con exito
+    recipe = _save_recipe(spec, r)  # solo tras descargar con exito
     return {
         "status": "ok",
         "sensor": sensor,
@@ -842,7 +870,8 @@ async def gee_composite(
     mndwi, ndmi, nbr, savi, evi (opticos); vacío = `bands`. `scale` en metros (0 = nativa). Descarga directa
     ~32 MB: si no cabe, te dice qué `scale` usar, o `to_drive=true` exporta a tu Google Drive (luego
     gee_task_status). De cada ejecución se guarda solo su código (gee_list_recipes). Para ver el resultado en un
-    mapa ANTES de descargar usa `gee_preview`. `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING."""
+    mapa ANTES de descargar usa `gee_preview`. `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING.
+    """
     return await asyncio.to_thread(
         _composite_impl,
         bbox,
@@ -1081,7 +1110,9 @@ def _timeseries_impl(
         return {"error": err}
     try:
         geom = _geom(ee, r["geometry"])
-        col = _collection(ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass)
+        col = _collection(
+            ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass
+        )
 
         def per_image(im: Any) -> Any:
             img = _prepare(ee, p, ee.Image(im), mask_clouds)
@@ -1337,7 +1368,8 @@ def _preload_native() -> None:
 
     Con transporte stdio, importarlas por primera vez desde el hilo de `asyncio.to_thread` (lo que hacia
     `load_region` al recibir un `region=`) dejaba la carga de la DLL colgada para siempre: gee_composite
-    no respondia nunca aunque `gee_status` si. Importadas aqui, las herramientas solo reutilizan el modulo."""
+    no respondia nunca aunque `gee_status` si. Importadas aqui, las herramientas solo reutilizan el modulo.
+    """
     for mod in (
         "numpy",
         "shapely.geometry",
@@ -1351,7 +1383,9 @@ def _preload_native() -> None:
     ):
         try:
             __import__(mod)
-        except Exception as exc:  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
+        except (
+            Exception
+        ) as exc:  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
             log.warning(f"[gee] no se pudo precargar {mod}: {exc}")
     try:
         __import__("fiona")  # motor alternativo de geopandas (si esta instalado)

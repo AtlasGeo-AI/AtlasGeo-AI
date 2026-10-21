@@ -95,10 +95,6 @@ def _find_symlinks(root: Path) -> list[str]:
     return out
 
 
-def _iter_files(root: Path, exts: set[str] | None = None):
-    yield from _collect_files(root, exts)[0]
-
-
 def _rel(root: Path, p: Path) -> str:
     try:
         return p.relative_to(root).as_posix()

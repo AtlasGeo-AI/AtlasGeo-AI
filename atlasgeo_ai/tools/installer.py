@@ -219,7 +219,6 @@ def _find_spatialite_lib() -> str | None:
             Path("C:/Program Files/OSGeo4W/bin/mod_spatialite.dll"),
             Path("C:/Program Files/OSGeo4W64/bin/mod_spatialite.dll"),
         ]
-        # QGIS installations
         for qgis_dir in Path("C:/Program Files").glob("QGIS *"):
             candidates.append(qgis_dir / "bin" / "mod_spatialite.dll")
         lib_exts = (".dll",)
@@ -1128,41 +1127,6 @@ def install_component(
     return report
 
 
-def _detect_obsidian() -> dict[str, Any]:
-    """Detecta una instalación de Obsidian Desktop (app + config global).
-
-    Multiplataforma: comprueba la ruta del ejecutable en las ubicaciones
-    típicas (Windows: %LOCALAPPDATA%/Obsidian y %ProgramFiles%/Obsidian;
-    macOS: /Applications/Obsidian.app; Linux: AppImage en ~/Applications,
-    snap y flatpak) y el archivo de configuración global obsidian.json
-    (%APPDATA% | ~/Library/Application Support | ~/.config), que se crea la
-    primera vez que Obsidian se ejecuta.
-    """
-    if _is_win():
-        config = Path(os.environ.get("APPDATA", "")) / "obsidian" / "obsidian.json"
-        exes = [
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Obsidian" / "Obsidian.exe",
-            Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Obsidian" / "Obsidian.exe",
-        ]
-    elif sys.platform == "darwin":
-        config = Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json"
-        exes = [Path("/Applications/Obsidian.app/Contents/MacOS/Obsidian")]
-    else:  # Linux
-        config = Path.home() / ".config" / "obsidian" / "obsidian.json"
-        exes = [
-            Path.home() / "Applications" / "Obsidian.AppImage",
-            Path("/snap/obsidian/current/obsidian"),
-            Path("/var/lib/flatpak/app/md.obsidian.Obsidian/current/active/export/bin/obsidian"),
-        ]
-
-    for exe in exes:
-        if exe.is_file():
-            return {"instalado": True, "ruta": str(exe), "origen": "ejecutable"}
-    if config.is_file():
-        return {"instalado": True, "ruta": str(config), "origen": "config"}
-    return {"instalado": False, "ruta": None}
-
-
 def _setup_obsidian(ask: bool = True, yes: bool = False) -> dict[str, Any]:
     """Pide URL y token del plugin Obsidian y los guarda en atlasgeo_config.json."""
     from atlasgeo_ai.tools.config_store import AtlasConfig
@@ -1188,90 +1152,3 @@ def _setup_obsidian(ask: bool = True, yes: bool = False) -> dict[str, Any]:
     config.set_obsidian(url=url, token=token)
     return {"url": url, "token": "configurado"}
 
-
-def install_obsidian_app() -> dict[str, Any]:
-    """Descarga e inicia el instalador de Obsidian Desktop desde GitHub releases.
-
-    Multiplataforma: baja el asset adecuado de la última release de
-    obsidianmd/obsidian-releases (`.exe` Windows, `.dmg` macOS, `.AppImage`
-    Linux) y lo lanza con el comando del SO (os.startfile / open / xdg-open).
-    Devuelve un reporte con estado: instalador_lanzado | descargado |
-    no_soportado | fallo_api | sin_instalador | fallo_descarga.
-    """
-    import json
-    import urllib.request
-
-    if _is_win():
-        ext, launcher = ".exe", "startfile"
-    elif sys.platform == "darwin":
-        ext, launcher = ".dmg", "open"
-    elif sys.platform.startswith("linux"):
-        ext, launcher = ".AppImage", "xdg-open"
-    else:
-        return {"estado": "no_soportado", "detalle": f"SO no soportado: {sys.platform}"}
-
-    api = "https://api.github.com/repos/obsidianmd/obsidian-releases/releases/latest"
-    try:
-        with urllib.request.urlopen(api, timeout=30) as resp:
-            release = json.load(resp)
-    except Exception as exc:  # noqa: BLE001
-        return {"estado": "fallo_api", "detalle": str(exc)}
-
-    tag = release.get("tag_name", "")
-    assets = release.get("assets", [])
-    instalador = next((a for a in assets if a["name"].lower().endswith(ext)), None)
-    if not instalador:
-        return {"estado": "sin_instalador", "release": tag, "ext": ext}
-
-    url = instalador.get("browser_download_url", "")
-    dest = user_home() / "cache" / instalador["name"]
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        urllib.request.urlretrieve(url, dest)  # noqa: S310
-    except Exception as exc:  # noqa: BLE001
-        return {"estado": "fallo_descarga", "detalle": str(exc), "url": url}
-
-    if launcher == "startfile":
-        try:
-            os.startfile(str(dest))  # type: ignore[attr-defined]  # Windows only
-        except OSError:
-            return {"estado": "descargado", "archivo": str(dest), "release": tag}
-        return {"estado": "instalador_lanzado", "archivo": str(dest), "release": tag}
-
-    # Unix: abrir con el launcher del SO (open / xdg-open). En headless solo se descarga.
-    if not shutil.which(launcher):
-        return {"estado": "descargado", "archivo": str(dest), "release": tag}
-    code, _ = _run([launcher, str(dest)])
-    if code != 0:
-        return {"estado": "descargado", "archivo": str(dest), "release": tag}
-    return {"estado": "instalador_lanzado", "archivo": str(dest), "release": tag}
-
-
-def save_obsidian_note(estado: str, release: str = "", exe: str = "") -> dict[str, Any]:
-    """Guarda una nota de instalación de Obsidian en el cerebro BASE y de APRENDIZAJE.
-
-    Escribe `obsidian_instalado.md` en `Memoria/` de ambos cerebros
-    (obsidian/AtlasGeo AI/Memoria y ~/.atlasgeo/brain_learning/memoria).
-    """
-    from datetime import datetime
-
-    from atlasgeo_ai.paths import brain_learning_dir
-    from atlasgeo_ai.tools import knowledge
-
-    knowledge.ensure_brains()
-    note = (
-        "# Obsidian instalado\n\n"
-        f"- Fecha: {datetime.now().isoformat(timespec='seconds')}\n"
-        f"- Estado: {estado}\n"
-        f"- Release: {release or 'n/a'}\n"
-        f"- Instalador: {exe or 'n/a'}\n\n"
-        "Los plugins de Obsidian (markitdown y MCP Connector) deben instalarse "
-        "manualmente desde Community Plugins dentro de Obsidian.\n"
-    )
-    guardados: list[str] = []
-    for memoria in (brain_learning_dir() / "memoria",):
-        memoria.mkdir(parents=True, exist_ok=True)
-        destino = memoria / "obsidian_instalado.md"
-        destino.write_text(note, encoding="utf-8")
-        guardados.append(str(destino))
-    return {"estado": "nota_guardada", "archivos": guardados}

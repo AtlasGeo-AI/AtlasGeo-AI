@@ -27,7 +27,6 @@ from src.setting.logger import get_logger
 # Logging centralizado en ~/.atlasgeo/logs/postgis.log
 log = get_logger("postgis-mcp")
 
-# Inicializar servidor MCP
 mcp = FastMCP("PostGIS-Async-Server")
 
 pool: Optional[asyncpg.Pool] = None
@@ -79,17 +78,6 @@ def _derived_name(prefix: str, *parts: str) -> str:
     """Nombre derivado (indices) recortado a 63 bytes para que coincida con lo que guarda PostgreSQL."""
     raw = "_".join((prefix, *parts))
     return raw.encode("utf-8")[:_MAX_IDENT].decode("utf-8", "ignore")
-
-
-async def _require_table(schema: str, table: str) -> None:
-    """Exige que ``schema.table`` exista (tabla/vista/vista materializada/foreign table)."""
-    ok = await pg_execute(
-        "SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2 LIMIT 1",
-        (schema, table),
-        fetch_mode="val",
-    )
-    if not ok:
-        raise IdentifierError(f"la tabla {schema}.{table} no existe (o no tienes permisos para verla).")
 
 
 async def _require_columns(schema: str, table: str, *columns: str) -> None:

@@ -17,7 +17,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import threading
 import time
 from contextlib import contextmanager
@@ -92,11 +91,6 @@ class ConfigCorruptError(RuntimeError):
         super().__init__(message)
         self.path = str(path) if path else ""
         self.backup = str(backup) if backup else ""
-
-    def user_message(self) -> str:
-        if self.backup:
-            return f"config corrupta ({self.path}), respaldo en {self.backup}"
-        return f"config corrupta ({self.path}): {self.args[0] if self.args else 'no se pudo leer'}"
 
 
 _THREAD_LOCKS: dict[str, threading.RLock] = {}
@@ -487,13 +481,6 @@ class AtlasConfig:
             "token": os.environ.get(token_env, "") if token_env else obs.get("token", ""),
         }
 
-    def get_obsidian_public(self) -> dict[str, Any]:
-        """Vista sin secreto (para UI/API): URL y si hay token, nunca el token."""
-        data = self.load()
-        obs = data["obsidian"]
-        return {"url": obs.get("url", ""),
-                "token_set": bool(obs.get("token") or obs.get("token_env")),
-                "token_env": obs.get("token_env", "")}
 
     @_cfg_locked
     def set_obsidian(self, url: str = "", token: str = "") -> str:
@@ -916,6 +903,3 @@ def sanitize_name(name: str) -> str:
 
     return re.sub(r"[^a-z0-9_]+", "_", name.strip().lower()).strip("_") or "paquete"
 
-
-def has_bin(name: str) -> bool:
-    return shutil.which(name) is not None

@@ -49,7 +49,6 @@ from qgis.PyQt.QtWidgets import (
     QWidgetAction,
 )
 
-# Assets route configuration
 BASE_DIR = Path(__file__).resolve().parent
 PATH_ASSETS = BASE_DIR / "assets"
 
@@ -454,7 +453,6 @@ class QgisMCPServer(QObject):
         registry = QgsApplication.processingRegistry()
         algs = registry.algorithms()
 
-        # Filtrar objetos
         filtrados = [a for a in algs if search.lower() in a.displayName().lower()]
 
         # Devolver un resumen serializable a JSON
@@ -894,7 +892,6 @@ class QgisMCPServer(QObject):
                 # -- Estilos y color --
                 "QgsStyle": QgsStyle,
                 "QColor": QColor,
-                # leodev2p
             }
             # Capture stdout so print() statements are visible to the LLM
             import io
@@ -1014,7 +1011,6 @@ class QgisMCPPlugin:
         port_wa = QWidgetAction(self.iface.mainWindow())
         port_wa.setDefaultWidget(port_widget)
 
-        # Auto-start checkbox
         self.autostart_cb = QCheckBox("Auto-start on startup")
         settings = QgsSettings()
         self.autostart_cb.setChecked(
@@ -1049,11 +1045,9 @@ class QgisMCPPlugin:
         self.iface.addPluginToMenu(_MENU_NAME, self.action)
         self.iface.addPluginToMenu(_MENU_NAME, self.help_action)
 
-        # Restore saved port
         saved_port = settings.value(f"{self.SETTINGS_PREFIX}/port", _PORT, type=int)
         self.port_spin.setValue(saved_port)
 
-        # Auto-start if enabled
         if self.autostart_cb.isChecked():
             self.action.setChecked(True)
             self.toggle_server(True)

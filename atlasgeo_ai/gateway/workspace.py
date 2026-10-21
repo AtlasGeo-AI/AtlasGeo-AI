@@ -315,11 +315,6 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
             "truncated": truncated}
 
 
-async def add_workspace_async(*args: Any, **kwargs: Any) -> dict[str, Any]:
-    """add_workspace en un hilo (el escaneo es bloqueante): para llamadores async."""
-    return await asyncio.to_thread(lambda: add_workspace(*args, **kwargs))
-
-
 def _write_catalog(name: str, root: Path, catalog: dict[str, list[dict[str, Any]]],
                    truncated: bool = False) -> Path:
     """Persiste el catálogo en `.atlasgeo/catalog.json` dentro del workspace."""
@@ -349,11 +344,6 @@ def refresh_workspace(name: str) -> dict[str, Any]:
     _write_catalog(name, root, data, truncated=truncated)
     cfg.update_workspace_counts(name, _counts(data), _now())
     return {"workspace": name, "counts": _counts(data), "truncated": truncated}
-
-
-async def refresh_workspace_async(name: str) -> dict[str, Any]:
-    """refresh_workspace en un hilo (el escaneo es bloqueante): para llamadores async."""
-    return await asyncio.to_thread(refresh_workspace, name)
 
 
 def get_catalog(name: str) -> dict[str, Any]:

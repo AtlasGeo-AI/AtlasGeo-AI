@@ -40,13 +40,6 @@ def _drop_ws_options(state: dict[str, Any]) -> str:
     return f"<select id='drop-workspace'>{opts}</select>"
 
 
-def active_note(active: str) -> str:
-    if not active:
-        return ""
-    return (f"<p class='sub' style='margin-top:6px'>Workspace activo (foco del LLM): "
-            f"<code>{esc(active)}</code>. Se preselecciona aquí.</p>")
-
-
 @view("files", "Archivos", "workspaces", "Archivos",
       "Suelta archivos en tus workspaces y búscalos", order=45)
 def render(state: dict[str, Any]) -> str:

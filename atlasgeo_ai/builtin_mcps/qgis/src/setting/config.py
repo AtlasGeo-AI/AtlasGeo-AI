@@ -45,7 +45,6 @@ def _env_number(name: str, default, cast=int):
         return default
 
 
-# Static constants
 HEADER_STRUCT = struct.Struct(">I")
 
 # Environment Variables (Configurable settings)
