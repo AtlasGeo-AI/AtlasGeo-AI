@@ -22,6 +22,7 @@ from atlasgeo_ai.paths import (
     logs_dir,
     obsidian_vault_dir,
     repo_root,
+    user_home,
 )
 
 
@@ -29,6 +30,8 @@ try:
     from dotenv import load_dotenv
 
     load_dotenv(repo_root() / ".env")
+    # Instalado con `uv tool install`/.whl, repo_root() es site-packages: el .env del usuario vive en su perfil.
+    load_dotenv(user_home() / ".env")
 except ImportError:  # pragma: no cover
     pass
 
