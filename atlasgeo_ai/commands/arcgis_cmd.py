@@ -3,7 +3,7 @@
 # DESCRIPTION: Comandos CLI de ArcGIS Pro (`atlasgeo arcgis ...`): instala/desinstala el add-in
 #   "AtlasGeo AI Bridge" (puente en vivo LLM <-> sesion de Pro) sin que el usuario compile nada y
 #   muestra el estado. Elige la variante del add-in segun el .NET de la version de Pro instalada
-#   (matriz unica en addin/variants.json: Pro 3.1-3.4 net6; Pro 3.5+ net8) y la copia a
+#   (matriz unica en addin/variants.json: Pro 3.1-3.2 net6; Pro 3.3+ net8) y la copia a
 #   Documentos\ArcGIS\AddIns\ArcGISPro.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "resultado de la accion"}
@@ -28,8 +28,8 @@ _FALLBACK_MATRIX = {
     "min_pro": "3.1",
     "bridge_version": "1.5.0",
     "variants": [
-        {"name": "net6", "tfm": "net6.0-windows", "pro_min": "3.1", "pro_max": "3.4", "dotnet": 6},
-        {"name": "net8", "tfm": "net8.0-windows", "pro_min": "3.5", "pro_max": None, "dotnet": 8},
+        {"name": "net6", "tfm": "net6.0-windows", "pro_min": "3.1", "pro_max": "3.2", "dotnet": 6},
+        {"name": "net8", "tfm": "net8.0-windows", "pro_min": "3.3", "pro_max": None, "dotnet": 8},
     ],
 }
 
@@ -69,7 +69,7 @@ def pro_version() -> tuple[int, ...] | None:
 
 
 def variant_for(version: tuple[int, ...]) -> str:
-    """Variante segun la matriz de variants.json: Pro 3.1-3.4 corre sobre .NET 6; Pro 3.5+ sobre .NET 8."""
+    """Variante segun la matriz de variants.json: Pro 3.1-3.2 corre sobre .NET 6; Pro 3.3+ sobre .NET 8."""
     variants = sorted(_MATRIX["variants"], key=lambda v: _version_tuple(v.get("pro_min")))
     chosen = variants[0]
     for v in variants:

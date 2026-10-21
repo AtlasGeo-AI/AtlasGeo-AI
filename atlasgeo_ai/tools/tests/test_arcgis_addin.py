@@ -36,7 +36,7 @@ def carpetas(tmp_path, monkeypatch):
     return tmp_path
 
 
-@pytest.mark.parametrize("version,variant", [((3, 1, 0), "net6"), ((3, 2, 4), "net6"), ((3, 4, 9), "net6"), ((3, 5, 0), "net8"), ((3, 6, 1), "net8")])
+@pytest.mark.parametrize("version,variant", [((3, 1, 0), "net6"), ((3, 2, 4), "net6"), ((3, 3, 0), "net8"), ((3, 4, 9), "net8"), ((3, 6, 1), "net8")])
 def test_la_variante_depende_del_net_de_pro(version, variant):
     assert arcgis_cmd.variant_for(version) == variant
 

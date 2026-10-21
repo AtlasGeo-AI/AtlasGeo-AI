@@ -793,8 +793,19 @@ def _write_env_var(env_path: Path, key: str, value: str) -> None:
     env_path.write_text(eol.join(lineas) + eol, encoding="utf-8", newline="")
 
 
+def _install_arcgis_addin() -> dict[str, Any]:
+    """Instala el add-in del puente en vivo (variante segun la version de Pro). Nunca lanza: es un extra
+    del paso de ArcGIS; si falla, `atlasgeo arcgis install-addin` da el motivo y permite reintentar."""
+    try:
+        from atlasgeo_ai.commands import arcgis_cmd
+
+        return arcgis_cmd.install()
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
 def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
-    """Detecta (si no se pasa `python_path`) y configura ARCPY_PYTHON_PATH en .env."""
+    """Detecta (si no se pasa `python_path`) y configura ARCPY_PYTHON_PATH en .env; instala tambien el add-in."""
     if python_path is None:
         det = _detect_arcgis_pro()
         if not det.get("instalado"):
@@ -825,11 +836,17 @@ def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
             "intérprete (verifica que ArcGIS Pro tenga una licencia activada)."
         )
     )
+    addin = _install_arcgis_addin() if _is_win() else {"ok": False, "error": "solo Windows"}
+    if addin.get("ok"):
+        mensaje += " Add-in del puente en vivo instalado: reinicia ArcGIS Pro para activarlo."
+    else:
+        mensaje += f" Add-in NO instalado ({addin.get('error')}); reintenta con `atlasgeo arcgis install-addin`."
     return {
         "instalado": True,
         "python_path": str(python_path),
         "arcpy_importable": arcpy_importable,
         "env_file": str(env_path),
+        "addin": addin,
         "mensaje": mensaje,
     }
 
