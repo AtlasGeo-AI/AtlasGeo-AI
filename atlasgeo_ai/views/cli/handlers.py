@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import sys
 from pathlib import Path
@@ -703,6 +704,36 @@ def _gateway_relay_pids() -> list[int]:
     return [p for p in out if p != me]
 
 
+def _install_procs_pids() -> list[int]:
+    """PIDs de TODO proceso que corre desde esta instalacion (daemon, relays y backends, tambien los huerfanos
+    cuyo padre ya murio), sin esta CLI ni sus ancestros (el .exe lanzador). Se reconocen por vivir bajo
+    ``sys.prefix``; son los que bloquean la carpeta al desinstalar/actualizar. Vacio si no se puede listar."""
+    import os
+    import subprocess
+    import sys
+
+    prefix = os.path.normcase(os.path.abspath(sys.prefix))
+    me = os.getpid()
+    try:
+        if os.name == "nt":
+            script = (
+                "$p=@{};Get-CimInstance Win32_Process|%{$p[[int]$_.ProcessId]=$_};"
+                "$keep=@{};$c=" + str(me) + ";while($c -and $p.ContainsKey($c) -and -not $keep.ContainsKey($c))"
+                "{$keep[$c]=1;$c=[int]$p[$c].ParentProcessId};"
+                "$p.Values|?{-not $keep.ContainsKey([int]$_.ProcessId) -and (($_.ExecutablePath+' '+$_.CommandLine).ToLower()"
+                ".Contains($env:ATLAS_PREFIX))}|%{$_.ProcessId}"
+            )
+            res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                 capture_output=True, text=True, timeout=60, check=False,
+                                 env={**os.environ, "ATLAS_PREFIX": prefix.lower()})
+            return [int(x) for x in res.stdout.split() if x.isdigit() and int(x) != me]
+        res = subprocess.run(["pgrep", "-f", prefix], capture_output=True, text=True, timeout=15, check=False)
+        ppid = os.getppid()
+        return [int(x) for x in res.stdout.split() if x.isdigit() and int(x) not in (me, ppid)]
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 def _kill_tree(pid: int) -> bool:
     import os
     import subprocess
@@ -734,17 +765,50 @@ def _cmd_gateway_stop(args) -> None:
                 "Usa 'atlasgeo gateway stop --all' para cerrarlos tambien."))
             print()
         return
-    pids = _gateway_relay_pids()
+    pids = list(dict.fromkeys(_gateway_relay_pids() + _install_procs_pids()))
     if not pids:
         print(ux.ok("No quedan procesos atlasgeo-gateway."))
         print()
         return
     for pid in pids:
         if _kill_tree(pid):
-            print(ux.ok(f"atlasgeo-gateway pid={pid}: cerrado (con sus backends)."))
-        else:
-            print(ux.err(f"atlasgeo-gateway pid={pid}: no se pudo cerrar."))
+            print(ux.ok(f"pid={pid}: cerrado (con sus backends)."))
+        elif pid in _install_procs_pids() or pid in _gateway_relay_pids():
+            print(ux.err(f"pid={pid}: no se pudo cerrar."))
     print(ux.dim("  Tu cliente LLM los relanzará al reiniciar su MCP o abrir una ventana nueva."))
+    print()
+
+
+def _cmd_uninstall(_args) -> None:
+    """Quita AtlasGeo de los clientes LLM, cierra daemon, gateways y backends y desinstala el paquete con ``uv tool uninstall``.
+    La desinstalacion corre desacoplada tras salir esta CLI: en Windows no se puede borrar un .exe en uso."""
+    import os
+    import subprocess
+    import sys
+    import time
+
+    ux.enable_ansi()
+    _cmd_setup(argparse.Namespace(action=None, remove=True, all=True, client=None, target=None))
+    _cmd_gateway_stop(argparse.Namespace(all=True))
+    for _ in range(10):                      # los backends tardan un instante en soltar los archivos
+        if not _install_procs_pids():
+            break
+        for pid in _install_procs_pids():
+            _kill_tree(pid)
+        time.sleep(0.5)
+    parts = {x.lower() for x in Path(sys.prefix).parts}
+    if not shutil.which("uv") or not {"uv", "tools"} <= parts:
+        print(ux.warn("Procesos cerrados. Esta instalación no es de 'uv tool': desinstala con el mismo gestor "
+                      "con que la instalaste (p. ej. 'pip uninstall atlasgeo-ai')."))
+        print()
+        return
+    cmd = ("ping -n 3 127.0.0.1 >nul & uv tool uninstall atlasgeo-ai" if os.name == "nt"
+           else "sleep 2; uv tool uninstall atlasgeo-ai")
+    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
+    subprocess.Popen(cmd, shell=True, creationflags=flags, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    print(ux.ok("Desinstalando atlasgeo-ai en segundo plano. Tu perfil (~/.atlasgeo: cerebro, workspaces) "
+                "se conserva; borra esa carpeta a mano si lo quieres quitar también."))
     print()
 
 

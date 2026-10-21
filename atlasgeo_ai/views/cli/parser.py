@@ -361,6 +361,8 @@ def build_parser() -> argparse.ArgumentParser:
     gw_sub.add_parser("restart", help="Reinicia el daemon compartido (stop + start)")
     gw_sub.add_parser("reload", help="Recarga en caliente MCPs/config del daemon sin cortar las ventanas conectadas")
 
+    sub.add_parser("uninstall", help="Quita AtlasGeo de los clientes LLM, cierra el gateway y sus procesos y desinstala atlasgeo-ai (uv tool)")
+
     return p
 
 

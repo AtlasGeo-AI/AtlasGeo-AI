@@ -31,6 +31,7 @@ from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_detect,
     _cmd_doctor,
     _cmd_gateway,
+    _cmd_uninstall,
     _cmd_capabilities,
     _cmd_graphify,
     _cmd_ingest,
@@ -83,6 +84,7 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "memory": _cmd_memory,
         "doctor": _cmd_doctor,
         "gateway": _cmd_gateway,
+        "uninstall": _cmd_uninstall,
         "ingest": _cmd_ingest,
         "capabilities": _cmd_capabilities,
     }
