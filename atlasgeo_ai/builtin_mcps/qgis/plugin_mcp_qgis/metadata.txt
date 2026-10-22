@@ -1,7 +1,8 @@
 [general]
-name=QGIS MCP Server
+name=AtlasGeo MCP QGIS
 qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
+
 description=Conecta QGIS con LLMs (Claude, Antigravity, Codex, Opencode) usando Model Context Protocol (MCP).
 about=Plugin que expone la arquitectura y operaciones de QGIS a la IA a traves de un
     socket asincrono integrado con FastMCP. Permite la ejecucion de codigo al vuelo,
@@ -15,7 +16,7 @@ about=Plugin que expone la arquitectura y operaciones de QGIS a la IA a traves d
     - Modo Evaluacion 'Execute Code' global.
     - Interfaz nativa TCP en puerto 9876 con ping de vida.
     
-version=0.1.0
+version=0.2.0
 author=LeoDev2p
 email=whoamy0608@gmail.com
 tags=mcp,ai,claude,antigravity,llm,automation,socket,remote,gis
@@ -24,7 +25,7 @@ tracker=https://github.com/LeoDev2p/mcp_qgis/issues
 repository=https://github.com/LeoDev2p/mcp_qgis
 license=MIT
 category=Plugins
-icon=assets/icons/icon.ico
+icon=assets/icons/atlasgeo.svg
 experimental=False
 deprecated=False
 changelog=0.1.0 : Version de Lanzamiento (v0.1.0)

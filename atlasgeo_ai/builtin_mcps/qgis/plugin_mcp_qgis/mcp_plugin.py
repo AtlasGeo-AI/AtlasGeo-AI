@@ -32,15 +32,27 @@ from qgis.core import (
     QgsSymbol,
     QgsVectorLayer,
 )
-from qgis.PyQt.QtCore import QObject, Qt, QUrl
-from qgis.PyQt.QtGui import QColor, QDesktopServices, QIcon
+from qgis.PyQt.QtCore import QObject, Qt, QTimer, QUrl
+from qgis.PyQt.QtGui import (
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+)
 from qgis.PyQt.QtNetwork import QHostAddress, QTcpServer
+from qgis.PyQt.QtSvg import QSvgRenderer
 from qgis.PyQt.QtWidgets import (
     QAction,
     QCheckBox,
     QDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMenu,
     QSpinBox,
     QToolButton,
@@ -48,6 +60,11 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
     QWidgetAction,
 )
+
+try:  # Qt6: QShortcut vive en QtGui; Qt5: en QtWidgets
+    from qgis.PyQt.QtGui import QShortcut
+except ImportError:
+    from qgis.PyQt.QtWidgets import QShortcut
 
 BASE_DIR = Path(__file__).resolve().parent
 PATH_ASSETS = BASE_DIR / "assets"
@@ -57,7 +74,7 @@ _PORT = 9876
 _RECV_CHUNK_SIZE = 65536
 _MAX_MESSAGE_SIZE = 10 * 1024 * 1024  # 10 MB
 _HEADER_STRUCT = struct.Struct(">I")
-_MENU_NAME = "QGIS MCP Server"
+_MENU_NAME = "AtlasGeo MCP QGIS"
 _TRACEBACK_CHARS = 1500
 
 
@@ -75,7 +92,12 @@ def _profile_dir() -> Path:
 
 def _auth_enabled() -> bool:
     """QGIS_MCP_AUTH=0 desactiva el handshake (solo depuracion)."""
-    return os.environ.get("QGIS_MCP_AUTH", "1").strip().lower() not in ("0", "false", "no", "off")
+    return os.environ.get("QGIS_MCP_AUTH", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
 
 
 def _load_or_create_token() -> str:
@@ -105,7 +127,9 @@ def _write_port_file(port: int) -> None:
     try:
         path = _profile_dir() / "qgis_mcp.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"port": int(port), "pid": os.getpid()}), encoding="utf-8")
+        path.write_text(
+            json.dumps({"port": int(port), "pid": os.getpid()}), encoding="utf-8"
+        )
     except OSError:
         pass
 
@@ -137,6 +161,7 @@ def _enum_value(value):
         return int(value)
     except (TypeError, ValueError):
         return getattr(value, "name", None) or str(value)
+
 
 # ---------- Message levels -----------------------
 try:
@@ -177,6 +202,7 @@ _DEFERRED = object()  # sentinela: el handler respondera mas tarde
 _MAX_WKT_CHARS = 20000
 _MAX_UNAUTH_SIZE = 64 * 1024  # un cliente sin autenticar solo puede enviar el handshake
 
+
 class QgisMCPServer(QObject):
     """Server class to handle network connections and execute QGIS commands natively with Qt."""
 
@@ -192,8 +218,12 @@ class QgisMCPServer(QObject):
         self.server = None
         self.clients = {}
         self.authed = set()
-        self._jobs = {}          # socket -> [QgsProcessingFeedback] en curso (se cancelan al desconectar)
-        self._active_runs = {}   # id(task) -> (task, context, feedback): evita que el GC los libere
+        self._jobs = (
+            {}
+        )  # socket -> [QgsProcessingFeedback] en curso (se cancelan al desconectar)
+        self._active_runs = (
+            {}
+        )  # id(task) -> (task, context, feedback): evita que el GC los libere
         self.auth_required = _auth_enabled()
         self.token = _load_or_create_token() if self.auth_required else ""
 
@@ -204,7 +234,9 @@ class QgisMCPServer(QObject):
             supplied.encode("utf-8"), self.token.encode("utf-8")
         ):
             self.authed.add(client_sock)
-            self._send_response(client_sock, {"status": "success", "result": {"authenticated": True}})
+            self._send_response(
+                client_sock, {"status": "success", "result": {"authenticated": True}}
+            )
             return True
         QgsMessageLog.logMessage(
             "Conexion rechazada: falta o es invalido el token de autenticacion (QGIS_MCP_AUTH=0 lo desactiva)",
@@ -274,9 +306,17 @@ class QgisMCPServer(QObject):
 
         buf = self.clients.get(client_sock, b"") + data_bytes
 
-        if self.auth_required and client_sock not in self.authed and len(buf) > _MAX_UNAUTH_SIZE:
+        if (
+            self.auth_required
+            and client_sock not in self.authed
+            and len(buf) > _MAX_UNAUTH_SIZE
+        ):
             # Sin autenticar solo cabe el handshake ({"auth": token}): nada de bufferes enormes.
-            QgsMessageLog.logMessage("Mensaje demasiado grande antes de autenticar", self.LOG_TAG, MSG_WARNING)
+            QgsMessageLog.logMessage(
+                "Mensaje demasiado grande antes de autenticar",
+                self.LOG_TAG,
+                MSG_WARNING,
+            )
             self.clients[client_sock] = b""
             client_sock.disconnectFromHost()
             return
@@ -319,9 +359,16 @@ class QgisMCPServer(QObject):
                     self.clients[client_sock] = b""
                     return
                 continue
-            if isinstance(command, dict) and "auth" in command and "type" not in command:
+            if (
+                isinstance(command, dict)
+                and "auth" in command
+                and "type" not in command
+            ):
                 # Cliente con handshake y autenticacion desactivada: se acepta sin validar.
-                self._send_response(client_sock, {"status": "success", "result": {"authenticated": True}})
+                self._send_response(
+                    client_sock,
+                    {"status": "success", "result": {"authenticated": True}},
+                )
                 continue
 
             # Process command (None = el handler responde despues, p. ej. run_processing en segundo plano)
@@ -362,8 +409,13 @@ class QgisMCPServer(QObject):
                         f"Executing: {cmd_type}", self.LOG_TAG, MSG_INFO
                     )
                     if cmd_type == "run_processing" and client_sock is not None:
-                        params = {**params, "_reply": lambda resp, sock=client_sock: self._reply_later(sock, resp),
-                                  "_client": client_sock}
+                        params = {
+                            **params,
+                            "_reply": lambda resp, sock=client_sock: self._reply_later(
+                                sock, resp
+                            ),
+                            "_client": client_sock,
+                        }
                     result = handler(**params)
                     if result is _DEFERRED:
                         return None
@@ -397,7 +449,9 @@ class QgisMCPServer(QObject):
         """Send length-prefixed JSON natively via QTcpSocket."""
         try:
             resp_bytes = json.dumps(response, default=str).encode("utf-8")
-        except Exception as e:  # noqa: BLE001 - un resultado raro no debe dejar al cliente esperando
+        except (
+            Exception
+        ) as e:  # noqa: BLE001 - un resultado raro no debe dejar al cliente esperando
             QgsMessageLog.logMessage(
                 f"Respuesta no serializable: {e!s}", self.LOG_TAG, MSG_CRITICAL
             )
@@ -486,7 +540,14 @@ class QgisMCPServer(QObject):
 
         return detalles
 
-    def run_processing(self, algorithm: str, parameter: dict = None, _reply=None, _client=None, **kwargs):
+    def run_processing(
+        self,
+        algorithm: str,
+        parameter: dict = None,
+        _reply=None,
+        _client=None,
+        **kwargs,
+    ):
         """Run a QGIS Processing algorithm.
 
         Con cliente socket se ejecuta en un QgsProcessingAlgRunnerTask (hilo de fondo: la UI de QGIS
@@ -526,7 +587,11 @@ class QgisMCPServer(QObject):
 
         task = QgsProcessingAlgRunnerTask(alg, params, context, feedback)
         key = id(task)
-        self._active_runs[key] = (task, context, feedback)  # mantener vivos hasta terminar
+        self._active_runs[key] = (
+            task,
+            context,
+            feedback,
+        )  # mantener vivos hasta terminar
         self._jobs.setdefault(_client, []).append(feedback)
 
         def _done(successful, results=None):
@@ -540,21 +605,32 @@ class QgisMCPServer(QObject):
                     self._jobs.pop(_client, None)
             try:
                 if successful:
-                    resp = {"status": "success", "result": {
-                        "algorithm": algorithm,
-                        "output": {k: str(v) for k, v in dict(results or {}).items()},
-                    }}
+                    resp = {
+                        "status": "success",
+                        "result": {
+                            "algorithm": algorithm,
+                            "output": {
+                                k: str(v) for k, v in dict(results or {}).items()
+                            },
+                        },
+                    }
                 else:
                     detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
-                    resp = {"status": "error", "message": "Processing error: algorithm failed"
-                            + (f" | log: {detail}" if detail else "")}
+                    resp = {
+                        "status": "error",
+                        "message": "Processing error: algorithm failed"
+                        + (f" | log: {detail}" if detail else ""),
+                    }
             except Exception as exc:  # noqa: BLE001
                 resp = {"status": "error", "message": f"Processing error: {exc!s}"}
             try:
                 _reply(resp)
             except Exception as exc:  # noqa: BLE001
-                QgsMessageLog.logMessage(f"No se pudo responder run_processing: {exc!s}",
-                                         self.LOG_TAG, MSG_WARNING)
+                QgsMessageLog.logMessage(
+                    f"No se pudo responder run_processing: {exc!s}",
+                    self.LOG_TAG,
+                    MSG_WARNING,
+                )
 
         try:
             task.executed.connect(_done)
@@ -577,7 +653,9 @@ class QgisMCPServer(QObject):
             except ImportError:
                 import processing
             try:
-                results = processing.run(algorithm, params, context=context, feedback=feedback)
+                results = processing.run(
+                    algorithm, params, context=context, feedback=feedback
+                )
             except Exception as exc:  # noqa: BLE001
                 detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
                 raise Exception(f"{exc}" + (f" | log: {detail}" if detail else ""))
@@ -601,10 +679,16 @@ class QgisMCPServer(QObject):
                 {
                     "name": layer.name(),
                     "id": layer.id(),
-                    "type": "Vector" if is_vector else (
-                        "Raster" if isinstance(layer, QgsRasterLayer) else "Other"
+                    "type": (
+                        "Vector"
+                        if is_vector
+                        else (
+                            "Raster" if isinstance(layer, QgsRasterLayer) else "Other"
+                        )
                     ),
-                    "geometry": _enum_value(layer.geometryType()) if is_vector else "N/A",
+                    "geometry": (
+                        _enum_value(layer.geometryType()) if is_vector else "N/A"
+                    ),
                     "source": layer.source(),
                     "fields": fields,
                     "crs": layer.crs().authid(),
@@ -621,8 +705,30 @@ class QgisMCPServer(QObject):
 
         # Detectar si es raster o vector por extensión; si no se reconoce, se prueba raster y luego vector.
         ext = os.path.splitext(path)[1].lower()
-        raster_ext = {".tif", ".tiff", ".asc", ".img", ".vrt", ".dat", ".jp2", ".nc", ".hgt", ".bil", ".envi"}
-        vector_ext = {".shp", ".gpkg", ".geojson", ".json", ".kml", ".csv", ".sqlite", ".gml", ".dxf"}
+        raster_ext = {
+            ".tif",
+            ".tiff",
+            ".asc",
+            ".img",
+            ".vrt",
+            ".dat",
+            ".jp2",
+            ".nc",
+            ".hgt",
+            ".bil",
+            ".envi",
+        }
+        vector_ext = {
+            ".shp",
+            ".gpkg",
+            ".geojson",
+            ".json",
+            ".kml",
+            ".csv",
+            ".sqlite",
+            ".gml",
+            ".dxf",
+        }
         layer = None
         if ext in vector_ext:
             layer = QgsVectorLayer(path, name, "ogr")
@@ -664,7 +770,9 @@ class QgisMCPServer(QObject):
         # Solo archivos de proyecto: no se puede usar para sobrescribir un archivo cualquiera.
         ext = os.path.splitext(str(path))[1].lower()
         if ext not in (".qgz", ".qgs"):
-            return {"error": f"save_project solo guarda proyectos .qgz o .qgs (recibido: '{ext}')"}
+            return {
+                "error": f"save_project solo guarda proyectos .qgz o .qgs (recibido: '{ext}')"
+            }
 
         directory = os.path.dirname(path)
         if directory and not os.path.exists(directory):
@@ -702,7 +810,9 @@ class QgisMCPServer(QObject):
         The server asks the user first; the plugin also requires `confirm` to be literally True.
         """
         if confirm is not True:
-            return {"error": "delete_file requires confirm=true (explicit confirmation)"}
+            return {
+                "error": "delete_file requires confirm=true (explicit confirmation)"
+            }
 
         allowed_ext = {".qgz", ".qgs"}
         ext = os.path.splitext(path)[1].lower()
@@ -964,6 +1074,110 @@ class QgisMCPServer(QObject):
         ]
 
 
+# ---------- UI: iconos de estado y paleta de comandos ----------
+_STATE_OFF, _STATE_IDLE, _STATE_LIVE = "off", "idle", "live"
+_STATE_COLORS = {
+    _STATE_OFF: "#e5484d",  # detenido
+    _STATE_IDLE: "#f2b255",  # escuchando, sin clientes
+    _STATE_LIVE: "#30a46c",  # escuchando con clientes conectados
+}
+_STATE_LABELS = {
+    _STATE_OFF: "Detenido",
+    _STATE_IDLE: "Escuchando",
+    _STATE_LIVE: "Conectado",
+}
+_SHORTCUT = "Ctrl+Alt+K"  # Ctrl+K ya es el buscador (locator) de QGIS
+
+
+def _state_icon(state: str, size: int = 64) -> QIcon:
+    """Logo de AtlasGeo con una insignia de color segun el estado del servidor."""
+    pix = QPixmap(size, size)
+    pix.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    QSvgRenderer(str(PATH_ASSETS / "icons" / "atlasgeo.svg")).render(painter)
+    d = size * 0.38
+    painter.setBrush(QColor(_STATE_COLORS[state]))
+    painter.setPen(QColor("#ffffff"))
+    painter.drawEllipse(int(size - d - 1), int(size - d - 1), int(d), int(d))
+    painter.end()
+    return QIcon(pix)
+
+
+class _CommandPalette(QDialog):
+    """Ventana flotante centrada (estilo Ctrl+K): filtra y ejecuta comandos del plugin."""
+
+    def __init__(self, parent, commands):
+        super().__init__(
+            parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint
+        )
+        self._commands = commands  # [(titulo, callable)]
+        self.setMinimumWidth(460)
+        self.setStyleSheet(
+            "QDialog{border:1px solid #4f46e5;border-radius:10px;}"
+            "QLineEdit{font-size:14px;padding:8px;border:none;"
+            "border-bottom:1px solid palette(mid);}"
+            "QListWidget{border:none;font-size:13px;}"
+            "QListWidget::item{padding:7px 10px;}"
+            "QListWidget::item:selected{background:#4f46e5;color:white;}"
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 6)
+        layout.setSpacing(0)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar comando…  (Enter ejecuta, Esc cierra)")
+        self.search.textChanged.connect(self._filter)
+        self.search.returnPressed.connect(self._run_current)
+        self.search.installEventFilter(self)
+        layout.addWidget(self.search)
+        self.listing = QListWidget()
+        self.listing.itemActivated.connect(lambda _item: self._run_current())
+        layout.addWidget(self.listing)
+        self._filter("")
+
+    def _filter(self, text):
+        self.listing.clear()
+        needle = text.strip().lower()
+        for title, fn in self._commands():
+            if needle in title.lower():
+                item = QListWidgetItem(title)
+                item.setData(Qt.ItemDataRole.UserRole, fn)
+                self.listing.addItem(item)
+        if self.listing.count():
+            self.listing.setCurrentRow(0)
+        self.listing.setFixedHeight(max(1, min(self.listing.count(), 6)) * 34 + 4)
+        self.adjustSize()
+
+    def _run_current(self):
+        item = self.listing.currentItem()
+        if item is None:
+            return
+        fn = item.data(Qt.ItemDataRole.UserRole)
+        self.accept()
+        fn()
+
+    def eventFilter(self, obj, event):
+        if obj is self.search and event.type() == event.Type.KeyPress:
+            step = {Qt.Key.Key_Down: 1, Qt.Key.Key_Up: -1}.get(event.key())
+            if step:
+                row = self.listing.currentRow() + step
+                self.listing.setCurrentRow(max(0, min(row, self.listing.count() - 1)))
+                return True
+        return super().eventFilter(obj, event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        parent = self.parentWidget()
+        if parent is not None:
+            geo = parent.geometry()
+            self.move(
+                geo.center().x() - self.width() // 2,
+                geo.top() + geo.height() // 4,
+            )
+        self.search.clear()
+        self.search.setFocus()
+
+
 class QgisMCPPlugin:
     """Main plugin class for QGIS MCP"""
 
@@ -978,11 +1192,89 @@ class QgisMCPPlugin:
         self.help_action = None
         self.tool_button = None
         self._toolbar_action = None
+        self.status_label = None
+        self._status_timer = None
+        self._shortcut = None
+        self._palette = None
 
     def _logo_icon(self):
-        """Load the MCP logo from the plugin directory."""
-        icon_path = f"{PATH_ASSETS}/icons/icono.png"
-        return QIcon(icon_path)
+        """Logo de AtlasGeo con insignia roja (servidor detenido)."""
+        return _state_icon(_STATE_OFF)
+
+    def _state(self) -> str:
+        if not self.server or not self.server.running:
+            return _STATE_OFF
+        return _STATE_LIVE if self.server.clients else _STATE_IDLE
+
+    def _refresh_status(self):
+        """Actualiza icono, tooltip y la barra de estado inferior de QGIS."""
+        state = self._state()
+        n = len(self.server.clients) if self.server else 0
+        port = self.server.port if self.server else self.port_spin.value()
+        if state == _STATE_OFF:
+            text = f"MCP detenido  ·  puerto {port}"
+            tip = f"MCP detenido — {_SHORTCUT} o clic para iniciar"
+        else:
+            text = f"MCP :{port}  ·  {n} cliente{'s' if n != 1 else ''}"
+            tip = f"MCP {_STATE_LABELS[state].lower()} en :{port} — {n} cliente(s)"
+        if self.action:
+            self.action.setIcon(_state_icon(state))
+            self.action.setToolTip(tip)
+        if self.status_label:
+            color = _STATE_COLORS[state]
+            self.status_label.setText(f'<span style="color:{color}">●</span> {text}')
+            self.status_label.setToolTip(tip)
+
+    def _palette_commands(self):
+        running = self._state() != _STATE_OFF
+        cmds = [
+            (
+                "Detener servidor MCP" if running else "Iniciar servidor MCP",
+                self._palette_toggle,
+            ),
+            (f"Cambiar puerto (actual {self.port_spin.value()})", self._palette_port),
+            (
+                (
+                    "Desactivar auto-inicio"
+                    if self.autostart_cb.isChecked()
+                    else "Activar auto-inicio"
+                ),
+                lambda: self.autostart_cb.setChecked(not self.autostart_cb.isChecked()),
+            ),
+            ("Ayuda / instalar servidor MCP", self._show_help),
+        ]
+        return cmds
+
+    def _palette_toggle(self):
+        self.action.setChecked(not self.action.isChecked())
+        self.toggle_server(self.action.isChecked())
+
+    def _palette_port(self):
+        if self.server:
+            self.iface.messageBar().pushWarning(
+                "QGIS MCP", "Detén el servidor para cambiar el puerto."
+            )
+            return
+        port, ok = QInputDialog.getInt(
+            self.iface.mainWindow(),
+            "Puerto MCP",
+            "Puerto:",
+            self.port_spin.value(),
+            1024,
+            65535,
+        )
+        if ok:
+            self.port_spin.setValue(port)
+            self._refresh_status()
+
+    def _open_palette(self):
+        if self._palette is None:
+            self._palette = _CommandPalette(
+                self.iface.mainWindow(), self._palette_commands
+            )
+        self._palette._filter("")
+        self._palette.show()
+        self._palette.raise_()
 
     def initGui(self):
         toolbar = self.iface.pluginToolBar()
@@ -1048,6 +1340,21 @@ class QgisMCPPlugin:
         saved_port = settings.value(f"{self.SETTINGS_PREFIX}/port", _PORT, type=int)
         self.port_spin.setValue(saved_port)
 
+        # Estado permanente en la barra inferior de QGIS (puerto + clientes)
+        self.status_label = QLabel()
+        self.status_label.setTextFormat(Qt.TextFormat.RichText)
+        self.status_label.setContentsMargins(8, 0, 8, 0)
+        self.iface.mainWindow().statusBar().addPermanentWidget(self.status_label)
+        self._status_timer = QTimer()
+        self._status_timer.setInterval(1000)
+        self._status_timer.timeout.connect(self._refresh_status)
+        self._status_timer.start()
+
+        self._shortcut = QShortcut(QKeySequence(_SHORTCUT), self.iface.mainWindow())
+        self._shortcut.activated.connect(self._open_palette)
+        self.port_spin.valueChanged.connect(lambda _v: self._refresh_status())
+        self._refresh_status()
+
         if self.autostart_cb.isChecked():
             self.action.setChecked(True)
             self.toggle_server(True)
@@ -1061,9 +1368,8 @@ class QgisMCPPlugin:
         QgsSettings().setValue(f"{self.SETTINGS_PREFIX}/port", port)
 
     def _green_logo_icon(self):
-        """Load the green MCP logo for active state."""
-        icon_path = f"{PATH_ASSETS}/icons/icono.png"
-        return QIcon(icon_path)
+        """Logo de AtlasGeo con insignia verde (servidor activo)."""
+        return _state_icon(_STATE_LIVE)
 
     def _show_help(self):
         """Show help dialog with MCP server installation instructions."""
@@ -1113,6 +1419,7 @@ class QgisMCPPlugin:
             else:
                 self.server = None
                 self.action.setChecked(False)
+            self._refresh_status()
         else:
             if self.server:
                 self.server.stop()
@@ -1121,8 +1428,23 @@ class QgisMCPPlugin:
             self.action.setText("Run MCP Server")
             self.action.setToolTip("Start MCP Server")
             self.port_spin.setEnabled(True)
+            self._refresh_status()
 
     def unload(self):
+        if self._status_timer:
+            self._status_timer.stop()
+            self._status_timer = None
+        if self._shortcut:
+            self._shortcut.setEnabled(False)
+            self._shortcut.deleteLater()
+            self._shortcut = None
+        if self._palette:
+            self._palette.deleteLater()
+            self._palette = None
+        if self.status_label:
+            self.iface.mainWindow().statusBar().removeWidget(self.status_label)
+            self.status_label.deleteLater()
+            self.status_label = None
         if self.server:
             self.server.stop()
             self.server = None

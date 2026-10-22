@@ -601,16 +601,29 @@ def _detect_qgis_profile_dirs() -> list[Path]:
     else:  # Linux / *BSD
         root = Path.home() / ".local" / "share" / "QGIS"
 
+    # QGIS_CUSTOM_CONFIG_PATH (OSGeo4W/portables) apunta a una carpeta que contiene `profiles/`.
+    bases = [root / major / "profiles" for major in ("QGIS3", "QGIS4")]
+    custom = os.environ.get("QGIS_CUSTOM_CONFIG_PATH")
+    if custom:
+        bases.append(Path(custom) / "profiles")
+
     result: list[Path] = []
-    for major in ("QGIS3", "QGIS4"):
-        base = root / major / "profiles"
+    for base in bases:
         if not base.is_dir():
             continue
         perfiles = [p for p in base.iterdir() if p.is_dir()]
         if not perfiles:
             continue
-        default = next((p for p in perfiles if p.name == "default"), None)
-        result += [default] if default else perfiles
+        # Prefiere el perfil que QGIS uso por ultima vez (profiles.ini), luego "default".
+        elegido = None
+        ini = base / "profiles.ini"
+        if ini.is_file():
+            for linea in ini.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if linea.strip().lower().startswith("lastprofile="):
+                    nombre = linea.split("=", 1)[1].strip()
+                    elegido = next((p for p in perfiles if p.name == nombre), None)
+        elegido = elegido or next((p for p in perfiles if p.name == "default"), None)
+        result += [elegido] if elegido else perfiles
     return result
 
 
@@ -663,7 +676,7 @@ def _install_qgis_plugin(yes: bool = False) -> dict[str, Any]:
     mensaje = (
         f"Plugin copiado a {len(destinos)} perfil(es) de QGIS. Ahora abre QGIS y "
         "actívalo en Complementos > Administrar e instalar complementos > "
-        "pestaña 'Instalados' > marca la casilla del plugin AtlasGeo AI MCP."
+        "pestaña 'Instalados' > marca la casilla del plugin AtlasGeo MCP QGIS."
     )
     if errores:
         mensaje += f" (fallos parciales: {'; '.join(errores)})"
