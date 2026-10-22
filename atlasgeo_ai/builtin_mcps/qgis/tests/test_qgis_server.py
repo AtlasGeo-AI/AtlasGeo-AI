@@ -573,10 +573,12 @@ def _plugin(monkeypatch):
             return m
 
     names = ["qgis", "qgis.core", "qgis.PyQt", "qgis.PyQt.QtCore", "qgis.PyQt.QtGui", "qgis.PyQt.QtNetwork",
-             "qgis.PyQt.QtWidgets"]
+             "qgis.PyQt.QtWidgets", "qgis.PyQt.QtSvg"]
     for n in names:
         monkeypatch.setitem(sys.modules, n, Stub(n))
     sys.modules["qgis.PyQt.QtCore"].QObject = type("QObject", (), {"__init__": lambda self, *a, **k: None})
+    # El plugin define una clase que hereda de QDialog: debe ser una clase real, no un MagicMock.
+    sys.modules["qgis.PyQt.QtWidgets"].QDialog = type("QDialog", (), {"__init__": lambda self, *a, **k: None})
     spec = importlib.util.spec_from_file_location(
         "mcp_plugin_under_test", QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py")
     mod = importlib.util.module_from_spec(spec)
