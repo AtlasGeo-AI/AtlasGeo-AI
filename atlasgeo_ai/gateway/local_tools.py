@@ -32,6 +32,7 @@ from mcp.types import Tool
 from atlasgeo_ai.gateway.config import SCRIPTS_PATH
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
+from atlasgeo_ai.gateway import lazy_catalog
 from atlasgeo_ai.gateway import postgis
 from atlasgeo_ai.gateway import spatial
 from atlasgeo_ai.gateway import workspace
@@ -45,6 +46,9 @@ from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos e
     VALIDATE_SCRIPT_SCHEMA,
     RUN_SCRIPT_SCHEMA,
     FIND_TOOL_SCHEMA,
+    ATLAS_SERVERS_SCHEMA,
+    ATLAS_DESCRIBE_SCHEMA,
+    ATLAS_CALL_SCHEMA,
     LIST_SCRIPTS_SCHEMA,
     LIST_COMPONENTS_SCHEMA,
     LOG_EXECUTION_SCHEMA,
@@ -393,10 +397,21 @@ async def _handle_validate_script(
     }
 
 
-async def _handle_find_tool(args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]:
+    from atlasgeo_ai.gateway import lazy_catalog
     from atlasgeo_ai.tools.capabilities import find_tool_for_task
 
     matches = find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
+    if router is not None and lazy_catalog.is_lazy():
+        # En modo lazy el LLM no ve el schema de la tool: se adjunta aqui para que no invente argumentos.
+        schemas = getattr(router, "_schemas", {})
+        for m in matches:
+            tool = schemas.get(m.get("tool") or "")
+            if tool is not None and m.get("status") == "available":
+                m["schema"] = {"description": tool.description or "", "inputSchema": tool.inputSchema}
+                m["call"] = (
+                    "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
+                )
     payload: dict[str, Any] = {"query": args["query"], "matches": matches}
     if not matches:
         payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
@@ -1305,7 +1320,34 @@ def build_local_tools(
                 ),
                 inputSchema=FIND_TOOL_SCHEMA,
             ),
-            lambda args: _handle_find_tool(args),
+            lambda args: _handle_find_tool(args, router),
+        ),
+        (
+            Tool(
+                name="atlas_servers",
+                description="Servidores MCP activos y cuántas tools tiene cada uno (sin listarlas). Úsala para orientarte.",
+                inputSchema=ATLAS_SERVERS_SCHEMA,
+            ),
+            lambda args: lazy_catalog.handle_servers(router, args),
+        ),
+        (
+            Tool(
+                name="atlas_describe",
+                description="Schema completo de una tool no listada (name/names) o de todas las de un servidor (server).",
+                inputSchema=ATLAS_DESCRIBE_SCHEMA,
+            ),
+            lambda args: lazy_catalog.handle_describe(router, args),
+        ),
+        (
+            Tool(
+                name="atlas_call",
+                description=(
+                    "Ejecuta por nombre una tool no listada. Pide antes su schema (find_tool_for_task o atlas_describe). "
+                    "No sirve para las destructivas/de código: esas se llaman directo."
+                ),
+                inputSchema=ATLAS_CALL_SCHEMA,
+            ),
+            lambda args: lazy_catalog.handle_call(router, args),
         ),
         (
             Tool(

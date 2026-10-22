@@ -93,6 +93,26 @@ FIND_TOOL_SCHEMA = {
     "required": ["query"],
 }
 
+ATLAS_SERVERS_SCHEMA = {"type": "object", "properties": {}}
+
+ATLAS_DESCRIBE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "description": "Nombre de la tool (ej. 'run_processing')."},
+        "names": {"type": "array", "items": {"type": "string"}, "description": "Varias tools a la vez."},
+        "server": {"type": "string", "description": "Todas las tools de un servidor (ver atlas_servers)."},
+    },
+}
+
+ATLAS_CALL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "description": "Nombre de la tool a ejecutar."},
+        "arguments": {"type": "object", "description": "Argumentos segun el schema de esa tool."},
+    },
+    "required": ["name"],
+}
+
 LIST_SCRIPTS_SCHEMA = {
     "type": "object",
     "properties": {

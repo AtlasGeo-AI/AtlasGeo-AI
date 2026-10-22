@@ -28,6 +28,7 @@ ALLOWED_TOOLS = frozenset({
     "workspace_list", "workspace_select", "workspace_create", "workspace_catalog", "workspace_refresh",
     "gateway_health", "atlasgeo_get_paths",
     "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro", "listar_notas_cerebro",
+    "atlas_servers", "atlas_describe",
     "learning_stats", "find_tool_for_task", "list_generated_scripts", "list_skills", "read_skill",
     "list_components",
 })
