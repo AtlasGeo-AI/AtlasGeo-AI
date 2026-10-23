@@ -29,6 +29,21 @@ def _tables(value: Any) -> list[str] | None:
     return items or None
 
 
+def _subset(value: Any, as_list: bool) -> dict[str, Any] | None:
+    """{tabla: filtro | [columnas]} desde JSON. En ``as_list`` acepta tambien "a, b, c"."""
+    if not isinstance(value, dict):
+        return None
+    out: dict[str, Any] = {}
+    for k, v in value.items():
+        if as_list:
+            v = [x.strip() for x in (v.split(",") if isinstance(v, str) else v or []) if str(x).strip()]
+        else:
+            v = str(v or "").strip()
+        if v:
+            out[str(k).strip()] = v
+    return out or None
+
+
 def _reload_daemon_quiet() -> bool:
     """Recarga en caliente del daemon (si hay uno vivo) para que el backend aparezca/desaparezca sin reiniciar."""
     from atlasgeo_ai.gateway import daemon
@@ -215,6 +230,8 @@ async def api_migrate(payload: dict[str, Any]) -> JSONResponse:
         rep = await migrate.migrate(
             source, target,
             tables=_tables(payload.get("tables")),
+            where=_subset(payload.get("where"), False),
+            columns=_subset(payload.get("columns"), True),
             schema=str(payload.get("schema") or "").strip() or None,
             source_schema=str(payload.get("source_schema") or "public").strip() or "public",
             if_exists=str(payload.get("if_exists") or "fail"),

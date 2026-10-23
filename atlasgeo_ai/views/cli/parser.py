@@ -213,6 +213,10 @@ def build_parser() -> argparse.ArgumentParser:
     mg.add_argument("--ejecutar", action="store_true", help="Ejecuta la migracion (sin esto solo muestra el plan)")
     mg.add_argument("--confirmar-reemplazo", action="store_true", help="Necesario con --if-exists replace (borra la tabla destino)")
     mg.add_argument("--sin-rls", action="store_true", help="No activar Row Level Security en las tablas nuevas")
+    mg.add_argument("--donde", action="append", default=[], metavar="TABLA=CONDICION",
+                    help="Migra solo las filas que cumplan la condicion SQL (repetible), p. ej. --donde \"predios=area > 500\"")
+    mg.add_argument("--columnas", action="append", default=[], metavar="TABLA=col1,col2",
+                    help="Migra solo esas columnas de la tabla (repetible)")
     mg.add_argument("--limite-filas", type=int, default=None, help="Solo prueba: copia como maximo N filas por tabla")
     mg.add_argument("--instalar-postgis", action="store_true",
                     help="Instala la extension PostGIS en el destino si falta (requisito de la migracion)")

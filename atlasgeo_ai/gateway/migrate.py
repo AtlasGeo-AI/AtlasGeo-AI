@@ -6,7 +6,8 @@
 #   por NOMBRE; las contrasenas viven solo en la config local (WebUI) y no salen en ninguna respuesta.
 #   Por defecto no destructivo: esquema nuevo `atlasgeo_<origen>`, dry_run, fail si la tabla existe.
 # INPUTS: {"source": "str nombre de BD espacial o conexion PostGIS", "target": "str conexion PostGIS destino",
-#          "tables": "list[str]|None", "schema": "str|None", "if_exists": "fail|append|replace", "dry_run": "bool"}
+#          "tables": "list[str]|None", "where": "dict[tabla, condicion SQL]|None", "columns": "dict[tabla, list[str]]|None",
+#          "schema": "str|None", "if_exists": "fail|append|replace", "dry_run": "bool"}
 # OUTPUTS: {"report": "dict con plan o resultado por tabla"}
 # DEPENDENCIES: [asyncpg, aiosqlite]
 # EPSG_TARGET: dynamic (se conserva el SRID de origen)
@@ -182,6 +183,7 @@ class TableSpec:
     geom_type: str = "GEOMETRY"
     srid: int = 0
     rows: int = 0
+    where: str | None = None     # condicion SQL de origen: migra solo esas filas
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -194,12 +196,57 @@ def _build_cols(names_types: list[tuple[str, str, bool, bool]]) -> list[Col]:
     return [Col(n, d, t, g, c) for (n, t, g, c), d in zip(names_types, dsts)]
 
 
+def _where_sql(spec: TableSpec) -> str:
+    return f" WHERE ({spec.where})" if spec.where else ""
+
+
+def check_where(table: str, cond: Any) -> str:
+    """Condicion SQL de filtrado: una sola expresion, sin comentarios ni sentencias encadenadas.
+    El origen se abre en solo lectura, asi que aunque la condicion sea ingeniosa no puede escribir."""
+    w = str(cond or "").strip()
+    w = re.sub(r"^where\s+", "", w, flags=re.I)
+    if not w:
+        raise MigrationError(f"el filtro de '{table}' esta vacio.")
+    if len(w) > 2000 or ";" in w or "--" in w or "/*" in w:
+        raise MigrationError(f"el filtro de '{table}' no es valido: una sola condicion, sin ';' ni comentarios.")
+    return w
+
+
+async def _apply_subset(
+    src: _Source, specs: list[TableSpec], where: dict[str, str] | None, columns: dict[str, list[str]] | None,
+) -> None:
+    """Restringe cada tabla a una parte: filas (``where``) y/o columnas (``columns``). Claves por nombre de origen."""
+    by_name = {s.src.lower(): s for s in specs}
+    for label, opt in (("where", where), ("columns", columns)):
+        missing = [k for k in (opt or {}) if str(k).lower() not in by_name]
+        if missing:
+            raise MigrationError(f"{label}: tablas que no estan en la migracion: {', '.join(map(str, missing))}")
+    for key, cond in (where or {}).items():
+        spec = by_name[str(key).lower()]
+        spec.where = check_where(spec.src, cond)
+        spec.rows = await src.count(spec)
+    for key, names in (columns or {}).items():
+        spec = by_name[str(key).lower()]
+        wanted = [str(n).strip() for n in (names or []) if str(n).strip()]
+        if not wanted:
+            raise MigrationError(f"columns: la lista de '{spec.src}' esta vacia.")
+        low = {c.src.lower(): c for c in spec.cols}
+        bad = [n for n in wanted if n.lower() not in low]
+        if bad:
+            raise MigrationError(f"columns: '{spec.src}' no tiene las columnas {', '.join(bad)}.")
+        keep = {low[n.lower()].src for n in wanted}
+        spec.cols = [c for c in spec.cols if c.src in keep]
+        if spec.geom is None and spec.srid:
+            spec.warnings.append("sin la columna de geometria: la tabla se copia solo con atributos")
+
+
 # ------------------------------------------------------------------ origen
 
 class _Source:
     kind = ""
 
     async def tables(self, wanted: list[str] | None) -> list[TableSpec]: ...
+    async def count(self, spec: TableSpec) -> int: ...
     def rows(self, spec: TableSpec, batch: int, limit: int | None) -> AsyncIterator[list[tuple]]: ...
     async def close(self) -> None: ...
 
@@ -253,6 +300,15 @@ class _SqliteSource(_Source):
             out.append(spec)
         return out
 
+    async def count(self, spec):
+        conn = await self._c()
+        sql = f"SELECT count(*) FROM {spatial._quote_ident(spec.src)}" + _where_sql(spec)
+        try:
+            async with conn.execute(sql) as cur:
+                return int((await cur.fetchone())[0])
+        except Exception as exc:  # noqa: BLE001 - sqlite3.Error / aiosqlite.Error
+            raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
+
     async def rows(self, spec, batch, limit):
         conn = await self._c()
         coerce = []
@@ -262,7 +318,7 @@ class _SqliteSource(_Source):
         for c in spec.cols:
             q = spatial._quote_ident(c.src)
             sel.append(f"AsBinary({q})" if c.is_geom and not self._gpkg else q)
-        sql = f"SELECT {', '.join(sel)} FROM {spatial._quote_ident(spec.src)}"
+        sql = f"SELECT {', '.join(sel)} FROM {spatial._quote_ident(spec.src)}" + _where_sql(spec)
         if limit:
             sql += f" LIMIT {int(limit)}"
         async with conn.execute(sql) as cur:
@@ -376,6 +432,15 @@ class _PgSource(_Source):
             out.append(spec)
         return out
 
+    async def count(self, spec):
+        c = await self._c()
+        sql = f"SELECT count(*) FROM {_qi(self.schema)}.{_qi(spec.src)}" + _where_sql(spec)
+        try:
+            async with c.transaction(readonly=True):
+                return int(await c.fetchval(sql))
+        except asyncpg.PostgresError as exc:
+            raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
+
     async def rows(self, spec, batch, limit):
         c = await self._c()
         sel = []
@@ -387,7 +452,7 @@ class _PgSource(_Source):
                 sel.append(f"{q}::text AS {q}")
             else:
                 sel.append(q)
-        sql = f"SELECT {', '.join(sel)} FROM {_qi(self.schema)}.{_qi(spec.src)}"
+        sql = f"SELECT {', '.join(sel)} FROM {_qi(self.schema)}.{_qi(spec.src)}" + _where_sql(spec)
         if limit:
             sql += f" LIMIT {int(limit)}"
         async with c.transaction(readonly=True):
@@ -568,7 +633,7 @@ def _default_schema(source: str) -> str:
 def _spec_summary(s: TableSpec) -> dict[str, Any]:
     g = s.geom
     return {
-        "origen": s.src, "destino": s.dst, "filas": s.rows,
+        "origen": s.src, "destino": s.dst, "filas": s.rows, **({"filtro": s.where} if s.where else {}),
         "columnas": [{"origen": c.src, "destino": c.dst, "tipo": c.pgtype} for c in s.cols if not c.is_geom][:60],
         "geometria": ({"columna": g.dst, "tipo": s.geom_type, "srid": s.srid} if g else None),
         "avisos": s.warnings + (
@@ -581,6 +646,8 @@ async def migrate(
     target: str,
     *,
     tables: list[str] | None = None,
+    where: dict[str, str] | None = None,
+    columns: dict[str, list[str]] | None = None,
     schema: str | None = None,
     source_schema: str = "public",
     if_exists: str = "fail",
@@ -604,6 +671,7 @@ async def migrate(
         specs = await src.tables(tables)
         if not specs:
             raise MigrationError("el origen no tiene tablas para migrar.")
+        await _apply_subset(src, specs, where, columns)
         report: dict[str, Any] = {
             "origen": source, "tipo_origen": src.kind, "destino": target, "esquema_destino": dst_schema,
             "dry_run": dry_run, "if_exists": if_exists,

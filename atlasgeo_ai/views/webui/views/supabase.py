@@ -138,6 +138,10 @@ _PAGE = """
         <div class="sb-field"><label>Tablas</label>
           <details class="sb-dd"><summary id="sb-tables-sum">Todas</summary>
             <div id="sb-tables-list" class="sb-dd-list"></div></details></div>
+        <div class="sb-field"><label for="sb-where">Filtrar filas (opcional)</label>
+          <textarea id="sb-where" rows="2" placeholder="una línea por tabla:&#10;predios: distrito = 'Yanacancha' AND area &gt; 500"></textarea></div>
+        <div class="sb-field"><label for="sb-columns">Solo estas columnas (opcional)</label>
+          <textarea id="sb-columns" rows="2" placeholder="una línea por tabla:&#10;predios: id, nombre, geom"></textarea></div>
         <div class="sb-field"><label for="sb-schema">Esquema destino</label><input id="sb-schema" placeholder="atlasgeo_&lt;origen&gt;"></div>
         <div class="sb-field"><label for="sb-ifexists">Si la tabla existe</label>
           <select id="sb-ifexists"><option value="fail">Fallar</option><option value="append">Agregar filas</option>

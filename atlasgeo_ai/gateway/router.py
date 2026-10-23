@@ -11,6 +11,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import time
 from uuid import uuid4
 from typing import Any
@@ -106,6 +108,33 @@ def _down_message(server: str, tool_name: str, description: str = "") -> dict[st
             }
         ],
     }
+
+
+_CODE_KEYS = ("sql", "code", "query", "script", "expression")
+_SECRET_RE = re.compile(r"pass|token|secret|key|pwd|credential", re.I)
+
+
+def _call_detail(arguments: Any, limit: int = 300) -> str:
+    """Vista previa corta de lo que ejecuta una llamada (SQL/codigo o parametros escalares) para la tarjeta
+    «En ejecucion». Nunca incluye valores de argumentos que parezcan secretos."""
+    if not isinstance(arguments, dict):
+        return ""
+    for k in _CODE_KEYS:
+        v = arguments.get(k)
+        if isinstance(v, str) and v.strip():
+            text = " ".join(v.split())
+            break
+    else:
+        parts = []
+        for k, v in arguments.items():
+            if _SECRET_RE.search(str(k)):
+                continue
+            if isinstance(v, (str, int, float, bool)):
+                parts.append(f"{k}={v}")
+            elif isinstance(v, (list, dict)):
+                parts.append(f"{k}={json.dumps(v, ensure_ascii=False, default=str)}")
+        text = " · ".join(parts)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def _caller() -> dict[str, str]:
@@ -372,7 +401,8 @@ class Router:
             keys = sorted(str(k) for k in arguments.keys())[:12] if isinstance(arguments, dict) else []
             await self.event_bus.publish(
                 "tool_started",
-                {"call_id": call_id, "server": server, "tool": tool, "arg_keys": keys, **_caller()},
+                {"call_id": call_id, "server": server, "tool": tool, "arg_keys": keys,
+                 "detail": _call_detail(arguments), **_caller()},
             )
         except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada
             self.logger.debug(f"[gateway] tool_started no publicado: {exc!r}")

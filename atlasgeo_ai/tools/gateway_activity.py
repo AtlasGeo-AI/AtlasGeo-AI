@@ -97,6 +97,8 @@ def from_events(
     for evt in events:
         name = evt.get("name")
         p = evt.get("payload") or {}
+        if p.get("server") == _LOCAL and p.get("tool") in POSTGIS_LOCAL_TOOLS:
+            p = {**p, "server": "postgis"}      # las tools nativas de PostGIS cuentan en su nodo, no en «local»
         ts = str(evt.get("ts", "")).replace("T", " ")
 
         if name == "daemon_started":
@@ -133,7 +135,7 @@ def from_events(
         elif name == "tool_started":
             running[p.get("call_id") or f"{p.get('server')}:{p.get('tool')}:{ts}"] = {
                 "call_id": p.get("call_id"), "server": p.get("server"), "tool": p.get("tool"),
-                "started_at": ts, "arg_keys": p.get("arg_keys") or [], "client": client_label(p.get("client")) if p.get("client") else None,
+                "started_at": ts, "arg_keys": p.get("arg_keys") or [], "detail": p.get("detail") or "", "client": client_label(p.get("client")) if p.get("client") else None,
             }
         elif name == "tool_called":
             key = p.get("call_id")
@@ -179,7 +181,7 @@ def from_events(
             )
 
     for server, st in call_stats.items():
-        backends.setdefault(server, {"status": "up", "last_seen": None, "tools": 0})
+        backends.setdefault(server, {"status": "up", "last_seen": None, "tools": len(POSTGIS_LOCAL_TOOLS) if server == "postgis" else 0})
         backends[server]["calls"] = {
             "total": int(st["total"]), "success": int(st["success"]), "error": int(st["error"]),
             "avg_latency_ms": round(st["total_ms"] / st["total"], 1) if st["total"] else 0.0,
@@ -228,6 +230,8 @@ _OPTIONAL_BACKENDS = {
     "supabase": "sin configurar (token + proyecto en la vista Supabase)",
 }
 _LOCAL = "__local__"
+# Tools nativas del gateway que sirven PostGIS con las conexiones registradas en la WebUI (sin proceso MCP propio).
+POSTGIS_LOCAL_TOOLS = ("postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate")
 _CATALOG_TTL_S = 20.0
 _catalog_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
 
@@ -251,6 +255,14 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
         for spec in get_server_registry():
             out[spec.name] = {"status": "idle", "tools": 0, "last_seen": None, "note": spec.description[:80]}
     except Exception:  # noqa: BLE001 - config ilegible: se muestra al menos lo opcional
+        pass
+    try:                # conexiones PostGIS registradas en la WebUI: las sirven las tools nativas postgis_conn_*
+        from atlasgeo_ai.gateway.postgis import registered_conns
+
+        if registered_conns():
+            out.setdefault("postgis", {"status": "idle", "tools": len(POSTGIS_LOCAL_TOOLS), "last_seen": None,
+                                       "note": "conexiones PostGIS registradas (postgis_conn_*)"})
+    except Exception:  # noqa: BLE001
         pass
     for name, note in _OPTIONAL_BACKENDS.items():
         out.setdefault(name, {"status": "unconfigured", "tools": 0, "last_seen": None, "note": note})

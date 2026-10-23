@@ -20,6 +20,16 @@ def _split(value: str | None) -> list[str] | None:
     return items or None
 
 
+def _pairs(items: list[str] | None, as_list: bool) -> dict[str, Any] | None:
+    out: dict[str, Any] = {}
+    for it in items or []:
+        table, sep, val = it.partition("=")
+        if not sep or not table.strip() or not val.strip():
+            raise SystemExit(f"Error: '{it}' debe tener la forma TABLA=valor")
+        out[table.strip()] = _split(val) if as_list else val.strip()
+    return out or None
+
+
 def _print_report(rep: dict[str, Any]) -> None:
     modo = "PLAN (no se escribio nada)" if rep.get("dry_run") else "MIGRACION"
     print(f"\n  {modo}: {rep['origen']} ({rep.get('tipo_origen')}) -> {rep['destino']} / esquema {rep['esquema_destino']}")
@@ -33,7 +43,8 @@ def _print_report(rep: dict[str, Any]) -> None:
         else:
             extra = f"  -> {t.get('estado', '?')}" + (
                 f" ({t.get('filas_en_destino')} filas en destino)" if "filas_en_destino" in t else "")
-        print(f"  - {t['origen']} => {t['destino']}: {t['filas']} filas, {geo}{extra}")
+        filtro = f" [filtro: {t['filtro']}]" if t.get("filtro") else ""
+        print(f"  - {t['origen']} => {t['destino']}: {t['filas']} filas{filtro}, {geo}{extra}")
         for a in t.get("avisos", []):
             print(f"      aviso: {a}")
     if rep.get("dry_run"):
@@ -51,6 +62,8 @@ def cmd_migrate(args) -> None:
         rep = asyncio.run(migrate.migrate(
             args.origen, args.destino,
             tables=_split(args.tablas),
+            where=_pairs(args.donde, False),
+            columns=_pairs(args.columnas, True),
             schema=args.esquema or None,
             source_schema=args.origen_esquema,
             if_exists=args.if_exists,

@@ -956,6 +956,8 @@ async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
         report = await migrate.migrate(
             args["source"], args["target"],
             tables=args.get("tables") or None,
+            where=args.get("where") or None,
+            columns=args.get("columns") or None,
             schema=args.get("schema") or None,
             source_schema=args.get("source_schema") or "public",
             if_exists=args.get("if_exists") or "fail",
@@ -1511,7 +1513,8 @@ def build_local_tools(
                     "(p. ej. un proyecto Supabase configurado en la WebUI), en Python y por lotes: las filas no pasan por "
                     "el contexto. SIEMPRE primero dry_run=true (plan: tablas, filas, SRID, avisos), muestra el plan al "
                     "usuario y solo con su confirmacion repite con dry_run=false. Crea el esquema atlasgeo_<origen>, la "
-                    "extension postgis, indices GIST y RLS. Referencia origen y destino por NOMBRE; nunca manejes "
+                    "extension postgis, indices GIST y RLS. Admite migrar solo una parte: tablas concretas (tables), filas "
+                    "filtradas por tabla (where) y columnas elegidas (columns). Referencia origen y destino por NOMBRE; nunca manejes "
                     "contrasenas ni API keys."
                 ),
                 inputSchema=DB_MIGRATE_SCHEMA,

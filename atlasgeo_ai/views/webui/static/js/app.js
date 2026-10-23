@@ -781,7 +781,12 @@ function initSupabase() {
   initSupabaseMcp(root);
   const out = q('#sb-result'), runBtn = q('#sb-run'), planBtn = q('#sb-plan');
   let planned = null;                                // parámetros del último plan: Migrar solo vale para ese
+  const lines = id => Object.fromEntries((q(id).value || '').split('\n').map(l => {   // "tabla: valor" por línea
+    const i = l.indexOf(':');
+    return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null;
+  }).filter(p => p && p[1]));
   const params = dry => ({
+    where: lines('#sb-where'), columns: lines('#sb-columns'),
     source: q('#sb-source').value, target: q('#sb-target').value,
     tables: [...root.querySelectorAll('#sb-tables-list input:checked')].map(i => i.value).join(','),
     schema: q('#sb-schema').value, if_exists: q('#sb-ifexists').value, dry_run: dry,
@@ -861,7 +866,7 @@ function initSupabase() {
   q('#sb-source').addEventListener('change', loadTables);
   tblBox.addEventListener('change', tblSummary);
   loadTables();
-  ['#sb-source', '#sb-target', '#sb-tables-list', '#sb-schema', '#sb-ifexists'].forEach(id => {
+  ['#sb-source', '#sb-target', '#sb-tables-list', '#sb-schema', '#sb-ifexists', '#sb-where', '#sb-columns'].forEach(id => {
     q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; });
     q(id).addEventListener('change', () => { runBtn.disabled = true; planned = null; });
   });
@@ -1657,6 +1662,7 @@ function startWorkflowPolling() {
       `<div class="wf-run"><span class="wf-dot"></span><b>${esc(r.tool)}</b> ` +
       `<span class="sub">en ${esc(label(r.server))} · ${Math.round(r.elapsed_s)}s` +
       `${(r.arg_keys || []).length ? ' · args: ' + esc(r.arg_keys.join(', ')) : ''}</span> ` +
+      (r.detail ? `<code class="wf-detail" style="display:block;margin:4px 0 2px 18px;white-space:pre-wrap;word-break:break-word;opacity:.85">${esc(r.detail)}</code>` : '') +
       `<button class="btn sm" data-wf-cancel="${esc(r.call_id || '')}" data-wf-server="${esc(r.server || '')}">Descartar</button>` +
       (KILLABLE.includes(r.server) ? ` <button class="btn sm danger" data-wf-kill="${esc(r.server)}">Matar ${esc(r.server)}</button>` : '') +
       `</div>`

@@ -510,6 +510,19 @@ DB_MIGRATE_SCHEMA = {
             "items": {"type": "string"},
             "description": "Tablas a migrar. Si se omite, todas las del origen.",
         },
+        "where": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": "Migrar solo PARTE de las filas: {tabla: condicion SQL del origen}, p. ej. "
+                           "{\"predios\": \"distrito = 'Yanacancha' AND area > 500\"}. Una sola condicion, sin ';'. "
+                           "Las tablas sin entrada se copian completas. El plan (dry_run) muestra cuantas filas pasan.",
+        },
+        "columns": {
+            "type": "object",
+            "additionalProperties": {"type": "array", "items": {"type": "string"}},
+            "description": "Migrar solo ALGUNAS columnas: {tabla: [columnas]} (incluye la de geometria si la quieres). "
+                           "Las tablas sin entrada se copian con todas sus columnas.",
+        },
         "schema": {
             "type": "string",
             "description": "Esquema destino. Por defecto atlasgeo_<origen> (nuevo, no pisa nada).",

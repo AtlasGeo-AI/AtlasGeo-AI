@@ -240,3 +240,32 @@ def test_errores_claros(entorno):
         run(migrate.migrate("campo", "supabase", schema="auth"))
     with pytest.raises(migrate.MigrationError, match="no existen"):
         run(migrate.migrate("campo", "supabase", tables=["nada"]))
+
+
+def test_subset_where_y_columns(tmp_path):
+    db = tmp_path / "a.sqlite"
+    con = sqlite3.connect(db)
+    con.execute("create table t(id integer, n text, a real)")
+    con.executemany("insert into t values(?,?,?)", [(i, f"n{i}", i * 10) for i in range(10)])
+    con.commit()
+    con.close()
+
+    async def go():
+        src = migrate._SqliteSource(str(db))
+        try:
+            specs = await src.tables(None)
+            await migrate._apply_subset(src, specs, {"T": "WHERE a > 50"}, {"t": ["id", "a"]})
+            got = [r async for ch in src.rows(specs[0], 100, None) for r in ch]
+            return specs[0], got
+        finally:
+            await src.close()
+
+    spec, got = asyncio.run(go())
+    assert spec.rows == 4 and [c.src for c in spec.cols] == ["id", "a"]
+    assert [r[0] for r in got] == [6, 7, 8, 9]
+
+
+@pytest.mark.parametrize("cond", ["1=1; drop table t", "a > 1 -- x", "/* x */ 1=1", ""])
+def test_check_where_rechaza_peligrosos(cond):
+    with pytest.raises(migrate.MigrationError):
+        migrate.check_where("t", cond)
