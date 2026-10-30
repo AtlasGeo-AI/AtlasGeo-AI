@@ -173,7 +173,7 @@ def _ee_con_escenas(monkeypatch, n=4):
 
 def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeypatch):
     ee, col = _ee_con_escenas(monkeypatch)
-    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getMapId.return_value = {"tile_fetcher": MagicMock(url_format="https://earthengine.googleapis.com/v1/x/{z}/{x}/{y}")}
     comp.select.return_value.reduceRegion.return_value.getInfo.return_value = {
         "ndvi_mean": 0.61234, "ndvi_min": -0.02, "ndvi_max": 0.93}
@@ -189,7 +189,7 @@ def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeyp
 
 def test_composite_con_region_poligonal_usa_su_bbox_y_guarda_receta(tmp_path, monkeypatch):
     ee, col = _ee_con_escenas(monkeypatch)
-    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getDownloadURL.return_value = "https://ee.test/x"
     monkeypatch.setattr(gs, "_download", lambda url, path: {"output_path": path, "size_bytes": 10})
     res = gs._composite_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,

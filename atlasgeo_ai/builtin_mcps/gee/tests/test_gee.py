@@ -197,7 +197,7 @@ def _urlopen(payload):
 
 def test_composite_descarga_el_recorte(tmp_path, monkeypatch):
     ee, col = _patch_ee(monkeypatch, n=5)
-    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getDownloadURL.return_value = "https://ee.test/dl"
     monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["a.ndvi.tif"])))
     out = tmp_path / "ndvi.tif"
@@ -211,7 +211,7 @@ def test_composite_descarga_el_recorte(tmp_path, monkeypatch):
 
 def test_composite_multibanda_en_carpeta(tmp_path, monkeypatch):
     ee, col = _patch_ee(monkeypatch)
-    comp = col.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getDownloadURL.return_value = "https://ee.test/dl"
     monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["x.B.tif", "x.G.tif"])))
     res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "", None, "median",
@@ -416,3 +416,17 @@ def test_update_config_es_atomico_y_set_script_lang_lo_usa(tmp_path):
     cfg = gee_auth.read_config()
     assert cfg["script_lang"] == "py" and cfg["otro"] == 1
     assert not list((tmp_path / "home").glob("*.tmp"))
+
+
+def test_composite_recorta_cada_escena_al_aoi_antes_de_procesar(tmp_path, monkeypatch):
+    ee, col = _patch_ee(monkeypatch)
+    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp.getDownloadURL.return_value = "https://ee.test/dl"
+    monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["x.B.tif", "x.G.tif"])))
+    gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "", None, "median",
+                       20, True, 0, str(tmp_path / "a.tif"), False, "")
+    clip_fn = col.map.call_args_list[0][0][0]            # primer .map(): el recorte, antes de preparar/enmascarar
+    img = clip_fn("escena")
+    ee.Image.assert_any_call("escena")
+    ee.Image.return_value.clip.assert_called()
+    assert img is ee.Image.return_value.clip.return_value

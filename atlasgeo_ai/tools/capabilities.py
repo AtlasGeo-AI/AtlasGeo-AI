@@ -53,6 +53,7 @@ CATALOG: tuple[_T, ...] = (
     ("cartografia", "Guardar el proyecto QGIS", ("guardar proyecto",), "qgis", "save_project", ""),
     ("cartografia", "Exportar un mapa/layout de QGIS a PDF o imagen", ("exportar mapa", "layout", "composicion", "pdf", "lamina"), "qgis", "export_qgis_layout", ""),
     ("cartografia", "Etiquetar una capa vectorial de QGIS", ("etiquetas", "etiquetar", "labels", "rotulos"), "qgis", "set_vector_labels", ""),
+    ("cartografia", "Guardar varios vectores finales como capas de UN solo GeoPackage", ("un solo gpkg", "varias capas geopackage", "guardar vectores", "gpkg unico"), "qgis", "export_layers_to_gpkg", "los pasos intermedios van como TEMPORARY_OUTPUT"),
     ("cartografia", "Exportar una capa vectorial de QGIS a archivo (gpkg, shp, geojson, csv, kml)", ("exportar capa", "guardar capa", "exportar vector", "guardar como"), "qgis", "run_processing", ""),
     ("cartografia", "Exportar un layout de ArcGIS Pro", ("exportar", "layout", "arcgis", "lamina"), "arcgispro", "export_layout", ""),
     # --- ArcGIS Pro

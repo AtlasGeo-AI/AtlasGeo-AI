@@ -396,6 +396,8 @@ def _composite_image(
     n = int(col.size().getInfo())
     if n == 0:
         return None, 0
+    # Recorte al AOI ANTES de procesar: cada escena se limita a la region y no se calcula nada fuera de ella.
+    col = col.map(lambda im: ee.Image(im).clip(geom))
     prepared = col.map(lambda im: _prepare(ee, p, ee.Image(im), mask_clouds))
     if index:
         prepared = prepared.map(lambda im: _index_image(ee, ee.Image(im), index))
@@ -870,7 +872,9 @@ async def gee_composite(
     descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
 
     Area: `bbox` (lon/lat WGS84) o `region` = archivo de poligonos (.geojson/.shp/.gpkg/.kml/.zip) y
-    `region_filter` = texto para quedarte con un poligono (p. ej. el nombre del distrito). `sensor`:
+    `region_filter` = texto para quedarte con un poligono (p. ej. el nombre del distrito). Si el usuario tiene un
+    AOI, pasa SIEMPRE `region` (no `bbox`): GEE recorta cada escena al AOI antes de procesar y el GeoTIFF ya sale
+    recortado, asi que NO lo recortes de nuevo en QGIS/ENVI. `sensor`:
     sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. `index`: ndvi, ndwi,
     mndwi, ndmi, nbr, savi, evi (opticos); vacío = `bands`. `scale` en metros (0 = nativa). Descarga directa
     ~32 MB: si no cabe, te dice qué `scale` usar, o `to_drive=true` exporta a tu Google Drive (luego

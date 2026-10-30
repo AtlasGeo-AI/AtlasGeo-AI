@@ -203,6 +203,41 @@ _MAX_WKT_CHARS = 20000
 _MAX_UNAUTH_SIZE = 64 * 1024  # un cliente sin autenticar solo puede enviar el handshake
 
 
+def _adopt_temporary_layers(algorithm, results, context) -> dict:
+    """Salidas de un algoritmo como {clave: texto}. Las capas TEMPORALES (TEMPORARY_OUTPUT) viven en el contexto
+    del algoritmo y se perderian al terminar: se pasan al proyecto y la salida pasa a ser su id, para que el
+    siguiente paso las use como INPUT sin escribir nada en disco. Nunca lanza: ante un fallo deja el texto original."""
+    out: dict = {}
+    base = str(algorithm).split(":")[-1]
+    adopted = False
+    for key, value in dict(results or {}).items():
+        if isinstance(value, str) and context is not None:
+            try:
+                layer = None
+                take = getattr(context, "takeResultLayer", None)
+                if take is not None:
+                    layer = take(value)
+                if layer is None:
+                    store = context.temporaryLayerStore()
+                    found = store.mapLayer(value)
+                    layer = store.takeMapLayer(found) if found is not None else None
+                if layer is not None and layer.id() == value:  # solo si el valor ES el id de esa capa
+                    layer.setName(f"{base}_{key}")
+                    QgsProject.instance().addMapLayer(layer)
+                    out[key] = layer.id()
+                    adopted = True
+                    continue
+            except Exception:  # noqa: BLE001 - adoptar es un extra: el resultado original no se pierde
+                pass
+        out[key] = str(value)
+    if adopted:
+        out["NOTA_temporal"] = (
+            "Capa temporal en el proyecto (no hay archivo): usa su id como INPUT del siguiente paso. "
+            "Guarda en disco solo el resultado final."
+        )
+    return out
+
+
 class QgisMCPServer(QObject):
     """Server class to handle network connections and execute QGIS commands natively with Qt."""
 
@@ -609,9 +644,9 @@ class QgisMCPServer(QObject):
                         "status": "success",
                         "result": {
                             "algorithm": algorithm,
-                            "output": {
-                                k: str(v) for k, v in dict(results or {}).items()
-                            },
+                            "output": _adopt_temporary_layers(
+                                algorithm, results, context
+                            ),
                         },
                     }
                 else:
@@ -661,7 +696,7 @@ class QgisMCPServer(QObject):
                 raise Exception(f"{exc}" + (f" | log: {detail}" if detail else ""))
             return {
                 "algorithm": algorithm,
-                "output": {key: str(value) for key, value in (results or {}).items()},
+                "output": _adopt_temporary_layers(algorithm, results, context),
             }
         except Exception as e:
             raise Exception(f"Processing error: {str(e)}")
