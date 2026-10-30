@@ -56,18 +56,36 @@ def test_gee_json_corrupto_no_tumba_el_estado(contenido):
     assert gee_auth.read_config()["project"] == "mi-proyecto-gee"
 
 
+def _ws(tmp_path, name="demo"):
+    from atlasgeo_ai.gateway import workspace as ws
+
+    carpeta = tmp_path / name
+    carpeta.mkdir()
+    ws.add_workspace(name, str(carpeta))
+    return name
+
+
 @pytest.mark.parametrize("contenido", ["[1, 2]", '"x"', "7", "{roto"])
-def test_context_json_corrupto(contenido):
-    p = gee_recipes.context_path()
+def test_context_json_corrupto(contenido, tmp_path):
+    w = _ws(tmp_path)
+    p = gee_recipes.context_path(w)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(contenido, encoding="utf-8")
-    assert gee_recipes.load_context() == {"aoi": None, "asset": "", "workspace": ""}
-    assert gee_recipes.set_asset("users/yo/mi_imagen")["asset"] == "users/yo/mi_imagen"
+    assert gee_recipes.load_context(w) == {"aoi": None, "asset": "", "workspace": w}
+    assert gee_recipes.set_asset("users/yo/mi_imagen", w)["asset"] == "users/yo/mi_imagen"
 
 
-def test_context_se_escribe_sin_temporales():
-    gee_recipes.set_asset("users/yo/mi_imagen")
-    assert not list(gee_recipes.context_path().parent.glob("*.tmp"))
+def test_context_se_escribe_sin_temporales(tmp_path):
+    w = _ws(tmp_path)
+    gee_recipes.set_asset("users/yo/mi_imagen", w)
+    assert not list(gee_recipes.context_path(w).parent.glob("*.tmp"))
+
+
+def test_context_sin_workspace_no_se_guarda_ni_se_hereda(tmp_path):
+    with pytest.raises(ValueError):
+        gee_recipes.set_asset("users/yo/mi_imagen")
+    assert gee_recipes.load_context("") == {"aoi": None, "asset": "", "workspace": ""}
+    assert gee_recipes.load_context("no_existe")["aoi"] is None
 
 
 def test_credenciales_no_se_filtran_en_estado():

@@ -36,6 +36,10 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.delenv("ATLASGEO_GEE_PROJECT", raising=False)
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
+    from atlasgeo_ai.gateway import workspace as gw
+
+    gw.add_workspace("tws", str(tmp_path))              # los resultados solo se guardan dentro de un workspace
+    monkeypatch.setattr(gs, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
     gs._state["ee"] = None
     yield
     gs._state["ee"] = None

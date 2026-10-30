@@ -94,6 +94,14 @@ def render(state: dict[str, Any]) -> str:
   <div style="margin-top:6px"><button class="btn sm hidden" id="gee-aoi-clear">Quitar área activa</button></div>
 </div>
 
+<div class="card" style="margin-top:14px"><h3>Mis assets de Earth Engine</h3>
+  <p class="sub">Imágenes, colecciones y tablas de tu proyecto/cuenta de Google. «Usar» lo deja como asset activo
+     para el LLM. Los scripts del Code Editor no se pueden leer desde aquí (Google no los expone por API):
+     pega o sube el código abajo y queda en «Mis scripts».
+     <button class="btn sm" id="gee-assets-refresh">Actualizar</button></p>
+  <div id="gee-assets"><div class="empty">Cargando…</div></div>
+</div>
+
 <div class="card" style="margin-top:14px">
   <h3>Código</h3>
   <p class="sub">Aquí aparece el código que escribe el LLM (JS del Code Editor o Python con <code>earthengine-api</code>).

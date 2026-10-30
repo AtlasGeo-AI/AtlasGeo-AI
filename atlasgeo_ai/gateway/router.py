@@ -145,6 +145,24 @@ def _caller() -> dict[str, str]:
     return {"client": info.client, "session": info.id}
 
 
+# Tools de GEE que dependen del workspace (area/asset activos y carpeta de salida): cada workspace maneja lo suyo.
+_WORKSPACE_TOOLS = {("gee", "gee_status"), ("gee", "gee_composite")}
+
+
+def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Pasa el workspace de ESTA sesion a las tools que lo necesitan (si el LLM no lo indico)."""
+    if (server, tool) not in _WORKSPACE_TOOLS:
+        return arguments
+    args = dict(arguments or {})
+    if not str(args.get("workspace") or "").strip():
+        from atlasgeo_ai.gateway.workspace import focus_workspace
+
+        ws = focus_workspace()
+        if ws:
+            args["workspace"] = ws
+    return args
+
+
 class Router:
     """Tabla central: nombre de herramienta -> servidor que la expone.
 
@@ -341,6 +359,7 @@ class Router:
                 call_id=call_id,
             )
             return _down_message(client.name, name, self._description(client.name))
+        arguments = _with_session_workspace(client.name, name, arguments)
         started = time.monotonic()
         await self._publish_started(client.name, name, call_id, arguments)
         try:

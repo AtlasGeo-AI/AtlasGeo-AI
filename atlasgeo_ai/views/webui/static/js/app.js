@@ -1073,13 +1073,14 @@ async function initGee() {
       `<br><span class="sub">El LLM la recibe con <code>gee_status → ui_context</code>.</span>`;
   };
   let drawTimer = null;
+  const wsNow = () => (q('#gee-ws-target') || {}).value || '';   // el AOI y el asset son DEL workspace elegido
   try {
     await loadAoiPicker();
     _geeAoi = await AtlasAoi.create(q('#gee-map'), {
       onChange: geom => {
         clearTimeout(drawTimer);
         drawTimer = setTimeout(async () => {
-          if (!geom) { await fetch('/api/gee/aoi', { method: 'DELETE' }); paintAoi(null); return; }
+          if (!geom) { await fetch('/api/gee/aoi?workspace=' + encodeURIComponent(wsNow()), { method: 'DELETE' }); paintAoi(null); return; }
           const { ok, d } = await post('/api/gee/aoi', { geometry: geom, workspace: q('#gee-ws-target').value, name: q('#gee-aoi-name').value.trim() });
           if (!ok) { toast(d.error || 'No se pudo guardar el área', true); return; }
           paintAoi({ kind: 'drawn', name: q('#gee-aoi-name').value.trim() || 'aoi_dibujada', bbox: d.bbox, area_km2: d.area_km2, features: d.features });
@@ -1131,41 +1132,52 @@ async function initGee() {
       tgt.innerHTML = '<option value="">— elige un workspace —</option>' +
         (d.workspaces || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
       if (wsFirst) {                                   // por defecto: el de la última área o el workspace activo
-        const pref = (await api('/api/gee/context')).workspace || d.active || '';
-        if ((d.workspaces || []).includes(pref)) tgt.value = pref;
+        if ((d.workspaces || []).includes(d.active)) tgt.value = d.active;
         wsFirst = false;
+        applyWsGate();
+        await loadCtx();
+        return;
       } else if (keep) tgt.value = keep;
       applyWsGate();
     } catch (e) { /* noop */ }
   };
-  q('#gee-ws-target').addEventListener('change', applyWsGate);
+  q('#gee-ws-target').addEventListener('change', async () => {
+    applyWsGate();
+    if (_geeAoi) _geeAoi.clear();
+    await loadCtx();                                  // cada workspace muestra SU area y SU asset
+  });
   q('#gee-ws-files').addEventListener('change', async e => {
     const path = e.target.value;
     if (!path) return;
-    const { ok, d } = await post('/api/gee/aoi/file', { path });
+    const { ok, d } = await post('/api/gee/aoi/file', { path, workspace: wsNow() });
     if (ok) { useFile(d, path); toast('Área activa: ' + d.name); } else toast(d.error || 'No se pudo leer el archivo', true);
   });
   q('#gee-aoi-clear').addEventListener('click', async () => {
-    await fetch('/api/gee/aoi', { method: 'DELETE' });
+    await fetch('/api/gee/aoi?workspace=' + encodeURIComponent(wsNow()), { method: 'DELETE' });
     if (_geeAoi) _geeAoi.clear();
     paintAoi(null);
   });
   q('#gee-asset-save').addEventListener('click', async () => {
     const asset = q('#gee-asset').value.trim();
-    const { ok, d } = await post('/api/gee/asset', { asset });
+    const { ok, d } = await post('/api/gee/asset', { asset, workspace: wsNow() });
     toast(ok ? (asset ? 'Asset activo para el LLM' : 'Asset quitado') : (d.error || 'Asset no válido'), !ok);
   });
-  try {
-    const ctx = await api('/api/gee/context');
-    q('#gee-asset').value = ctx.asset || '';
-    if (ctx.aoi) {
-      paintAoi(ctx.aoi);
-      try {
-        const { ok, d } = await post('/api/gee/aoi/file', { path: ctx.aoi.path });
-        if (ok && _geeAoi && d.geometry) _geeAoi.setReference(d.geometry);
-      } catch (e) { /* el archivo pudo haberse borrado */ }
-    }
-  } catch (e) { /* sin contexto previo */ }
+  async function loadCtx() {                         // area + asset del workspace elegido (vacío si no hay)
+    const ws = wsNow();
+    q('#gee-asset').value = ''; paintAoi(null);
+    if (!ws) return;
+    try {
+      const ctx = await api('/api/gee/context?workspace=' + encodeURIComponent(ws));
+      q('#gee-asset').value = ctx.asset || '';
+      if (ctx.aoi) {
+        paintAoi(ctx.aoi);
+        try {
+          const { ok, d } = await post('/api/gee/aoi/file', { path: ctx.aoi.path, workspace: ws });
+          if (ok && _geeAoi && d.geometry) _geeAoi.setReference(d.geometry);
+        } catch (e) { /* el archivo pudo haberse borrado */ }
+      }
+    } catch (e) { /* sin contexto previo */ }
+  }
 
   /* ---------------- código (editable; se guarda, no se ejecuta en AtlasGeo) ---------------- */
   const editor = q('#gee-code-pre');
@@ -1280,8 +1292,31 @@ async function initGee() {
     loadScripts(false);
   }, 8000);
 
+  /* ---------------- assets del usuario en Earth Engine (solo lectura) ---------------- */
+  const loadAssets = async () => {
+    const box = q('#gee-assets');
+    if (!box) return;
+    box.innerHTML = '<div class="empty">Consultando Earth Engine…</div>';
+    let d;
+    try { d = await api('/api/gee/assets'); }
+    catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    const rows = d.assets || [];
+    if (!rows.length) { box.innerHTML = '<div class="empty">No tienes assets en este proyecto/cuenta.</div>'; return; }
+    box.innerHTML = '<table><tr><th>Asset</th><th>Tipo</th><th>Modificado</th><th></th></tr>' +
+      rows.map(a => `<tr><td>${esc(a.name)}<div class="sub">${esc(a.id)}</div></td><td>${esc(a.kind)}</td>` +
+        `<td>${esc((a.updated || '').replace('T', ' '))}</td><td>` +
+        (a.usable ? `<button class="btn sm" data-a-use="${esc(a.id)}">Usar</button>` : '') + '</td></tr>').join('') + '</table>' +
+      (d.truncated ? '<p class="sub">Hay más assets; se muestran los primeros.</p>' : '');
+    box.querySelectorAll('[data-a-use]').forEach(b => b.addEventListener('click', async () => {
+      const { ok, d: r } = await post('/api/gee/asset', { asset: b.dataset.aUse, workspace: wsNow() });
+      if (ok) q('#gee-asset').value = b.dataset.aUse;
+      toast(ok ? 'Asset activo para el LLM' : (r.error || 'Asset no válido'), !ok);
+    }));
+  };
+  q('#gee-assets-refresh').addEventListener('click', loadAssets);
+
   /* ---------------- exportaciones a Drive (tareas que siguen en Google) ---------------- */
-  const fmtT = s => s == null ? '' : (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min'
+  const fmtT =s => s == null ? '' : (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min'
     : s >= 60 ? Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' : Math.round(s) + ' s');
   const drawExports = d => {
     const box = q('#gee-exports');
@@ -1315,6 +1350,8 @@ async function initGee() {
   const st = await refresh();
   if (st && st.login_pending) watchLogin();
   loadWorkspaceFiles(); loadScripts(true);
+  if (st && st.ready) loadAssets();
+  else q('#gee-assets').innerHTML = '<div class="empty">Conecta Google Earth Engine para ver tus assets.</div>';
 }
 
 /* ----------------------- Documentos -> Markdown (MarkItDown) --------------- */

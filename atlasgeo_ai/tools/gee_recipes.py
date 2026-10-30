@@ -643,29 +643,66 @@ def delete_recipe(name: str) -> bool:
 # ------------------------------------------------------------------------------
 # Contexto de la WebUI para el LLM: el area de interes activa (dibujada o de un archivo) y el
 # asset propio. Son ENTRADAS del usuario, no resultados. El LLM las lee con gee_status().
+# Cada WORKSPACE maneja el suyo (<workspace>/.atlasgeo/gee_context.json): dibujar o elegir un area en un
+# workspace no cambia el de otro. Se cruzan solo si el usuario lo pide (pasando `region` o eligiendo un
+# archivo de otro workspace). Sin workspace no hay contexto: nunca se hereda el de otro.
 # ------------------------------------------------------------------------------
 
-def context_path() -> Path:
+def _workspace_root(workspace: str) -> Path | None:
+    """Carpeta del workspace REGISTRADO `workspace` (None si no existe o no tiene ruta)."""
+    name = (workspace or "").strip()
+    if not name:
+        return None
+    try:
+        from atlasgeo_ai.tools.config_store import AtlasConfig
+
+        raw = str((AtlasConfig().list_workspaces().get(name) or {}).get("path") or "").strip()
+    except Exception:  # noqa: BLE001 - sin config legible no hay workspace
+        return None
+    return Path(raw) if raw else None
+
+
+def context_path(workspace: str = "") -> Path | None:
+    root = _workspace_root(workspace)
+    return root / ".atlasgeo" / "gee_context.json" if root else None
+
+
+def _legacy_context_path() -> Path:
     return user_home() / "gee" / "context.json"
 
 
-def load_context() -> dict[str, Any]:
+def _read_json(p: Path) -> dict[str, Any]:
     try:
-        d = json.loads(context_path().read_text(encoding="utf-8"))
+        d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        d = {}
-    if not isinstance(d, dict):                         # context.json corrupto (lista, texto...): se ignora
-        d = {}
-    return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": d.get("workspace") or ""}
+        return {}
+    return d if isinstance(d, dict) else {}           # context.json corrupto (lista, texto...): se ignora
 
 
-def _write_context(ctx: dict[str, Any]) -> dict[str, Any]:
-    ctx["updated"] = datetime.now().isoformat(timespec="seconds")
-    p = context_path()
+def load_context(workspace: str = "") -> dict[str, Any]:
+    """AOI y asset activos DE ESE workspace. Sin workspace (o desconocido) devuelve un contexto vacio."""
+    ws = (workspace or "").strip()
+    p = context_path(ws)
+    if p is None:
+        return {"aoi": None, "asset": "", "workspace": ws}
+    d = _read_json(p)
+    if not d:                                         # migracion unica del archivo global antiguo, solo a SU workspace
+        old = _read_json(_legacy_context_path())
+        if old and (old.get("workspace") or (old.get("aoi") or {}).get("workspace")) == ws:
+            d = {"aoi": old.get("aoi"), "asset": old.get("asset") or ""}
+    return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": ws}
+
+
+def _write_context(ctx: dict[str, Any], workspace: str) -> dict[str, Any]:
+    p = context_path(workspace)
+    if p is None:
+        raise ValueError("elige un workspace registrado: el area y el asset se guardan en cada workspace")
+    data = {"aoi": ctx.get("aoi"), "asset": ctx.get("asset") or "",
+            "updated": datetime.now().isoformat(timespec="seconds")}
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")                  # atomico: un corte no deja el contexto a medias
     try:
-        tmp.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, p)
     except BaseException:
         try:
@@ -673,23 +710,24 @@ def _write_context(ctx: dict[str, Any]) -> dict[str, Any]:
         except OSError:
             pass
         raise
-    return load_context()
+    return load_context(workspace)
 
 
-def set_aoi_from_file(path: str, region_filter: str = "") -> dict[str, Any]:
-    """Marca un archivo de poligonos (ya validado) como area activa."""
+def set_aoi_from_file(path: str, region_filter: str = "", workspace: str = "") -> dict[str, Any]:
+    """Marca un archivo de poligonos (ya validado) como area activa DEL workspace."""
     info = load_region(path, region_filter)
-    ctx = load_context()
+    ctx = load_context(workspace)
     ctx["aoi"] = {"kind": "file", "path": str(path), "region_filter": region_filter, "name": info["name"],
-                  "bbox": info["bbox"], "area_km2": info["area_km2"], "features": info["features"]}
-    _write_context(ctx)
+                  "workspace": workspace, "bbox": info["bbox"], "area_km2": info["area_km2"],
+                  "features": info["features"]}
+    _write_context(ctx, workspace)
     return info
 
 
 def set_aoi_from_geometry(geometry: dict[str, Any], directory: Path, name: str = "aoi_dibujada",
                           workspace: str = "") -> dict[str, Any]:
     """Guarda el area dibujada en el mapa como GeoJSON DENTRO de `directory` (carpeta de un workspace)
-    y la marca como activa. Las geometrias dibujadas son datos del usuario: viven en su workspace."""
+    y la marca como activa de ESE workspace. Las geometrias dibujadas son datos del usuario."""
     probe = load_region(json.dumps({"type": "Feature", "properties": {}, "geometry": geometry}))
     name = slug(name) or "aoi_dibujada"
     directory.mkdir(parents=True, exist_ok=True)
@@ -697,24 +735,23 @@ def set_aoi_from_geometry(geometry: dict[str, Any], directory: Path, name: str =
     p.write_text(json.dumps({"type": "FeatureCollection", "features": [
         {"type": "Feature", "properties": {"nombre": name}, "geometry": probe["geometry"]}]}),
         encoding="utf-8")
-    ctx = load_context()
-    ctx["workspace"] = workspace
+    ctx = load_context(workspace)
     ctx["aoi"] = {"kind": "drawn", "path": str(p), "region_filter": "", "name": name, "workspace": workspace,
                   "bbox": probe["bbox"], "area_km2": probe["area_km2"], "features": probe["features"]}
-    _write_context(ctx)
+    _write_context(ctx, workspace)
     return {**probe, "path": str(p)}
 
 
-def clear_aoi() -> None:
-    ctx = load_context()
+def clear_aoi(workspace: str = "") -> None:
+    ctx = load_context(workspace)
     ctx["aoi"] = None
-    _write_context(ctx)
+    _write_context(ctx, workspace)
 
 
-def set_asset(asset: str) -> dict[str, Any]:
+def set_asset(asset: str, workspace: str = "") -> dict[str, Any]:
     asset = (asset or "").strip()
     if asset and not re.match(r"^[A-Za-z0-9_\-./]{3,300}$", asset):
         raise ValueError("el ID del asset solo admite letras, digitos, '_', '-', '.' y '/'")
-    ctx = load_context()
+    ctx = load_context(workspace)
     ctx["asset"] = asset
-    return _write_context(ctx)
+    return _write_context(ctx, workspace)

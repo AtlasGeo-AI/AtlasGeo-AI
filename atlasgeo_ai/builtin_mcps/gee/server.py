@@ -24,13 +24,14 @@ import urllib.error
 import urllib.request
 import zipfile
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.paths import user_home
-from atlasgeo_ai.tools import gee_auth, gee_exports, gee_recipes
+from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports, gee_recipes
 from atlasgeo_ai.tools.gee_recipes import (
     ASSET_PREFIX,
     INDICES,
@@ -233,9 +234,35 @@ def _safe_name(text: str) -> str:
     return gee_recipes.slug(text)
 
 
-def _default_output(sensor: str, what: str, date_start: str, date_end: str) -> str:
+def _workspace_target(region: str, workspace: str = "") -> tuple[str, Path] | None:
+    """(nombre, raiz) del workspace donde guardar el resultado: el de la sesion (`workspace`, que el gateway
+    pasa solo) o, si no, el que contiene el AOI (`region`). Nunca el de otra sesion/WebUI. None si no hay."""
+    try:
+        from atlasgeo_ai.gateway.pathguard import workspace_containing
+        from atlasgeo_ai.tools.config_store import AtlasConfig
+
+        name = (workspace or "").strip()
+        if not name and region and not str(region).lstrip().startswith("{"):
+            name = workspace_containing(str(region)) or ""
+        entry = AtlasConfig().list_workspaces().get(name) if name else None
+        raw = str((entry or {}).get("path") or "").strip()
+        return (name, Path(raw)) if raw else None
+    except Exception as exc:  # noqa: BLE001 - sin workspace se usa la carpeta del perfil
+        log.warning(f"[gee] no se pudo resolver el workspace de salida: {exc}")
+        return None
+
+
+def _default_output(
+    sensor: str,
+    what: str,
+    date_start: str,
+    date_end: str,
+    folder: Path,
+) -> str:
+    """Sin `output_path`: siempre `<workspace>/outputs/gee/`. Los resultados nunca van al perfil del usuario."""
     return str(
-        user_home()
+        folder
+        / "outputs"
         / "gee"
         / f"{_safe_name(sensor)}_{_safe_name(what)}_{date_start[:10]}_{date_end[:10]}.tif"
     )
@@ -304,6 +331,8 @@ def _collection(
     date_end: str,
     max_cloud: float | None,
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
 ) -> Any:
     if p["kind"] == "custom":
         info = ee.data.getAsset(p["id"])
@@ -327,7 +356,27 @@ def _collection(
         )
         if orbit_pass:
             col = col.filter(ee.Filter.eq("orbitProperties_pass", orbit_pass))
+    if scene_ids:  # escenas concretas (los `id` que devuelve gee_search): una sola imagen/tile
+        col = col.filter(ee.Filter.inList("system:index", list(scene_ids)))
+    if best_scene:  # la de menos nubes (o la mas reciente si el sensor no reporta nubes)
+        col = (
+            col.sort(p["cloud_prop"]).limit(1)
+            if p.get("cloud_prop")
+            else col.sort("system:time_start", False).limit(1)
+        )
     return col
+
+
+def _check_scene_ids(scene_ids: Any) -> tuple[list[str], str | None]:
+    if scene_ids is None or scene_ids == "":
+        return [], None
+    if isinstance(scene_ids, str):
+        scene_ids = [scene_ids]
+    try:
+        ids = [str(s).strip() for s in scene_ids if str(s).strip()]
+    except TypeError:
+        return [], "scene_ids debe ser una lista de `id` de escena (los que devuelve gee_search)."
+    return ids, None
 
 
 def _bands_for(
@@ -391,8 +440,12 @@ def _composite_image(
     max_cloud: float | None,
     mask_clouds: bool,
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
 ) -> tuple[Any, int]:
-    col = _collection(ee, p, geom, date_start, date_end, max_cloud, orbit_pass)
+    col = _collection(
+        ee, p, geom, date_start, date_end, max_cloud, orbit_pass, scene_ids, best_scene
+    )
     n = int(col.size().getInfo())
     if n == 0:
         return None, 0
@@ -485,10 +538,12 @@ def _save_recipe(
 
 
 @mcp.tool()
-async def gee_status() -> dict[str, Any]:
+async def gee_status(workspace: str = "") -> dict[str, Any]:
     """Estado de Google Earth Engine: si esta instalado, si hay sesion de Google, el proyecto y qué
     falta. Llámala primero. Si no esta listo, explica al usuario `next_step` (iniciar sesion con
     Google es una accion suya: boton «Conectar con Google» en la WebUI o `atlasgeo gee login`).
+    `ui_context` es el area y el asset del WORKSPACE de tu sesion (el gateway pasa `workspace` solo):
+    cada workspace tiene los suyos y no se mezclan.
     """
     return {
         **gee_auth.status(),
@@ -506,7 +561,7 @@ async def gee_status() -> dict[str, Any]:
         "script_lang": gee_recipes.script_lang(),  # py | js | both: lo que el usuario quiere conservar
         # lo que el usuario eligio en la WebUI: area dibujada/cargada (`aoi.path` va como `region`,
         # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `sensor=asset:<id>`)
-        "ui_context": gee_recipes.load_context(),
+        "ui_context": gee_recipes.load_context(workspace),
     }
 
 
@@ -725,6 +780,9 @@ def _composite_impl(
     region: str = "",
     region_filter: str = "",
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
+    workspace: str = "",
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -739,12 +797,31 @@ def _composite_impl(
     orbit_pass, err = _check_orbit(orbit_pass)
     if err:
         return {"error": err}
+    scene_ids, err = _check_scene_ids(scene_ids)
+    if err:
+        return {"error": err}
     index = (index or "").strip().lower()
     out_bands, err = _bands_for(p, index, bands)
     if err:
         return {"error": err}
     if reducer not in REDUCERS:
         return {"error": f"reducer debe ser uno de {REDUCERS}."}
+    target = None
+    if not to_drive:  # el GeoTIFF se guarda SIEMPRE en un workspace (nunca en el perfil)
+        target = _workspace_target(region, workspace)
+        if output_path:
+            from atlasgeo_ai.gateway.pathguard import within_workspace
+
+            if not within_workspace(output_path):
+                return {
+                    "error": "output_path debe estar dentro de un workspace registrado. "
+                    "Omítelo y se guarda en <workspace>/outputs/gee/."
+                }
+        elif target is None:
+            return {
+                "error": "No hay workspace para guardar el resultado: elige uno (workspace_select) o indica "
+                "`workspace`. Los resultados no se guardan fuera de un workspace."
+            }
     scale = _scale_or(scale, p["res"])
     est = estimate_download(r["bbox"], scale, len(out_bands) or 1)
     if not est["fits"] and not to_drive:
@@ -787,6 +864,8 @@ def _composite_impl(
             max_cloud_cover,
             mask_clouds,
             orbit_pass,
+            scene_ids,
+            best_scene,
         )
         if n == 0:
             return {
@@ -823,7 +902,9 @@ def _composite_impl(
         url = comp.getDownloadURL(
             {"region": geom, "scale": scale, "crs": "EPSG:4326", "format": "GEO_TIFF"}
         )
-        path = output_path or _default_output(sensor, label, date_start, date_end)
+        path = output_path or _default_output(
+            sensor, label, date_start, date_end, target[1]
+        )
         got = _download(url, path)
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_composite fallo: {exc}")
@@ -844,6 +925,7 @@ def _composite_impl(
             "simplified": r["simplified"],
         },
         "recipe": recipe and recipe["name"],
+        "workspace": target[0] if target else None,
         **got,
         "next_step": "Cárgalo con load_layers (QGIS), load_layers_in_arcgis (ArcGIS Pro) o envi_display (ENVI) para revisarlo.",
     }
@@ -867,9 +949,16 @@ async def gee_composite(
     region: str = "",
     region_filter: str = "",
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
+    workspace: str = "",
 ) -> dict[str, Any]:
     """Compone en los servidores de Google un mosaico sin nubes del periodo (mediana por defecto) y
     descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
+
+    Para UNA sola imagen: `scene_ids` = los `id` de gee_search (p. ej. un tile concreto) o `best_scene=true`
+    (la de menos nubes del periodo). Sin `output_path`, el GeoTIFF se guarda en `<workspace>/outputs/gee/`
+    (el de tu sesion; el gateway pasa `workspace` solo); la respuesta trae `workspace` y `output_path`.
 
     Area: `bbox` (lon/lat WGS84) o `region` = archivo de poligonos (.geojson/.shp/.gpkg/.kml/.zip) y
     `region_filter` = texto para quedarte con un poligono (p. ej. el nombre del distrito). Si el usuario tiene un
@@ -899,6 +988,9 @@ async def gee_composite(
         region,
         region_filter,
         orbit_pass,
+        scene_ids,
+        best_scene,
+        workspace,
     )
 
 
@@ -916,6 +1008,8 @@ def _preview_impl(
     region: str = "",
     region_filter: str = "",
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -928,6 +1022,9 @@ def _preview_impl(
     if err:
         return {"error": err}
     orbit_pass, err = _check_orbit(orbit_pass)
+    if err:
+        return {"error": err}
+    scene_ids, err = _check_scene_ids(scene_ids)
     if err:
         return {"error": err}
     index = _default_index(p, index, bands)
@@ -968,6 +1065,8 @@ def _preview_impl(
             max_cloud_cover,
             mask_clouds,
             orbit_pass,
+            scene_ids,
+            best_scene,
         )
         if n == 0:
             return {
@@ -1048,6 +1147,8 @@ async def gee_preview(
     region: str = "",
     region_filter: str = "",
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
 ) -> dict[str, Any]:
     """Vista previa SIN descargar: el resultado se ve como capa de mapa (teselas de Google) en la
     pestaña «Google Earth Engine» de la WebUI, con estadísticas del área y el código equivalente.
@@ -1070,7 +1171,20 @@ async def gee_preview(
         region,
         region_filter,
         orbit_pass,
+        scene_ids,
+        best_scene,
     )
+
+
+def _per_date(pairs: Any) -> list[dict[str, Any]]:
+    """Una fila por fecha: varios tiles/escenas del mismo dia se promedian (`scenes` = cuantas)."""
+    acc: dict[str, list[float]] = {}
+    for d, v in pairs:
+        acc.setdefault(d, []).append(v)
+    return [
+        {"date": d, "value": round(sum(v) / len(v), 4), "scenes": len(v)}
+        for d, v in sorted(acc.items())
+    ]
 
 
 def _timeseries_impl(
@@ -1151,15 +1265,8 @@ def _timeseries_impl(
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_timeseries fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
-    rows = sorted(
-        (
-            {
-                "date": f["properties"]["date"],
-                "value": round(float(f["properties"]["value"]), 4),
-            }
-            for f in feats
-        ),
-        key=lambda x: x["date"],
+    rows = _per_date(
+        (f["properties"]["date"], float(f["properties"]["value"])) for f in feats
     )
     vals = [x["value"] for x in rows]
     return {
@@ -1194,6 +1301,7 @@ async def gee_timeseries(
     calculada en Google. Devuelve una tabla pequeña (fecha, valor): ideal para tendencias de
     vegetación o agua sin descargar imágenes. Área: `bbox` o `region`/`region_filter` (polígono de
     un archivo). `index` vacío y sin `band` = NDVI en ópticos. `scale` en metros (0 = 10x la resolución nativa).
+    Una fila por fecha: si ese día hay varios tiles se promedian (`scenes` = cuántos).
     `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING."""
     return await asyncio.to_thread(
         _timeseries_impl,
@@ -1318,6 +1426,28 @@ async def gee_script(
         lang,
         orbit_pass,
     )
+
+
+def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
+    ee, err = _get_ee()
+    if err:
+        return {"error": err}
+    try:
+        return gee_assets.list_assets(
+            ee, gee_auth.status().get("project") or "", parent, limit
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[gee] gee_list_assets fallo: {exc}")
+        return {"error": gee_auth._explain(str(exc))}
+
+
+@mcp.tool()
+async def gee_list_assets(parent: str = "", limit: int = 200) -> dict[str, Any]:
+    """Lista los assets que el usuario tiene en su proyecto/cuenta de Earth Engine (imagenes, colecciones,
+    tablas, carpetas). Sin `parent` recorre sus raices (2 niveles); con `parent` (id de una carpeta o
+    coleccion) lista solo ese nivel. Los marcados `usable` se pasan tal cual como `sensor='asset:<id>'`
+    a gee_search/gee_composite/gee_preview. Solo lee metadatos."""
+    return await asyncio.to_thread(_list_assets_impl, parent, limit)
 
 
 @mcp.tool()
