@@ -700,7 +700,7 @@ async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
         ],
         "_nota": (
             "EFICIENCIA DE CONTEXTO: esto devuelve solo títulos y extractos. "
-            "Usa leer_nota_cerebro con el `id` SOLO para el/los nodo(s) estrictamente relevante(s)."
+            "Usa leer_nota_cerebro(nota=<id>) SOLO para el/los nodo(s) estrictamente relevante(s)."
         ),
     }
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
@@ -710,7 +710,9 @@ async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
     from atlasgeo_ai.brain import get_brain
 
     brain = get_brain()
-    key = str(args["nota"])
+    key = str(args.get("nota") or args.get("id") or "").strip()  # buscar_en_cerebro devuelve `id`
+    if not key:
+        return _error("[gateway] leer_nota_cerebro: indica `nota` (el id o el título que devuelve buscar_en_cerebro)")
     layers = _brain_layers(args.get("brain", "ambos"))
     node = None
     for layer in layers:
