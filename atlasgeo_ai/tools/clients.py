@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: cli_clients
 # DESCRIPTION: Motor de autodeteccion e instalacion de config (Fases 4 y 5).
-#   Detecta los clientes LLM instalados (claude, opencode, cursor, antigravity,
+#   Detecta los clientes LLM instalados (claude, claude-code, opencode, cursor, antigravity,
 #   gemini, qwen, codex, cline, copilot, aider, hermes), construye el JSON MCP
 #   del gateway y lo escribe en el archivo de config de cada cliente detectado
 #   (modo automatico) o deja el JSON listo para pegar (modo manual). Cada
@@ -118,6 +118,11 @@ def _claude_targets() -> list[Path]:
     return cands
 
 
+def _claude_code_targets() -> list[Path]:
+    """Claude Code guarda sus servidores MCP de usuario en ~/.claude.json (clave mcpServers)."""
+    return [_home() / ".claude.json"]
+
+
 def _opencode_targets() -> list[Path]:
     """opencode global (~/.opencode/opencode.json, legacy) y moderno
     (~/.config/opencode/opencode.json), más el project-level .opencode/opencode.json.
@@ -222,6 +227,12 @@ CLIENTS: dict[str, dict[str, Any]] = {
         "label": "Claude Desktop",
         "targets": _claude_targets,
         "bin_hint": ["claude", "Claude.exe"],
+        "format": "json",
+    },
+    "claude-code": {
+        "label": "Claude Code",
+        "targets": _claude_code_targets,
+        "bin_hint": ["claude"],
         "format": "json",
     },
     "opencode": {
