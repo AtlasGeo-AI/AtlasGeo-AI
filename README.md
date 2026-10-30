@@ -36,7 +36,7 @@
   <a href="#licencia-y-créditos">Licencia</a>
 </p>
 
-> **⚠️ Proyecto en desarrollo (v0.1.0).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
+> **Proyecto en desarrollo (v0.1.0).** AtlasGeo AI puede cometer errores o cambiar entre versiones.
 > Revisa los resultados antes de usarlos y trabaja sobre copias de tus datos.
 
 
@@ -102,23 +102,15 @@ atlasgeo init            # asistente por pasos (o `atlasgeo init --default` sin 
 atlasgeo doctor          # diagnóstico de servidores, dependencias y binarios
 ```
 
-El paquete base es ligero. Las funciones que necesitan librerías pesadas viven en **extras** opcionales:
+Todo lo necesario para empezar **viene incluido**: LiDAR (laspy, rasterio), machine learning (scikit-learn, xgboost), `geo` (geopandas, fiona, psycopg) y teledetección (STAC). No hay que instalar nada más.
 
-| Extra | Para qué sirve |
-|---|---|
-| `lidar` | Leer `.las`/`.laz`, MDT/MDS/CHM (laspy, rasterio) |
-| `lidar-ml` | Clasificación de suelo con machine learning |
-| `lidar-gpu` | ML de LiDAR en GPU NVIDIA (xgboost) |
-| `lidar-pdal` | PDAL nativo; necesita `libpdal` (mejor con conda) |
-| `geo` | Scripts del LLM con geopandas, fiona, psycopg |
-| `remote_sensing` | Búsqueda STAC y rasters (pystac-client, rasterio) |
+- **GPU:** AtlasGeo detecta sola una GPU NVIDIA (RTX 3060, 5060, etc.) y entrena el ML de LiDAR en ella; sin GPU usa la CPU. No hay que configurar nada.
+- **PDAL** (MDT calibrado y filtros SMRF/PMF/CSF): AtlasGeo busca el ejecutable `pdal` sola, en este orden: variable `ATLASGEO_PDAL_EXE`, el PATH, tu instalación de **QGIS/OSGeo4W** y conda. Si tienes QGIS, ya funciona. Si no tienes ninguno, instala QGIS o `conda install -c conda-forge pdal`.
 
-Instálalos cuando los necesites, uno o varios a la vez. Si falta alguno, la herramienta te dice el comando exacto:
+El único extra que queda es `lidar-pdal`, solo para quien quiera la API de Python de PDAL (necesita `libpdal` nativo):
 
 ```bash
-atlasgeo install extras                 # lista qué extras hay y cuáles faltan
-atlasgeo install extras lidar geo       # instala los que pidas
-atlasgeo install extras --all           # todos, excepto lidar-pdal
+atlasgeo install extras lidar-pdal
 ```
 
 Para desinstalar: `atlasgeo uninstall` (quita AtlasGeo de los clientes LLM, cierra el gateway y todos sus procesos, y desinstala).
@@ -152,6 +144,18 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **ODM · Metashape** | Fotogrametría: ortomosaico, MDS/MDT y reportes. |
 | **RustGIS** | Trabaja en la ventana abierta de RustGIS. |
 | **Locales** | Memoria, workspaces, scripts validados, ingesta de documentos, reportes. |
+
+### LiDAR: dos formas de obtener el suelo
+
+| | **Calibración (MDT automático)** | **Machine learning** |
+|---|---|---|
+| Para qué | Obtener un **MDT** limpio sin puntos de control | **Clasificar** la nube (suelo, vegetación, edificios, ruido) |
+| Cómo funciona | Perfila el terreno en una ventana pequeña, prueba varias configuraciones de los filtros de suelo de PDAL (**SMRF** y **CSF**) y elige la mejor por validación cruzada (aparta ~5 % del suelo, interpola con el resto y mide el error). La ganadora se aplica a toda la nube por teselas y se construye un TIN. | Gradient boosting sobre ~30 rasgos geométricos (altura sobre el suelo, forma local 3D, retornos, intensidad, color). Sin umbrales a mano. |
+| Modos | Una calibración por zona; si una tesela tiene otro tipo de terreno, se recalibra sola (`adaptive`), y puede contrastar SMRF contra CSF (`consensus`). | **auto**: se auto-entrena con los puntos de los que está seguro. **Modelo guardado**: `atlasgeo lidar train` aprende de nubes ya clasificadas y se reutiliza en otras hojas. |
+| Salida | Ráster MDT + informe de calidad por tesela (RMSE, P95, picos, huecos) | Nube clasificada + conteo por clase, métricas y confianza |
+| Requiere | El ejecutable `pdal` (se detecta en QGIS/OSGeo4W, conda o PATH) | Nada extra; usa la GPU NVIDIA si la hay |
+
+Además, `classify_ground` permite elegir directamente `smrf`, `pmf` o `csf` de PDAL; sin PDAL degrada a una heurística de grilla de laspy.
 
 ## Lo que hace
 

@@ -44,6 +44,20 @@ dependencies = [
     "earthengine-api>=1.7.47",
     "shapely>=2.1.2",
     "laspy>=2.7.0",
+    "geopandas>=1.2.0",
+    # Vienen de serie para que LiDAR, teledeteccion y los scripts del LLM funcionen desde el primer uso.
+    # Los extras lidar / lidar-ml / geo / remote_sensing se mantienen solo por compatibilidad (ya quedan cubiertos).
+    "laspy[lazrs]>=2.7.0",
+    "numpy>=1.26.0",
+    "scipy>=1.11",
+    "rasterio>=1.3.0",
+    "pyogrio>=0.7",
+    "fiona>=1.9",
+    "psycopg[binary]>=3.1",
+    "pystac-client>=0.8.0",
+    # xgboost: AtlasGeo detecta la GPU NVIDIA (nvidia-smi) y, si la hay, entrena/predice en CUDA; si no, usa CPU.
+    "xgboost>=2.0",
+    "psutil>=5.9",
 ]
 
 [project.optional-dependencies]
