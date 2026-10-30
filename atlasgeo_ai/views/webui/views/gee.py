@@ -64,6 +64,13 @@ def render(state: dict[str, Any]) -> str:
   </div>
 </div>
 
+<div class="card" style="margin-top:14px"><h3>Exportaciones a Drive</h3>
+  <p class="sub">Las exportaciones siguen corriendo en Google aunque el LLM ya haya terminado. Aquí ves su estado
+     (se actualiza solo mientras haya alguna en curso). Al completarse, el archivo aparece en tu Google Drive.
+     <button class="btn sm" id="gee-exports-refresh">Actualizar</button></p>
+  <div id="gee-exports"><div class="empty">Cargando…</div></div>
+</div>
+
 <div class="card" style="margin-top:14px"><h3>Área de interés</h3>
   <p class="sub">Elige un workspace y dibuja un rectángulo o polígono (se guarda ahí), o elige un archivo de polígonos de tu workspace. Pídele el cálculo al LLM
      por texto (<i>«calcula el NDVI de mi área»</i>): AtlasGeo le entrega el área y el asset que dejes activos aquí.</p>

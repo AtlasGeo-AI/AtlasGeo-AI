@@ -34,6 +34,25 @@ async def api_gee_status() -> JSONResponse:
     return JSONResponse(await asyncio.to_thread(gee_auth.status))
 
 
+@router.get("/api/gee/exports")
+async def api_gee_exports(refresh: bool = False) -> JSONResponse:
+    """Exportaciones a Drive (tareas que siguen en Google). Con ?refresh=1 consulta su estado a Earth Engine."""
+    from atlasgeo_ai.tools import gee_exports
+
+    def _go() -> dict[str, Any]:
+        warn = None
+        if refresh and any(e["active"] for e in gee_exports.list_exports()):
+            ee, warn = gee_exports.init_ee()
+            if ee is not None:
+                try:
+                    gee_exports.refresh(ee)
+                except Exception as exc:  # noqa: BLE001
+                    warn = f"No se pudo consultar Earth Engine: {exc}"
+        return {"exports": gee_exports.list_exports(), "warning": warn}
+
+    return JSONResponse(await asyncio.to_thread(_go))
+
+
 @router.post("/api/gee/login")
 async def api_gee_login(payload: dict[str, Any]) -> JSONResponse:
     """Abre la pagina de Google en el navegador del usuario (primera vez o cambio de cuenta)."""

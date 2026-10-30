@@ -762,6 +762,7 @@ function initDropzone(dz) {
 let _geeTimer = null;
 let _geeAoi = null;                                   // selector de area (static/js/aoi_picker.js)
 let _geeScriptsTimer = null;
+let _geeExportsTimer = null;
 function loadAoiPicker() {                            // modulo autonomo; carga Leaflet + leaflet-draw al abrir la vista GEE
   if (window.AtlasAoi) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -1278,6 +1279,37 @@ async function initGee() {
     if (!q('#gee-scripts')) { clearInterval(_geeScriptsTimer); return; }
     loadScripts(false);
   }, 8000);
+
+  /* ---------------- exportaciones a Drive (tareas que siguen en Google) ---------------- */
+  const fmtT = s => s == null ? '' : (s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min'
+    : s >= 60 ? Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' : Math.round(s) + ' s');
+  const drawExports = d => {
+    const box = q('#gee-exports');
+    if (!box) return false;
+    const rows = d.exports || [];
+    const warn = d.warning ? `<p class="sub">⚠ ${esc(d.warning)}</p>` : '';
+    if (!rows.length) { box.innerHTML = warn + '<p class="empty">Aún no hay exportaciones. Pídele al LLM «exporta el resultado a Drive».</p>'; return false; }
+    box.innerHTML = warn + '<table><tr><th>Exportación</th><th>Estado</th><th>Tiempo</th><th>Carpeta de Drive</th></tr>' +
+      rows.map(e => {
+        const tone = e.state === 'COMPLETED' ? 'ok' : (e.active ? 'no' : 'off');
+        const spin = e.active ? '⏳ ' : (e.state === 'COMPLETED' ? '✓ ' : '✗ ');
+        return `<tr><td>${esc(e.description || e.task_id)}<div class="sub">${esc(e.task_id)}</div>` +
+          (e.error ? `<div class="sub">⚠ ${esc(e.error)}</div>` : '') + `</td>` +
+          `<td><span class="badge ${tone}">${spin}${esc(e.label)}</span></td><td>${esc(fmtT(e.elapsed_s))}</td><td>${esc(e.folder || '')}</td></tr>`;
+      }).join('') + '</table>';
+    return rows.some(e => e.active);
+  };
+  const loadExports = async (refreshEe) => {
+    try { return drawExports(await api('/api/gee/exports' + (refreshEe ? '?refresh=1' : ''))); }
+    catch (e) { return false; }
+  };
+  q('#gee-exports-refresh').addEventListener('click', () => loadExports(true));
+  clearInterval(_geeExportsTimer);
+  _geeExportsTimer = setInterval(async () => {        // mientras haya una exportación en curso, consulta a Earth Engine
+    if (!q('#gee-exports')) { clearInterval(_geeExportsTimer); return; }
+    await loadExports(true);
+  }, 20000);
+  loadExports(true);
 
   paintCode();
   const st = await refresh();

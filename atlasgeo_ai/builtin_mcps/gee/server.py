@@ -30,7 +30,7 @@ from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.paths import user_home
-from atlasgeo_ai.tools import gee_auth, gee_recipes
+from atlasgeo_ai.tools import gee_auth, gee_exports, gee_recipes
 from atlasgeo_ai.tools.gee_recipes import (
     ASSET_PREFIX,
     INDICES,
@@ -804,6 +804,7 @@ def _composite_impl(
                 fileFormat="GeoTIFF",
             )
             task.start()
+            gee_exports.record(task.id, name, drive_folder or "AtlasGeo AI", sensor=sensor)
             recipe = _save_recipe(spec, r)  # solo tras iniciar la exportacion con exito
             return {
                 "status": "exportando",
@@ -811,7 +812,11 @@ def _composite_impl(
                 "scenes": n,
                 "drive_folder": drive_folder or "AtlasGeo AI",
                 "recipe": recipe and recipe["name"],
-                "next_step": "Consulta gee_task_status(task_id); al terminar el archivo aparece en tu Google Drive.",
+                "next_step": (
+                    "La exportacion sigue corriendo en Google (puede tardar minutos). El usuario ve su estado en la "
+                    "WebUI > Google Earth Engine > Exportaciones; consulta gee_task_status(task_id) solo si te lo "
+                    "pide. Al terminar el archivo aparece en su Google Drive."
+                ),
             }
         url = comp.getDownloadURL(
             {"region": geom, "scale": scale, "crs": "EPSG:4326", "format": "GEO_TIFF"}
@@ -1328,10 +1333,21 @@ async def gee_list_recipes(name: str = "") -> dict[str, Any]:
     }
 
 
-def _task_status_impl(task_id: str) -> dict[str, Any]:
+def _task_status_impl(task_id: str = "") -> dict[str, Any]:
     ee, err = _get_ee()
     if err:
         return {"error": err}
+    if not (task_id or "").strip():  # sin id: las ultimas exportaciones del proyecto
+        try:
+            gee_exports.refresh(ee)
+            rows = []
+            for t in ee.batch.Task.list()[:10]:
+                s = t.status()
+                rows.append({"task_id": t.id, "state": s.get("state"), "description": s.get("description"),
+                             "error": s.get("error_message")})
+            return {"tasks": rows}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": gee_auth._explain(str(exc))}
     try:
         info = next((t for t in ee.batch.Task.list() if t.id == task_id), None)
         if info is None:
@@ -1342,6 +1358,7 @@ def _task_status_impl(task_id: str) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         return {"error": gee_auth._explain(str(exc))}
     state = st.get("state")
+    gee_exports.update_state(task_id, state, st.get("error_message"))
     out: dict[str, Any] = {
         "task_id": task_id,
         "state": state,
@@ -1357,9 +1374,10 @@ def _task_status_impl(task_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def gee_task_status(task_id: str) -> dict[str, Any]:
+async def gee_task_status(task_id: str = "") -> dict[str, Any]:
     """Estado de una exportación a Drive iniciada con gee_composite(to_drive=true):
-    READY, RUNNING, COMPLETED o FAILED."""
+    READY, RUNNING, COMPLETED o FAILED. Sin `task_id` lista las últimas tareas del proyecto. El usuario ya ve
+    el estado en la WebUI (GEE > Exportaciones): consúltala solo si te lo pide o para diagnosticar un fallo."""
     return await asyncio.to_thread(_task_status_impl, task_id)
 
 
