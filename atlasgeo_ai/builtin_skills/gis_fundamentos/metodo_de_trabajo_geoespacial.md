@@ -34,7 +34,7 @@ Si el usuario no sabe cuál es el CRS, la escala o el formato: **inspecciona los
 2. **Inventaría** cada insumo: formato, CRS, extensión, resolución o escala, fecha, valor NoData, atributos. No uses un dato que no hayas abierto.
 3. **Enruta** con la tabla de abajo: carga la(s) skill(s) con `read_skill` o busca con `search_memory`; sigue su flujo.
 4. **Comprueba prerrequisitos transversales**: CRS, extensión y NoData declarados en cada insumo [F2], geometrías válidas, solape espacial y temporal de los insumos.
-5. **Ejecuta sobre copias**: las salidas van a una carpeta nueva; el original no se toca. Las geometrías deben cumplir las reglas de validez de Simple Features [F3].
+5. **Ejecuta sobre copias**: las salidas finales van a una carpeta nueva; el original no se toca. Si la tarea cruza varios programas, de cada etapa se guarda solo su resultado final (el que recibe la siguiente); los pasos intermedios de la etapa quedan temporales dentro del programa y la persona decide si los conserva. Varios vectores finales, en un único contenedor. Las geometrías deben cumplir las reglas de validez de Simple Features [F3].
 6. **Valida** con las comprobaciones de la skill (y un control visual: superponer el resultado sobre los datos de entrada).
 7. **Reporta** en lenguaje del usuario: qué se hizo, con qué parámetros, qué limitaciones tiene, dónde están los archivos.
 

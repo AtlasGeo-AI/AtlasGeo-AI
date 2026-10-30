@@ -67,7 +67,17 @@ INSTRUCTIONS = (
     "(si existen) son de solo lectura; nunca pidas ni muestres el token.\n"
     "6) RECARGA: atlasgeo_reload tras añadir MCPs o editar la config (luego abre una conversación nueva); skills, "
     "BDs y workspaces se releen solos. Rutas del perfil y cerebro: atlasgeo_get_paths. No escribas archivos en el "
-    "cerebro: usa log_execution y validate_script."
+    "cerebro: usa log_execution y validate_script.\n"
+    "7) EXPORTACIONES GEE A DRIVE: siguen corriendo en Google tras terminar tu turno. Al lanzarlas, dile al usuario "
+    "el task_id y que su estado se ve en la WebUI (Google Earth Engine > Exportaciones); no hagas sondeos "
+    "repetidos con gee_task_status: consúltalo solo si te lo pide o para diagnosticar un fallo.\n"
+    "8) UN RESULTADO FINAL POR ETAPA: si la tarea cruza varios softwares/MCPs (p. ej. GEE -> ENVI -> QGIS), de "
+    "cada etapa se guarda en el workspace SOLO su resultado final, que es lo que recibe la siguiente. Los pasos "
+    "intermedios de una etapa (reproyectar, recortar, índices parciales) no se escriben en el workspace: quedan "
+    "temporales dentro del software y el usuario decide si los guarda. QGIS: TEMPORARY_OUTPUT (o 'memory:') y "
+    "encadena capas. ArcGIS Pro: workspace 'memory'. RustGIS y ENVI: objetos de la sesión. Varios vectores "
+    "finales, como capas de UN mismo GeoPackage. Nunca borres datos que trajo el usuario; si pide conservar "
+    "todo, guárdalo."
 )
 
 
