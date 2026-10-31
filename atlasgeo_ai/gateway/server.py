@@ -78,7 +78,9 @@ INSTRUCTIONS = (
     "ANTES de procesar y descargar (gee_composite con region=archivo del AOI, no bbox): no vuelvas a recortar en "
     "QGIS/ENVI. QGIS: deja OUTPUT vacío o 'TEMPORARY_OUTPUT' (la salida es el id de una capa temporal que pasas "
     "como INPUT al siguiente paso) y al final escribe los vectores finales con export_layers_to_gpkg, en UN solo "
-    "GeoPackage. ArcGIS Pro: workspace 'memory'. RustGIS y ENVI: objetos de la sesión. Nunca borres datos que "
+    "GeoPackage. ArcGIS Pro: workspace 'memory' y al final export_layers_to_gpkg (mismo nombre y parámetros que en "
+    "QGIS). RustGIS (lee y escribe .gpkg) y ENVI: objetos de la sesión; los vectores finales, a un solo .gpkg. "
+    "Nunca borres datos que "
     "trajo el usuario; si pide conservar todo, guárdalo."
 )
 

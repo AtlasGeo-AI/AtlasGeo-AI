@@ -295,6 +295,33 @@ def curated_copy_dataset(arcpy_module: Any, params: dict) -> Any:
     return coerce_result(result)
 
 
+def _gpkg_layer_name(name: str) -> str:
+    """Nombre valido de capa en un GeoPackage: letras, digitos y _, sin empezar por digito."""
+    clean = re.sub(r"[^A-Za-z0-9_]+", "_", str(name)).strip("_") or "capa"
+    return clean if not clean[0].isdigit() else f"c_{clean}"
+
+
+def curated_export_layers_to_gpkg(arcpy_module: Any, params: dict) -> Any:
+    """Escribe varias clases de entidad como capas de UN solo GeoPackage (`<gpkg>\\main.<capa>`)."""
+    gpkg = params["gpkg_path"]
+    if params.get("overwrite") and os.path.exists(gpkg):
+        arcpy_module.management.Delete(gpkg)
+    if not os.path.exists(gpkg):
+        os.makedirs(os.path.dirname(gpkg) or ".", exist_ok=True)
+        arcpy_module.management.CreateSQLiteDatabase(gpkg, "GEOPACKAGE")
+    written: list[str] = []
+    errors: list[dict] = []
+    for item in params.get("items") or []:
+        name = _gpkg_layer_name(item.get("name") or os.path.splitext(os.path.basename(str(item["path"])))[0])
+        try:
+            arcpy_module.conversion.ExportFeatures(item["path"], f"{gpkg}\\main.{name}")
+            written.append(name)
+        except Exception as exc:  # noqa: BLE001 - una capa mala no tumba las demas
+            errors.append({"item": name, "error": str(exc)})
+    status = "ok" if written and not errors else ("parcial" if written else "error")
+    return {"status": status, "gpkg": gpkg, "layers": written, "errors": errors}
+
+
 def curated_delete_dataset(arcpy_module: Any, params: dict) -> Any:
     result = arcpy_module.management.Delete(in_data=params["path"])
     return coerce_result(result)
@@ -710,6 +737,7 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "run_generic_tool": run_generic_tool,
     "curated:create_feature_class": curated_create_feature_class,
     "curated:copy_dataset": curated_copy_dataset,
+    "curated:export_layers_to_gpkg": curated_export_layers_to_gpkg,
     "curated:delete_dataset": curated_delete_dataset,
     "curated:buffer_features": curated_buffer_features,
     "curated:clip_features": curated_clip_features,

@@ -477,3 +477,42 @@ def test_extension_no_disponible_falla_y_no_ejecuta():
     arcpy, log = _fresh_arcpy(CheckOutExtension=lambda n: "NotLicensed")
     with pytest.raises(worker.ArcpyExecutionError, match="NotLicensed"):
         worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope", "params": {"in_raster": "x"}})
+
+
+# ---------------------------------------------------------------- export_layers_to_gpkg
+
+def _arcpy_gpkg(calls):
+    from types import SimpleNamespace
+
+    def export(src, dst):
+        if "malo" in src:
+            raise RuntimeError("fallo de arcpy")
+        calls.append(("export", src, dst))
+
+    return SimpleNamespace(
+        management=SimpleNamespace(
+            CreateSQLiteDatabase=lambda path, kind: calls.append(("create", path, kind)),
+            Delete=lambda path: calls.append(("delete", path)),
+        ),
+        conversion=SimpleNamespace(ExportFeatures=export),
+    )
+
+
+def test_export_layers_to_gpkg_crea_un_gpkg_y_escribe_cada_capa(tmp_path):
+    calls = []
+    gpkg = str(tmp_path / "salida" / "final.gpkg")
+    res = worker.curated_export_layers_to_gpkg(
+        _arcpy_gpkg(calls),
+        {"gpkg_path": gpkg, "items": [{"path": r"memory\ndwi", "name": "NDWI 2026"}, {"path": "C:/x/nbr.shp", "name": ""}]},
+    )
+    assert res["status"] == "ok" and res["layers"] == ["NDWI_2026", "nbr"]
+    assert calls[0] == ("create", gpkg, "GEOPACKAGE")
+    assert calls[1] == ("export", r"memory\ndwi", gpkg + r"\main.NDWI_2026")
+
+
+def test_export_layers_to_gpkg_una_capa_mala_no_tumba_las_demas(tmp_path):
+    res = worker.curated_export_layers_to_gpkg(
+        _arcpy_gpkg([]), {"gpkg_path": str(tmp_path / "a.gpkg"), "items": [{"path": "malo", "name": "x"}, {"path": "bien", "name": "y"}]}
+    )
+    assert res["status"] == "parcial" and res["layers"] == ["y"] and res["errors"][0]["item"] == "x"
+    assert worker._gpkg_layer_name("1 capa-ñ") == "c_1_capa"

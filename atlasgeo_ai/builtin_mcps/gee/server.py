@@ -31,7 +31,6 @@ from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
-from atlasgeo_ai.paths import user_home
 from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports, gee_recipes
 from atlasgeo_ai.tools.gee_recipes import (
     ASSET_PREFIX,
