@@ -36,6 +36,10 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.delenv("ATLASGEO_GEE_PROJECT", raising=False)
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
+    from atlasgeo_ai.gateway import workspace as gw
+
+    gw.add_workspace("tws", str(tmp_path))              # los resultados solo se guardan dentro de un workspace
+    monkeypatch.setattr(gs, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
     gs._state["ee"] = None
     yield
     gs._state["ee"] = None
@@ -197,21 +201,24 @@ def _urlopen(payload):
 
 def test_composite_descarga_el_recorte(tmp_path, monkeypatch):
     ee, col = _patch_ee(monkeypatch, n=5)
-    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
-    comp.getDownloadURL.return_value = "https://ee.test/dl"
+    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    f32 = comp.toFloat.return_value  # siempre float32 (con float64 un RGB pesaba el doble)
+    filled = f32.unmask.return_value  # los pixeles enmascarados se rellenan con NODATA antes de descargar
+    filled.getDownloadURL.return_value = "https://ee.test/dl"
     monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["a.ndvi.tif"])))
     out = tmp_path / "ndvi.tif"
     res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "median",
                              20, True, 0, str(out), False, "")
     assert res["status"] == "ok" and res["scenes_used"] == 5 and res["bands"] == ["ndvi"]
     assert out.read_bytes().startswith(b"II*") and res["output_path"] == str(out)
-    args = comp.getDownloadURL.call_args[0][0]
+    f32.unmask.assert_called_once_with(gs.NODATA, False)  # sameFootprint=False: tambien fuera del AOI recortado
+    args = filled.getDownloadURL.call_args[0][0]
     assert args["scale"] == 10 and args["format"] == "GEO_TIFF" and args["crs"] == "EPSG:4326"
 
 
 def test_composite_multibanda_en_carpeta(tmp_path, monkeypatch):
     ee, col = _patch_ee(monkeypatch)
-    comp = col.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getDownloadURL.return_value = "https://ee.test/dl"
     monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["x.B.tif", "x.G.tif"])))
     res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "", None, "median",
@@ -233,6 +240,8 @@ def test_composite_a_drive(monkeypatch):
                              "median", 30, True, 0, "", True, "MiCarpeta")
     assert res["status"] == "exportando" and res["task_id"] == "TASK123" and res["drive_folder"] == "MiCarpeta"
     ee.batch.Export.image.toDrive.return_value.start.assert_called_once()
+    kw = ee.batch.Export.image.toDrive.call_args.kwargs
+    assert kw["formatOptions"] == {"noData": gs.NODATA}  # el tif de Drive tambien marca nodata
 
 
 def test_error_de_google_se_explica(monkeypatch):
@@ -416,3 +425,17 @@ def test_update_config_es_atomico_y_set_script_lang_lo_usa(tmp_path):
     cfg = gee_auth.read_config()
     assert cfg["script_lang"] == "py" and cfg["otro"] == 1
     assert not list((tmp_path / "home").glob("*.tmp"))
+
+
+def test_composite_recorta_cada_escena_al_aoi_antes_de_procesar(tmp_path, monkeypatch):
+    ee, col = _patch_ee(monkeypatch)
+    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp.getDownloadURL.return_value = "https://ee.test/dl"
+    monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["x.B.tif", "x.G.tif"])))
+    gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "", None, "median",
+                       20, True, 0, str(tmp_path / "a.tif"), False, "")
+    clip_fn = col.map.call_args_list[0][0][0]            # primer .map(): el recorte, antes de preparar/enmascarar
+    img = clip_fn("escena")
+    ee.Image.assert_any_call("escena")
+    ee.Image.return_value.clip.assert_called()
+    assert img is ee.Image.return_value.clip.return_value

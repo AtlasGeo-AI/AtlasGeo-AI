@@ -38,6 +38,7 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
     monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
+    monkeypatch.setattr(gs, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
     gs._state["ee"] = None
     yield
     gs._state["ee"] = None
@@ -146,18 +147,28 @@ def test_recetas_guardan_solo_codigo_en_generated_scripts():
 
 
 def test_contexto_area_dibujada_y_asset(tmp_path):
-    assert gee_recipes.load_context() == {"aoi": None, "asset": "", "workspace": ""}
+    from atlasgeo_ai.gateway import workspace as gw
+
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "otro").mkdir()
+    gw.add_workspace("ws", str(tmp_path / "ws"))
+    gw.add_workspace("otro", str(tmp_path / "otro"))
+    assert gee_recipes.load_context("ws") == {"aoi": None, "asset": "", "workspace": "ws"}
     geom = {"type": "Polygon", "coordinates": [[[-75.55, -10.62], [-75.5, -10.62], [-75.5, -10.57], [-75.55, -10.57], [-75.55, -10.62]]]}
     info = gee_recipes.set_aoi_from_geometry(geom, tmp_path / "ws" / "aoi", "Mi Area", "ws")
-    ctx = gee_recipes.load_context()
+    ctx = gee_recipes.load_context("ws")
     assert ctx["aoi"]["kind"] == "drawn" and Path(ctx["aoi"]["path"]).is_file() and info["area_km2"] > 0
     assert Path(ctx["aoi"]["path"]).parent == tmp_path / "ws" / "aoi" and ctx["workspace"] == "ws"
     assert gee_recipes.load_region(ctx["aoi"]["path"])["features"] == 1           # el LLM la usa como `region`
-    assert gee_recipes.set_asset("projects/mi-proyecto/assets/mi_imagen")["asset"].endswith("mi_imagen")
+    assert gee_recipes.set_asset("projects/mi-proyecto/assets/mi_imagen", "ws")["asset"].endswith("mi_imagen")
     with pytest.raises(ValueError):
-        gee_recipes.set_asset("rm -rf /; x")
-    gee_recipes.clear_aoi()
-    assert gee_recipes.load_context()["aoi"] is None
+        gee_recipes.set_asset("rm -rf /; x", "ws")
+    # aislamiento: otro workspace NO ve el area ni el asset de "ws"
+    assert gee_recipes.load_context("otro") == {"aoi": None, "asset": "", "workspace": "otro"}
+    gee_recipes.set_asset("projects/otro/assets/x", "otro")
+    assert gee_recipes.load_context("ws")["asset"].endswith("mi_imagen")
+    gee_recipes.clear_aoi("ws")
+    assert gee_recipes.load_context("ws")["aoi"] is None
 
 
 # ----------------------------- servidor -----------------------------
@@ -173,7 +184,7 @@ def _ee_con_escenas(monkeypatch, n=4):
 
 def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeypatch):
     ee, col = _ee_con_escenas(monkeypatch)
-    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getMapId.return_value = {"tile_fetcher": MagicMock(url_format="https://earthengine.googleapis.com/v1/x/{z}/{x}/{y}")}
     comp.select.return_value.reduceRegion.return_value.getInfo.return_value = {
         "ndvi_mean": 0.61234, "ndvi_min": -0.02, "ndvi_max": 0.93}
@@ -189,8 +200,11 @@ def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeyp
 
 def test_composite_con_region_poligonal_usa_su_bbox_y_guarda_receta(tmp_path, monkeypatch):
     ee, col = _ee_con_escenas(monkeypatch)
-    comp = col.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
+    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
     comp.getDownloadURL.return_value = "https://ee.test/x"
+    from atlasgeo_ai.gateway import workspace as gw
+
+    gw.add_workspace("tws", str(tmp_path))      # la salida debe estar dentro de un workspace
     monkeypatch.setattr(gs, "_download", lambda url, path: {"output_path": path, "size_bytes": 10})
     res = gs._composite_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
                              str(tmp_path / "o.tif"), False, "", region=str(_distritos(tmp_path)),
@@ -267,9 +281,11 @@ def test_area_desde_el_workspace(client, tmp_path):
     r = client.post("/api/gee/aoi/file", json={"path": files[0]["abs_path"]})
     d = r.json()
     assert r.status_code == 200 and d["features"] == 3 and d["geometry"]["type"] in ("Polygon", "MultiPolygon")
-    ctx = client.get("/api/gee/context").json()
+    ctx = client.get("/api/gee/context?workspace=demo").json()
     assert ctx["aoi"]["kind"] == "file" and ctx["aoi"]["path"] == str((carpeta / "distritos.geojson").resolve())
     assert ctx["aoi"]["region_filter"] == ""                                      # sin filtro por atributos
+    assert client.get("/api/gee/context?workspace=otro").json()["aoi"] is None    # cada workspace, su area
+    assert client.get("/api/gee/context").json()["aoi"] is None                   # sin workspace no hay area
     fuera = tmp_path / "otro.geojson"
     shutil.copy(carpeta / "distritos.geojson", fuera)
     assert client.post("/api/gee/aoi/file", json={"path": str(fuera)}).status_code == 400   # fuera de todo workspace
@@ -309,17 +325,18 @@ def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
     files = client.get("/api/gee/workspace-vectors").json()["files"]
     assert [f["path"].replace("\\", "/") for f in files] == ["aoi/Mi_Area.geojson"]   # el catalogo ya lo ve
     assert client.post("/api/gee/aoi", json={}).status_code == 400
-    assert client.post("/api/gee/asset", json={"asset": "projects/p/assets/x"}).status_code == 200
-    assert client.post("/api/gee/asset", json={"asset": "a b;c"}).status_code == 400
-    ctx = client.get("/api/gee/context").json()
+    assert client.post("/api/gee/asset", json={"asset": "projects/p/assets/x"}).status_code == 400   # sin workspace
+    assert client.post("/api/gee/asset", json={"asset": "projects/p/assets/x", "workspace": "demo"}).status_code == 200
+    assert client.post("/api/gee/asset", json={"asset": "a b;c", "workspace": "demo"}).status_code == 400
+    ctx = client.get("/api/gee/context?workspace=demo").json()
     assert ctx["aoi"]["kind"] == "drawn" and ctx["asset"] == "projects/p/assets/x" and ctx["workspace"] == "demo"
-    assert client.delete("/api/gee/aoi").status_code == 200
-    assert client.get("/api/gee/context").json()["aoi"] is None
+    assert client.delete("/api/gee/aoi?workspace=demo").status_code == 200
+    assert client.get("/api/gee/context?workspace=demo").json()["aoi"] is None
 
 
 def test_vista_incluye_mapa_codigo_y_recetas(client):
     html = client.get("/api/view/gee").json()["html"]
-    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-aoi-clear", "gee-script-delete", "gee-script-file", "gee-ws-files", "gee-ws-target"):
+    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
         assert needle in html
     assert "Vista previa" not in html and "Instala" not in html and "gee-cloud" not in html and "gee-recipes" not in html
     assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace

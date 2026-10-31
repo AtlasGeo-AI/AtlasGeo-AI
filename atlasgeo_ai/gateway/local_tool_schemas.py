@@ -317,7 +317,7 @@ BRAIN_READ_SCHEMA = {
     "properties": {
         "nota": {
             "type": "string",
-            "description": "Nombre/ruta relativa de la nota (ej. 'Memoria/errores_frecuentes').",
+            "description": "`id` del nodo que devuelve buscar_en_cerebro (ej. 'job:2026..._test_gee') o su título.",
         },
         "brain": {
             "type": "string",

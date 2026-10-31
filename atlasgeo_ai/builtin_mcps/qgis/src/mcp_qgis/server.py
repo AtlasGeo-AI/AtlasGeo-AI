@@ -366,6 +366,9 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
     * Requires `parameter` dict (discover exact keys via `get_algorithm_details`).
     * Returns a dictionary with generated layer IDs or output paths.
     * `load_outputs` (default true): the generated files are loaded into the project so the user SEES the result.
+    * INTERMEDIATE steps: leave OUTPUT out or set it to 'TEMPORARY_OUTPUT'. The result is a temporary layer in the
+      project and the output value is its layer id: pass that id as INPUT of the next step. Only the FINAL product
+      gets a file path. Several final vectors go into ONE GeoPackage with `export_layers_to_gpkg`.
     """
     _CODE_CALLS["n"] = 0
     response = await _send(
@@ -443,6 +446,18 @@ async def load_layers(items: list[dict]) -> dict:
             res = {"error": str(exc)}
         (loaded if isinstance(res, dict) and res.get("layer_id") else errors).append({"path": it.get("path"), **(res if isinstance(res, dict) else {})})
     return {"loaded": loaded, "errors": errors}
+
+
+@mcp.tool()
+async def export_layers_to_gpkg(gpkg_path: str, items: list[dict], overwrite: bool = False) -> dict:
+    """Guarda varias capas VECTORIALES como capas de UN SOLO GeoPackage (en vez de un .gpkg por capa).
+    items = [{"layer_id": "<id de get_project_context o de run_processing>", "name": "nombre de la capa en el gpkg"}]
+    (o {"path": "archivo.shp|gpkg", "name": ...}). Usalo al final: los pasos intermedios van como salida temporal
+    y solo los vectores finales se escriben aqui. `overwrite=true` reemplaza el .gpkg si ya existe; si no, anade
+    las capas al existente."""
+    if not items:
+        return {"error": "items vacio"}
+    return await _run_snippet(_snippet("export_layers_to_gpkg", gpkg_path=gpkg_path, items=list(items[:60]), overwrite=bool(overwrite)))
 
 
 @mcp.tool()

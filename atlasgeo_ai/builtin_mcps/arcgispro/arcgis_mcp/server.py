@@ -346,6 +346,33 @@ async def copy_dataset(in_path: str, out_path: str, timeout: float = 300.0) -> d
     )
 
 
+@mcp.tool()
+async def export_layers_to_gpkg(
+    gpkg_path: str, items: list[dict[str, str]], overwrite: bool = False, timeout: float = 600.0
+) -> dict[str, Any]:
+    """Guarda varias clases de entidad FINALES como capas de UN SOLO GeoPackage (estandar abierto, en vez de un
+    archivo por capa). items = [{"path": "<feature class o capa; los pasos intermedios en 'memory\\nombre'>",
+    "name": "nombre de la capa en el gpkg"}]. `overwrite=true` reemplaza el .gpkg si existe; si no, anade
+    capas al existente. Solo los resultados finales se escriben: los intermedios quedan en el workspace 'memory'."""
+    if not items:
+        return {"status": "error", "message": "items vacio"}
+    guard = _path_guard()
+    resolved_items: list[dict[str, str]] = []
+    try:
+        for it in items[:60]:
+            raw = str(it["path"])
+            path = raw if _IN_MEMORY_RE.match(raw.strip()) else str(guard.resolve(raw))
+            resolved_items.append({"path": path, "name": str(it.get("name") or "")})
+    except (KeyError, PathAccessError) as exc:
+        return {"status": "error", "error_type": type(exc).__name__, "message": str(exc)}
+    return await _guarded_job(
+        "curated:export_layers_to_gpkg",
+        resolve_paths={"gpkg_path": gpkg_path},
+        extra_params={"items": resolved_items, "overwrite": bool(overwrite)},
+        timeout=timeout,
+    )
+
+
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
 async def delete_dataset(path: str, confirm: bool = False, timeout: float = 120.0) -> dict[str, Any]:
     """Elimina PERMANENTEMENTE un dataset (feature class, tabla, raster, gdb).

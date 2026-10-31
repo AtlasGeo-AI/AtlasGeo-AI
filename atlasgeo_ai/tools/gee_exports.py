@@ -71,6 +71,18 @@ def record(task_id: str, description: str = "", folder: str = "", **extra: Any) 
         pass
 
 
+KINDS = {"export": "Exportación a Drive", "asset": "Subida de asset", "script": "Script al Code Editor"}
+
+
+def note(kind: str, description: str, target: str = "", error: str | None = None) -> None:
+    """Deja en el registro una accion que ya termino (p. ej. un script subido al Code Editor). Nunca lanza."""
+    import uuid
+
+    tid = f"{kind}-{uuid.uuid4().hex[:8]}"
+    record(tid, description, "", kind=kind, target=target)
+    update_state(tid, "FAILED" if error else "COMPLETED", error)
+
+
 def update_state(task_id: str, state: str | None, error: str | None = None) -> None:
     """Guarda el estado visto en Earth Engine (si la tarea no estaba registrada, no hace nada)."""
     if not state:
@@ -96,7 +108,8 @@ def list_exports() -> list[dict[str, Any]]:
     """Exportaciones registradas, la mas reciente primero, con etiqueta en espanol y tiempo transcurrido."""
     out = []
     for e in reversed(_load()):
-        out.append({**e, "label": _ES.get(e.get("state"), str(e.get("state") or "?")),
+        out.append({**e, "kind": e.get("kind") or "export", "kind_label": KINDS.get(e.get("kind") or "export", "Tarea"),
+                    "label": _ES.get(e.get("state"), str(e.get("state") or "?")),
                     "active": e.get("state") not in TERMINAL, "elapsed_s": _elapsed(e)})
     return out
 
@@ -117,6 +130,51 @@ def init_ee() -> tuple[Any, str | None]:
         return ee, None
     except Exception as exc:  # noqa: BLE001
         return None, gee_auth._explain(str(exc))
+
+
+def _drive_tif_names(ee: Any) -> set[str]:
+    """Nombres de los .tif que siguen en Drive (sin papelera), con la misma sesion de Google que Earth Engine."""
+    from googleapiclient.discovery import build
+
+    svc = build("drive", "v3", credentials=ee.data.get_persistent_credentials(), cache_discovery=False)
+    names: set[str] = set()
+    token = None
+    while True:
+        res = svc.files().list(q="trashed=false and name contains '.tif'", fields="nextPageToken,files(name)",
+                               pageSize=1000, pageToken=token).execute()
+        names.update(f["name"] for f in res.get("files", []))
+        token = res.get("nextPageToken")
+        if not token:
+            return names
+
+
+def sync_drive(ee: Any, grace_s: float = 180.0) -> int:
+    """Quita del registro las exportaciones COMPLETED cuyo archivo ya no esta en Drive (borrado o en papelera).
+
+    Devuelve cuantas quito. Si Drive no responde lanza la excepcion y no toca nada. Las terminadas hace menos de
+    `grace_s` se respetan: Drive puede tardar en mostrar el archivo recien exportado."""
+    names = _drive_tif_names(ee)
+    now = datetime.now(timezone.utc)
+
+    def alive(e: dict[str, Any]) -> bool:
+        if e.get("state") != "COMPLETED":
+            return True
+        try:
+            if (now - datetime.fromisoformat(e["updated_at"])).total_seconds() < grace_s:
+                return True
+        except (KeyError, ValueError):
+            pass
+        if e.get("kind") not in (None, "export"):             # subidas de assets y scripts: no viven en Drive
+            return True
+        d = e.get("description") or ""
+        d = d[:-4] if d.lower().endswith(".tif") else d
+        return not d or any(n == f"{d}.tif" or (n.startswith(f"{d}-") and n.lower().endswith(".tif")) for n in names)
+
+    items = _load()
+    kept = [e for e in items if alive(e)]
+    if len(kept) != len(items):
+        _save(kept)
+    return len(items) - len(kept)
 
 
 def refresh(ee: Any) -> None:

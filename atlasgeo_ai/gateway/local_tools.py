@@ -441,8 +441,8 @@ async def _handle_run_script(
     if str(entry["path"]).lower().endswith(".js"):
         await _jend(orch, job, st, "error", "javascript")
         return _error(
-            f"[gateway] '{script_id}' es JavaScript del Code Editor de Earth Engine: no se ejecuta aqui. "
-            f"Abrelo en {entry['path']} o pide su version Python."
+            f"[gateway] '{script_id}' es JavaScript, una plantilla de referencia del Code Editor de Earth Engine: no se "
+            f"ejecuta aqui. {_GEE_TEMPLATE_HINT} (Para editarla a mano: {entry['path']})."
         )
     code = Path(entry["path"]).read_text(encoding="utf-8")
     await _jend(orch, job, st, "success", f"{entry['origin']}:{entry['path']}")
@@ -492,6 +492,17 @@ async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(learning_stats(), indent=2, ensure_ascii=False)}]}
 
 
+_GEE_TEMPLATE_HINT = (
+    "Los analisis de Earth Engine se ejecutan con sus tools, no con el script: gee_composite (descarga el "
+    "indice o el RGB recortado al AOI), gee_timeseries (serie por fecha) o gee_preview (verlo en el mapa); "
+    "elige la escena con gee_search"
+)
+
+
+def _is_gee_template(e: dict[str, Any]) -> bool:
+    return e.get("server") == "gee" or str(e["script_id"]).startswith("gee_") or str(e.get("path", "")).lower().endswith(".js")
+
+
 async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
     """Catálogo de scripts reutilizables (runtime + cerebros) con su contrato, para el
     check-first: el LLM decide si reutilizar sin abrir cada archivo. Con ``query``
@@ -518,6 +529,9 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
             score = sum(haystack.count(w) for w in words)
             if score == 0:
                 continue
+        if _is_gee_template(e):  # plantilla para el Code Editor: la forma de ejecutarlo es la tool de GEE
+            entry["reference_only"] = True
+            entry["run_with"] = "gee_composite | gee_timeseries | gee_preview (no run_generated_script)"
         rows.setdefault(e["server"], []).append((score, entry))
     for srv in sorted(rows):
         items = sorted(rows[srv], key=lambda r: -r[0])
@@ -700,7 +714,7 @@ async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
         ],
         "_nota": (
             "EFICIENCIA DE CONTEXTO: esto devuelve solo títulos y extractos. "
-            "Usa leer_nota_cerebro con el `id` SOLO para el/los nodo(s) estrictamente relevante(s)."
+            "Usa leer_nota_cerebro(nota=<id>) SOLO para el/los nodo(s) estrictamente relevante(s)."
         ),
     }
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
@@ -710,7 +724,9 @@ async def _handle_brain_read(args: dict[str, Any]) -> dict[str, Any]:
     from atlasgeo_ai.brain import get_brain
 
     brain = get_brain()
-    key = str(args["nota"])
+    key = str(args.get("nota") or args.get("id") or "").strip()  # buscar_en_cerebro devuelve `id`
+    if not key:
+        return _error("[gateway] leer_nota_cerebro: indica `nota` (el id o el título que devuelve buscar_en_cerebro)")
     layers = _brain_layers(args.get("brain", "ambos"))
     node = None
     for layer in layers:
@@ -1182,7 +1198,8 @@ def build_local_tools(
                 description=(
                     "Catálogo de scripts ya persistidos (check-first): id, descripción, entradas, "
                     "salidas y dependencias de cada uno. Pasa query='palabras clave' para filtrar "
-                    "por tarea ANTES de escribir código nuevo; reutilizar es más barato que reprogramar."
+                    "por tarea ANTES de escribir código nuevo; reutilizar es más barato que reprogramar. "
+                    "Los gee_* son plantillas de referencia (reference_only): se ejecutan con las tools de GEE."
                 ),
                 inputSchema=LIST_SCRIPTS_SCHEMA,
             ),

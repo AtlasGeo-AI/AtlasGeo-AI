@@ -543,8 +543,7 @@ def show_result(res: Result) -> None:
 
 
 def run(default: bool = False) -> None:
-    """Punto de entrada de `atlasgeo init`."""
-    print(ux.banner())
+    """Punto de entrada de `atlasgeo init` (el banner ya lo imprime views/cli/main.py)."""
     if default:
         print(ux.dim("  Modo --default: instalación desatendida, sin preguntas."))
     sc = ux.step_run("Escaneando tu equipo", scan, pause=0.1)

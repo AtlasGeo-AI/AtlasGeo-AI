@@ -497,6 +497,23 @@ def test_herramientas_nuevas_generan_codigo_valido_y_validan_entradas(monkeypatc
     assert "error" in run(q.export_qgis_layout("D:/out/a.pdf", orientation="diagonal"))
 
 
+def test_export_layers_to_gpkg_genera_codigo_valido_y_valida_entradas(monkeypatch):
+    import ast
+
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(params["code"])
+        return {"result": {"status": "ok"}}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    run(q.export_layers_to_gpkg("D:/out/final.gpkg", [{"layer_id": "a1", "name": "NDWI"}, {"path": "x.shp", "name": "NBR"}], overwrite=True))
+    assert len(sent) == 1
+    ast.parse(sent[0])
+    assert "'gpkg_path': 'D:/out/final.gpkg'" in sent[0] and "CreateOrOverwriteLayer" in sent[0]
+    assert "error" in run(q.export_layers_to_gpkg("D:/out/final.gpkg", []))
+
+
 # ---- Tanda B: token compartido, puerto unico, canal interno firmado, confirm en el plugin ---------------------
 import json as _json
 import struct as _struct

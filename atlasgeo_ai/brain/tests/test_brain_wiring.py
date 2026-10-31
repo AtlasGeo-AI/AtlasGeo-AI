@@ -207,3 +207,12 @@ def test_cli_memory_save_y_search(brain, capsys):
     assert "Nota guardada en el cerebro (learning)" in capsys.readouterr().out
     handlers._cmd_memory_search(SimpleNamespace(query="crs unir", sources=None, limit=5))
     assert "Verifica siempre el CRS" in capsys.readouterr().out or "verifica" in capsys.readouterr().out.lower()
+
+
+def test_leer_nota_acepta_id_y_da_error_claro_sin_nota():
+    from atlasgeo_ai.gateway import local_tools
+
+    r = _run(local_tools._handle_brain_read({}))
+    assert r["isError"] and "nota" in r["content"][0]["text"]
+    r2 = _run(local_tools._handle_brain_read({"id": "zzzz_nada"}))
+    assert r2["isError"] and "no existe" in r2["content"][0]["text"]   # `id` ya no revienta con KeyError

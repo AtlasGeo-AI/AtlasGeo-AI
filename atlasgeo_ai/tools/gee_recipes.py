@@ -308,14 +308,16 @@ def _spec_view(spec: dict[str, Any]) -> dict[str, Any]:
             "reducer": reducer, "start": spec["date_start"], "end": spec["date_end"],
             "cloud": cloud, "mask": bool(spec.get("mask_clouds", True)),
             "scale": scale,
-            "orbit": str(spec.get("orbit_pass") or "").strip().upper()}
+            "orbit": str(spec.get("orbit_pass") or "").strip().upper(),
+            "scene_ids": [str(s).strip() for s in (spec.get("scene_ids") or []) if str(s).strip()],
+            "best": bool(spec.get("best_scene"))}
 
 
 def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str:
     """Script equivalente para el Code Editor de GEE (code.earthengine.google.com)."""
     v = _spec_view(spec)
     p = v["p"]
-    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop"))
+    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop")) and not v["scene_ids"]
     name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
     L = [f"// AtlasGeo AI - plantilla GEE: {name}".rstrip(),
          f"// Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
@@ -327,6 +329,8 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
          f"var END = {_js(v['end'])};"]
     if use_cloud:
         L.append(f"var MAX_CLOUD = {v['cloud']};                    // % maximo de nubes")
+    if v["scene_ids"]:
+        L.append(f"var SCENE_IDS = {_js(v['scene_ids'])};   // escenas concretas (ids de gee_search)")
     L += [f"var SCALE = {v['scale']:g};                          // metros por pixel", PARAMS_END_JS, "",
           "var region = REGION;", ""]
     L.append(f"var col = ee.ImageCollection({_js(p['id'])})")
@@ -339,7 +343,12 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
                   "\n  .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))")
         if v["orbit"]:
             L[-1] += f"\n  .filter(ee.Filter.eq('orbitProperties_pass', {_js(v['orbit'])}))"
+    if v["scene_ids"]:
+        L[-1] += "\n  .filter(ee.Filter.inList('system:index', SCENE_IDS))"
     L[-1] += ";"
+    if v["best"]:                                   # la de menos nubes (o la mas reciente si el sensor no las reporta)
+        L.append(f"col = col.sort({_js(p['cloud_prop'])}).limit(1);" if p.get("cloud_prop")
+                 else "col = col.sort('system:time_start', false).limit(1);")
     L.append("")
     L.append("function prep(img) {")
     if v["mask"] and p.get("mask") == "s2":
@@ -372,7 +381,7 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
     """Equivalente en Python (earthengine-api) para ejecutarlo fuera de AtlasGeo."""
     v = _spec_view(spec)
     p = v["p"]
-    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop"))
+    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop")) and not v["scene_ids"]
     name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
     L = [f"# AtlasGeo AI - plantilla GEE: {name}".rstrip(),
          f"# Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
@@ -384,6 +393,8 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
          f"END = {v['end']!r}"]
     if use_cloud:
         L.append(f"MAX_CLOUD = {v['cloud']}                    # % maximo de nubes")
+    if v["scene_ids"]:
+        L.append(f"SCENE_IDS = {v['scene_ids']!r}   # escenas concretas (ids de gee_search)")
     L += [f"SCALE = {v['scale']:g}                          # metros por pixel", PARAMS_END_PY, "",
           "region = ee.Geometry(REGION, None, False)", "",
           f"col = (ee.ImageCollection({p['id']!r})",
@@ -396,7 +407,12 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
               "       .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))"]
         if v["orbit"]:
             L.append(f"       .filter(ee.Filter.eq('orbitProperties_pass', {v['orbit']!r}))")
+    if v["scene_ids"]:
+        L.append("       .filter(ee.Filter.inList('system:index', SCENE_IDS))")
     L[-1] += ")"
+    if v["best"]:                                   # la de menos nubes (o la mas reciente si el sensor no las reporta)
+        L.append(f"col = col.sort({p['cloud_prop']!r}).limit(1)" if p.get("cloud_prop")
+                 else "col = col.sort('system:time_start', False).limit(1)")
     L += ["", "", "def prep(img):"]
     if v["mask"] and p.get("mask") == "s2":
         cond = f"scl.neq({SCL_MASK_CLASSES[0]})" + "".join(f".And(scl.neq({c}))" for c in SCL_MASK_CLASSES[1:])
@@ -604,7 +620,27 @@ def recipe_name(spec: dict[str, Any], region_name: str = "") -> str:
         parts.append(spec["reducer"])
     if spec.get("mask_clouds") is False:
         parts.append("sin_mascara")
+    if spec.get("scene_ids") or spec.get("best_scene"):
+        parts.append("escena")                       # una sola imagen: no pisa la plantilla del periodo completo
     return slug("_".join(parts))
+
+
+_SCENE_DATE = re.compile(r"(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)")
+_SCENE_TILE = re.compile(r"_(T\d{2}[A-Z]{3})$")
+
+
+def scene_tag(scene_ids: list[str]) -> str:
+    """Etiqueta para nombrar archivos de una escena: fecha (+ tile Sentinel-2), p. ej. '2026-08-14_T18LVR'.
+    Varias escenas: la primera + '_plusN'. Sin fecha reconocible: el id saneado."""
+    ids = [str(s).strip() for s in (scene_ids or []) if str(s).strip()]
+    if not ids:
+        return ""
+    m = _SCENE_DATE.search(ids[0])
+    tag = f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else slug(ids[0])[:40]
+    t = _SCENE_TILE.search(ids[0])
+    if t:
+        tag += f"_{t.group(1)}"
+    return tag + (f"_plus{len(ids) - 1}" if len(ids) > 1 else "")
 
 
 def list_recipes() -> list[dict[str, Any]]:
@@ -643,29 +679,66 @@ def delete_recipe(name: str) -> bool:
 # ------------------------------------------------------------------------------
 # Contexto de la WebUI para el LLM: el area de interes activa (dibujada o de un archivo) y el
 # asset propio. Son ENTRADAS del usuario, no resultados. El LLM las lee con gee_status().
+# Cada WORKSPACE maneja el suyo (<workspace>/.atlasgeo/gee_context.json): dibujar o elegir un area en un
+# workspace no cambia el de otro. Se cruzan solo si el usuario lo pide (pasando `region` o eligiendo un
+# archivo de otro workspace). Sin workspace no hay contexto: nunca se hereda el de otro.
 # ------------------------------------------------------------------------------
 
-def context_path() -> Path:
+def _workspace_root(workspace: str) -> Path | None:
+    """Carpeta del workspace REGISTRADO `workspace` (None si no existe o no tiene ruta)."""
+    name = (workspace or "").strip()
+    if not name:
+        return None
+    try:
+        from atlasgeo_ai.tools.config_store import AtlasConfig
+
+        raw = str((AtlasConfig().list_workspaces().get(name) or {}).get("path") or "").strip()
+    except Exception:  # noqa: BLE001 - sin config legible no hay workspace
+        return None
+    return Path(raw) if raw else None
+
+
+def context_path(workspace: str = "") -> Path | None:
+    root = _workspace_root(workspace)
+    return root / ".atlasgeo" / "gee_context.json" if root else None
+
+
+def _legacy_context_path() -> Path:
     return user_home() / "gee" / "context.json"
 
 
-def load_context() -> dict[str, Any]:
+def _read_json(p: Path) -> dict[str, Any]:
     try:
-        d = json.loads(context_path().read_text(encoding="utf-8"))
+        d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        d = {}
-    if not isinstance(d, dict):                         # context.json corrupto (lista, texto...): se ignora
-        d = {}
-    return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": d.get("workspace") or ""}
+        return {}
+    return d if isinstance(d, dict) else {}           # context.json corrupto (lista, texto...): se ignora
 
 
-def _write_context(ctx: dict[str, Any]) -> dict[str, Any]:
-    ctx["updated"] = datetime.now().isoformat(timespec="seconds")
-    p = context_path()
+def load_context(workspace: str = "") -> dict[str, Any]:
+    """AOI y asset activos DE ESE workspace. Sin workspace (o desconocido) devuelve un contexto vacio."""
+    ws = (workspace or "").strip()
+    p = context_path(ws)
+    if p is None:
+        return {"aoi": None, "asset": "", "workspace": ws}
+    d = _read_json(p)
+    if not d:                                         # migracion unica del archivo global antiguo, solo a SU workspace
+        old = _read_json(_legacy_context_path())
+        if old and (old.get("workspace") or (old.get("aoi") or {}).get("workspace")) == ws:
+            d = {"aoi": old.get("aoi"), "asset": old.get("asset") or ""}
+    return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": ws}
+
+
+def _write_context(ctx: dict[str, Any], workspace: str) -> dict[str, Any]:
+    p = context_path(workspace)
+    if p is None:
+        raise ValueError("elige un workspace registrado: el area y el asset se guardan en cada workspace")
+    data = {"aoi": ctx.get("aoi"), "asset": ctx.get("asset") or "",
+            "updated": datetime.now().isoformat(timespec="seconds")}
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")                  # atomico: un corte no deja el contexto a medias
     try:
-        tmp.write_text(json.dumps(ctx, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, p)
     except BaseException:
         try:
@@ -673,23 +746,24 @@ def _write_context(ctx: dict[str, Any]) -> dict[str, Any]:
         except OSError:
             pass
         raise
-    return load_context()
+    return load_context(workspace)
 
 
-def set_aoi_from_file(path: str, region_filter: str = "") -> dict[str, Any]:
-    """Marca un archivo de poligonos (ya validado) como area activa."""
+def set_aoi_from_file(path: str, region_filter: str = "", workspace: str = "") -> dict[str, Any]:
+    """Marca un archivo de poligonos (ya validado) como area activa DEL workspace."""
     info = load_region(path, region_filter)
-    ctx = load_context()
+    ctx = load_context(workspace)
     ctx["aoi"] = {"kind": "file", "path": str(path), "region_filter": region_filter, "name": info["name"],
-                  "bbox": info["bbox"], "area_km2": info["area_km2"], "features": info["features"]}
-    _write_context(ctx)
+                  "workspace": workspace, "bbox": info["bbox"], "area_km2": info["area_km2"],
+                  "features": info["features"]}
+    _write_context(ctx, workspace)
     return info
 
 
 def set_aoi_from_geometry(geometry: dict[str, Any], directory: Path, name: str = "aoi_dibujada",
                           workspace: str = "") -> dict[str, Any]:
     """Guarda el area dibujada en el mapa como GeoJSON DENTRO de `directory` (carpeta de un workspace)
-    y la marca como activa. Las geometrias dibujadas son datos del usuario: viven en su workspace."""
+    y la marca como activa de ESE workspace. Las geometrias dibujadas son datos del usuario."""
     probe = load_region(json.dumps({"type": "Feature", "properties": {}, "geometry": geometry}))
     name = slug(name) or "aoi_dibujada"
     directory.mkdir(parents=True, exist_ok=True)
@@ -697,24 +771,23 @@ def set_aoi_from_geometry(geometry: dict[str, Any], directory: Path, name: str =
     p.write_text(json.dumps({"type": "FeatureCollection", "features": [
         {"type": "Feature", "properties": {"nombre": name}, "geometry": probe["geometry"]}]}),
         encoding="utf-8")
-    ctx = load_context()
-    ctx["workspace"] = workspace
+    ctx = load_context(workspace)
     ctx["aoi"] = {"kind": "drawn", "path": str(p), "region_filter": "", "name": name, "workspace": workspace,
                   "bbox": probe["bbox"], "area_km2": probe["area_km2"], "features": probe["features"]}
-    _write_context(ctx)
+    _write_context(ctx, workspace)
     return {**probe, "path": str(p)}
 
 
-def clear_aoi() -> None:
-    ctx = load_context()
+def clear_aoi(workspace: str = "") -> None:
+    ctx = load_context(workspace)
     ctx["aoi"] = None
-    _write_context(ctx)
+    _write_context(ctx, workspace)
 
 
-def set_asset(asset: str) -> dict[str, Any]:
+def set_asset(asset: str, workspace: str = "") -> dict[str, Any]:
     asset = (asset or "").strip()
     if asset and not re.match(r"^[A-Za-z0-9_\-./]{3,300}$", asset):
         raise ValueError("el ID del asset solo admite letras, digitos, '_', '-', '.' y '/'")
-    ctx = load_context()
+    ctx = load_context(workspace)
     ctx["asset"] = asset
-    return _write_context(ctx)
+    return _write_context(ctx, workspace)

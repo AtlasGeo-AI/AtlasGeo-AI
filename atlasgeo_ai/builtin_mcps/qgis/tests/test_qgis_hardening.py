@@ -37,6 +37,27 @@ def _con_algoritmo():
     return core
 
 
+def test_salida_temporal_pasa_al_proyecto_y_devuelve_su_id(monkeypatch):
+    plugin = _plugin(monkeypatch)
+    layer = _MagicMock()
+    layer.id.return_value = "tmp_1"
+    ctx = _MagicMock()
+    ctx.takeResultLayer.side_effect = lambda v: layer if v == "tmp_1" else None
+    out = plugin._adopt_temporary_layers("native:buffer", {"OUTPUT": "tmp_1", "RUTA": "C:/a.gpkg"}, ctx)
+    assert out["OUTPUT"] == "tmp_1" and out["RUTA"] == "C:/a.gpkg"
+    assert "NOTA_temporal" in out
+    layer.setName.assert_called_once_with("buffer_OUTPUT")
+
+
+def test_salida_sin_capas_temporales_no_cambia(monkeypatch):
+    plugin = _plugin(monkeypatch)
+    ctx = _MagicMock()
+    ctx.takeResultLayer.return_value = None
+    ctx.temporaryLayerStore.return_value.mapLayer.return_value = None
+    assert plugin._adopt_temporary_layers("native:buffer", {"OUTPUT": "C:/a.gpkg"}, ctx) == {"OUTPUT": "C:/a.gpkg"}
+    assert plugin._adopt_temporary_layers("native:buffer", None, ctx) == {}
+
+
 def _lanzar(core, srv, sock, reply=None):
     replies = []
     out = srv.run_processing("native:buffer", {"INPUT": "x"}, _reply=reply or replies.append, _client=sock)
