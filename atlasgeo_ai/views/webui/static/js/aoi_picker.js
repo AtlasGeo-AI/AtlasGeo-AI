@@ -63,6 +63,7 @@
     });
     const drawn = new L.FeatureGroup().addTo(map);
     const ref = new L.FeatureGroup().addTo(map);
+    const overlay = new L.FeatureGroup().addTo(map);      // assets de GEE: no los tocan clear() ni el dibujo
     const style = { color: '#58a6ff', weight: 2, fillOpacity: 0.15 };
 
     const drawControl = new L.Control.Draw({
@@ -99,6 +100,18 @@
         const g = L.geoJSON(geojson, { style: { color: '#f0883e', weight: 2, fillOpacity: 0.15 } }).addTo(ref);
         try { map.fitBounds(g.getBounds(), { padding: [20, 20] }); } catch (e) { /* vacio */ }
       },
+      showAsset(d) {                                     // capa de un asset de GEE: se ve, no se edita
+        overlay.clearLayers();
+        if (d.kind === 'vector') {
+          L.geoJSON(d.geojson, { style: { color: '#d29922', weight: 2, fillOpacity: 0.2 },
+                                 pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 5, color: '#d29922' }) }).addTo(overlay);
+        } else if (d.kind === 'raster') {
+          L.tileLayer(d.tile_url, { maxZoom: 19, attribution: 'Google Earth Engine' }).addTo(overlay);
+        }
+        const b = d.bbox;
+        if (b && b.length === 4 && b.every(isFinite)) map.fitBounds([[b[1], b[0]], [b[3], b[2]]], { padding: [20, 20] });
+      },
+      clearAsset() { overlay.clearLayers(); },
       setRectangle(b) {                                  // [oeste, sur, este, norte]
         drawn.clearLayers(); ref.clearLayers();
         if (!b || b.length !== 4 || b.some(v => !isFinite(v))) return;
@@ -114,6 +127,7 @@
           try { drawControl._toolbars.draw.disable(); } catch (e) { /* sin herramienta activa */ }
         }
       },
+      resize() { map.invalidateSize(); },
       destroy() { map.remove(); },
     };
     setTimeout(() => map.invalidateSize(), 150);

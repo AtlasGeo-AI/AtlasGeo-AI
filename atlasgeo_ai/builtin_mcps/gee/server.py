@@ -30,6 +30,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps import get_logger
+from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
 from atlasgeo_ai.paths import user_home
 from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports, gee_recipes
 from atlasgeo_ai.tools.gee_recipes import (
@@ -39,13 +40,20 @@ from atlasgeo_ai.tools.gee_recipes import (
     SCL_MASK_CLASSES,
 )
 
+# PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio ("EPSG code is unknown"): usar sus datos propios.
+use_bundled_geo_data()
+
 log = get_logger("gee-mcp", server_name="gee")
 
 mcp = FastMCP("GEE-Server")
 
-# Limite de GEE para descarga directa (32 MB por peticion, rejilla maxima 10000): se deja margen.
-MAX_DOWNLOAD_BYTES = 30 * 1024 * 1024
+# Limite REAL de GEE para descarga directa: 48 MiB por peticion (50331648 B), rejilla maxima 10000. La peticion pesa
+# ~15-20 % mas que los pixeles crudos, asi que el estimador (que cuenta pixeles x bandas x bytes) usa 40 MiB.
+REQUEST_LIMIT_BYTES = 48 * 1024 * 1024
+MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
 MAX_GRID = 10000
+COVERAGE_TOL_PCT = 1.0  # tolerancia de AOI sin cubrir por la(s) escena(s) elegida(s)
+MAX_SAME_DAY = 8  # tiles de la misma fecha que se consideran para completar la cobertura
 REDUCERS = ("median", "mean", "min", "max")
 ORBIT_PASSES = ("ASCENDING", "DESCENDING")
 # Tiempos: cada llamada a la API de GEE y la descarga completa (limite total, no solo por socket).
@@ -56,6 +64,9 @@ RETRY_HTTP = (429, 500, 502, 503, 504)
 # Topes de la descarga directa (GEE limita a ~32 MB): una respuesta mucho mayor o un zip "bomba" se corta.
 MAX_FETCH_BYTES = 256 * 1024 * 1024
 MAX_UNZIPPED_BYTES = 1024 * 1024 * 1024
+NODATA = -9999.0  # GEE exporta los pixeles enmascarados (fuera del AOI, nubes) como 0: se rellenan y se etiquetan
+NODATA_BYTE = 0  # en 8 bits el 0 es nodata y los datos van de 1 a 255
+BYTE_REFLECTANCE_MAX = 0.3  # reflectancia que se estira a 255 en la imagen RGB de 8 bits
 
 _state: dict[str, Any] = {"ee": None, "key": None}
 
@@ -198,17 +209,21 @@ def _resolve_region(
     }, None
 
 
-def estimate_download(bbox: list[float], scale: float, n_bands: int) -> dict[str, Any]:
-    """Tamano aproximado de la descarga directa y escala minima para que quepa en el limite de GEE."""
+def estimate_download(
+    bbox: list[float], scale: float, n_bands: int, bytes_per_px: int = 4
+) -> dict[str, Any]:
+    """Tamano aproximado de la descarga directa y escala minima para que quepa en el limite de GEE.
+    `bytes_per_px`: 4 (float32, lo que se pide siempre) o 1 (RGB de 8 bits)."""
     minx, miny, maxx, maxy = (float(v) for v in bbox)
     mid_lat = math.radians((miny + maxy) / 2)
     width_m = (maxx - minx) * 111_320 * max(math.cos(mid_lat), 0.01)
     height_m = (maxy - miny) * 110_540
     cols, rows = math.ceil(width_m / scale), math.ceil(height_m / scale)
-    size = cols * rows * max(n_bands, 1) * 4
+    per_px = max(n_bands, 1) * max(int(bytes_per_px), 1)
+    size = cols * rows * per_px
     fits = size <= MAX_DOWNLOAD_BYTES and max(cols, rows) <= MAX_GRID
     min_scale = max(
-        math.sqrt(width_m * height_m * max(n_bands, 1) * 4 / MAX_DOWNLOAD_BYTES),
+        math.sqrt(width_m * height_m * per_px / MAX_DOWNLOAD_BYTES),
         max(width_m, height_m) / MAX_GRID,
     )
     return {
@@ -217,7 +232,7 @@ def estimate_download(bbox: list[float], scale: float, n_bands: int) -> dict[str
         "bytes": size,
         "mb": round(size / 1048576, 1),
         "fits": fits,
-        "min_scale_m": math.ceil(min_scale),
+        "min_scale_m": math.ceil(min_scale * 1.01),  # el redondeo de filas/columnas podia dejarlo apenas por encima
     }
 
 
@@ -258,14 +273,154 @@ def _default_output(
     date_start: str,
     date_end: str,
     folder: Path,
+    scene_tag: str = "",
 ) -> str:
-    """Sin `output_path`: siempre `<workspace>/outputs/gee/`. Los resultados nunca van al perfil del usuario."""
+    """Sin `output_path`: siempre `<workspace>/outputs/gee/`. Los resultados nunca van al perfil del usuario.
+    Una sola escena se nombra por su fecha (+ tile), no por el periodo en el que se buscó."""
+    when = scene_tag or f"{date_start[:10]}_{date_end[:10]}"
     return str(
-        folder
-        / "outputs"
-        / "gee"
-        / f"{_safe_name(sensor)}_{_safe_name(what)}_{date_start[:10]}_{date_end[:10]}.tif"
+        folder / "outputs" / "gee" / f"{_safe_name(sensor)}_{_safe_name(what)}_{_safe_name(when)}.tif"
     )
+
+
+def _pin_best_scene(
+    ee: Any,
+    p: dict[str, Any],
+    geom: Any,
+    date_start: str,
+    date_end: str,
+    max_cloud: float | None,
+    orbit_pass: str,
+    scene_ids: list[str],
+    best_scene: bool,
+    region_geojson: dict[str, Any] | None = None,
+    info: dict[str, Any] | None = None,
+) -> tuple[list[str], bool]:
+    """`best_scene` -> el id concreto de esa escena (para nombrar el archivo y que la receta reproduzca la misma
+    imagen). Con UNA sola escena (la mejor o un unico `scene_ids`) que no cubre todo el AOI, se suman los tiles de
+    la MISMA fecha que lo completan. Sin escenas (todo el periodo) queda como esta. `info` recibe la cobertura."""
+    if p["kind"] == "custom" or not (best_scene or scene_ids):
+        return scene_ids, best_scene
+    if best_scene and not scene_ids:
+        col = _collection(ee, p, geom, date_start, date_end, max_cloud, orbit_pass, None, True)
+        scene_ids = [str(i) for i in (col.aggregate_array("system:index").getInfo() or [])]
+        best_scene = not scene_ids  # sin escenas queda como estaba (n == 0 lo informa quien llama)
+        if not scene_ids:
+            return scene_ids, best_scene
+    if region_geojson is not None:
+        scene_ids = _complete_coverage(
+            ee, p, geom, region_geojson, date_start, date_end, max_cloud, orbit_pass, scene_ids, info
+        )
+    return scene_ids, best_scene
+
+
+def _footprints(ee: Any, col: Any, cloud_prop: str | None) -> list[dict[str, Any]]:
+    """Huella (GeoJSON), id, hora y nubes de cada escena de `col`, en una sola llamada."""
+
+    def one(im: Any) -> Any:
+        im = ee.Image(im)
+        props = {"id": im.get("system:index"), "t": im.get("system:time_start")}
+        if cloud_prop:
+            props["cloud"] = im.get(cloud_prop)
+        return ee.Feature(im.geometry(), props)
+
+    return list((col.map(one).getInfo() or {}).get("features") or [])
+
+
+def _uncovered_pct(region_geojson: dict[str, Any], footprints: list[dict[str, Any]]) -> float:
+    """% del AOI que NO cae dentro de la union de las huellas (area planar: basta para una proporcion)."""
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
+    reg = shape(region_geojson)
+    if not reg.is_valid:
+        reg = reg.buffer(0)
+    if reg.is_empty or reg.area <= 0:
+        return 0.0
+    if not footprints:
+        return 100.0
+    cover = unary_union([shape(f["geometry"]).buffer(0) for f in footprints if f.get("geometry")])
+    return round(100.0 * reg.difference(cover).area / reg.area, 2)
+
+
+def _complete_coverage(
+    ee: Any,
+    p: dict[str, Any],
+    geom: Any,
+    region_geojson: dict[str, Any],
+    date_start: str,
+    date_end: str,
+    max_cloud: float | None,
+    orbit_pass: str,
+    scene_ids: list[str],
+    info: dict[str, Any] | None,
+) -> list[str]:
+    """Si la escena elegida no cubre el AOI, suma tiles de la misma fecha (UTC) que si lo hacen, de menos a mas
+    nubes y respetando `max_cloud`. Los de la misma fecha descartados solo por nubes se informan. Con varias
+    escenas explicitas no se agrega nada: solo se informa la cobertura."""
+    cloud_prop = p.get("cloud_prop")
+    base = _footprints(
+        ee, _collection(ee, p, geom, date_start, date_end, max_cloud, orbit_pass, scene_ids, False), cloud_prop
+    )
+    if not base:
+        return scene_ids
+    left = _uncovered_pct(region_geojson, base)
+    result: dict[str, Any] = {"scenes": list(scene_ids), "uncovered_pct": left, "added_same_day": [], "skipped_cloud": []}
+    ids = list(scene_ids)
+    if len(ids) == 1 and left > COVERAGE_TOL_PCT and isinstance(base[0].get("properties", {}).get("t"), (int, float)):
+        t0 = int(base[0]["properties"]["t"] // 86_400_000) * 86_400_000
+        day0 = datetime.fromtimestamp(t0 / 1000, tz=timezone.utc).date()
+        day1 = date.fromordinal(day0.toordinal() + 1)
+        day_args = (ee, p, geom, day0.isoformat(), day1.isoformat())
+        same = _footprints(ee, _collection(*day_args, max_cloud, orbit_pass), cloud_prop)
+        everyone = _footprints(ee, _collection(*day_args, None, orbit_pass), cloud_prop)
+        have = {str(b["properties"].get("id")) for b in base}
+        cands = sorted(
+            (f for f in same if str(f["properties"].get("id")) not in have),
+            key=lambda f: (f["properties"].get("cloud") is None, f["properties"].get("cloud") or 0),
+        )[:MAX_SAME_DAY]
+        chosen = list(base)
+        for f in cands:
+            if left <= COVERAGE_TOL_PCT:
+                break
+            now = _uncovered_pct(region_geojson, chosen + [f])
+            if now < left:  # solo se suma el tile que realmente aporta area del AOI
+                chosen.append(f)
+                ids.append(str(f["properties"]["id"]))
+                result["added_same_day"].append(
+                    {"id": f["properties"]["id"], "cloud": f["properties"].get("cloud")}
+                )
+                left = now
+        taken = {str(c["properties"].get("id")) for c in chosen}
+        for f in everyone:
+            fid = str(f["properties"].get("id"))
+            if fid not in taken and _uncovered_pct(region_geojson, base + [f]) < result["uncovered_pct"]:
+                result["skipped_cloud"].append({"id": fid, "cloud": f["properties"].get("cloud")})
+        result["uncovered_pct"] = left
+    result["scenes"] = ids
+    result["covered_pct"] = round(100.0 - result["uncovered_pct"], 2)
+    if result["uncovered_pct"] > COVERAGE_TOL_PCT:
+        result["warning"] = (
+            f"La(s) escena(s) elegida(s) NO cubren el {result['uncovered_pct']}% del AOI"
+            + (
+                "; hay tiles de la misma fecha que lo completarian pero superan el limite de nubes "
+                "(sube max_cloud_cover o pasa sus ids en scene_ids)."
+                if result["skipped_cloud"]
+                else ": no hay otro tile de esa fecha. Elige otra fecha o amplia el periodo."
+            )
+        )
+    if info is not None:
+        info.update(result)
+    return ids
+
+
+def _with_scenes(spec: dict[str, Any], scene_ids: list[str], best_scene: bool) -> dict[str, Any]:
+    """Anota en la receta la(s) escena(s) elegida(s): sin esto el codigo generado seria el del periodo completo."""
+    if scene_ids:
+        spec["scene_ids"] = list(scene_ids)
+    if best_scene:
+        spec["best_scene"] = True
+    return spec
 
 
 # ------------------------------------------------------------------------------
@@ -345,7 +500,8 @@ def _collection(
     col = (
         ee.ImageCollection(p["id"]).filterBounds(geom).filterDate(date_start, date_end)
     )
-    if max_cloud is not None and p.get("cloud_prop"):
+    # Con `scene_ids` las escenas ya las eligio el usuario: el limite de nubes (del tile) no debe descartarlas.
+    if max_cloud is not None and p.get("cloud_prop") and not scene_ids:
         col = col.filter(ee.Filter.lt(p["cloud_prop"], max_cloud))
     if p["kind"] == "radar":
         # GRD mezcla modos y polarizaciones: solo IW con VV+VH (select(["VV","VH"]) falla en monopolares)
@@ -565,6 +721,31 @@ async def gee_status(workspace: str = "") -> dict[str, Any]:
     }
 
 
+def _with_aoi_cloud(ee: Any, p: dict[str, Any], col: Any, geom: Any, max_cloud: float | None) -> Any:
+    """Anota en cada escena `aoi_cloud` = % de pixeles validos del AOI que son nube/sombra/cirro (misma mascara que
+    el composite) y descarta las que superan `max_cloud`. Las que no tocan el AOI (-1) se descartan."""
+
+    def one(im: Any) -> Any:
+        im = ee.Image(im)
+        if p["mask"] == "s2":
+            scl = im.select("SCL")
+            bad = scl.eq(SCL_MASK_CLASSES[0])
+            for c in SCL_MASK_CLASSES[1:]:
+                bad = bad.Or(scl.eq(c))
+        else:  # Landsat C2: bits 1-4 de QA_PIXEL
+            bad = im.select("QA_PIXEL").bitwiseAnd(0b11110).neq(0)
+        frac = bad.rename("bad").reduceRegion(
+            reducer=ee.Reducer.mean(), geometry=geom, scale=60, maxPixels=1e9, bestEffort=True
+        )
+        pct = ee.Number(ee.Algorithms.If(frac.get("bad"), ee.Number(frac.get("bad")).multiply(100), -1))
+        return im.set("aoi_cloud", pct)
+
+    out = col.map(one).filter(ee.Filter.gte("aoi_cloud", 0))
+    if max_cloud is not None:
+        out = out.filter(ee.Filter.lt("aoi_cloud", max_cloud))
+    return out
+
+
 def _search_impl(
     bbox: list[float],
     date_start: str,
@@ -575,6 +756,7 @@ def _search_impl(
     region: str = "",
     region_filter: str = "",
     orbit_pass: str = "",
+    cloud_scope: str = "auto",
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -589,19 +771,31 @@ def _search_impl(
     orbit_pass, err = _check_orbit(orbit_pass)
     if err:
         return {"error": err}
+    scope = (cloud_scope or "auto").strip().lower()
+    if scope not in ("auto", "tile", "aoi"):
+        return {"error": "cloud_scope debe ser 'auto', 'tile' (nubes de toda la escena) o 'aoi' (nubes sobre tu area)."}
+    auto = scope == "auto"
+    if auto:
+        scope = "tile"
+    if scope == "aoi" and not p.get("mask"):
+        return {"error": f"cloud_scope='aoi' solo aplica a sensores opticos con mascara de nubes, no a {sensor}."}
     limit = _clamp_limit(limit, 50, 200)
     ee, err = _get_ee()
     if err:
         return {"error": err}
     try:
         geom = _geom(ee, r["geometry"])
+        by_aoi = scope == "aoi"
+        # 'aoi': el filtro por nubes de la escena entera se omite y se filtra por las nubes sobre el AOI.
         col = _collection(
-            ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass
+            ee, p, geom, date_start, date_end, None if by_aoi else max_cloud_cover, orbit_pass
         )
+        if by_aoi:
+            col = _with_aoi_cloud(ee, p, col, geom, max_cloud_cover)
         n = int(col.size().getInfo())
         props = ["system:index", "system:time_start"] + (
             [p["cloud_prop"]] if p.get("cloud_prop") else []
-        )
+        ) + (["aoi_cloud"] if by_aoi else [])
         feats = (
             col.sort("system:time_start")
             .limit(limit)
@@ -624,11 +818,24 @@ def _search_impl(
                     else None
                 ),
                 "cloud": f.get(p["cloud_prop"]) if p.get("cloud_prop") else None,
+                **({"aoi_cloud": round(float(f["aoi_cloud"]), 1)} if f.get("aoi_cloud") is not None else {}),
             }
         )
+    if auto and n == 0 and max_cloud_cover is not None and p.get("mask"):
+        # Las nubes del tile entero descartaron todo: se reintenta con las nubes sobre el AOI (lo que importa).
+        out = _search_impl(
+            bbox, date_start, date_end, sensor, max_cloud_cover, limit, region, region_filter, orbit_pass, "aoi"
+        )
+        if "error" not in out:
+            out["note"] = (
+                f"Con nubes del tile < {max_cloud_cover}% no hay escenas; se filtro por las nubes SOBRE tu area "
+                "(`aoi_cloud`). Al elegir una, pasa su id en scene_ids con max_cloud_cover=null."
+            )
+        return out
     return {
         "sensor": sensor,
         "collection": p["id"],
+        "cloud_scope": scope,
         "count": n,
         "shown": len(scenes),
         "scenes": scenes,
@@ -646,13 +853,17 @@ async def gee_search(
     region: str = "",
     region_filter: str = "",
     orbit_pass: str = "",
+    cloud_scope: str = "auto",
 ) -> dict[str, Any]:
     """Cuenta y lista las escenas disponibles (fecha y % de nubes) en GEE para un area y un periodo.
 
     `sensor`: sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. Area: `bbox`
     en lon/lat WGS84, o `region` = ruta de un archivo de poligonos (con `region_filter` para elegir uno,
-    p. ej. el distrito). `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING. Es una consulta ligera
-    (no descarga nada)."""
+    p. ej. el distrito). `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING. `cloud_scope`: 'auto' (por
+    defecto) filtra por las nubes de la escena ENTERA y, si asi no queda ninguna, reintenta con las nubes SOBRE tu
+    area; 'tile' solo las de la escena; 'aoi' filtra y reporta (`aoi_cloud`) las nubes sobre tu area, util con AOIs
+    pequenos, donde la nubosidad de la escena completa descarta imagenes limpias sobre el area. Es una
+    consulta ligera (no descarga nada)."""
     return await asyncio.to_thread(
         _search_impl,
         bbox,
@@ -664,6 +875,7 @@ async def gee_search(
         region,
         region_filter,
         orbit_pass,
+        cloud_scope,
     )
 
 
@@ -721,18 +933,108 @@ def _fetch(
     raise RuntimeError("descarga sin respuesta")  # pragma: no cover
 
 
-def _write_atomic(path: str, data: bytes) -> None:
+def _replace_unlocked(tmp: str, path: str) -> str:
+    """os.replace(tmp, path). Si `path` esta abierto en otro programa (QGIS, ENVI...) Windows no deja
+    sobrescribirlo (WinError 5): se guarda como `<nombre>_2.tif`, `_3`... y se devuelve la ruta usada."""
+    try:
+        os.replace(tmp, path)
+        return path
+    except PermissionError:
+        stem, ext = os.path.splitext(path)
+        for i in range(2, 100):
+            alt = f"{stem}_{i}{ext}"
+            if os.path.exists(alt):
+                continue
+            os.replace(tmp, alt)
+            log.warning(f"[gee] {path} esta en uso por otro programa: guardado como {alt}")
+            return alt
+        raise
+
+
+def _write_atomic(path: str, data: bytes) -> str:
     tmp = f"{path}.part"
     try:
         with open(tmp, "wb") as fh:
             fh.write(data)
-        os.replace(tmp, path)
+        return _replace_unlocked(tmp, path)
     except BaseException:
         try:
             os.remove(tmp)
         except OSError:
             pass
         raise
+
+
+def _set_nodata(path: str, value: float = NODATA) -> bool:
+    """Etiqueta `nodata` en el GeoTIFF ya descargado (rasterio, en modo actualizacion). False si no se pudo."""
+    try:
+        import rasterio
+
+        with rasterio.open(path, "r+") as ds:
+            ds.nodata = value
+        return True
+    except Exception as exc:  # noqa: BLE001 - sin rasterio el tif sirve igual, solo sin la etiqueta
+        log.warning(f"[gee] no se pudo marcar nodata en {path}: {exc}")
+        return False
+
+
+def _finalize_tif(path: str, nodata: float, epsg: int | None) -> bool:
+    """Etiqueta `nodata` y, si GEE dejo un CRS que GDAL no reconoce como EPSG, lo escribe explicito."""
+    try:
+        import rasterio
+        from rasterio.crs import CRS
+
+        with rasterio.open(path, "r+") as ds:
+            ds.nodata = nodata
+            if epsg and (ds.crs is None or ds.crs.to_epsg() != epsg):
+                ds.crs = CRS.from_epsg(epsg)
+        return True
+    except Exception as exc:  # noqa: BLE001 - sin rasterio el tif sirve igual, solo sin la etiqueta
+        log.warning(f"[gee] no se pudo finalizar {path}: {exc}")
+        return False
+
+
+def _utm_epsg(bbox: list[float]) -> int:
+    """EPSG UTM WGS84 de la zona del centro del bbox (326xx norte, 327xx sur)."""
+    lon, lat = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+    zone = min(60, max(1, int((lon + 180) // 6) + 1))
+    return (32600 if lat >= 0 else 32700) + zone
+
+
+def _resolve_crs(crs: str, bbox: list[float], workspace_name: str = "") -> tuple[str, int | None, str | None]:
+    """(crs para GEE, EPSG numerico, error). Vacio/4326 = WGS84; 'workspace'/'utm' = el EPSG del workspace (o la
+    zona UTM del AOI si no lo tiene); 'EPSG:32718' o '32718' = ese codigo."""
+    c = (crs or "").strip().lower().replace(" ", "")
+    if c in ("", "4326", "epsg:4326", "wgs84"):
+        return "EPSG:4326", 4326, None
+    if c in ("workspace", "utm", "auto"):
+        epsg = None
+        try:
+            from atlasgeo_ai.tools.config_store import AtlasConfig
+
+            entry = AtlasConfig().list_workspaces().get(workspace_name) if workspace_name else None
+            epsg = int((entry or {}).get("epsg") or 0) or None
+        except Exception:  # noqa: BLE001 - sin workspace se usa la zona UTM del AOI
+            epsg = None
+        epsg = epsg or _utm_epsg(bbox)
+        return f"EPSG:{epsg}", epsg, None
+    digits = c[5:] if c.startswith("epsg:") else c
+    if digits.isdigit() and 1024 <= int(digits) <= 99999:
+        return f"EPSG:{int(digits)}", int(digits), None
+    return "", None, "crs debe ser 'EPSG:<codigo>' (p. ej. EPSG:32718), 'workspace' (el EPSG del workspace) o vacio (WGS84)."
+
+
+def _finish_image(comp: Any, fill: bool, as_uint8: bool) -> tuple[Any, float | None]:
+    """Imagen lista para descargar/exportar y su nodata. Siempre float32 (con float64 un RGB pesaba el doble);
+    los pixeles enmascarados -fuera del AOI y nubes- se rellenan con `sameFootprint=False`, porque con el valor por
+    defecto el exterior de una imagen recortada seguia enmascarado y GEE lo escribia como 0 sin etiqueta.
+    `as_uint8`: reflectancia 0-0.3 -> 1-255 (0 = nodata)."""
+    if not fill:
+        return comp, None
+    if as_uint8:
+        img = comp.unitScale(0, BYTE_REFLECTANCE_MAX).clamp(0, 1).multiply(254).add(1).round().toByte()
+        return img.unmask(NODATA_BYTE, False), float(NODATA_BYTE)
+    return comp.toFloat().unmask(NODATA, False), NODATA
 
 
 def _download(url: str, out_path: str) -> dict[str, Any]:
@@ -746,11 +1048,8 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
                 )
             tifs = [n for n in zf.namelist() if n.lower().endswith((".tif", ".tiff"))]
             if len(tifs) == 1:
-                _write_atomic(out_path, zf.read(tifs[0]))
-                return {
-                    "output_path": out_path,
-                    "size_bytes": os.path.getsize(out_path),
-                }
+                used = _write_atomic(out_path, zf.read(tifs[0]))
+                return _saved(used, out_path)
             folder = os.path.splitext(out_path)[0]
             os.makedirs(folder, exist_ok=True)
             zf.extractall(folder)
@@ -759,8 +1058,17 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
                 "files": sorted(tifs),
                 "size_bytes": len(data),
             }
-    _write_atomic(out_path, data)
-    return {"output_path": out_path, "size_bytes": len(data)}
+    return _saved(_write_atomic(out_path, data), out_path)
+
+
+def _saved(used: str, wanted: str) -> dict[str, Any]:
+    out: dict[str, Any] = {"output_path": used, "size_bytes": os.path.getsize(used)}
+    if used != wanted:
+        out["note"] = (
+            f"{os.path.basename(wanted)} esta abierto en otro programa (QGIS, ENVI...) y no se puede sobrescribir: "
+            f"se guardo como {os.path.basename(used)}."
+        )
+    return out
 
 
 def _composite_impl(
@@ -783,6 +1091,8 @@ def _composite_impl(
     scene_ids: list[str] | None = None,
     best_scene: bool = False,
     workspace: str = "",
+    crs: str = "",
+    as_uint8: bool = False,
 ) -> dict[str, Any]:
     err = _check_dates(date_start, date_end)
     if err:
@@ -806,6 +1116,12 @@ def _composite_impl(
         return {"error": err}
     if reducer not in REDUCERS:
         return {"error": f"reducer debe ser uno de {REDUCERS}."}
+    if as_uint8 and (index or p["kind"] != "optical"):
+        return {
+            "error": "as_uint8 solo aplica a imagenes de reflectancia (bands=[red,green,blue] de un sensor optico), "
+            "no a indices ni a radar/asset."
+        }
+    session_ws = (workspace or "").strip()
     target = None
     if not to_drive:  # el GeoTIFF se guarda SIEMPRE en un workspace (nunca en el perfil)
         target = _workspace_target(region, workspace)
@@ -822,14 +1138,18 @@ def _composite_impl(
                 "error": "No hay workspace para guardar el resultado: elige uno (workspace_select) o indica "
                 "`workspace`. Los resultados no se guardan fuera de un workspace."
             }
+    crs_name, epsg, err = _resolve_crs(crs, r["bbox"], (target[0] if target else session_ws))
+    if err:
+        return {"error": err}
     scale = _scale_or(scale, p["res"])
-    est = estimate_download(r["bbox"], scale, len(out_bands) or 1)
+    est = estimate_download(r["bbox"], scale, len(out_bands) or 1, 1 if as_uint8 else 4)
     if not est["fits"] and not to_drive:
         return {
             "error": (
                 f"El resultado pesaria ~{est['mb']} MB ({est['cols']}x{est['rows']} px): supera el limite de descarga "
-                f"directa de GEE (~32 MB). Usa scale>={est['min_scale_m']} m, reduce la region, o `to_drive=true` "
-                "para exportarlo a tu Google Drive."
+                f"directa de GEE (48 MiB por peticion). Usa scale>={est['min_scale_m']} m, as_uint8=true (RGB en 8 "
+                "bits, 4 veces menos), reduce la region, o `to_drive=true` para exportarlo a tu Google Drive sin "
+                "limite de tamano."
             ),
             "estimate": est,
         }
@@ -852,6 +1172,12 @@ def _composite_impl(
     )
     try:
         geom = _geom(ee, r["geometry"])
+        coverage: dict[str, Any] = {}
+        scene_ids, best_scene = _pin_best_scene(
+            ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass, scene_ids, best_scene,
+            r["geometry"], coverage,
+        )
+        _with_scenes(spec, scene_ids, best_scene)
         comp, n = _composite_image(
             ee,
             p,
@@ -869,20 +1195,26 @@ def _composite_impl(
         )
         if n == 0:
             return {
-                "error": "No hay escenas para ese area/periodo/nubosidad. Amplía fechas o sube max_cloud_cover.",
+                "error": "No hay escenas para ese area/periodo/nubosidad. Amplía fechas, sube max_cloud_cover o busca con gee_search (cloud_scope='aoi' mide las nubes sobre tu area, no las del tile).",
                 "count": 0,
             }
         label = index or "-".join(out_bands) or "asset"
+        tag = gee_recipes.scene_tag(scene_ids)
+        fill = p["kind"] != "custom"  # un asset propio puede ser entero: no se le fuerza un valor flotante
+        final, nodata = _finish_image(comp, fill, as_uint8)
         if to_drive:
-            name = _safe_name(f"{sensor}_{label}_{date_start[:10]}_{date_end[:10]}")
+            name = _safe_name(f"{sensor}_{label}_{tag or date_start[:10] + '_' + date_end[:10]}")
+            extra = {"formatOptions": {"noData": nodata}} if nodata is not None else {}
             task = ee.batch.Export.image.toDrive(
-                image=comp,
+                image=final,
                 description=name,
                 folder=drive_folder or "AtlasGeo AI",
                 region=geom,
                 scale=scale,
+                crs=crs_name,
                 maxPixels=1e10,
                 fileFormat="GeoTIFF",
+                **extra,
             )
             task.start()
             gee_exports.record(task.id, name, drive_folder or "AtlasGeo AI", sensor=sensor)
@@ -891,24 +1223,40 @@ def _composite_impl(
                 "status": "exportando",
                 "task_id": task.id,
                 "scenes": n,
+                "crs": crs_name,
+                "coverage": coverage or None,
                 "drive_folder": drive_folder or "AtlasGeo AI",
                 "recipe": recipe and recipe["name"],
                 "next_step": (
                     "La exportacion sigue corriendo en Google (puede tardar minutos). El usuario ve su estado en la "
                     "WebUI > Google Earth Engine > Exportaciones; consulta gee_task_status(task_id) solo si te lo "
-                    "pide. Al terminar el archivo aparece en su Google Drive."
+                    "pide. Al terminar el archivo aparece en su Google Drive; si tambien lo quiere en local, gee_download_export(task_id)."
                 ),
             }
-        url = comp.getDownloadURL(
-            {"region": geom, "scale": scale, "crs": "EPSG:4326", "format": "GEO_TIFF"}
+        url = final.getDownloadURL(
+            {"region": geom, "scale": scale, "crs": crs_name, "format": "GEO_TIFF"}
         )
         path = output_path or _default_output(
-            sensor, label, date_start, date_end, target[1]
+            sensor, label, date_start, date_end, target[1], tag
         )
         got = _download(url, path)
+        if nodata is not None:
+            tifs = [got["output_path"]] if got.get("output_path") else [
+                os.path.join(got["output_dir"], f) for f in got.get("files", [])
+            ]
+            got["nodata"] = nodata if tifs and all(_finalize_tif(t, nodata, epsg) for t in tifs) else None
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_composite fallo: {exc}")
-        return {"error": gee_auth._explain(str(exc))}
+        msg = str(exc)
+        if "must be less than or equal to" in msg and "request size" in msg.lower():
+            return {
+                "error": (
+                    f"Google rechazo la peticion por tamano ({msg[:120]}). Usa scale>={math.ceil(scale * 1.5)} m, "
+                    "as_uint8=true (RGB 8 bits), una region menor o `to_drive=true`."
+                ),
+                "estimate": est,
+            }
+        return {"error": gee_auth._explain(msg)}
     recipe = _save_recipe(spec, r)  # solo tras descargar con exito
     return {
         "status": "ok",
@@ -917,7 +1265,9 @@ def _composite_impl(
         "reducer": reducer,
         "bands": out_bands,
         "scale_m": scale,
-        "crs": "EPSG:4326",
+        "crs": crs_name,
+        "dtype": "uint8" if as_uint8 else ("float32" if nodata is not None else None),
+        "coverage": coverage or None,
         "cloud_masked": bool(mask_clouds and p.get("mask")),
         "region": {
             "name": r["name"],
@@ -952,23 +1302,31 @@ async def gee_composite(
     scene_ids: list[str] | None = None,
     best_scene: bool = False,
     workspace: str = "",
+    crs: str = "",
+    as_uint8: bool = False,
 ) -> dict[str, Any]:
     """Compone en los servidores de Google un mosaico sin nubes del periodo (mediana por defecto) y
     descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
 
     Para UNA sola imagen: `scene_ids` = los `id` de gee_search (p. ej. un tile concreto) o `best_scene=true`
-    (la de menos nubes del periodo). Sin `output_path`, el GeoTIFF se guarda en `<workspace>/outputs/gee/`
-    (el de tu sesion; el gateway pasa `workspace` solo); la respuesta trae `workspace` y `output_path`.
+    (la de menos nubes del periodo). Si esa escena no cubre todo el AOI, se suman AUTOMATICAMENTE los tiles de la
+    misma fecha que lo completan (la respuesta trae `coverage`: cubierto, tiles agregados y, si falta area,
+    `warning`). Sin `output_path`, el GeoTIFF se guarda en `<workspace>/outputs/gee/` (el de tu sesion; el gateway
+    pasa `workspace` solo); la respuesta trae `workspace` y `output_path`.
 
     Area: `bbox` (lon/lat WGS84) o `region` = archivo de poligonos (.geojson/.shp/.gpkg/.kml/.zip) y
     `region_filter` = texto para quedarte con un poligono (p. ej. el nombre del distrito). Si el usuario tiene un
     AOI, pasa SIEMPRE `region` (no `bbox`): GEE recorta cada escena al AOI antes de procesar y el GeoTIFF ya sale
-    recortado, asi que NO lo recortes de nuevo en QGIS/ENVI. `sensor`:
-    sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. `index`: ndvi, ndwi,
-    mndwi, ndmi, nbr, savi, evi (opticos); vacío = `bands`. `scale` en metros (0 = nativa). Descarga directa
-    ~32 MB: si no cabe, te dice qué `scale` usar, o `to_drive=true` exporta a tu Google Drive (luego
-    gee_task_status). De cada ejecución se guarda solo su código (gee_list_recipes). Para ver el resultado en un
-    mapa ANTES de descargar usa `gee_preview`. `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING.
+    recortado (fuera del poligono y bajo nubes es nodata, no 0), asi que NO lo recortes de nuevo en QGIS/ENVI.
+    `sensor`: sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. `index`: ndvi, ndwi,
+    mndwi, ndmi, nbr, savi, evi (opticos); vacío = `bands`. `scale` en metros (0 = nativa). `crs`: vacio = WGS84;
+    'workspace' = el EPSG UTM del workspace (para medir areas/distancias); o 'EPSG:32718'. `as_uint8=true`: RGB
+    de reflectancia en 8 bits (1-255, 0 = nodata; 4 veces menos peso que float32, listo para ver). Descarga
+    directa: limite de Google 48 MiB; si no cabe, te dice que `scale` usar, o `to_drive=true` exporta a tu Google
+    Drive sin ese limite (gee_task_status y luego gee_download_export la baja al workspace). De cada ejecucion se
+    guarda solo su codigo (gee_list_recipes). Para ver el resultado en un mapa ANTES de descargar usa
+    `gee_preview`; para comprobar el GeoTIFF generado, `gee_validate_output`. `orbit_pass` (solo sentinel1):
+    ASCENDING | DESCENDING.
     """
     return await asyncio.to_thread(
         _composite_impl,
@@ -991,6 +1349,8 @@ async def gee_composite(
         scene_ids,
         best_scene,
         workspace,
+        crs,
+        as_uint8,
     )
 
 
@@ -1053,6 +1413,12 @@ def _preview_impl(
     )
     try:
         geom = _geom(ee, r["geometry"])
+        coverage: dict[str, Any] = {}
+        scene_ids, best_scene = _pin_best_scene(
+            ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass, scene_ids, best_scene,
+            r["geometry"], coverage,
+        )
+        _with_scenes(spec, scene_ids, best_scene)
         comp, n = _composite_image(
             ee,
             p,
@@ -1070,7 +1436,7 @@ def _preview_impl(
         )
         if n == 0:
             return {
-                "error": "No hay escenas para ese area/periodo/nubosidad. Amplía fechas o sube max_cloud_cover.",
+                "error": "No hay escenas para ese area/periodo/nubosidad. Amplía fechas, sube max_cloud_cover o busca con gee_search (cloud_scope='aoi' mide las nubes sobre tu area, no las del tile).",
                 "count": 0,
             }
         vis = gee_recipes.default_vis(sensor, index, out_bands)
@@ -1116,6 +1482,7 @@ def _preview_impl(
         "variable": target,
         "stats": stats,
         "scenes_used": n,
+        "coverage": coverage or None,
         "bounds": [[y0, x0], [y1, x1]],
         "region_geojson": r["geometry"],
         "region": {
@@ -1336,9 +1703,14 @@ def _script_impl(
     region_filter: str = "",
     lang: str = "",
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
 ) -> dict[str, Any]:
     """Genera el codigo equivalente sin tocar Google (no requiere sesion)."""
     err = _check_dates(date_start, date_end)
+    if err:
+        return {"error": err}
+    scene_ids, err = _check_scene_ids(scene_ids)
     if err:
         return {"error": err}
     r, err = _resolve_region(bbox, region, region_filter)
@@ -1374,6 +1746,7 @@ def _script_impl(
         region_filter,
         orbit_pass,
     )
+    _with_scenes(spec, scene_ids, best_scene)
     recipe = _save_recipe(spec, r, lang)
     name = recipe["name"] if recipe else ""
     try:
@@ -1405,10 +1778,13 @@ async def gee_script(
     region_filter: str = "",
     lang: str = "",
     orbit_pass: str = "",
+    scene_ids: list[str] | None = None,
+    best_scene: bool = False,
 ) -> dict[str, Any]:
     """Devuelve el código equivalente del análisis y lo guarda (una sola vez, indexado). `lang`: 'py'
     (Python con earthengine-api), 'js' (Code Editor de GEE) o 'both'; vacío = la preferencia del usuario
-    (WebUI → GEE → Código). No ejecuta nada en Google."""
+    (WebUI → GEE → Código). `scene_ids` / `best_scene`: el código usa solo esas escenas (igual que en
+    gee_composite) en vez del periodo completo. No ejecuta nada en Google."""
     return await asyncio.to_thread(
         _script_impl,
         bbox,
@@ -1425,6 +1801,8 @@ async def gee_script(
         region_filter,
         lang,
         orbit_pass,
+        scene_ids,
+        best_scene,
     )
 
 
@@ -1448,6 +1826,83 @@ async def gee_list_assets(parent: str = "", limit: int = 200) -> dict[str, Any]:
     coleccion) lista solo ese nivel. Los marcados `usable` se pasan tal cual como `sensor='asset:<id>'`
     a gee_search/gee_composite/gee_preview. Solo lee metadatos."""
     return await asyncio.to_thread(_list_assets_impl, parent, limit)
+
+
+def _upload_asset_impl(path: str, name: str, bucket: str) -> dict[str, Any]:
+    from atlasgeo_ai.gateway.pathguard import within_workspace
+    from atlasgeo_ai.tools import gee_asset_upload
+
+    pth = Path(str(path or "").strip()).expanduser()
+    if not pth.is_file():
+        return {"error": f"No existe el archivo: {pth}"}
+    if not within_workspace(pth):
+        return {"error": "El archivo debe estar dentro de un workspace registrado."}
+    ee, err = _get_ee()
+    if err:
+        return {"error": err}
+    return gee_asset_upload.upload_asset(
+        ee, gee_auth.status().get("project") or "", str(pth), name, bucket
+    )
+
+
+@mcp.tool()
+async def gee_upload_asset(path: str, name: str = "", bucket: str = "") -> dict[str, Any]:
+    """Sube un archivo del workspace como asset de TU proyecto de Earth Engine. Vectores: .geojson (tal cual),
+    .shp, .gpkg, .kml, .csv (con columnas lon/lat) se leen, se pasan a GeoJSON en WGS84 y se suben como tabla.
+    Rasters: .tif/.tiff pasan por un bucket de Google Cloud Storage tuyo (`bucket`, obligatorio solo para
+    GeoTIFF). `name` = nombre del asset (o `carpeta/nombre`, o el ID completo); vacio = nombre del archivo.
+    Nunca sobrescribe. La ingestion corre en Google: devuelve `task_id` (gee_task_status) y el asset aparece en
+    gee_list_assets al COMPLETARSE; dile al usuario el task_id, no sondees."""
+    return await asyncio.to_thread(_upload_asset_impl, path, name, bucket)
+
+
+def _scripts_remote_impl(op: str, path: str, code: str, repo: str, overwrite: bool) -> dict[str, Any]:
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    ee, err = _get_ee()
+    if err:
+        return {"error": err}
+    try:
+        if op == "list":
+            return gee_scripts_repo.list_scripts(ee, repo)
+        if op == "read":
+            return gee_scripts_repo.read_script(ee, path, repo)
+        return gee_scripts_repo.push_script(ee, path, code, repo, overwrite)
+    except ValueError as exc:
+        return {"error": str(exc)}
+
+
+@mcp.tool()
+async def gee_list_code_editor_scripts(repo: str = "", path: str = "") -> dict[str, Any]:
+    """Lista los scripts JS del repositorio git del Code Editor de Earth Engine del usuario (`repo` =
+    users/<usuario>/<repo>; vacio = el que configuro en la WebUI). Con `path` devuelve el codigo de ese
+    script. Solo lectura."""
+    return await asyncio.to_thread(_scripts_remote_impl, "read" if path else "list", path, "", repo, False)
+
+
+@mcp.tool()
+async def gee_push_script(path: str, code: str, repo: str = "", overwrite: bool = False) -> dict[str, Any]:
+    """Sube UN script JS al Code Editor de Earth Engine del usuario (commit + push a su repositorio git).
+    `path` = nombre o `carpeta/nombre.js`; sin carpeta va a `atlasgeo/`. No sobrescribe un script existente
+    salvo `overwrite=true` (pide confirmacion al usuario antes) y nunca toca otros archivos. Para subir el JS
+    que genero gee_script, pasa ese codigo en `code`."""
+    return await asyncio.to_thread(_scripts_remote_impl, "push", path, code, repo, overwrite)
+
+
+def _delete_asset_impl(asset_id: str) -> dict[str, Any]:
+    from atlasgeo_ai.tools import gee_asset_upload
+
+    ee, err = _get_ee()
+    if err:
+        return {"error": err}
+    return gee_asset_upload.delete_asset(ee, gee_auth.status().get("project") or "", asset_id)
+
+
+@mcp.tool()
+async def gee_delete_asset(asset_id: str) -> dict[str, Any]:
+    """Borra UN asset de tu proyecto de Earth Engine (tabla, imagen o coleccion; nunca carpetas). Es
+    irreversible: pide confirmacion al usuario con el ID exacto antes de llamarla."""
+    return await asyncio.to_thread(_delete_asset_impl, asset_id)
 
 
 @mcp.tool()
@@ -1500,7 +1955,7 @@ def _task_status_impl(task_id: str = "") -> dict[str, Any]:
     }
     if state == "COMPLETED":
         out["next_step"] = (
-            "El archivo ya esta en tu Google Drive (carpeta indicada al exportar)."
+            "El archivo ya esta en tu Google Drive (carpeta indicada al exportar). gee_download_export(task_id) lo baja al workspace."
         )
     elif state in ("FAILED", "CANCELLED"):
         out["error"] = st.get("error_message") or f"La tarea termino en {state}."
@@ -1513,6 +1968,283 @@ async def gee_task_status(task_id: str = "") -> dict[str, Any]:
     READY, RUNNING, COMPLETED o FAILED. Sin `task_id` lista las últimas tareas del proyecto. El usuario ya ve
     el estado en la WebUI (GEE > Exportaciones): consúltala solo si te lo pide o para diagnosticar un fallo."""
     return await asyncio.to_thread(_task_status_impl, task_id)
+
+
+# ------------------------------------------------------------------------------
+# Validacion del GeoTIFF generado y descarga de exportaciones desde Drive
+# ------------------------------------------------------------------------------
+
+MAX_VALIDATE_PX = 25_000_000  # por encima se lee submuestreado (nearest): basta para porcentajes y estadisticas
+VALID_PCT_MIN = 99.0
+OUTSIDE_PCT_MAX = 1.0
+ZERO_PCT_MAX = 0.5
+MAX_DRIVE_BYTES = 4 * 1024**3
+
+
+def _grow(mask: Any, n: int = 1) -> Any:
+    """Dilata una mascara booleana `n` pixeles (8 vecinos), sin scipy."""
+    import numpy as np
+
+    out = mask.copy()
+    for _ in range(n):
+        p = np.pad(out, 1)
+        out = np.zeros_like(out)
+        for dy in (0, 1, 2):
+            for dx in (0, 1, 2):
+                out |= p[dy : dy + mask.shape[0], dx : dx + mask.shape[1]]
+    return out
+
+
+def _validate_impl(
+    path: str,
+    bbox: list[float] | None = None,
+    region: str = "",
+    region_filter: str = "",
+) -> dict[str, Any]:
+    from atlasgeo_ai.gateway.pathguard import within_workspace
+
+    raw = str(path or "").strip()
+    if not raw:
+        return {"error": "Indica `path`: el GeoTIFF a validar (p. ej. el output_path de gee_composite)."}
+    pth = Path(raw)
+    if not pth.is_file():
+        return {"error": f"No existe el archivo: {raw}"}
+    if not within_workspace(pth):
+        return {"error": "El archivo debe estar dentro de un workspace registrado."}
+    aoi = None
+    if (region and str(region).strip()) or bbox:
+        aoi, err = _resolve_region(bbox, region, region_filter)
+        if err:
+            return {"error": err}
+    try:
+        import numpy as np
+        import rasterio
+        from rasterio.features import geometry_mask
+        from rasterio.warp import transform_geom
+    except ImportError as exc:
+        return {"error": f"Falta una dependencia para validar el raster ({exc}). Instala rasterio."}
+    try:
+        with rasterio.open(pth) as ds:
+            step = max(1, math.ceil(math.sqrt(ds.width * ds.height / MAX_VALIDATE_PX)))
+            shape = (ds.count, math.ceil(ds.height / step), math.ceil(ds.width / step))
+            data = ds.read(out_shape=shape, masked=True)
+            transform = ds.transform * ds.transform.scale(ds.width / shape[2], ds.height / shape[1])
+            epsg = ds.crs.to_epsg() if ds.crs else None
+            info: dict[str, Any] = {
+                "path": str(pth),
+                "size_bytes": pth.stat().st_size,
+                "width": ds.width,
+                "height": ds.height,
+                "bands": ds.count,
+                "dtype": ds.dtypes[0],
+                "nodata": ds.nodata,
+                "crs": f"EPSG:{epsg}" if epsg else (ds.crs.to_string() if ds.crs else None),
+                "pixel_size": [round(abs(ds.res[0]), 8), round(abs(ds.res[1]), 8)],
+                "bounds": [round(v, 6) for v in ds.bounds],
+                "sampled": step > 1,
+            }
+            valid = ~np.ma.getmaskarray(data).any(axis=0)
+            issues: list[str] = []
+            if ds.nodata is None:
+                issues.append("El raster no declara nodata: los huecos se leen como datos.")
+            if epsg is None:
+                issues.append("El CRS no se reconoce como un EPSG.")
+            inside = np.ones(valid.shape, dtype=bool)
+            if aoi is not None:
+                geom = aoi["geometry"]
+                if ds.crs and epsg != 4326:
+                    geom = transform_geom("EPSG:4326", ds.crs, geom)
+                inside = geometry_mask([geom], out_shape=valid.shape, transform=transform, invert=True)
+                # Un pixel de borde cae parcialmente dentro del poligono: se excluye 1 pixel de cada lado.
+                core = ~_grow(~inside)
+                far = ~_grow(inside)
+                outside_n = int(far.sum())
+                info["aoi"] = aoi["name"] or "bbox"
+                info["valid_pct_inside_aoi"] = round(100 * float(valid[core].mean()), 2) if core.any() else None
+                info["valid_pct_outside_aoi"] = round(100 * float(valid[far].mean()), 2) if outside_n else 0.0
+                if outside_n and info["valid_pct_outside_aoi"] > OUTSIDE_PCT_MAX:
+                    issues.append(
+                        f"No esta recortado al AOI: {info['valid_pct_outside_aoi']}% de los pixeles fuera del poligono "
+                        "tienen dato."
+                    )
+                if info["valid_pct_inside_aoi"] is not None and info["valid_pct_inside_aoi"] < VALID_PCT_MIN:
+                    issues.append(
+                        f"Solo {info['valid_pct_inside_aoi']}% del AOI tiene dato (nubes, escena que no cubre el area "
+                        "o huecos)."
+                    )
+            else:
+                info["valid_pct"] = round(100 * float(valid.mean()), 2)
+            use = valid & inside
+            if np.issubdtype(data.dtype, np.floating) and (ds.nodata or 0) != 0 and use.any():
+                zeros = (data.filled(1) == 0).all(axis=0) & use
+                zero_pct = round(100 * float(zeros.sum()) / float(use.sum()), 2)
+                info["exact_zero_pct"] = zero_pct
+                if zero_pct > ZERO_PCT_MAX:
+                    issues.append(
+                        f"{zero_pct}% de los pixeles valen exactamente 0: pueden ser pixeles enmascarados escritos "
+                        "como 0 en vez de nodata."
+                    )
+            info["stats"] = [
+                {
+                    "band": i + 1,
+                    "min": round(float(data[i][use].min()), 4),
+                    "max": round(float(data[i][use].max()), 4),
+                    "mean": round(float(data[i][use].mean()), 4),
+                }
+                if use.any()
+                else {"band": i + 1, "min": None, "max": None, "mean": None}
+                for i in range(ds.count)
+            ]
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[gee] gee_validate_output fallo: {exc}")
+        return {"error": f"No pude leer el raster: {exc}"}
+    info["ok"] = not issues
+    info["issues"] = issues
+    return info
+
+
+@mcp.tool()
+async def gee_validate_output(
+    path: str,
+    bbox: list[float] | None = None,
+    region: str = "",
+    region_filter: str = "",
+) -> dict[str, Any]:
+    """Comprueba un GeoTIFF generado (el `output_path` de gee_composite o gee_download_export): CRS, tamano de pixel,
+    tipo de dato, nodata, estadisticas por banda y, si pasas el AOI (`region`/`bbox`), el % de pixeles con dato
+    dentro del AOI y fuera de el (debe ser ~0 si esta recortado), mas una lista `issues` con lo que esta mal
+    (sin recorte, huecos, ceros falsos, CRS sin EPSG). Solo lectura; el archivo debe estar en un workspace."""
+    return await asyncio.to_thread(_validate_impl, path, bbox, region, region_filter)
+
+
+def _drive_service(ee: Any) -> Any:
+    """Cliente de la API de Drive con la MISMA sesion de Google que Earth Engine (el login ya pide permiso de Drive)."""
+    from googleapiclient.discovery import build
+
+    return build("drive", "v3", credentials=ee.data.get_persistent_credentials(), cache_discovery=False)
+
+
+def _drive_q(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _drive_download(svc: Any, file_id: str, dest: Path) -> Path:
+    """Baja un archivo de Drive a `dest` (atomico: .part + os.replace)."""
+    from googleapiclient.http import MediaIoBaseDownload
+
+    tmp = dest.with_name(dest.name + ".part")
+    try:
+        with open(tmp, "wb") as fh:
+            dl = MediaIoBaseDownload(fh, svc.files().get_media(fileId=file_id), chunksize=16 * 1024 * 1024)
+            done = False
+            while not done:
+                _, done = dl.next_chunk()
+        return Path(_replace_unlocked(str(tmp), str(dest)))
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _download_export_impl(
+    task_id: str = "", name: str = "", output_dir: str = "", workspace: str = ""
+) -> dict[str, Any]:
+    task_id, name = (task_id or "").strip(), (name or "").strip()
+    if not task_id and not name:
+        return {"error": "Indica `task_id` (el de gee_composite con to_drive) o `name` (la descripcion de la exportacion)."}
+    target = _workspace_target("", workspace)
+    out_dir = Path(output_dir) if output_dir else (target[1] / "outputs" / "gee" if target else None)
+    if out_dir is None:
+        return {"error": "No hay workspace donde guardar: elige uno (workspace_select) o indica `workspace`."}
+    if output_dir:
+        from atlasgeo_ai.gateway.pathguard import within_workspace
+
+        if not within_workspace(out_dir):
+            return {"error": "output_dir debe estar dentro de un workspace registrado."}
+    ee, err = _get_ee()
+    if err:
+        return {"error": err}
+    desc, folder = name, ""
+    try:
+        if task_id:
+            task = next((t for t in ee.batch.Task.list() if t.id == task_id), None)
+            if task is None:
+                return {"error": f"No encuentro la tarea {task_id} (¿otro proyecto o ya expiro?)."}
+            st = task.status()
+            gee_exports.update_state(task_id, st.get("state"), st.get("error_message"))
+            if st.get("state") != "COMPLETED":
+                return {
+                    "error": f"La exportacion esta en estado {st.get('state')}: espera a que termine (COMPLETED).",
+                    "state": st.get("state"),
+                    "task_id": task_id,
+                }
+            desc = st.get("description") or ""
+            folder = next((e.get("folder", "") for e in gee_exports.list_exports() if e.get("task_id") == task_id), "")
+        desc = desc[:-4] if desc.lower().endswith(".tif") else desc
+        if not desc:
+            return {"error": "La exportacion no tiene descripcion: pasa `name`."}
+        svc = _drive_service(ee)
+        q = f"trashed=false and mimeType!='application/vnd.google-apps.folder' and name contains '{_drive_q(desc)}'"
+        if folder:
+            fq = f"trashed=false and mimeType='application/vnd.google-apps.folder' and name='{_drive_q(folder)}'"
+            ids = [f["id"] for f in svc.files().list(q=fq, fields="files(id)", pageSize=20).execute().get("files", [])]
+            if ids:
+                q += " and (" + " or ".join(f"'{i}' in parents" for i in ids) + ")"
+        found = svc.files().list(
+            q=q, fields="files(id,name,size,createdTime)", pageSize=100, orderBy="createdTime desc"
+        ).execute().get("files", [])
+        newest: dict[str, dict[str, Any]] = {}
+        for f in found:  # varias exportaciones con el mismo nombre: la mas reciente
+            n = f["name"]
+            if (n == f"{desc}.tif" or (n.startswith(f"{desc}-") and n.lower().endswith(".tif"))) and n not in newest:
+                newest[n] = f
+        if not newest:
+            where = f" (carpeta {folder})" if folder else ""
+            return {
+                "error": f"No hay '{desc}.tif' en tu Google Drive{where}. "
+                "Si la exportacion acaba de terminar, reintenta en un minuto."
+            }
+        if sum(int(f.get("size") or 0) for f in newest.values()) > MAX_DRIVE_BYTES:
+            return {"error": "La exportacion supera el limite de 4 GB para bajarla por aqui: descargala desde Drive."}
+        out_dir.mkdir(parents=True, exist_ok=True)
+        files = []
+        for fname, f in sorted(newest.items()):
+            dest = out_dir / fname
+            dest = _drive_download(svc, f["id"], dest) or dest
+            files.append({"name": fname, "output_path": str(dest), "size_bytes": dest.stat().st_size})
+    except Exception as exc:  # noqa: BLE001
+        log.error(f"[gee] gee_download_export fallo: {exc}")
+        msg = str(exc)
+        if "insufficient" in msg.lower() or "403" in msg or "accessNotConfigured" in msg or "has not been used" in msg:
+            return {
+                "error": "Google rechazo el acceso a Drive (permiso o API de Drive desactivada en el proyecto). Vuelve a "
+                "iniciar sesion con Google (`atlasgeo gee login`) aceptando el permiso de Drive y activa la API de "
+                f"Google Drive en el proyecto. Detalle: {msg[:200]}"
+            }
+        return {"error": gee_auth._explain(msg)}
+    return {
+        "status": "ok",
+        "task_id": task_id or None,
+        "description": desc,
+        "drive_folder": folder or None,
+        "output_dir": str(out_dir),
+        "files": files,
+        "next_step": "Comprueba el resultado con gee_validate_output (pasa region=<AOI> para verificar el recorte)."
+        + (" La exportacion vino en varias partes: unelas con un mosaico." if len(files) > 1 else ""),
+    }
+
+
+@mcp.tool()
+async def gee_download_export(
+    task_id: str = "", name: str = "", output_dir: str = "", workspace: str = ""
+) -> dict[str, Any]:
+    """Baja a tu workspace (`<workspace>/outputs/gee/`) el GeoTIFF de una exportacion a Drive ya COMPLETED
+    (la que lanzo `gee_composite(to_drive=true)`): pasa su `task_id` (o `name` = descripcion de la tarea). Usa la
+    misma sesion de Google que Earth Engine. Sirve cuando el resultado no cabe en la descarga directa (48 MiB) o
+    cuando quieres tener en local lo que exportaste a Drive. Luego valida con gee_validate_output."""
+    return await asyncio.to_thread(_download_export_impl, task_id, name, output_dir, workspace)
 
 
 def _preload_native() -> None:

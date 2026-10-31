@@ -308,14 +308,16 @@ def _spec_view(spec: dict[str, Any]) -> dict[str, Any]:
             "reducer": reducer, "start": spec["date_start"], "end": spec["date_end"],
             "cloud": cloud, "mask": bool(spec.get("mask_clouds", True)),
             "scale": scale,
-            "orbit": str(spec.get("orbit_pass") or "").strip().upper()}
+            "orbit": str(spec.get("orbit_pass") or "").strip().upper(),
+            "scene_ids": [str(s).strip() for s in (spec.get("scene_ids") or []) if str(s).strip()],
+            "best": bool(spec.get("best_scene"))}
 
 
 def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str:
     """Script equivalente para el Code Editor de GEE (code.earthengine.google.com)."""
     v = _spec_view(spec)
     p = v["p"]
-    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop"))
+    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop")) and not v["scene_ids"]
     name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
     L = [f"// AtlasGeo AI - plantilla GEE: {name}".rstrip(),
          f"// Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
@@ -327,6 +329,8 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
          f"var END = {_js(v['end'])};"]
     if use_cloud:
         L.append(f"var MAX_CLOUD = {v['cloud']};                    // % maximo de nubes")
+    if v["scene_ids"]:
+        L.append(f"var SCENE_IDS = {_js(v['scene_ids'])};   // escenas concretas (ids de gee_search)")
     L += [f"var SCALE = {v['scale']:g};                          // metros por pixel", PARAMS_END_JS, "",
           "var region = REGION;", ""]
     L.append(f"var col = ee.ImageCollection({_js(p['id'])})")
@@ -339,7 +343,12 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
                   "\n  .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))")
         if v["orbit"]:
             L[-1] += f"\n  .filter(ee.Filter.eq('orbitProperties_pass', {_js(v['orbit'])}))"
+    if v["scene_ids"]:
+        L[-1] += "\n  .filter(ee.Filter.inList('system:index', SCENE_IDS))"
     L[-1] += ";"
+    if v["best"]:                                   # la de menos nubes (o la mas reciente si el sensor no las reporta)
+        L.append(f"col = col.sort({_js(p['cloud_prop'])}).limit(1);" if p.get("cloud_prop")
+                 else "col = col.sort('system:time_start', false).limit(1);")
     L.append("")
     L.append("function prep(img) {")
     if v["mask"] and p.get("mask") == "s2":
@@ -372,7 +381,7 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
     """Equivalente en Python (earthengine-api) para ejecutarlo fuera de AtlasGeo."""
     v = _spec_view(spec)
     p = v["p"]
-    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop"))
+    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop")) and not v["scene_ids"]
     name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
     L = [f"# AtlasGeo AI - plantilla GEE: {name}".rstrip(),
          f"# Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
@@ -384,6 +393,8 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
          f"END = {v['end']!r}"]
     if use_cloud:
         L.append(f"MAX_CLOUD = {v['cloud']}                    # % maximo de nubes")
+    if v["scene_ids"]:
+        L.append(f"SCENE_IDS = {v['scene_ids']!r}   # escenas concretas (ids de gee_search)")
     L += [f"SCALE = {v['scale']:g}                          # metros por pixel", PARAMS_END_PY, "",
           "region = ee.Geometry(REGION, None, False)", "",
           f"col = (ee.ImageCollection({p['id']!r})",
@@ -396,7 +407,12 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
               "       .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))"]
         if v["orbit"]:
             L.append(f"       .filter(ee.Filter.eq('orbitProperties_pass', {v['orbit']!r}))")
+    if v["scene_ids"]:
+        L.append("       .filter(ee.Filter.inList('system:index', SCENE_IDS))")
     L[-1] += ")"
+    if v["best"]:                                   # la de menos nubes (o la mas reciente si el sensor no las reporta)
+        L.append(f"col = col.sort({p['cloud_prop']!r}).limit(1)" if p.get("cloud_prop")
+                 else "col = col.sort('system:time_start', False).limit(1)")
     L += ["", "", "def prep(img):"]
     if v["mask"] and p.get("mask") == "s2":
         cond = f"scl.neq({SCL_MASK_CLASSES[0]})" + "".join(f".And(scl.neq({c}))" for c in SCL_MASK_CLASSES[1:])
@@ -604,7 +620,27 @@ def recipe_name(spec: dict[str, Any], region_name: str = "") -> str:
         parts.append(spec["reducer"])
     if spec.get("mask_clouds") is False:
         parts.append("sin_mascara")
+    if spec.get("scene_ids") or spec.get("best_scene"):
+        parts.append("escena")                       # una sola imagen: no pisa la plantilla del periodo completo
     return slug("_".join(parts))
+
+
+_SCENE_DATE = re.compile(r"(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)")
+_SCENE_TILE = re.compile(r"_(T\d{2}[A-Z]{3})$")
+
+
+def scene_tag(scene_ids: list[str]) -> str:
+    """Etiqueta para nombrar archivos de una escena: fecha (+ tile Sentinel-2), p. ej. '2026-08-14_T18LVR'.
+    Varias escenas: la primera + '_plusN'. Sin fecha reconocible: el id saneado."""
+    ids = [str(s).strip() for s in (scene_ids or []) if str(s).strip()]
+    if not ids:
+        return ""
+    m = _SCENE_DATE.search(ids[0])
+    tag = f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else slug(ids[0])[:40]
+    t = _SCENE_TILE.search(ids[0])
+    if t:
+        tag += f"_{t.group(1)}"
+    return tag + (f"_plus{len(ids) - 1}" if len(ids) > 1 else "")
 
 
 def list_recipes() -> list[dict[str, Any]]:

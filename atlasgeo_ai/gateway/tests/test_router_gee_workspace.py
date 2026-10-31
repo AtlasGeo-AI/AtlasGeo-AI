@@ -31,3 +31,9 @@ def test_no_pisa_el_indicado_ni_toca_otras_tools(monkeypatch):
 def test_sin_foco_no_inventa_workspace(monkeypatch):
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "")
     assert router._with_session_workspace("gee", "gee_status", {}) == {}
+
+
+def test_download_export_recibe_el_workspace_de_la_sesion(monkeypatch):
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "Prueba2")
+    out = router._with_session_workspace("gee", "gee_download_export", {"task_id": "T"})
+    assert out == {"task_id": "T", "workspace": "Prueba2"}

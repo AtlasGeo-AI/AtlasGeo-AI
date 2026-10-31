@@ -202,14 +202,17 @@ def _urlopen(payload):
 def test_composite_descarga_el_recorte(tmp_path, monkeypatch):
     ee, col = _patch_ee(monkeypatch, n=5)
     comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
-    comp.getDownloadURL.return_value = "https://ee.test/dl"
+    f32 = comp.toFloat.return_value  # siempre float32 (con float64 un RGB pesaba el doble)
+    filled = f32.unmask.return_value  # los pixeles enmascarados se rellenan con NODATA antes de descargar
+    filled.getDownloadURL.return_value = "https://ee.test/dl"
     monkeypatch.setattr(gs.urllib.request, "urlopen", _urlopen(_zip_tif(["a.ndvi.tif"])))
     out = tmp_path / "ndvi.tif"
     res = gs._composite_impl(BBOX, "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None, "median",
                              20, True, 0, str(out), False, "")
     assert res["status"] == "ok" and res["scenes_used"] == 5 and res["bands"] == ["ndvi"]
     assert out.read_bytes().startswith(b"II*") and res["output_path"] == str(out)
-    args = comp.getDownloadURL.call_args[0][0]
+    f32.unmask.assert_called_once_with(gs.NODATA, False)  # sameFootprint=False: tambien fuera del AOI recortado
+    args = filled.getDownloadURL.call_args[0][0]
     assert args["scale"] == 10 and args["format"] == "GEO_TIFF" and args["crs"] == "EPSG:4326"
 
 
@@ -237,6 +240,8 @@ def test_composite_a_drive(monkeypatch):
                              "median", 30, True, 0, "", True, "MiCarpeta")
     assert res["status"] == "exportando" and res["task_id"] == "TASK123" and res["drive_folder"] == "MiCarpeta"
     ee.batch.Export.image.toDrive.return_value.start.assert_called_once()
+    kw = ee.batch.Export.image.toDrive.call_args.kwargs
+    assert kw["formatOptions"] == {"noData": gs.NODATA}  # el tif de Drive tambien marca nodata
 
 
 def test_error_de_google_se_explica(monkeypatch):

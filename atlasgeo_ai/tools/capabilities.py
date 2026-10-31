@@ -57,6 +57,7 @@ CATALOG: tuple[_T, ...] = (
     ("cartografia", "Exportar una capa vectorial de QGIS a archivo (gpkg, shp, geojson, csv, kml)", ("exportar capa", "guardar capa", "exportar vector", "guardar como"), "qgis", "run_processing", ""),
     ("cartografia", "Exportar un layout de ArcGIS Pro", ("exportar", "layout", "arcgis", "lamina"), "arcgispro", "export_layout", ""),
     # --- ArcGIS Pro
+    ("arcgis", "Guardar varios vectores finales como capas de UN solo GeoPackage en ArcGIS Pro", ("un solo gpkg", "varias capas geopackage", "guardar vectores", "gpkg unico"), "arcgispro", "export_layers_to_gpkg", "los intermedios van al workspace memory"),
     ("arcgis", "Ejecutar cualquier herramienta de geoprocesamiento arcpy", ("arcpy", "arcgis", "geoprocesamiento", "herramienta"), "arcgispro", "run_arcpy_tool", "usa list_arcpy_toolboxes para descubrir nombres"),
     ("arcgis", "Buffer en ArcGIS Pro", ("buffer", "arcgis"), "arcgispro", "buffer_features", ""),
     ("arcgis", "Clip en ArcGIS Pro", ("clip", "recortar", "arcgis"), "arcgispro", "clip_features", ""),
@@ -84,6 +85,11 @@ CATALOG: tuple[_T, ...] = (
     ("teledeteccion", "Serie de tiempo de NDVI/NDWI de un área sin descargar imágenes (GEE)", ("serie de tiempo", "tendencia", "ndvi", "temporal", "gee"), "gee", "gee_timeseries", ""),
     ("teledeteccion", "Ver el resultado de GEE en un mapa antes de descargar (con estadísticas y código)", ("vista previa", "preview", "ver resultado", "mapa", "antes de descargar", "gee"), "gee", "gee_preview", "acepta region = archivo de poligonos + region_filter"),
     ("teledeteccion", "Reutilizar un análisis GEE guardado (receta) o ver su código JS/Python", ("receta", "reutilizar", "guardado", "codigo", "script", "gee"), "gee", "gee_list_recipes", "gee_script genera el codigo sin ejecutar"),
+    ("teledeteccion", "Comprobar un GeoTIFF de GEE: recorte al AOI, huecos, nodata, CRS y estadisticas", ("validar", "comprobar", "verificar", "geotiff", "recorte", "cobertura", "gee"), "gee", "gee_validate_output", "pasa region = el AOI para medir el recorte"),
+    ("teledeteccion", "Subir un vector (GeoJSON/SHP/GPKG/KML/CSV) o GeoTIFF del workspace como asset de GEE", ("subir asset", "subir a gee", "upload asset", "asset de gee", "asset", "earth engine", "gee"), "gee", "gee_upload_asset", "GeoJSON sube tal cual, SHP/GPKG se pasan a GeoJSON; GeoTIFF exige bucket de Cloud Storage; nunca sobrescribe"),
+    ("teledeteccion", "Subir o listar scripts JS en el Code Editor de GEE (repositorio git del usuario)", ("subir script", "script js", "code editor", "repositorio", "gee"), "gee", "gee_push_script", "no sobrescribe; sin carpeta va a atlasgeo/; gee_list_code_editor_scripts lista y lee"),
+    ("teledeteccion", "Borrar un asset de GEE (irreversible; pide confirmacion con el ID exacto)", ("borrar asset", "eliminar asset", "delete asset", "gee"), "gee", "gee_delete_asset", "no borra carpetas"),
+    ("teledeteccion", "Bajar al workspace el GeoTIFF de una exportacion de GEE a Drive ya terminada", ("descargar drive", "bajar de drive", "exportacion", "drive", "local", "gee"), "gee", "gee_download_export", "usa el task_id de gee_composite(to_drive=true)"),
     ("teledeteccion", "Estado y escenas disponibles en Google Earth Engine", ("gee", "earth engine", "escenas", "disponibles", "estado"), "gee", "gee_status", "gee_search lista escenas"),
     ("teledeteccion", "Corrección atmosférica de escenas L1C (DOS1/Sen2Cor)", ("atmosferica", "dos1", "sen2cor", "l1c", "reflectancia"), None, None, "GAP: usa productos L2A (ya corregidos); falta corrección propia de L1C"),
     # --- Fotogrametría

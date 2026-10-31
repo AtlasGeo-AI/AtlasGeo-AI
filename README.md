@@ -138,12 +138,78 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **ENVI / IDL** | Tareas de teledetección sobre una sesión de ENVI. |
 | **LiDAR** | Nubes LAS/LAZ: ruido, suelo, vegetación, ML, MDT/MDS/CHM. |
 | **Remote sensing** | Búsqueda STAC, índices espectrales, máscaras de nubes y detección de cambios. |
-| **Earth Engine** | Composites, series temporales y recetas en la nube de Google. |
+| **Earth Engine** | Composites, series temporales y recetas en la nube de Google; lista, sube y borra tus assets; lista y sube scripts a tu Code Editor. |
 | **PostGIS · SpatiaLite · GeoPackage** | Esquema, SQL espacial, índices, extents y migraciones. |
 | **Supabase** | Proyecto en la nube (esquema, SQL, migraciones) vía AtlasGeo. |
 | **ODM · Metashape** | Fotogrametría: ortomosaico, MDS/MDT y reportes. |
 | **RustGIS** | Trabaja en la ventana abierta de RustGIS. |
 | **Locales** | Memoria, workspaces, scripts validados, ingesta de documentos, reportes. |
+
+### Earth Engine: del área a un GeoTIFF listo para usar
+
+Todo el cálculo ocurre en los servidores de Google; tu equipo solo descarga el recorte final. Inicias sesión una vez
+(botón «Conectar con Google» en el panel web o `atlasgeo gee login`) y cada **workspace** conserva su propia área de
+interés (AOI) y su asset, así que no se mezclan entre proyectos.
+
+**Cómo elige la imagen.** Si pides «una sola imagen con menos de X % de nubes», AtlasGeo no se rinde a la primera:
+
+1. Busca escenas cuya nubosidad **de la escena completa** (el tile) sea menor que X %.
+2. Si con ese criterio no queda ninguna, **repite la búsqueda midiendo las nubes solo sobre tu área** (`aoi_cloud`) y avisa
+   de que cambió el criterio. Con áreas pequeñas es habitual que el tile esté nublado y tu zona esté despejada.
+3. Si el área cae entre dos tiles, **suma automáticamente los tiles de la misma fecha** que la completan e informa la
+   cobertura (`covered_pct`). Si aun así falta área, lo advierte en vez de entregar un mapa incompleto en silencio.
+
+Puedes forzar un criterio con `cloud_scope`: `auto` (por defecto, lo anterior), `tile` o `aoi`. Cuando eliges una escena
+concreta (`scene_ids`) o la mejor (`best_scene`), esa elección manda sobre el límite de nubes.
+
+**Qué recibes.**
+
+- **Recortado al AOI dentro de GEE**, antes de procesar: no hay que volver a recortar en QGIS, ArcGIS Pro ni ENVI. Fuera del
+  polígono y bajo nubes el valor es nodata (`-9999` en índices, `0` en RGB), nunca ceros falsos.
+- **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) en `float32`, o bandas a elegir; **RGB en 8 bits**
+  (`as_uint8`), cuatro veces más liviano y listo para mostrar.
+- **CRS a tu medida:** vacío = WGS84, `workspace` = el EPSG UTM de tu workspace (para medir áreas y distancias) o un
+  `EPSG:xxxxx` explícito.
+- **Guardado en el workspace**, en `<workspace>/outputs/gee/`, con el sensor, el índice, la fecha y el tile en el nombre.
+- **Sensores:** Sentinel-2, Landsat 8/9, MODIS (índices de vegetación), Sentinel-1 y tus propios assets.
+
+**Herramientas.** `gee_status` (estado y AOI del workspace) · `gee_search` (escenas) · `gee_preview` (ver el resultado en
+el mapa del panel web antes de descargar) · `gee_composite` (descarga) · `gee_timeseries` (serie por fecha, una fila por
+día) · `gee_validate_output` (comprueba CRS, nodata y qué % de píxeles válidos hay dentro y fuera del AOI) ·
+`gee_script` y `gee_list_recipes` (el código equivalente, en JavaScript para el Code Editor o en Python) ·
+`gee_list_assets` · `gee_task_status` y `gee_download_export` · y, para gestionar tu cuenta, `gee_upload_asset`,
+`gee_delete_asset`, `gee_list_code_editor_scripts` y `gee_push_script` (ver
+[Earth Engine: tu cuenta desde AtlasGeo](#earth-engine-tu-cuenta-desde-atlasgeo)).
+
+**Resultados grandes.** La descarga directa de Google admite hasta 48 MiB; si no cabe, AtlasGeo te dice qué `scale`
+usar o exporta a tu **Google Drive** (`to_drive`). Esa exportación sigue corriendo en Google aunque termine la
+conversación: su estado se ve en el panel web (Google Earth Engine → Exportaciones) y, cuando está `COMPLETED`,
+`gee_download_export` la baja al workspace.
+
+**Reproducible.** De cada ejecución se guarda solo su **código** (nunca los resultados) como receta reutilizable. Si
+eliges escenas concretas, el código generado reproduce esas mismas imágenes.
+
+> **A tener en cuenta:** `gee_timeseries` promedia los tiles de un mismo día y usa una resolución más gruesa por defecto
+> (10× la nativa) para responder rápido; revisa los valores atípicos, pueden ser nubes que la máscara no atrapó.
+
+### Earth Engine: tu cuenta desde AtlasGeo
+
+AtlasGeo se conecta a tu cuenta de Google y te deja gestionar desde el panel web (Datos → Earth Engine), o pidiéndoselo al LLM:
+
+| Qué | Cómo |
+|---|---|
+| **Conectar** | ⚙ *Conexión*: tu cuenta de Google, tu proyecto y (opcional) tu repositorio del Code Editor. |
+| **Assets** | Lista tus assets, los ve en el mapa con un clic, sube vectores (`.geojson`, `.shp`, `.gpkg`, `.kml`, `.csv`) y GeoTIFF, y los elimina. |
+| **Scripts** | Guarda JS y Python en tu perfil y sube scripts JS a tu Code Editor (carpeta `atlasgeo/`). |
+| **Tareas y Drive** | Estado de exportaciones, subidas de assets y de scripts, y los archivos que llegaron a tu Drive. |
+
+- El asset que ves en el mapa es el **activo para el LLM**. Hace falta elegir un workspace.
+- **Nunca sobrescribe** un asset ni un script existente.
+- Un GeoTIFF necesita un *bucket* de Cloud Storage tuyo. Un vector de más de ~8 MB se rechaza.
+- Los scripts del Code Editor se manejan por git (Google no tiene API para ellos), con tu misma sesión de Earth Engine.
+
+Herramientas nuevas: `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) ·
+`gee_list_code_editor_scripts` · `gee_push_script`.
 
 ### LiDAR: dos formas de obtener el suelo
 

@@ -186,3 +186,26 @@ def test_graphify_del_perfil_indexa_los_scripts_generados(tmp_path, monkeypatch)
     ignore = (user_home() / ".graphifyignore").read_text(encoding="utf-8")
     assert "!generated_scripts/" in ignore and "!skills/" in ignore and "!mcps/" in ignore
     assert ignore.splitlines().count("/*") == 1  # ignora todo lo demás del perfil
+
+
+def test_plantilla_gee_se_marca_como_referencia_y_apunta_a_la_tool(env, tmp_path):
+    (env / "gee").mkdir()
+    (env / "gee" / "gee_sentinel2_nbr.js").write_text(
+        _script("gee_sentinel2_nbr", "Plantilla GEE sentinel2 nbr"), encoding="utf-8"
+    )
+    (env / "executor" / "saludo.py").write_text(_script("saludo", "Imprime un saludo"), encoding="utf-8")
+    res = asyncio.run(local_tools._handle_list_scripts({}))
+    listing = json.loads(res["content"][0]["text"])
+    gee = listing["gee"][0]
+    assert gee["reference_only"] is True and "gee_composite" in gee["run_with"]
+    assert "reference_only" not in listing["executor"][0]
+
+
+def test_ejecutar_plantilla_gee_indica_la_tool_a_usar(env, tmp_path):
+    (env / "gee").mkdir()
+    (env / "gee" / "gee_sentinel2_nbr.js").write_text(
+        _script("gee_sentinel2_nbr", "Plantilla GEE sentinel2 nbr"), encoding="utf-8"
+    )
+    res, _ = _run(_sandbox(tmp_path), {"script_id": "gee_sentinel2_nbr"})
+    msg = res["content"][0]["text"]
+    assert res["isError"] and "gee_composite" in msg and "gee_timeseries" in msg

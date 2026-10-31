@@ -536,7 +536,8 @@ En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, «Procesar en
 se abre la página de Google. La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con filtro
 por nombre); «Vista previa» muestra el resultado en un mapa **antes** de descargar, con estadísticas y el código (JavaScript del Code Editor
 y Python), y cada análisis queda como receta en `~/.atlasgeo/gee/recipes`. Herramientas del LLM: `gee_status`, `gee_search`,
-`gee_preview`, `gee_composite`, `gee_timeseries`, `gee_script`, `gee_list_recipes`, `gee_task_status`.
+`gee_preview`, `gee_composite`, `gee_timeseries`, `gee_script`, `gee_list_recipes`, `gee_task_status`, `gee_download_export`
+(baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba recorte, nodata y CRS de un GeoTIFF).
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

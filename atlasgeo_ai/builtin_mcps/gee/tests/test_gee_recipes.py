@@ -336,7 +336,7 @@ def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
 
 def test_vista_incluye_mapa_codigo_y_recetas(client):
     html = client.get("/api/view/gee").json()["html"]
-    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-aoi-clear", "gee-script-delete", "gee-script-file", "gee-ws-files", "gee-ws-target"):
+    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
         assert needle in html
     assert "Vista previa" not in html and "Instala" not in html and "gee-cloud" not in html and "gee-recipes" not in html
     assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace

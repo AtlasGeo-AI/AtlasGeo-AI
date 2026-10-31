@@ -29,16 +29,22 @@ areas: [teledeteccion, nube]
    **sensor** (o un asset propio del usuario en GEE), **índice o bandas**, **escala** y tolerancia a nubes.
 
 ## Flujo recomendado
-1. `gee_search` para contar y revisar escenas del periodo (consulta ligera; no descarga).
+1. `gee_search` para contar y revisar escenas del periodo (consulta ligera; no descarga). Con un área pequeña usa
+   `cloud_scope='aoi'`: filtra por las nubes **sobre el área** (`aoi_cloud`) y no por las de la escena entera, que descarta imágenes
+   limpias sobre el área.
 2. Si hay pocas escenas, ampliar el periodo antes de subir la tolerancia de nubes.
 3. **Antes de descargar**, `gee_preview`: el usuario ve el resultado sobre un mapa en la pestaña de la WebUI, con sus estadísticas
    y el código equivalente. Si no le convence, ajustar periodo, nubes o índice y repetir; no descargar a ciegas.
 4. Elegir según el objetivo:
    - Imagen representativa del periodo → `gee_composite` (mediana) con máscara de nubes.
    - Tendencia o estacionalidad → `gee_timeseries` (tabla fecha-valor, sin imágenes).
-5. Si el resultado no cabe en la descarga directa, la herramienta indica qué `scale` usar; para áreas grandes usa `to_drive=true`
-   y luego `gee_task_status`.
-6. Cargar el GeoTIFF resultante en el programa de trabajo del usuario (QGIS, ArcGIS Pro o ENVI) para revisarlo antes de seguir.
+   Para UNA imagen (`best_scene` o `scene_ids`): si no cubre todo el área, la herramienta suma sola los tiles de la **misma fecha**
+   que lo completan; revisa `coverage` en la respuesta (cubierto, tiles agregados y `warning` si falta área).
+5. Si el resultado no cabe en la descarga directa (48 MiB), la herramienta indica qué `scale` usar (o `as_uint8=true` para un RGB en
+   8 bits, 4 veces menos peso); para áreas grandes usa `to_drive=true`, luego `gee_task_status` y `gee_download_export(task_id)` para
+   bajarlo al workspace. `crs='workspace'` entrega el GeoTIFF en el EPSG UTM del workspace (para medir áreas y distancias).
+   El exterior del área y las nubes salen como **nodata** (-9999 en float, 0 en 8 bits), no como 0.
+6. Comprobar el GeoTIFF con `gee_validate_output(path, region=<AOI>)` (recorte, huecos, nodata, CRS) y cargarlo en el programa de trabajo del usuario (QGIS, ArcGIS Pro o ENVI) para revisarlo antes de seguir.
 7. Cada análisis queda guardado como **receta** (parámetros, región y código JavaScript y Python): otro día se reutiliza con
    `gee_list_recipes` en vez de programarlo de nuevo. Registrar sensor, periodo, escenas usadas, reductor y escala (trazabilidad).
 
@@ -77,7 +83,8 @@ Sensor y colección, periodo, número de escenas combinadas, reductor, escala, r
 AtlasGeo: `gee_status` (estado y sensores), `gee_search(bbox, date_start, date_end, sensor, max_cloud_cover)`,
 `gee_composite(bbox, date_start, date_end, sensor, index, bands, reducer, scale, to_drive)`,
 `gee_preview(...)` (mapa y estadísticas sin descargar), `gee_timeseries(...)`, `gee_script(...)` (solo el código),
-`gee_list_recipes(name)` y `gee_task_status(task_id)`. Todas aceptan `bbox` o `region` (ruta de un archivo de polígonos) con
+`gee_list_recipes(name)`, `gee_task_status(task_id)`, `gee_download_export(task_id)` (baja una exportación de Drive al workspace) y
+`gee_validate_output(path, region)` (comprueba un GeoTIFF generado). Casi todas aceptan `bbox` o `region` (ruta de un archivo de polígonos) con
 `region_filter` (texto del polígono, p. ej. el distrito). `sensor` también acepta `asset:<id de un asset propio>` (sin índices).
 Un archivo de ráster local del usuario no se puede subir a GEE sin un bucket de Cloud Storage; sí se puede usar un asset ya subido
 a su cuenta, o un polígono local como región.

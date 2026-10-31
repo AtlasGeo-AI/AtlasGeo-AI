@@ -16,7 +16,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 router = APIRouter()
@@ -35,19 +35,27 @@ async def api_gee_status() -> JSONResponse:
 
 
 @router.get("/api/gee/exports")
-async def api_gee_exports(refresh: bool = False) -> JSONResponse:
-    """Exportaciones a Drive (tareas que siguen en Google). Con ?refresh=1 consulta su estado a Earth Engine."""
+async def api_gee_exports(refresh: bool = False, sync: bool = False) -> JSONResponse:
+    """Exportaciones a Drive (tareas que siguen en Google). Con ?refresh=1 consulta su estado a Earth Engine y
+    con ?sync=1 quita las COMPLETED cuyo archivo ya no esta en tu Drive."""
     from atlasgeo_ai.tools import gee_exports
 
     def _go() -> dict[str, Any]:
         warn = None
-        if refresh and any(e["active"] for e in gee_exports.list_exports()):
+        active = refresh and any(e["active"] for e in gee_exports.list_exports())
+        if active or (sync and gee_exports.list_exports()):
             ee, warn = gee_exports.init_ee()
             if ee is not None:
-                try:
-                    gee_exports.refresh(ee)
-                except Exception as exc:  # noqa: BLE001
-                    warn = f"No se pudo consultar Earth Engine: {exc}"
+                if active:
+                    try:
+                        gee_exports.refresh(ee)
+                    except Exception as exc:  # noqa: BLE001
+                        warn = f"No se pudo consultar Earth Engine: {exc}"
+                if sync:
+                    try:
+                        gee_exports.sync_drive(ee)
+                    except Exception as exc:  # noqa: BLE001
+                        warn = f"No se pudo comprobar tu Drive (la lista puede incluir archivos ya borrados): {str(exc)[:160]}"
         return {"exports": gee_exports.list_exports(), "warning": warn}
 
     return JSONResponse(await asyncio.to_thread(_go))
@@ -125,6 +133,42 @@ async def api_gee_workspace_vectors() -> JSONResponse:
     items.sort(key=lambda r: (r["workspace"], r["path"].lower()))
     return JSONResponse({"files": items[:500], "workspaces": list(_workspace_roots()),
                          "registered": len(_workspace_roots(only_active=False)), "active": ws.focus_workspace()})
+
+
+SHP_SIDECARS = (".dbf", ".shx", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".qpj", ".shp.xml")
+
+
+@router.delete("/api/gee/workspace-vectors")
+async def api_gee_workspace_vector_delete(workspace: str, path: str) -> JSONResponse:
+    """Borra del disco un asset local (vector) de un workspace ACTIVO, con los archivos que lo acompanan
+    (.dbf/.shx/.prj... de un shapefile). Irreversible: la WebUI pide confirmacion antes."""
+    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.tools import gee_recipes
+
+    root = _workspace_roots().get(workspace)
+    if root is None:
+        return JSONResponse({"error": "el workspace no esta activo"}, status_code=400)
+    target = (root / path).resolve()
+    if root not in target.parents or target.suffix.lower() not in VECTOR_EXTS or not target.is_file():
+        return JSONResponse({"error": "solo se borran archivos vectoriales dentro del workspace"}, status_code=400)
+    victims = [target]
+    if target.suffix.lower() == ".shp":
+        victims += [f for f in (target.with_suffix(x) for x in SHP_SIDECARS) if f.is_file()]
+        victims += [f for f in (target.parent / (target.name + ".xml"),) if f.is_file()]
+
+    def _go() -> dict[str, Any]:
+        try:
+            for f in victims:
+                f.unlink()
+            aoi = (gee_recipes.load_context(workspace).get("aoi") or {})
+            if aoi.get("path") and Path(str(aoi["path"])).resolve() == target:
+                gee_recipes.clear_aoi(workspace)             # el area activa apuntaba a este archivo
+            ws.refresh_workspace(workspace)
+        except OSError as exc:
+            return {"error": f"no se pudo borrar: {exc}"}
+        return {"status": "ok", "deleted": [f.name for f in victims]}
+
+    return _reply(await asyncio.to_thread(_go))
 
 
 @router.post("/api/gee/aoi/file")
@@ -210,6 +254,147 @@ async def api_gee_assets(parent: str = "") -> JSONResponse:
             return gee_assets.list_assets(ee, gee_auth.status().get("project") or "", parent)
         except Exception as exc:  # noqa: BLE001
             return {"error": gee_auth._explain(str(exc))}
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+def _ee_project() -> tuple[Any, str, str | None]:
+    from atlasgeo_ai.tools import gee_auth, gee_exports
+
+    ee, err = gee_exports.init_ee()
+    return ee, (gee_auth.status().get("project") or ""), err
+
+
+@router.post("/api/gee/assets/upload")
+async def api_gee_asset_upload(request: Request) -> JSONResponse:
+    """Sube un vector/GeoTIFF como asset. Multipart: `files` (varios si es un SHP con .dbf/.shx/.prj), `name`,
+    `bucket` (solo GeoTIFF); o JSON-like `path` (archivo de un workspace) en lugar de `files`."""
+    import tempfile
+
+    from atlasgeo_ai.tools import gee_asset_upload
+
+    form = await request.form()
+    name, bucket, ws_path = (str(form.get(k) or "").strip() for k in ("name", "bucket", "path"))
+    uploads = [f for f in form.getlist("files") if hasattr(f, "filename") and f.filename]
+    main_exts = gee_asset_upload.VECTOR_EXT | gee_asset_upload.RASTER_EXT
+
+    def _go(tmp: Path | None, main: Path | None) -> dict[str, Any]:
+        ee, project, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        return gee_asset_upload.upload_asset(ee, project, str(main), name, bucket)
+
+    if uploads:
+        with tempfile.TemporaryDirectory(prefix="atlasgeo_gee_") as td:
+            tmp = Path(td)
+            main: Path | None = None
+            for f in uploads:
+                dest = tmp / Path(f.filename).name              # solo el nombre: sin rutas del cliente
+                dest.write_bytes(await f.read())
+                if main is None and dest.suffix.lower() in main_exts:
+                    main = dest
+            if main is None:
+                return JSONResponse({"error": "sube un .geojson, .shp (con .dbf/.shx/.prj), .gpkg, .kml, .csv o .tif"},
+                                    status_code=400)
+            return _reply(await asyncio.to_thread(_go, tmp, main))
+    if ws_path:
+        from atlasgeo_ai.gateway.pathguard import within_workspace
+
+        main = Path(ws_path)
+        if not main.is_file() or not within_workspace(main):
+            return JSONResponse({"error": "el archivo debe existir dentro de un workspace registrado"}, status_code=400)
+        return _reply(await asyncio.to_thread(_go, None, main))
+    return JSONResponse({"error": "elige un archivo"}, status_code=400)
+
+
+@router.delete("/api/gee/assets")
+async def api_gee_asset_delete(id: str) -> JSONResponse:
+    from atlasgeo_ai.tools import gee_asset_upload
+
+    def _go() -> dict[str, Any]:
+        ee, project, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        return gee_asset_upload.delete_asset(ee, project, id)
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+@router.get("/api/gee/assets/preview")
+async def api_gee_asset_preview(id: str) -> JSONResponse:
+    """Datos para dibujar un asset en el mapa: GeoJSON (tablas) o URL de teselas de Google (imagenes)."""
+    from atlasgeo_ai.tools import gee_asset_upload, gee_asset_view
+
+    def _go() -> dict[str, Any]:
+        ee, project, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        try:
+            aid = gee_asset_upload.asset_id_for(project, id)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return gee_asset_view.preview_asset(ee, aid)
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+@router.get("/api/gee/assets/task/{task_id}")
+async def api_gee_asset_task(task_id: str) -> JSONResponse:
+    """Estado de una ingestion de asset (READY/RUNNING/COMPLETED/FAILED)."""
+    def _go() -> dict[str, Any]:
+        ee, _, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        try:
+            st = (ee.data.getTaskStatus([task_id]) or [{}])[0]
+        except Exception as exc:  # noqa: BLE001
+            return {"error": str(exc)[:300]}
+        return {"task_id": task_id, "state": st.get("state", "UNKNOWN"), "error": st.get("error_message", "")}
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+@router.get("/api/gee/scripts-repo")
+async def api_gee_scripts_repo() -> JSONResponse:
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    return JSONResponse({"repo": gee_scripts_repo.get_repo()})
+
+
+@router.post("/api/gee/scripts-repo")
+async def api_gee_scripts_repo_set(payload: dict[str, Any]) -> JSONResponse:
+    """Repositorio del Code Editor donde se suben los scripts: `users/<usuario>/<repo>` o el enlace accept_repo."""
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    try:
+        return JSONResponse({"status": "ok", "repo": gee_scripts_repo.set_repo(str(payload.get("repo") or ""))})
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@router.get("/api/gee/scripts-repo/list")
+async def api_gee_scripts_repo_list(path: str = "") -> JSONResponse:
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    def _go() -> dict[str, Any]:
+        ee, _, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        return gee_scripts_repo.read_script(ee, path) if path else gee_scripts_repo.list_scripts(ee)
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+@router.post("/api/gee/scripts-repo/push")
+async def api_gee_scripts_repo_push(payload: dict[str, Any]) -> JSONResponse:
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    def _go() -> dict[str, Any]:
+        ee, _, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        return gee_scripts_repo.push_script(ee, str(payload.get("name") or ""), str(payload.get("code") or ""),
+                                            overwrite=bool(payload.get("overwrite")))
 
     return _reply(await asyncio.to_thread(_go))
 
