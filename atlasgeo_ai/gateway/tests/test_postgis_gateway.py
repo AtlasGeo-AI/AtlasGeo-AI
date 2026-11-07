@@ -198,3 +198,24 @@ def test_query_valida_con_guard_y_usa_transaccion_readonly(monkeypatch):
         with pytest.raises(SQLGuardError):
             asyncio.run(pgw.query("c1", bad))
     assert len([e for e in log if e[0] == "fetch"]) == 1   # lo rechazado nunca llego al servidor
+
+
+def test_login_rechazado_da_un_mensaje_accionable_sin_la_contrasena(fake, monkeypatch):
+    conns, _ = fake
+
+    async def rota(**kw):
+        raise pgw.asyncpg.ConnectionDoesNotExistError("connection was closed in the middle of operation")
+
+    monkeypatch.setattr(pgw.asyncpg, "create_pool", rota)
+    with pytest.raises(ConnectionError) as ei:
+        asyncio.run(pgw._pool("c1"))
+    msg = str(ei.value)
+    assert "usuario/contrasena" in msg and "h:5432/d" in msg and "WebUI" in msg
+    assert conns["c1"]["password"] not in msg                        # nunca se filtra la contrasena
+
+
+def test_explain_connect_error_distingue_causas():
+    e = {"host": "h", "port": 5432, "dbname": "d", "user": "u"}
+    assert "no existe" in pgw.explain_connect_error("c", e, pgw.asyncpg.InvalidCatalogNameError("x"))
+    assert "no se alcanza" in pgw.explain_connect_error("c", e, ConnectionRefusedError())
+    assert "incorrectos" in pgw.explain_connect_error("c", e, pgw.asyncpg.InvalidPasswordError("x"))
