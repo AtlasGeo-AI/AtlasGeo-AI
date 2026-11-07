@@ -502,8 +502,10 @@ DB_MIGRATE_SCHEMA = {
         },
         "target": {
             "type": "string",
-            "description": "Conexion PostGIS de DESTINO por NOMBRE (p. ej. el proyecto Supabase que el usuario registro "
-                           "en la WebUI). Nunca pidas ni escribas contrasenas.",
+            "description": "DESTINO. Una conexion PostGIS por NOMBRE (p. ej. el proyecto Supabase que el usuario registro "
+                           "en la WebUI) O la RUTA de un archivo .gpkg dentro de un workspace (exporta de PostGIS/SpatiaLite a "
+                           "GeoPackage: una capa por tabla; if_exists/where/columns/limit_rows valen igual; `schema`, RLS e "
+                           "install_postgis no aplican). Nunca pidas ni escribas contrasenas.",
         },
         "tables": {
             "type": "array",

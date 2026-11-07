@@ -269,3 +269,122 @@ def test_subset_where_y_columns(tmp_path):
 def test_check_where_rechaza_peligrosos(cond):
     with pytest.raises(migrate.MigrationError):
         migrate.check_where("t", cond)
+
+
+def test_esquema_por_defecto_desde_una_ruta_usa_solo_el_nombre_del_archivo():
+    assert migrate._default_schema(r"C:\Users\cesar\Documents\Prueba2\outputs\db_test\atlas_db_test.gpkg") == "atlasgeo_atlas_db_test"
+    assert migrate._default_schema("/home/u/datos/Campo 2026.sqlite") == "atlasgeo_campo_2026"
+    assert migrate._default_schema("campo") == "atlasgeo_campo"                 # nombre registrado: igual que antes
+
+
+def test_el_plan_refleja_limit_rows_y_avisa_si_la_tabla_ya_existe(entorno):
+    entorno(FakeTarget(existing={"puntos_medicion"}))
+    tab = run(migrate.migrate("campo", "supabase", limit_rows=5))["tablas"][0]
+    assert tab["filas"] == 13 and tab["filas_a_copiar"] == 5 and tab["existe_en_destino"] is True
+    assert any("ya existe" in a for a in tab["avisos"])
+    tab = run(migrate.migrate("campo", "supabase", if_exists="append"))["tablas"][0]
+    assert "filas_a_copiar" not in tab and tab["avisos"] == []                    # append: no hay nada que avisar
+
+
+# ----------------------------------------------------------------- destino GeoPackage (PostGIS/SpatiaLite -> .gpkg)
+
+def test_ruta_gpkg_se_reconoce_como_destino_geopackage():
+    assert migrate.is_gpkg_target(r"C:\datos\salida.GPKG") and migrate.is_gpkg_target("/tmp/a.gpkg")
+    assert not migrate.is_gpkg_target("prueba12") and not migrate.is_gpkg_target("") and not migrate.is_gpkg_target(None)
+
+
+def _gpkg_origen(tmp_path):
+    import geopandas as gpd
+    from shapely.geometry import Point, box
+
+    src = tmp_path / "origen.gpkg"
+    gpd.GeoDataFrame({"nombre": ["a", "b", "c"], "pob": [10.5, 20.0, 5.0]}, geometry=[box(0, 0, 2, 3), box(5, 5, 6, 6), box(8, 8, 9, 9)],
+                     crs=4326).to_file(src, layer="distritos", driver="GPKG")
+    gpd.GeoDataFrame({"n": [1, 2]}, geometry=[Point(0, 0), Point(1, 1)], crs=4326).to_file(src, layer="puntos", driver="GPKG")
+    return src
+
+
+def test_exporta_a_geopackage_plan_real_y_modos(tmp_path, monkeypatch):
+    import pyogrio
+
+    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: True)
+    monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
+    src, out = _gpkg_origen(tmp_path), tmp_path / "salida" / "nuevo.gpkg"
+
+    def go(**kw):
+        return run(migrate.migrate(str(src), str(out), **kw))
+
+    plan = go()
+    assert plan["dry_run"] is True and plan["formato"] == "geopackage" and not out.exists()        # el plan no escribe
+    assert {t["capa"] for t in plan["tablas"]} == {"distritos", "puntos"}
+
+    rep = go(dry_run=False)
+    assert rep["ok"] is True and all(t["coincide"] for t in rep["tablas"])
+    assert {n for n, _ in pyogrio.list_layers(str(out))} == {"distritos", "puntos"}
+    info = pyogrio.read_info(str(out), layer="distritos")
+    assert info["features"] == 3 and info["crs"] == "EPSG:4326"
+
+    rep = go(dry_run=False, tables=["puntos"])                                                      # fail por defecto
+    assert rep["ok"] is False and "ya existe" in rep["tablas"][0]["estado"]
+    rep = go(dry_run=False, tables=["puntos"], if_exists="append")
+    assert rep["ok"] is True and rep["tablas"][0]["filas_en_destino"] == 4
+    rep = go(dry_run=False, tables=["puntos"], if_exists="replace")
+    assert rep["ok"] is False and "confirm_replace" in rep["tablas"][0]["estado"]
+    rep = go(dry_run=False, tables=["puntos"], if_exists="replace", confirm_replace=True, limit_rows=1)
+    assert rep["ok"] is True and pyogrio.read_info(str(out), layer="puntos")["features"] == 1
+    assert pyogrio.read_info(str(out), layer="distritos")["features"] == 3                         # las demas capas intactas
+
+
+def test_exporta_solo_una_parte_con_where_y_columns(tmp_path, monkeypatch):
+    import pyogrio
+
+    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: True)
+    monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
+    src, out = _gpkg_origen(tmp_path), tmp_path / "parte.gpkg"
+    rep = run(migrate.migrate(str(src), str(out), tables=["distritos"], where={"distritos": "pob > 6"},
+                              columns={"distritos": ["nombre", "geom"]}, dry_run=False))
+    assert rep["ok"] is True and rep["tablas"][0]["filas_copiadas"] == 2
+    df = pyogrio.read_dataframe(str(out), layer="distritos")
+    assert list(df.columns) == ["nombre", "geometry"] and sorted(df["nombre"]) == ["a", "b"]
+
+
+def test_exportar_fuera_de_un_workspace_se_rechaza(tmp_path, monkeypatch):
+    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: False)
+    with pytest.raises(migrate.MigrationError, match="workspace"):
+        run(migrate.migrate(str(_gpkg_origen(tmp_path)), str(tmp_path / "x.gpkg"), dry_run=False))
+    assert not (tmp_path / "x.gpkg").exists()
+
+
+def test_origen_postgis_lee_con_un_cursor_que_se_await_ea():
+    """Regresion: asyncpg devuelve un CursorFactory que hay que AWAIT-ear; sin await, `.fetch` no existe."""
+    class Cursor:
+        def __init__(self):
+            self.left = [[{"a": 1}, {"a": 2}], [{"a": 3}]]
+
+        async def fetch(self, n):
+            return self.left.pop(0) if self.left else []
+
+    class Factory:                                    # como asyncpg: solo se puede esperar (no tiene .fetch)
+        def __await__(self):
+            async def _go():
+                return Cursor()
+            return _go().__await__()
+
+    class Tx:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+    class Conn:
+        def cursor(self, sql, **kw):
+            assert "prefetch" not in kw               # con prefetch asyncpg exige un cursor iterable
+            return Factory()
+
+        def transaction(self, readonly=False): return Tx()
+
+    async def go():
+        src = migrate._PgSource("c", "public")
+        src._conn = Conn()
+        spec = migrate.TableSpec("t", "t", [migrate.Col("a", "a", "integer")])
+        return [r async for ch in src.rows(spec, 2, None) for r in ch]
+
+    assert run(go()) == [(1,), (2,), (3,)]

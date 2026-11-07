@@ -15,14 +15,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
 import asyncpg
 
 from atlasgeo_ai.gateway import postgis, spatial
+from atlasgeo_ai.gateway.postgis import connect_failure_reason
 
 BATCH_ROWS = 5000
 MAX_TABLES = 200
@@ -383,7 +387,7 @@ class _PgSource(_Source):
             try:
                 self._conn = await asyncpg.connect(**_conn_kwargs(self.name))
             except (OSError, asyncpg.PostgresError) as exc:
-                raise MigrationError(f"no se pudo conectar al origen '{self.name}': {exc}") from exc
+                raise MigrationError(f"no se pudo conectar al origen '{self.name}': {connect_failure_reason(exc)}") from exc
         return self._conn
 
     async def tables(self, wanted):
@@ -456,7 +460,7 @@ class _PgSource(_Source):
         if limit:
             sql += f" LIMIT {int(limit)}"
         async with c.transaction(readonly=True):
-            cur = c.cursor(sql, prefetch=batch)
+            cur = await c.cursor(sql)                      # asyncpg: se AWAIT-ea y se lee por lotes con fetch(n); sin prefetch
             while True:
                 chunk = await cur.fetch(batch)
                 if not chunk:
@@ -545,7 +549,7 @@ async def _open_target(name: str) -> asyncpg.Connection:
         hint = ""
         if str(kw["host"]).startswith("db.") and str(kw["host"]).endswith("supabase.co"):
             hint = " (el host directo de Supabase es solo IPv6: usa el host del pooler, aws-0-<region>.pooler.supabase.com)"
-        raise MigrationError(f"no se pudo conectar a '{name}': {exc}{hint}") from exc
+        raise MigrationError(f"no se pudo conectar a '{name}': {connect_failure_reason(exc)}{hint}") from exc
 
 
 async def postgis_status(target: str) -> dict[str, Any]:
@@ -627,7 +631,12 @@ async def _load_table(
 # ------------------------------------------------------------------ API publica
 
 def _default_schema(source: str) -> str:
-    return validate_schema(f"atlasgeo_{slug(source)}")
+    """`atlasgeo_<origen>`. Si el origen es una RUTA se usa solo el nombre del archivo (sin carpetas ni extension):
+    antes salia algo como atlasgeo_c_users_cesar_documents_... cortado a 63 caracteres."""
+    name = str(source)
+    if any(sep in name for sep in ("/", "\\")):
+        name = Path(name.replace("\\", "/")).stem
+    return validate_schema(f"atlasgeo_{slug(name)}")
 
 
 def _spec_summary(s: TableSpec) -> dict[str, Any]:
@@ -639,6 +648,140 @@ def _spec_summary(s: TableSpec) -> dict[str, Any]:
         "avisos": s.warnings + (
             ["sin SRID: la geometria queda con SRID 0"] if g and s.srid <= 0 else []),
     }
+
+
+# ------------------------------------------------------------------ destino GeoPackage (PostGIS/SpatiaLite -> .gpkg)
+
+def is_gpkg_target(target: Any) -> bool:
+    """El destino es un archivo GeoPackage (ruta que termina en .gpkg) y no una conexion PostGIS."""
+    return str(target or "").strip().lower().endswith(".gpkg")
+
+
+def _plain(value: Any) -> Any:
+    """Valor apto para escribir en un campo de GeoPackage (JSON/UUID/etc. pasan a texto)."""
+    if isinstance(value, (dict, list, tuple, set)):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    if value is None or isinstance(value, (str, int, float, bool, bytes, date, datetime)):
+        return value
+    if type(value).__name__ in ("Decimal",):
+        return float(value)
+    return str(value)
+
+
+def _gpkg_layers(path: Path) -> dict[str, int]:
+    """{capa: filas} del GeoPackage (vacio si el archivo no existe)."""
+    if not path.is_file():
+        return {}
+    import pyogrio
+
+    return {str(name): int(pyogrio.read_info(str(path), layer=str(name)).get("features") or 0)
+            for name, _ in pyogrio.list_layers(str(path))}
+
+
+def _write_batch(path: Path, layer: str, spec: TableSpec, rows: list[tuple], *, append: bool) -> None:
+    """Escribe un lote en la capa `layer` del GeoPackage (la geometria llega como EWKB desde el origen)."""
+    import geopandas as gpd
+    import pandas as pd
+    import shapely
+
+    cols = spec.cols
+    data: dict[str, list[Any]] = {}
+    geoms: list[Any] | None = None
+    for i, c in enumerate(cols):
+        values = [r[i] for r in rows]
+        if c.is_geom:
+            geoms = list(shapely.from_wkb([bytes(v) if v is not None else None for v in values]))
+        elif c.src.lower() == "fid":
+            continue                                    # `fid` es el identificador de fila del GeoPackage: lo asigna GDAL
+        else:
+            data[c.src] = [_plain(v) for v in values]
+    crs = f"EPSG:{spec.srid}" if spec.srid and spec.srid > 0 else None
+    frame = pd.DataFrame(data)
+    gdf = gpd.GeoDataFrame(frame, geometry=geoms, crs=crs) if geoms is not None else frame
+    if geoms is None:                                   # tabla sin geometria: GeoPackage la guarda como tabla de atributos
+        gdf = gpd.GeoDataFrame(frame, geometry=[None] * len(frame))
+    gdf.to_file(str(path), layer=layer, driver="GPKG", mode="a" if append else "w")
+
+
+async def _export_gpkg(
+    source: str, target: str, *, tables: list[str] | None, where: dict[str, str] | None,
+    columns: dict[str, list[str]] | None, source_schema: str, if_exists: str, dry_run: bool,
+    confirm_replace: bool, batch_rows: int, limit_rows: int | None,
+) -> dict[str, Any]:
+    """Exporta tablas de una conexion PostGIS (o de otra BD espacial) a un GeoPackage: una capa por tabla."""
+    from atlasgeo_ai.gateway.pathguard import within_workspace
+
+    path = Path(target).expanduser()
+    if not within_workspace(path):
+        raise MigrationError("el GeoPackage de destino debe estar dentro de un workspace registrado (workspace_list); "
+                             "nada se escribe fuera de el.")
+    try:
+        import geopandas  # noqa: F401
+        import pyogrio  # noqa: F401
+    except ImportError as exc:
+        raise MigrationError(f"falta una libreria para escribir GeoPackage ({exc.name}): instala geopandas y pyogrio.") from exc
+    batch = max(100, min(int(batch_rows or BATCH_ROWS), 50_000))
+    src = await _open_source(source, source_schema)
+    try:
+        specs = await src.tables(tables)
+        if not specs:
+            raise MigrationError("el origen no tiene tablas para exportar.")
+        await _apply_subset(src, specs, where, columns)
+        existing = await asyncio.to_thread(_gpkg_layers, path)
+        report: dict[str, Any] = {
+            "origen": source, "tipo_origen": src.kind, "destino": str(path), "formato": "geopackage",
+            "dry_run": dry_run, "if_exists": if_exists, "tablas": [], "filas_totales": sum(s.rows for s in specs),
+        }
+        for s in specs:
+            row = _spec_summary(s)
+            row["capa"] = s.src
+            row["destino"] = s.src                       # el GeoPackage conserva el nombre y las columnas originales
+            row["columnas"] = [{"origen": c.src, "destino": c.src, "tipo": c.pgtype} for c in s.cols if not c.is_geom][:60]
+            row["existe_en_destino"] = s.src in existing
+            if any(c.src.lower() == "fid" and not c.is_geom for c in s.cols):
+                row["avisos"].append("la columna 'fid' no se copia como atributo: en un GeoPackage es el identificador de "
+                                     "fila y se regenera (1..n).")
+                row["columnas"] = [c for c in row["columnas"] if c["origen"].lower() != "fid"]
+            if limit_rows:
+                row["filas_a_copiar"] = min(s.rows, limit_rows)
+            if row["existe_en_destino"] and if_exists == "fail":
+                row["avisos"].append("la capa ya existe en el GeoPackage: con if_exists='fail' se detendra; usa 'append' "
+                                     "(suma filas) o 'replace' (con confirm_replace=true).")
+            report["tablas"].append(row)
+        if dry_run:
+            report["siguiente_paso"] = "Repite con dry_run=false para escribir el GeoPackage."
+            return report
+        path.parent.mkdir(parents=True, exist_ok=True)
+        report["ok"] = True
+        for spec, tab in zip(specs, report["tablas"]):
+            layer, exists = spec.src, spec.src in existing
+            if exists and if_exists == "fail":
+                tab["estado"] = f"error: la capa {layer} ya existe (usa if_exists='append' o 'replace')."
+            elif exists and if_exists == "replace" and not confirm_replace:
+                tab["estado"] = f"error: 'replace' sobrescribe la capa {layer}: repite con confirm_replace=true."
+            else:
+                copied, first = 0, True
+                try:
+                    async for chunk in src.rows(spec, batch, limit_rows):
+                        # primer lote: crea (o sobrescribe) la capa; con append todos los lotes suman
+                        await asyncio.to_thread(_write_batch, path, layer, spec, chunk,
+                                                append=(not first) or (exists and if_exists == "append"))
+                        copied += len(chunk)
+                        first = False
+                    after = (await asyncio.to_thread(_gpkg_layers, path)).get(layer, 0)
+                    base = existing.get(layer, 0) if if_exists == "append" else 0
+                    expected = min(spec.rows, limit_rows) if limit_rows else spec.rows
+                    tab.update(filas_copiadas=copied, filas_en_destino=after, estado="ok",
+                               coincide=(copied == expected and after == base + copied))
+                    if copied == 0:
+                        tab["estado"] = "ok (sin filas: la capa no se creo)"
+                except Exception as exc:  # noqa: BLE001 - una tabla que falla no tira las demas
+                    tab["estado"] = f"error: {type(exc).__name__}: {str(exc)[:160]}"
+            if not str(tab.get("estado", "")).startswith("ok"):
+                report["ok"] = False
+        return report
+    finally:
+        await src.close()
 
 
 async def migrate(
@@ -661,6 +804,11 @@ async def migrate(
     """Plan (dry_run) o migracion real de ``source`` a la conexion PostGIS ``target``."""
     if if_exists not in ("fail", "append", "replace"):
         raise MigrationError("if_exists debe ser fail, append o replace.")
+    if is_gpkg_target(target):                           # PostGIS/SpatiaLite -> archivo GeoPackage
+        return await _export_gpkg(
+            source, target, tables=tables, where=where, columns=columns, source_schema=source_schema,
+            if_exists=if_exists, dry_run=dry_run, confirm_replace=confirm_replace, batch_rows=batch_rows,
+            limit_rows=limit_rows)
     if source == target:
         raise MigrationError("origen y destino son la misma conexion.")
     batch = max(100, min(int(batch_rows or BATCH_ROWS), 50_000))
@@ -684,7 +832,7 @@ async def migrate(
             hint = ""
             if str(kw["host"]).startswith("db.") and str(kw["host"]).endswith("supabase.co"):
                 hint = " (el host directo de Supabase es solo IPv6: usa el host del pooler, aws-0-<region>.pooler.supabase.com)"
-            raise MigrationError(f"no se pudo conectar al destino '{target}': {exc}{hint}") from exc
+            raise MigrationError(f"no se pudo conectar al destino '{target}': {connect_failure_reason(exc)}{hint}") from exc
         try:
             if dry_run:
                 ns = await _geom_namespace(tgt)
@@ -695,6 +843,11 @@ async def migrate(
                     "SELECT table_name FROM information_schema.tables WHERE table_schema=$1", dst_schema)}
                 for t in report["tablas"]:
                     t["existe_en_destino"] = t["destino"] in existing
+                    if limit_rows:                         # el plan debe reflejar lo que realmente se copiara
+                        t["filas_a_copiar"] = min(t["filas"], limit_rows)
+                    if t["existe_en_destino"] and if_exists == "fail":
+                        t["avisos"].append("la tabla ya existe en el destino: con if_exists='fail' la migracion se "
+                                           "detendra; usa 'append' (suma filas) o 'replace' (con confirm_replace=true).")
                 report["siguiente_paso"] = (
                     "Repite con dry_run=false para ejecutar la migracion." if ns
                     else "Primero instala PostGIS en el destino (requisito) y luego repite con dry_run=false.")

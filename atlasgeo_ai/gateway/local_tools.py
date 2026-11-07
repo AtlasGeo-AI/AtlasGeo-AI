@@ -1532,7 +1532,8 @@ def build_local_tools(
                 name="db_migrate",
                 description=(
                     "Migra una BD espacial REGISTRADA (SpatiaLite/GeoPackage o PostGIS) a una conexion PostGIS de destino "
-                    "(p. ej. un proyecto Supabase configurado en la WebUI), en Python y por lotes: las filas no pasan por "
+                    "(p. ej. un proyecto Supabase configurado en la WebUI) o, en sentido inverso, a un archivo .gpkg "
+                    "(target = ruta .gpkg dentro de un workspace), en Python y por lotes: las filas no pasan por "
                     "el contexto. SIEMPRE primero dry_run=true (plan: tablas, filas, SRID, avisos), muestra el plan al "
                     "usuario y solo con su confirmacion repite con dry_run=false. Crea el esquema atlasgeo_<origen>, la "
                     "extension postgis, indices GIST y RLS. Admite migrar solo una parte: tablas concretas (tables), filas "
