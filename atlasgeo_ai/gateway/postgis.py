@@ -68,6 +68,29 @@ def _creds_key(entry: dict[str, Any]) -> tuple:
     return tuple(sorted((k, str(v)) for k, v in _connect_kwargs(entry).items()))
 
 
+def connect_failure_reason(exc: BaseException) -> str:
+    """Causa legible de un fallo de conexion (sin contrasenas). asyncpg suele decir solo "connection was closed in
+    the middle of operation" cuando el servidor corta el inicio de sesion (usuario/contrasena incorrectos)."""
+    if isinstance(exc, asyncpg.InvalidPasswordError | asyncpg.InvalidAuthorizationSpecificationError):
+        return "usuario o contrasena incorrectos"
+    if isinstance(exc, asyncpg.ConnectionDoesNotExistError):
+        return ("el servidor cerro la conexion al iniciar sesion; lo habitual es usuario/contrasena incorrectos "
+                "(el log de PostgreSQL lo confirma) o una regla de pg_hba.conf")
+    if isinstance(exc, asyncpg.InvalidCatalogNameError):
+        return "la base de datos no existe"
+    if isinstance(exc, OSError):
+        return f"no se alcanza el servidor ({type(exc).__name__}): revisa host, puerto y que PostgreSQL este encendido"
+    return f"{type(exc).__name__}: {exc}"
+
+
+def explain_connect_error(name: str, entry: dict[str, Any], exc: BaseException) -> str:
+    """Mensaje accionable para un fallo al abrir el pool."""
+    where = f"{entry.get('host')}:{entry.get('port')}/{entry.get('dbname')} (usuario {entry.get('user')})"
+    why = connect_failure_reason(exc)
+    return (f"no se pudo conectar a la conexion PostGIS '{name}' en {where}: {why}. "
+            "Corrige los datos en la WebUI (pestaña PostGIS) o con `atlasgeo add-postgis`.")
+
+
 async def _pool(name: str) -> asyncpg.Pool:
     """Pool asyncpg cacheado por conexion registrada (se recrea si cambian sus credenciales)."""
     conns = registered_conns()
@@ -84,19 +107,22 @@ async def _pool(name: str) -> asyncpg.Pool:
         if name in _POOLS and _POOL_KEYS.get(name) != key:
             await _close_pool(name)          # credenciales nuevas: el pool viejo apunta a otro sitio
         if name not in _POOLS:
-            _POOLS[name] = await asyncpg.create_pool(
-                **_connect_kwargs(conns[name]),
-                min_size=1,
-                max_size=10,
-                command_timeout=COMMAND_TIMEOUT_S,
-                server_settings={
-                    "statement_timeout": str(STATEMENT_TIMEOUT_MS),
-                    "idle_in_transaction_session_timeout": str(STATEMENT_TIMEOUT_MS),
-                    # el gateway solo LEE: cualquier escritura que se cuele falla en el servidor
-                    "default_transaction_read_only": "on",
-                    "application_name": "atlasgeo-gateway",
-                },
-            )
+            try:
+                _POOLS[name] = await asyncpg.create_pool(
+                    **_connect_kwargs(conns[name]),
+                    min_size=1,
+                    max_size=10,
+                    command_timeout=COMMAND_TIMEOUT_S,
+                    server_settings={
+                        "statement_timeout": str(STATEMENT_TIMEOUT_MS),
+                        "idle_in_transaction_session_timeout": str(STATEMENT_TIMEOUT_MS),
+                        # el gateway solo LEE: cualquier escritura que se cuele falla en el servidor
+                        "default_transaction_read_only": "on",
+                        "application_name": "atlasgeo-gateway",
+                    },
+                )
+            except (asyncpg.PostgresError, OSError) as exc:
+                raise ConnectionError(explain_connect_error(name, conns[name], exc)) from None
             _POOL_KEYS[name] = key
         return _POOLS[name]
 

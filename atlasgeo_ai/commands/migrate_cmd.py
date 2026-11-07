@@ -72,6 +72,7 @@ def cmd_migrate(args) -> None:
             enable_rls=not args.sin_rls,
             limit_rows=args.limite_filas,
             install_postgis=args.instalar_postgis,
+            allow_any_path=True,        # lo escribe el usuario en su terminal: puede elegir cualquier carpeta
         ))
     except migrate.MigrationError as exc:
         raise SystemExit(f"Error: {exc}") from exc

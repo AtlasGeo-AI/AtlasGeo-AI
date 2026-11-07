@@ -104,15 +104,34 @@ def _server_dir(*parts: str) -> Path:
     return BASE_DIR.joinpath("atlasgeo_ai", "builtin_mcps", *parts)
 
 
-def _postgis_configured() -> bool:
-    """Â¿Hay credenciales PostGIS explÃ­citas en .env?
+def _postgis_binding() -> tuple[str, dict[str, str]] | None:
+    """Conexion a la que se ata el MCP de PostGIS: (nombre, variables POSTGRES_* para el proceso hijo) o None.
 
-    Solo se registra el MCP de PostGIS cuando el usuario define al menos
-    POSTGRES_DB (o POSTGRES_HOST) en .env. Sin ellas se omite, evitando
-    arrancar un proceso que intentarÃ­a conectarse a localhost/5432 sin saber
-    quÃ© base usar.
-    """
-    return bool(os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"))
+    Prioridad: 1) POSTGRES_DB/HOST del .env (se respeta tal cual); 2) la conexion elegida con ATLASGEO_POSTGIS_CONN o
+    `postgis_default` del perfil; 3) la primera conexion registrada en la WebUI/CLI que NO sea de Supabase; 4) la primera.
+    Asi las 14 tools de PostGIS aparecen sin editar .env. La contrasena viaja solo en el entorno del proceso hijo."""
+    if os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"):
+        return ".env", {}
+    try:
+        from atlasgeo_ai.tools.config_store import AtlasConfig, resolve_postgis_password
+
+        cfg = AtlasConfig()
+        conns = dict(cfg.list_postgis_conns() or {})
+        wanted = [os.getenv("ATLASGEO_POSTGIS_CONN", "").strip(), str(cfg.load().get("postgis_default") or "").strip()]
+    except Exception:  # noqa: BLE001 - config ilegible: el MCP simplemente no se registra
+        return None
+    if not conns:
+        return None
+    names = sorted(conns)
+    local = [n for n in names if "supabase.co" not in str(conns[n].get("host", "")) and "pooler.supabase" not in str(conns[n].get("host", ""))]
+    name = next((w for w in wanted if w in conns), (local or names)[0])
+    entry = conns[name]
+    env = {
+        "POSTGRES_HOST": str(entry.get("host") or "localhost"), "POSTGRES_PORT": str(entry.get("port") or 5432),
+        "POSTGRES_USER": str(entry.get("user") or "postgres"), "POSTGRES_DB": str(entry.get("dbname") or ""),
+        "POSTGRES_PASSWORD": resolve_postgis_password(entry),
+    }
+    return name, env
 
 
 def _supabase_mcp_settings() -> dict | None:
@@ -232,7 +251,8 @@ def get_server_registry() -> list[ServerSpec]:
     odm_src = _server_dir("odm", "server.py")
     gee_src = _server_dir("gee", "server.py")
     obsidian_url, obsidian_token = _obsidian_creds()
-    postgis_ready = _postgis_configured()
+    postgis_bind = _postgis_binding()
+    postgis_ready = postgis_bind is not None
 
     servers = [
         ServerSpec(
@@ -294,8 +314,9 @@ def get_server_registry() -> list[ServerSpec]:
             entry_check=gee_src,
         ),
     ]
-    # MCP de PostGIS: solo si el usuario define credenciales en .env.
+    # MCP de PostGIS: se ata a UNA base (la del .env o una conexion registrada); sus tools no llevan `conn`.
     if postgis_ready:
+        bind_name, bind_env = postgis_bind
         servers.append(
             ServerSpec(
                 name="postgis",
@@ -304,9 +325,10 @@ def get_server_registry() -> list[ServerSpec]:
                 cwd=_server_dir("postgis"),
                 env={
                     **base_env,
+                    **bind_env,
                     "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("postgis")),
                 },
-                description="PostGIS async (PostgreSQL + extensiÃ³n espacial)",
+                description=f"PostGIS async (PostgreSQL + extension espacial) sobre la conexion '{bind_name}'",
                 entry_check=postgis_src,
             )
         )

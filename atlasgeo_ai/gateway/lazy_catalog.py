@@ -26,6 +26,7 @@ META_TOOLS = frozenset({"atlas_servers", "atlas_describe", "atlas_call"})
 DANGEROUS_TOOLS = frozenset({
     "execute_code", "run_idl_code", "run_arcpy_tool", "rustgis_run_command", "rustgis_run_tool",
     "delete_file", "delete_dataset", "remove_layer", "remove_task", "close_arcgis_pro", "db_migrate",
+    "enable_extension",
     "gee_delete_asset", "gee_run_code",
 })
 
@@ -95,6 +96,41 @@ def servers_summary(router: Any) -> dict[str, Any]:
             f"Las peligrosas ({', '.join(sorted(DANGEROUS_TOOLS)[:4])}...) se llaman directo por su nombre."
         ),
     }
+
+
+def tools_overview(router: Any) -> dict[str, Any]:
+    """Todas las tools del gateway agrupadas por servidor, tal como las ve el LLM: como se llama cada una (directa o por
+    atlas_call), sus parametros y si borra/sobrescribe (y como pide confirmacion). Lo usa la WebUI."""
+    from atlasgeo_ai.gateway.write_guard import PROTECTED_TOOLS
+
+    schemas = getattr(router, "_schemas", {})
+    lazy = is_lazy()
+    by_server: dict[str, list[dict[str, Any]]] = {}
+    for name, server in sorted(router.routes.items()):
+        tool = schemas.get(name)
+        props = ((tool.inputSchema or {}).get("properties") or {}) if tool is not None else {}
+        required = set(((tool.inputSchema or {}).get("required") or [])) if tool is not None else set()
+        if not lazy or name in VISIBLE_IN_LAZY:
+            access = "solo_directa" if name in DANGEROUS_TOOLS else "directa"
+        else:
+            access = "atlas_call"
+        desc = " ".join(((tool.description if tool is not None else "") or "").split())
+        by_server.setdefault(server, []).append({
+            "name": name,
+            "description": desc[:280] + ("…" if len(desc) > 280 else ""),
+            "params": [{"name": p, "required": p in required} for p in props],
+            "access": access,
+            "protection": PROTECTED_TOOLS.get(name, ""),
+        })
+    describe = getattr(router, "_description", None)
+    servers = []
+    for server in sorted(by_server):
+        try:
+            desc = (describe(server) if describe else "") or ""
+        except Exception:  # noqa: BLE001 - la descripcion es opcional
+            desc = ""
+        servers.append({"server": server, "description": desc, "tools": by_server[server]})
+    return {"mode": exposure(), "total": sum(len(s["tools"]) for s in servers), "servers": servers}
 
 
 async def handle_servers(router: Any, args: dict[str, Any]) -> dict[str, Any]:

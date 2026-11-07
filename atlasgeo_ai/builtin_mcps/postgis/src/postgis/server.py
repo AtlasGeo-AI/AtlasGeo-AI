@@ -1,7 +1,7 @@
 import asyncio
 import json
 import re
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, NamedTuple, Optional
 
 import asyncpg
 from mcp.server.fastmcp import FastMCP
@@ -365,6 +365,72 @@ async def get_geojson_layer(
     return str(res)
 
 
+# ------------------------------------------------------------------ sistema de coordenadas de cada capa
+# Las tools espaciales NO asumen un CRS: leen el SRID de la columna (UTM 32618/32718, 4326, 3857, pies...) y calculan
+# las distancias en metros con el metodo correcto para ese CRS.
+
+
+class CrsInfo(NamedTuple):
+    srid: int
+    geographic: bool   # grados (lon/lat)
+    metre: bool        # proyectado y en metros: distancias directas e indice GiST utilizable
+
+
+def crs_kind(srtext: str | None) -> tuple[bool, bool]:
+    """(geografico, en metros) a partir del WKT de spatial_ref_sys.srtext."""
+    text = (srtext or "").lstrip().upper()
+    geographic = text.startswith(("GEOGCS", "GEOGCRS", "GEODCRS"))
+    metre = any(f'UNIT["{u}"' in text for u in ("METRE", "METER"))
+    return geographic, (metre and not geographic)
+
+
+async def column_crs(schema: str, table: str, geom_column: str) -> CrsInfo:
+    """SRID y tipo de CRS de ``schema.table.geom_column`` (geometry_columns; si no consta, el de la primera geometria)."""
+    srid = await pg_execute(
+        "SELECT srid FROM geometry_columns WHERE f_table_schema = $1 AND f_table_name = $2 AND f_geometry_column = $3",
+        (schema, table, geom_column),
+        fetch_mode="val",
+    )
+    if not srid:
+        srid = await pg_execute(
+            f"SELECT ST_SRID({ident(geom_column)}) FROM {_qualified(schema, table)} WHERE {ident(geom_column)} IS NOT NULL LIMIT 1",
+            (),
+            fetch_mode="val",
+        )
+    if not srid:
+        raise PgError(f"{schema}.{table}.{geom_column} no tiene SRID definido: asignale uno antes (reproject_geometry_column).")
+    srtext = await pg_execute("SELECT srtext FROM spatial_ref_sys WHERE srid = $1", (int(srid),), fetch_mode="val")
+    geographic, metre = crs_kind(srtext)
+    return CrsInfo(int(srid), geographic, metre)
+
+
+async def _plain_columns(schema: str, table: str, alias: str = "a", prefix: str = "", limit: int = 0) -> str:
+    """Lista SELECT con las columnas NO geometricas (la geometria en hexadecimal gasta miles de tokens sin aportar nada)."""
+    rows = await pg_execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 "
+        "AND udt_name NOT IN ('geometry', 'geography') ORDER BY ordinal_position",
+        (schema, table),
+        fetch_mode="all",
+    )
+    names = [r["column_name"] for r in rows if isinstance(r, dict)]
+    if limit:
+        names = names[:limit]
+    return ", ".join(f'{alias}.{ident(n)}' + (f" AS {ident(prefix + n)}" if prefix else "") for n in names)
+
+
+def _distance_model(crs: CrsInfo, geom: str, point_xy: tuple[str, str], input_srid: int) -> tuple[str, str, str]:
+    """(distancia en metros, filtro ST_DWithin con $3 como radio, orden) para ``geom`` y un punto dado en ``input_srid``."""
+    pt = f"ST_SetSRID(ST_MakePoint({point_xy[0]}, {point_xy[1]}), {int(input_srid)})"
+    if crs.metre:                                    # proyectado en metros (UTM...): sin conversion y con indice
+        pt_t = pt if int(input_srid) == crs.srid else f"ST_Transform({pt}, {crs.srid})"
+        return (f"ST_Distance({geom}, {pt_t})", f"ST_DWithin({geom}, {pt_t}, $3)", f"{geom} <-> {pt_t}")
+    # geografico o proyectado en otras unidades: se mide sobre el esferoide (geography)
+    g = f"{geom}::geography" if crs.srid == 4326 else f"ST_Transform({geom}, 4326)::geography"
+    p = f"ST_Transform({pt}, 4326)::geography" if int(input_srid) != 4326 else f"{pt}::geography"
+    dist = f"ST_Distance({g}, {p})"
+    return (dist, f"ST_DWithin({g}, {p}, $3)", dist)
+
+
 @mcp.tool()
 async def spatial_buffer_search(
     table_name: str,
@@ -374,19 +440,27 @@ async def spatial_buffer_search(
     geom_column: str = "geom",
     schema: str = "public",
     limit: int = 100,
+    input_srid: int = 4326,
+    include_geometry: bool = False,
 ) -> str:
-    """Busca registros dentro de un radio en metros desde una coordenada WGS84 (maximo `limit` filas)."""
+    """Registros a menos de `radius_meters` de un punto, con su distancia en metros. Sirve para CUALQUIER CRS de la capa
+    (4326, UTM 32618/32718, 3857...). El punto va en `input_srid` (por defecto lon/lat WGS84; para coordenadas UTM
+    pasa x=este, y=norte e input_srid=32718). Devuelve las columnas no geometricas; `include_geometry` anade WKT."""
     await _require_columns(schema, table_name, geom_column)
-    g = ident(geom_column)
+    crs = await column_crs(schema, table_name, geom_column)
+    g = f"a.{ident(geom_column)}"
+    dist, within, _ = _distance_model(crs, g, ("$1::float8", "$2::float8"), input_srid)
+    cols = await _plain_columns(schema, table_name)
+    geom_sel = f", ST_AsText({g}, 3) AS geom_wkt" if include_geometry else ""
     query = f"""
-        SELECT *, ST_Distance({g}::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) as distance_meters
-        FROM {_qualified(schema, table_name)}
-        WHERE ST_DWithin({g}::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $3)
+        SELECT {cols + ", " if cols else ""}round(({dist})::numeric, 2) AS distance_meters{geom_sel}
+        FROM {_qualified(schema, table_name)} a
+        WHERE {within}
         ORDER BY distance_meters ASC
         LIMIT $4;
     """
     res = await pg_execute(query, (lon, lat, radius_meters, _clamp_limit(limit, 100)), fetch_mode="all")
-    return json.dumps(res, default=str, ensure_ascii=False)
+    return json.dumps({"crs_capa": crs.srid, "resultados": res}, default=str, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -397,18 +471,25 @@ async def find_nearest_neighbors(
     k: int = 5,
     geom_column: str = "geom",
     schema: str = "public",
+    input_srid: int = 4326,
+    include_geometry: bool = False,
 ) -> str:
-    """Encuentra los K vecinos más cercanos utilizando el operador de índice GiST (<->)."""
+    """Los K registros mas cercanos a un punto (operador GiST <-> cuando la capa esta en metros), con su distancia en
+    metros. Sirve para CUALQUIER CRS de la capa; el punto va en `input_srid` (por defecto lon/lat WGS84)."""
     await _require_columns(schema, table_name, geom_column)
-    g = ident(geom_column)
+    crs = await column_crs(schema, table_name, geom_column)
+    g = f"a.{ident(geom_column)}"
+    dist, _, order = _distance_model(crs, g, ("$1::float8", "$2::float8"), input_srid)
+    cols = await _plain_columns(schema, table_name)
+    geom_sel = f", ST_AsText({g}, 3) AS geom_wkt" if include_geometry else ""
     query = f"""
-        SELECT *, ST_Distance({g}::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) as distance_meters
-        FROM {_qualified(schema, table_name)}
-        ORDER BY {g} <-> ST_SetSRID(ST_MakePoint($1, $2), 4326)
+        SELECT {cols + ", " if cols else ""}round(({dist})::numeric, 2) AS distance_meters{geom_sel}
+        FROM {_qualified(schema, table_name)} a
+        ORDER BY {order}
         LIMIT $3;
     """
     res = await pg_execute(query, (lon, lat, _clamp_limit(k, 5)), fetch_mode="all")
-    return json.dumps(res, default=str, ensure_ascii=False)
+    return json.dumps({"crs_capa": crs.srid, "resultados": res}, default=str, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -420,22 +501,50 @@ async def spatial_join(
     join_geom: str = "geom",
     limit: int = 50,
     schema: str = "public",
+    include_geometry: bool = False,
+    join_schema: str = "",
 ) -> str:
-    """Realiza un cruce espacial (ST_Intersects, ST_Contains, ST_Within, ST_Touches, ST_Crosses)."""
+    """Cruce espacial (ST_Intersects, ST_Contains, ST_Within, ST_Touches, ST_Crosses). Las tablas pueden estar en
+    esquemas distintos (`schema` para la primera, `join_schema` para la segunda; vacio = el mismo). Si las dos capas
+    tienen distinto CRS reproyecta la segunda al de la primera. Devuelve las columnas no geometricas de ambas (las de la segunda con el
+    prefijo `join_`); `include_geometry` anade el WKT de la primera."""
     valid = ["ST_Intersects", "ST_Contains", "ST_Within", "ST_Touches", "ST_Crosses"]
     if relationship not in valid:
         return f"Relación no válida. Opciones: {', '.join(valid)}"
+    jschema = join_schema or schema
     await _require_columns(schema, target_table, target_geom)
-    await _require_columns(schema, join_table, join_geom)
-
+    await _require_columns(jschema, join_table, join_geom)
+    ca = await column_crs(schema, target_table, target_geom)
+    cb = await column_crs(jschema, join_table, join_geom)
+    b_geom = f"b.{ident(join_geom)}" if ca.srid == cb.srid else f"ST_Transform(b.{ident(join_geom)}, {ca.srid})"
+    cols_a = await _plain_columns(schema, target_table, "a")
+    cols_b = await _plain_columns(jschema, join_table, "b", prefix="join_", limit=8)
+    geom_sel = f"a.{ident(target_geom)}"
+    extra = f", ST_AsText({geom_sel}, 3) AS geom_wkt" if include_geometry else ""
+    select = ", ".join(c for c in (cols_a, cols_b) if c) or "1 AS coincidencia"
     query = f"""
-        SELECT a.*, b.id as joined_feature_id
+        SELECT {select}{extra}
         FROM {_qualified(schema, target_table)} a
-        JOIN {_qualified(schema, join_table)} b ON {relationship}(a.{ident(target_geom)}, b.{ident(join_geom)})
+        JOIN {_qualified(jschema, join_table)} b ON {relationship}(a.{ident(target_geom)}, {b_geom})
         LIMIT $1;
     """
     res = await pg_execute(query, (_clamp_limit(limit),), fetch_mode="all")
     return json.dumps(res, default=str, ensure_ascii=False)
+
+
+async def _metric_srid(crs: CrsInfo, schema: str, table: str, geom_column: str) -> int:
+    """CRS en metros para medir: el de la capa si ya lo esta; si no, la zona UTM del centro de la capa."""
+    if crs.metre:
+        return crs.srid
+    row = await pg_execute(
+        f"SELECT ST_X(c) AS lon, ST_Y(c) AS lat FROM (SELECT ST_Transform(ST_Centroid(ST_SetSRID(ST_Extent({ident(geom_column)})::geometry, "
+        f"{crs.srid})), 4326) AS c FROM {_qualified(schema, table)}) q",
+        (),
+        fetch_mode="all",
+    )
+    lon, lat = float(row[0]["lon"]), float(row[0]["lat"])
+    zone = max(1, min(60, int((lon + 180.0) // 6) + 1))
+    return (32600 if lat >= 0 else 32700) + zone
 
 
 @mcp.tool()
@@ -446,17 +555,22 @@ async def cluster_points_dbscan(
     geom_column: str = "geom",
     schema: str = "public",
 ) -> str:
-    """Agrupa geometrías puntuales utilizando el algoritmo de densidad DBSCAN (ST_ClusterDBSCAN)."""
+    """Agrupa geometrias con DBSCAN (ST_ClusterDBSCAN). `eps_meters` va en METROS reales: si la capa ya esta en un CRS
+    en metros (UTM) se usa tal cual; si esta en grados se mide en la zona UTM de la capa (no en 3857, que distorsiona)."""
     await _require_columns(schema, table_name, geom_column)
+    crs = await column_crs(schema, table_name, geom_column)
+    metric = await _metric_srid(crs, schema, table_name, geom_column)
+    g = ident(geom_column)
+    geom_m = g if metric == crs.srid else f"ST_Transform({g}, {metric})"
     query = f"""
         WITH clustered AS (
-            SELECT *, ST_ClusterDBSCAN(ST_Transform({ident(geom_column)}, 3857), eps := $1, minpoints := $2) OVER () as cluster_id
+            SELECT ST_ClusterDBSCAN({geom_m}, eps := $1, minpoints := $2) OVER () as cluster_id
             FROM {_qualified(schema, table_name)}
         )
         SELECT cluster_id, COUNT(*) as point_count FROM clustered GROUP BY cluster_id ORDER BY point_count DESC;
     """
     res = await pg_execute(query, (eps_meters, min_points), fetch_mode="all")
-    return json.dumps(res, default=str, ensure_ascii=False)
+    return json.dumps({"crs_medicion": metric, "clusters": res}, default=str, ensure_ascii=False)
 
 
 # ==============================================================================

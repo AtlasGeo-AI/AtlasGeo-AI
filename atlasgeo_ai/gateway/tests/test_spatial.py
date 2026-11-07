@@ -335,7 +335,7 @@ def test_connect_cierra_la_conexion_si_falla(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setattr(aiosqlite.Connection, "close", spy_close)
     db = tmp_path / "x.sqlite"
     asyncio.run(_make_plain_db(db))
-    monkeypatch.setattr(spatial, "_ext_path", lambda: str(db))   # fuerza el camino de carga de extension
+    monkeypatch.setattr(spatial, "ext_path", lambda: str(db))   # fuerza el camino de carga de extension
     monkeypatch.setattr(aiosqlite.Connection, "enable_load_extension", boom)
     cerradas.clear()
     with pytest.raises(RuntimeError):
@@ -411,7 +411,9 @@ def test_escritura_pasa_por_validate_write(tmp_path: Path) -> None:
         asyncio.run(spatial.query(str(db), "DELETE FROM items"))
     with pytest.raises(SQLGuardError):
         asyncio.run(spatial.query(str(db), "ATTACH DATABASE 'x.db' AS x"))
-    res = asyncio.run(spatial.query(str(db), "DELETE FROM items WHERE id = 1"))
+    with pytest.raises(SQLConfirmationRequired):                       # borrar filas pide confirmacion aunque lleve WHERE
+        asyncio.run(spatial.query(str(db), "DELETE FROM items WHERE id = 1"))
+    res = asyncio.run(spatial.query(str(db), "DELETE FROM items WHERE id = 1", confirm_destructive=True))
     assert res["affected"] == 1
 
 
@@ -490,3 +492,53 @@ def test_identificadores_con_espacios_acentos_y_reservadas(tmp_path: Path) -> No
             await spatial.create_index(str(db), "Red Vial", 'id"); DROP TABLE x;--')
 
     asyncio.run(_run())
+
+
+@requires_spatialite
+def test_st_functions_funcionan_sobre_geometrias_de_geopackage(tmp_path: Path) -> None:
+    """Sin EnableGpkgAmphibiousMode, ST_Area/ST_IsValid/ST_Centroid devolvian NULL/-1 en un GeoPackage."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    gpkg = tmp_path / "t.gpkg"
+    gpd.GeoDataFrame({"n": ["a"]}, geometry=[box(0, 0, 2, 3)], crs=4326).to_file(gpkg, driver="GPKG", layer="p")
+
+    async def go():
+        conn = await spatial.connect(str(gpkg))
+        try:
+            cur = await conn.execute("SELECT ST_Area(geom), ST_IsValid(geom), ST_X(ST_Centroid(geom)) FROM p")
+            return await cur.fetchall()
+        finally:
+            await conn.close()
+
+    area, valido, cx = asyncio.run(go())[0]
+    assert area == pytest.approx(6.0) and valido == 1 and cx == pytest.approx(1.0)
+
+
+def test_srids_en_el_sql_se_extraen_como_candidatos_a_epsg():
+    assert spatial.srids_in_sql("SELECT ST_Transform(geom, 32718), ST_SetSRID(g,4326) FROM t LIMIT 10000") == [4326, 10000, 32718]
+    assert spatial.srids_in_sql("SELECT x12345y, 'a.32718', t.99999 FROM t") == []        # pegados a letras/puntos: no cuentan
+    assert spatial.srids_in_sql("") == [] and spatial.srids_in_sql(None) == []
+
+
+@requires_spatialite
+def test_st_transform_a_utm_funciona_en_un_geopackage(tmp_path: Path) -> None:
+    """Un GeoPackage no trae `spatial_ref_sys` y PROJ_LIB suele apuntar al proj.db de otro programa: sin el arreglo,
+    ST_Transform fallaba ("unknown SRID") y no se podia medir en metros."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    if spatial._proj_db_for(spatial.ext_path() or "") is None:
+        pytest.skip("mod_spatialite sin su proj.db al lado (<raiz>/share/proj)")
+    gpkg = tmp_path / "t.gpkg"
+    gpd.GeoDataFrame({"n": ["a"]}, geometry=[box(-75.0, -10.0, -74.99, -9.99)], crs=4326).to_file(gpkg, driver="GPKG", layer="p")
+
+    async def go(sql):
+        r = await spatial.query(str(gpkg), sql, is_select=True)
+        return r["rows"][0][0]
+
+    x = asyncio.run(go("SELECT MbrMinX(ST_Transform(geom, 32718)) FROM p"))
+    area_m2 = asyncio.run(go("SELECT ST_Area(ST_Transform(geom, 32718)) FROM p"))
+    assert x == pytest.approx(500000, abs=1.0)                        # lon -75 = meridiano central de la zona 18
+    assert area_m2 == pytest.approx(1_218_000, rel=0.02)              # 0.01 x 0.01 grados cerca de -10 de latitud
+    assert asyncio.run(go("SELECT ST_Area(geom) FROM p")) == pytest.approx(0.0001)   # y en grados sigue funcionando

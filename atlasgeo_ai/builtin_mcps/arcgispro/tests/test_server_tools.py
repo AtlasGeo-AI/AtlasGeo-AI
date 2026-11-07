@@ -394,7 +394,7 @@ def test_zoom_to_layer_envia_accion_al_puente(monkeypatch, tmp_path):
     sent: list = []
     monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layer": "Zona", "errors": []})
-    out = asyncio.run(server.zoom_to_layer(layer="Zona"))
+    out = asyncio.run(server.zoom_to_layer_arcgis(layer="Zona"))
     assert out == {"status": "ok", "result": {"ok": True, "layer": "Zona", "errors": []}}
     assert sent == [("zoom_to_layer", {"layer": "Zona", "map": None}, 111)]
 

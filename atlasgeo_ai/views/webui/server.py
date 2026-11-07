@@ -17,7 +17,6 @@ import asyncio
 import json
 import os
 import re
-import shutil  # noqa: F401  (los tests parchean server.shutil.which)
 import sys
 import warnings
 import webbrowser
@@ -69,17 +68,15 @@ from atlasgeo_ai.views.webui.routes import connections as _r_conn  # noqa: E402
 from atlasgeo_ai.views.webui.routes import documents as _r_docs  # noqa: E402
 from atlasgeo_ai.views.webui.routes import gee as _r_gee  # noqa: E402
 from atlasgeo_ai.views.webui.routes import supabase as _r_supabase  # noqa: E402
+from atlasgeo_ai.views.webui.routes import tools as _r_tools  # noqa: E402
 from atlasgeo_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
 from atlasgeo_ai.views.webui.routes import logs as _r_logs  # noqa: E402
 from atlasgeo_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
 from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
-from atlasgeo_ai.views.webui.routes.common import _abs, _within, runner, take_secret, within_workspace  # noqa: E402,F401
+from atlasgeo_ai.views.webui.routes.common import _abs, runner, take_secret, within_workspace  # noqa: E402
 
-for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase):
+for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools):
     app.include_router(_r.router)
-# Nombres que los tests y otros modulos siguen importando desde `server`.
-from atlasgeo_ai.views.webui.routes.connections import _parse_ini_conn, _parse_kv_conn, _parse_pgpass  # noqa: E402,F401
-from atlasgeo_ai.views.webui.routes.logs import _all_log_rows, _parse_log_line  # noqa: E402,F401
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -65,12 +65,15 @@ from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos e
     SPATIAL_DB_LIST_SCHEMA,
     SPATIAL_DB_SCHEMA_SCHEMA,
     SPATIAL_DB_QUERY_SCHEMA,
+    SPATIAL_DB_WRITE_SCHEMA,
     SPATIAL_DB_CREATE_INDEX_SCHEMA,
     SPATIAL_DB_EXTENT_SCHEMA,
+    GEOMETRY_PREFLIGHT_SCHEMA,
     POSTGIS_LIST_SCHEMA,
     POSTGIS_SCHEMA_SCHEMA,
     POSTGIS_QUERY_SCHEMA,
     DB_MIGRATE_SCHEMA,
+    ENABLE_EXTENSION_SCHEMA,
     ATLASGEO_EXPERTS_SCHEMA,
     ATLASGEO_PATHS_SCHEMA,
     RELOAD_SCHEMA,
@@ -402,21 +405,49 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
     from atlasgeo_ai.tools.capabilities import find_tool_for_task
 
     matches = find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
+    if router is not None:
+        # El catalogo estatico dice que tool RESUELVE la tarea; aqui se comprueba que su servidor este CARGADO ahora
+        # (antes se anunciaban como available tools de servidores que no arrancaron, y el LLM las buscaba en vano).
+        loaded = set(getattr(router, "routes", {}))
+        for m in matches:
+            name = m.get("tool") or ""
+            if not name:
+                continue
+            if name in loaded:
+                m["status"] = "available"
+            else:
+                m["status"] = "unavailable"
+                m["hint"] = (
+                    (m.get("hint") or "").strip()
+                    + " | NO CARGADA: su servidor no esta activo en el gateway ahora; no la llames (atlas_servers dice cuales lo estan)."
+                ).strip(" |")
     if router is not None and lazy_catalog.is_lazy():
-        # En modo lazy el LLM no ve el schema de la tool: se adjunta aqui para que no invente argumentos.
+        # En modo lazy el LLM no ve el schema de la tool: se adjunta aqui para que no invente argumentos. Una sola vez
+        # por tool (run_processing llegaba a repetirse 4 veces en la misma respuesta).
         schemas = getattr(router, "_schemas", {})
+        described: set[str] = set()
         for m in matches:
             tool = schemas.get(m.get("tool") or "")
-            if tool is not None and m.get("status") == "available":
+            if tool is None or m.get("status") != "available":
+                continue
+            m["call"] = "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
+            if m["tool"] in described:
+                m["schema"] = "ver el schema de esta misma tool en la primera coincidencia"
+            else:
+                described.add(m["tool"])
                 m["schema"] = {"description": tool.description or "", "inputSchema": tool.inputSchema}
-                m["call"] = (
-                    "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
-                )
     payload: dict[str, Any] = {"query": args["query"], "matches": matches}
     if not matches:
         payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
-    elif all(m["status"] == "gap" for m in matches):
+    elif all(m["status"] == "unavailable" for m in matches):
+        payload["note"] = "La tool que resuelve esto existe pero su servidor NO esta cargado: dilo al usuario (no programes lo que ya existe)."
+    elif all(m["status"] in ("gap", "unavailable") for m in matches):
         payload["note"] = "Ninguna tool cubre esto todavía (gap): escribe el script, valídalo con validate_script(save=true) y quedará registrado."
+    elif matches[0]["status"] == "gap":
+        payload["note"] = (
+            "La coincidencia mas cercana es un gap (no hay tool para esa tarea exacta); las demas son parecidas: usalas solo "
+            "si encajan; si no, escribe el script y valídalo con validate_script(save=true)."
+        )
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
@@ -842,6 +873,47 @@ async def _handle_spatial_db_schema(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+MAX_WRITE_STATEMENTS = 20
+
+
+async def _handle_spatial_db_write(args: dict[str, Any]) -> dict[str, Any]:
+    """CRUD de SpatiaLite/GeoPackage con el mismo guardian que PostGIS: borrar o sobrescribir exige confirmacion."""
+    from atlasgeo_ai.executor.sql_guard import SQLConfirmationRequired, SQLGuardError, split_statements, validate_write
+
+    try:
+        db_path = spatial.resolve_db_path(args["db"])
+    except ValueError as exc:
+        return _error(f"[gateway] {exc}")
+    confirm = bool(args.get("confirm_destructive"))
+    try:
+        statements = split_statements(str(args.get("sql") or ""), "sqlite")
+        if not statements:
+            return _error("[gateway] spatial_db_write: el SQL esta vacio.")
+        if len(statements) > MAX_WRITE_STATEMENTS:
+            return _error(f"[gateway] spatial_db_write: maximo {MAX_WRITE_STATEMENTS} sentencias por llamada.")
+        for stmt in statements:                      # nada se ejecuta si alguna es rechazada
+            validate_write(stmt, "sqlite", confirm_destructive=confirm)
+    except SQLConfirmationRequired as exc:
+        return _error(
+            f"[gateway] spatial_db_write NO se ejecuto: {exc.operation} borra o sobrescribe datos. Pide confirmacion "
+            "explicita al usuario (que se borrara y de que tabla) y, solo si la da, repite con confirm_destructive=true."
+        )
+    except SQLGuardError as exc:
+        return _error(f"[gateway] spatial_db_write rechazada: {exc.reason}")
+    affected: list[int | None] = []
+    for number, stmt in enumerate(statements, 1):
+        try:
+            res = await spatial.query(db_path, stmt, is_select=False, confirm_destructive=confirm)
+        except Exception as exc:  # noqa: BLE001
+            return _error(
+                f"[gateway] spatial_db_write fallo en la sentencia {number} de {len(statements)}: {exc}. "
+                f"Ya aplicadas: {number - 1}."
+            )
+        affected.append(res.get("affected"))
+    payload = {"db": args["db"], "sentencias": len(statements), "filas_afectadas": affected}
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
+
+
 async def _handle_spatial_db_query(args: dict[str, Any]) -> dict[str, Any]:
     try:
         db_path = spatial.resolve_db_path(args["db"])
@@ -903,6 +975,19 @@ async def _handle_spatial_db_extent(args: dict[str, Any]) -> dict[str, Any]:
         return _error(f"[gateway] spatial_db_extent fallo: {exc}")
     payload["db"] = args["db"]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_geometry_preflight(args: dict[str, Any]) -> dict[str, Any]:
+    """Verificacion previa de solo lectura: geometrias invalidas del subconjunto + indice espacial."""
+    from atlasgeo_ai.gateway import geom_preflight
+
+    try:
+        report = await geom_preflight.run(args)
+    except (KeyError, ValueError, FileNotFoundError) as exc:
+        return _error(f"[gateway] geometry_preflight: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] geometry_preflight fallo: {type(exc).__name__}: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False, default=str)}]}
 
 
 async def _handle_postgis_list(args: dict[str, Any]) -> dict[str, Any]:
@@ -969,6 +1054,33 @@ async def _handle_postgis_query(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+MAX_COLUMNS_SHOWN = 12
+
+
+def compact_migration_report(report: dict[str, Any], *, detail: bool = False) -> dict[str, Any]:
+    """Informe de db_migrate apto para el contexto del LLM. Una tabla de 79 columnas ocupaba miles de tokens listando
+    cada columna como objeto: ahora son "nombre:tipo" en una cadena (hasta 12), y en la ejecucion REAL (el plan ya se
+    mostro) solo el numero de columnas. `detail=True` devuelve el informe completo."""
+    if detail:
+        return report
+    real = report.get("dry_run") is False
+    for table in report.get("tablas", []):
+        cols = table.get("columnas")
+        if not isinstance(cols, list):
+            continue
+        table["n_columnas"] = len(cols)
+        if real:
+            table.pop("columnas", None)
+            continue
+        shown = [
+            f"{c['origen']}:{c['tipo']}" if c.get("origen") == c.get("destino") else f"{c['origen']}→{c['destino']}:{c['tipo']}"
+            for c in cols[:MAX_COLUMNS_SHOWN]
+        ]
+        extra = len(cols) - len(shown)
+        table["columnas"] = ", ".join(shown) + (f" (+{extra} mas)" if extra > 0 else "")
+    return report
+
+
 async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
     """Migra una BD espacial registrada a una conexion PostGIS (p. ej. Supabase). Python puro, por lotes."""
     from atlasgeo_ai.gateway import migrate
@@ -992,7 +1104,51 @@ async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
         return _error(f"[gateway] db_migrate: {exc}")
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] db_migrate fallo: {type(exc).__name__}: {exc}")
-    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False, default=str)}]}
+    report = compact_migration_report(report, detail=bool(args.get("detalle_columnas")))
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(report, ensure_ascii=False, default=str)}]}
+
+
+async def _handle_enable_extension(args: dict[str, Any]) -> dict[str, Any]:
+    """Estado / plan / instalacion de una extension espacial de la lista cerrada (pg_extensions.ALLOWED)."""
+    from atlasgeo_ai.gateway import migrate, pg_extensions
+
+    conn = str(args.get("conn") or "").strip()
+    if not conn:
+        return _error("[gateway] enable_extension: falta 'conn' (nombre de una conexion PostGIS: postgis_conn_list).")
+    ext = args.get("extension")
+    ui = ("El usuario tambien puede instalarla con un clic en la WebUI (Bases de datos > Extensiones) o con "
+          f"`atlasgeo postgis extensions {conn}`.")
+    try:
+        if not ext:
+            st = await pg_extensions.extension_status(conn)
+            out: Any = {
+                "conn": conn, "postgis": st["postgis"],
+                "extensiones": [{"name": e["name"], "instalada": e["installed"], "version": e["version"],
+                                 "disponible_en_servidor": e["available"], "para_que": e["desc"]}
+                                for e in st["extensions"]],
+                "nota": "Solo lectura. Para instalar: enable_extension(conn, extension) muestra el plan; con la "
+                        "confirmacion del usuario repite con confirm_install=true. " + ui,
+            }
+        else:
+            name = pg_extensions.check_name(ext)
+            st = await pg_extensions.extension_status(conn)
+            item = next(e for e in st["extensions"] if e["name"] == name)
+            if item["installed"]:
+                out = {"conn": conn, "extension": name, "estado": "ya instalada", "version": item["version"]}
+            elif not bool(args.get("confirm_install")):
+                out = {
+                    "conn": conn, "extension": name, "estado": "plan (NO se instalo nada)",
+                    "disponible_en_servidor": item["available"], "sql": item["sql"], "para_que": item["desc"],
+                    "siguiente_paso": "Muestra este plan al usuario y, solo con su confirmacion explicita, repite con "
+                                      "confirm_install=true. " + ui,
+                }
+            else:
+                out = await pg_extensions.install_extension(conn, name)
+    except migrate.MigrationError as exc:
+        return _error(f"[gateway] enable_extension: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"[gateway] enable_extension fallo: {type(exc).__name__}: {exc}")
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False, default=str)}]}
 
 
 async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:
@@ -1151,7 +1307,7 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "brain_learning_scripts": str(learning / "scripts"),
             "graphify_out": str(GRAPHIFY_OUT_PATH),
             "binarios": str(spatial.binarios_dir()),
-            "mod_spatialite": spatial._ext_path() or "",
+            "mod_spatialite": spatial.ext_path() or "",
         },
         "_nota": (
             "GUARDAR EN EL CEREBRO DE ATLASGEO (opciones recomendadas): "
@@ -1450,6 +1606,19 @@ def build_local_tools(
         ),
         (
             Tool(
+                name="spatial_db_write",
+                description=(
+                    "ESCRIBE en una BD espacial (SpatiaLite/GeoPackage) por NOMBRE registrado o RUTA: crea tablas e indices, "
+                    "inserta y actualiza. Antes de escribir dile al usuario que vas a cambiar. BORRAR o sobrescribir "
+                    "(DROP, DELETE, TRUNCATE, REPLACE, UPDATE sin WHERE) se rechaza hasta repetir con confirm_destructive=true "
+                    "tras la confirmacion explicita del usuario. Para leer usa spatial_db_query."
+                ),
+                inputSchema=SPATIAL_DB_WRITE_SCHEMA,
+            ),
+            lambda args: _handle_spatial_db_write(args),
+        ),
+        (
+            Tool(
                 name="spatial_db_query",
                 description=(
                     "Ejecuta una consulta de LECTURA sobre una BD espacial (SpatiaLite/GeoPackage)"
@@ -1493,6 +1662,22 @@ def build_local_tools(
         ),
         (
             Tool(
+                name="geometry_preflight",
+                description=(
+                    "VERIFICACION PREVIA (solo lectura) antes de intersectar/unir/disolver/buffer: valida las geometrias "
+                    "del SUBCONJUNTO que vas a usar ('where'; la tabla entera solo si el usuario lo pide con "
+                    "tabla_completa=true) y comprueba si hay indice espacial. Devuelve filas, invalidas, motivos, "
+                    "vertices maximos, indices y recomendaciones. NO repara ni crea nada: si hay invalidas usa "
+                    "ST_MakeValid dentro de tu consulta; si falta el indice propon crearlo y espera la confirmacion. "
+                    "Indica 'conn' (PostGIS/Supabase) o 'db' (SpatiaLite/GeoPackage). No hace falta para areas, "
+                    "conteos o consultas por atributos."
+                ),
+                inputSchema=GEOMETRY_PREFLIGHT_SCHEMA,
+            ),
+            lambda args: _handle_geometry_preflight(args),
+        ),
+        (
+            Tool(
                 name="postgis_conn_list",
                 description=(
                     "Lista las conexiones PostGIS registradas (atlasgeo_config.json -> postgis_conns) "
@@ -1532,7 +1717,8 @@ def build_local_tools(
                 name="db_migrate",
                 description=(
                     "Migra una BD espacial REGISTRADA (SpatiaLite/GeoPackage o PostGIS) a una conexion PostGIS de destino "
-                    "(p. ej. un proyecto Supabase configurado en la WebUI), en Python y por lotes: las filas no pasan por "
+                    "(p. ej. un proyecto Supabase configurado en la WebUI) o, en sentido inverso, a un archivo .gpkg "
+                    "(target = ruta .gpkg de una BD registrada o dentro de un workspace), en Python y por lotes: las filas no pasan por "
                     "el contexto. SIEMPRE primero dry_run=true (plan: tablas, filas, SRID, avisos), muestra el plan al "
                     "usuario y solo con su confirmacion repite con dry_run=false. Crea el esquema atlasgeo_<origen>, la "
                     "extension postgis, indices GIST y RLS. Admite migrar solo una parte: tablas concretas (tables), filas "
@@ -1542,6 +1728,22 @@ def build_local_tools(
                 inputSchema=DB_MIGRATE_SCHEMA,
             ),
             lambda args: _handle_db_migrate(args),
+        ),
+        (
+            Tool(
+                name="enable_extension",
+                description=(
+                    "Instala una extension ESPACIAL de PostgreSQL en una conexion PostGIS, de una LISTA CERRADA: "
+                    "postgis_raster (rasters), postgis_topology (topologia), postgis_sfcgal (3D), pgrouting (rutas y "
+                    "redes), h3 y h3_postgis (hexagonos). execute_write_query bloquea CREATE EXTENSION: esta es la unica "
+                    "via. Sin 'extension' lista el estado de todas (solo lectura). Con 'extension' devuelve el PLAN (SQL) "
+                    "sin instalar; instala SOLO con confirm_install=true y despues de que el USUARIO lo confirme en el "
+                    "chat. Instala antes los requisitos que falten. Referencia la conexion por NOMBRE; nunca manejes "
+                    "contrasenas."
+                ),
+                inputSchema=ENABLE_EXTENSION_SCHEMA,
+            ),
+            lambda args: _handle_enable_extension(args),
         ),
         (
             Tool(

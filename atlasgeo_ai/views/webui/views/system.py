@@ -61,43 +61,29 @@ def _gateway_html() -> str:
 """
 
 
-@view("system", "Sistema", "system", "Sistema",
-      "Dependencias, notas externas y estado del entorno", order=70)
-def render(state: dict[str, Any]) -> str:
-    s = state.get("system") or {}
-    ob = state.get("obsidian") or {}
-    alerts_html = render_pending_alerts(state)
-
-    env_rows = "".join(
-        f"<tr><td>Python</td><td>{code(s.get('python'))}</td></tr>"
-        f"<tr><td>uv</td><td>{badge(bool(s.get('uv')))} <code>{esc(s.get('uv') or '-')}</code></td></tr>"
-        f"<tr><td>git</td><td>{badge(bool(s.get('git')))} <code>{esc(s.get('git') or '-')}</code></td></tr>"
-        f"<tr><td>Resultados graphify</td><td>{code(str(s.get('graphify_out', '-')))}</td></tr>"
-    )
-
-    ob_html = (
-        f'<p class="sub">URL: <code>{esc(ob.get("url") or "-")}</code><br>'
-        f'Token: {pw_badge(ob.get("token_set"))}</p>'
-        if ob.get("url")
-        else empty("Sin conexión Obsidian configurada.")
-    )
-
-    return f"""
-{alerts_html}
-{_gateway_html()}
-<div class="card" style="margin-bottom:16px">
+def install_card() -> str:
+    """Instalacion y clientes LLM (solo texto). Se muestra en Sistema > Configuración."""
+    return """
+<div class="card">
   <h3>Instalación y clientes LLM</h3>
   <p class="sub">La instalación se hace solo por consola, para que sea siempre la misma:
     <code>atlasgeo init</code> (asistente) o <code>atlasgeo init --default</code> (sin preguntas).
     Para conectar otro cliente LLM después: <code>atlasgeo detect</code> y
     <code>atlasgeo setup --auto --client &lt;cliente&gt;</code>.</p>
 </div>
+"""
 
-<div class="grid">
-  <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
-</div>
-<details class="card fold" style="margin-top:16px">
-  <summary><h3>Integraciones opcionales · importar notas y Obsidian</h3></summary>
+
+def integrations_card(state: dict[str, Any]) -> str:
+    """Importar notas y Obsidian MCP. Se muestra en Sistema > Configuración."""
+    ob = state.get("obsidian") or {}
+    ob_html = (
+        f'<p class="sub">URL: <code>{esc(ob.get("url") or "-")}</code><br>'
+        f'Token: {pw_badge(ob.get("token_set"))}</p>'
+        if ob.get("url")
+        else empty("Sin conexión Obsidian configurada.")
+    )
+    return f"""
 <div class="grid" style="margin-top:12px">
   <div class="card"><h3>Importar mis notas</h3>
     <p class="sub">Importa una carpeta de apuntes en Markdown (p. ej. tu bóveda de Obsidian) al cerebro de
@@ -116,13 +102,41 @@ def render(state: dict[str, Any]) -> str:
     </form>
     <div class="wrap-gap" style="margin-top:14px">{ob_html}</div></div>
 </div>
-</details>
+"""
+
+
+def desktop_card() -> str:
+    """Plugins de QGIS y ArcGIS Pro. Se muestra en Sistema > Configuración."""
+    return """
 <div class="card"><h3>Software de escritorio</h3>
   <p class="sub">Copia o detecta lo necesario para conectar QGIS y ArcGIS Pro con el gateway.</p>
   <div class="grid-2">
     <button class="ghost" data-job="install-qgis-plugin">Configurar QGIS (copiar plugin)</button>
     <button class="ghost" data-job="install-arcgis">Configurar ArcGIS Pro (detectar arcpy)</button>
   </div>
+</div>
+"""
+
+
+@view("system", "Sistema", "system", "Sistema",
+      "Dependencias, notas externas y estado del entorno", order=70)
+def render(state: dict[str, Any]) -> str:
+    s = state.get("system") or {}
+    alerts_html = render_pending_alerts(state)
+
+    env_rows = "".join(
+        f"<tr><td>Python</td><td>{code(s.get('python'))}</td></tr>"
+        f"<tr><td>uv</td><td>{badge(bool(s.get('uv')))} <code>{esc(s.get('uv') or '-')}</code></td></tr>"
+        f"<tr><td>git</td><td>{badge(bool(s.get('git')))} <code>{esc(s.get('git') or '-')}</code></td></tr>"
+        f"<tr><td>Resultados graphify</td><td>{code(str(s.get('graphify_out', '-')))}</td></tr>"
+    )
+
+    return f"""
+{alerts_html}
+{_gateway_html()}
+
+<div class="grid">
+  <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Mantenimiento</h3>
   <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">

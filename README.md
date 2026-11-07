@@ -203,6 +203,38 @@ Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesió
 
 Además, `classify_ground` permite elegir directamente `smrf`, `pmf` o `csf` de PDAL; sin PDAL degrada a una heurística de grilla de laspy.
 
+## Bases de datos
+
+> **Tus datos espaciales, en cualquier motor y con una sola frase.** Guarda, consulta y mueve capas entre archivos, tu PostgreSQL y la
+> nube sin que las filas pasen por el LLM: tus datos no gastan tokens.
+
+| Motor | Para qué | Cómo se conecta |
+|---|---|---|
+| **SpatiaLite / GeoPackage** (`.sqlite`, `.gpkg`, `.gdb`) | Trabajar solo y sin instalar nada: un archivo es tu base. | **Datos → Local** o `atlasgeo spatialite add` |
+| **PostGIS** | Mucho volumen o varios usuarios, en tu equipo o tu red. | **Datos → Remoto** o `atlasgeo postgis add` |
+| **Supabase** | PostGIS en la nube: tus datos disponibles desde cualquier sitio. | **Datos → Remoto → Supabase** |
+
+Pídele a tu LLM: *«migra mis distritos a Supabase»*, *«valida las geometrías de Oxapampa antes de intersectar»*, *«carga la tabla en QGIS»*.
+
+**Lo que las hace potentes**
+- **Migra en cualquier dirección** (archivo ⇄ servidor ⇄ GeoPackage). Primero ves el plan y no se escribe nada sin tu confirmación:
+  `atlasgeo migrate campo supabase --ejecutar`.
+- **Valida antes de operar**: `atlasgeo preflight` revisa las geometrías inválidas y los índices del subconjunto que vas a usar.
+- **Extensiones espaciales de PostGIS, a un clic**: raster, topología, 3D, rutas (pgRouting) y hexágonos H3, según lo que ofrezca tu servidor. En **Datos → Remoto → Extensiones** o con `atlasgeo postgis extensions`; el LLM te muestra el plan y solo instala si tú confirmas.
+- **Tus bases viven donde quieras**: no necesitan estar dentro de un workspace.
+- **Las contraseñas no llegan al LLM**: solo conoce el nombre de la conexión.
+
+**Supabase**
+- **Conectar tus datos**: **Datos → Remoto → + Nueva conexión → Supabase**. La guía de la ventana te dice dónde está cada dato.
+- **Reconexión automática**: si cambias el host o la contraseña, edita la conexión y AtlasGeo abre una nueva sola, sin reiniciar. Si falla, te dice por qué.
+- **Para que el LLM use las herramientas de Supabase** (opcional; no hace falta para trabajar con datos espaciales), por **token**:
+  `atlasgeo supabase connect --project-ref <ID>` (solo lectura salvo `--allow-write`), o con el **MCP oficial** en tu cliente:
+  `atlasgeo mcp connect`. Usa una sola vía para no duplicar herramientas.
+
+**QGIS y ArcGIS Pro**
+- **QGIS**: carga la tabla de PostGIS o Supabase directamente, sin exportar archivos, usando la conexión guardada en QGIS.
+- **ArcGIS Pro**: exporta a GeoPackage con `atlasgeo migrate` y ábrelo en Pro.
+
 ## Lo que hace
 
 1. **Consulta primero (Check-First).** Busca en el cerebro y en las herramientas si la tarea ya existe.
@@ -287,9 +319,10 @@ atlasgeo project list|resume|rm             # proyectos registrados
 <summary><b>Datos y nube</b></summary>
 
 ```bash
-atlasgeo spatialite add <ruta> --alias X     # archivos .db / .sqlite / .gpkg (también list | remove)
-atlasgeo postgis add|list|remove|enable    # conexiones PostGIS (enable instala la extensión)
-atlasgeo migrate <origen> <destino> [--tablas T] [--esquema E]   # migra una BD espacial a una conexión PostGIS
+atlasgeo spatialite add <ruta> --alias X     # archivos .sqlite / .db / .spatialite / .gpkg o carpeta .gdb (también list | remove | tables)
+atlasgeo postgis add|list|remove|enable|extensions|schemas|tables   # conexiones PostGIS y qué contienen
+atlasgeo migrate <origen> <destino> [--tablas T] [--esquema E]   # migra una BD espacial a una conexión PostGIS o a un .gpkg
+atlasgeo preflight <base> <tabla> [--donde COND]   # geometrías inválidas del subconjunto e índices (solo lectura)
 atlasgeo supabase status|connect|test|disconnect
 atlasgeo mcp list|connect|disconnect|connections    # MCPs de terceros (p. ej. Supabase oficial)
 atlasgeo gee status|login|project|verify|logout|install-js     # Google Earth Engine

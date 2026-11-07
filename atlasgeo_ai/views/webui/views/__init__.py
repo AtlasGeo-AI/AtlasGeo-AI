@@ -15,6 +15,7 @@ from __future__ import annotations
 from atlasgeo_ai.views.webui import registry  # noqa: F401  (garantiza el modulo)
 from atlasgeo_ai.views.webui.views import (  # noqa: F401
     brain,
+    config,
     dashboard,
     databases,
     documents,
@@ -25,9 +26,10 @@ from atlasgeo_ai.views.webui.views import (  # noqa: F401
     skills,
     supabase,
     system,
+    tools,
     workflow,
     workspaces,
 )
 
 __all__ = ["registry", "dashboard", "skills", "databases", "files",
-           "workspaces", "graphify", "system", "workflow", "lidar", "brain", "documents", "gee", "supabase"]
+           "workspaces", "graphify", "system", "tools", "workflow", "lidar", "brain", "documents", "gee", "supabase", "config"]

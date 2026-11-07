@@ -367,6 +367,31 @@ SPATIAL_DB_SCHEMA_SCHEMA = {
     "required": ["db"],
 }
 
+SPATIAL_DB_WRITE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {"type": "string", "description": "Nombre registrado o ruta a la BD (SpatiaLite/GeoPackage)."},
+        "sql": {
+            "type": "string",
+            "description": (
+                "Sentencias de ESCRITURA/DDL: INSERT, UPDATE ... WHERE, CREATE TABLE/INDEX, ALTER TABLE ... ADD y las "
+                "funciones de SpatiaLite (AddGeometryColumn, CreateSpatialIndex...). Hasta 20 sentencias separadas por ';': "
+                "TODAS se validan antes de ejecutar la primera."
+            ),
+        },
+        "confirm_destructive": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "SOLO despues de preguntar al usuario y recibir su confirmacion explicita. Lo exigen DROP, DELETE (con o sin "
+                "WHERE), TRUNCATE, REPLACE, ALTER ... DROP y UPDATE sin WHERE."
+            ),
+        },
+    },
+    "required": ["db", "sql"],
+}
+
+
 SPATIAL_DB_QUERY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -440,6 +465,36 @@ SPATIAL_DB_EXTENT_SCHEMA = {
     "required": ["db", "table"],
 }
 
+GEOMETRY_PREFLIGHT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conn": {
+            "type": "string",
+            "description": "Conexion PostGIS/Supabase registrada. Indica 'conn' O 'db', no ambos.",
+        },
+        "db": {
+            "type": "string",
+            "description": "BD SpatiaLite/GeoPackage (nombre registrado o ruta). Indica 'db' O 'conn', no ambos.",
+        },
+        "table": {"type": "string", "description": "Tabla/capa que se va a usar en el analisis."},
+        "schema": {"type": "string", "default": "public", "description": "Esquema (solo PostGIS)."},
+        "geom_column": {"type": "string", "default": "geom", "description": "Columna de geometria."},
+        "where": {
+            "type": "string",
+            "description": (
+                "Condicion SQL (solo lo que va despues de WHERE, sin ';') que acota el SUBCONJUNTO a usar. Se valida "
+                "solo esa parte. Obligatoria en tablas grandes salvo tabla_completa=true."
+            ),
+        },
+        "tabla_completa": {
+            "type": "boolean",
+            "default": False,
+            "description": "Validar la tabla entera. SOLO si el usuario pidio validar toda la tabla.",
+        },
+    },
+    "required": ["table"],
+}
+
 POSTGIS_LIST_SCHEMA = {"type": "object"}
 
 POSTGIS_SCHEMA_SCHEMA = {
@@ -502,8 +557,10 @@ DB_MIGRATE_SCHEMA = {
         },
         "target": {
             "type": "string",
-            "description": "Conexion PostGIS de DESTINO por NOMBRE (p. ej. el proyecto Supabase que el usuario registro "
-                           "en la WebUI). Nunca pidas ni escribas contrasenas.",
+            "description": "DESTINO. Una conexion PostGIS por NOMBRE (p. ej. el proyecto Supabase que el usuario registro "
+                           "en la WebUI) O la RUTA de un archivo .gpkg de una BD registrada o dentro de un workspace (exporta de PostGIS/SpatiaLite a "
+                           "GeoPackage: una capa por tabla; if_exists/where/columns/limit_rows valen igual; `schema`, RLS e "
+                           "install_postgis no aplican). Nunca pidas ni escribas contrasenas.",
         },
         "tables": {
             "type": "array",
@@ -554,6 +611,12 @@ DB_MIGRATE_SCHEMA = {
             "default": True,
             "description": "Activa Row Level Security en las tablas nuevas (recomendado en Supabase).",
         },
+        "detalle_columnas": {
+            "type": "boolean",
+            "default": False,
+            "description": "true devuelve cada columna como objeto (origen/destino/tipo). Por defecto el informe es compacto "
+                           "para gastar pocos tokens.",
+        },
         "limit_rows": {
             "type": "integer",
             "minimum": 1,
@@ -567,6 +630,29 @@ DB_MIGRATE_SCHEMA = {
         },
     },
     "required": ["source", "target"],
+}
+
+ENABLE_EXTENSION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conn": {
+            "type": "string",
+            "description": "Conexion PostGIS registrada por NOMBRE (postgis_conn_list). Nunca pidas contrasenas.",
+        },
+        "extension": {
+            "type": "string",
+            "enum": ["postgis_raster", "postgis_topology", "postgis_sfcgal", "pgrouting", "h3", "h3_postgis"],
+            "description": "Extension de la lista cerrada. Si se omite, devuelve el estado de todas (instalada/disponible), "
+                           "sin cambiar nada.",
+        },
+        "confirm_install": {
+            "type": "boolean",
+            "default": False,
+            "description": "false (default): solo devuelve el plan (SQL) sin instalar. true: instala; usalo SOLO despues de "
+                           "mostrar el plan al usuario y recibir su confirmacion explicita en el chat.",
+        },
+    },
+    "required": ["conn"],
 }
 
 ATLASGEO_PATHS_SCHEMA = {"type": "object"}

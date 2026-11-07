@@ -23,7 +23,7 @@ from atlasgeo_ai.core.metrics import MetricsCollector
 from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import settings
-from atlasgeo_ai.gateway import workspace_gate
+from atlasgeo_ai.gateway import workspace_gate, write_guard
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
 
 
@@ -326,6 +326,11 @@ class Router:
             self.logger.warning(f"[gateway] workspace: '{name}' rechazada (sesión sin workspace elegido)")
             await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="sin-workspace", call_id=call_id)
             return {"isError": True, "content": [{"type": "text", "text": no_ws}]}
+        blocked_write, arguments = write_guard.check(name, arguments)
+        if blocked_write:
+            self.logger.warning(f"[gateway] write-guard: '{name}' rechazada (operacion destructiva sin confirmacion)")
+            await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="write-guard", call_id=call_id)
+            return {"isError": True, "content": [{"type": "text", "text": blocked_write}]}
         handler = self._local_handlers.get(name)
         if handler is not None:
             started = time.monotonic()

@@ -231,7 +231,6 @@ def test_pragma_no_existe_en_postgres():
 @pytest.mark.parametrize("sql", [
     "INSERT INTO t (a) VALUES (1)",
     "UPDATE t SET a = 1 WHERE id = 3",
-    "DELETE FROM t WHERE id = 3",
     "CREATE TABLE t (id int)",
     "CREATE TABLE a (id int REFERENCES b ON DELETE CASCADE ON UPDATE CASCADE)",
     "CREATE INDEX i ON t (a)",
@@ -298,6 +297,11 @@ def test_escritura_rechazada_siempre(sql, dialect):
     "DELETE FROM t WHERE 1=1",
     "DELETE FROM t WHERE true",
     "WITH d AS (DELETE FROM t RETURNING *) INSERT INTO log SELECT * FROM d",
+    "DELETE FROM t WHERE id = 3",                             # borrar filas SIEMPRE pide confirmacion, con o sin WHERE
+    "WITH d AS (DELETE FROM t WHERE id = 3 RETURNING id) INSERT INTO log SELECT * FROM d",
+    "DROP INDEX i",
+    "DROP VIEW v",
+    "ALTER TABLE t DROP COLUMN c",
 ])
 def test_destructivo_exige_confirmacion(sql):
     with pytest.raises(SQLConfirmationRequired):
@@ -306,9 +310,35 @@ def test_destructivo_exige_confirmacion(sql):
 
 
 def test_confirmacion_en_sqlite():
-    with pytest.raises(SQLConfirmationRequired):
-        validate_write("DELETE FROM t", "sqlite")
-    assert validate_write("DELETE FROM t WHERE id = 1", "sqlite")
+    for sql in ("DELETE FROM t", "DELETE FROM t WHERE id = 1", "REPLACE INTO t VALUES (1)", "DROP TABLE t", "ALTER TABLE t DROP COLUMN c"):
+        with pytest.raises(SQLConfirmationRequired):
+            validate_write(sql, "sqlite")
+        assert validate_write(sql, "sqlite", confirm_destructive=True)
+
+
+def test_no_confirma_lo_que_no_borra():
+    """Insertar, actualizar con WHERE, crear y las FK con ON DELETE no son destructivos."""
+    for sql in ("INSERT INTO t VALUES (1)", "UPDATE t SET a = 1 WHERE id = 3", "CREATE TABLE t (id int)",
+                "CREATE TABLE a (id int REFERENCES b ON DELETE CASCADE)", "ALTER TABLE t ADD COLUMN c int",
+                "INSERT INTO t VALUES ('DROP TABLE x; DELETE FROM y')"):
+        assert validate_write(sql, "postgres")
+
+
+def test_destructive_operations_nombra_la_operacion():
+    from atlasgeo_ai.executor.sql_guard import _tokenize, destructive_operations
+
+    def ops(sql):
+        return destructive_operations(_tokenize(sql, "postgres")[0])
+    assert ops("DROP INDEX i") == ["DROP INDEX"] and ops("ALTER TABLE t DROP COLUMN c") == ["ALTER ... DROP COLUMN"]
+    assert ops("DELETE FROM t WHERE id=1") == ["DELETE (borra filas)"] and ops("SELECT 1") == []
+
+
+def test_split_statements_respeta_literales_y_comentarios():
+    from atlasgeo_ai.executor.sql_guard import split_statements
+
+    got = split_statements("CREATE TABLE a(x text); INSERT INTO a VALUES ('uno; dos'); -- fin; no\nDROP TABLE a;")
+    assert got == ["CREATE TABLE a(x text)", "INSERT INTO a VALUES ('uno; dos')", "DROP TABLE a"]
+    assert split_statements("") == [] and split_statements("  ;  ") == []
 
 
 def test_postgres_write_rechaza_select_y_with_lectura():

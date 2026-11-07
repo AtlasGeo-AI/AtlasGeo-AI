@@ -17,6 +17,68 @@ from typing import Any
 from atlasgeo_ai.views.webui.registry import view
 
 
+CONNECTION_CSS = """
+<style>
+#view .hidden{display:none !important}
+.gee-conn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.gee-steps{display:flex;gap:6px;flex:1;min-width:280px}
+.gee-step{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border,#30363d);
+  border-radius:10px;font-size:12px;color:var(--dim)}
+.gee-step b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;
+  background:var(--border,#30363d);color:var(--fg,#fff);font-size:11px}
+.gee-step.done{color:var(--fg,inherit);border-color:var(--ok,#3fb950)}
+.gee-step.done b{background:var(--ok,#3fb950);color:#fff}
+.gee-step.now{border-color:var(--accent,#58a6ff);color:var(--fg,inherit)}
+.gee-step.now b{background:var(--accent,#58a6ff);color:#fff}
+#gee-config-card h4{margin:16px 0 6px;font-size:13px}
+</style>
+"""
+
+# Cuenta de Google, proyecto, cliente JS y repositorio. Vive en la pestaña Sistema > Configuracion (antes era una
+# ventana emergente de esta vista). Los IDs son los de siempre: initGee() los engancha donde esten.
+CONNECTION_CARD = """
+<div class="card" id="gee-config-card">
+  <h4>Cuenta de Google y proyecto</h4>
+
+  <div class="gee-conn">
+    <div class="gee-steps" id="gee-steps">
+      <div class="gee-step" data-step="login"><b>1</b>Cuenta de Google</div>
+      <div class="gee-step" data-step="project"><b>2</b>Proyecto</div>
+      <div class="gee-step" data-step="verified"><b>3</b>Verificado</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="gee-login">Conectar con Google</button>
+      <button class="btn sm" id="gee-relogin" title="Cambiar de cuenta">Cambiar de cuenta</button>
+      <button class="btn sm" id="gee-logout">Cerrar sesión</button>
+    </div>
+  </div>
+  <div id="gee-status" class="sub" style="margin-top:8px">Consultando estado…</div>
+  <div id="gee-project-row" style="margin-top:8px">
+    <label class="sub">ID del proyecto de Google Cloud (el ID, no el nombre; registrado para Earth Engine, uso no comercial)</label>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <input id="gee-project" placeholder="ej. mi-proyecto-gee" style="flex:1">
+      <button class="btn" id="gee-save-project">Guardar y verificar</button>
+    </div>
+  </div>
+  <h4>Código JavaScript (opcional)</h4>
+  <p class="sub">Para ejecutar JS del Code Editor hace falta Node.js y el paquete npm <code>@google/earthengine</code>
+     (se descarga de internet, una sola vez). Python no lo necesita.</p>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn" id="gee-install-js">Instalar cliente JS</button>
+    <span id="gee-js-status" class="sub">Consultando…</span>
+  </div>
+  <h4>Repositorio del Code Editor</h4>
+  <p class="sub">Para subir y ver scripts JS en tu Code Editor. Pega el enlace <code>accept_repo</code> o
+     <code>users/usuario/repo</code>. Lo que subes va a la carpeta <code>atlasgeo/</code> y nunca sobrescribe.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <input id="gee-repo" placeholder="users/usuario/repositorio" style="flex:1;min-width:240px">
+    <button class="btn" id="gee-repo-save">Guardar repositorio</button>
+  </div>
+  <div id="gee-repo-status" class="sub" style="margin-top:6px"></div>
+</div>
+"""
+
+
 @view(
     "gee",
     "Google Earth Engine",
@@ -97,51 +159,9 @@ def render(state: dict[str, Any]) -> str:
 <div class="gee-bar" id="gee-bar">
   <b class="gee-bar-t">Google Earth Engine</b>
   <span class="badge off" id="gee-pill">Sin conexión</span>
-  <button class="btn sm" id="gee-conn-open">⚙ Conexión</button>
+  <button class="btn sm" data-goto="config" title="Cuenta de Google, proyecto y repositorio">⚙ Configuración</button>
 </div>
 
-<div id="gee-conn-panel" class="gee-pop hidden">
-<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Conexión</h3>
-  <button class="btn sm" id="gee-conn-close">Cerrar</button></div>
-  <h4>Cuenta de Google y proyecto</h4>
-
-  <div class="gee-conn">
-    <div class="gee-steps" id="gee-steps">
-      <div class="gee-step" data-step="login"><b>1</b>Cuenta de Google</div>
-      <div class="gee-step" data-step="project"><b>2</b>Proyecto</div>
-      <div class="gee-step" data-step="verified"><b>3</b>Verificado</div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn" id="gee-login">Conectar con Google</button>
-      <button class="btn sm" id="gee-relogin" title="Cambiar de cuenta">Cambiar de cuenta</button>
-      <button class="btn sm" id="gee-logout">Cerrar sesión</button>
-    </div>
-  </div>
-  <div id="gee-status" class="sub" style="margin-top:8px">Consultando estado…</div>
-  <div id="gee-project-row" style="margin-top:8px">
-    <label class="sub">ID del proyecto de Google Cloud (el ID, no el nombre; registrado para Earth Engine, uso no comercial)</label>
-    <div style="display:flex;gap:8px;margin-top:6px">
-      <input id="gee-project" placeholder="ej. mi-proyecto-gee" style="flex:1">
-      <button class="btn" id="gee-save-project">Guardar y verificar</button>
-    </div>
-  </div>
-  <h4>Código JavaScript (opcional)</h4>
-  <p class="sub">Para ejecutar JS del Code Editor hace falta Node.js y el paquete npm <code>@google/earthengine</code>
-     (se descarga de internet, una sola vez). Python no lo necesita.</p>
-  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <button class="btn" id="gee-install-js">Instalar cliente JS</button>
-    <span id="gee-js-status" class="sub">Consultando…</span>
-  </div>
-  <h4>Repositorio del Code Editor</h4>
-  <p class="sub">Para subir y ver scripts JS en tu Code Editor. Pega el enlace <code>accept_repo</code> o
-     <code>users/usuario/repo</code>. Lo que subes va a la carpeta <code>atlasgeo/</code> y nunca sobrescribe.</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <input id="gee-repo" placeholder="users/usuario/repositorio" style="flex:1;min-width:240px">
-    <button class="btn" id="gee-repo-save">Guardar repositorio</button>
-  </div>
-  <div id="gee-repo-status" class="sub" style="margin-top:6px"></div>
-</div>
-</div>
 
 <div class="gee-ide3">
 <div class="card gee-c3" style="margin-top:0">

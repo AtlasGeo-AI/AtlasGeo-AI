@@ -1,12 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: commands_db_cmd
-# DESCRIPTION: Comandos CLI de bases de datos espaciales (FASE 4). Subcomandos
-#   de `atlasgeo spatialite` y `atlasgeo postgis`:
-#   spatialite add <ruta> --alias <nombre>  -> valida el archivo .db/.sqlite y
-#                                               lo registra en atlasgeo_config.json.
-#   spatialite list / remove <alias>
-#   postgis add --alias --host --port --dbname --user --password
-#   postgis list (oculta contraseñas) / remove <alias>
+# DESCRIPTION: Comandos CLI de bases de datos espaciales: `atlasgeo spatialite`
+#   (add / list / remove / tables), `atlasgeo postgis` (add / list / remove / enable /
+#   extensions / schemas / tables) y `atlasgeo preflight` (geometrias invalidas e indices).
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "reportes formateados"}
 # DEPENDENCIES: [rich, tools.resources, tools.config_store]
@@ -17,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from atlasgeo_ai.gateway import spatial
 from atlasgeo_ai.tools.config_store import AtlasConfig
 from atlasgeo_ai.tools.resources import (
     add_postgis_conn,
@@ -35,9 +32,6 @@ try:  # rich es opcional (fallback a texto plano)
     _HAS_RICH = True
 except Exception:  # noqa: BLE001
     _HAS_RICH = False
-
-_SPATIAL_EXT = (".sqlite", ".sqlite3", ".db", ".gpkg", ".spatialite")
-
 
 def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
     if _HAS_RICH:
@@ -70,15 +64,25 @@ def spatialite_add(args) -> None:
         # `atlasgeo spatialite add datos.gpkg`); si no existe, relativa al repo.
         cwd_path = (Path.cwd() / path).resolve()
         path = cwd_path if cwd_path.is_file() else (repo_root() / path).resolve()
-    if not path.is_file():
-        print(f"Error: '{path}' no existe o no es un archivo.")
+    from atlasgeo_ai.gateway import gdb
+
+    if not (path.is_file() or gdb.is_gdb(path)):
+        print(f"Error: '{path}' no existe o no es un archivo (una Geodatabase es la CARPETA que termina en .gdb).")
         return
-    if path.suffix.lower() not in _SPATIAL_EXT:
+    if path.suffix.lower() not in spatial.SUPPORTED_EXTS:
         print(f"Advertencia: '{path.suffix}' no es una extensión espacial típica "
-              f"({', '.join(_SPATIAL_EXT)}). Se registra igualmente.")
+              f"({', '.join(spatial.SUPPORTED_EXTS)}). Se registra igualmente.")
     rep = add_spatial_db(args.alias, str(path))
     if rep.get("estado") == "no_encontrado":
         print(f"Error: BD no encontrada: {rep.get('path')}")
+        return
+    if rep.get("estado") == "invalida":
+        print(f"Error: {rep.get('detalle') or 'BD no valida'}")
+        return
+    if rep.get("tipo") == "geodatabase":
+        print(f"Geodatabase '{rep['db']}' registrada (solo lectura) -> {rep['path']}")
+        print(f"  Capas: {', '.join(rep.get('capas') or [])}")
+        print()
         return
     print(f"SpatiaLite '{rep['db']}' registrada -> {rep['path']}")
     print()
@@ -175,11 +179,153 @@ def postgis_enable(args) -> None:
     print(f"\n  Listo: PostGIS {res['version']} instalado en el esquema '{res['schema']}'.\n")
 
 
+def postgis_extensions(args) -> None:
+    """`atlasgeo postgis extensions <alias> [--install EXT ...] [--check]`.
+
+    Sin flags y en una terminal: lista el estado y deja MARCAR cuales instalar (checklist) con una confirmacion final.
+    `--install` instala sin preguntar (invocarlo es el consentimiento). Solo la lista cerrada de pg_extensions."""
+    import asyncio
+    import sys
+
+    from atlasgeo_ai.gateway import migrate, pg_extensions
+    from atlasgeo_ai.views.cli import ux
+
+    try:
+        st = asyncio.run(pg_extensions.extension_status(args.alias))
+        print()
+        if not st["postgis"]:
+            print(f"  PostGIS NO esta instalado en '{args.alias}'. Primero: atlasgeo postgis enable {args.alias}\n")
+        rows = []
+        for e in st["extensions"]:
+            if e["installed"]:
+                rows.append((e["name"], f"instalada {e['version']}", "ok"))
+            elif e["available"]:
+                rows.append((e["name"], "disponible, sin instalar", "warn"))
+            else:
+                rows.append((e["name"], "el servidor no la ofrece", "dim"))
+        ux.table(rows, title=f"Extensiones espaciales en '{args.alias}'")
+
+        wanted = [pg_extensions.check_name(n) for n in (args.install or [])]
+        todo = {e["name"]: e for e in st["extensions"] if not e["installed"] and e["available"]}
+        if not wanted and not getattr(args, "check", False) and todo and sys.stdin.isatty():
+            picked = ux.checklist(
+                "Marca las que quieras instalar (Enter sin marcar = ninguna)",
+                [(n, e["label"], e["desc"], False) for n, e in todo.items()])
+            if picked:
+                for n in picked:
+                    print(f"\n  {n}:")
+                    for s in todo[n]["sql"]:
+                        print(f"    {s};")
+                if ux.confirm(f"¿Instalar {', '.join(picked)} en '{args.alias}'?", default=False):
+                    wanted = picked
+        elif not wanted and todo and not getattr(args, "check", False):
+            print(f"\n  Instala con: atlasgeo postgis extensions {args.alias} --install <extension>\n")
+        if getattr(args, "check", False):
+            print()
+            return
+        for n in wanted:
+            res = asyncio.run(pg_extensions.install_extension(args.alias, n))
+            print(f"\n  Listo: {res['name']} {res['version']} " + ("(ya estaba)" if res["ya_estaba"] else "instalada."))
+    except migrate.MigrationError as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    print()
+
+
+def _print_tables(title: str, source: str, schema: str) -> None:
+    import asyncio
+
+    from atlasgeo_ai.gateway import migrate
+
+    try:
+        names = asyncio.run(migrate.list_source_tables(source, schema))
+    except migrate.MigrationError as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    _table(title, ["tabla"], [[name] for name in names])
+
+
+def spatialite_tables(args) -> None:
+    """`atlasgeo spatialite tables <alias>`: tablas de una base espacial registrada."""
+    _print_tables(f"Tablas de '{args.alias}'", args.alias, "public")
+
+
+def postgis_schemas(args) -> None:
+    """`atlasgeo postgis schemas <alias>`: esquemas con tablas espaciales (el origen de `migrate --origen-esquema`)."""
+    import asyncio
+
+    from atlasgeo_ai.gateway import migrate, postgis
+
+    if args.alias not in postgis.registered_conns():
+        raise SystemExit(f"Error: '{args.alias}' no es una conexion PostGIS registrada (atlasgeo postgis list).")
+    try:
+        schemas = asyncio.run(migrate.list_source_schemas(args.alias))
+    except Exception as exc:  # noqa: BLE001 - sin conexion, sin PostGIS, credenciales...
+        raise SystemExit(f"Error: {exc}") from exc
+    _table(f"Esquemas con tablas espaciales en '{args.alias}'", ["esquema"], [[name] for name in schemas])
+
+
+def postgis_tables(args) -> None:
+    """`atlasgeo postgis tables <alias> [--esquema S]`: tablas con geometria de un esquema."""
+    _print_tables(f"Tablas de '{args.alias}' (esquema {args.esquema})", args.alias, args.esquema)
+
+
+_PREFLIGHT_EXIT = {"ok": 0, "revisar": 1, "falta_filtro": 2}
+
+
+def db_preflight(args) -> None:
+    """`atlasgeo preflight <base> <tabla> [--donde COND]`: geometrias invalidas del subconjunto e indices (solo lectura).
+
+    Codigo de salida: 0 todo bien, 1 hay invalidas o no se pudo validar, 2 falta el filtro en una tabla grande."""
+    import asyncio
+
+    from atlasgeo_ai.gateway import geom_preflight, postgis
+
+    target = {"conn": args.base} if args.base in postgis.registered_conns() else {"db": args.base}
+    try:
+        report = asyncio.run(geom_preflight.run({
+            **target, "table": args.tabla, "schema": args.esquema, "geom_column": args.geom,
+            "where": args.donde, "tabla_completa": args.tabla_completa,
+        }))
+    except (ValueError, RuntimeError, FileNotFoundError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    _print_preflight(report)
+    raise SystemExit(_PREFLIGHT_EXIT.get(report["estado"], 1))
+
+
+def _print_preflight(report: dict) -> None:
+    rows = report.get("filas_aprox_tabla")
+    print(f"\nVerificacion previa: {report['tabla']}  ({report['motor']})")
+    print(f"  Filas de la tabla (aprox.): {rows if rows is not None else 'sin estimar'}")
+    idx = report["indices"]
+    print(f"  Indice espacial: {idx['espacial'] or 'NO existe'}")
+    for other in idx["otros"]:
+        print(f"  Otro indice: {other}")
+    if report["estado"] == "falta_filtro":
+        print(f"\n  {report['mensaje']}\n")
+        return
+    sub = report["subconjunto"]
+    print(f"\n  Subconjunto validado: {sub['filtro']}")
+    if "validacion_error" in sub:
+        print(f"  No se pudo validar: {sub['validacion_error']}\n  {sub['nota']}")
+    else:
+        print(f"  Filas: {sub['filas']}   invalidas: {sub['invalidas']}   nulas: {sub['geometrias_nulas']}   "
+              f"vertices maximos: {sub['max_vertices'] if sub['max_vertices'] is not None else '-'}")
+        for reason in sub.get("motivos", []):
+            print(f"    - {reason['motivo']} ({reason['n_muestra']} en la muestra)")
+    for rec in report.get("recomendaciones", []):
+        print(f"\n  > {rec}")
+    print()
+
+
 __all__ = [
+    "db_preflight",
+    "postgis_extensions",
     "postgis_enable",
+    "postgis_schemas",
+    "postgis_tables",
     "spatialite_add",
     "spatialite_list",
     "spatialite_remove",
+    "spatialite_tables",
     "postgis_add",
     "postgis_list",
     "postgis_remove",

@@ -162,16 +162,18 @@ def build_parser() -> argparse.ArgumentParser:
     ge_sub.add_parser("logout", help="Borra la sesion local de Earth Engine")
     ge_sub.add_parser("install-js", help="Instala el cliente JS (@google/earthengine) para lang='js' (requiere Node)")
 
-    sp = sub.add_parser("spatialite", help="Gestiona archivos SpatiaLite/GeoPackage: add/list/remove")
+    sp = sub.add_parser("spatialite", help="Gestiona bases en archivo (SpatiaLite/GeoPackage/Geodatabase): add/list/remove/tables")
     sp_sub = sp.add_subparsers(dest="action", required=True)
-    sp_add = sp_sub.add_parser("add", help="Registra un archivo .db/.sqlite/.gpkg")
-    sp_add.add_argument("path", help="Ruta al archivo (.sqlite/.sqlite3/.db/.gpkg/.spatialite)")
+    sp_add = sp_sub.add_parser("add", help="Registra una base en archivo (.sqlite/.sqlite3/.db/.spatialite/.gpkg) o una carpeta .gdb")
+    sp_add.add_argument("path", help="Ruta al archivo, o a la carpeta .gdb de una Geodatabase")
     sp_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
     sp_sub.add_parser("list", help="Lista los archivos SpatiaLite registrados")
     sp_rm = sp_sub.add_parser("remove", help="Des-registra un archivo SpatiaLite")
     sp_rm.add_argument("alias")
+    sp_tb = sp_sub.add_parser("tables", help="Lista las tablas de una base espacial registrada")
+    sp_tb.add_argument("alias")
 
-    pg = sub.add_parser("postgis", help="Gestiona conexiones PostGIS: add/list/remove")
+    pg = sub.add_parser("postgis", help="Gestiona conexiones PostGIS: add/list/remove/enable/extensions/schemas/tables")
     pg_sub = pg.add_subparsers(dest="action", required=True)
     pg_add = pg_sub.add_parser("add", help="Almacena credenciales de una conexión PostGIS")
     pg_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
@@ -183,10 +185,23 @@ def build_parser() -> argparse.ArgumentParser:
     pg_sub.add_parser("list", help="Muestra las conexiones PostGIS (oculta contraseñas)")
     pg_rm = pg_sub.add_parser("remove", help="Elimina el registro de una conexión PostGIS")
     pg_rm.add_argument("alias")
+    pg_sc = pg_sub.add_parser("schemas", help="Lista los esquemas con tablas espaciales de una conexión")
+    pg_sc.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
+    pg_tb = pg_sub.add_parser("tables", help="Lista las tablas con geometría de un esquema")
+    pg_tb.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
+    pg_tb.add_argument("--esquema", default="public", help="Esquema a listar (default public)")
     pg_en = pg_sub.add_parser(
         "enable", help="Instala la extensión PostGIS en el servidor de una conexión (requisito para migrar a Supabase)")
     pg_en.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
     pg_en.add_argument("--check", action="store_true", help="Solo comprueba si PostGIS está instalado; no instala nada")
+    pg_ex = pg_sub.add_parser(
+        "extensions",
+        help="Extensiones espaciales (raster, topología, 3D, rutas, H3): lista y marca las que quieras instalar")
+    pg_ex.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
+    pg_ex.add_argument("--install", action="append", default=[], metavar="EXT",
+                       help="Instala esa extensión sin preguntar (repetible). Lista cerrada: postgis_raster, "
+                            "postgis_topology, postgis_sfcgal, pgrouting, h3, h3_postgis")
+    pg_ex.add_argument("--check", action="store_true", help="Solo muestra el estado; no instala ni pregunta")
 
     sbp = sub.add_parser("supabase", help="MCP de Supabase a traves de AtlasGeo: status | connect | test | disconnect")
     sb_sub = sbp.add_subparsers(dest="action", required=True)
@@ -201,11 +216,23 @@ def build_parser() -> argparse.ArgumentParser:
     sb_sub.add_parser("test", help="Comprueba el token y lista cuantas herramientas quedan disponibles")
     sb_sub.add_parser("disconnect", help="Borra token y proyecto de AtlasGeo y recarga el gateway")
 
+    pf = sub.add_parser(
+        "preflight",
+        help="Antes de un analisis espacial: valida las geometrias del subconjunto e informa los indices (solo lectura)")
+    pf.add_argument("base", help="BD espacial o conexion PostGIS registrada (spatialite list / postgis list)")
+    pf.add_argument("tabla", help="Tabla o capa que vas a usar")
+    pf.add_argument("--esquema", default="public", help="Esquema de la tabla si es PostGIS (default public)")
+    pf.add_argument("--geom", default="geom", help="Columna de geometria (default geom)")
+    pf.add_argument("--donde", default="", help="Condicion SQL del subconjunto a validar (lo que va despues de WHERE)")
+    pf.add_argument("--tabla-completa", action="store_true",
+                    help="Valida la tabla entera (obligatorio en tablas grandes si no das --donde; usalo solo si vas a usarla toda)")
+
     mg = sub.add_parser(
         "migrate",
-        help="Migra una BD espacial registrada (SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS (p. ej. Supabase)")
+        help="Migra una BD espacial o conexion PostGIS a una conexion PostGIS (p. ej. Supabase) o a un GeoPackage (.gpkg)")
     mg.add_argument("origen", help="Nombre de la BD espacial o conexion PostGIS de origen (spatialite list / postgis list)")
-    mg.add_argument("destino", help="Nombre de la conexion PostGIS de destino (p. ej. tu proyecto Supabase)")
+    mg.add_argument("destino", help="Conexion PostGIS de destino (p. ej. tu proyecto Supabase) o ruta de un GeoPackage .gpkg "
+                                     "(en cualquier carpeta; se crea si no existe)")
     mg.add_argument("--tablas", default="", help="Tablas separadas por coma (por defecto todas)")
     mg.add_argument("--esquema", default="", help="Esquema destino (por defecto atlasgeo_<origen>)")
     mg.add_argument("--origen-esquema", default="public", help="Esquema de origen si es PostGIS (default public)")

@@ -344,8 +344,12 @@ def test_vista_incluye_mapa_codigo_y_recetas(client):
     html = client.get("/api/view/gee").json()["html"]
     for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
         assert needle in html
-    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-install-js" in html and "gee-cloud" not in html and "gee-recipes" not in html
+    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-cloud" not in html and "gee-recipes" not in html
     assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace
+    # la conexion (cuenta, proyecto, cliente JS y repositorio) ya no esta aqui: vive en Sistema > Configuración
+    assert "gee-install-js" not in html and 'id="gee-login"' not in html and 'data-goto="config"' in html
+    cfg = client.get("/api/view/config").json()["html"]
+    assert "gee-install-js" in cfg and 'id="gee-login"' in cfg and 'id="gee-repo-save"' in cfg
 
 
 def test_scripts_propios_guardar_editar_y_borrar(client):

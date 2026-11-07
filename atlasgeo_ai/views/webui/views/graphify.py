@@ -18,6 +18,34 @@ from atlasgeo_ai.views.webui.helpers import empty, esc
 from atlasgeo_ai.views.webui.registry import view
 
 
+def skill_card(state: dict[str, Any]) -> str:
+    """Tarjeta «Skill de graphify en clientes LLM». Vive en Sistema > Configuración (antes estaba en la vista Grafo)."""
+    g = state.get("graphify") or {}
+    installed = g.get("installed") or []
+    if installed:
+        trs = "".join(
+            f"""<tr><td><b>{esc(p)}</b></td><td>
+              <button class="danger sm" data-job="graphify-uninstall" data-platform="{esc(p)}">Desinstalar</button>
+            </td></tr>"""
+            for p in installed
+        )
+        plats = f'<table><tr><th>Plataforma</th><th></th></tr>{trs}</table>'
+    else:
+        plats = empty("Sin plataformas con el skill instalado.")
+
+    return f"""
+<div class="card">
+  <h3>Skill de graphify en clientes LLM</h3>
+  <p class="sub">Instala el skill en el cliente LLM (claude, antigravity, opencode…).</p>
+  <form data-kind="graphify-install">
+    <input name="platforms" placeholder="claude, antigravity, opencode" value="claude, antigravity, opencode">
+    <button class="primary">Instalar graphify</button>
+  </form>
+  <div class="wrap-gap" style="margin-top:12px">{plats}</div>
+</div>
+"""
+
+
 @view("graphify", "Grafo", "graphify", "Grafo de conocimiento",
       "Mapa del código y skill de graphify en tus clientes LLM", order=60)
 def render(state: dict[str, Any]) -> str:
@@ -39,18 +67,6 @@ def render(state: dict[str, Any]) -> str:
     bin_line = (f'<p class="sub">Binario: <code>{esc(g.get("bin"))}</code></p>' if g.get("available")
                 else '<p class="sub">Binario no detectado (instálalo con <code>uv tool install graphifyy</code>).</p>')
 
-    installed = g.get("installed") or []
-    if installed:
-        trs = "".join(
-            f"""<tr><td><b>{esc(p)}</b></td><td>
-              <button class="danger sm" data-job="graphify-uninstall" data-platform="{esc(p)}">Desinstalar</button>
-            </td></tr>"""
-            for p in installed
-        )
-        plats = f'<table><tr><th>Plataforma</th><th></th></tr>{trs}</table>'
-    else:
-        plats = empty("Sin plataformas con el skill instalado.")
-
     return f"""
 <div class="card map-card">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
@@ -65,13 +81,4 @@ def render(state: dict[str, Any]) -> str:
   </div>
 </div>
 {iframe}
-<details class="card fold">
-  <summary><h3>Skill de graphify en clientes LLM</h3></summary>
-  <p class="sub">Instala el skill en el cliente LLM (claude, antigravity, opencode…).</p>
-  <form data-kind="graphify-install">
-    <input name="platforms" placeholder="claude, antigravity, opencode" value="claude, antigravity, opencode">
-    <button class="primary">Instalar graphify</button>
-  </form>
-  <div class="wrap-gap" style="margin-top:12px">{plats}</div>
-</details>
 """

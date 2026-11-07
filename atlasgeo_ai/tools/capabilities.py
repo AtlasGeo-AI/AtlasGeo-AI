@@ -113,9 +113,15 @@ CATALOG: tuple[_T, ...] = (
     ("bases_de_datos", "Validar y reparar geometrías en PostGIS", ("validar", "reparar", "geometrias", "postgis"), "postgis", "validate_and_fix_geometries", ""),
     ("bases_de_datos", "Reproyectar una columna de geometría", ("reproyectar", "columna", "srid", "postgis"), "postgis", "reproject_geometry_column", ""),
     ("bases_de_datos", "Crear un índice espacial", ("indice espacial", "gist", "rtree", "rendimiento"), "postgis", "create_spatial_index", ""),
-    ("bases_de_datos", "Migrar una base espacial (SpatiaLite/GeoPackage/PostGIS) a Supabase u otro PostGIS", ("migrar", "migracion", "supabase", "subir a supabase", "pasar a postgis", "copiar base", "mover base"), None, None, "Tool nativa del gateway db_migrate (Python por lotes, sin pasar filas por el LLM); origen y destino por NOMBRE registrado; primero dry_run=true"),
+    ("bases_de_datos", "Migrar una base espacial (SpatiaLite/GeoPackage/PostGIS) a Supabase u otro PostGIS", ("migrar", "migracion", "supabase", "subir a supabase", "pasar a postgis", "copiar base", "mover base"), "__local__", "db_migrate", "Tool nativa del gateway db_migrate (Python por lotes, sin pasar filas por el LLM); origen y destino por NOMBRE registrado; primero dry_run=true"),
     ("bases_de_datos", "Administrar un proyecto Supabase (tablas, extensiones, avisos de seguridad, documentacion)", ("supabase", "advisors", "rls", "edge function", "migracion supabase", "tablas de supabase"), None, None, "Tools supabase_* del puente de AtlasGeo (solo si el usuario conecto Supabase en la WebUI); proyecto fijado y solo lectura por defecto; empieza por supabase_status"),
-    ("bases_de_datos", "Consultar SpatiaLite/GeoPackage", ("spatialite", "geopackage", "gpkg", "sqlite"), None, None, "Cubierto por spatial_db_query/spatial_db_schema/spatial_db_create_index/spatial_db_extent (tools nativas del gateway, no un MCP separado -- discover_tools() no las ve porque no vienen de un builtin_mcps/*/server.py escaneable)"),
+    ("bases_de_datos", "Consultar SpatiaLite/GeoPackage", ("spatialite", "geopackage", "gpkg", "sqlite"), "__local__", "spatial_db_query", "Cubierto por spatial_db_query/spatial_db_schema/spatial_db_create_index/spatial_db_extent (tools nativas del gateway, no un MCP separado -- discover_tools() no las ve porque no vienen de un builtin_mcps/*/server.py escaneable)"),
+    ("bases_de_datos", "Escribir en SpatiaLite/GeoPackage: crear tablas, insertar, actualizar (CRUD; borrar pide confirmacion)", ("escribir", "insertar", "actualizar", "crear tabla", "borrar", "crud", "spatialite", "geopackage", "gpkg"), "__local__", "spatial_db_write", "pregunta al usuario antes de escribir; DROP/DELETE/TRUNCATE/UPDATE sin WHERE exigen confirm_destructive=true tras su confirmacion"),
+    ("bases_de_datos", "Escribir, actualizar o borrar en PostGIS (CRUD con confirmacion)", ("escribir", "insertar", "actualizar", "borrar", "crud", "crear tabla", "postgis", "update", "delete"), "postgis", "execute_write_query", "una sentencia por llamada; DROP/DELETE/TRUNCATE/UPDATE sin WHERE exigen confirm_destructive=true tras la confirmacion del usuario. NO uses native:postgisexecutesql de QGIS para esto"),
+    ("bases_de_datos", "Instalar extensiones espaciales de PostGIS (raster, topologia, 3D, rutas, H3)", ("extension", "extensiones", "postgis_raster", "raster en postgis", "topologia", "sfcgal", "3d", "pgrouting", "rutas", "ruta mas corta", "h3", "hexagonos", "instalar extension"), "__local__", "enable_extension", "lista cerrada: postgis_raster, postgis_topology, postgis_sfcgal, pgrouting, h3, h3_postgis; muestra el plan y solo instala con confirm_install=true tras la confirmacion del usuario (tambien hay boton en la WebUI y `atlasgeo postgis extensions`)"),
+    ("bases_de_datos", "Exportar PostGIS o SpatiaLite a un GeoPackage (.gpkg)", ("exportar", "postgis a gpkg", "postgis a geopackage", "bajar tabla", "migrar a gpkg", "spatialite"), "__local__", "db_migrate", "target = ruta .gpkg dentro del workspace; primero dry_run=true"),
+    ("bases_de_datos", "Exportar o convertir un vector a File Geodatabase (.gdb)", ("gdb", "file geodatabase", "geodatabase", "exportar a gdb", "convertir a gdb"), "qgis", "run_processing", "algoritmo gdal:convertformat con OUTPUT terminado en .gdb (GDAL >= 3.6)"),
+    ("cartografia", "Cargar una tabla de PostGIS en QGIS sin exportarla a un archivo", ("cargar postgis en qgis", "capa postgis", "ver tabla postgis", "mostrar postgis en qgis", "postgis qgis"), "qgis", "load_postgis_layer", "connection = nombre de la conexion PostgreSQL guardada en QGIS (suele llamarse igual que la de Atlas); si QGIS dice 'Unknown command type', reinstalar el plugin"),
     ("bases_de_datos", "Importar un shapefile/GeoJSON a PostGIS o SpatiaLite", ("importar", "cargar", "shapefile", "shp", "geojson", "base de datos"), None, None, "GAP: falta tool import_vector (hoy requiere script)"),
 )
 
@@ -171,7 +177,9 @@ def discover_tools(builtin_dir: Path | None = None) -> dict[str, list[str]]:
 
 def _entry(row: _T, tools: dict[str, list[str]]) -> dict[str, Any]:
     domain, task, keywords, mcp, tool, hint = row
-    available = bool(mcp and tool and tool in tools.get(mcp, []))
+    # "__local__" = tool nativa del gateway (no vive en un builtin_mcps/*/server.py): disponible por definicion; el
+    # gateway en vivo lo confirma o lo corrige (find_tool_for_task mira lo que realmente esta cargado).
+    available = bool(mcp and tool and (mcp == "__local__" or tool in tools.get(mcp, [])))
     return {
         "domain": domain, "task": task, "keywords": list(keywords),
         "mcp": mcp, "tool": tool, "hint": hint,

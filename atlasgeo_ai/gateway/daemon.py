@@ -405,6 +405,11 @@ async def _handle_control(
             "uptime_s": time.time() - state.started_at,
             **gw.router.health(),
         }
+    elif cmd == "tools":
+        # Las tools tal como las ve el LLM (la WebUI es otro proceso: se las pide al daemon).
+        from atlasgeo_ai.gateway import lazy_catalog
+
+        response = {"ok": True, "auth": True, **lazy_catalog.tools_overview(gw.router)}
     elif cmd == "reload":
         # Recarga en caliente (mismo efecto que la tool atlasgeo_reload): arranca MCPs nuevos, detiene los quitados y
         # reconecta los que cambiaron, sin cortar a los clientes conectados.

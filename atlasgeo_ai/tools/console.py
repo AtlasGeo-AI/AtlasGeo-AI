@@ -283,8 +283,16 @@ async def h_add_spatial_dbs(job: "Job", p: dict[str, Any]) -> None:
         if rep.get("estado") == "no_encontrado":
             job.emit("err", f"[error] BD no encontrada: {rep.get('path')}")
             fail += 1
+        elif rep.get("estado") == "invalida":
+            job.emit("err", f"[error] {rep['db']}: {rep.get('detalle') or 'BD no valida'}")
+            fail += 1
         else:
             job.emit("ok", f"BD espacial '{rep['db']}' registrada -> {rep['path']}")
+            if rep.get("tipo") == "geodatabase":
+                job.emit("info", f"  Geodatabase de solo lectura: {len(rep.get('capas') or [])} capa(s) disponibles "
+                                 f"({', '.join((rep.get('capas') or [])[:6])})")
+                for bad in rep.get("con_error") or []:
+                    job.emit("warn", f"  no se pudo copiar «{bad['layer']}»: {bad['error']}")
             ok += 1
     if not ok and fail:
         raise SystemExit(f"ninguna BD válida ({fail} archivo(s) no encontrado(s))")

@@ -102,6 +102,7 @@ def test_endpoint_web_valida_y_no_expone_secretos(monkeypatch):
     r = asyncio.run(route.api_migrate({"source": "campo", "target": "supabase", "tables": "a, b", "limit_rows": "5"}))
     body = json.loads(r.body)
     assert r.status_code == 200 and body["dry_run"] is True                  # sin dry_run explicito => plan
+    assert seen["allow_any_path"] is True                                    # la WebUI la maneja el usuario: cualquier carpeta
     assert seen["tables"] == ["a", "b"] and seen["limit_rows"] == 5 and seen["schema"] is None
     r = asyncio.run(route.api_migrate({"source": "campo", "target": "supabase", "limit_rows": "abc"}))
     assert r.status_code == 400
@@ -115,14 +116,21 @@ def test_endpoint_web_valida_y_no_expone_secretos(monkeypatch):
 
 
 def test_vista_supabase_lista_origenes_y_destinos_sin_password():
-    from atlasgeo_ai.views.webui.views import supabase as view
+    """Supabase ya no tiene pestaña: migrar vive en Datos > Bases de datos y el token del MCP en Sistema > Configuración."""
+    import atlasgeo_ai.views.webui.views  # noqa: F401  (registra las vistas)
+    from atlasgeo_ai.views.webui import registry
 
-    html = view.render({
+    state = {
         "spatial_dbs": [{"name": "campo", "path": "C:/x/campo.gpkg"}],
         "postgis_conns": [{"name": "supa", "host": "aws-0-us-east-1.pooler.supabase.com", "password_set": True}],
-    })
+    }
+    html = registry.render("databases", state)
     assert 'id="sb-source"' in html and "campo" in html and "supa" in html
-    assert "https://supabase.com/docs/guides/ai-tools/mcp" in html
-    # las dos formas de conectar viven en la misma fila y la guia es emergente (plantillas), no texto fijo
-    assert 'id="sm-token"' in html and 'id="mc-json"' in html and html.count('class="sb-row"') == 1
-    assert html.count("data-guide-tpl=") == 3 and html.count('data-guide="') == 3
+    for guide in ("g-migrar", "g-local", "g-conn-local", "g-conn-supabase", "g-conn-remote"):   # migrar, locales y una por servidor
+        assert f'data-guide-tpl="{guide}"' in html, guide
+    assert html.count('data-guide="g-migrar"') == 1
+    cfg = registry.render("config", state)
+    assert "https://supabase.com/docs/guides/ai-tools/mcp" in cfg
+    # las dos formas de conectar el MCP viven juntas en Configuración y la guía es emergente (plantillas)
+    assert 'id="sm-token"' in cfg and 'id="mc-json"' in cfg
+    assert "Sup4secreta" not in html + cfg

@@ -106,12 +106,18 @@ Reglas de decisión previas (elige el insumo y el motor **antes** de procesar):
 - **Nunca sobrescribas** datos de entrada.
 - Si un dato crítico falta (CRS, fecha, unidad), **detén el flujo y pregunta**; no rellenes con una suposición silenciosa.
 - Si no existe una herramienta para el paso, dilo y propón la alternativa; no finjas haberlo hecho.
+- **Valida las geometrías que vas a usar, no toda la base**: antes de una operación que combina geometrías (intersección, unión, diferencia, disolver, zonas de influencia) comprueba la validez [F3] **solo del subconjunto** que entra al análisis (el filtro por área de estudio, distrito o atributo). Valida la tabla completa solo si el usuario lo pide. Para áreas, conteos o consultas por atributo no hace falta.
+- **Si hay geometrías inválidas, repáralas dentro de la consulta o del proceso, nunca en el dato original**, y dile al usuario cuántas eran: reparar puede cambiar ligeramente la forma y el área.
+- **Usa índices y no los anules**: antes de una operación espacial sobre una tabla grande comprueba que exista el índice espacial (y uno por atributo en los filtros frecuentes). Si falta, propón crearlo y espera la confirmación del usuario (es una escritura). No apliques funciones (p. ej. transformar el CRS) a la columna indexada: transforma el otro lado; filtra primero por la caja envolvente. En tablas pequeñas (unas miles de filas) un índice no compensa.
+- **Los polígonos con cientos de miles de vértices son un riesgo**: repararlos o intersectarlos puede agotar el tiempo de espera de un servidor remoto. Trabaja por lotes, acota el filtro o procesa en una base local.
 
 ## Errores frecuentes
 - Empezar a calcular sin abrir los datos (CRS ausente, NoData mal definido, capa vacía).
 - Elegir la skill por el nombre del software y no por el problema.
 - Entregar un mapa sin decir fecha, fuente, CRS ni limitaciones.
 - Confundir "se ejecutó sin error" con "el resultado es correcto".
+- Operar sobre geometrías sin comprobar su validez: el motor no avisa y el resultado puede salir mal o la consulta fallar sin mensaje.
+- Escribir un filtro que impide usar el índice (función aplicada a la columna indexada) y culpar al tamaño de los datos.
 
 ## Validación
 - Cada insumo fue abierto y se conoce su CRS, extensión y fecha.
@@ -130,6 +136,7 @@ Reglas de decisión previas (elige el insumo y el motor **antes** de procesar):
 ## Herramientas
 Localiza primero lo que ya existe: `find_tool_for_task`, `list_generated_scripts`, `list_skills`, `search_memory`. Usa la herramienta nativa de geoproceso del
 motor disponible antes de escribir código; si hay que escribir un script, valídalo con `validate_script` y registra el trabajo con `log_execution`.
+Antes de operar sobre geometrías de una base espacial usa `geometry_preflight` con el filtro del subconjunto: informa geometrías inválidas e índice espacial y no modifica nada.
 
 ## Fuentes
 - [F1] ISO (2013). ISO 19157:2013 Geographic information — Data quality: elementos y medidas de calidad (exhaustividad, consistencia lógica, exactitud posicional/temática). https://www.iso.org/standard/32575.html — verificado: 2026-10-10 — tipo: estandar

@@ -547,6 +547,34 @@ async def load_layer_from_path(path: str, name: str) -> dict:
     return await _send("load_layer_from_path", {"path": path, "name": name})
 
 
+_PG_NAME = re.compile(r"^[\w$ .\-]{1,63}$")
+
+
+@mcp.tool()
+async def load_postgis_layer(
+    connection: str, schema: str, table: str, geom_column: str = "geom", name: str = "", key_column: str = "", sql: str = ""
+) -> dict:
+    """
+    Load a PostGIS table into the QGIS canvas WITHOUT exporting it to a file first.
+
+    * `connection` = name of a PostgreSQL connection SAVED in QGIS (Browser > PostgreSQL); it usually has the same name as
+      the one registered in AtlasGeo. Credentials stay in QGIS: never ask for or send a password.
+    * `schema`, `table`, `geom_column` (default 'geom'); `key_column` = primary key if the table has none (views).
+    * `sql` = optional filter, only the WHERE condition (e.g. "uso = 'bosque'"), no ';'.
+    * Needs the AtlasGeo plugin updated in QGIS (reinstall it if QGIS answers 'Unknown command type').
+    """
+    for label, value in (("connection", connection), ("schema", schema), ("table", table), ("geom_column", geom_column),
+                         ("key_column", key_column)):
+        if value and not _PG_NAME.match(value):
+            return {"status": "error", "message": f"{label} no es un nombre valido: {value!r}"}
+    if ";" in sql or len(sql) > 500:
+        return {"status": "error", "message": "sql debe ser solo una condicion WHERE (sin ';', maximo 500 caracteres)"}
+    return await _send("load_postgis_layer", {
+        "connection": connection, "schema": schema, "table": table, "geom_column": geom_column,
+        "name": name or f"{schema}.{table}", "key_column": key_column, "sql": sql,
+    })
+
+
 @mcp.tool()
 async def save_project(path: str = "") -> dict:
     """
