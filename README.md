@@ -145,71 +145,51 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **RustGIS** | Trabaja en la ventana abierta de RustGIS. |
 | **Locales** | Memoria, workspaces, scripts validados, ingesta de documentos, reportes. |
 
-### Earth Engine: del área a un GeoTIFF listo para usar
+### Google Earth Engine
 
-Todo el cálculo ocurre en los servidores de Google; tu equipo solo descarga el recorte final. Inicias sesión una vez
-(botón «Conectar con Google» en el panel web o `atlasgeo gee login`) y cada **workspace** conserva su propia área de
-interés (AOI) y su asset, así que no se mezclan entre proyectos.
+Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **resultado final**.
 
-**Cómo elige la imagen.** Si pides «una sola imagen con menos de X % de nubes», AtlasGeo no se rinde a la primera:
+**Qué puede hacer**
 
-1. Busca escenas cuya nubosidad **de la escena completa** (el tile) sea menor que X %.
-2. Si con ese criterio no queda ninguna, **repite la búsqueda midiendo las nubes solo sobre tu área** (`aoi_cloud`) y avisa
-   de que cambió el criterio. Con áreas pequeñas es habitual que el tile esté nublado y tu zona esté despejada.
-3. Si el área cae entre dos tiles, **suma automáticamente los tiles de la misma fecha** que la completan e informa la
-   cobertura (`covered_pct`). Si aun así falta área, lo advierte en vez de entregar un mapa incompleto en silencio.
+- **Filtrar imágenes** por zona, fechas y nubes, y elegir la mejor escena (o unir los tiles de una misma fecha si tu área cae entre dos).
+- **Recortar al área de interés (AOI) dentro de GEE**, antes de procesar: no hace falta volver a recortar en QGIS, ArcGIS Pro ni ENVI.
+- **Reproyectar según tu workspace:** WGS84, el EPSG UTM de tu workspace (para medir áreas y distancias) o el EPSG que indiques.
+- **Varios sensores:** Sentinel-2, Landsat 8/9, Sentinel-1 (radar), MODIS, y **cualquier imagen o colección del catálogo de GEE** (o tuya) con `asset:<id>`.
+- **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) o bandas a elegir; RGB en 8 bits.
+- **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999` en índices y `0` en RGB, nunca ceros falsos.
+- **Código propio** (`gee_run_code`) para lo que no cubren las herramientas estándar: umbrales, SAR, clasificación, vectorizado y áreas.
+- **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
+- **Solo resultados:** GEE no tiene capas temporales, así que se descarga únicamente el producto final (`.tif` y/o vector) a `<workspace>/outputs/gee/`.
 
-Puedes forzar un criterio con `cloud_scope`: `auto` (por defecto, lo anterior), `tile` o `aoi`. Cuando eliges una escena
-concreta (`scene_ids`) o la mejor (`best_scene`), esa elección manda sobre el límite de nubes.
-
-**Qué recibes.**
-
-- **Recortado al AOI dentro de GEE**, antes de procesar: no hay que volver a recortar en QGIS, ArcGIS Pro ni ENVI. Fuera del
-  polígono y bajo nubes el valor es nodata (`-9999` en índices, `0` en RGB), nunca ceros falsos.
-- **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) en `float32`, o bandas a elegir; **RGB en 8 bits**
-  (`as_uint8`), cuatro veces más liviano y listo para mostrar.
-- **CRS a tu medida:** vacío = WGS84, `workspace` = el EPSG UTM de tu workspace (para medir áreas y distancias) o un
-  `EPSG:xxxxx` explícito.
-- **Guardado en el workspace**, en `<workspace>/outputs/gee/`, con el sensor, el índice, la fecha y el tile en el nombre.
-- **Sensores:** Sentinel-2, Landsat 8/9, MODIS (índices de vegetación), Sentinel-1 y tus propios assets.
-
-**Herramientas.** `gee_status` (estado y AOI del workspace) · `gee_search` (escenas) · `gee_preview` (ver el resultado en
-el mapa del panel web antes de descargar) · `gee_composite` (descarga) · `gee_timeseries` (serie por fecha, una fila por
-día) · `gee_validate_output` (comprueba CRS, nodata y qué % de píxeles válidos hay dentro y fuera del AOI) ·
-`gee_script` y `gee_list_recipes` (el código equivalente, en JavaScript para el Code Editor o en Python) ·
-`gee_list_assets` · `gee_task_status` y `gee_download_export` · y, para gestionar tu cuenta, `gee_upload_asset`,
-`gee_delete_asset`, `gee_list_code_editor_scripts` y `gee_push_script` (ver
-[Earth Engine: tu cuenta desde AtlasGeo](#earth-engine-tu-cuenta-desde-atlasgeo)).
-
-**Resultados grandes.** La descarga directa de Google admite hasta 48 MiB; si no cabe, AtlasGeo te dice qué `scale`
-usar o exporta a tu **Google Drive** (`to_drive`). Esa exportación sigue corriendo en Google aunque termine la
-conversación: su estado se ve en el panel web (Google Earth Engine → Exportaciones) y, cuando está `COMPLETED`,
-`gee_download_export` la baja al workspace.
-
-**Reproducible.** De cada ejecución se guarda solo su **código** (nunca los resultados) como receta reutilizable. Si
-eliges escenas concretas, el código generado reproduce esas mismas imágenes.
-
-> **A tener en cuenta:** `gee_timeseries` promedia los tiles de un mismo día y usa una resolución más gruesa por defecto
-> (10× la nativa) para responder rápido; revisa los valores atípicos, pueden ser nubes que la máscara no atrapó.
-
-### Earth Engine: tu cuenta desde AtlasGeo
-
-AtlasGeo se conecta a tu cuenta de Google y te deja gestionar desde el panel web (Datos → Earth Engine), o pidiéndoselo al LLM:
+**Exportar y sincronizar con tu cuenta**
 
 | Qué | Cómo |
 |---|---|
-| **Conectar** | ⚙ *Conexión*: tu cuenta de Google, tu proyecto y (opcional) tu repositorio del Code Editor. |
-| **Assets** | Lista tus assets, los ve en el mapa con un clic, sube vectores (`.geojson`, `.shp`, `.gpkg`, `.kml`, `.csv`) y GeoTIFF, y los elimina. |
-| **Scripts** | Guarda JS y Python en tu perfil y sube scripts JS a tu Code Editor (carpeta `atlasgeo/`). |
+| **Resultados grandes** | La descarga directa admite hasta 48 MiB. Si no cabe, se exporta a tu **Google Drive** (`to_drive`); la tarea sigue en Google aunque cierres la conversación y se ve en el panel (*Google Earth Engine → Exportaciones*). |
+| **Assets** | Lista tus assets, los ve en el mapa, sube vectores (`.geojson`, `.shp`, `.gpkg`, `.kml`, `.csv`) y GeoTIFF (este último necesita un *bucket* de Cloud Storage tuyo), y los elimina. Nunca sobrescribe. |
+| **Scripts** | Guarda JS y Python en tu perfil; **importa** los de tu Code Editor y **exporta** (sube) los JS a su carpeta `atlasgeo/`. Nunca sobrescribe sin confirmación. |
 | **Tareas y Drive** | Estado de exportaciones, subidas de assets y de scripts, y los archivos que llegaron a tu Drive. |
 
-- El asset que ves en el mapa es el **activo para el LLM**. Hace falta elegir un workspace.
-- **Nunca sobrescribe** un asset ni un script existente.
-- Un GeoTIFF necesita un *bucket* de Cloud Storage tuyo. Un vector de más de ~8 MB se rechaza.
-- Los scripts del Code Editor se manejan por git (Google no tiene API para ellos), con tu misma sesión de Earth Engine.
+#### Conectar con tu cuenta
 
-Herramientas nuevas: `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) ·
-`gee_list_code_editor_scripts` · `gee_push_script`.
+1. En el panel web: *Datos → Earth Engine → ⚙ Conexión → Conectar con Google* (o `atlasgeo gee login`).
+2. Indica tu **proyecto de Google Cloud** con la API de Earth Engine habilitada (`atlasgeo gee project <id>` y `atlasgeo gee verify`).
+3. Elige un **workspace**: cada uno conserva su propia AOI y su asset activo, así que no se mezclan entre proyectos.
+
+La **API de Python** (`earthengine-api`) viene instalada por defecto y es la que se usa si no eliges otra cosa. Para ejecutar **JavaScript** del Code Editor desde AtlasGeo hace falta [Node.js](https://nodejs.org) y el cliente oficial: `atlasgeo gee install-js` (o el botón *Instalar cliente JS* del panel).
+
+#### Vincular un repositorio del Code Editor (paso a paso)
+
+1. Abre [code.earthengine.google.com](https://code.earthengine.google.com) → pestaña **Scripts** → **New → Repository** y ponle un nombre (por ejemplo `AtlasGeo`). Anota su ruta: `users/<tu_usuario>/<repositorio>`.
+2. En AtlasGeo: *⚙ Conexión → Repositorio* → pega la ruta (o el enlace `accept_repo` que te da el Code Editor) → **Guardar repositorio**.
+3. Para **exportar**: en la tarjeta *Editor* pulsa **Subir al Code Editor** (o pídeselo al LLM con `gee_push_script`; basta el `script_id` de uno ya guardado). Recarga la pestaña Scripts del Code Editor para verlo.
+4. Para **importar**: el panel lista los scripts de tu repositorio y los abre en el editor (`gee_list_code_editor_scripts`).
+
+Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesión de Earth Engine; AtlasGeo solo escribe en su carpeta `atlasgeo/` y no toca el resto del repo.
+
+**Herramientas:** `gee_status` · `gee_search` · `gee_preview` · `gee_composite` · `gee_timeseries` · `gee_run_code` · `gee_validate_output` · `gee_script` / `gee_list_recipes` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
+
+> **A tener en cuenta:** `gee_timeseries` promedia los tiles de un mismo día y usa una resolución más gruesa por defecto (10× la nativa); revisa los valores atípicos, pueden ser nubes que la máscara no atrapó.
 
 ### LiDAR: dos formas de obtener el suelo
 
@@ -312,7 +292,7 @@ atlasgeo postgis add|list|remove|enable    # conexiones PostGIS (enable instala 
 atlasgeo migrate <origen> <destino> [--tablas T] [--esquema E]   # migra una BD espacial a una conexión PostGIS
 atlasgeo supabase status|connect|test|disconnect
 atlasgeo mcp list|connect|disconnect|connections    # MCPs de terceros (p. ej. Supabase oficial)
-atlasgeo gee status|login|project|verify|logout     # Google Earth Engine
+atlasgeo gee status|login|project|verify|logout|install-js     # Google Earth Engine
 atlasgeo ingest <archivos> [--destino auto|docs|skill] [--nombre X]   # Word/PDF/Excel/PPT/HTML → Markdown, sin LLM
 ```
 </details>

@@ -61,7 +61,10 @@ PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
-# indice -> bandas necesarias (la formula esta en el servidor y en el generador de codigo).
+# indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_expr` (generador de codigo) y
+# `_index_image` del servidor usan estos mismos pares y constantes; no repitas una formula en otro sitio.
+SAVI_L = 0.5                                                # factor de ajuste de suelo
+EVI_G, EVI_C1, EVI_C2, EVI_L = 2.5, 6, 7.5, 1               # coeficientes estandar de EVI
 INDICES: dict[str, tuple[str, ...]] = {
     "ndvi": ("nir", "red"), "ndwi": ("green", "nir"), "mndwi": ("green", "swir"), "ndmi": ("nir", "swir"),
     "nbr": ("nir", "swir2"), "savi": ("nir", "red"), "evi": ("nir", "red", "blue"),
@@ -261,16 +264,20 @@ def _js(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-_JS_INDEX = {
-    "ndvi": "img.normalizedDifference(['nir', 'red']).rename('ndvi')",
-    "ndwi": "img.normalizedDifference(['green', 'nir']).rename('ndwi')",
-    "mndwi": "img.normalizedDifference(['green', 'swir']).rename('mndwi')",
-    "ndmi": "img.normalizedDifference(['nir', 'swir']).rename('ndmi')",
-    "nbr": "img.normalizedDifference(['nir', 'swir2']).rename('nbr')",
-    "savi": "img.select('nir').subtract(img.select('red')).divide(img.select('nir').add(img.select('red')).add(0.5)).multiply(1.5).rename('savi')",
-    "evi": ("img.select('nir').subtract(img.select('red')).multiply(2.5).divide("
-            "img.select('nir').add(img.select('red').multiply(6)).subtract(img.select('blue').multiply(7.5)).add(1)).rename('evi')"),
-}
+def index_expr(name: str) -> str:
+    """Expresion del indice sobre `img`. La sintaxis es valida tanto en JavaScript como en Python (las dos
+    APIs de Earth Engine comparten los nombres de metodo), asi que el generador de js y de py la comparten."""
+    if name not in INDICES:
+        raise ValueError(f"indice no soportado: {name}")
+    if name == "savi":
+        return (f"img.select('nir').subtract(img.select('red')).divide(img.select('nir').add(img.select('red'))"
+                f".add({SAVI_L})).multiply({1 + SAVI_L}).rename('savi')")
+    if name == "evi":
+        return (f"img.select('nir').subtract(img.select('red')).multiply({EVI_G}).divide(img.select('nir')"
+                f".add(img.select('red').multiply({EVI_C1})).subtract(img.select('blue').multiply({EVI_C2}))"
+                f".add({EVI_L})).rename('evi')")
+    a, c = INDICES[name]
+    return f"img.normalizedDifference(['{a}', '{c}']).rename('{name}')"
 
 
 PARAMS_START_JS = "// ---- PARAMETROS: cambia solo esto para otra zona, fechas o escala ----"
@@ -365,7 +372,7 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
     L += ["  return img;", "}", ""]
     L.append("var prepared = col.map(prep);")
     if v["index"]:
-        L += ["prepared = prepared.map(function (img) {", f"  return {_JS_INDEX[v['index']]};", "});"]
+        L += ["prepared = prepared.map(function (img) {", f"  return {index_expr(v['index'])};", "});"]
     L.append(f"var result = prepared.{v['reducer']}().select({_js(v['out_bands'])}).clip(region);")
     vis = default_vis(v["sensor"], v["index"], v["out_bands"])
     L += ["", "Map.centerObject(region, 11);",
@@ -426,7 +433,7 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
             L.append(f"    img = img.multiply({p['scale']}).add({p['offset']})")
     L += ["    return img", "", "", "prepared = col.map(prep)"]
     if v["index"]:
-        expr = _JS_INDEX[v["index"]]
+        expr = index_expr(v["index"])
         L += ["", "", "def add_index(img):", f"    return {expr}", "", "", "prepared = prepared.map(add_index)"]
     L += [f"result = prepared.{v['reducer']}().select({v['out_bands']!r}).clip(region)", "",
           "# Descarga directa (hasta ~32 MB) o exportacion a Drive:",
@@ -556,6 +563,79 @@ def save_script(name: str, lang: str, code: str, *, description: str = "Script G
     return {"name": p.stem, "lang": p.suffix[1:], "path": str(p)}
 
 
+def save_run_code(code: str, lang: str, *, workspace: str = "", description: str = "") -> dict[str, Any]:
+    """Guarda el codigo que `gee_run_code` va a ejecutar, ANTES de ejecutarlo, para que aparezca en el
+    editor de la WebUI al instante. Mismo codigo ya guardado = no se duplica: se reutiliza y se 'toca'
+    (mtime) para que vuelva a salir arriba. Nunca lanza: devuelve {} si no se pudo guardar."""
+    from atlasgeo_ai.tools import script_registry
+
+    try:
+        lg = "js" if str(lang).lower() in ("js", "javascript") else "py"
+        text = (code or "").strip()
+        if not text or len(code.encode("utf-8")) > MAX_SCRIPT_BYTES:
+            return {}
+        d = scripts_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        dup = script_registry.find_duplicate(code, d)     # el hash ignora la cabecera de contrato
+        if dup:
+            p = d / f"{dup}.{lg}"
+            if not p.is_file():
+                p = next((q for q in (d / f"{dup}.js", d / f"{dup}.py") if q.is_file()), p)
+            if p.is_file():
+                p.touch()
+                return {"name": p.stem, "lang": p.suffix[1:], "path": str(p), "reused": True}
+        desc = description or "Codigo propio ejecutado con gee_run_code (calculo en Google Earth Engine)"
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        name, n = slug(f"gee_run_{workspace or 'codigo'}_{stamp}"), 2
+        while (d / f"{name}.js").exists() or (d / f"{name}.py").exists():     # nunca pisar un script visible
+            name, n = slug(f"gee_run_{workspace or 'codigo'}_{stamp}_{n}"), n + 1
+        return save_script(name, lg, code, description=desc)
+    except Exception:  # noqa: BLE001 - guardar no debe impedir ejecutar
+        return {}
+
+
+def update_run_code(script_id: str, code: str, lang: str = "", *, description: str = "") -> dict[str, Any]:
+    """EDITA en su sitio el script `script_id` con `code` (o lo crea con ese nombre si no existe), para iterar
+    un analisis sobre UN solo archivo, como en el Code Editor. Sin `lang` conserva el del archivo existente.
+    Nunca lanza: devuelve {} si no se pudo guardar."""
+    try:
+        sid = slug(str(script_id).strip())
+        want = {"python": "py", "javascript": "js"}.get((lang or "").strip().lower(), (lang or "").strip().lower())
+        if want not in ("py", "js"):
+            try:
+                want = load_saved_code(sid)["lang"]            # conserva el lenguaje del script que se edita
+            except ValueError:
+                want = script_lang() if script_lang() in ("py", "js") else "py"
+        existed = (scripts_dir() / f"{sid}.{want}").is_file()
+        desc = description or "Codigo propio ejecutado con gee_run_code (calculo en Google Earth Engine)"
+        out = save_script(sid, want, code, description=desc)
+        out["updated"] = existed
+        return out
+    except Exception:  # noqa: BLE001 - guardar no debe impedir ejecutar
+        return {}
+
+
+def load_saved_code(script_id: str, lang: str = "") -> dict[str, Any]:
+    """Codigo ya guardado (js o py) por su id, para volver a ejecutarlo sin que el LLM lo reenvie."""
+    sid = slug(str(script_id).strip())
+    want = {"python": "py", "javascript": "js"}.get((lang or "").strip().lower(), (lang or "").strip().lower())
+    order = [want] if want in ("py", "js") else [script_lang() if script_lang() in ("py", "js") else "py"]
+    order += [e for e in ("js", "py") if e not in order]
+    for ext in order:
+        p = scripts_dir() / f"{sid}.{ext}"
+        if p.is_file():
+            return {"name": p.stem, "lang": ext, "code": p.read_text(encoding="utf-8")}
+    raise ValueError(f"no existe el script '{script_id}' (list_generated_scripts(query=...) para ver los guardados)")
+
+
+def touch_saved(name: str, lang: str) -> dict[str, Any]:
+    p = scripts_dir() / f"{name}.{lang}"
+    if not p.is_file():
+        return {}
+    p.touch()                                                  # vuelve a salir arriba en el editor
+    return {"name": p.stem, "lang": lang, "path": str(p), "reused": True}
+
+
 def list_scripts() -> list[dict[str, Any]]:
     d = scripts_dir()
     if not d.is_dir():
@@ -662,18 +742,6 @@ def load_recipe(name: str) -> dict[str, Any]:
     if not found:
         raise ValueError(f"no existe el codigo guardado '{name}'")
     return out
-
-
-def delete_recipe(name: str) -> bool:
-    ok = False
-    for ext in ("js", "py"):
-        p = scripts_dir() / f"{slug(name)}.{ext}"
-        if p.is_file():
-            p.unlink()
-            ok = True
-    if ok:
-        _refresh_graph()
-    return ok
 
 
 # ------------------------------------------------------------------------------

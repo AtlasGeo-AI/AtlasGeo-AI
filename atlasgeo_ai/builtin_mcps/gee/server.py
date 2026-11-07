@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import math
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -31,7 +33,7 @@ from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
-from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports, gee_recipes
+from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports, gee_recipes, gee_runner
 from atlasgeo_ai.tools.gee_recipes import (
     ASSET_PREFIX,
     INDICES,
@@ -48,7 +50,6 @@ mcp = FastMCP("GEE-Server")
 
 # Limite REAL de GEE para descarga directa: 48 MiB por peticion (50331648 B), rejilla maxima 10000. La peticion pesa
 # ~15-20 % mas que los pixeles crudos, asi que el estimador (que cuenta pixeles x bandas x bytes) usa 40 MiB.
-REQUEST_LIMIT_BYTES = 48 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
 MAX_GRID = 10000
 COVERAGE_TOL_PCT = 1.0  # tolerancia de AOI sin cubrir por la(s) escena(s) elegida(s)
@@ -182,12 +183,50 @@ def _preset(sensor: str) -> tuple[dict[str, Any] | None, str | None]:
     return p, None
 
 
+_EE_ASSET_RE = re.compile(r"^(projects/[A-Za-z0-9_\-]+/assets/|projects/earthengine-legacy/assets/users/|users/)[A-Za-z0-9_\-./]+$")
+MAX_ASSET_REGION_FEATURES = 2000
+
+
+def _is_ee_asset_id(region: Any) -> bool:
+    """`region` es el ID de una tabla de GEE (no un archivo local ni un GeoJSON en texto)."""
+    txt = str(region or "").strip()
+    return bool(_EE_ASSET_RE.match(txt)) and not Path(txt).expanduser().exists()
+
+
+def _region_from_asset(asset_id: str, region_filter: str = "") -> dict[str, Any]:
+    """AOI desde un FeatureCollection de tu cuenta de GEE: se leen sus poligonos (con `region_filter` como en
+    un archivo local) y pasan por el mismo load_region (WGS84, union, simplificado)."""
+    ee, err = _get_ee()
+    if err:
+        raise ValueError(err)
+    try:
+        fc = ee.FeatureCollection(asset_id)
+        data = fc.limit(MAX_ASSET_REGION_FEATURES).getInfo() or {}
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"no pude leer el asset '{asset_id}': {gee_auth._explain(str(exc))}") from exc
+    feats = [f for f in (data.get("features") or []) if f.get("geometry")]
+    needle = (region_filter or "").strip().lower()
+    if needle:
+        feats = [f for f in feats if any(needle in str(v).lower() for v in (f.get("properties") or {}).values())]
+        if not feats:
+            raise ValueError(f"ningun poligono del asset contiene '{region_filter}'")
+    if not feats:
+        raise ValueError(f"el asset '{asset_id}' no tiene geometrias (¿es una tabla de poligonos?)")
+    info = gee_recipes.load_region(json.dumps({"type": "FeatureCollection", "features": feats}))
+    info["name"] = asset_id.rsplit("/", 1)[-1]
+    info["source"] = asset_id
+    return info
+
+
 def _resolve_region(
     bbox: Any, region: str, region_filter: str
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Region de trabajo: poligono de un archivo (`region`) o rectangulo (`bbox`)."""
+    """Region de trabajo: poligono de un archivo local, un asset de GEE (`projects/.../assets/...`,
+    `users/...`) o un rectangulo (`bbox`)."""
     if region and str(region).strip():
         try:
+            if _is_ee_asset_id(region):
+                return _region_from_asset(str(region).strip(), region_filter), None
             r = gee_recipes.load_region(str(region), region_filter)
         except Exception as exc:  # noqa: BLE001
             return None, f"Region no valida: {exc}"
@@ -436,14 +475,15 @@ def _index_image(ee: Any, img: Any, name: str) -> Any:
         return (
             b("nir")
             .subtract(b("red"))
-            .divide(b("nir").add(b("red")).add(0.5))
-            .multiply(1.5)
+            .divide(b("nir").add(b("red")).add(gee_recipes.SAVI_L))
+            .multiply(1 + gee_recipes.SAVI_L)
             .rename("savi")
         )
     if name == "evi":
-        num = b("nir").subtract(b("red")).multiply(2.5)
+        num = b("nir").subtract(b("red")).multiply(gee_recipes.EVI_G)
         den = (
-            b("nir").add(b("red").multiply(6)).subtract(b("blue").multiply(7.5)).add(1)
+            b("nir").add(b("red").multiply(gee_recipes.EVI_C1))
+            .subtract(b("blue").multiply(gee_recipes.EVI_C2)).add(gee_recipes.EVI_L)
         )
         return num.divide(den).rename("evi")
     raise ValueError(f"indice no soportado: {name}")
@@ -857,7 +897,7 @@ async def gee_search(
     """Cuenta y lista las escenas disponibles (fecha y % de nubes) en GEE para un area y un periodo.
 
     `sensor`: sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. Area: `bbox`
-    en lon/lat WGS84, o `region` = ruta de un archivo de poligonos (con `region_filter` para elegir uno,
+    en lon/lat WGS84, o `region` = ruta de un archivo de poligonos O el ID de una tabla de tu GEE (projects/<proyecto>/assets/<AOI>) (con `region_filter` para elegir uno,
     p. ej. el distrito). `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING. `cloud_scope`: 'auto' (por
     defecto) filtra por las nubes de la escena ENTERA y, si asi no queda ninguna, reintenta con las nubes SOBRE tu
     area; 'tile' solo las de la escena; 'aoi' filtra y reporta (`aoi_cloud`) las nubes sobre tu area, util con AOIs
@@ -962,19 +1002,6 @@ def _write_atomic(path: str, data: bytes) -> str:
         except OSError:
             pass
         raise
-
-
-def _set_nodata(path: str, value: float = NODATA) -> bool:
-    """Etiqueta `nodata` en el GeoTIFF ya descargado (rasterio, en modo actualizacion). False si no se pudo."""
-    try:
-        import rasterio
-
-        with rasterio.open(path, "r+") as ds:
-            ds.nodata = value
-        return True
-    except Exception as exc:  # noqa: BLE001 - sin rasterio el tif sirve igual, solo sin la etiqueta
-        log.warning(f"[gee] no se pudo marcar nodata en {path}: {exc}")
-        return False
 
 
 def _finalize_tif(path: str, nodata: float, epsg: int | None) -> bool:
@@ -1727,6 +1754,8 @@ def _script_impl(
     lang = (lang or "").strip().lower()
     if lang and lang not in ("py", "js", "both", "python", "javascript", "ambos"):
         return {"error": "lang debe ser py, js o both."}
+    if gee_recipes.script_lang() in ("py", "js"):      # la eleccion del usuario en la WebUI manda sobre el LLM
+        lang = gee_recipes.script_lang()
     index = _default_index(p, index, bands)
     _, err = _bands_for(p, index, bands)
     if err:
@@ -1805,6 +1834,231 @@ async def gee_script(
     )
 
 
+def _access_token(ee: Any) -> str:
+    """Token de acceso vigente de la sesion de Google ya iniciada (para el cliente JS de Node)."""
+    creds = getattr(ee.data, "_credentials", None)
+    if creds is None:
+        creds = ee.data.get_persistent_credentials()
+    if not getattr(creds, "valid", False):
+        from google.auth.transport.requests import Request  # type: ignore
+
+        creds.refresh(Request())
+    return str(creds.token or "")
+
+
+_TABLE_FORMATS = frozenset({"geojson", "csv", "kml", "shp", "gpkg"})
+
+
+def _geojson_to_gpkg_bytes(data: bytes, layer: str) -> bytes:
+    """GEE no exporta GPKG: se baja GeoJSON y se convierte aqui (un solo GeoPackage final)."""
+    import tempfile
+
+    import geopandas as gpd
+
+    gdf = gpd.read_file(io.BytesIO(data))
+    if gdf.crs is None:
+        gdf = gdf.set_crs(4326)
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "t.gpkg"
+        gdf.to_file(tmp, driver="GPKG", layer=(layer or "capa")[:60])
+        return tmp.read_bytes()
+
+
+def _run_code_impl(
+    code: str,
+    lang: str,
+    bbox: list[float] | None,
+    region: str,
+    region_filter: str,
+    timeout: float,
+    workspace: str,
+    script_id: str = "",
+    params: dict[str, Any] | None = None,
+    edit: bool = False,
+    save: bool = True,
+) -> dict[str, Any]:
+    reused_id = ""
+    edit_id = ""
+    if params is not None and not isinstance(params, dict):
+        return {"error": "params debe ser un objeto {nombre: valor}."}
+    if str(script_id or "").strip() and str(code or "").strip():
+        try:
+            gee_recipes.load_saved_code(str(script_id).strip())
+            exists = True
+        except ValueError:
+            exists = False
+        if exists and not edit:
+            return {"error": "pasa `code` o `script_id`, no los dos. Para cambiar fechas, nubes, umbrales, etc. "
+                             "reutiliza el script con `params` (el codigo lee PARAMS). Solo si el PROCESO tiene un "
+                             "error, repite con edit=true para sobrescribirlo."}
+        edit_id = str(script_id).strip()       # edit=true: corrige ese script (o lo crea con ese nombre)
+        if not str(lang or "").strip():
+            try:
+                lang = gee_recipes.load_saved_code(edit_id)["lang"]    # conserva el lenguaje del script editado
+            except ValueError:
+                pass
+    elif str(script_id or "").strip():
+        try:
+            saved = gee_recipes.load_saved_code(script_id, lang)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        code, lang, reused_id = saved["code"], saved["lang"], saved["name"]
+    if not str(code or "").strip():
+        return {"error": "code vacio."}
+    lang = (lang or "").strip().lower() or gee_recipes.script_lang()
+    lang = {"python": "py", "javascript": "js", "both": "py", "ambos": "py"}.get(lang, lang)
+    if lang not in ("py", "js"):
+        return {"error": "lang debe ser py o js."}
+    pref = gee_recipes.script_lang()
+    if pref in ("py", "js") and lang != pref:           # no se traduce: el LLM debe escribirlo en el lenguaje elegido
+        names = {"py": "Python", "js": "JavaScript"}
+        return {"error": f"El usuario eligio {names[pref]} en la WebUI (Google Earth Engine > Codigo) y es obligatorio "
+                         f"respetarlo: escribe el codigo en {names[pref]} (lang='{pref}' o sin lang). No lo cambies a {names[lang]}.",
+                "required_lang": pref}
+    ee, err = _get_ee()
+    if err:
+        return {"error": err}
+
+    r = None
+    if (region and str(region).strip()) or bbox:
+        r, err = _resolve_region(bbox, region, region_filter)
+        if err:
+            return {"error": err}
+    target = _workspace_target(region, workspace)
+    if target is None:
+        return {
+            "error": "Hace falta un workspace activo para guardar resultados (workspace_select o workspace_create)."
+        }
+    ws_name, ws_root = target
+    out_dir = ws_root / "outputs" / "gee"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    timeout = gee_runner.clamp_timeout(timeout)
+    # Se guarda ANTES de ejecutar: el editor de la WebUI lo muestra al momento, no al terminar el calculo.
+    if not save and not (edit_id or reused_id):
+        saved_script = {}                       # exploracion: se ejecuta sin dejar un archivo mas
+    elif edit_id:
+        saved_script = gee_recipes.update_run_code(edit_id, code, lang)
+    elif reused_id:
+        saved_script = gee_recipes.touch_saved(reused_id, lang)
+    else:
+        saved_script = gee_recipes.save_run_code(code, lang, workspace=ws_name)
+
+    def _inside(name: str) -> str:
+        p = (out_dir / Path(str(name)).name).resolve()  # solo el nombre: nunca fuera de outputs/gee
+        return str(p)
+
+    if lang == "js":
+        try:
+            token = _access_token(ee)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"No se pudo obtener el token de Google: {gee_auth._explain(str(exc))}"}
+        res = gee_runner.run_js(
+            code,
+            access_token=token,
+            project=str(gee_auth.status().get("project") or ""),
+            timeout=timeout,
+            aoi_geojson=(r or {}).get("geometry"),
+            output_dir=str(out_dir),
+            params=params or {},
+        )
+    else:
+
+        def download_image(image: Any, filename: str, scale: float = 30.0, region: Any = None, crs: str = "") -> dict[str, Any]:
+            geom = region if region is not None else (_geom(ee, r["geometry"]) if r else None)
+            if geom is None:
+                raise ValueError("download_image necesita una region (AOI) o region=ee.Geometry")
+            params: dict[str, Any] = {"scale": float(scale), "region": geom, "format": "GEO_TIFF", "filePerBand": False}
+            if crs:
+                params["crs"] = crs
+            return _download(image.getDownloadURL(params), _inside(filename if str(filename).lower().endswith((".tif", ".tiff")) else f"{filename}.tif"))
+
+        def download_table(fc: Any, filename: str, fmt: str = "GeoJSON") -> dict[str, Any]:
+            f = str(fmt).lower()
+            if f not in _TABLE_FORMATS:        # falla ANTES de descargar, no despues de todo el calculo
+                raise ValueError(f"fmt '{fmt}' no soportado. Validos: {', '.join(sorted(_TABLE_FORMATS))} (GPKG se convierte localmente).")
+            ext = {"geojson": ".geojson", "csv": ".csv", "kml": ".kml", "shp": ".zip", "gpkg": ".gpkg"}[f]
+            name = filename if "." in Path(str(filename)).name else f"{filename}{ext}"
+            path = _inside(name)
+            data = _fetch(fc.getDownloadURL(filetype="geojson" if f == "gpkg" else f))
+            if f == "gpkg":
+                data = _geojson_to_gpkg_bytes(data, Path(name).stem)
+            return _saved(_write_atomic(path, data), path)
+
+        ns: dict[str, Any] = {
+            "AOI": _geom(ee, r["geometry"]) if r else None,
+            "OUTPUT_DIR": str(out_dir),
+            "WORKSPACE": ws_name,
+            "PARAMS": dict(params or {}),
+            "download_image": download_image,
+            "download_table": download_table,
+        }
+        res = gee_runner.run_python(ee, code, timeout=timeout, namespace=ns)
+
+    res["lang"] = lang
+    if r and r.get("area_km2") is not None:
+        res["aoi_area_km2"] = r["area_km2"]
+    if saved_script:
+        res["saved_script"] = saved_script
+        res["note_script"] = (
+            f"Tu codigo quedo guardado como '{saved_script['name']}.{saved_script['lang']}' en el editor de "
+            "AtlasGeo (WebUI > Google Earth Engine). No esta en el Code Editor de Google: para eso, gee_push_script."
+        )
+    res["output_dir"] = str(out_dir)
+    produced = sorted(p.name for p in out_dir.iterdir() if p.is_file())[:50]
+    res["files_in_output_dir"] = produced
+    if len(produced) > 2:
+        res["hint_solo_resultados"] = (
+            "Hay varios archivos en outputs/gee: GEE no tiene temporales, asi que descarga SOLO el resultado final "
+            "(un .tif y/o un vector). Si alguno es intermedio, borralo con delete_file."
+        )
+    if res.get("task_ids"):
+        res["note"] = (
+            "Las exportaciones siguen en Google tras este turno: su estado se ve en la WebUI "
+            "(Google Earth Engine > Exportaciones) o con gee_task_status."
+        )
+    return res
+
+
+@mcp.tool()
+async def gee_run_code(
+    code: str = "",
+    lang: str = "",
+    bbox: list[float] | None = None,
+    region: str = "",
+    region_filter: str = "",
+    timeout: float = 600.0,
+    workspace: str = "",
+    script_id: str = "",
+    params: dict[str, Any] | None = None,
+    edit: bool = False,
+    save: bool = True,
+) -> dict[str, Any]:
+    """EJECUTA tu propio codigo de Earth Engine (el calculo corre en los servidores de Google; no hace
+    falta QGIS). `lang`: 'py' (earthengine-api) o 'js' (JavaScript del Code Editor, via Node); vacio = la
+    preferencia del usuario (WebUI → GEE → Código): NO la fijes tu salvo que el usuario lo pida. El codigo se
+    guarda solo en el editor de AtlasGeo ANTES de ejecutarse (ver `saved_script`). UN SCRIPT POR ANALISIS: mete la exploracion (tamano del AOI, n de escenas) al INICIO del
+    mismo script (en Python: `n = col.size().getInfo()` y `raise` si es 0, al inicio, NO en una llamada
+    aparte) y verifica el formato de salida antes de calcular. Para saber cuantas escenas hay SIN escribir codigo
+    usa gee_search (no deja archivos). El area del AOI ya viene en la respuesta (`aoi_area_km2`). REUTILIZAR: si el codigo ya existe (list_generated_scripts, ids `gee_run_*`), pasa
+    `script_id` en vez de `code` (JS o Python, sin reenviar el codigo). Lo que cambia entre corridas (area via
+    `region`/`bbox`, fechas, % de nubes, umbrales, bandas) NO se reescribe: pasalo en `params` ({"date_start":
+    "2025-01-01", "cloud_max": 20}); el codigo lo lee de `PARAMS` (Python: PARAMS.get('cloud_max', 30); JS:
+    PARAMS.cloud_max ?? 30), asi que escribe el script parametrizado desde el principio. El PROCESO no se
+    sobrescribe: solo si tiene un error, `script_id` + `code` + `edit=true` lo corrige en su sitio. Variables ya definidas: `ee`, `AOI` (ee.Geometry de
+    `region`/`bbox`, o None), `OUTPUT_DIR` (<workspace>/outputs/gee). Python ademas: `download_image(img,
+    nombre, scale, region=None)` (GeoTIFF), `download_table(fc, nombre, fmt='GeoJSON'|'GPKG'|'SHP'|'CSV'|'KML')` y `result = ...`
+    para devolver un valor; solo se permiten imports de ee/math/json/re/datetime/numpy... JS: `Map`, `print`,
+    `Export.*` (inicia la tarea y devuelve su task_id) y `ui` son adaptados (Map/ui no hacen nada). Usalo
+    solo cuando gee_composite/gee_timeseries no puedan expresar la logica (umbrales, SAR, clases, vectorizado).
+    SOLO RESULTADOS: GEE no tiene capas temporales locales, asi que TODO el proceso (indices, umbral, mascara,
+    reduceToVectors, areas) va dentro de GEE y descargas UNICAMENTE el producto final (download_image del .tif
+    final y/o download_table del vector final). No descargues pasos intermedios ni vectorices en QGIS lo que
+    puedes vectorizar aqui. Vector grande (>5000 elementos): Export.table a Drive en vez de download_table."""
+    return await asyncio.to_thread(
+        _run_code_impl, code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, edit, save
+    )
+
+
 def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
     ee, err = _get_ee()
     if err:
@@ -1855,8 +2109,19 @@ async def gee_upload_asset(path: str, name: str = "", bucket: str = "") -> dict[
     return await asyncio.to_thread(_upload_asset_impl, path, name, bucket)
 
 
-def _scripts_remote_impl(op: str, path: str, code: str, repo: str, overwrite: bool) -> dict[str, Any]:
+def _scripts_remote_impl(op: str, path: str, code: str, repo: str, overwrite: bool, script_id: str = "") -> dict[str, Any]:
     from atlasgeo_ai.tools import gee_scripts_repo
+
+    if op == "push" and str(script_id or "").strip():
+        if str(code or "").strip():
+            return {"error": "pasa `code` o `script_id`, no los dos."}
+        try:
+            saved = gee_recipes.load_saved_code(script_id, "js")
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if saved["lang"] != "js":
+            return {"error": f"'{saved['name']}' es Python: el Code Editor solo admite JavaScript. Guardalo en JS (gee_script lang='js')."}
+        code, path = saved["code"], path or saved["name"]
 
     ee, err = _get_ee()
     if err:
@@ -1880,12 +2145,13 @@ async def gee_list_code_editor_scripts(repo: str = "", path: str = "") -> dict[s
 
 
 @mcp.tool()
-async def gee_push_script(path: str, code: str, repo: str = "", overwrite: bool = False) -> dict[str, Any]:
+async def gee_push_script(path: str = "", code: str = "", repo: str = "", overwrite: bool = False, script_id: str = "") -> dict[str, Any]:
     """Sube UN script JS al Code Editor de Earth Engine del usuario (commit + push a su repositorio git).
     `path` = nombre o `carpeta/nombre.js`; sin carpeta va a `atlasgeo/`. No sobrescribe un script existente
     salvo `overwrite=true` (pide confirmacion al usuario antes) y nunca toca otros archivos. Para subir el JS
-    que genero gee_script, pasa ese codigo en `code`."""
-    return await asyncio.to_thread(_scripts_remote_impl, "push", path, code, repo, overwrite)
+    que genero gee_script, pasa ese codigo en `code`. Si el script YA esta guardado en AtlasGeo (gee_sentinel1_vv,
+    gee_run_*, ...), pasa solo `script_id` (sin `code`): se lee de disco y `path` queda por defecto igual al id."""
+    return await asyncio.to_thread(_scripts_remote_impl, "push", path, code, repo, overwrite, script_id)
 
 
 def _delete_asset_impl(asset_id: str) -> dict[str, Any]:

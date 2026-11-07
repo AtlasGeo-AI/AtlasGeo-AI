@@ -55,6 +55,16 @@ def cmd_verify(args) -> None:
     _show(gee_auth.status())
 
 
+def cmd_install_js(args) -> None:
+    from atlasgeo_ai.tools import gee_runner
+
+    print("Instalando @google/earthengine con npm (descarga de internet)...")
+    res = gee_runner.install_js_client()
+    if "error" in res:
+        _fail(res)
+    print(res["message"])
+
+
 def cmd_logout(args) -> None:
     res = gee_auth.logout()
     if "error" in res:

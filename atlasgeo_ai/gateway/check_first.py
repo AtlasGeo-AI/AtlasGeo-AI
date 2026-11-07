@@ -20,7 +20,7 @@ import time
 from atlasgeo_ai.gateway import session as _session
 
 # Herramientas que implican escribir/ejecutar codigo propio: ULTIMO recurso.
-GATED_TOOLS = frozenset({"execute_code", "run_idl_code", "validate_script"})
+GATED_TOOLS = frozenset({"execute_code", "run_idl_code", "validate_script", "gee_run_code"})
 
 # Consultas de "que ya existe": al llamarlas se abre la ventana para programar.
 DISCOVERY_TOOLS = frozenset({
@@ -81,6 +81,15 @@ class CheckFirst:
             return None
         if self._last_discovery and (time.monotonic() - self._last_discovery) <= _ttl():
             return None
+        if tool == "gee_run_code":
+            return (
+                "[CHECK-FIRST] Paso de consulta (no es un rechazo definitivo). Haz UNA consulta barata y VUELVE A LLAMAR "
+                "gee_run_code de inmediato: find_tool_for_task(query='<la tarea>') o list_generated_scripts(query='gee ...') "
+                "(si ya hay un script gee_run_*, ejecutalo con gee_run_code(script_id=...) sin reescribirlo; para otro AOI/fechas/nubes/umbrales, gee_run_code(script_id=..., params={...}) sin reescribir; edit=true solo para corregir un error del proceso). "
+                "Si nada lo cubre, gee_run_code ES la herramienta correcta para umbrales (Otsu, dB), SAR, clasificacion, "
+                "vectorizado (reduceToVectors) y areas: NO cambies a QGIS/ENVI por este bloqueo; todo el calculo y el "
+                f"vectorizado se hacen en GEE y se descarga solo el resultado final. (Ventana abierta {int(_ttl() // 60)} min tras consultar.)"
+            )
         return (
             f"[CHECK-FIRST] '{tool}' es el ÚLTIMO recurso: programar solo cuando NO exista una herramienta, skill o script "
             "que resuelva la tarea. Antes consulta (es barato) y usa lo que exista:\n"
@@ -95,6 +104,9 @@ class CheckFirst:
     @staticmethod
     def describe(tool_name: str, description: str) -> str:
         """Antepone el aviso de ultimo recurso a la descripcion de las herramientas de programacion."""
+        if tool_name == "gee_run_code":      # herramienta legitima para umbrales/SAR/vectorizado: aviso corto, no disuasorio
+            tag = "[Consulta antes find_tool_for_task / list_generated_scripts(query='gee'); luego llamala de nuevo] "
+            return description if description.startswith(tag) else tag + (description or "")
         if tool_name in GATED_TOOLS and not description.startswith(_PREFIX):
             return _PREFIX + (description or "")
         return description

@@ -302,7 +302,8 @@ def _cmd_gee(args) -> None:
     from atlasgeo_ai.commands import gee_cmd
 
     {"status": gee_cmd.cmd_status, "login": gee_cmd.cmd_login, "project": gee_cmd.cmd_project,
-     "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout}[args.action](args)
+     "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout,
+     "install-js": gee_cmd.cmd_install_js}[args.action](args)
 
 
 def _cmd_supabase(args) -> None:

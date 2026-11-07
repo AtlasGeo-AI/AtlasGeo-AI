@@ -80,6 +80,10 @@ INSTRUCTIONS = (
     "como INPUT al siguiente paso) y al final escribe los vectores finales con export_layers_to_gpkg, en UN solo "
     "GeoPackage. ArcGIS Pro: workspace 'memory' y al final export_layers_to_gpkg (mismo nombre y parámetros que en "
     "QGIS). RustGIS (lee y escribe .gpkg) y ENVI: objetos de la sesión; los vectores finales, a un solo .gpkg. "
+    "GEE NO tiene temporales locales: todo el calculo (indices, umbrales, SAR, clases, vectorizado con "
+    "reduceToVectors, areas) se queda DENTRO de Earth Engine (gee_run_code) y solo se DESCARGA el resultado final "
+    "(un .tif o un vector); nunca bajes rasters intermedios para vectorizar o calcular en QGIS/ENVI: QGIS solo "
+    "muestra/maqueta lo ya descargado. "
     "Nunca borres datos que "
     "trajo el usuario; si pide conservar todo, guárdalo."
 )

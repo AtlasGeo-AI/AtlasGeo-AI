@@ -69,6 +69,21 @@ async def api_gee_login(payload: dict[str, Any]) -> JSONResponse:
     return _reply(await asyncio.to_thread(gee_auth.login, force=bool(payload.get("force"))))
 
 
+@router.get("/api/gee/js")
+async def api_gee_js_status() -> JSONResponse:
+    from atlasgeo_ai.tools import gee_runner
+
+    return JSONResponse(await asyncio.to_thread(gee_runner.js_status))
+
+
+@router.post("/api/gee/install-js")
+async def api_gee_install_js() -> JSONResponse:
+    """Instala el cliente JS (@google/earthengine) con npm; solo si el usuario lo pide."""
+    from atlasgeo_ai.tools import gee_runner
+
+    return _reply(await asyncio.to_thread(gee_runner.install_js_client))
+
+
 @router.post("/api/gee/project")
 async def api_gee_project(payload: dict[str, Any]) -> JSONResponse:
     from atlasgeo_ai.tools import gee_auth

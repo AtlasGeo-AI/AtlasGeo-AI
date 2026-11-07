@@ -150,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="claude: .claude/agents del repo (project) o ~/.claude/agents (user)")
     ex_inst.add_argument("--only", default=None, help="ids separados por coma")
 
-    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout")
+    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js")
     ge_sub = ge.add_subparsers(dest="action", required=True)
     ge_sub.add_parser("status", help="Estado de la conexion y siguiente paso")
     ge_login = ge_sub.add_parser("login", help="Abre la pagina de Google para iniciar sesion (primera vez)")
@@ -160,6 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     ge_ver = ge_sub.add_parser("verify", help="Comprueba la conexion con los servidores de Earth Engine")
     ge_ver.add_argument("--project", default="", help="ID de proyecto (por defecto el guardado)")
     ge_sub.add_parser("logout", help="Borra la sesion local de Earth Engine")
+    ge_sub.add_parser("install-js", help="Instala el cliente JS (@google/earthengine) para lang='js' (requiere Node)")
 
     sp = sub.add_parser("spatialite", help="Gestiona archivos SpatiaLite/GeoPackage: add/list/remove")
     sp_sub = sp.add_subparsers(dest="action", required=True)

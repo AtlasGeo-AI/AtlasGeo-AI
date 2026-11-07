@@ -146,7 +146,7 @@ def _caller() -> dict[str, str]:
 
 
 # Tools de GEE que dependen del workspace (area/asset activos y carpeta de salida): cada workspace maneja lo suyo.
-_WORKSPACE_TOOLS = {("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export")}
+_WORKSPACE_TOOLS = {("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export"), ("gee", "gee_run_code")}
 
 
 def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:
