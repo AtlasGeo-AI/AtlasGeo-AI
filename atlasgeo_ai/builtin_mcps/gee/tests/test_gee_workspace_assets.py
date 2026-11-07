@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee import server as gs  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_composite, op_search, op_timeseries, regions, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_assets, gee_recipes  # noqa: E402
 
 
@@ -57,7 +57,7 @@ def test_scene_ids_filtra_por_system_index():
     ee.ImageCollection = lambda _id: SimpleNamespace(
         filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col)
     )
-    gs._collection(ee, _p(cloud=None), None, "2026-08-01", "2026-09-01", None, "", ["A", "B"])
+    imagery._collection(ee, _p(cloud=None), None, "2026-08-01", "2026-09-01", None, "", ["A", "B"])
     assert ("filter", ("inList", "system:index", ["A", "B"])) in col.calls
 
 
@@ -67,33 +67,33 @@ def test_best_scene_ordena_por_nubes_y_toma_una():
     ee.ImageCollection = lambda _id: SimpleNamespace(
         filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col)
     )
-    gs._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", None, True)
+    imagery._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", None, True)
     assert ("sort", "CLOUDY_PIXEL_PERCENTAGE", True) in col.calls and ("limit", 1) in col.calls
 
 
 def test_check_scene_ids():
-    assert gs._check_scene_ids(None) == ([], None)
-    assert gs._check_scene_ids("A") == (["A"], None)
-    assert gs._check_scene_ids([" A ", "", "B"]) == (["A", "B"], None)
-    assert gs._check_scene_ids(5)[1]
+    assert inputs._check_scene_ids(None) == ([], None)
+    assert inputs._check_scene_ids("A") == (["A"], None)
+    assert inputs._check_scene_ids([" A ", "", "B"]) == (["A", "B"], None)
+    assert inputs._check_scene_ids(5)[1]
 
 
 def test_serie_una_fila_por_fecha():
-    rows = gs._per_date([("2026-08-14", 0.8), ("2026-08-07", 0.7), ("2026-08-14", 0.6)])
+    rows = op_timeseries._per_date([("2026-08-14", 0.8), ("2026-08-07", 0.7), ("2026-08-14", 0.6)])
     assert [r["date"] for r in rows] == ["2026-08-07", "2026-08-14"]
     assert rows[1] == {"date": "2026-08-14", "value": 0.7, "scenes": 2}
 
 
 def test_salida_por_defecto_en_el_workspace(tmp_path):
     ws = tmp_path / "Prueba2"
-    out = gs._default_output("sentinel2", "ndvi", "2026-08-14", "2026-08-15", ws)
+    out = transfer._default_output("sentinel2", "ndvi", "2026-08-14", "2026-08-15", ws)
     assert Path(out) == ws / "outputs" / "gee" / "sentinel2_ndvi_2026-08-14_2026-08-15.tif"
 
 
 def test_salida_de_una_escena_lleva_su_fecha_y_tile(tmp_path):
     tag = gee_recipes.scene_tag(["20260814T151931_20260814T152144_T18LVR"])
     assert tag == "2026-08-14_T18LVR"
-    out = gs._default_output("sentinel2", "ndvi", "2026-08-01", "2026-08-31", tmp_path, tag)
+    out = transfer._default_output("sentinel2", "ndvi", "2026-08-01", "2026-08-31", tmp_path, tag)
     assert Path(out).name == "sentinel2_ndvi_2026-08-14_T18LVR.tif"
 
 
@@ -114,13 +114,13 @@ def test_codigo_generado_filtra_la_escena():
 
 def test_sin_workspace_no_se_descarga_nada_al_perfil(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(gs, "_workspace_target", lambda *a, **k: None)
+    monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: None)
     bbox = [-75.5, -10.7, -75.3, -10.5]
-    r = gs._composite_impl(bbox, "2026-08-01", "2026-09-01", "sentinel2", "ndvi", None, "median", 22, True, 10,
+    r = op_composite._composite_impl(bbox, "2026-08-01", "2026-09-01", "sentinel2", "ndvi", None, "median", 22, True, 10,
                            "", False, "")
     assert "workspace" in r["error"]
     fuera = str(tmp_path / "suelto" / "x.tif")                        # ruta explicita fuera de todo workspace
-    r = gs._composite_impl(bbox, "2026-08-01", "2026-09-01", "sentinel2", "ndvi", None, "median", 22, True, 10,
+    r = op_composite._composite_impl(bbox, "2026-08-01", "2026-09-01", "sentinel2", "ndvi", None, "median", 22, True, 10,
                            fuera, False, "")
     assert "dentro de un workspace" in r["error"]
     assert not (tmp_path / "home" / "gee").exists()
@@ -134,10 +134,10 @@ def test_workspace_target_usa_el_de_la_sesion_y_nunca_uno_global(tmp_path, monke
     from atlasgeo_ai.tools.config_store import AtlasConfig
 
     monkeypatch.setattr(AtlasConfig, "list_workspaces", lambda self: {"Prueba2": {"path": str(root)}})
-    assert gs._workspace_target(str(aoi)) == ("Prueba2", root)             # sin sesion: el que contiene el AOI
-    assert gs._workspace_target(str(aoi), "Prueba2") == ("Prueba2", root)
-    assert gs._workspace_target("", "no_existe") is None
-    assert gs._workspace_target("") is None                                 # nada global a lo que recurrir
+    assert regions._workspace_target(str(aoi)) == ("Prueba2", root)             # sin sesion: el que contiene el AOI
+    assert regions._workspace_target(str(aoi), "Prueba2") == ("Prueba2", root)
+    assert regions._workspace_target("", "no_existe") is None
+    assert regions._workspace_target("") is None                                 # nada global a lo que recurrir
 
 
 class _Data:
@@ -186,13 +186,13 @@ def test_scene_ids_explicitas_ignoran_el_limite_de_nubes_del_tile():
     ee.ImageCollection = lambda _id: SimpleNamespace(
         filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col)
     )
-    gs._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", ["A"])
+    imagery._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", ["A"])
     assert not any(c[0] == "filter" and c[1][0] == "lt" for c in col.calls)
     col2 = _Col()
     ee.ImageCollection = lambda _id: SimpleNamespace(
         filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col2)
     )
-    gs._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", None)  # sin scene_ids si filtra
+    imagery._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", None)  # sin scene_ids si filtra
     assert ("filter", ("lt", "CLOUDY_PIXEL_PERCENTAGE", 22)) in col2.calls
 
 
@@ -235,10 +235,10 @@ class _SearchCol:
 
 def _fake_search(monkeypatch, tile_feats, aoi_feats):
     seen = []
-    monkeypatch.setattr(gs, "_get_ee", lambda: (SimpleNamespace(), None))
-    monkeypatch.setattr(gs, "_geom", lambda ee, g: g)
-    monkeypatch.setattr(gs, "_collection", lambda *a, **k: _SearchCol(tile_feats))
-    monkeypatch.setattr(gs, "_with_aoi_cloud", lambda ee, p, col, geom, mc: (seen.append("aoi"), _SearchCol(aoi_feats))[1])
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (SimpleNamespace(), None))
+    monkeypatch.setattr(imagery, "_geom", lambda ee, g: g)
+    monkeypatch.setattr(imagery, "_collection", lambda *a, **k: _SearchCol(tile_feats))
+    monkeypatch.setattr(imagery, "_with_aoi_cloud", lambda ee, p, col, geom, mc: (seen.append("aoi"), _SearchCol(aoi_feats))[1])
     return seen
 
 
@@ -248,17 +248,17 @@ _BBOX = [-73.9, -12.5, -73.8, -12.4]
 
 def test_search_auto_reintenta_por_aoi_si_el_tile_no_deja_nada(monkeypatch):
     seen = _fake_search(monkeypatch, [], [_AOI_SCENE])
-    res = gs._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10)
+    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10)
     assert seen == ["aoi"] and res["cloud_scope"] == "aoi" and res["count"] == 1 and "scene_ids" in res["note"]
 
 
 def test_search_tile_explicito_no_reintenta(monkeypatch):
     seen = _fake_search(monkeypatch, [], [_AOI_SCENE])
-    res = gs._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10, cloud_scope="tile")
+    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10, cloud_scope="tile")
     assert seen == [] and res["count"] == 0 and res["cloud_scope"] == "tile"
 
 
 def test_search_auto_con_resultados_del_tile_no_reintenta(monkeypatch):
     seen = _fake_search(monkeypatch, [_AOI_SCENE], [])
-    res = gs._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10)
+    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10)
     assert seen == [] and res["cloud_scope"] == "tile" and res["count"] == 1

@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee import server as gs  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, inputs, op_script, regions, settings, transfer  # noqa: E402
+import os  # noqa: E402
 from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
 
 SPEC = {"sensor": "sentinel2", "date_start": "2024-06-01", "date_end": "2024-09-01", "index": "ndvi",
@@ -37,9 +38,9 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
     monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
-    gs._state["ee"] = None
+    ee_session._state["ee"] = None
     yield
-    gs._state["ee"] = None
+    ee_session._state["ee"] = None
 
 
 # ---- configuracion y contexto corruptos ----------------------------------------------------------------------------
@@ -145,30 +146,30 @@ def test_save_script_traversal_se_neutraliza(tmp_path):
 
 @pytest.mark.parametrize("scale", [float("nan"), float("inf"), -3.0, 0.0, "diez"])
 def test_scale_invalido_cae_a_la_resolucion_nativa(scale):
-    assert gs._scale_or(scale, 10) == 10.0
-    assert gs._scale_or(30, 10) == 30.0
+    assert inputs._scale_or(scale, 10) == 10.0
+    assert inputs._scale_or(30, 10) == 30.0
 
 
 def test_bbox_nan_inf_y_fechas_raras():
     for bb in ([float("nan"), 0, 1, 1], [0, 0, float("inf"), 1], [0, 0, 1], None, "abc", [-181, 0, 0, 1]):
-        assert gs._check_bbox(bb)
-    assert gs._check_dates("2024-01-01", None)
-    assert gs._check_dates("no", "fecha")
-    assert gs._check_dates("2024-05-01", "2024-01-01")
+        assert inputs._check_bbox(bb)
+    assert inputs._check_dates("2024-01-01", None)
+    assert inputs._check_dates("no", "fecha")
+    assert inputs._check_dates("2024-05-01", "2024-01-01")
 
 
 def test_script_con_parametros_extremos_no_revienta():
-    rep = gs._script_impl([-75.5, -10.7, -75.3, -10.5], "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None,
+    rep = op_script._script_impl([-75.5, -10.7, -75.3, -10.5], "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None,
                           "median", float("nan"), True, float("inf"), lang="py")
     assert "error" not in rep, rep
     ast.parse(rep["python"])
-    rep = gs._script_impl([-75.5, -10.7, -75.3, -10.5], "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None,
+    rep = op_script._script_impl([-75.5, -10.7, -75.3, -10.5], "2024-01-01", "2024-02-01", "sentinel2", "ndvi", None,
                           "median); evil(", 20, True, 10)
     assert "error" in rep
 
 
 def test_estimate_download_con_escala_minuscula_no_explota():
-    est = gs.estimate_download([-80, -10, -70, 0], 0.001, 4)
+    est = inputs.estimate_download([-80, -10, -70, 0], 0.001, 4)
     assert est["fits"] is False and est["min_scale_m"] > 0
 
 
@@ -189,10 +190,10 @@ class _Resp:
 
 
 def test_fetch_corta_respuestas_gigantes(monkeypatch):
-    monkeypatch.setattr(gs, "MAX_FETCH_BYTES", 2 * 1024 * 1024)
+    monkeypatch.setattr(settings, "MAX_FETCH_BYTES", 2 * 1024 * 1024)
     with pytest.raises(RuntimeError, match="supera"):
-        gs._fetch("https://x", opener=lambda url, timeout: _Resp(b"0" * (5 * 1024 * 1024)))
-    assert gs._fetch("https://x", opener=lambda url, timeout: _Resp(b"abc")) == b"abc"
+        transfer._fetch("https://x", opener=lambda url, timeout: _Resp(b"0" * (5 * 1024 * 1024)))
+    assert transfer._fetch("https://x", opener=lambda url, timeout: _Resp(b"abc")) == b"abc"
 
 
 def test_zip_bomba_se_rechaza(tmp_path, monkeypatch):
@@ -200,10 +201,10 @@ def test_zip_bomba_se_rechaza(tmp_path, monkeypatch):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("a.tif", b"\0" * (3 * 1024 * 1024))
         zf.writestr("b.tif", b"\0" * (3 * 1024 * 1024))
-    monkeypatch.setattr(gs, "MAX_UNZIPPED_BYTES", 1024 * 1024)
-    monkeypatch.setattr(gs, "_fetch", lambda url, **k: buf.getvalue())
+    monkeypatch.setattr(settings, "MAX_UNZIPPED_BYTES", 1024 * 1024)
+    monkeypatch.setattr(transfer, "_fetch", lambda url, **k: buf.getvalue())
     with pytest.raises(RuntimeError, match="descomprimido"):
-        gs._download("https://x", str(tmp_path / "out.tif"))
+        transfer._download("https://x", str(tmp_path / "out.tif"))
     assert not (tmp_path / "out").exists()
 
 
@@ -212,10 +213,10 @@ def test_zip_con_rutas_con_punto_punto_no_escapa(tmp_path, monkeypatch):
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("../../escape_a.tif", b"AAA")
         zf.writestr("b.tif", b"BBB")
-    monkeypatch.setattr(gs, "_fetch", lambda url, **k: buf.getvalue())
+    monkeypatch.setattr(transfer, "_fetch", lambda url, **k: buf.getvalue())
     sub = tmp_path / "a" / "b"
     sub.mkdir(parents=True)
-    rep = gs._download("https://x", str(sub / "out.tif"))
+    rep = transfer._download("https://x", str(sub / "out.tif"))
     assert "output_dir" in rep
     assert not (tmp_path / "escape_a.tif").exists() and not (tmp_path / "a" / "escape_a.tif").exists()
 
@@ -228,9 +229,9 @@ def test_write_atomic_limpia_part_si_falla(tmp_path, monkeypatch):
     def _boom(a, b):
         raise OSError("bloqueado")
 
-    monkeypatch.setattr(gs.os, "replace", _boom)
+    monkeypatch.setattr(os, "replace", _boom)
     with pytest.raises(OSError):
-        gs._write_atomic(str(destino), b"NUEVO")
+        transfer._write_atomic(str(destino), b"NUEVO")
     monkeypatch.undo()
     assert destino.read_bytes() == b"PREVIO"
     assert not list(tmp_path.glob("*.part"))
@@ -243,22 +244,22 @@ def test_region_geojson_malformado_da_error_no_excepcion():
     for malo in ("{", '{"type": "Feature"}', '{"type": "FeatureCollection"}',
                  '{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": []}}',
                  '{"type": "Feature", "geometry": null}'):
-        r, err = gs._resolve_region(None, malo, "")
+        r, err = regions._resolve_region(None, malo, "")
         assert r is None and err
-    r, err = gs._resolve_region(None, '{"type": "Point", "coordinates": [0, 0]}', "")
+    r, err = regions._resolve_region(None, '{"type": "Point", "coordinates": [0, 0]}', "")
     assert r is None and err
 
 
 def test_region_archivo_inexistente_o_con_punto_punto(tmp_path):
-    r, err = gs._resolve_region(None, str(tmp_path / ".." / "no_existe.geojson"), "")
+    r, err = regions._resolve_region(None, str(tmp_path / ".." / "no_existe.geojson"), "")
     assert r is None and err
 
 
 def test_region_en_utm_o_nan_se_rechaza():
     poly = {"type": "Polygon", "coordinates": [[[450000, 8830000], [460000, 8830000], [460000, 8840000],
                                                    [450000, 8830000]]]}
-    r, err = gs._resolve_region(None, json.dumps({"type": "Feature", "properties": {}, "geometry": poly}), "")
+    r, err = regions._resolve_region(None, json.dumps({"type": "Feature", "properties": {}, "geometry": poly}), "")
     assert r is None and "WGS84" in err
     nan_poly = {"type": "Polygon", "coordinates": [[[0, 0], [float("nan"), 0], [1, 1], [0, 0]]]}
-    r, err = gs._resolve_region(None, json.dumps({"type": "Feature", "properties": {}, "geometry": nan_poly}), "")
+    r, err = regions._resolve_region(None, json.dumps({"type": "Feature", "properties": {}, "geometry": nan_poly}), "")
     assert r is None and err

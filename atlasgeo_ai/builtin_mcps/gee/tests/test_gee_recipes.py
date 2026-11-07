@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 gpd = pytest.importorskip("geopandas")
 shp = pytest.importorskip("shapely.geometry")
 
-from atlasgeo_ai.builtin_mcps.gee import server as gs  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_assets, op_composite, op_preview, op_run_code, op_script, regions, settings, transfer  # noqa: E402
+from atlasgeo_ai.tools import gee_runner  # noqa: E402
 from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
 
 SPEC = {"sensor": "sentinel2", "date_start": "2024-06-01", "date_end": "2024-09-01", "index": "ndvi",
@@ -38,10 +39,10 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
     monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
-    monkeypatch.setattr(gs, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
-    gs._state["ee"] = None
+    monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
+    ee_session._state["ee"] = None
     yield
-    gs._state["ee"] = None
+    ee_session._state["ee"] = None
 
 
 def _distritos(tmp_path, fmt="geojson") -> Path:
@@ -178,8 +179,8 @@ def _ee_con_escenas(monkeypatch, n=4):
     ee = MagicMock()
     col = MagicMock()
     col.size.return_value.getInfo.return_value = n
-    monkeypatch.setattr(gs, "_get_ee", lambda: (ee, None))
-    monkeypatch.setattr(gs, "_collection", lambda *a, **k: col)
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (ee, None))
+    monkeypatch.setattr(imagery, "_collection", lambda *a, **k: col)
     return ee, col
 
 
@@ -189,7 +190,7 @@ def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeyp
     comp.getMapId.return_value = {"tile_fetcher": MagicMock(url_format="https://earthengine.googleapis.com/v1/x/{z}/{x}/{y}")}
     comp.select.return_value.reduceRegion.return_value.getInfo.return_value = {
         "ndvi_mean": 0.61234, "ndvi_min": -0.02, "ndvi_max": 0.93}
-    res = gs._preview_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
+    res = op_preview._preview_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
                            region=str(_distritos(tmp_path)), region_filter="Chontabamba")
     assert res["status"] == "ok" and res["tile_url"].endswith("{z}/{x}/{y}")
     assert res["stats"] == {"mean": 0.6123, "min": -0.02, "max": 0.93} and res["scenes_used"] == 4
@@ -206,8 +207,8 @@ def test_composite_con_region_poligonal_usa_su_bbox_y_guarda_receta(tmp_path, mo
     from atlasgeo_ai.gateway import workspace as gw
 
     gw.add_workspace("tws", str(tmp_path))      # la salida debe estar dentro de un workspace
-    monkeypatch.setattr(gs, "_download", lambda url, path: {"output_path": path, "size_bytes": 10})
-    res = gs._composite_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
+    monkeypatch.setattr(transfer, "_download", lambda url, path: {"output_path": path, "size_bytes": 10})
+    res = op_composite._composite_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
                              str(tmp_path / "o.tif"), False, "", region=str(_distritos(tmp_path)),
                              region_filter="Chontabamba")
     assert res["status"] == "ok" and res["region"]["area_km2"] and res["recipe"]
@@ -216,22 +217,22 @@ def test_composite_con_region_poligonal_usa_su_bbox_y_guarda_receta(tmp_path, mo
 
 
 def test_asset_propio_sin_indices_y_con_bandas(tmp_path, monkeypatch):
-    p, err = gs._preset("asset:projects/mi-proyecto-gee/assets/mi_imagen")
+    p, err = inputs._preset("asset:projects/mi-proyecto-gee/assets/mi_imagen")
     assert err is None and p["kind"] == "custom"
-    assert "no aplican" in gs._bands_for(p, "ndvi", None)[1]
-    assert gs._bands_for(p, "", ["b1", "b2"]) == (["b1", "b2"], None)
-    assert "asset" in gs._preset("asset:")[1]
+    assert "no aplican" in imagery._bands_for(p, "ndvi", None)[1]
+    assert imagery._bands_for(p, "", ["b1", "b2"]) == (["b1", "b2"], None)
+    assert "asset" in inputs._preset("asset:")[1]
 
 
 def test_script_no_necesita_sesion(monkeypatch):
-    res = gs._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
+    res = op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
                           None, "median", 20, True, 0)
     assert "python" in res and "js" not in res and res["recipe"] and "error" not in res
-    res = gs._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
+    res = op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
                           None, "median", 20, True, 0, lang="js")
     assert "js" not in res                                    # la eleccion del usuario (py) manda sobre lang='js'
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
-    res = gs._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
+    res = op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
                           None, "median", 20, True, 0)
     assert "var region" in res["js"] and "python" not in res
     assert gee_recipes.load_recipe(res["recipe"])["js"] and gee_recipes.list_recipes()[0]["langs"] == ["py", "js"]         or gee_recipes.list_recipes()[0]["langs"] == ["js", "py"]
@@ -255,7 +256,7 @@ def test_el_usuario_elige_el_lenguaje_y_se_indexa_sin_repetir(monkeypatch):
 
 
 def test_script_con_fechas_invalidas():
-    assert "error" in gs._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-09-01", "2024-06-01", "sentinel2",
+    assert "error" in op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-09-01", "2024-06-01", "sentinel2",
                                       "ndvi", None, "median", 20, True, 0)
 
 
@@ -383,10 +384,10 @@ def test_gee_run_code_guarda_el_script_antes_de_ejecutar(monkeypatch):
         visto["en_disco"] = [s["name"] for s in gee_recipes.list_scripts()]   # ya guardado mientras corre
         return {"ok": True}
 
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gs, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gs.gee_runner, "run_js", _falso_run)
-    res = gs._run_code_impl("print(1);", "js", None, "", "", 30.0, "")
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", _falso_run)
+    res = op_run_code._run_code_impl("print(1);", "js", None, "", "", 30.0, "")
     assert len(visto["en_disco"]) == 1
     assert res["saved_script"]["name"] == visto["en_disco"][0] and res["lang"] == "js"
 
@@ -453,39 +454,39 @@ def test_gee_run_code_reutiliza_script_guardado_sin_reenviar_codigo(monkeypatch)
         llamado["code"] = code
         return {"ok": True}
 
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gs, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gs.gee_runner, "run_js", _falso_run)
-    res = gs._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"])
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", _falso_run)
+    res = op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"])
     assert "hola" in llamado["code"] and res["lang"] == "js"
     assert res["saved_script"]["reused"] is True and len(gee_recipes.list_scripts()) == 1
-    assert "error" in gs._run_code_impl("", "", None, "", "", 30.0, "", script_id="no_existe")
+    assert "error" in op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id="no_existe")
 
 
 def test_gee_run_code_params_cambian_sin_tocar_el_script(monkeypatch):
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
     guardado = gee_recipes.save_run_code("print(PARAMS.cloud_max);", "js", workspace="ws")
     vistos = []
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gs, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gs.gee_runner, "run_js", lambda code, **kw: vistos.append((code, kw.get("params"))) or {"ok": True})
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: vistos.append((code, kw.get("params"))) or {"ok": True})
     antes = gee_recipes.load_saved_code(guardado["name"])["code"]
-    gs._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params={"cloud_max": 20})
-    gs._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params={"cloud_max": 5})
+    op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params={"cloud_max": 20})
+    op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params={"cloud_max": 5})
     assert [v[1] for v in vistos] == [{"cloud_max": 20}, {"cloud_max": 5}]
     assert gee_recipes.load_saved_code(guardado["name"])["code"] == antes and len(gee_recipes.list_scripts()) == 1
-    assert "error" in gs._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params=[1])
+    assert "error" in op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params=[1])
 
 
 def test_gee_run_code_no_sobrescribe_sin_edit(monkeypatch):
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
     guardado = gee_recipes.save_run_code("print('v1');", "js", workspace="ws")
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gs, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gs.gee_runner, "run_js", lambda code, **kw: {"ok": True})
-    res = gs._run_code_impl("print('v2');", "", None, "", "", 30.0, "", script_id=guardado["name"])
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
+    res = op_run_code._run_code_impl("print('v2');", "", None, "", "", 30.0, "", script_id=guardado["name"])
     assert "params" in res["error"] and "v1" in gee_recipes.load_saved_code(guardado["name"])["code"]
-    res = gs._run_code_impl("print('v2');", "", None, "", "", 30.0, "", script_id=guardado["name"], edit=True)
+    res = op_run_code._run_code_impl("print('v2');", "", None, "", "", 30.0, "", script_id=guardado["name"], edit=True)
     assert res["saved_script"]["updated"] and "v2" in gee_recipes.load_saved_code(guardado["name"])["code"]
     assert len(gee_recipes.list_scripts()) == 1
     assert gee_recipes.update_run_code("otro", "x = 1", "py")["updated"] is False
@@ -496,24 +497,24 @@ def test_gee_push_script_por_script_id(monkeypatch):
 
     gs_js = gee_recipes.save_script("gee_sentinel1_vv", "js", "var a = 1;")
     visto = {}
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
     monkeypatch.setattr(gee_scripts_repo, "push_script", lambda ee, p, c, r, o: visto.update(p=p, c=c) or {"status": "ok"})
-    assert gs._scripts_remote_impl("push", "", "", "", False, script_id=gs_js["name"]) == {"status": "ok"}
+    assert op_assets._scripts_remote_impl("push", "", "", "", False, script_id=gs_js["name"]) == {"status": "ok"}
     assert visto["p"] == "gee_sentinel1_vv" and "var a = 1;" in visto["c"]
-    assert "error" in gs._scripts_remote_impl("push", "", "x", "", False, script_id="gee_sentinel1_vv")
-    assert "error" in gs._scripts_remote_impl("push", "", "", "", False, script_id="no_existe")
+    assert "error" in op_assets._scripts_remote_impl("push", "", "x", "", False, script_id="gee_sentinel1_vv")
+    assert "error" in op_assets._scripts_remote_impl("push", "", "", "", False, script_id="no_existe")
 
 
 def test_gee_run_code_nombre_nuevo_y_exploracion_sin_guardar(monkeypatch):
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gs, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gs.gee_runner, "run_js", lambda code, **kw: {"ok": True})
-    gs._run_code_impl("print(1);", "js", None, "", "", 30.0, "", save=False)
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
+    op_run_code._run_code_impl("print(1);", "js", None, "", "", 30.0, "", save=False)
     assert gee_recipes.list_scripts() == []                            # exploracion: nada en disco
-    r = gs._run_code_impl("print(2);", "js", None, "", "", 30.0, "", script_id="mi_analisis")
+    r = op_run_code._run_code_impl("print(2);", "js", None, "", "", 30.0, "", script_id="mi_analisis")
     assert r["saved_script"]["name"] == "mi_analisis" and r["saved_script"]["updated"] is False
-    assert "error" in gs._run_code_impl("print(3);", "js", None, "", "", 30.0, "", script_id="mi_analisis")
+    assert "error" in op_run_code._run_code_impl("print(3);", "js", None, "", "", 30.0, "", script_id="mi_analisis")
     assert [x["name"] for x in gee_recipes.list_scripts()] == ["mi_analisis"]
 
 
@@ -525,15 +526,15 @@ def test_codigo_distinto_queda_como_archivo_visible_sin_versiones():
 
 
 def test_gee_run_code_respeta_el_lenguaje_elegido_por_el_usuario(monkeypatch):
-    monkeypatch.setattr(gs, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gs, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gs.gee_runner, "run_js", lambda code, **kw: {"ok": True})
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
-    res = gs._run_code_impl("x = 1", "py", None, "", "", 30.0, "")
+    res = op_run_code._run_code_impl("x = 1", "py", None, "", "", 30.0, "")
     assert res["required_lang"] == "js" and "JavaScript" in res["error"] and gee_recipes.list_scripts() == []
-    assert gs._run_code_impl("print(1);", "", None, "", "", 30.0, "")["lang"] == "js"      # sin lang: el del usuario
+    assert op_run_code._run_code_impl("print(1);", "", None, "", "", 30.0, "")["lang"] == "js"      # sin lang: el del usuario
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")
-    assert "error" not in gs._run_code_impl("print(2);", "js", None, "", "", 30.0, "")      # 'both': decide el LLM
+    assert "error" not in op_run_code._run_code_impl("print(2);", "js", None, "", "", 30.0, "")      # 'both': decide el LLM
 
 
 def test_download_table_gpkg_se_convierte_y_formato_invalido_falla_antes():
@@ -543,14 +544,14 @@ def test_download_table_gpkg_se_convierte_y_formato_invalido_falla_antes():
 
     gj = _j.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"a": 1},
         "geometry": {"type": "Point", "coordinates": [-75.0, -10.0]}}]}).encode()
-    raw = gs._geojson_to_gpkg_bytes(gj, "capa")
+    raw = transfer._geojson_to_gpkg_bytes(gj, "capa")
     import os
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "o.gpkg")
         open(p, "wb").write(raw)
         assert len(gpd.read_file(p)) == 1
-    assert "gpkg" in gs._TABLE_FORMATS and "xlsx" not in gs._TABLE_FORMATS
+    assert "gpkg" in settings._TABLE_FORMATS and "xlsx" not in settings._TABLE_FORMATS
 
 
 def test_region_acepta_asset_de_gee_y_sigue_aceptando_archivo_local(monkeypatch, tmp_path):
@@ -559,19 +560,19 @@ def test_region_acepta_asset_de_gee_y_sigue_aceptando_archivo_local(monkeypatch,
     ee.FeatureCollection.return_value.limit.return_value.getInfo.return_value = {"features": [
         {"type": "Feature", "properties": {"nombre": "Shollet"}, "geometry": poly},
         {"type": "Feature", "properties": {"nombre": "Otro"}, "geometry": poly}]}
-    monkeypatch.setattr(gs, "_get_ee", lambda: (ee, None))
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (ee, None))
     asset = "projects/proyecto1-340315/assets/AOI"
-    assert gs._is_ee_asset_id(asset) and gs._is_ee_asset_id("users/yo/aoi")
-    assert not gs._is_ee_asset_id("C:/datos/aoi.geojson") and not gs._is_ee_asset_id("{}") and not gs._is_ee_asset_id("")
-    r, err = gs._resolve_region(None, asset, "")
+    assert regions._is_ee_asset_id(asset) and regions._is_ee_asset_id("users/yo/aoi")
+    assert not regions._is_ee_asset_id("C:/datos/aoi.geojson") and not regions._is_ee_asset_id("{}") and not regions._is_ee_asset_id("")
+    r, err = regions._resolve_region(None, asset, "")
     assert err is None and r["bbox"][0] == -75.5 and r["name"] == "AOI" and r["features"] >= 1
-    r, err = gs._resolve_region(None, asset, "shollet")
+    r, err = regions._resolve_region(None, asset, "shollet")
     assert err is None and r["source"] == asset
-    r, err = gs._resolve_region(None, asset, "noexiste")
+    r, err = regions._resolve_region(None, asset, "noexiste")
     assert r is None and "noexiste" in err
     f = tmp_path / "a.geojson"                              # un archivo local sigue funcionando igual
     f.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": poly}]}))
-    r, err = gs._resolve_region(None, str(f), "")
+    r, err = regions._resolve_region(None, str(f), "")
     assert err is None and r["bbox"][0] == -75.5
 
 
@@ -606,7 +607,7 @@ def test_formula_de_indices_es_unica_entre_servidor_y_generador():
     for name in gee_recipes.INDICES:
         img = Img(bands)
         generado = eval(gee_recipes.index_expr(name), {"img": img})          # noqa: S307 - expresion propia del modulo
-        servidor = gs._index_image(None, img, name)
+        servidor = imagery._index_image(None, img, name)
         assert np.allclose(generado.cur, servidor.cur), name
     with pytest.raises(ValueError):
         gee_recipes.index_expr("nada")
