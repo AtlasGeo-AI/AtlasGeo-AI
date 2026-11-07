@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -131,12 +130,8 @@ def scan_folder_ex(root: Path) -> tuple[dict[str, list[dict[str, Any]]], bool]:
 
 def scan_folder(root: Path) -> dict[str, list[dict[str, Any]]]:
     """Escanea la carpeta (ver scan_folder_ex). Bloqueante: desde codigo async
-    usa `scan_folder_async`."""
+    llamala con `asyncio.to_thread`."""
     return scan_folder_ex(root)[0]
-
-
-async def scan_folder_async(root: Path) -> dict[str, list[dict[str, Any]]]:
-    return await asyncio.to_thread(scan_folder, root)
 
 
 # ---------------------------------------------------------------------------

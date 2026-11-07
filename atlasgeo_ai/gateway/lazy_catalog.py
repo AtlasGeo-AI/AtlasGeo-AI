@@ -25,7 +25,7 @@ META_TOOLS = frozenset({"atlas_servers", "atlas_describe", "atlas_call"})
 # NUNCA ejecutables via atlas_call (asi el cliente las aprueba una a una).
 DANGEROUS_TOOLS = frozenset({
     "execute_code", "run_idl_code", "run_arcpy_tool", "rustgis_run_command", "rustgis_run_tool",
-    "delete_file", "delete_dataset", "remove_layer", "remove_task", "close_arcgis_pro", "db_migrate",
+    "delete_file", "delete_dataset", "remove_layer", "remove_temporary_layers", "remove_task", "close_arcgis_pro", "db_migrate",
     "enable_extension",
     "gee_delete_asset", "gee_run_code",
 })

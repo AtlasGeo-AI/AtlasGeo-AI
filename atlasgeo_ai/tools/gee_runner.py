@@ -110,7 +110,7 @@ def check_python(code: str) -> list[str]:
     return [v.message for v in ast_inspector.inspect(code)]
 
 
-def _limited_import(print_fn: Callable[..., None]) -> Callable[..., Any]:
+def _limited_import() -> Callable[..., Any]:
     real = builtins.__import__
 
     def guarded(name: str, globals_: Any = None, locals_: Any = None, fromlist: Any = (), level: int = 0) -> Any:
@@ -145,7 +145,7 @@ def run_python(
 
     safe_builtins = {k: getattr(builtins, k) for k in dir(builtins) if k not in {"open", "input", "breakpoint", "exec", "eval", "compile", "exit", "quit", "help", "__loader__"}}
     safe_builtins["print"] = _print
-    safe_builtins["__import__"] = _limited_import(_print)
+    safe_builtins["__import__"] = _limited_import()
     ns: dict[str, Any] = {"__builtins__": safe_builtins, "__name__": "gee_run_code", "ee": ee, "print": _print}
     ns.update(namespace or {})
 

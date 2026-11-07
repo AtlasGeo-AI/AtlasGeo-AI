@@ -580,9 +580,10 @@ async def cluster_points_dbscan(
 
 @mcp.tool()
 async def validate_and_fix_geometries(
-    table_name: str, geom_column: str = "geom", schema: str = "public"
+    table_name: str, geom_column: str = "geom", schema: str = "public", confirm_destructive: bool = False
 ) -> str:
-    """Detecta y repara geometrías corruptas con ST_MakeValid."""
+    """Cuenta las geometrias invalidas. REPARARLAS (UPDATE ... ST_MakeValid sobre el dato original) exige
+    confirm_destructive=true, solo tras la confirmacion explicita del usuario: reparar puede cambiar forma y area."""
     await _require_columns(schema, table_name, geom_column)
     t, g = _qualified(schema, table_name), ident(geom_column)
     check_q = f"SELECT COUNT(*) FROM {t} WHERE NOT ST_IsValid({g});"
@@ -591,6 +592,10 @@ async def validate_and_fix_geometries(
     if invalid_count == 0:
         return f"Todas las geometrías en '{table_name}' son válidas."
 
+    if not confirm_destructive:
+        return (f"Hay {invalid_count} geometrias invalidas en '{table_name}'. NO se modifico nada: reparar actualiza el dato "
+                "original (puede cambiar ligeramente forma y area). Pide confirmacion al usuario y repite con "
+                "confirm_destructive=true, o usa ST_MakeValid DENTRO de tus consultas sin tocar la tabla.")
     fix_q = f"UPDATE {t} SET {g} = ST_MakeValid({g}) WHERE NOT ST_IsValid({g});"
     await pg_execute(fix_q, fetch_mode="status")
     return f"Se repararon exitosamente {invalid_count} geometrías en '{table_name}'."
@@ -598,15 +603,20 @@ async def validate_and_fix_geometries(
 
 @mcp.tool()
 async def reproject_geometry_column(
-    table_name: str, target_srid: int, geom_column: str = "geom", schema: str = "public"
+    table_name: str, target_srid: int, geom_column: str = "geom", schema: str = "public", confirm_destructive: bool = False
 ) -> str:
-    """Reproyecta la columna de geometría a un nuevo sistema de coordenadas (EPSG)."""
+    """Reproyecta la columna de geometria IN SITU (ALTER TABLE, irreversible): exige confirm_destructive=true tras la
+    confirmacion explicita del usuario. Para no tocar el original, usa ST_Transform en una consulta o tabla nueva."""
     try:
         srid = int(target_srid)
     except (TypeError, ValueError) as exc:
         raise IdentifierError(f"SRID no valido: {target_srid!r}") from exc
     if not 1 <= srid <= 998999:
         raise IdentifierError(f"SRID fuera de rango: {srid}")
+    if not confirm_destructive:
+        return ("Error: reproject_geometry_column reescribe la columna original y no se puede deshacer. Pide confirmacion "
+                "explicita al usuario y repite con confirm_destructive=true (alternativa sin riesgo: ST_Transform en una "
+                "consulta o CREATE TABLE ... AS).")
     await _require_columns(schema, table_name, geom_column)
     g = ident(geom_column)
     query = f"""

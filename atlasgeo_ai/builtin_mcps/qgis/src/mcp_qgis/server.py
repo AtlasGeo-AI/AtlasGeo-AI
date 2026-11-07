@@ -49,6 +49,7 @@ from typing import Any
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
+from src.mcp_qgis import outguard
 from src.mcp_qgis.client import QgisMCPClient
 from src.setting.config import (
     DIR_LOG,
@@ -321,7 +322,7 @@ async def search_geoprocessing_tools(query: str):
     * Includes native tools, GRASS, SAGA, and plugins.
     * Use this to discover the exact `algorithm` ID needed to solve a spatial task.
     """
-    return await _send("search_geoprocessing_tools", {"search": query})
+    return _prefer_native(await _send("search_geoprocessing_tools", {"search": query}))
 
 
 @mcp.tool()
@@ -331,7 +332,11 @@ async def get_algorithm_details(alg_id: str) -> dict[str, Any]:
 
     * Requires `alg_id` (discover this using `search_geoprocessing_tools`).
     """
-    return await _send("get_algorithm_details", {"alg_id": alg_id})
+    res = await _send("get_algorithm_details", {"alg_id": alg_id})
+    if isinstance(res, dict) and any(p.get("type") == "distance" for p in res.get("parameters", []) if isinstance(p, dict)):
+        res["nota_unidades"] = ("Las distancias van en las unidades del CRS de la capa de entrada: en EPSG:4326 son GRADOS. "
+                                "Para metros reproyecta antes a UTM.")
+    return res
 
 
 _LOADABLE_EXT = {".tif", ".tiff", ".gpkg", ".shp", ".geojson", ".json", ".vrt", ".img", ".dat", ".jp2", ".nc", ".asc", ".kml", ".csv"}
@@ -357,8 +362,90 @@ async def _load_outputs(response: Any, algorithm: str, limit: int = 6) -> list[d
     return loaded
 
 
+_MAX_OUTPUT_GB = float(os.getenv("QGIS_MCP_MAX_OUTPUT_GB", "2") or 2)
+
+
+async def _check_clip_size(algorithm: str, parameter: dict) -> None:
+    """Rechaza un recorte por mascara cuyo raster de salida superaria `_MAX_OUTPUT_GB`.
+
+    Con CROP_TO_CUTLINE, `gdal:cliprasterbymasklayer` genera un raster del tamano de la extension de la mascara,
+    no de la del raster de entrada. La estimacion es una ayuda: si no se puede calcular, el recorte sigue."""
+    if algorithm != "gdal:cliprasterbymasklayer" or not parameter.get("CROP_TO_CUTLINE", True):
+        return
+    if not isinstance(parameter.get("INPUT"), str) or not isinstance(parameter.get("MASK"), str):
+        return
+    try:
+        est = (await _run_snippet(_snippet("estimate_clip", input=parameter["INPUT"], mask=parameter["MASK"]))).get("estimate")
+    except Exception:
+        logger.debug("No se pudo estimar el tamano del recorte; se ejecuta sin comprobarlo", exc_info=True)
+        return
+    if est and est.get("gb", 0) > _MAX_OUTPUT_GB:
+        raise RuntimeError(
+            f"Recorte rechazado: la extension de la mascara produciria un raster de ~{est['gb']:.1f} GB "
+            f"({est['width']}x{est['height']} px), por encima del limite de {_MAX_OUTPUT_GB:g} GB "
+            "(QGIS_MCP_MAX_OUTPUT_GB). Recorta antes la mascara a la extension del raster (native:clip o "
+            "native:extractbyextent) o usa CROP_TO_CUTLINE=false."
+        )
+
+
+# Algoritmos cuyo parametro DISTANCE va en las unidades del CRS de INPUT.
+_DISTANCE_ALGS = frozenset({
+    "native:buffer", "native:multiringconstantbuffer", "native:singlesidedbuffer", "native:wedgebuffers",
+    "native:taperedbuffer", "native:offsetline", "native:simplifygeometries", "native:densifygeometriesgivenaninterval",
+})
+# En un CRS geografico la distancia son grados (1 grado ~ 111 km): por encima de este valor casi siempre es un error de unidades.
+_MAX_PLAUSIBLE_DEGREES = 1.0
+
+
+async def _check_geographic_distance(algorithm: str, parameter: dict, confirm_geographic: bool) -> None:
+    """Exige reproyectar (o `confirm_geographic`) antes de un algoritmo de distancia sobre una capa en grados.
+
+    La comprobacion es una ayuda: si no se puede leer el CRS de la capa, el algoritmo sigue."""
+    dist = parameter.get("DISTANCE")
+    if confirm_geographic or algorithm not in _DISTANCE_ALGS or not isinstance(dist, (int, float)) or isinstance(dist, bool):
+        return
+    if abs(dist) <= _MAX_PLAUSIBLE_DEGREES or not isinstance(parameter.get("INPUT"), str):
+        return
+    try:
+        crs = await _run_snippet(_snippet("layer_crs", layer=parameter["INPUT"]))
+    except Exception:
+        logger.debug("No se pudo leer el CRS de %r; se ejecuta sin comprobarlo", parameter["INPUT"], exc_info=True)
+        return
+    if crs.get("geographic"):
+        raise RuntimeError(
+            f"{algorithm}: DISTANCE={dist} se interpretaria en GRADOS porque la capa de entrada esta en {crs.get('authid')} "
+            "(coordenadas geograficas; 1 grado ~ 111 km). Reproyecta antes a un CRS proyectado (UTM de la zona, "
+            "native:reprojectlayer) y repite, o pasa confirm_geographic=true si de verdad quieres grados."
+        )
+
+
+# Prioridad de los proveedores de algoritmos en los resultados de busqueda (menor = antes).
+_PROVIDER_PRIORITY = {"native": 0, "qgis": 1, "gdal": 2, "grass": 3, "grass7": 3, "saga": 4}
+_UNKNOWN_PROVIDER_PRIORITY = len(_PROVIDER_PRIORITY)
+
+
+def _prefer_native(res: Any) -> Any:
+    """Ordena los resultados de busqueda para que los algoritmos nativos vayan antes que GDAL, GRASS y SAGA."""
+    if not isinstance(res, list):
+        return res
+
+    def priority(alg: Any) -> int:
+        provider = str(alg.get("id", "")).split(":")[0] if isinstance(alg, dict) else ""
+        return _PROVIDER_PRIORITY.get(provider, _UNKNOWN_PROVIDER_PRIORITY)
+
+    return sorted(res, key=priority)
+
+
+def _confined_output(path: str) -> tuple[str, dict | None]:
+    """Valida una ruta de salida contra los workspaces. Devuelve (ruta absoluta, None) o (ruta original, error)."""
+    try:
+        return str(outguard.confine(path)), None
+    except outguard.PathAccessError as exc:
+        return path, {"error": f"Ruta de salida rechazada: {exc}"}
+
+
 @mcp.tool()
-async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: bool = True) -> dict:
+async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: bool = True, confirm_geographic: bool = False) -> dict:
     """
     Execute a QGIS processing algorithm (the FIRST choice: hundreds of native, GDAL, GRASS and SAGA algorithms).
 
@@ -371,9 +458,17 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
       gets a file path. Several final vectors go into ONE GeoPackage with `export_layers_to_gpkg`.
     """
     _CODE_CALLS["n"] = 0
+    # Las salidas solo se escriben dentro de los workspaces; la carpeta destino se crea porque gdal:* no lo hace.
+    try:
+        expected = outguard.prepare_outputs(parameter)
+    except outguard.PathAccessError as exc:
+        raise RuntimeError(f"Ruta de salida rechazada: {exc}") from exc
+    await _check_geographic_distance(algorithm, parameter, confirm_geographic)
+    await _check_clip_size(algorithm, parameter)
     response = await _send(
         "run_processing", {"algorithm": algorithm, "parameter": parameter}
     )
+    outguard.verify_outputs(expected, algorithm)
     if load_outputs:
         loaded = await _load_outputs(response, algorithm)
         if loaded and isinstance(response, dict):
@@ -457,12 +552,18 @@ async def export_layers_to_gpkg(gpkg_path: str, items: list[dict], overwrite: bo
     las capas al existente."""
     if not items:
         return {"error": "items vacio"}
+    gpkg_path, rejected = _confined_output(gpkg_path)
+    if rejected:
+        return rejected
     return await _run_snippet(_snippet("export_layers_to_gpkg", gpkg_path=gpkg_path, items=list(items[:60]), overwrite=bool(overwrite)))
 
 
 @mcp.tool()
-async def export_map_image(path: str, ) -> dict:
+async def export_map_image(path: str) -> dict:
     """Guarda en PNG lo que se ve ahora en el lienzo de QGIS (para revisar un resultado o adjuntarlo a un informe)."""
+    path, rejected = _confined_output(path)
+    if rejected:
+        return rejected
     return await _run_snippet(_snippet("export_map_image", path=path))
 
 
@@ -490,6 +591,9 @@ async def export_qgis_layout(
     con `layer_ids` se encuadra a esas capas. `scale` fija la escala (p. ej. 25000). `paper`: A4, A3, A2..."""
     if orientation not in ("landscape", "portrait"):
         return {"error": "orientation debe ser landscape o portrait"}
+    path, rejected = _confined_output(path)
+    if rejected:
+        return rejected
     return await _run_snippet(_snippet(
         "export_qgis_layout", path=path, title=title, layer_ids=list(layer_ids or []), paper=paper,
         landscape=orientation == "landscape", dpi=int(dpi), scale=scale, legend=bool(legend),
@@ -502,7 +606,9 @@ async def get_project_context() -> list[dict]:
     Return a snapshot of the active QGIS project state.
 
     * Call this FIRST to understand loaded data (layers, fields, CRS).
-    * Returns a list with ID, name, type, and attributes for all loaded layers.
+    * Returns a list with ID, name, type, CRS, extent and fields for all loaded layers.
+    * Vectors add `geometry_type` and `feature_count`; rasters add `size` and `bands`.
+    * `is_temporary=true` marks memory layers (intermediate results); see `remove_temporary_layers`.
     """
     return await _send("get_project_context", {})
 
@@ -583,6 +689,10 @@ async def save_project(path: str = "") -> dict:
     * Provide an absolute `path` (.qgz or .qgs) to save as a new file.
     * Omit `path` to silently overwrite the existing project file.
     """
+    if path:
+        path, rejected = _confined_output(path)
+        if rejected:
+            return {"status": "error", "message": rejected["error"]}
     return await _send("save_project", {"path": path})
 
 
@@ -608,6 +718,23 @@ async def remove_layer(ctx: Context, layer_id: str, confirm: bool = False) -> di
             "message": "Operation not confirmed. Ask the user and repeat the call with confirm=true.",
         }
     return await _send("remove_layer", {"layer_id": layer_id})
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def remove_temporary_layers(ctx: Context, confirm: bool = False) -> dict:
+    """
+    Remove from the project ALL temporary layers (memory results of intermediate run_processing steps).
+
+    * Files on disk are never touched; layers saved to a file (`is_temporary=false` in `get_project_context`) stay.
+    * Use it after the final product was written, so the project does not pile up buffers/reprojections.
+    * Destructive to the project state: asks for confirmation; without a prompt it needs `confirm=true`.
+    """
+    confirmed = await _confirm_destructive(
+        ctx, "Remove ALL temporary (memory) layers from the project? Layers saved to files are kept.", confirm
+    )
+    if not confirmed:
+        return {"status": "cancelled", "message": "Operation not confirmed. Ask the user and repeat the call with confirm=true."}
+    return await _send("remove_temporary_layers", {})
 
 
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
@@ -878,11 +1005,13 @@ async def get_health_status() -> dict:
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-async def list_active_tasks() -> list:
+async def list_active_tasks() -> dict:
     """
     List currently running background tasks in QGIS and their progress.
     """
-    return await _send("list_active_tasks")
+    res = await _send("list_active_tasks")
+    tasks = res if isinstance(res, list) else (res or {}).get("tasks", [])
+    return {"tasks": tasks, "count": len(tasks)}
 
 
 # ---------------------------------------------------------------------------

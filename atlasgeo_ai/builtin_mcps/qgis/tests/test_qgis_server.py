@@ -475,7 +475,17 @@ def test_capa_en_memoria_no_se_confunde_con_cargar_un_archivo():
     assert q._delegable_tools("l = QgsVectorLayer('Point?crs=EPSG:4326', 'tmp', 'memory')\nQgsProject.instance().addMapLayer(l)") == []
 
 
-def test_herramientas_nuevas_generan_codigo_valido_y_validan_entradas(monkeypatch):
+@pytest.fixture()
+def ws(monkeypatch, tmp_path):
+    """Workspace de prueba: la guarda de rutas solo deja escribir dentro de el."""
+    root = tmp_path / "ws"
+    root.mkdir()
+    monkeypatch.setenv("QGIS_MCP_ALLOWED_ROOTS", str(root))
+    monkeypatch.setattr(q.outguard, "allowed_roots", lambda: [root.resolve()])
+    return root
+
+
+def test_herramientas_nuevas_generan_codigo_valido_y_validan_entradas(monkeypatch, ws):
     import ast
 
     sent = []
@@ -487,17 +497,17 @@ def test_herramientas_nuevas_generan_codigo_valido_y_validan_entradas(monkeypatc
     monkeypatch.setattr(q, "_send", fake_send)
     run(q.set_vector_labels("id1", field="nombre", expression=False, enabled=True))
     run(q.set_vector_labels("id1", enabled=False))
-    run(q.export_qgis_layout("D:/out/a.pdf", title="Mapa", layer_ids=["id1"], scale=25000))
-    run(q.export_qgis_layout("D:/out/a.png"))
+    run(q.export_qgis_layout(str(ws / "out" / "a.pdf"), title="Mapa", layer_ids=["id1"], scale=25000))
+    run(q.export_qgis_layout(str(ws / "out" / "a.png")))
     run(q.set_raster_style("id2", mode="pseudocolor", bands=[1]))      # sin min/max: no debe emitir `null`
     assert len(sent) == 5
     for code in sent:
         ast.parse(code)
         assert " null" not in code and " true" not in code and " false" not in code
-    assert "error" in run(q.export_qgis_layout("D:/out/a.pdf", orientation="diagonal"))
+    assert "error" in run(q.export_qgis_layout(str(ws / "a.pdf"), orientation="diagonal"))
 
 
-def test_export_layers_to_gpkg_genera_codigo_valido_y_valida_entradas(monkeypatch):
+def test_export_layers_to_gpkg_genera_codigo_valido_y_valida_entradas(monkeypatch, ws):
     import ast
 
     sent = []
@@ -507,11 +517,145 @@ def test_export_layers_to_gpkg_genera_codigo_valido_y_valida_entradas(monkeypatc
         return {"result": {"status": "ok"}}
 
     monkeypatch.setattr(q, "_send", fake_send)
-    run(q.export_layers_to_gpkg("D:/out/final.gpkg", [{"layer_id": "a1", "name": "NDWI"}, {"path": "x.shp", "name": "NBR"}], overwrite=True))
+    final = ws / "out" / "final.gpkg"
+    run(q.export_layers_to_gpkg(str(final), [{"layer_id": "a1", "name": "NDWI"}, {"path": "x.shp", "name": "NBR"}], overwrite=True))
     assert len(sent) == 1
     ast.parse(sent[0])
-    assert "'gpkg_path': 'D:/out/final.gpkg'" in sent[0] and "CreateOrOverwriteLayer" in sent[0]
-    assert "error" in run(q.export_layers_to_gpkg("D:/out/final.gpkg", []))
+    assert repr(str(final.resolve())) in sent[0] and "CreateOrOverwriteLayer" in sent[0]
+    assert "error" in run(q.export_layers_to_gpkg(str(final), []))
+
+
+# ---- guarda de rutas de escritura, carpeta de salida y exito falso (auditoria QGIS) ---------------------------
+def test_run_processing_rechaza_salidas_fuera_del_workspace(monkeypatch, ws, tmp_path):
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(cmd)
+        return {"algorithm": "native:buffer", "output": {}}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    with pytest.raises(RuntimeError, match="fuera de los workspaces"):
+        run(q.run_processing("native:buffer", {"INPUT": "a", "OUTPUT": str(tmp_path / "otro" / "x.gpkg")}))
+    assert sent == []                                              # nunca llego a QGIS
+
+
+def test_run_processing_crea_la_carpeta_y_detecta_salida_no_creada(monkeypatch, ws):
+    out = ws / "nueva" / "carpeta" / "r.tif"
+
+    async def fake_send(cmd, params=None):
+        return {"algorithm": "gdal:cliprasterbyextent", "output": {"OUTPUT": str(out)}}   # dice exito, no escribe
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    with pytest.raises(RuntimeError, match="NO creo la salida"):
+        run(q.run_processing("gdal:cliprasterbyextent", {"INPUT": "a", "OUTPUT": str(out)}))
+    assert out.parent.is_dir()                                     # la carpeta de salida si se creo
+
+
+def test_run_processing_deja_pasar_temporales_y_salidas_validas(monkeypatch, ws):
+    async def fake_send(cmd, params=None):
+        return {"algorithm": "native:buffer", "output": {"OUTPUT": "Buffered_x"}}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    for value in ("TEMPORARY_OUTPUT", "memory:", "postgres:dbname=x"):
+        assert run(q.run_processing("native:buffer", {"INPUT": "a", "OUTPUT": value}, load_outputs=False))["output"]
+
+
+def test_save_project_y_exportes_respetan_la_guarda(monkeypatch, ws, tmp_path):
+    called = []
+
+    async def fake_send(cmd, params=None):
+        called.append(cmd)
+        return {"result": {"status": "ok"}, "status": "success"}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    fuera = str(tmp_path / "fuera" / "p.qgz")
+    assert run(q.save_project(fuera))["status"] == "error"
+    assert "error" in run(q.export_map_image(str(tmp_path / "fuera" / "m.png")))
+    assert "error" in run(q.export_qgis_layout(str(tmp_path / "fuera" / "l.pdf")))
+    assert "error" in run(q.export_layers_to_gpkg(str(tmp_path / "fuera" / "g.gpkg"), [{"layer_id": "a", "name": "n"}]))
+    assert called == [] and not (tmp_path / "fuera").exists()
+    assert run(q.save_project(str(ws / "p.qgz")))["status"] == "success"          # dentro del workspace pasa
+
+
+def test_sin_workspace_ni_raices_no_se_escribe_nada(monkeypatch, tmp_path):
+    monkeypatch.setattr(q.outguard, "allowed_roots", lambda: [])
+    with pytest.raises(q.outguard.PathAccessError, match="ningun workspace"):
+        q.outguard.confine(str(tmp_path / "x.tif"))
+
+
+def _crs_send(sent, geographic):
+    async def fake_send(cmd, params=None):
+        sent.append(cmd)
+        if cmd == "execute_code":
+            return {"result": {"authid": "EPSG:4326" if geographic else "EPSG:32718", "geographic": geographic}}
+        return {"algorithm": "native:buffer", "output": {"OUTPUT": "Buffered_1"}}
+    return fake_send
+
+
+def test_buffer_en_grados_se_rechaza_y_en_metros_pasa(monkeypatch):
+    sent = []
+    monkeypatch.setattr(q, "_send", _crs_send(sent, geographic=True))
+    with pytest.raises(RuntimeError, match="GRADOS"):
+        run(q.run_processing("native:buffer", {"INPUT": "capa", "DISTANCE": 1000, "OUTPUT": "TEMPORARY_OUTPUT"}))
+    assert "run_processing" not in sent
+    # distancia pequena (grados plausibles), confirmacion explicita o CRS proyectado: pasan
+    assert run(q.run_processing("native:buffer", {"INPUT": "capa", "DISTANCE": 0.01}, load_outputs=False))["output"]
+    assert run(q.run_processing("native:buffer", {"INPUT": "capa", "DISTANCE": 1000}, load_outputs=False, confirm_geographic=True))["output"]
+    monkeypatch.setattr(q, "_send", _crs_send(sent, geographic=False))
+    assert run(q.run_processing("native:buffer", {"INPUT": "capa", "DISTANCE": 1000}, load_outputs=False))["output"]
+
+
+def test_busqueda_pone_los_algoritmos_nativos_primero(monkeypatch):
+    async def fake_send(cmd, params=None):
+        return [{"id": "gdal:buffervectors"}, {"id": "grass:v.buffer"}, {"id": "native:buffer"}, {"id": "qgis:variabledistancebuffer"}]
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    ids = [a["id"] for a in run(q.search_geoprocessing_tools("buffer"))]
+    assert ids == ["native:buffer", "qgis:variabledistancebuffer", "gdal:buffervectors", "grass:v.buffer"]
+
+
+def test_remove_temporary_layers_exige_confirmacion_y_el_plugin_la_registra(monkeypatch):
+    from pathlib import Path
+
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(cmd)
+        return {"status": "success", "removed": 2}
+
+    class NoElicit:
+        async def elicit(self, **kw):
+            raise RuntimeError("sin elicitation")
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    assert run(q.remove_temporary_layers(NoElicit()))["status"] == "cancelled" and sent == []
+    assert run(q.remove_temporary_layers(NoElicit(), confirm=True))["removed"] == 2
+    src = (Path(q.__file__).resolve().parents[2] / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
+    assert '"remove_temporary_layers": self.remove_temporary_layers' in src and '"is_temporary"' in src
+
+
+def test_list_active_tasks_vacio_devuelve_estructura(monkeypatch):
+    async def fake_send(cmd, params=None):
+        return []
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    assert run(q.list_active_tasks()) == {"tasks": [], "count": 0}
+
+
+def test_recorte_con_mascara_enorme_se_rechaza_antes_de_ejecutar(monkeypatch, ws):
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(cmd)
+        if cmd == "execute_code":
+            return {"result": {"estimate": {"width": 100000, "height": 100000, "gb": 37.2}}}
+        return {"algorithm": "gdal:cliprasterbymasklayer", "output": {}}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    params = {"INPUT": "ndvi_1", "MASK": "distritos_1", "CROP_TO_CUTLINE": True, "OUTPUT": str(ws / "c.tif")}
+    with pytest.raises(RuntimeError, match="Recorte rechazado"):
+        run(q.run_processing("gdal:cliprasterbymasklayer", params))
+    assert "run_processing" not in sent                            # el recorte no se lanzo
 
 
 # ---- Tanda B: token compartido, puerto unico, canal interno firmado, confirm en el plugin ---------------------
@@ -730,4 +874,29 @@ def test_el_plugin_de_qgis_registra_el_comando_load_postgis_layer():
 
     src = (Path(q.__file__).resolve().parents[2] / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
     assert '"load_postgis_layer": self.load_postgis_layer' in src and "def load_postgis_layer(" in src
-    assert "createConnection(connection)" in src and "password" not in src.split("def load_postgis_layer(")[1].split("def save_project")[0].lower()
+    body = src.split("def load_postgis_layer(")[1].split("def save_project")[0]
+    # Invariante: la contrasena nunca sale de QGIS. Solo se PREGUNTA si hay una guardada (bool) para no abrir el dialogo
+    # modal de credenciales; no se lee su valor para devolverlo, ni se pide la URI con secretos, ni se compone "password=".
+    assert "createConnection(connection)" in body
+    assert "uri(True)" not in body and "password=" not in body.lower() and "return" not in body.split("uri.password()")[1].split("\n")[0]
+
+
+def test_prefer_native_ordena_por_proveedor_y_tolera_entradas_raras():
+    res = [{"id": "gdal:buffervectors"}, {"id": "grass:v.buffer"}, {"id": "native:buffer"}, {"id": "otro:x"}, "no-dict"]
+    ids = [a.get("id") if isinstance(a, dict) else a for a in q._prefer_native(res)]
+    assert ids[0] == "native:buffer" and ids.index("gdal:buffervectors") < ids.index("grass:v.buffer")
+    assert q._prefer_native({"error": "x"}) == {"error": "x"}
+
+
+def test_salidas_fuera_de_los_workspaces_se_rechazan_con_un_error_uniforme(monkeypatch, tmp_path):
+    monkeypatch.setenv(q.outguard.ENV_ALLOWED_ROOTS, str(tmp_path))
+    ok, rejected = q._confined_output(str(tmp_path / "out" / "a.png"))
+    assert rejected is None and ok.endswith("a.png")
+    _, rejected = q._confined_output(str(tmp_path.parent / "fuera.png"))
+    assert "Ruta de salida rechazada" in rejected["error"]
+
+
+def test_el_plugin_serializa_fechas_en_iso_y_el_tipo_de_geometria_por_nombre():
+    src = (QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
+    assert "isinstance(value, (QDateTime, QDate, QTime))" in src and "Qt.DateFormat.ISODate" in src
+    assert "QgsWkbTypes.geometryDisplayString" in src

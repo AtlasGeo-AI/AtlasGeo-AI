@@ -507,3 +507,18 @@ def test_la_herramienta_del_llm_no_activa_allow_any_path(monkeypatch):
     monkeypatch.setattr(migrate, "migrate", fake)
     run(local_tools._handle_db_migrate({"source": "campo", "target": "C:/cualquier/ruta.gpkg"}))
     assert not seen.get("allow_any_path")
+
+
+def test_llm_no_escribe_en_gpkg_global_existente_sin_confirmar(tmp_path, monkeypatch):
+    import sqlite3
+
+    from atlasgeo_ai.gateway import migrate, pathguard
+
+    destino = tmp_path / "global.gpkg"
+    sqlite3.connect(destino).close()
+    monkeypatch.setattr(pathguard, "within_workspace", lambda p: False)
+    monkeypatch.setattr(migrate, "_is_registered_db", lambda p: True)
+    with pytest.raises(migrate.MigrationError, match="GLOBAL"):
+        asyncio.run(migrate._export_gpkg(
+            "src", str(destino), tables=None, where=None, columns=None, source_schema="public", if_exists="append",
+            dry_run=False, confirm_replace=False, batch_rows=100, limit_rows=None))

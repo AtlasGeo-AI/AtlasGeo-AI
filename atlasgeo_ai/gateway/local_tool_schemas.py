@@ -387,6 +387,15 @@ SPATIAL_DB_WRITE_SCHEMA = {
                 "WHERE), TRUNCATE, REPLACE, ALTER ... DROP y UPDATE sin WHERE."
             ),
         },
+        "confirm_global_write": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Necesario para ESCRIBIR en una BD GLOBAL (registrada, fuera de los workspaces activos). SOLO si el "
+                "usuario pidio modificar esa base y lo confirmo tras decirle cual y que cambiaras. En BDs de un workspace "
+                "no hace falta."
+            ),
+        },
     },
     "required": ["db", "sql"],
 }
@@ -438,6 +447,14 @@ SPATIAL_DB_CREATE_INDEX_SCHEMA = {
         "db": {"type": "string", "description": "Nombre registrado o ruta a la BD."},
         "table": {"type": "string", "description": "Tabla a indexar."},
         "column": {"type": "string", "description": "Columna a indexar."},
+        "confirm_global_write": {
+            "type": "boolean",
+            "default": False,
+            "description": (
+                "Necesario para ESCRIBIR en una BD GLOBAL (registrada, fuera de los workspaces activos). SOLO si el "
+                "usuario pidio modificar esa base y lo confirmo. Se respalda automaticamente antes."
+            ),
+        },
         "spatial": {
             "type": "boolean",
             "default": False,
@@ -605,6 +622,12 @@ DB_MIGRATE_SCHEMA = {
             "type": "boolean",
             "default": False,
             "description": "Solo con if_exists=replace y confirmacion explicita del usuario: borra esa tabla destino.",
+        },
+        "confirm_global_write": {
+            "type": "boolean",
+            "default": False,
+            "description": "Solo si el destino es un GeoPackage GLOBAL (registrado, fuera de los workspaces) y el usuario "
+                           "pidio escribir en el: se respalda antes. En un workspace o en PostGIS no hace falta.",
         },
         "enable_rls": {
             "type": "boolean",

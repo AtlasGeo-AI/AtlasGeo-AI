@@ -768,6 +768,7 @@ async def _export_gpkg(
     source: str, target: str, *, tables: list[str] | None, where: dict[str, str] | None,
     columns: dict[str, list[str]] | None, source_schema: str, if_exists: str, dry_run: bool,
     confirm_replace: bool, batch_rows: int, limit_rows: int | None, allow_any_path: bool = False,
+    confirm_global_write: bool = False,
 ) -> dict[str, Any]:
     """Exporta tablas de una conexion PostGIS (o de otra BD espacial) a un GeoPackage: una capa por tabla.
 
@@ -780,6 +781,11 @@ async def _export_gpkg(
     if not (allow_any_path or within_workspace(path) or _is_registered_db(path)):
         raise MigrationError("el GeoPackage de destino debe ser una base registrada (atlasgeo add-spatial) o estar dentro de "
                              "un workspace; para otra carpeta usa la WebUI o la CLI (`atlasgeo migrate`).")
+    if not dry_run and not allow_any_path and path.exists() and not confirm_global_write and not within_workspace(path):
+        raise MigrationError(
+            f"'{path.name}' es una BD GLOBAL (fuera de los workspaces activos): el LLM no la modifica salvo que el usuario "
+            "lo pida. Si lo pidio, repite con confirm_global_write=true (se respalda antes) o exporta a un GeoPackage de un "
+            "workspace.")
     if path.exists():                                   # no se escribe encima de un archivo que no sea una BD SQLite/GeoPackage
         try:
             spatial.validate_db_file(path)
@@ -821,6 +827,12 @@ async def _export_gpkg(
             return report
         path.parent.mkdir(parents=True, exist_ok=True)
         report["ok"] = True
+        if path.exists() and not within_workspace(path):      # escritura confirmada en una BD global: respaldo + auditoria
+            from atlasgeo_ai.gateway import global_guard
+
+            report["respaldo"] = await global_guard.backup(path)
+            global_guard.audit("db_migrate", path=str(path), origen=source, tablas=[s.src for s in specs],
+                               if_exists=if_exists, via="usuario" if allow_any_path else "llm", respaldo=report["respaldo"])
         for spec, tab in zip(specs, report["tablas"]):
             layer, exists = spec.src, spec.src in existing
             if exists and if_exists == "fail":
@@ -869,6 +881,7 @@ async def migrate(
     limit_rows: int | None = None,
     install_postgis: bool = False,
     allow_any_path: bool = False,
+    confirm_global_write: bool = False,
 ) -> dict[str, Any]:
     """Plan (dry_run) o migracion real de ``source`` a la conexion PostGIS ``target`` (o a un GeoPackage).
 
@@ -880,7 +893,7 @@ async def migrate(
         return await _export_gpkg(
             source, target, tables=tables, where=where, columns=columns, source_schema=source_schema,
             if_exists=if_exists, dry_run=dry_run, confirm_replace=confirm_replace, batch_rows=batch_rows,
-            limit_rows=limit_rows, allow_any_path=allow_any_path)
+            limit_rows=limit_rows, allow_any_path=allow_any_path, confirm_global_write=confirm_global_write)
     if source == target:
         raise MigrationError("origen y destino son la misma conexion.")
     batch = max(100, min(int(batch_rows or BATCH_ROWS), 50_000))

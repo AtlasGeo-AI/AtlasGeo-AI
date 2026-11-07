@@ -265,7 +265,7 @@ def test_buffer_search_acota_filas(esquema):
 def test_reproject_valida_srid(esquema):
     with pytest.raises(pg.IdentifierError):
         run(pg.reproject_geometry_column("t", "4326; DROP TABLE t"))
-    run(pg.reproject_geometry_column("t", 32718))
+    run(pg.reproject_geometry_column("t", 32718, confirm_destructive=True))
     assert "geometry(Geometry, 32718)" in esquema[-1][0]
 
 
