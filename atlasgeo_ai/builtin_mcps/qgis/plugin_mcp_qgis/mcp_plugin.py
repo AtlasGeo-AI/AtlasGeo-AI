@@ -31,8 +31,9 @@ from qgis.core import (
     QgsStyle,
     QgsSymbol,
     QgsVectorLayer,
+    QgsWkbTypes,
 )
-from qgis.PyQt.QtCore import QObject, Qt, QTimer, QUrl
+from qgis.PyQt.QtCore import QDate, QDateTime, QObject, Qt, QTime, QTimer, QUrl
 from qgis.PyQt.QtGui import (
     QColor,
     QDesktopServices,
@@ -150,8 +151,10 @@ def _jsonable(value):
     try:
         if value.isNull():  # QVariant / QDate NULL
             return None
-    except Exception:  # noqa: BLE001
+    except AttributeError:
         pass
+    if isinstance(value, (QDateTime, QDate, QTime)):
+        return value.toString(Qt.DateFormat.ISODate)
     return str(value)
 
 
@@ -161,6 +164,32 @@ def _enum_value(value):
         return int(value)
     except (TypeError, ValueError):
         return getattr(value, "name", None) or str(value)
+
+
+def _working_set_mb() -> float | None:
+    """Memoria residente del proceso en MB via la API de Windows (None fuera de Windows o si falla).
+
+    Alternativa a psutil, que no viene en el Python de QGIS."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t)
+            for name in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage",
+            )
+        ]
+
+    counters = ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(ProcessMemoryCounters)
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    ok = ctypes.windll.psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
+    return counters.WorkingSetSize / (1024 * 1024) if ok else None
 
 
 # ---------- Message levels -----------------------
@@ -227,8 +256,8 @@ def _adopt_temporary_layers(algorithm, results, context) -> dict:
                     out[key] = layer.id()
                     adopted = True
                     continue
-            except Exception:  # noqa: BLE001 - adoptar es un extra: el resultado original no se pierde
-                pass
+            except Exception as exc:  # noqa: BLE001 - adoptar es un extra: el resultado original no se pierde
+                QgsMessageLog.logMessage(f"No se pudo adoptar la capa temporal '{key}': {exc}", "MCP", MSG_WARNING)
         out[key] = str(value)
     if adopted:
         out["NOTA_temporal"] = (
@@ -431,6 +460,7 @@ class QgisMCPServer(QObject):
                 "load_postgis_layer": self.load_postgis_layer,
                 "save_project": self.save_project,
                 "remove_layer": self.remove_layer,
+                "remove_temporary_layers": self.remove_temporary_layers,
                 "delete_file": self.delete_file,
                 "show_message": self.show_message,
                 "execute_code": self.execute_code,
@@ -711,36 +741,47 @@ class QgisMCPServer(QObject):
             is_vector = isinstance(layer, QgsVectorLayer)
             fields = [f.name() for f in layer.fields()] if is_vector else []
 
-            context.append(
-                {
-                    "name": layer.name(),
-                    "id": layer.id(),
-                    "type": (
-                        "Vector"
-                        if is_vector
-                        else (
-                            "Raster" if isinstance(layer, QgsRasterLayer) else "Other"
-                        )
-                    ),
-                    "geometry": (
-                        _enum_value(layer.geometryType()) if is_vector else "N/A"
-                    ),
-                    "source": layer.source(),
-                    "fields": fields,
-                    "crs": layer.crs().authid(),
-                }
-            )
+            entry = {
+                "name": layer.name(),
+                "id": layer.id(),
+                "type": (
+                    "Vector"
+                    if is_vector
+                    else (
+                        "Raster" if isinstance(layer, QgsRasterLayer) else "Other"
+                    )
+                ),
+                "geometry": (
+                    _enum_value(layer.geometryType()) if is_vector else "N/A"
+                ),
+                "source": layer.source(),
+                "fields": fields,
+                "crs": layer.crs().authid(),
+                # Una capa de memoria es el resultado temporal de un paso intermedio (ver remove_temporary_layers).
+                "is_temporary": layer.providerType() == "memory",
+            }
+            extent = layer.extent()
+            entry["extent"] = [extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum()]
+            if is_vector:
+                entry["geometry_type"] = QgsWkbTypes.geometryDisplayString(layer.geometryType())
+                entry["feature_count"] = layer.featureCount()
+            elif isinstance(layer, QgsRasterLayer):
+                entry["size"] = [layer.width(), layer.height()]
+                entry["bands"] = layer.bandCount()
+            context.append(entry)
         return context
 
     def load_layer_from_path(self, path: str, name: str = "Nueva Capa", **kwargs):
         """Load a vector or raster file from disk into the project."""
         import os
 
-        if not os.path.exists(path):
-            return {"error": f"The path {path} does not exist"}
+        # `archivo.gpkg|layername=capa` es la sintaxis de QGIS/OGR para elegir una capa: el archivo es lo de antes del `|`.
+        file_part = path.split("|", 1)[0]
+        if not os.path.exists(file_part):
+            return {"error": f"The path {file_part} does not exist"}
 
         # Detectar si es raster o vector por extensión; si no se reconoce, se prueba raster y luego vector.
-        ext = os.path.splitext(path)[1].lower()
+        ext = os.path.splitext(file_part)[1].lower()
         raster_ext = {
             ".tif",
             ".tiff",
@@ -781,7 +822,17 @@ class QgisMCPServer(QObject):
             return {"error": "The layer is invalid or corrupt"}
 
         QgsProject.instance().addMapLayer(layer)
-        return {"status": "success", "layer_id": layer.id(), "name": layer.name()}
+        out = {"status": "success", "layer_id": layer.id(), "name": layer.name()}
+        # Un GeoPackage/SpatiaLite con varias capas carga solo la primera: se avisa de las demas.
+        if "|" not in path and isinstance(layer, QgsVectorLayer):
+            names = [s.split("!!::!!")[1] for s in layer.dataProvider().subLayers() if "!!::!!" in s]
+            if len(names) > 1:
+                out["warning"] = (
+                    f"El archivo tiene {len(names)} capas y se cargo solo una. Capas: {names}. "
+                    "Para otra usa la ruta con '|layername=<capa>'."
+                )
+                out["available_layers"] = names
+        return out
 
     def load_postgis_layer(
         self, connection: str, schema: str, table: str, geom_column: str = "geom", name: str = "",
@@ -797,6 +848,11 @@ class QgisMCPServer(QObject):
         if connection not in saved:
             return {"error": f"No hay una conexion PostgreSQL de QGIS llamada '{connection}'. Disponibles: {sorted(saved)}"}
         uri = QgsDataSourceUri(meta.createConnection(connection).uri())
+        # Sin contrasena guardada QGIS abre un dialogo MODAL y todo el MCP queda colgado hasta el timeout: se corta antes.
+        if not (uri.password() or uri.authConfigId() or uri.service()):
+            return {"error": f"La conexion '{connection}' no guarda la contrasena ni usa autenticacion de QGIS: cargarla abriria un "
+                             "dialogo de credenciales y bloquearia QGIS. En QGIS: Explorador > PostgreSQL > Editar conexion > "
+                             "Guardar usuario/contrasena (o configura una autenticacion)."}
         uri.setDataSource(schema, table, geom_column, sql or "", key_column or "")
         layer = QgsVectorLayer(uri.uri(False), name or f"{schema}.{table}", "postgres")
         if not layer.isValid():
@@ -862,6 +918,15 @@ class QgisMCPServer(QObject):
             "message": f"Layer '{name}' removed from project (file on disk intact)",
         }
 
+    def remove_temporary_layers(self, **kwargs) -> dict:
+        """Quita del proyecto las capas de memoria (resultados temporales de run_processing). No toca archivos."""
+        project = QgsProject.instance()
+        temp = [lyr for lyr in project.mapLayers().values() if lyr.providerType() == "memory"]
+        names = [lyr.name() for lyr in temp]
+        for lyr in temp:
+            project.removeMapLayer(lyr.id())
+        return {"status": "success", "removed": len(names), "layers": names}
+
     def delete_file(self, path: str, confirm: bool = False, **kwargs) -> dict:
         """Delete a project file (.qgz / .qgs) from disk permanently.
 
@@ -920,6 +985,11 @@ class QgisMCPServer(QObject):
 
         request = QgsFeatureRequest()
         if filter_expression:
+            from qgis.core import QgsExpression
+
+            expr = QgsExpression(filter_expression)
+            if expr.hasParserError():
+                return {"error": f"Expresion de filtro invalida: {expr.parserErrorString()}", "filter_expression": filter_expression}
             request.setFilterExpression(filter_expression)
         if not include_geometry:
             request.setFlags(QgsFeatureRequest.NoGeometry)
@@ -1106,13 +1176,16 @@ class QgisMCPServer(QObject):
             memory_mb = process.memory_info().rss / (1024 * 1024)
             cpu_pct = process.cpu_percent()
         except ImportError:
-            memory_mb = -1
-            cpu_pct = -1
+            cpu_pct = None
+            try:
+                memory_mb = _working_set_mb()
+            except (OSError, AttributeError):
+                memory_mb = None
 
         return {
             "qgis_version": Qgis.QGIS_VERSION,
             "os": sys.platform,
-            "memory_usage_mb": round(memory_mb, 2),
+            "memory_usage_mb": round(memory_mb, 2) if memory_mb is not None else None,
             "cpu_usage_percent": cpu_pct,
             "active_tasks_count": len(QgsApplication.taskManager().activeTasks()),
             "total_layers": QgsProject.instance().count(),

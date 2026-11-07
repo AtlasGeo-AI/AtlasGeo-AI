@@ -61,11 +61,17 @@ else:
     else:
         b = bands[0] if bands else 1
         a, z = rng(b)
-        shader = QgsColorRampShader(a, z, QgsStyle.defaultStyle().colorRamp(ramp))
-        shader.classifyColorRamp(5, b)
-        rs = QgsRasterShader()
-        rs.setRasterShaderFunction(shader)
-        rend = QgsSingleBandPseudoColorRenderer(prov, b, rs)
-    lyr.setRenderer(rend)
-    lyr.triggerRepaint()
-    _result = {"status": "ok", "layer": lyr.name(), "mode": mode, "bands": n}
+        color_ramp = QgsStyle.defaultStyle().colorRamp(ramp)
+        if color_ramp is None:
+            rend = None
+            _result = {"error": f"la rampa de color '{ramp}' no existe", "disponibles": sorted(QgsStyle.defaultStyle().colorRampNames())[:40]}
+        else:
+            shader = QgsColorRampShader(a, z, color_ramp)
+            shader.classifyColorRamp(5, b)
+            rs = QgsRasterShader()
+            rs.setRasterShaderFunction(shader)
+            rend = QgsSingleBandPseudoColorRenderer(prov, b, rs)
+    if rend is not None:
+        lyr.setRenderer(rend)
+        lyr.triggerRepaint()
+        _result = {"status": "ok", "layer": lyr.name(), "mode": mode, "bands": n}
