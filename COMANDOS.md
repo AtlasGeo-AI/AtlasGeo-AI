@@ -51,6 +51,7 @@ atlasgeo install                     # = install all (todo)
 atlasgeo install deps                # dependencias del repo (uv sync / pip install -e .)
 atlasgeo install extras              # lista las dependencias opcionales y qué falta (ver abajo)
 atlasgeo install extras lidar geo    # instala uno o varios extras a la vez (también: lidar,geo)
+atlasgeo install extras --list       # solo lista los extras y qué falta (no instala nada)
 atlasgeo install extras --all        # todos los extras, excepto lidar-pdal
 atlasgeo install graphify            # graphify (binario + skill en clientes LLM)
 atlasgeo install obsidian            # configura Obsidian (URL del plugin + API key)
@@ -148,7 +149,7 @@ atlasgeo mcp disconnect supabase --client cursor                       # solo de
 - **`--json` / `--file`**: el JSON pegado (completo, con `mcpServers`/`mcp`/`servers`, o solo la entrada del servidor). Solo se admiten servidores de **Supabase**: URL `https://*.supabase.com|co` o `npx @supabase/mcp-server-supabase` con argumentos de una lista blanca; cualquier otro comando, URL o variable de entorno se rechaza.
 - **`--name`**: nombre del servidor (por defecto el del JSON, p. ej. `supabase`).
 - **Secretos**: un token en `headers`/`env`/URL se guarda en tu perfil local (archivo privado) y **nunca** se muestra de nuevo: `connections`, la WebUI y las respuestas lo enmascaran (`***`).
-- **Misma función en la WebUI**: pestaña **Datos → Supabase**, apartado «Pega aquí la conexión del MCP y elige tu cliente LLM» (lista desplegable de clientes, cuadro para pegar el JSON y tabla de conexiones guardadas con «Quitar»).
+- **Misma función en la WebUI**: pestaña **Sistema › Configuración**, sección Supabase, apartado «Avanzado: usar el MCP de Supabase en tu cliente LLM» (lista desplegable de clientes, cuadro para pegar el JSON y tabla de conexiones guardadas con «Quitar»).
 - Tras conectar, reinicia o reconecta tu cliente LLM para que cargue el MCP. No afecta al gateway de AtlasGeo (no hace falta `gateway reload`).
 ---
 
@@ -207,17 +208,25 @@ atlasgeo skill update mi_skill
 ## 4. Bases de datos espaciales
 
 ### `spatialite`
-Gestiona archivos SpatiaLite/GeoPackage.
+Gestiona archivos SpatiaLite/SQLite, GeoPackage y Geodatabase (`.gdb`).
 
 ```bash
 atlasgeo spatialite add "C:\datos\catastro.sqlite" --alias catastro
+atlasgeo spatialite add "C:\datos\catastro.gdb" --alias catastro_gdb   # Geodatabase de ESRI: la CARPETA .gdb
 atlasgeo spatialite list
+atlasgeo spatialite tables catastro                                   # qué tablas tiene (útil antes de migrar)
 atlasgeo spatialite remove catastro
 ```
 
-- **`add <path> --alias <nombre>`**: valida el archivo `.sqlite/.sqlite3/.db/.gpkg/.spatialite` y lo registra.
+**Geodatabase (`.gdb`)**: es de **solo lectura**. Al registrarla, AtlasGeo la lee con GDAL (`pyogrio`) y deja una copia
+GeoPackage en `~/.atlasgeo/gdb_cache/`; consultas, esquema, extent, cruces entre bases y `db_migrate` (a PostGIS/Supabase
+o a `.gpkg`) funcionan con su nombre como con cualquier otra base. La copia se rehace sola si la `.gdb` cambia, y al quitar
+la base se borra solo la copia (tu `.gdb` no se toca). Para modificar datos, migra la capa a un GeoPackage.
+
+- **`add <path> --alias <nombre>`**: valida el archivo `.sqlite/.sqlite3/.db/.spatialite/.gpkg` (o la carpeta `.gdb`) y lo registra. La base puede estar en **cualquier carpeta**: no necesita un workspace.
 - **`list`**: lista las BDs espaciales registradas.
-- **`remove <alias>`**: des-registra un archivo.
+- **`tables <alias>`**: lista las tablas de la base registrada.
+- **`remove <alias>`**: des-registra un archivo (tu archivo no se borra).
 
 ### `supabase`
 Conecta el **MCP alojado de Supabase a través de AtlasGeo**: solo configuración (token con alcance + ID de proyecto), **sin Node ni `npx`** y sin tocar la configuración de tu cliente LLM. El LLM ve las herramientas con prefijo `supabase_` dentro del gateway, limitadas a **un proyecto** y en **solo lectura** salvo que habilites la escritura.
@@ -239,11 +248,11 @@ atlasgeo supabase disconnect                                                 # b
 - **`--features`**: grupos de tools (`docs, account, database, debugging, development, functions, branching, storage`). Por defecto `database, docs, debugging, development`.
 - **Qué cambia respecto a instalarlo en el cliente**: pasa por los controles de AtlasGeo (circuit breaker, métricas, topes de tamaño de respuesta, token fuera del alcance del LLM) y funciona igual en todos los clientes. Una tool nueva de Supabase queda bloqueada hasta revisarla (lista blanca).
 - Tras `connect`/`disconnect` el gateway se recarga solo si hay daemon vivo (`gateway reload`).
-- **Misma función en la WebUI**: pestaña **Datos → Supabase**, tarjeta «Conectar Supabase a través de AtlasGeo» (token, ID de proyecto, permiso de escritura, «Probar conexión»).
+- **Misma función en la WebUI**: pestaña **Sistema › Configuración**, sección Supabase (token, ID de proyecto, permiso de escritura y «Probar»).
 - Usa **una sola vía**: si además instalas el MCP oficial en tu cliente (`mcp connect`), el LLM verá las herramientas duplicadas.
 
 ### `migrate`
-Migra una base espacial **registrada** (SpatiaLite/GeoPackage o PostGIS) a una conexión **PostGIS registrada**, p. ej. un proyecto Supabase. Python carga por lotes (COPY binario): las filas no pasan por el LLM ni por el contexto. Sin `--ejecutar` solo muestra el plan y **no escribe nada**.
+Migra una base espacial **registrada** (SpatiaLite/GeoPackage/Geodatabase o PostGIS) a una conexión **PostGIS registrada** (p. ej. un proyecto Supabase) o a un archivo **GeoPackage** (`.gpkg`). Python carga por lotes (COPY binario hacia PostGIS): las filas no pasan por el LLM ni por el contexto. Sin `--ejecutar` solo muestra el plan y **no escribe nada**.
 
 ```bash
 atlasgeo migrate campo supabase                                  # PLAN: tablas, filas, SRID, avisos (no escribe)
@@ -251,38 +260,42 @@ atlasgeo migrate campo supabase --ejecutar                       # migra todo a 
 atlasgeo migrate campo supabase --tablas parcelas,vias --ejecutar
 atlasgeo migrate campo supabase --esquema levantamiento_2026 --ejecutar
 atlasgeo migrate pg_local supabase --origen-esquema gis --ejecutar          # origen PostGIS: esquema de origen
+atlasgeo migrate campo supabase --donde "parcelas=area > 500" --columnas "parcelas=id,nombre,geom" --ejecutar   # solo una parte
 atlasgeo migrate campo supabase --if-exists append --ejecutar   # agrega filas a tablas ya existentes
 atlasgeo migrate campo supabase --if-exists replace --confirmar-reemplazo --ejecutar   # BORRA esas tablas destino
 atlasgeo migrate campo supabase --limite-filas 100 --ejecutar   # solo prueba: 100 filas por tabla
 atlasgeo migrate campo supabase --instalar-postgis --ejecutar   # instala PostGIS en el destino si falta (requisito)
+atlasgeo migrate supabase "D:\salidas\oxapampa.gpkg" --origen-esquema atlasgeo_desde_postgis --tablas distritos --ejecutar   # a un GeoPackage
 ```
 
-- **`origen`** (posicional): nombre de una BD espacial (`atlasgeo spatialite list`) o de una conexión PostGIS (`atlasgeo postgis list`).
-- **`destino`** (posicional): nombre de una conexión PostGIS (tu proyecto Supabase registrado).
+- **`origen`** (posicional): nombre de una BD espacial (`atlasgeo spatialite list`) o de una conexión PostGIS (`atlasgeo postgis list`). Para ver qué contiene: `atlasgeo spatialite tables <alias>`, `atlasgeo postgis schemas <alias>` y `atlasgeo postgis tables <alias> --esquema <esquema>`.
+- **`destino`** (posicional): nombre de una conexión PostGIS (tu proyecto Supabase registrado) **o** la ruta de un GeoPackage (`.gpkg`).
 - **`--tablas`**: lista separada por comas (por defecto todas). **`--esquema`**: esquema destino (por defecto `atlasgeo_<origen>`; los del sistema como `auth`, `storage` o `extensions` están vetados). **`--origen-esquema`**: esquema de origen si es PostGIS (default `public`).
+- **`--donde TABLA=CONDICION`** (repetible): migra solo las filas que cumplan la condición SQL. **`--columnas TABLA=col1,col2`** (repetible): migra solo esas columnas; incluye la columna de geometría si la quieres.
 - **`--if-exists`**: `fail` (default), `append` o `replace`; `replace` exige `--confirmar-reemplazo`.
 - **`--sin-rls`**: no activa Row Level Security en las tablas nuevas (por defecto sí). **`--limite-filas N`**: solo para pruebas.
 - **PostGIS es un requisito**: el plan avisa si el destino no lo tiene y la ejecución **se detiene** (no lo instala en silencio). Instálalo antes con `atlasgeo postgis enable <destino>` o pásalo explícitamente con **`--instalar-postgis`**.
 - Habilita la extensión `postgis` en el destino, crea un índice GIST por tabla y conserva el SRID de origen. Termina con código 1 si alguna tabla falló.
 - La contraseña del destino se configura **solo** en la WebUI o con `postgis add`; no se pasa por este comando ni la ve el LLM.
+- **Destino GeoPackage**: una capa por tabla, con sus nombres y columnas originales. El archivo puede estar en **cualquier carpeta** (una base de datos no necesita un workspace) y se crea si no existe; si ya existe debe ser un GeoPackage válido (nunca se escribe encima de otro tipo de archivo). `--esquema`, `--sin-rls` e `--instalar-postgis` no aplican; `--if-exists` actúa sobre las capas.
 
 **Mismo motor en los tres canales:**
 
 | Canal | Cómo |
 | --- | --- |
 | CLI | `atlasgeo migrate <origen> <destino> [--ejecutar]` |
-| WebUI | pestaña **Datos → Supabase**: «Ver plan» y «Migrar» (solo se habilita tras ver el plan) |
-| LLM | tool `db_migrate` (primero `dry_run=true`, con tu confirmación `dry_run=false`) |
+| WebUI | pestaña **Datos → Migrar**: origen (con su esquema si es un servidor), destino (servidor, GeoPackage registrado o uno nuevo en la carpeta que elijas), «Ver plan» y «Migrar» (solo se habilita tras ver el plan). También el botón «Migrar…» de cada fila |
+| LLM | tool `db_migrate` (primero `dry_run=true`, con tu confirmación `dry_run=false`). Como destino `.gpkg` acepta una base registrada o una ruta dentro de un workspace; otra carpeta solo la eliges tú, desde la CLI o la WebUI |
 
 **Flujo con Supabase:**
-1. (Opcional) Instala el MCP oficial de Supabase en tu cliente LLM: en la pestaña **Supabase** de la WebUI, botón «Abrir la guía de instalación», elige tu cliente, copia y pega. Sirve para docs, `get_advisors` y SQL; la carga masiva no pasa por él.
-2. Registra el proyecto como conexión PostGIS: **Session pooler** de Supabase (host `aws-0-<región>.pooler.supabase.com`, usuario `postgres.<ref>`, base `postgres`).
+1. (Opcional) Instala el MCP oficial de Supabase en tu cliente LLM: en **Sistema › Configuración**, sección Supabase, apartado «Avanzado», elige tu cliente, copia y pega la conexión. Sirve para docs, `get_advisors` y SQL; la carga masiva no pasa por él.
+2. Registra el proyecto como conexión PostGIS: **Session pooler** de Supabase (host `aws-0-<región>.pooler.supabase.com`, usuario `postgres.<ref>`, base `postgres`). En la WebUI, **Datos → Remoto → + Nueva conexión** tiene una guía por servidor.
    ```bash
    atlasgeo postgis add --alias supabase --host aws-0-us-east-1.pooler.supabase.com --user postgres.<ref> --dbname postgres --password "..."
    ```
 3. `atlasgeo migrate <origen> supabase` (plan) y luego con `--ejecutar`.
 
-**Qué cubre hoy:** SpatiaLite/GeoPackage → PostGIS/Supabase, PostGIS → PostGIS/Supabase y Supabase → PostGIS. **No cubre aún:** destino GeoPackage/SpatiaLite ni leer un File Geodatabase (`.gdb`) directamente; para una `.gdb` expórtala primero a GeoPackage con QGIS o ArcGIS.
+**Qué cubre hoy:** SpatiaLite/GeoPackage/Geodatabase → PostGIS/Supabase/GeoPackage, PostGIS → PostGIS/Supabase/GeoPackage y Supabase → PostGIS/GeoPackage. **No cubre aún:** destino SpatiaLite (`.sqlite`) ni Geodatabase (`.gdb`, que es de solo lectura).
 
 ### `postgis`
 Gestiona conexiones PostGIS (host + credenciales).
@@ -292,8 +305,16 @@ atlasgeo postgis add --alias prod
 atlasgeo postgis add --alias prod --host 10.0.0.5 --port 5432 --user postgres --password "clave" --dbname gis
 atlasgeo postgis list
 atlasgeo postgis remove prod
+atlasgeo postgis schemas supabase             # esquemas con tablas espaciales (origen de `migrate --origen-esquema`)
+atlasgeo postgis tables supabase --esquema atlasgeo_vectores   # tablas con geometría de ese esquema
 atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
 atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
+atlasgeo postgis extensions mi_conexion     # extensiones espaciales: lista el estado y deja MARCAR cuáles instalar (pide confirmación)
+atlasgeo postgis extensions mi_conexion --check              # solo el estado
+atlasgeo postgis extensions mi_conexion --install pgrouting  # instala sin preguntar (lista cerrada, repetible)
+# Lista cerrada: postgis_raster, postgis_topology, postgis_sfcgal, pgrouting, h3, h3_postgis.
+# En la WebUI: Bases de datos > botón «Extensiones» de la conexión. Al LLM le llega como la tool enable_extension
+# (muestra el plan; instala solo con confirm_install=true tras tu confirmación). CREATE EXTENSION por SQL sigue bloqueado.
 ```
 
 - **`enable <alias>`**: instala la extensión **PostGIS** en el servidor de esa conexión. Es un **requisito** para migrar a Supabase. En Supabase ejecuta `CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;`; en otros servidores `CREATE EXTENSION IF NOT EXISTS postgis`. Es idempotente y solo escribe cuando lo invocas (la WebUI lo ofrece al registrar un proyecto de Supabase y con el botón **PostGIS** de cada conexión). **`--check`** solo comprueba. Si el usuario no tiene permiso para crear extensiones, el mensaje indica cómo activarla desde el panel de Supabase (Database → Extensions).
@@ -305,7 +326,25 @@ atlasgeo postgis enable supabase            # instala la extensión PostGIS en e
   - **`--password`**: contraseña (si se omite, se registra sin ella).
   - **`--dbname`**: base de datos (default `postgis_db`).
 - **`list`**: muestra las conexiones (oculta contraseñas).
+- **`schemas <alias>`** y **`tables <alias> [--esquema S]`**: qué esquemas y tablas espaciales tiene el servidor.
 - **`remove <alias>`**: elimina el registro de una conexión.
+
+### `preflight`
+Antes de un análisis que combina geometrías (intersección, unión, disolver, buffer): valida las geometrías **del subconjunto que vas a usar** e informa si la tabla tiene índice espacial. **Solo lectura**: no repara ni crea nada. Funciona con cualquier base registrada: un archivo (SpatiaLite/GeoPackage/Geodatabase) o una conexión PostGIS/Supabase.
+
+```bash
+atlasgeo preflight campo parcelas --donde "distrito = 'Yanacancha'"                  # base en archivo, solo ese subconjunto
+atlasgeo preflight supabase cobveg --esquema atlasgeo_vectores --donde "uso = 'bosque'"   # conexión PostGIS: esquema + filtro
+atlasgeo preflight campo parcelas --tabla-completa                                    # valida TODA la tabla (solo si la vas a usar entera)
+```
+
+- **`base`** y **`tabla`** (posicionales): la base o conexión registrada y la tabla/capa que vas a usar.
+- **`--donde`**: condición SQL del subconjunto (lo que va después de `WHERE`). Se valida solo esa parte, no la base completa.
+- **`--tabla-completa`**: valida la tabla entera. En una tabla de más de ~10 000 filas, sin `--donde` ni este flag el comando se niega y pide el filtro. Las tablas pequeñas se validan enteras.
+- **`--esquema`** (default `public`, solo PostGIS) y **`--geom`** (default `geom`).
+- **Qué informa**: filas del subconjunto, cuántas son inválidas y por qué, vértices del polígono más pesado, índices existentes y recomendaciones (reparar con `ST_MakeValid`/`MakeValid` **dentro de la consulta**, sin tocar el original; proponer el índice si falta en una tabla grande).
+- **Código de salida**: `0` todo bien, `1` hay geometrías inválidas o no se pudo validar (p. ej. tiempo de espera del servidor), `2` falta el filtro en una tabla grande. Útil en scripts.
+- **Mismo motor**: la WebUI no lo tiene como botón; el LLM lo recibe como la tool `geometry_preflight` y la usa antes de operar sobre geometrías.
 
 ---
 
@@ -531,6 +570,7 @@ Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasG
 | `atlasgeo gee project <id>` | Guarda el ID del proyecto de Google Cloud (registrado en Earth Engine, uso no comercial) |
 | `atlasgeo gee verify [--project <id>]` | Comprueba la conexión con una operación mínima en los servidores de Google |
 | `atlasgeo gee logout` | Borra el token local (no toca tu cuenta de Google) |
+| `atlasgeo gee install-js` | Instala el cliente JavaScript (`@google/earthengine`) para las recetas en JS; requiere Node |
 
 En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, «Procesar en GEE»). Si pulsas procesar sin sesión,
 se abre la página de Google. La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con filtro

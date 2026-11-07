@@ -313,6 +313,12 @@ def _cmd_supabase(args) -> None:
      "disconnect": supabase_cmd.cmd_disconnect}[args.action](args)
 
 
+def _cmd_preflight(args) -> None:
+    from atlasgeo_ai.commands import db_cmd
+
+    db_cmd.db_preflight(args)
+
+
 def _cmd_migrate(args) -> None:
     from atlasgeo_ai.commands import migrate_cmd
 
@@ -332,6 +338,7 @@ def _cmd_spatialite(args) -> None:
         "add": db_cmd.spatialite_add,
         "list": db_cmd.spatialite_list,
         "remove": db_cmd.spatialite_remove,
+        "tables": db_cmd.spatialite_tables,
     }[args.action]
     handler(args)
 
@@ -344,6 +351,9 @@ def _cmd_postgis(args) -> None:
         "list": db_cmd.postgis_list,
         "remove": db_cmd.postgis_remove,
         "enable": db_cmd.postgis_enable,
+        "extensions": db_cmd.postgis_extensions,
+        "schemas": db_cmd.postgis_schemas,
+        "tables": db_cmd.postgis_tables,
     }[args.action]
     handler(args)
 
