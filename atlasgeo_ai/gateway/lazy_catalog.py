@@ -26,7 +26,7 @@ META_TOOLS = frozenset({"atlas_servers", "atlas_describe", "atlas_call"})
 DANGEROUS_TOOLS = frozenset({
     "execute_code", "run_idl_code", "run_arcpy_tool", "rustgis_run_command", "rustgis_run_tool",
     "delete_file", "delete_dataset", "remove_layer", "remove_task", "close_arcgis_pro", "db_migrate",
-    "gee_delete_asset",
+    "gee_delete_asset", "gee_run_code",
 })
 
 # Nucleo del flujo (cerebro, scripts, workspace): barato y se usa en casi toda tarea.

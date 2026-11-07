@@ -438,6 +438,9 @@ async def _handle_run_script(
             f"[gateway] no existe el script '{script_id}'. Usa list_generated_scripts(query=...) "
             "para ver los disponibles; si falta, créalo con validate_script(save=true)."
         )
+    if str(entry["script_id"]).startswith("gee_run_"):
+        await _jend(orch, job, st, "error", "gee_run_code")
+        return _error(f"[gateway] '{script_id}' es codigo de Earth Engine: ejecutalo con gee_run_code(script_id='{script_id}') (sin reenviar el codigo).")
     if str(entry["path"]).lower().endswith(".js"):
         await _jend(orch, job, st, "error", "javascript")
         return _error(
@@ -529,7 +532,9 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
             score = sum(haystack.count(w) for w in words)
             if score == 0:
                 continue
-        if _is_gee_template(e):  # plantilla para el Code Editor: la forma de ejecutarlo es la tool de GEE
+        if str(e["script_id"]).startswith("gee_run_"):  # codigo propio de gee_run_code: reutilizable tal cual
+            entry["run_with"] = f"gee_run_code(script_id='{e['script_id']}')  (JS o Python, sin reenviar el codigo)"
+        elif _is_gee_template(e):  # plantilla para el Code Editor: la forma de ejecutarlo es la tool de GEE
             entry["reference_only"] = True
             entry["run_with"] = "gee_composite | gee_timeseries | gee_preview (no run_generated_script)"
         rows.setdefault(e["server"], []).append((score, entry))

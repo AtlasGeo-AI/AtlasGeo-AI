@@ -125,6 +125,13 @@ def render(state: dict[str, Any]) -> str:
       <button class="btn" id="gee-save-project">Guardar y verificar</button>
     </div>
   </div>
+  <h4>Código JavaScript (opcional)</h4>
+  <p class="sub">Para ejecutar JS del Code Editor hace falta Node.js y el paquete npm <code>@google/earthengine</code>
+     (se descarga de internet, una sola vez). Python no lo necesita.</p>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button class="btn" id="gee-install-js">Instalar cliente JS</button>
+    <span id="gee-js-status" class="sub">Consultando…</span>
+  </div>
   <h4>Repositorio del Code Editor</h4>
   <p class="sub">Para subir y ver scripts JS en tu Code Editor. Pega el enlace <code>accept_repo</code> o
      <code>users/usuario/repo</code>. Lo que subes va a la carpeta <code>atlasgeo/</code> y nunca sobrescribe.</p>
@@ -157,6 +164,7 @@ def render(state: dict[str, Any]) -> str:
   </div>
   <div id="gee-side-local" class="hidden">
     <div id="gee-ws-hint" class="sub hidden" style="margin-bottom:6px"></div>
+    <select id="gee-local-ws" title="Workspace" style="width:100%;margin-bottom:4px"><option value="">Todos los workspaces</option></select>
     <input id="gee-local-q" type="search" placeholder="Buscar asset local…" style="width:100%;margin-bottom:4px">
     <div id="gee-ws-list" class="gee-list"><div class="empty">Cargando…</div></div>
   </div>
@@ -219,9 +227,6 @@ def render(state: dict[str, Any]) -> str:
     placeholder="Aún no hay código. Pídele al LLM un análisis, o abre un script."></textarea>
   <div class="gee-edfoot">
     <span class="sub" id="gee-code-hint"></span>
-    <label class="sub" title="Lenguaje en el que AtlasGeo conserva el código que genera el LLM">El LLM guarda en
-      <select id="gee-lang"><option value="py">Python</option><option value="js">JavaScript</option>
-        <option value="both">Ambos</option></select></label>
   </div>
 </div>
 

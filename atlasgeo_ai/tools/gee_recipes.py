@@ -556,6 +556,79 @@ def save_script(name: str, lang: str, code: str, *, description: str = "Script G
     return {"name": p.stem, "lang": p.suffix[1:], "path": str(p)}
 
 
+def save_run_code(code: str, lang: str, *, workspace: str = "", description: str = "") -> dict[str, Any]:
+    """Guarda el codigo que `gee_run_code` va a ejecutar, ANTES de ejecutarlo, para que aparezca en el
+    editor de la WebUI al instante. Mismo codigo ya guardado = no se duplica: se reutiliza y se 'toca'
+    (mtime) para que vuelva a salir arriba. Nunca lanza: devuelve {} si no se pudo guardar."""
+    from atlasgeo_ai.tools import script_registry
+
+    try:
+        lg = "js" if str(lang).lower() in ("js", "javascript") else "py"
+        text = (code or "").strip()
+        if not text or len(code.encode("utf-8")) > MAX_SCRIPT_BYTES:
+            return {}
+        d = scripts_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        dup = script_registry.find_duplicate(code, d)     # el hash ignora la cabecera de contrato
+        if dup:
+            p = d / f"{dup}.{lg}"
+            if not p.is_file():
+                p = next((q for q in (d / f"{dup}.js", d / f"{dup}.py") if q.is_file()), p)
+            if p.is_file():
+                p.touch()
+                return {"name": p.stem, "lang": p.suffix[1:], "path": str(p), "reused": True}
+        desc = description or "Codigo propio ejecutado con gee_run_code (calculo en Google Earth Engine)"
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        name, n = slug(f"gee_run_{workspace or 'codigo'}_{stamp}"), 2
+        while (d / f"{name}.js").exists() or (d / f"{name}.py").exists():     # nunca pisar un script visible
+            name, n = slug(f"gee_run_{workspace or 'codigo'}_{stamp}_{n}"), n + 1
+        return save_script(name, lg, code, description=desc)
+    except Exception:  # noqa: BLE001 - guardar no debe impedir ejecutar
+        return {}
+
+
+def update_run_code(script_id: str, code: str, lang: str = "", *, description: str = "") -> dict[str, Any]:
+    """EDITA en su sitio el script `script_id` con `code` (o lo crea con ese nombre si no existe), para iterar
+    un analisis sobre UN solo archivo, como en el Code Editor. Sin `lang` conserva el del archivo existente.
+    Nunca lanza: devuelve {} si no se pudo guardar."""
+    try:
+        sid = slug(str(script_id).strip())
+        want = {"python": "py", "javascript": "js"}.get((lang or "").strip().lower(), (lang or "").strip().lower())
+        if want not in ("py", "js"):
+            try:
+                want = load_saved_code(sid)["lang"]            # conserva el lenguaje del script que se edita
+            except ValueError:
+                want = script_lang() if script_lang() in ("py", "js") else "py"
+        existed = (scripts_dir() / f"{sid}.{want}").is_file()
+        desc = description or "Codigo propio ejecutado con gee_run_code (calculo en Google Earth Engine)"
+        out = save_script(sid, want, code, description=desc)
+        out["updated"] = existed
+        return out
+    except Exception:  # noqa: BLE001 - guardar no debe impedir ejecutar
+        return {}
+
+
+def load_saved_code(script_id: str, lang: str = "") -> dict[str, Any]:
+    """Codigo ya guardado (js o py) por su id, para volver a ejecutarlo sin que el LLM lo reenvie."""
+    sid = slug(str(script_id).strip())
+    want = {"python": "py", "javascript": "js"}.get((lang or "").strip().lower(), (lang or "").strip().lower())
+    order = [want] if want in ("py", "js") else [script_lang() if script_lang() in ("py", "js") else "py"]
+    order += [e for e in ("js", "py") if e not in order]
+    for ext in order:
+        p = scripts_dir() / f"{sid}.{ext}"
+        if p.is_file():
+            return {"name": p.stem, "lang": ext, "code": p.read_text(encoding="utf-8")}
+    raise ValueError(f"no existe el script '{script_id}' (list_generated_scripts(query=...) para ver los guardados)")
+
+
+def touch_saved(name: str, lang: str) -> dict[str, Any]:
+    p = scripts_dir() / f"{name}.{lang}"
+    if not p.is_file():
+        return {}
+    p.touch()                                                  # vuelve a salir arriba en el editor
+    return {"name": p.stem, "lang": lang, "path": str(p), "reused": True}
+
+
 def list_scripts() -> list[dict[str, Any]]:
     d = scripts_dir()
     if not d.is_dir():

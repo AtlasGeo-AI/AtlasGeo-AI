@@ -63,6 +63,7 @@ class Plan:
     sb_token: str = ""
     gee_project: str = ""
     gee_login: bool = False
+    gee_js: bool = False
 
 
 @dataclass
@@ -123,7 +124,7 @@ def scan() -> dict[str, Any]:
 def _scan() -> dict[str, Any]:
     from atlasgeo_ai.commands import arcgis_cmd, doctor_cmd
     from atlasgeo_ai.paths import user_home
-    from atlasgeo_ai.tools import config_store, gee_auth
+    from atlasgeo_ai.tools import config_store, gee_auth, gee_runner
     from atlasgeo_ai.tools.clients import detect
     from atlasgeo_ai.tools.installer import (
         _detect_arcgis_pro,
@@ -160,6 +161,7 @@ def _scan() -> dict[str, Any]:
         "spatialite": bool(_safe(_find_spatialite_lib, None)),
         "gee_pkg": bool(gee.get("installed")),
         "gee_login": bool(gee.get("logged_in")),
+        "gee_js": _safe(gee_runner.js_status, {}),
         "gee_project": gee.get("project") or "",
         "supabase": bool(sb.get("project_ref")) and bool(sb.get("token") or sb.get("token_env")),
         "profile": user_home().is_dir(),
@@ -298,6 +300,13 @@ def ask_plan(sc: dict[str, Any], default: bool) -> Plan:
 
     if "gee" in plan.selected:
         print()
+        js = sc.get("gee_js") or {}
+        if not js.get("installed"):
+            if not (js.get("node") and js.get("npm")):
+                ux.sub("Cliente JS de Earth Engine: falta Node.js (nodejs.org); el código JS queda para después.")
+            elif sys.stdin.isatty():
+                ux.sub("Para ejecutar código JS del Code Editor hace falta el paquete npm @google/earthengine (descarga de internet).")
+                plan.gee_js = ux.confirm("¿Instalar ahora el cliente JS de Earth Engine?", default=True)
         plan.gee_project = ux.ask("ID del proyecto de Google Cloud con Earth Engine [Enter = omitir]")
         if plan.gee_project and sc["gee_pkg"]:
             plan.gee_login = ux.confirm("¿Abrir ahora el inicio de sesión de Google?", default=True)
@@ -473,7 +482,18 @@ def _supabase(res: Result, plan: Plan) -> None:
 
 
 def _gee(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
-    from atlasgeo_ai.tools import gee_auth
+    from atlasgeo_ai.tools import gee_auth, gee_runner
+
+    if plan.gee_js:
+        r = gee_runner.install_js_client()
+        if "error" in r:
+            res.add("Cliente JS de Earth Engine", "no se instaló", "warn")
+            ux.sub(str(r["error"])[:200])
+            res.pending.append(("Cliente JS de Earth Engine", "atlasgeo gee install-js   (o WebUI → GEE → Conexión)"))
+        else:
+            res.add("Cliente JS de Earth Engine", "@google/earthengine instalado", "ok")
+    elif "gee" in plan.selected and not (sc.get("gee_js") or {}).get("installed"):
+        res.pending.append(("Cliente JS de Earth Engine", "atlasgeo gee install-js   (o WebUI → GEE → Conexión)"))
 
     if not plan.gee_project:
         res.add("Earth Engine", "pendiente de datos", "warn")

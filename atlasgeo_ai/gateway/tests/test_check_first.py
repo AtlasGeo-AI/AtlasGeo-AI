@@ -69,3 +69,9 @@ def test_se_puede_desactivar_con_la_variable_de_entorno(monkeypatch):
     r = _router()
     assert not asyncio.run(r.call_tool("execute_code", {"code": "1"}))["isError"]
     assert cf.CheckFirst().block_message("execute_code") is None
+
+
+def test_bloqueo_de_gee_run_code_dice_que_vuelva_a_llamar_y_no_cambie_de_software():
+    msg = cf.CheckFirst().block_message("gee_run_code")
+    assert msg and "VUELVE A LLAMAR" in msg and "NO cambies a QGIS" in msg
+    assert "ÚLTIMO RECURSO" not in cf.CheckFirst.describe("gee_run_code", "EJECUTA codigo")

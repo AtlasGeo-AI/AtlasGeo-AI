@@ -72,12 +72,19 @@ def _env(ee: Any) -> dict[str, str]:
     cred.refresh(Request())
     env = dict(os.environ)
     env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
-                "GIT_CONFIG_VALUE_0": f"Authorization: Bearer {cred.token}"})     # fuera de argv: no se ve en procesos
+                "GIT_CONFIG_VALUE_0": f"Authorization: Bearer {cred.token}",
+                "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "echo", "SSH_ASKPASS": "echo"})     # fuera de argv: no se ve en procesos
     return env
 
 
 def _git(env: dict[str, str], *args: str, cwd: str | None = None) -> str:
-    r = subprocess.run(["git", *args], capture_output=True, text=True, timeout=120, cwd=cwd, env=env)
+    # stdin cerrado y sin credential helper: dentro de un servidor MCP (stdio) git no debe esperar entrada ni
+    # abrir ventanas del Administrador de credenciales; con el token Bearer no necesita nada mas.
+    try:
+        r = subprocess.run(["git", "-c", "credential.helper=", *args], capture_output=True, text=True, timeout=60,
+                           cwd=cwd, env=env, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"git {args[0]} no respondio en 60 s (red o credenciales); no se subio nada") from exc
     out = (r.stdout + r.stderr).strip()
     token = env.get("GIT_CONFIG_VALUE_0", "").removeprefix("Authorization: Bearer ")
     if token:
