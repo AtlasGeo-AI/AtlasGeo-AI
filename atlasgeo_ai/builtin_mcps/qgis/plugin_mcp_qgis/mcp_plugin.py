@@ -188,7 +188,11 @@ def _working_set_mb() -> float | None:
     counters.cb = ctypes.sizeof(ProcessMemoryCounters)
     kernel32 = ctypes.windll.kernel32
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-    ok = ctypes.windll.psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
+    psapi = ctypes.windll.psapi
+    # Sin argtypes, ctypes pasa el HANDLE (64 bits) como int de C y lanza OverflowError.
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    ok = psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
     return counters.WorkingSetSize / (1024 * 1024) if ok else None
 
 
@@ -631,12 +635,19 @@ class QgisMCPServer(QObject):
             QgsProcessingAlgRunnerTask,
             QgsProcessingContext,
             QgsProcessingFeedback,
+            QgsProcessingParameterDefinition,
         )
 
         params = parameter or {}
-        alg = QgsApplication.processingRegistry().createAlgorithmById(algorithm)
+        alg =QgsApplication.processingRegistry().createAlgorithmById(algorithm)
         if alg is None:
             raise Exception(f"Processing error: Algorithm '{algorithm}' not found")
+
+        # Destinos obligatorios sin valor => salida temporal (paso intermedio), como promete la tool.
+        params = dict(params)
+        for dest in alg.destinationParameterDefinitions():
+            if dest.name() not in params and not (dest.flags() & QgsProcessingParameterDefinition.FlagOptional):
+                params[dest.name()] = "TEMPORARY_OUTPUT"
 
         context = QgsProcessingContext()
         feedback = QgsProcessingFeedback()
