@@ -829,3 +829,20 @@ def test_iconos_de_mcp_se_listan_por_nombre_de_archivo(tmp_path, monkeypatch):
     res = TestClient(server.app).get("/api/flow/icons")
     assert res.status_code == 200
     assert res.json() == {"qgis": "/static/img/mcp/QGIS.svg", "arcgispro": "/static/img/mcp/arcgispro.png"}
+
+
+def test_supabase_rechaza_un_token_que_no_lo_parece_y_no_lo_guarda(tmp_path, monkeypatch):
+    """Una contrasena de 11 caracteres en el campo del token terminaba guardada y daba un 401 opaco."""
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.views.webui import server
+
+    client = TestClient(server.app)
+    ref = "abcdefghijklmnopqrst"
+    r = client.post("/api/supabase-mcp", json={"project_ref": ref, "token": "Corta#1234x"})
+    assert r.status_code == 400 and "sbp_" in r.json()["error"] and "PostGIS" in r.json()["error"]
+    assert AtlasConfig().get_supabase_mcp_public()["token_set"] is False          # nada se guardo
+    ok = client.post("/api/supabase-mcp", json={"project_ref": ref, "token": "sbp_" + "a" * 40})
+    assert ok.status_code == 200 and ok.json()["token_set"] is True

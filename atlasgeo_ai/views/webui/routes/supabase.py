@@ -75,6 +75,10 @@ async def api_supabase_mcp_save(payload: dict[str, Any]) -> JSONResponse:
     if not sm._REF_RE.match(ref):
         return JSONResponse({"error": "el ID del proyecto no es valido (20 caracteres; no es el nombre)"}, status_code=400)
     token = str(payload.get("token") or "").strip() or None
+    if token is not None and (len(token) < 20 or any(ch.isspace() for ch in token)):
+        return JSONResponse({"error": "eso no parece un token de acceso de Supabase (son unos 44 caracteres y empiezan "
+                                      "por sbp_). Crealo en supabase.com/dashboard/account/tokens. La contrasena de la base "
+                                      "de datos NO va aqui: va en una conexion PostGIS."}, status_code=400)
     cfg = AtlasConfig()
     if token is None and not cfg.get_supabase_mcp_public()["token_set"]:
         return JSONResponse({"error": "pega el token de acceso de Supabase"}, status_code=400)

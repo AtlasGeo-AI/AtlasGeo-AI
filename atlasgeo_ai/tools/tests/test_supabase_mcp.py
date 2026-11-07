@@ -254,3 +254,17 @@ def test_endpoints_validan_y_no_devuelven_el_token(cfg, monkeypatch):
     assert r.status_code == 200 and json.loads(r.body)["allow_write"] is True
     r = asyncio.run(route.api_supabase_mcp_clear())
     assert json.loads(r.body)["cleared"] is True
+
+
+def test_explain_error_baja_al_401_dentro_del_exception_group_y_no_filtra_el_token():
+    import httpx
+
+    resp = httpx.Response(401, request=httpx.Request("POST", "https://mcp.supabase.com/mcp"))
+    inner = httpx.HTTPStatusError("401 Unauthorized", request=resp.request, response=resp)
+    grupo = ExceptionGroup("unhandled errors in a TaskGroup", [inner])
+    msg = sm.explain_error(grupo, "sbp_secreto123456")
+    assert "401" in msg and "sbp_" in msg and "WebUI" in msg
+    assert "TaskGroup" not in msg and "secreto123456" not in msg
+    assert "403" in sm.explain_error(ExceptionGroup("g", [httpx.HTTPStatusError(
+        "x", request=resp.request, response=httpx.Response(403, request=resp.request))]))
+    assert "TimeoutError" in sm.explain_error(ExceptionGroup("g", [TimeoutError("lento")]))

@@ -102,6 +102,23 @@ def redact(text: str, token: str) -> str:
     return re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{12,}", r"\1***", text)
 
 
+def explain_error(exc: BaseException, token: str = "", *, action: str = "conectar con Supabase") -> str:
+    """Mensaje util a partir de una excepcion de red. El cliente MCP envuelve el fallo real en un ExceptionGroup
+    ("unhandled errors in a TaskGroup"): se baja hasta la causa (p. ej. HTTP 401) y se traduce a una accion."""
+    leaf: BaseException = exc
+    while isinstance(leaf, BaseExceptionGroup) and leaf.exceptions:
+        leaf = leaf.exceptions[0]
+    code = getattr(getattr(leaf, "response", None), "status_code", None)
+    hints = {
+        401: "Supabase rechazo el token (401): esta vacio, es incorrecto o vencio. Crea un token personal "
+             "(empieza por sbp_) en supabase.com/dashboard/account/tokens y pegalo en la WebUI, pestaña Supabase.",
+        403: "El token no tiene permiso sobre ese proyecto (403): revisa el ID del proyecto y el alcance del token.",
+        404: "No se encontro el proyecto o el servidor MCP (404): revisa el ID del proyecto en la WebUI.",
+    }
+    detail = hints.get(code) or f"{type(leaf).__name__}: {leaf}"
+    return redact(f"no se pudo {action}: {detail}", token)
+
+
 def cap_text(text: str, limit: int = RESULT_CAP_CHARS) -> str:
     if len(text) <= limit:
         return text
@@ -149,7 +166,7 @@ async def list_tools(s: Settings, *, use_cache: bool = True) -> list[Any]:
     except SupabaseMcpError:
         raise
     except Exception as exc:  # noqa: BLE001 - red, token invalido, servidor caido
-        raise SupabaseMcpError(redact(f"no se pudo conectar con Supabase: {type(exc).__name__}: {exc}", s.token)) from None
+        raise SupabaseMcpError(explain_error(exc, s.token)) from None
     tools = [t for t in (adapt_tool(x, s.allow_write) for x in res.tools) if t is not None]
     _cache[key] = (time.monotonic(), tools)
     return tools
@@ -172,7 +189,7 @@ async def call_tool(s: Settings, exposed: str, arguments: dict[str, Any] | None)
     except SupabaseMcpError:
         raise
     except Exception as exc:  # noqa: BLE001
-        raise SupabaseMcpError(redact(f"fallo la llamada a Supabase: {type(exc).__name__}: {exc}", s.token)) from None
+        raise SupabaseMcpError(explain_error(exc, s.token, action="llamar a Supabase")) from None
     out: list[Any] = []
     for c in res.content or []:
         text = getattr(c, "text", None)
