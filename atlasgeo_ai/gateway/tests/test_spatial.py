@@ -335,7 +335,7 @@ def test_connect_cierra_la_conexion_si_falla(tmp_path: Path, monkeypatch) -> Non
     monkeypatch.setattr(aiosqlite.Connection, "close", spy_close)
     db = tmp_path / "x.sqlite"
     asyncio.run(_make_plain_db(db))
-    monkeypatch.setattr(spatial, "_ext_path", lambda: str(db))   # fuerza el camino de carga de extension
+    monkeypatch.setattr(spatial, "ext_path", lambda: str(db))   # fuerza el camino de carga de extension
     monkeypatch.setattr(aiosqlite.Connection, "enable_load_extension", boom)
     cerradas.clear()
     with pytest.raises(RuntimeError):
@@ -411,7 +411,9 @@ def test_escritura_pasa_por_validate_write(tmp_path: Path) -> None:
         asyncio.run(spatial.query(str(db), "DELETE FROM items"))
     with pytest.raises(SQLGuardError):
         asyncio.run(spatial.query(str(db), "ATTACH DATABASE 'x.db' AS x"))
-    res = asyncio.run(spatial.query(str(db), "DELETE FROM items WHERE id = 1"))
+    with pytest.raises(SQLConfirmationRequired):                       # borrar filas pide confirmacion aunque lleve WHERE
+        asyncio.run(spatial.query(str(db), "DELETE FROM items WHERE id = 1"))
+    res = asyncio.run(spatial.query(str(db), "DELETE FROM items WHERE id = 1", confirm_destructive=True))
     assert res["affected"] == 1
 
 
@@ -526,7 +528,7 @@ def test_st_transform_a_utm_funciona_en_un_geopackage(tmp_path: Path) -> None:
     import geopandas as gpd
     from shapely.geometry import box
 
-    if spatial._proj_db_for(spatial._ext_path() or "") is None:
+    if spatial._proj_db_for(spatial.ext_path() or "") is None:
         pytest.skip("mod_spatialite sin su proj.db al lado (<raiz>/share/proj)")
     gpkg = tmp_path / "t.gpkg"
     gpd.GeoDataFrame({"n": ["a"]}, geometry=[box(-75.0, -10.0, -74.99, -9.99)], crs=4326).to_file(gpkg, driver="GPKG", layer="p")

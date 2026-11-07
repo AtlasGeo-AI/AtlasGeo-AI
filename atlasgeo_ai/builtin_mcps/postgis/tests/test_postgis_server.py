@@ -224,6 +224,10 @@ def esquema(monkeypatch):
         seen.append((query, params, fetch_mode))
         if "information_schema.columns" in query and "ANY($3" in query:
             return [{"column_name": c} for c in params[2] if c != "no_existe"]
+        if fetch_mode == "val" and "FROM geometry_columns" in query:
+            return 4326
+        if fetch_mode == "val" and "FROM spatial_ref_sys" in query:
+            return 'GEOGCS["WGS 84"]'
         return [] if fetch_mode == "all" else "OK"
 
     monkeypatch.setattr(pg, "pg_execute", fake)
@@ -336,3 +340,104 @@ def test_pool_con_timeouts(monkeypatch):
     run(pg.get_pool())
     kw = creados[0]
     assert kw["command_timeout"] > 0 and int(kw["server_settings"]["statement_timeout"]) > 0
+
+
+# ----------------------------------------------------------- tools espaciales sin CRS fijo
+
+SRTEXT = {
+    4326: 'GEOGCS["WGS 84",DATUM["WGS_1984"],UNIT["degree",0.0174532925199433]]',
+    32718: 'PROJCS["WGS 84 / UTM zone 18S",GEOGCS["WGS 84"],PROJECTION["Transverse_Mercator"],UNIT["metre",1]]',
+    32618: 'PROJCS["WGS 84 / UTM zone 18N",GEOGCS["WGS 84"],PROJECTION["Transverse_Mercator"],UNIT["metre",1]]',
+    2263: 'PROJCS["NAD83 / New York Long Island (ftUS)",GEOGCS["NAD83"],UNIT["US survey foot",0.3048006096012192]]',
+}
+
+
+def _crs_fake(monkeypatch, srids, cols=("id", "nombre"), center=(-75.0, -10.0)):
+    """pg_execute falso con CRS por tabla: srids={'tabla': srid}. Devuelve la lista de consultas vistas."""
+    seen = []
+
+    async def fake(query, params=(), fetch_mode="all"):
+        seen.append((query, params, fetch_mode))
+        if "information_schema.columns" in query and "ANY($3" in query:
+            return [{"column_name": c} for c in params[2]]
+        if "information_schema.columns" in query and "udt_name NOT IN" in query:
+            return [{"column_name": c} for c in cols]
+        if "FROM geometry_columns" in query:
+            return srids[params[1]]
+        if "FROM spatial_ref_sys" in query:
+            return SRTEXT[params[0]]
+        if "ST_Extent" in query:
+            return [{"lon": center[0], "lat": center[1]}]
+        return []
+
+    monkeypatch.setattr(pg, "pg_execute", fake)
+    return seen
+
+
+def test_crs_kind_distingue_geografico_metros_y_pies():
+    assert pg.crs_kind(SRTEXT[4326]) == (True, False)
+    assert pg.crs_kind(SRTEXT[32718]) == (False, True)
+    assert pg.crs_kind(SRTEXT[2263]) == (False, False)          # proyectado en pies: no es metrico
+    assert pg.crs_kind(None) == (False, False)
+
+
+@pytest.mark.parametrize("srid", [32718, 32618])
+def test_busqueda_por_radio_en_utm_mide_en_metros_sin_geography(monkeypatch, srid):
+    seen = _crs_fake(monkeypatch, {"t": srid})
+    out = json.loads(run(pg.spatial_buffer_search("t", -75.0, -10.0, 500.0)))
+    q = seen[-1][0]
+    assert out["crs_capa"] == srid
+    assert "::geography" not in q and f"ST_Transform(ST_SetSRID(ST_MakePoint($1::float8, $2::float8), 4326), {srid})" in q
+    assert "ST_DWithin(a.\"geom\"" in q and "geom_wkt" not in q                     # sin geometria en hexadecimal
+    assert 'a."id", a."nombre"' in q
+
+
+def test_busqueda_por_radio_en_4326_usa_geography(monkeypatch):
+    seen = _crs_fake(monkeypatch, {"t": 4326})
+    run(pg.spatial_buffer_search("t", -75.0, -10.0, 500.0))
+    q = seen[-1][0]
+    assert 'a."geom"::geography' in q and "ST_Transform(a" not in q
+
+
+def test_capa_proyectada_en_pies_se_mide_sobre_el_esferoide(monkeypatch):
+    seen = _crs_fake(monkeypatch, {"t": 2263})
+    run(pg.find_nearest_neighbors("t", -73.9, 40.7, 3))
+    q = seen[-1][0]
+    assert 'ST_Transform(a."geom", 4326)::geography' in q and "<->" not in q
+
+
+def test_punto_en_el_mismo_crs_de_la_capa_no_se_reproyecta(monkeypatch):
+    seen = _crs_fake(monkeypatch, {"t": 32718})
+    run(pg.find_nearest_neighbors("t", 500000.0, 8890000.0, 4, input_srid=32718))
+    q = seen[-1][0]
+    assert "ST_SetSRID(ST_MakePoint($1::float8, $2::float8), 32718)" in q and "ST_Transform" not in q
+    assert 'a."geom" <-> ' in q and seen[-1][1] == (500000.0, 8890000.0, 4)
+
+
+def test_vecinos_incluyen_wkt_solo_si_se_pide(monkeypatch):
+    seen = _crs_fake(monkeypatch, {"t": 32718})
+    run(pg.find_nearest_neighbors("t", -75.0, -10.0, 2, include_geometry=True))
+    assert "ST_AsText(a.\"geom\", 3) AS geom_wkt" in seen[-1][0]
+
+
+def test_spatial_join_no_asume_la_columna_id_y_reproyecta_si_el_crs_difiere(monkeypatch):
+    seen = _crs_fake(monkeypatch, {"a": 32718, "b": 4326}, cols=("codigo", "nombre"))
+    run(pg.spatial_join("a", "b"))
+    q = seen[-1][0]
+    assert "b.id" not in q and "joined_feature_id" not in q                       # antes fallaba en tablas sin 'id'
+    assert 'ST_Intersects(a."geom", ST_Transform(b."geom", 32718))' in q
+    assert 'b."codigo" AS "join_codigo"' in q and 'a."nombre"' in q
+    seen = _crs_fake(monkeypatch, {"a": 32718, "b": 32718})
+    run(pg.spatial_join("a", "b"))
+    assert 'ST_Intersects(a."geom", b."geom")' in seen[-1][0]
+
+
+def test_dbscan_mide_en_metros_reales(monkeypatch):
+    seen = _crs_fake(monkeypatch, {"t": 32718})
+    out = json.loads(run(pg.cluster_points_dbscan("t", 3000, 2)))
+    assert out["crs_medicion"] == 32718 and "ST_Transform" not in seen[-1][0]       # ya esta en metros: tal cual
+    seen = _crs_fake(monkeypatch, {"t": 4326}, center=(-75.0, -10.0))
+    out = json.loads(run(pg.cluster_points_dbscan("t", 3000, 2)))
+    assert out["crs_medicion"] == 32718 and "ST_Transform(\"geom\", 32718)" in seen[-1][0]   # zona UTM 18 sur, no 3857
+    seen = _crs_fake(monkeypatch, {"t": 4326}, center=(-74.0, 4.6))
+    assert json.loads(run(pg.cluster_points_dbscan("t", 100)))["crs_medicion"] == 32618       # hemisferio norte

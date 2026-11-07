@@ -428,6 +428,7 @@ class QgisMCPServer(QObject):
                 "get_layer_features": self.get_layer_features,
                 "get_selection": self.get_selection,
                 "load_layer_from_path": self.load_layer_from_path,
+                "load_postgis_layer": self.load_postgis_layer,
                 "save_project": self.save_project,
                 "remove_layer": self.remove_layer,
                 "delete_file": self.delete_file,
@@ -781,6 +782,29 @@ class QgisMCPServer(QObject):
 
         QgsProject.instance().addMapLayer(layer)
         return {"status": "success", "layer_id": layer.id(), "name": layer.name()}
+
+    def load_postgis_layer(
+        self, connection: str, schema: str, table: str, geom_column: str = "geom", name: str = "",
+        key_column: str = "", sql: str = "", **kwargs,
+    ):
+        """Load a PostGIS table using a PostgreSQL connection saved in QGIS (credentials never leave QGIS)."""
+        from qgis.core import QgsDataSourceUri, QgsProviderRegistry
+
+        meta = QgsProviderRegistry.instance().providerMetadata("postgres")
+        if meta is None:
+            return {"error": "El proveedor PostgreSQL de QGIS no esta disponible"}
+        saved = meta.connections()
+        if connection not in saved:
+            return {"error": f"No hay una conexion PostgreSQL de QGIS llamada '{connection}'. Disponibles: {sorted(saved)}"}
+        uri = QgsDataSourceUri(meta.createConnection(connection).uri())
+        uri.setDataSource(schema, table, geom_column, sql or "", key_column or "")
+        layer = QgsVectorLayer(uri.uri(False), name or f"{schema}.{table}", "postgres")
+        if not layer.isValid():
+            return {"error": f"No se pudo cargar {schema}.{table} (revisa el nombre, la columna de geometria '{geom_column}' y "
+                             f"si la tabla tiene clave primaria: si no, pasa key_column)"}
+        QgsProject.instance().addMapLayer(layer)
+        return {"status": "success", "layer_id": layer.id(), "name": layer.name(), "crs": layer.crs().authid(),
+                "features": layer.featureCount()}
 
     def save_project(self, path: str = "", **kwargs) -> dict:
         """Save the current QGIS project to disk.

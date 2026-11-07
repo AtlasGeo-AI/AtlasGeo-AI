@@ -91,6 +91,37 @@ def test_tipos_sqlite():
     assert f("BLOB") == "bytea" and f(None) == "text" and f("raro") == "text"
 
 
+def test_fechas_con_y_sin_zona_se_normalizan_segun_el_tipo_destino():
+    """Regresion: 'can't subtract offset-naive and offset-aware datetimes' al copiar DATETIME de un GeoPackage."""
+    from datetime import datetime, timezone
+    naive = migrate._coercer("timestamp")
+    aware = migrate._coercer("timestamp with time zone")
+    for raw in ("2020-05-01T10:00:00Z", "2020-05-01T10:00:00", datetime(2020, 5, 1, 10, tzinfo=timezone.utc)):
+        assert naive(raw).tzinfo is None
+        assert aware(raw).tzinfo is not None
+    assert naive("2020-05-01T10:00:00Z") == datetime(2020, 5, 1, 10)
+
+
+def test_lote_cancelado_por_tiempo_se_parte_a_la_mitad():
+    import asyncpg
+
+    class _Tx:
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+
+    class _Conn:
+        def __init__(self): self.sizes = []
+        def transaction(self): return _Tx()
+        async def copy_records_to_table(self, table, records, columns, schema_name):
+            if len(records) > 4:
+                raise asyncpg.QueryCanceledError("statement timeout")
+            self.sizes.append(len(records))
+
+    c = _Conn()
+    asyncio.run(migrate._copy_chunk(c, "t", list(range(10)), ["a"], "s"))
+    assert sum(c.sizes) == 10 and max(c.sizes) <= 4
+
+
 def test_esquemas_reservados():
     for s in ("auth", "storage", "extensions", "pg_catalog", "supabase_functions"):
         with pytest.raises(migrate.MigrationError):
@@ -388,3 +419,91 @@ def test_origen_postgis_lee_con_un_cursor_que_se_await_ea():
         return [r async for ch in src.rows(spec, 2, None) for r in ch]
 
     assert run(go()) == [(1,), (2,), (3,)]
+
+
+def test_segunda_columna_geometrica_se_copia_como_wkt_y_no_como_hexadecimal():
+    """Una tabla PostGIS con dos columnas geometricas migra una como geometria y la otra como WKT legible."""
+    seen = {}
+
+    class Conn:
+        async def fetch(self, sql, *args):
+            if "FROM information_schema.tables" in sql:
+                return [{"table_name": "parcelas"}]
+            if "FROM geometry_columns" in sql:
+                return [{"t": "parcelas", "c": "geom", "type": "POLYGON", "srid": 32718, "d": 2}]
+            return [{"n": "id", "t": "integer"}, {"n": "geom", "t": "geometry(Polygon,32718)"}, {"n": "centroide", "t": "geometry(Point,32718)"}]
+
+        async def fetchval(self, sql, *args):
+            return 7
+
+        def transaction(self, readonly=False):
+            class Tx:
+                async def __aenter__(s): return s
+                async def __aexit__(s, *a): return False
+            return Tx()
+
+        async def cursor(self, sql):
+            seen["sql"] = sql
+            class Cur:
+                async def fetch(s, n): return []
+            return Cur()
+
+    async def go():
+        src = migrate._PgSource("c", "atlas_t2")
+        src._conn = Conn()
+        spec = (await src.tables(None))[0]
+        _ = [r async for ch in src.rows(spec, 10, None) for r in ch]
+        return spec
+
+    spec = run(go())
+    assert spec.wkt_cols == {"centroide"} and any("WKT" in w and "centroide" in w for w in spec.warnings)
+    assert 'ST_AsEWKT("centroide") AS "centroide"' in seen["sql"] and "::text" not in seen["sql"]
+    assert 'ST_AsEWKB("geom") AS "geom"' in seen["sql"]
+
+
+def test_geopackage_destino_en_cualquier_carpeta_si_esta_registrado_o_lo_pide_el_usuario(tmp_path, monkeypatch):
+    """Una base de datos no tiene que vivir en un workspace: registrada, o pedida por el usuario (WebUI/CLI), vale."""
+    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: False)
+    monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
+    monkeypatch.setattr(migrate.spatial, "registered_dbs", lambda: {})
+    src = _gpkg_origen(tmp_path)
+    libre = tmp_path / "libre" / "nuevo.gpkg"
+
+    # 1) la herramienta del LLM (por defecto) NO escribe en una ruta suelta del disco
+    with pytest.raises(migrate.MigrationError, match="registrada"):
+        run(migrate.migrate(str(src), str(libre), dry_run=False))
+    assert not libre.parent.exists()
+
+    # 2) una base REGISTRADA por el usuario, aunque este fuera de todo workspace
+    reg = tmp_path / "registrada.gpkg"
+    monkeypatch.setattr(migrate.spatial, "registered_dbs", lambda: {"mi_base": {"path": str(reg)}})
+    rep = run(migrate.migrate(str(src), str(reg), dry_run=False))
+    assert rep["ok"] is True and reg.exists()
+
+    # 3) el usuario elige otra carpeta desde la WebUI o la CLI
+    monkeypatch.setattr(migrate.spatial, "registered_dbs", lambda: {})
+    rep = run(migrate.migrate(str(src), str(libre), dry_run=False, allow_any_path=True))
+    assert rep["ok"] is True and libre.exists()
+
+
+def test_exportar_no_escribe_encima_de_un_archivo_que_no_es_una_bd(tmp_path, monkeypatch):
+    monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
+    falso = tmp_path / "falso.gpkg"
+    falso.write_text("esto no es sqlite")
+    with pytest.raises(migrate.MigrationError, match="no es un GeoPackage valido"):
+        run(migrate.migrate(str(_gpkg_origen(tmp_path)), str(falso), dry_run=False, allow_any_path=True))
+    assert falso.read_text() == "esto no es sqlite"                       # intacto
+
+
+def test_la_herramienta_del_llm_no_activa_allow_any_path(monkeypatch):
+    from atlasgeo_ai.gateway import local_tools
+
+    seen = {}
+
+    async def fake(source, target, **kw):
+        seen.update(kw)
+        return {"dry_run": True, "tablas": []}
+
+    monkeypatch.setattr(migrate, "migrate", fake)
+    run(local_tools._handle_db_migrate({"source": "campo", "target": "C:/cualquier/ruta.gpkg"}))
+    assert not seen.get("allow_any_path")

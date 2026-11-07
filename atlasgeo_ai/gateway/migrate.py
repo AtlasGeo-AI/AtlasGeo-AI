@@ -16,10 +16,11 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable
 
@@ -119,6 +120,14 @@ def _parse_dt(v: Any, cls: type) -> Any:
     return datetime.fromisoformat(s) if cls is datetime else date.fromisoformat(s[:10])
 
 
+def _match_tz(dt: datetime, aware: bool) -> datetime:
+    """asyncpg exige datetime ingenuo para `timestamp` y con zona para `timestamptz`; mezclarlos lanza
+    'can't subtract offset-naive and offset-aware datetimes'. Se normaliza a UTC."""
+    if aware:
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+    return dt if dt.tzinfo is None else dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def _coercer(pgtype: str) -> Callable[[Any], Any]:
     t = pgtype.lower()
     if t == "bigint":
@@ -134,7 +143,8 @@ def _coercer(pgtype: str) -> Callable[[Any], Any]:
     if t == "bytea":
         return lambda v: bytes(v) if isinstance(v, (bytes, bytearray, memoryview)) else str(v).encode()
     if t.startswith("timestamp"):
-        return lambda v: _parse_dt(v, datetime)
+        aware = "with time zone" in t or t == "timestamptz"
+        return lambda v: _match_tz(_parse_dt(v, datetime), aware)
     if t == "date":
         return lambda v: _parse_dt(v, date)
     return lambda v: v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) else str(v)
@@ -189,6 +199,7 @@ class TableSpec:
     rows: int = 0
     where: str | None = None     # condicion SQL de origen: migra solo esas filas
     warnings: list[str] = field(default_factory=list)
+    wkt_cols: set[str] = field(default_factory=set)   # columnas geometricas ADICIONALES (origen PG): se copian como WKT
 
     @property
     def geom(self) -> Col | None:
@@ -269,9 +280,9 @@ class _SqliteSource(_Source):
 
     async def tables(self, wanted):
         conn = await self._c()
-        layers = {l["table"]: l for l in await spatial.list_layers(self.db_path)}
-        self._gpkg = await spatial._object_exists(self.db_path, "gpkg_geometry_columns")
-        names = [t for t in await spatial.list_tables(self.db_path)]
+        layers = {layer["table"]: layer for layer in await spatial.list_layers(self.db_path)}
+        self._gpkg = await spatial.object_exists(self.db_path, "gpkg_geometry_columns")
+        names = await spatial.list_tables(self.db_path)
         if wanted:
             low = {n.lower(): n for n in names}
             missing = [w for w in wanted if w.lower() not in low]
@@ -280,7 +291,7 @@ class _SqliteSource(_Source):
             names = [low[w.lower()] for w in wanted]
         out: list[TableSpec] = []
         for name in names[:MAX_TABLES]:
-            async with conn.execute(f"PRAGMA table_info({spatial._quote_ident(name)})") as cur:
+            async with conn.execute(f"PRAGMA table_info({spatial.quote_ident(name)})") as cur:
                 info = await cur.fetchall()
             layer = layers.get(name)
             gcol = layer["geometry_column"] if layer else None
@@ -299,14 +310,14 @@ class _SqliteSource(_Source):
                         "mod_spatialite no esta disponible: la geometria de SpatiaLite no se puede leer "
                         "(ejecuta 'atlasgeo install spatialite' o define MOD_SPATIALITE)."
                     )
-            async with conn.execute(f"SELECT count(*) FROM {spatial._quote_ident(name)}") as cur:
+            async with conn.execute(f"SELECT count(*) FROM {spatial.quote_ident(name)}") as cur:
                 spec.rows = int((await cur.fetchone())[0])
             out.append(spec)
         return out
 
     async def count(self, spec):
         conn = await self._c()
-        sql = f"SELECT count(*) FROM {spatial._quote_ident(spec.src)}" + _where_sql(spec)
+        sql = f"SELECT count(*) FROM {spatial.quote_ident(spec.src)}" + _where_sql(spec)
         try:
             async with conn.execute(sql) as cur:
                 return int((await cur.fetchone())[0])
@@ -320,9 +331,9 @@ class _SqliteSource(_Source):
             coerce.append(None if c.is_geom else _coercer(c.pgtype))
         sel = []
         for c in spec.cols:
-            q = spatial._quote_ident(c.src)
+            q = spatial.quote_ident(c.src)
             sel.append(f"AsBinary({q})" if c.is_geom and not self._gpkg else q)
-        sql = f"SELECT {', '.join(sel)} FROM {spatial._quote_ident(spec.src)}" + _where_sql(spec)
+        sql = f"SELECT {', '.join(sel)} FROM {spatial.quote_ident(spec.src)}" + _where_sql(spec)
         if limit:
             sql += f" LIMIT {int(limit)}"
         async with conn.execute(sql) as cur:
@@ -418,20 +429,27 @@ class _PgSource(_Source):
                 _qi(self.schema), _qi(name))
             g = geo.get(name)
             cols = []
+            extra_geoms: set[str] = set()
             for a in attrs:
                 if g and a["n"] == g["c"]:
                     cols.append((a["n"], "geometry", True, False))
                 elif _PG_SIMPLE.match(a["t"].lower()):
                     cols.append((a["n"], a["t"], False, False))
                 else:
+                    if a["t"].lower().startswith(("geometry", "geography")):
+                        extra_geoms.add(a["n"])
                     cols.append((a["n"], "text", False, True))
             spec = TableSpec(name, slug(name, "tabla"), _build_cols(cols))
+            spec.wkt_cols = extra_geoms
             if g:
                 spec.srid = int(g["srid"] or 0)
                 spec.geom_type = _norm_geom_type(g["type"], int(g["d"] or 2))
-            if any(x.cast for x in spec.cols):
-                spec.warnings.append("columnas de tipo no estandar copiadas como texto: "
-                                     + ", ".join(x.src for x in spec.cols if x.cast))
+            if spec.wkt_cols:
+                spec.warnings.append("columnas geometricas adicionales (solo se migra una) copiadas como WKT en texto: "
+                                     + ", ".join(sorted(spec.wkt_cols)))
+            other = [x.src for x in spec.cols if x.cast and x.src not in spec.wkt_cols]
+            if other:
+                spec.warnings.append("columnas de tipo no estandar copiadas como texto: " + ", ".join(other))
             spec.rows = int(await c.fetchval(f"SELECT count(*) FROM {_qi(self.schema)}.{_qi(name)}"))
             out.append(spec)
         return out
@@ -452,6 +470,8 @@ class _PgSource(_Source):
             q = _qi(col.src)
             if col.is_geom:
                 sel.append(f"ST_AsEWKB({q}) AS {q}")
+            elif col.cast and col.src in spec.wkt_cols:
+                sel.append(f"ST_AsEWKT({q}) AS {q}")          # WKT legible, no el hexadecimal de ::text
             elif col.cast:
                 sel.append(f"{q}::text AS {q}")
             else:
@@ -493,6 +513,14 @@ async def list_source_tables(source: str, schema: str = "public") -> list[str]:
         return [s.src for s in specs]
     finally:
         await src.close()
+
+
+async def list_source_schemas(source: str) -> list[str]:
+    """Esquemas con tablas espaciales de una conexion PostGIS de origen (solo lectura). Un archivo local no tiene esquemas."""
+    if source not in postgis.registered_conns():
+        return []
+    res = await postgis.query(source, "SELECT DISTINCT f_table_schema AS s FROM geometry_columns ORDER BY 1", limit=200)
+    return [str(row["s"]) for row in res["rows"]]
 
 
 # ------------------------------------------------------------------ destino
@@ -596,6 +624,20 @@ def validate_schema(schema: str) -> str:
     return s
 
 
+async def _copy_chunk(tgt: asyncpg.Connection, table: str, chunk: list[tuple], names: list[str], schema: str) -> None:
+    """Copia un lote; si el servidor lo cancela por tiempo (QueryCanceled), lo parte a la mitad y reintenta.
+    Cada intento va en un savepoint para no abortar la transaccion de la tabla."""
+    try:
+        async with tgt.transaction():
+            await tgt.copy_records_to_table(table, records=chunk, columns=names, schema_name=schema)
+    except asyncpg.QueryCanceledError:
+        if len(chunk) <= 1:
+            raise
+        mid = len(chunk) // 2
+        await _copy_chunk(tgt, table, chunk[:mid], names, schema)
+        await _copy_chunk(tgt, table, chunk[mid:], names, schema)
+
+
 async def _load_table(
     tgt: asyncpg.Connection, src: _Source, spec: TableSpec, schema: str, ns: str, *, if_exists: str,
     confirm_replace: bool, enable_rls: bool, batch: int, limit: int | None, generic: bool,
@@ -607,6 +649,10 @@ async def _load_table(
         raise MigrationError(f"la tabla {schema}.{spec.dst} ya existe (usa if_exists='append' o 'replace').")
     if exists and if_exists == "replace" and not confirm_replace:
         raise MigrationError(f"'replace' borra {schema}.{spec.dst}: repite con confirm_replace=true.")
+    try:                                               # tablas grandes: el limite por sentencia de Supabase (~2 min) corta el COPY/indice
+        await tgt.execute("SET statement_timeout = 0")
+    except asyncpg.PostgresError:
+        pass
     async with tgt.transaction():
         if exists and if_exists == "replace":
             await tgt.execute(f"DROP TABLE {full}")
@@ -617,7 +663,7 @@ async def _load_table(
         names = [c.dst for c in spec.cols]
         copied = 0
         async for chunk in src.rows(spec, batch, limit):
-            await tgt.copy_records_to_table(spec.dst, records=chunk, columns=names, schema_name=schema)
+            await _copy_chunk(tgt, spec.dst, chunk, names, schema)
             copied += len(chunk)
         g = spec.geom
         if g and not (exists and if_exists == "append"):
@@ -632,7 +678,7 @@ async def _load_table(
 
 def _default_schema(source: str) -> str:
     """`atlasgeo_<origen>`. Si el origen es una RUTA se usa solo el nombre del archivo (sin carpetas ni extension):
-    antes salia algo como atlasgeo_c_users_cesar_documents_... cortado a 63 caracteres."""
+    la ruta entera superaria el limite de 63 caracteres de un identificador de PostgreSQL."""
     name = str(source)
     if any(sep in name for sep in ("/", "\\")):
         name = Path(name.replace("\\", "/")).stem
@@ -703,23 +749,45 @@ def _write_batch(path: Path, layer: str, spec: TableSpec, rows: list[tuple], *, 
     gdf.to_file(str(path), layer=layer, driver="GPKG", mode="a" if append else "w")
 
 
+def _is_registered_db(path: Path) -> bool:
+    """La ruta es una BD espacial que el usuario registro (puede vivir en cualquier carpeta del equipo)."""
+    try:
+        target = path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
+    for entry in spatial.registered_dbs().values():
+        try:
+            if entry.get("path") and Path(entry["path"]).resolve() == target:
+                return True
+        except (OSError, RuntimeError, ValueError, TypeError):
+            continue
+    return False
+
+
 async def _export_gpkg(
     source: str, target: str, *, tables: list[str] | None, where: dict[str, str] | None,
     columns: dict[str, list[str]] | None, source_schema: str, if_exists: str, dry_run: bool,
-    confirm_replace: bool, batch_rows: int, limit_rows: int | None,
+    confirm_replace: bool, batch_rows: int, limit_rows: int | None, allow_any_path: bool = False,
 ) -> dict[str, Any]:
-    """Exporta tablas de una conexion PostGIS (o de otra BD espacial) a un GeoPackage: una capa por tabla."""
+    """Exporta tablas de una conexion PostGIS (o de otra BD espacial) a un GeoPackage: una capa por tabla.
+
+    Una base de datos puede vivir en cualquier carpeta: se acepta un GeoPackage REGISTRADO, uno dentro de un workspace,
+    o cualquier ruta cuando la pide el USUARIO (``allow_any_path``: WebUI y CLI). La herramienta del LLM no lo activa:
+    el LLM no puede crear archivos en rutas sueltas del disco."""
     from atlasgeo_ai.gateway.pathguard import within_workspace
 
     path = Path(target).expanduser()
-    if not within_workspace(path):
-        raise MigrationError("el GeoPackage de destino debe estar dentro de un workspace registrado (workspace_list); "
-                             "nada se escribe fuera de el.")
-    try:
-        import geopandas  # noqa: F401
-        import pyogrio  # noqa: F401
-    except ImportError as exc:
-        raise MigrationError(f"falta una libreria para escribir GeoPackage ({exc.name}): instala geopandas y pyogrio.") from exc
+    if not (allow_any_path or within_workspace(path) or _is_registered_db(path)):
+        raise MigrationError("el GeoPackage de destino debe ser una base registrada (atlasgeo add-spatial) o estar dentro de "
+                             "un workspace; para otra carpeta usa la WebUI o la CLI (`atlasgeo migrate`).")
+    if path.exists():                                   # no se escribe encima de un archivo que no sea una BD SQLite/GeoPackage
+        try:
+            spatial.validate_db_file(path)
+        except ValueError as exc:
+            raise MigrationError(f"el destino ya existe y no es un GeoPackage valido: {exc}") from exc
+    missing = [lib for lib in ("geopandas", "pyogrio") if importlib.util.find_spec(lib) is None]
+    if missing:
+        raise MigrationError(f"falta una libreria para escribir GeoPackage ({', '.join(missing)}): instala geopandas y pyogrio.")
     batch = max(100, min(int(batch_rows or BATCH_ROWS), 50_000))
     src = await _open_source(source, source_schema)
     try:
@@ -800,15 +868,19 @@ async def migrate(
     batch_rows: int = BATCH_ROWS,
     limit_rows: int | None = None,
     install_postgis: bool = False,
+    allow_any_path: bool = False,
 ) -> dict[str, Any]:
-    """Plan (dry_run) o migracion real de ``source`` a la conexion PostGIS ``target``."""
+    """Plan (dry_run) o migracion real de ``source`` a la conexion PostGIS ``target`` (o a un GeoPackage).
+
+    ``allow_any_path``: el USUARIO (WebUI/CLI) permite un GeoPackage nuevo en cualquier carpeta; la herramienta del LLM
+    lo deja en False (solo BD registradas o workspaces)."""
     if if_exists not in ("fail", "append", "replace"):
         raise MigrationError("if_exists debe ser fail, append o replace.")
     if is_gpkg_target(target):                           # PostGIS/SpatiaLite -> archivo GeoPackage
         return await _export_gpkg(
             source, target, tables=tables, where=where, columns=columns, source_schema=source_schema,
             if_exists=if_exists, dry_run=dry_run, confirm_replace=confirm_replace, batch_rows=batch_rows,
-            limit_rows=limit_rows)
+            limit_rows=limit_rows, allow_any_path=allow_any_path)
     if source == target:
         raise MigrationError("origen y destino son la misma conexion.")
     batch = max(100, min(int(batch_rows or BATCH_ROWS), 50_000))

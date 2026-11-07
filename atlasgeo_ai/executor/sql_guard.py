@@ -530,8 +530,9 @@ def validate_write(sql: str, dialect: str = "postgres", *, confirm_destructive: 
 
     Rechaza siempre: COPY, DO, CREATE/ALTER/DROP EXTENSION, ALTER SYSTEM, ALTER/CREATE ROLE|USER,
     GRANT/REVOKE, DROP DATABASE/SCHEMA, TRUNCATE ... CASCADE, funciones de archivos/red/sistema.
-    Exige ``confirm_destructive=True`` para DROP TABLE, TRUNCATE y DELETE/UPDATE sin WHERE
-    (``SQLConfirmationRequired`` si falta).
+    Exige ``confirm_destructive=True`` para CUALQUIER operacion que borra o sobrescribe datos: DROP (de lo que sea),
+    TRUNCATE, DELETE (con o sin WHERE), REPLACE, ALTER ... DROP y UPDATE sin WHERE (``SQLConfirmationRequired`` si falta):
+    el LLM debe preguntar al usuario antes.
     """
     d = _dialect(dialect)
     toks, normalized = _split_single(sql, d)
@@ -548,19 +549,48 @@ def validate_write(sql: str, dialect: str = "postgres", *, confirm_destructive: 
     if first == "WITH" and not has_dml and d == "postgres":
         raise SQLGuardError("WITH sin INSERT/UPDATE/DELETE es de lectura: usa execute_read_query.", sql)
     if not confirm_destructive:
-        for i, t in enumerate(toks):
-            if t.kind != "word":
-                continue
-            nxt = _word(toks, i + 1)
-            stmt_start = i == 0 or (toks[i - 1].kind == "punct" and toks[i - 1].value in ("(", ";"))
-            if t.value == "DROP" and nxt == "TABLE":
-                raise SQLConfirmationRequired("DROP TABLE", sql)
-            if t.value == "TRUNCATE" and stmt_start:
-                raise SQLConfirmationRequired("TRUNCATE", sql)
-        op = _dml_without_where(toks)
-        if op:
-            raise SQLConfirmationRequired(f"{op} sin WHERE (afecta a todas las filas)", sql)
+        ops = destructive_operations(toks)
+        if ops:
+            raise SQLConfirmationRequired(ops[0], sql)
     return normalized
+
+
+def destructive_operations(toks: list[_Tok]) -> list[str]:
+    """Operaciones de la sentencia que borran o sobrescriben datos (vacia si no hay ninguna)."""
+    ops: list[str] = []
+    first = _word(toks, 0)
+    for i, t in enumerate(toks):
+        if t.kind != "word":
+            continue
+        nxt = _word(toks, i + 1)
+        stmt_start = i == 0 or (toks[i - 1].kind == "punct" and toks[i - 1].value in ("(", ";"))
+        if t.value == "DROP" and (stmt_start or first == "ALTER"):
+            ops.append(f"ALTER ... DROP {nxt}".strip() if first == "ALTER" and not stmt_start else f"DROP {nxt}".strip())
+        elif t.value == "TRUNCATE" and stmt_start:
+            ops.append("TRUNCATE")
+        elif t.value == "REPLACE" and stmt_start:
+            ops.append("REPLACE (sobrescribe filas)")
+        elif t.value == "DELETE" and (stmt_start or (i and _word(toks, i - 1) in ("AS", "MATERIALIZED"))):
+            ops.append("DELETE (borra filas)")
+    if _dml_without_where(toks) == "UPDATE":
+        ops.append("UPDATE sin WHERE (afecta a todas las filas)")
+    return list(dict.fromkeys(ops))
+
+
+def split_statements(sql: str, dialect: str = "postgres") -> list[str]:
+    """Separa un texto con varias sentencias por los ';' reales (no los de literales ni comentarios)."""
+    if not isinstance(sql, str) or not sql.strip():
+        return []
+    if len(sql) > MAX_SQL_CHARS:
+        raise SQLGuardError(f"consulta demasiado larga (> {MAX_SQL_CHARS} caracteres).")
+    toks, clean = _tokenize(sql, _dialect(dialect))
+    groups: list[list[_Tok]] = [[]]
+    for t in toks:
+        if t.kind == "punct" and t.value == ";":
+            groups.append([])
+        else:
+            groups[-1].append(t)
+    return [clean[g[0].start : g[-1].end].strip() for g in groups if g]
 
 
 def validate_query(sql: str, dialect: str = "postgres") -> None:

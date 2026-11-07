@@ -231,7 +231,7 @@ _OPTIONAL_BACKENDS = {
 }
 _LOCAL = "__local__"
 # Tools nativas del gateway que sirven PostGIS con las conexiones registradas en la WebUI (sin proceso MCP propio).
-POSTGIS_LOCAL_TOOLS = ("postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate")
+POSTGIS_LOCAL_TOOLS = ("postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate", "enable_extension")
 _CATALOG_TTL_S = 20.0
 _catalog_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
 

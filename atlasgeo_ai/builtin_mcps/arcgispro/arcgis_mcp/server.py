@@ -14,7 +14,7 @@ Catalogo de tools (27):
    clip_features, project_features, define_raster_projection, georeference_raster, repair_data_sources,
    list_map_layers, export_layout.
 3. Puente en vivo con el add-in (sesion abierta de Pro): load_layers_in_arcgis, arcgis_bridge_status,
-   zoom_to_layer, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout,
+   zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout,
    add_map_surround, add_layout_text, add_map_grid, close_arcgis_pro.
 4. ``health_check`` / ``ping_arcpy`` -- verificacion de disponibilidad.
 
@@ -64,7 +64,7 @@ mcp = FastMCP(
         "load_layers_in_arcgis (live session via the add-in, or an .aprx opened in Pro) (adds to the live Pro session when the AtlasGeo AI Bridge add-in is active). "
         "For zoom, symbology, labeling, saving, print layouts (with legend/north arrow/scale bar/attribute "
         "tables via add_map_surround, and free text via add_layout_text) or closing the open session use "
-        "zoom_to_layer, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout, "
+        "zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout, "
         "add_map_surround, add_layout_text, add_map_grid and close_arcgis_pro -- these touch arcpy.mp of "
         "the LIVE session and require the AtlasGeo AI Bridge add-in active (see arcgis_bridge_status)."
     ),
@@ -792,11 +792,12 @@ async def _run_live_action(action: str, payload: dict[str, Any], session_pid: in
 
 
 @mcp.tool()
-async def zoom_to_layer(
+async def zoom_to_layer_arcgis(
     layer: str, map_name: str | None = None, session_pid: int | None = None, timeout: float = 60.0
 ) -> dict[str, Any]:
     """Centra y ajusta la escala de la vista activa a la extension de una capa, en la sesion EN VIVO de
     ArcGIS Pro. Requiere el puente activo y que el mapa de la capa tenga una vista abierta.
+    (Solo ArcGIS Pro. En QGIS se usa `zoom_to_layer`; el sufijo evita que el router las confunda.)
     """
     return await _run_live_action("zoom_to_layer", {"layer": layer, "map": map_name}, session_pid, timeout)
 

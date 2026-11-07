@@ -694,3 +694,40 @@ def test_execute_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypat
     assert out.get("status") != "rejected" and c.sent[0][0] == "execute_code"
     out = run(q.execute_code(code, reason="gateway: me salto los filtros"))
     assert out["status"] == "rejected"
+
+
+def test_load_postgis_layer_envia_la_conexion_guardada_en_qgis_y_nunca_credenciales(monkeypatch):
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append((cmd, params))
+        return {"status": "success", "layer_id": "lyr_pg", "name": params["name"]}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    res = run(q.load_postgis_layer("prueba12", "atlas_t2", "parcelas", sql="uso = 'bosque'"))
+    assert res["layer_id"] == "lyr_pg"
+    cmd, params = sent[0]
+    assert cmd == "load_postgis_layer" and params["connection"] == "prueba12" and params["name"] == "atlas_t2.parcelas"
+    assert params["sql"] == "uso = 'bosque'" and not any("pass" in k for k in params)
+
+
+def test_load_postgis_layer_rechaza_nombres_y_filtros_peligrosos_sin_llamar_a_qgis(monkeypatch):
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(cmd)
+        return {}
+
+    monkeypatch.setattr(q, "_send", fake_send)
+    for kwargs in ({"table": 'p"; DROP TABLE x; --'}, {"schema": "a;b"}, {"connection": "x' OR '1"}, {"sql": "1=1; DROP TABLE t"}, {"sql": "x" * 501}):
+        args = {"connection": "c", "schema": "s", "table": "t", **kwargs}
+        assert run(q.load_postgis_layer(**args))["status"] == "error"
+    assert sent == []
+
+
+def test_el_plugin_de_qgis_registra_el_comando_load_postgis_layer():
+    from pathlib import Path
+
+    src = (Path(q.__file__).resolve().parents[2] / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
+    assert '"load_postgis_layer": self.load_postgis_layer' in src and "def load_postgis_layer(" in src
+    assert "createConnection(connection)" in src and "password" not in src.split("def load_postgis_layer(")[1].split("def save_project")[0].lower()

@@ -258,18 +258,32 @@ def add_spatial_db(name: str, path: str) -> dict[str, Any]:
     """Registra una BD espacial tras validar que es un SQLite/GeoPackage real (cabecera)."""
     from atlasgeo_ai.gateway.spatial import validate_db_file
 
+    from atlasgeo_ai.gateway import gdb
+
     target = Path(path)
     if not target.is_absolute():
         target = (REPO_ROOT / target).resolve()
-    if not target.is_file():
+    es_gdb = gdb.is_gdb(target)
+    if not (target.is_file() or es_gdb):
         return {"db": name, "estado": "no_encontrado", "path": str(target)}
     try:
         validate_db_file(target)
     except ValueError as exc:
         return {"db": name, "estado": "invalida", "path": str(target), "detalle": str(exc)}
+    capas = None
+    if es_gdb:                                  # Geodatabase: se lee con GDAL y se deja lista su copia GeoPackage (solo lectura)
+        try:
+            capas = gdb.build_mirror(target)["layers"]
+        except ValueError as exc:
+            return {"db": name, "estado": "invalida", "path": str(target), "detalle": str(exc)}
     config = AtlasConfig()
     config.add_spatial_db(sanitize_name(name), path=str(target))
-    return {"db": name, "estado": "registrada", "path": str(target)}
+    rep = {"db": name, "estado": "registrada", "path": str(target)}
+    if capas is not None:
+        rep["tipo"] = "geodatabase"
+        rep["capas"] = [c["layer"] for c in capas if "error" not in c]
+        rep["con_error"] = [c for c in capas if "error" in c]
+    return rep
 
 
 def list_spatial_dbs(config: AtlasConfig) -> dict[str, Any]:
@@ -277,9 +291,14 @@ def list_spatial_dbs(config: AtlasConfig) -> dict[str, Any]:
 
 
 def remove_spatial_db(name: str) -> dict[str, Any]:
+    from atlasgeo_ai.gateway import gdb
+
     config = AtlasConfig()
+    old_path = (config.list_spatial_dbs().get(name) or {}).get("path")
     if not config.remove_spatial_db(name):
         return {"db": name, "estado": "no_registrada"}
+    if old_path and gdb.is_gdb(old_path):       # la copia GeoPackage es nuestra; la .gdb del usuario no se toca
+        gdb.drop_mirror(old_path)
     return {"db": name, "estado": "eliminada"}
 
 
