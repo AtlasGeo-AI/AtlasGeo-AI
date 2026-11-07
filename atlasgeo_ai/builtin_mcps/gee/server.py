@@ -50,7 +50,6 @@ mcp = FastMCP("GEE-Server")
 
 # Limite REAL de GEE para descarga directa: 48 MiB por peticion (50331648 B), rejilla maxima 10000. La peticion pesa
 # ~15-20 % mas que los pixeles crudos, asi que el estimador (que cuenta pixeles x bandas x bytes) usa 40 MiB.
-REQUEST_LIMIT_BYTES = 48 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
 MAX_GRID = 10000
 COVERAGE_TOL_PCT = 1.0  # tolerancia de AOI sin cubrir por la(s) escena(s) elegida(s)
@@ -476,14 +475,15 @@ def _index_image(ee: Any, img: Any, name: str) -> Any:
         return (
             b("nir")
             .subtract(b("red"))
-            .divide(b("nir").add(b("red")).add(0.5))
-            .multiply(1.5)
+            .divide(b("nir").add(b("red")).add(gee_recipes.SAVI_L))
+            .multiply(1 + gee_recipes.SAVI_L)
             .rename("savi")
         )
     if name == "evi":
-        num = b("nir").subtract(b("red")).multiply(2.5)
+        num = b("nir").subtract(b("red")).multiply(gee_recipes.EVI_G)
         den = (
-            b("nir").add(b("red").multiply(6)).subtract(b("blue").multiply(7.5)).add(1)
+            b("nir").add(b("red").multiply(gee_recipes.EVI_C1))
+            .subtract(b("blue").multiply(gee_recipes.EVI_C2)).add(gee_recipes.EVI_L)
         )
         return num.divide(den).rename("evi")
     raise ValueError(f"indice no soportado: {name}")
@@ -1002,19 +1002,6 @@ def _write_atomic(path: str, data: bytes) -> str:
         except OSError:
             pass
         raise
-
-
-def _set_nodata(path: str, value: float = NODATA) -> bool:
-    """Etiqueta `nodata` en el GeoTIFF ya descargado (rasterio, en modo actualizacion). False si no se pudo."""
-    try:
-        import rasterio
-
-        with rasterio.open(path, "r+") as ds:
-            ds.nodata = value
-        return True
-    except Exception as exc:  # noqa: BLE001 - sin rasterio el tif sirve igual, solo sin la etiqueta
-        log.warning(f"[gee] no se pudo marcar nodata en {path}: {exc}")
-        return False
 
 
 def _finalize_tif(path: str, nodata: float, epsg: int | None) -> bool:

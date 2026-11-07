@@ -141,7 +141,8 @@ def test_recetas_guardan_solo_codigo_en_generated_scripts():
     assert [r["name"] for r in gee_recipes.list_recipes()] == [saved["name"]]
     got = gee_recipes.load_recipe(saved["name"])
     assert "ee.Geometry" in got["js"] and "ee.Initialize" in got["py"]
-    assert gee_recipes.delete_recipe(saved["name"]) and gee_recipes.list_recipes() == []
+    assert gee_recipes.delete_script(saved["name"], "js") and gee_recipes.delete_script(saved["name"], "py")
+    assert gee_recipes.list_recipes() == []
     with pytest.raises(ValueError):
         gee_recipes.load_recipe("nada")
 
@@ -571,3 +572,40 @@ def test_region_acepta_asset_de_gee_y_sigue_aceptando_archivo_local(monkeypatch,
     f.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {}, "geometry": poly}]}))
     r, err = gs._resolve_region(None, str(f), "")
     assert err is None and r["bbox"][0] == -75.5
+
+
+def test_formula_de_indices_es_unica_entre_servidor_y_generador():
+    """El codigo generado (index_expr) y el calculo del servidor (_index_image) dan el mismo numero."""
+    import numpy as np
+
+    class Img:
+        def __init__(self, bands, cur=None):
+            self.bands, self.cur = bands, cur
+
+        def _v(self):
+            return self.cur
+
+        def select(self, n):
+            return Img(self.bands, self.bands[n])
+
+        def _o(self, o):
+            return o.cur if isinstance(o, Img) else o
+
+        def subtract(self, o): return Img(self.bands, self.cur - self._o(o))
+        def add(self, o): return Img(self.bands, self.cur + self._o(o))
+        def multiply(self, o): return Img(self.bands, self.cur * self._o(o))
+        def divide(self, o): return Img(self.bands, self.cur / self._o(o))
+        def rename(self, n): return self
+
+        def normalizedDifference(self, pair):
+            a, b = self.bands[pair[0]], self.bands[pair[1]]
+            return Img(self.bands, (a - b) / (a + b))
+
+    bands = {k: np.array([0.31, 0.12, 0.45]) + i / 20 for i, k in enumerate(("nir", "red", "green", "blue", "swir", "swir2"))}
+    for name in gee_recipes.INDICES:
+        img = Img(bands)
+        generado = eval(gee_recipes.index_expr(name), {"img": img})          # noqa: S307 - expresion propia del modulo
+        servidor = gs._index_image(None, img, name)
+        assert np.allclose(generado.cur, servidor.cur), name
+    with pytest.raises(ValueError):
+        gee_recipes.index_expr("nada")

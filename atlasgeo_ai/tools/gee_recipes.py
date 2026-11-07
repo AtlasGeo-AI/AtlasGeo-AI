@@ -61,7 +61,10 @@ PRESETS: dict[str, dict[str, Any]] = {
     },
 }
 
-# indice -> bandas necesarias (la formula esta en el servidor y en el generador de codigo).
+# indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_expr` (generador de codigo) y
+# `_index_image` del servidor usan estos mismos pares y constantes; no repitas una formula en otro sitio.
+SAVI_L = 0.5                                                # factor de ajuste de suelo
+EVI_G, EVI_C1, EVI_C2, EVI_L = 2.5, 6, 7.5, 1               # coeficientes estandar de EVI
 INDICES: dict[str, tuple[str, ...]] = {
     "ndvi": ("nir", "red"), "ndwi": ("green", "nir"), "mndwi": ("green", "swir"), "ndmi": ("nir", "swir"),
     "nbr": ("nir", "swir2"), "savi": ("nir", "red"), "evi": ("nir", "red", "blue"),
@@ -261,16 +264,20 @@ def _js(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-_JS_INDEX = {
-    "ndvi": "img.normalizedDifference(['nir', 'red']).rename('ndvi')",
-    "ndwi": "img.normalizedDifference(['green', 'nir']).rename('ndwi')",
-    "mndwi": "img.normalizedDifference(['green', 'swir']).rename('mndwi')",
-    "ndmi": "img.normalizedDifference(['nir', 'swir']).rename('ndmi')",
-    "nbr": "img.normalizedDifference(['nir', 'swir2']).rename('nbr')",
-    "savi": "img.select('nir').subtract(img.select('red')).divide(img.select('nir').add(img.select('red')).add(0.5)).multiply(1.5).rename('savi')",
-    "evi": ("img.select('nir').subtract(img.select('red')).multiply(2.5).divide("
-            "img.select('nir').add(img.select('red').multiply(6)).subtract(img.select('blue').multiply(7.5)).add(1)).rename('evi')"),
-}
+def index_expr(name: str) -> str:
+    """Expresion del indice sobre `img`. La sintaxis es valida tanto en JavaScript como en Python (las dos
+    APIs de Earth Engine comparten los nombres de metodo), asi que el generador de js y de py la comparten."""
+    if name not in INDICES:
+        raise ValueError(f"indice no soportado: {name}")
+    if name == "savi":
+        return (f"img.select('nir').subtract(img.select('red')).divide(img.select('nir').add(img.select('red'))"
+                f".add({SAVI_L})).multiply({1 + SAVI_L}).rename('savi')")
+    if name == "evi":
+        return (f"img.select('nir').subtract(img.select('red')).multiply({EVI_G}).divide(img.select('nir')"
+                f".add(img.select('red').multiply({EVI_C1})).subtract(img.select('blue').multiply({EVI_C2}))"
+                f".add({EVI_L})).rename('evi')")
+    a, c = INDICES[name]
+    return f"img.normalizedDifference(['{a}', '{c}']).rename('{name}')"
 
 
 PARAMS_START_JS = "// ---- PARAMETROS: cambia solo esto para otra zona, fechas o escala ----"
@@ -365,7 +372,7 @@ def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str
     L += ["  return img;", "}", ""]
     L.append("var prepared = col.map(prep);")
     if v["index"]:
-        L += ["prepared = prepared.map(function (img) {", f"  return {_JS_INDEX[v['index']]};", "});"]
+        L += ["prepared = prepared.map(function (img) {", f"  return {index_expr(v['index'])};", "});"]
     L.append(f"var result = prepared.{v['reducer']}().select({_js(v['out_bands'])}).clip(region);")
     vis = default_vis(v["sensor"], v["index"], v["out_bands"])
     L += ["", "Map.centerObject(region, 11);",
@@ -426,7 +433,7 @@ def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", nam
             L.append(f"    img = img.multiply({p['scale']}).add({p['offset']})")
     L += ["    return img", "", "", "prepared = col.map(prep)"]
     if v["index"]:
-        expr = _JS_INDEX[v["index"]]
+        expr = index_expr(v["index"])
         L += ["", "", "def add_index(img):", f"    return {expr}", "", "", "prepared = prepared.map(add_index)"]
     L += [f"result = prepared.{v['reducer']}().select({v['out_bands']!r}).clip(region)", "",
           "# Descarga directa (hasta ~32 MB) o exportacion a Drive:",
@@ -735,18 +742,6 @@ def load_recipe(name: str) -> dict[str, Any]:
     if not found:
         raise ValueError(f"no existe el codigo guardado '{name}'")
     return out
-
-
-def delete_recipe(name: str) -> bool:
-    ok = False
-    for ext in ("js", "py"):
-        p = scripts_dir() / f"{slug(name)}.{ext}"
-        if p.is_file():
-            p.unlink()
-            ok = True
-    if ok:
-        _refresh_graph()
-    return ok
 
 
 # ------------------------------------------------------------------------------
