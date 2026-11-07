@@ -343,7 +343,7 @@ def test_vista_incluye_mapa_codigo_y_recetas(client):
     html = client.get("/api/view/gee").json()["html"]
     for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
         assert needle in html
-    assert "Vista previa" not in html and "Instala" not in html and "gee-cloud" not in html and "gee-recipes" not in html
+    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-install-js" in html and "gee-cloud" not in html and "gee-recipes" not in html
     assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace
 
 
@@ -544,7 +544,8 @@ def test_download_table_gpkg_se_convierte_y_formato_invalido_falla_antes():
     gj = _j.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"a": 1},
         "geometry": {"type": "Point", "coordinates": [-75.0, -10.0]}}]}).encode()
     raw = gs._geojson_to_gpkg_bytes(gj, "capa")
-    import io, tempfile, os
+    import os
+    import tempfile
     with tempfile.TemporaryDirectory() as td:
         p = os.path.join(td, "o.gpkg")
         open(p, "wb").write(raw)
