@@ -33,7 +33,7 @@ from atlasgeo_ai.gateway.config import SCRIPTS_PATH
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
 from atlasgeo_ai.gateway import lazy_catalog
-from atlasgeo_ai.gateway import postgis
+from atlasgeo_ai.gateway import global_guard, postgis
 from atlasgeo_ai.gateway import spatial
 from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.gateway import workspace_gate
@@ -832,6 +832,10 @@ async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
     for name, entry in sorted(dbs.items()):
         p = Path(entry["path"])
         info: dict[str, Any] = {"path": str(p), "existe": p.is_file()}
+        if not p.exists():
+            info["aviso"] = "El archivo/carpeta no existe en disco: se movio o se borro. Actualiza la ruta o quita el registro."
+        elif p.is_dir():
+            info["aviso"] = "Es una carpeta (p. ej. .gdb), no un archivo SpatiaLite/GeoPackage: usa db_migrate o QGIS gdal:convertformat."
         if detail and p.is_file():
             with contextlib.suppress(Exception):
                 info["tablas"] = await spatial.list_tables(str(p))
@@ -885,6 +889,9 @@ async def _handle_spatial_db_write(args: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         return _error(f"[gateway] {exc}")
     confirm = bool(args.get("confirm_destructive"))
+    is_global = spatial.is_global_db(db_path)
+    if is_global and not args.get("confirm_global_write"):
+        return _error(global_guard.refusal("spatial_db_write", str(args["db"]), "cambiaras"))
     try:
         statements = split_statements(str(args.get("sql") or ""), "sqlite")
         if not statements:
@@ -900,6 +907,10 @@ async def _handle_spatial_db_write(args: dict[str, Any]) -> dict[str, Any]:
         )
     except SQLGuardError as exc:
         return _error(f"[gateway] spatial_db_write rechazada: {exc.reason}")
+    respaldo: dict[str, Any] | None = None
+    if is_global:                                    # escritura global confirmada: respaldo previo + auditoria
+        respaldo = await global_guard.backup(db_path)
+        global_guard.audit("spatial_db_write", db=str(args["db"]), path=db_path, sql=str(args.get("sql") or ""), respaldo=respaldo)
     affected: list[int | None] = []
     for number, stmt in enumerate(statements, 1):
         try:
@@ -911,6 +922,8 @@ async def _handle_spatial_db_write(args: dict[str, Any]) -> dict[str, Any]:
             )
         affected.append(res.get("affected"))
     payload = {"db": args["db"], "sentencias": len(statements), "filas_afectadas": affected}
+    if respaldo is not None:
+        payload["respaldo"] = respaldo
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]}
 
 
@@ -953,6 +966,13 @@ async def _handle_spatial_db_create_index(args: dict[str, Any]) -> dict[str, Any
         db_path = spatial.resolve_db_path(args["db"])
     except ValueError as exc:
         return _error(f"[gateway] {exc}")
+    respaldo = None
+    if spatial.is_global_db(db_path):
+        if not args.get("confirm_global_write"):
+            return _error(global_guard.refusal("spatial_db_create_index", str(args["db"]), "indexaras"))
+        respaldo = await global_guard.backup(db_path)
+        global_guard.audit("spatial_db_create_index", db=str(args["db"]), path=db_path, table=args.get("table"),
+                           column=args.get("column"), respaldo=respaldo)
     try:
         if args.get("spatial"):
             payload = await spatial.create_spatial_index(db_path, args["table"], args["column"])
@@ -961,6 +981,8 @@ async def _handle_spatial_db_create_index(args: dict[str, Any]) -> dict[str, Any
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] spatial_db_create_index fallo: {exc}")
     payload["db"] = args["db"]
+    if respaldo is not None:
+        payload["respaldo"] = respaldo
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
@@ -1096,6 +1118,7 @@ async def _handle_db_migrate(args: dict[str, Any]) -> dict[str, Any]:
             if_exists=args.get("if_exists") or "fail",
             dry_run=args.get("dry_run", True) is not False,
             confirm_replace=bool(args.get("confirm_replace")),
+            confirm_global_write=bool(args.get("confirm_global_write")),
             enable_rls=args.get("enable_rls", True) is not False,
             limit_rows=args.get("limit_rows"),
             install_postgis=bool(args.get("install_postgis")),
@@ -1611,7 +1634,8 @@ def build_local_tools(
                     "ESCRIBE en una BD espacial (SpatiaLite/GeoPackage) por NOMBRE registrado o RUTA: crea tablas e indices, "
                     "inserta y actualiza. Antes de escribir dile al usuario que vas a cambiar. BORRAR o sobrescribir "
                     "(DROP, DELETE, TRUNCATE, REPLACE, UPDATE sin WHERE) se rechaza hasta repetir con confirm_destructive=true "
-                    "tras la confirmacion explicita del usuario. Para leer usa spatial_db_query."
+                    "tras la confirmacion explicita del usuario. Una BD GLOBAL (fuera de los workspaces activos) no se "
+                    "modifica salvo que el usuario lo pida: entonces confirm_global_write=true. Para leer usa spatial_db_query."
                 ),
                 inputSchema=SPATIAL_DB_WRITE_SCHEMA,
             ),

@@ -31,12 +31,33 @@ CONFIRM_KEYS = ("CONFIRM_DESTRUCTIVE", "confirm_destructive")
 PROTECTED_TOOLS = {
     "run_processing": "SQL destructivo y salidas que ya existen: piden CONFIRM_DESTRUCTIVE",
     "export_layers_to_gpkg": "overwrite=true sobre un .gpkg existente pide confirm_destructive",
-    "spatial_db_write": "DROP/DELETE/TRUNCATE/REPLACE/UPDATE sin WHERE piden confirm_destructive",
-    "execute_write_query": "DROP/DELETE/TRUNCATE/REPLACE/UPDATE sin WHERE piden confirm_destructive",
+    "spatial_db_write": "DROP/DELETE/TRUNCATE/REPLACE/UPDATE sin WHERE piden confirm_destructive; en una BD GLOBAL, confirm_global_write (respaldo automatico)",
+    "execute_write_query": "BD global PostGIS: TODA escritura pide confirm_global_write; DROP/DELETE/TRUNCATE/UPDATE sin WHERE ademas confirm_destructive",
+    "spatial_db_create_index": "en una BD GLOBAL pide confirm_global_write (respaldo automatico)",
+    "validate_and_fix_geometries": "reparar actualiza el dato original: pide confirm_destructive",
+    "reproject_geometry_column": "reescribe la columna in situ: pide confirm_destructive",
+    "create_standard_index": "BD global PostGIS: pide confirm_global_write", "create_spatial_index": "BD global PostGIS: pide confirm_global_write",
+    "supabase_apply_migration": "BD global Supabase: pide confirm_global_write", "supabase_execute_sql": "si escribe, pide confirm_global_write",
     "db_migrate": "dry_run primero; replace pide confirm_replace",
     "enable_extension": "sin confirm_install solo muestra el plan; instalar pide confirmacion del usuario",
     "delete_dataset": "pide confirm=true", "delete_file": "pide confirm=true", "run_arcpy_tool": "operaciones destructivas piden confirm=true",
     "gee_delete_asset": "irreversible: confirmar con el usuario antes",
+}
+# Bases GLOBALES remotas (PostGIS/Supabase): nunca viven en un workspace, asi que CUALQUIER escritura del LLM exige
+# confirm_global_write (ademas de la confirmacion destructiva propia de cada tool). Se aplica aqui, en el router, para
+# cubrir tambien tools de backends externos.
+GLOBAL_WRITE_FLAG = "confirm_global_write"
+GLOBAL_WRITE_TOOLS = frozenset({
+    "execute_write_query", "create_standard_index", "create_spatial_index",
+    "validate_and_fix_geometries", "reproject_geometry_column",
+    "supabase_apply_migration", "supabase_deploy_edge_function", "supabase_create_branch", "supabase_delete_branch",
+    "supabase_merge_branch", "supabase_reset_branch", "supabase_rebase_branch", "supabase_update_storage_config",
+    "supabase_execute_sql",
+})
+GLOBAL_FLAG_SCHEMA = {
+    "type": "boolean", "default": False,
+    "description": ("Necesario para ESCRIBIR en una BD GLOBAL (PostGIS/Supabase: no viven en un workspace). SOLO si el "
+                    "usuario pidio modificar esa base y lo confirmo tras decirle cual y que cambiaras."),
 }
 _READ_FIRST = {"SELECT", "VALUES", "TABLE", "SHOW", "EXPLAIN"}
 _TEMP_PREFIXES = ("TEMPORARY_OUTPUT", "memory:", "ogr:", "postgres", "dbname=", "SKIP_OUTPUT")
@@ -105,9 +126,54 @@ def _existing_outputs(params: dict[str, Any]) -> list[str]:
     return found
 
 
+def _is_read_sql(args: dict[str, Any]) -> bool:
+    """supabase_execute_sql sirve para leer y para escribir: solo lo que valida como lectura queda libre."""
+    try:
+        for stmt in split_statements(str(args.get("query") or args.get("sql") or ""), "postgres"):
+            validate_read(stmt, "postgres")
+        return True
+    except SQLGuardError:
+        return False
+
+
+def _check_global(tool: str, args: dict[str, Any]) -> str | None:
+    confirm = bool(args.pop(GLOBAL_WRITE_FLAG, False))
+    if tool == "supabase_execute_sql" and _is_read_sql(args):
+        return None
+    if tool == "validate_and_fix_geometries" and not args.get("confirm_destructive"):
+        return None                                   # sin confirm_destructive solo cuenta invalidas: no escribe
+    if not confirm:
+        return (
+            f"[WRITE-GUARD] '{tool}' NO se ejecuto: modifica una BD GLOBAL (PostGIS/Supabase, fuera de cualquier workspace) "
+            "y no se toca salvo que el usuario lo pida. Si lo pidio, dile que base y que cambiaras y, solo con su "
+            "confirmacion explicita, repite con confirm_global_write=true. Para analizar sin modificarla, usa solo consultas "
+            "de lectura o trae un subconjunto al workspace."
+        )
+    from atlasgeo_ai.gateway import global_guard
+
+    global_guard.audit("global_remote_write", tool=tool, sql=args.get("query") or args.get("sql"),
+                       args={k: v for k, v in args.items() if k not in ("query", "sql")})
+    return None
+
+
+def with_global_flag(tool: Any) -> Any:
+    """Copia de la tool con ``confirm_global_write`` en su esquema, para que el LLM sepa que existe."""
+    if getattr(tool, "name", None) not in GLOBAL_WRITE_TOOLS:
+        return tool
+    try:
+        schema = dict(tool.inputSchema or {"type": "object"})
+        props = dict(schema.get("properties") or {})
+        props.setdefault(GLOBAL_WRITE_FLAG, GLOBAL_FLAG_SCHEMA)
+        return tool.model_copy(update={"inputSchema": {**schema, "properties": props}})
+    except Exception:  # noqa: BLE001 - nunca romper el registro por un aviso
+        return tool
+
+
 def check(tool: str, arguments: dict[str, Any] | None) -> tuple[str | None, dict[str, Any]]:
     """(mensaje de rechazo | None, argumentos limpios). La clave de confirmacion nunca llega al backend."""
     args = dict(arguments or {})
+    if tool in GLOBAL_WRITE_TOOLS:
+        return _check_global(tool, args), args
     if tool == "run_processing":
         params = dict(args.get("parameter") or {})
         confirm = _pop_confirm(params)

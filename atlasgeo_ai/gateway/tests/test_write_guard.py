@@ -148,3 +148,32 @@ def test_find_tool_no_repite_el_schema_de_la_misma_tool(monkeypatch):
     con_schema = [m for m in out["matches"] if m.get("tool") == "run_processing" and isinstance(m.get("schema"), dict)]
     repetidas = [m for m in out["matches"] if m.get("tool") == "run_processing" and isinstance(m.get("schema"), str)]
     assert len(con_schema) == 1 and all("misma tool" in m["schema"] for m in repetidas)
+
+
+# ---- BDs globales remotas (PostGIS / Supabase): toda escritura exige confirm_global_write -------------------------
+
+@pytest.mark.parametrize("tool", sorted(wg.GLOBAL_WRITE_TOOLS - {"supabase_execute_sql", "validate_and_fix_geometries"}))
+def test_escritura_remota_global_pide_confirm_global_write(tool, tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path))
+    msg, _ = wg.check(tool, {"query": "INSERT INTO t VALUES (1)"})
+    assert msg and "confirm_global_write=true" in msg
+    msg, args = wg.check(tool, {"query": "INSERT INTO t VALUES (1)", "confirm_global_write": True})
+    assert msg is None and "confirm_global_write" not in args                    # la clave no llega al backend
+    assert "global_remote_write" in (tmp_path / "logs" / "global_db_audit.log").read_text(encoding="utf-8")
+
+
+def test_supabase_execute_sql_lectura_libre_escritura_confirmada():
+    assert wg.check("supabase_execute_sql", {"query": "SELECT 1"})[0] is None
+    assert "confirm_global_write" in wg.check("supabase_execute_sql", {"query": "UPDATE t SET a=1 WHERE id=1"})[0]
+
+
+def test_validate_and_fix_solo_cuenta_sin_confirmar_y_repara_con_ambas():
+    assert wg.check("validate_and_fix_geometries", {"table_name": "t"})[0] is None
+    assert wg.check("validate_and_fix_geometries", {"table_name": "t", "confirm_destructive": True})[0]
+
+
+def test_esquema_expone_confirm_global_write():
+    from mcp.types import Tool
+
+    t = wg.with_global_flag(Tool(name="execute_write_query", inputSchema={"type": "object", "properties": {"query": {"type": "string"}}}))
+    assert "confirm_global_write" in t.inputSchema["properties"]

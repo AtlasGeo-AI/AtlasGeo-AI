@@ -261,3 +261,8 @@ def test_error_de_consulta_no_filtra_password_en_el_log(monkeypatch):
     res = run(pg.execute_read_query("SELECT 1"))
     assert res.startswith("Error SQL")
     assert all("S3cr3t-Pa$$w0rd" not in m for m in mensajes)
+
+
+def test_reproject_exige_confirmacion(calls):
+    res = run(pg.reproject_geometry_column("t", 32718))
+    assert "confirm_destructive=true" in res and calls == []

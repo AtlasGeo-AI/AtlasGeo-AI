@@ -136,6 +136,16 @@ def _is_within(path: Path, root: Path) -> bool:
         return False
 
 
+def is_global_db(path: str | Path) -> bool:
+    """True si la BD NO vive dentro de un workspace activo (BD global del sistema: se lee libremente, pero
+    escribirla exige la autorizacion explicita del usuario)."""
+    try:
+        resolved = Path(path).resolve()
+    except (OSError, ValueError, RuntimeError):
+        return True                                   # ante la duda, tratarla como global (fail-closed)
+    return not any(_is_within(resolved, r) for r in _active_workspace_roots())
+
+
 def _openable(path: str) -> str:
     """Ruta que SI se abre con SQLite: la propia BD o, para una Geodatabase (.gdb), su copia GeoPackage al dia."""
     return gdb.ensure_mirror(path) if gdb.is_gdb(path) else path

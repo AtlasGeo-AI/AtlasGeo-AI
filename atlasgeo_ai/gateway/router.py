@@ -289,6 +289,7 @@ class Router:
     @staticmethod
     def _with_last_resort_notice(tool: Tool) -> Tool:
         """Las tools que programan anuncian en su descripcion que son el ultimo recurso."""
+        tool = write_guard.with_global_flag(tool)
         new = CheckFirst.describe(tool.name, tool.description or "")
         if new == (tool.description or ""):
             return tool

@@ -31,7 +31,38 @@ def db(tmp_path, monkeypatch) -> Path:
     con.commit()
     con.close()
     monkeypatch.setattr(spatial, "resolve_db_path", lambda name: str(name))
+    monkeypatch.setattr(spatial, "is_global_db", lambda p: False)       # estas pruebas simulan una BD de un workspace
     return path
+
+
+def test_bd_global_no_se_escribe_sin_confirm_global_write(db, monkeypatch):
+    monkeypatch.setattr(spatial, "is_global_db", lambda p: True)
+    before = rows(db)
+    res = write(db, "INSERT INTO parcelas VALUES (7,'P7','nuevo')")
+    assert res["isError"] and "GLOBAL" in text(res) and "confirm_global_write=true" in text(res)
+    assert rows(db) == before
+
+
+def test_bd_global_se_escribe_con_confirm_global_write(db, monkeypatch):
+    monkeypatch.setattr(spatial, "is_global_db", lambda p: True)
+    res = write(db, "INSERT INTO parcelas VALUES (7,'P7','nuevo')", confirm_global_write=True)
+    assert not res["isError"] and (7, "P7", "nuevo") in rows(db)
+
+
+def test_bd_global_destructiva_pide_ambas_confirmaciones(db, monkeypatch):
+    monkeypatch.setattr(spatial, "is_global_db", lambda p: True)
+    res = write(db, "DELETE FROM parcelas WHERE id = 1", confirm_global_write=True)
+    assert res["isError"] and "confirm_destructive=true" in text(res)
+    res = write(db, "DELETE FROM parcelas WHERE id = 1", confirm_global_write=True, confirm_destructive=True)
+    assert not res["isError"] and [r[0] for r in rows(db)] == [2, 3]
+
+
+def test_is_global_db_distingue_workspace_de_global(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    monkeypatch.setattr(spatial, "_active_workspace_roots", lambda: [ws.resolve()])
+    assert spatial.is_global_db(ws / "datos" / "a.gpkg") is False
+    assert spatial.is_global_db(tmp_path / "otra" / "b.gpkg") is True
 
 
 def write(db, sql, **extra):
@@ -113,6 +144,54 @@ def test_st_transform_funciona_al_escribir_en_un_geopackage(tmp_path, monkeypatc
     gpkg = tmp_path / "w.gpkg"
     gpd.GeoDataFrame({"n": ["a"], "x": [0.0]}, geometry=[box(-75.0, -10.0, -74.99, -9.99)], crs=4326).to_file(gpkg, driver="GPKG", layer="p")
     monkeypatch.setattr(spatial, "resolve_db_path", lambda name: str(name))
+    monkeypatch.setattr(spatial, "is_global_db", lambda p: False)
     res = write(gpkg, "UPDATE p SET x = ST_Area(ST_Transform(geom, 32718)) WHERE n = 'a'")
     assert not res["isError"], text(res)
     assert rows(gpkg, "SELECT x FROM p")[0][0] == pytest.approx(1_218_000, rel=0.02)
+
+
+# ---- Defensa en profundidad de BDs globales: respaldo, auditoria, indices ----------------------------------------
+
+@pytest.fixture()
+def aislado(tmp_path, monkeypatch):
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
+    monkeypatch.setattr(spatial, "is_global_db", lambda p: True)
+    return tmp_path / "perfil"
+
+
+def test_escritura_global_confirmada_hace_respaldo_y_auditoria(db, aislado):
+    res = write(db, "INSERT INTO parcelas VALUES (8,'P8','x')", confirm_global_write=True)
+    assert not res["isError"]
+    respaldo = json.loads(text(res))["respaldo"]
+    assert Path(respaldo["ruta"]).is_file()
+    con = sqlite3.connect(respaldo["ruta"])
+    assert con.execute("SELECT COUNT(*) FROM parcelas").fetchone()[0] == 3        # estado ANTES de escribir
+    con.close()
+    log = (aislado / "logs" / "global_db_audit.log").read_text(encoding="utf-8")
+    assert "spatial_db_write" in log and "INSERT INTO parcelas" in log
+
+
+def test_bd_de_workspace_no_hace_respaldo(db, monkeypatch):
+    res = write(db, "INSERT INTO parcelas VALUES (9,'P9','x')")
+    assert not res["isError"] and "respaldo" not in json.loads(text(res))
+
+
+def test_crear_indice_en_bd_global_pide_confirmacion(db, aislado):
+    args = {"db": str(db), "table": "parcelas", "column": "uso"}
+    res = asyncio.run(local_tools._handle_spatial_db_create_index(args))
+    assert res["isError"] and "confirm_global_write=true" in text(res)
+    con = sqlite3.connect(db)
+    assert not con.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name LIKE 'idx_parcelas%'").fetchall()
+    con.close()
+    res = asyncio.run(local_tools._handle_spatial_db_create_index({**args, "confirm_global_write": True}))
+    assert not res["isError"] and "respaldo" in json.loads(text(res))
+
+
+def test_respaldo_se_rota(db, aislado, monkeypatch):
+    from atlasgeo_ai.gateway import global_guard
+
+    monkeypatch.setattr(global_guard, "KEEP_BACKUPS", 2)
+    monkeypatch.setattr(global_guard.time, "strftime", lambda fmt: str(len(list((aislado / "backups").rglob("*.sqlite")))))
+    for _ in range(4):
+        asyncio.run(global_guard.backup(db))
+    assert len(list((aislado / "backups" / "global_dbs").glob("crud-*.sqlite"))) == 2
