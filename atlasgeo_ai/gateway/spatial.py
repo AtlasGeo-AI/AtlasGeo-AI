@@ -21,6 +21,7 @@ import os
 import re
 import sqlite3
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -273,7 +274,74 @@ def _ro_uri(db_path: str) -> str:
     return Path(db_path).resolve().as_uri() + "?mode=ro"
 
 
-async def connect(db_path: str, *, readonly: bool = True) -> aiosqlite.Connection:
+# ---------------------------------------------------------------- reproyeccion en GeoPackage (ST_Transform)
+# Un GeoPackage guarda sus sistemas de coordenadas en `gpkg_spatial_ref_sys`, pero ST_Transform de SpatiaLite busca
+# `spatial_ref_sys`: sin ella falla ("unknown SRID") y no se puede pasar a UTM para medir areas/distancias. Ademas, la
+# variable global PROJ_LIB suele apuntar al proj.db de otro programa (p. ej. PostgreSQL) y PROJ de mod_spatialite
+# dice "no database context". Se resuelve por conexion, sin tocar el archivo ni el entorno del proceso.
+
+_SRID_IN_SQL = re.compile(r"(?<![\w.])(\d{4,6})(?![\w.])")
+_SRS_ROWS: dict[int, tuple | None] = {}
+_BASE_SRIDS = (4326, 3857)
+
+
+def srids_in_sql(sql: str) -> list[int]:
+    """Numeros de 4 a 6 digitos del SQL (candidatos a codigo EPSG para ST_Transform/SetSRID); los que no sean EPSG se ignoran."""
+    return sorted({int(m) for m in _SRID_IN_SQL.findall(sql or "")})
+
+
+def _srs_row(srid: int) -> tuple | None:
+    """Fila de spatial_ref_sys para un EPSG (via pyproj) o None si no existe/no se puede resolver."""
+    if srid not in _SRS_ROWS:
+        row = None
+        try:
+            import warnings
+
+            import pyproj
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                crs = pyproj.CRS.from_epsg(srid)
+                row = (srid, "epsg", srid, crs.name, crs.to_proj4() or "", crs.to_wkt())
+        except Exception:  # noqa: BLE001 - no es un EPSG valido (o falta pyproj): simplemente no se agrega
+            row = None
+        _SRS_ROWS[srid] = row
+    return _SRS_ROWS[srid]
+
+
+def _proj_db_for(ext: str) -> str | None:
+    """proj.db de la MISMA instalacion que mod_spatialite (<raiz>/share/proj/proj.db)."""
+    base = Path(ext).resolve().parent
+    for cand in (base.parent / "share" / "proj" / "proj.db", base / "share" / "proj" / "proj.db"):
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+async def _prepare_transform(conn: aiosqlite.Connection, ext: str, extra_srids: Iterable[int], *, readonly: bool = True) -> None:
+    """Deja funcionando ST_Transform en esta conexion (antes de activar query_only). La tabla temporal solo se crea en
+    conexiones de LECTURA: en una de escritura taparia a la `spatial_ref_sys` real que crea InitSpatialMetaData."""
+    proj_db = _proj_db_for(ext)
+    if proj_db:
+        with contextlib.suppress(Exception):
+            await (await conn.execute("SELECT PROJ_SetDatabasePath(?)", (proj_db,))).fetchall()
+    have = {r[0] for r in await (await conn.execute("SELECT name FROM sqlite_master WHERE name='spatial_ref_sys'")).fetchall()}
+    if have or not readonly:                           # SpatiaLite nativo (ya tiene su tabla) o conexion de escritura
+        return
+    wanted = set(_BASE_SRIDS) | {int(s) for s in extra_srids}
+    with contextlib.suppress(Exception):               # SRIDs que usan las capas del propio GeoPackage
+        for (sid,) in await (await conn.execute("SELECT DISTINCT srs_id FROM gpkg_geometry_columns")).fetchall():
+            wanted.add(int(sid))
+    rows = [r for r in (_srs_row(s) for s in sorted(wanted) if s > 0) if r]
+    if not rows:
+        return
+    await conn.execute("CREATE TEMP TABLE IF NOT EXISTS spatial_ref_sys (srid INTEGER NOT NULL PRIMARY KEY, auth_name TEXT NOT NULL, "
+                       "auth_srid INTEGER NOT NULL, ref_sys_name TEXT, proj4text TEXT NOT NULL, srtext TEXT)")
+    await conn.executemany("INSERT OR IGNORE INTO temp.spatial_ref_sys VALUES (?,?,?,?,?,?)", rows)
+    await conn.commit()                                # sin transaccion abierta (otras funciones de SpatiaLite abren la suya)
+
+
+async def connect(db_path: str, *, readonly: bool = True, srids: Iterable[int] = ()) -> aiosqlite.Connection:
     """Abre la conexion a la BD y carga la extension SpatiaLite si esta disponible.
 
     Por defecto es de SOLO LECTURA (``mode=ro`` + ``PRAGMA query_only=ON``): es la barrera dura bajo el
@@ -288,6 +356,10 @@ async def connect(db_path: str, *, readonly: bool = True) -> aiosqlite.Connectio
     else:
         conn = await aiosqlite.connect(db_path)
     try:
+        # temporales (ORDER BY/GROUP BY) en RAM. Va PRIMERO: cambiar temp_store BORRA las tablas temporales ya creadas
+        # (la spatial_ref_sys temporal de _prepare_transform).
+        with contextlib.suppress(Exception):
+            await conn.execute("PRAGMA temp_store = MEMORY")
         ext = _ext_path()
         if ext:
             ext = str(Path(ext).resolve())
@@ -295,6 +367,15 @@ async def connect(db_path: str, *, readonly: bool = True) -> aiosqlite.Connectio
             await conn.enable_load_extension(True)
             try:
                 await conn.load_extension(ext)
+                # Sin este modo, ST_Area/ST_IsValid/ST_Centroid... devuelven NULL (o -1) sobre las geometrias de un
+                # GeoPackage (blob GPB, no el de SpatiaLite). "Amphibious" lee los dos formatos, asi que sirve igual
+                # para un .sqlite de SpatiaLite nativo.
+                with contextlib.suppress(Exception):  # libspatialite antiguo sin la funcion: queda como antes
+                    await (await conn.execute("SELECT EnableGpkgAmphibiousMode()")).fetchall()
+                try:  # ST_Transform: proj.db correcto + spatial_ref_sys temporal en GeoPackage
+                    await _prepare_transform(conn, ext, srids, readonly=readonly)
+                except Exception as exc:  # noqa: BLE001 - sin esto solo falla ST_Transform; el resto de la consulta sigue
+                    log.warning("no se pudo preparar ST_Transform en %s: %s", db_path, exc)
             except Exception as exc:  # noqa: BLE001
                 log.warning("mod_spatialite no cargo desde %s: %s", ext, exc)
             finally:
@@ -312,7 +393,6 @@ async def connect(db_path: str, *, readonly: bool = True) -> aiosqlite.Connectio
         # Ayudan sobre todo en consultas espaciales/analiticas sobre tablas grandes.
         with contextlib.suppress(Exception):
             await conn.execute("PRAGMA cache_size = -64000")  # ~64 MB de cache de paginas
-            await conn.execute("PRAGMA temp_store = MEMORY")  # temporales (ORDER BY/GROUP BY) en RAM
             await conn.execute("PRAGMA mmap_size = 268435456")  # 256 MB de mmap para lecturas
     except BaseException:
         await conn.close()
@@ -475,7 +555,7 @@ async def query(
     for alias, target in (attach or {}).items():
         attach_targets.append((_safe_alias(alias), resolve_db_path(target)))
 
-    conn = await connect(db_path, readonly=is_select)
+    conn = await connect(db_path, readonly=is_select, srids=srids_in_sql(sql))
     attached: list[str] = []
 
     async def _run() -> Any:
