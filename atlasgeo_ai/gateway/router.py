@@ -30,6 +30,20 @@ from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
 
 
+def _pick_export_layers_to_gpkg(arguments: dict[str, Any]) -> str | None:
+    """QGIS referencia capas del proyecto por `layer_id`; ArcGIS Pro, por feature class (`memory\\x`, .gdb)."""
+    items = [i for i in (arguments.get("items") or []) if isinstance(i, dict)]
+    if any(i.get("layer_id") for i in items):
+        return "qgis"
+    if any(str(i.get("path", "")).lower().startswith("memory") or ".gdb" in str(i.get("path", "")).lower() for i in items):
+        return "arcgispro"
+    return None
+
+
+# tool compartida entre MCPs -> funcion que elige el servidor segun los argumentos (None = ruta por defecto)
+SHARED_TOOL_PICKERS = {"export_layers_to_gpkg": _pick_export_layers_to_gpkg}
+
+
 class CircuitBreaker:
     """Registra fallos de conexión consecutivos por backend (Fase 1.2): tras
     ``threshold`` fallos seguidos se abre (OPEN) durante ``timeout`` segundos
@@ -304,11 +318,19 @@ class Router:
         """Catálogo agregado de herramientas de todos los backends."""
         return list(self._schemas.values())
 
-    def resolve(self, tool_name: str) -> BackendClient | None:
-        """Reconoce a qué MCP pertenece una herramienta (None si es local)."""
+    def resolve(self, tool_name: str, arguments: dict[str, Any] | None = None) -> BackendClient | None:
+        """Reconoce a qué MCP pertenece una herramienta (None si es local).
+
+        Una tool COMPARTIDA (mismo nombre en QGIS y ArcGIS Pro) se enruta por sus argumentos (`SHARED_TOOL_PICKERS`);
+        si no hay criterio, se usa el último servidor registrado."""
         server_name = self.routes.get(tool_name)
         if server_name is None or server_name == LOCAL:
             return None
+        picker = SHARED_TOOL_PICKERS.get(tool_name)
+        if picker is not None:
+            preferred = picker(arguments or {})
+            if preferred and preferred in self._clients and any(t.name == tool_name for t in self._clients[preferred].tools):
+                server_name = preferred
         return self._clients.get(server_name)
 
     # ------------------------------------------------------------- Despacho
@@ -349,7 +371,7 @@ class Router:
             failed = isinstance(result, dict) and bool(result.get("isError"))
             await self._publish_call(LOCAL, name, started, success=not failed, call_id=call_id)
             return result
-        client = self.resolve(name)
+        client = self.resolve(name, arguments)
         if client is None:
             return {
                 "isError": True,
