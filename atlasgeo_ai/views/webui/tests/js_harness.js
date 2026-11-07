@@ -27,15 +27,15 @@ const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail: ok ? 
 
 // --- navegacion por grupos ---
 vm.runInContext(`views = ${JSON.stringify(
-  ['dashboard', 'workflow', 'brain', 'graphify', 'skills', 'workspaces', 'files', 'documents', 'databases', 'gee', 'supabase', 'lidar', 'system', 'nuevo_mcp']
+  ['dashboard', 'workflow', 'brain', 'graphify', 'skills', 'workspaces', 'files', 'documents', 'databases', 'gee', 'lidar', 'system', 'config', 'nuevo_mcp']
     .map((key) => ({ key, label: key, icon: '<svg/>', title: key, crumb: '' })))}; resolveGroups();`, ctx);
 const groups = ev('navGroups.map(g => ({id: g.id, views: g.views.map(v => v.key)}))');
 const ids = groups.map((g) => g.id);
-check('5 grupos + otros', JSON.stringify(ids) === JSON.stringify(['home', 'work', 'data', 'know', 'infra', 'other']), ids);
+check('6 grupos + otros', JSON.stringify(ids) === JSON.stringify(['home', 'work', 'data', 'rs', 'know', 'infra', 'other']), ids);
 check('vista desconocida cae en Otros', groups.find((g) => g.id === 'other').views.includes('nuevo_mcp'), groups);
 check('cada vista en un solo grupo', groups.flatMap((g) => g.views).length === new Set(groups.flatMap((g) => g.views)).size, groups);
-check('groupOf encuentra el grupo', ev("groupOf('lidar').id") === 'work', ev("groupOf('lidar')"));
-check('Earth Engine y Documentos tienen grupo', ev("groupOf('gee').id") === 'data' && ev("groupOf('documents').id") === 'work', '');
+check('groupOf encuentra el grupo', ev("groupOf('lidar').id") === 'rs', ev("groupOf('lidar')"));
+check('Earth Engine y Documentos tienen grupo', ev("groupOf('gee').id") === 'rs' && ev("groupOf('documents').id") === 'work' && ev("groupOf('config').id") === 'infra', '');
 
 // --- vista guardada inexistente -> dashboard ---
 store.view = 'projects';

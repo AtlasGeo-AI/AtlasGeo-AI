@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from atlasgeo_ai.paths import logs_dir
 from atlasgeo_ai.views.webui import registry  # noqa: E402
+from atlasgeo_ai.views.webui.routes import connections, logs  # noqa: E402
 from atlasgeo_ai.tools import console  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -145,7 +147,7 @@ def test_pick_dir_native_dialog(monkeypatch):
 
     from atlasgeo_ai.views.webui import server
 
-    monkeypatch.setattr(server.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
     client = TestClient(server.app)
     r = client.post("/api/pick-dir", json={"title": "test"})
     if sys.platform == "darwin":
@@ -313,22 +315,20 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
 
 
 def test_parse_pgpass_and_ini():
-    from atlasgeo_ai.views.webui import server
-
-    res = server._parse_pgpass("localhost:5432:postgres:admin:secreto\n# comentario\n")
+    res = connections._parse_pgpass("localhost:5432:postgres:admin:secreto\n# comentario\n")
     assert res == {"host": "localhost", "port": "5432", "dbname": "postgres",
                    "user": "admin", "password": "secreto"}
     # Wildcards (*) se sustituyen por defaults
-    res = server._parse_pgpass("*:*:*:geo:*")
+    res = connections._parse_pgpass("*:*:*:geo:*")
     assert res["host"] == "localhost" and res["port"] == "5432"
     assert res["dbname"] == "postgres" and res["user"] == "geo"
 
-    res = server._parse_ini_conn("[connection]\nhost=192.168.1.5\nport=5433\n"
+    res = connections._parse_ini_conn("[connection]\nhost=192.168.1.5\nport=5433\n"
                                  "dbname=sig\nuser=admin\npassword=xyz\n")
     assert res == {"host": "192.168.1.5", "port": "5433", "dbname": "sig",
                    "user": "admin", "password": "xyz"}
     # clave=valor sueltos
-    res = server._parse_kv_conn("host=localhost\nport=5432\ndbname=geo\nuser=postgres\npassword=clave")
+    res = connections._parse_kv_conn("host=localhost\nport=5432\ndbname=geo\nuser=postgres\npassword=clave")
     assert res == {"host": "localhost", "port": "5432", "dbname": "geo",
                    "user": "postgres", "password": "clave"}
 
@@ -395,22 +395,20 @@ def test_logs_endpoint_tail(tmp_path, monkeypatch):
 def test_logs_parse_python_and_mcp_levels(tmp_path):
     """La consola unifica los logs python (gateway/MCPs) y los de jobs (system),
     etiquetando el nivel y el origen de cada línea."""
-    from atlasgeo_ai.views.webui import server
-
-    row = server._parse_log_line(
+    row = logs._parse_log_line(
         "gateway", "2026-08-14 01:54:16 - atlasgeo.supervisor - INFO - [gateway] 'qgis' up (pid=123)")
     assert row["level"] == "mcp" and row["src"] == "gateway"
     assert "'qgis' up" in row["text"]
 
-    row = server._parse_log_line(
+    row = logs._parse_log_line(
         "qgis", "2026-08-14 02:00:00 - QgisMCPServer - ERROR - fallo al procesar")
     assert row["level"] == "err" and row["src"] == "qgis"
 
-    row = server._parse_log_line(
+    row = logs._parse_log_line(
         "postgis", "2026-08-14 02:00:01 - postgis-mcp - WARNING - consulta lenta")
     assert row["level"] == "warn"
 
-    row = server._parse_log_line("system", "[12:00:00] [sys] mensaje de info")
+    row = logs._parse_log_line("system", "[12:00:00] [sys] mensaje de info")
     assert row["level"] == "info" and row["src"] == "system"
 
 
@@ -419,12 +417,15 @@ def test_views_include_filters_and_edit_buttons():
     from atlasgeo_ai.tools import console
 
     state = console.state()
-    for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills"),
-                       ("databases", "tbl-sdbs")):
+    for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills")):
         html = registry.render(key, state)
         assert f'data-filter="#{table}"' in html
-    # Databases también tiene el filtro de PostGIS
+    # Databases: filtro de conexiones PostGIS y, en Local, UNA lista de bases con filtro por nombre (si hay archivos)
     assert 'data-filter="#tbl-pgs"' in registry.render("databases", state)
+    con_archivos = {**state, "spatial_dbs": [{"name": "a", "path": "C:/a.sqlite"}, {"name": "b", "path": "C:/b.gpkg"},
+                                             {"name": "c", "path": "C:/c.gdb"}]}
+    html = registry.render("databases", con_archivos)
+    assert 'data-filter="#tbl-sdb"' in html
     for key, tpl in (("workspaces", "edit-workspace"), ("databases", "edit-spatial-db"),
                      ("databases", "edit-postgis")):
         html = registry.render(key, state)

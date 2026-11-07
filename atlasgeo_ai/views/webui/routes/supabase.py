@@ -199,6 +199,34 @@ async def api_postgis_enable(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
+@router.post("/api/postgis/extensions")
+async def api_postgis_extensions(payload: dict[str, Any]) -> JSONResponse:
+    """Estado de las extensiones espaciales de la lista cerrada en la conexion. Solo lectura."""
+    from atlasgeo_ai.gateway import migrate, pg_extensions
+
+    conn = str(payload.get("conn") or "").strip()
+    if not conn:
+        return JSONResponse({"error": "elige la conexion"}, status_code=400)
+    try:
+        return JSONResponse(await pg_extensions.extension_status(conn))
+    except migrate.MigrationError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+@router.post("/api/postgis/extension/enable")
+async def api_postgis_extension_enable(payload: dict[str, Any]) -> JSONResponse:
+    """Instala UNA extension de la lista cerrada. ESCRITURA: la UI la lanza solo tras el clic del usuario."""
+    from atlasgeo_ai.gateway import migrate, pg_extensions
+
+    conn = str(payload.get("conn") or "").strip()
+    if not conn:
+        return JSONResponse({"error": "elige la conexion"}, status_code=400)
+    try:
+        return JSONResponse(await pg_extensions.install_extension(conn, str(payload.get("name") or "")))
+    except migrate.MigrationError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
 @router.post("/api/migrate/tables")
 async def api_migrate_tables(payload: dict[str, Any]) -> JSONResponse:
     """Nombres de tablas del origen elegido (solo lectura) para la lista desplegable."""
@@ -215,6 +243,18 @@ async def api_migrate_tables(payload: dict[str, Any]) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
     return JSONResponse({"tables": names})
+
+
+@router.post("/api/migrate/schemas")
+async def api_migrate_schemas(payload: dict[str, Any]) -> JSONResponse:
+    """Esquemas con tablas espaciales de un servidor PostGIS de origen (solo lectura). Un archivo local no tiene esquemas."""
+    from atlasgeo_ai.gateway import migrate
+
+    try:
+        schemas = await migrate.list_source_schemas(str(payload.get("source") or "").strip())
+    except Exception as exc:  # noqa: BLE001 - sin PostGIS, sin conexion, etc.
+        return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=400)
+    return JSONResponse({"schemas": schemas})
 
 
 @router.post("/api/migrate")
@@ -244,6 +284,7 @@ async def api_migrate(payload: dict[str, Any]) -> JSONResponse:
             enable_rls=payload.get("enable_rls", True) is not False,
             limit_rows=limit,
             install_postgis=bool(payload.get("install_postgis")),
+            allow_any_path=True,        # lo pide el usuario en la WebUI (con token de sesion): GeoPackage en cualquier carpeta
         )
     except migrate.MigrationError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)

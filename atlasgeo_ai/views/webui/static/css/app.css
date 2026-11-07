@@ -269,10 +269,12 @@ body.console-open main{padding-bottom:340px}
 .modal.open{display:grid}
 /* Guia flotante: NO oscurece ni bloquea la pagina (sin fondo ni desenfoque); se puede seguir usando el formulario. */
 .guide-pop{position:fixed;right:24px;bottom:24px;left:auto;top:auto;width:min(420px,calc(100vw - 48px));
-  max-height:min(62vh,560px);overflow-y:auto;z-index:40;display:none;padding:16px 18px;background:var(--card);
+  max-height:min(62vh,560px);overflow-y:auto;z-index:70;display:none;padding:16px 18px;background:var(--card);
   border:1px solid rgba(157,140,255,.35);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.35);
   -webkit-backdrop-filter:none;backdrop-filter:none}
 .guide-pop.open{display:block}
+/* En pantallas anchas la pagina se corre a la izquierda mientras la guia esta abierta: asi la guia no tapa los campos que explica. */
+@media (min-width:1280px){body.guide-open #view{padding-right:452px;transition:padding-right .18s ease}}
 .guide-pop .gp-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .guide-pop h3{margin:0 0 8px;font-size:15px}
 .modal-card{width:min(720px,94vw);max-height:82vh;overflow-y:auto;background:var(--card);

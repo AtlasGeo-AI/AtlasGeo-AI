@@ -92,16 +92,17 @@ function setPickLabel(el, path) {
 // `icon` = vista cuyo icono representa al grupo.
 const NAV_GROUPS = [
   { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
-  { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'lidar', 'documents'] },
-  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'gee', 'supabase'] },
+  { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'documents'] },
+  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases'] },
+  { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee'] },
   { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills', 'graphify'] },
-  { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system'] },
+  { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools'] },
 ];
 const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
   lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', gee: 'Earth Engine',
-  supabase: 'Supabase', brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
-  system: 'Sistema',
+  brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
+  system: 'Sistema', config: 'Configuración', tools: 'Herramientas',
 };
 let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
 
@@ -182,7 +183,12 @@ document.addEventListener('click', e => {
   }
   if (e.target.closest && e.target.closest('[data-guide-close]')) closeGuide();
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGuide(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const pop = $('#guide-pop'), modal = $('#view') && $('#view').querySelector('#conn-modal');
+  if (pop && pop.classList.contains('open')) closeGuide();
+  else if (modal && !modal.hidden) setConnForm(false);
+});
 
 // Guía flotante: panel sin fondo oscuro ni desenfoque; la página principal sigue visible y usable.
 function openGuide(html, id) {
@@ -199,10 +205,12 @@ function openGuide(html, id) {
   p.querySelector('.gp-body').innerHTML = html;
   p.dataset.id = id || '';
   p.classList.add('open');
+  document.body.classList.add('guide-open');
 }
 function closeGuide() {
   const p = $('#guide-pop');
   if (p) p.classList.remove('open');
+  document.body.classList.remove('guide-open');
 }
 
 // ---- PostGIS en el servidor: comprobar / instalar (requisito para migrar a Supabase) ----
@@ -244,9 +252,38 @@ async function postgisCheck(conn) {
     closeModal();
   });
 }
+// ---- Extensiones espaciales (lista cerrada): un botón «Instalar» por extensión, siempre tras el clic del usuario ----
+async function postgisExtensions(conn) {
+  const { ok, d } = await postJson('/api/postgis/extensions', { conn });
+  if (!ok) { toast(d.error || 'No se pudo consultar las extensiones', true); return; }
+  const rows = (d.extensions || []).map(e => {
+    let state;
+    if (e.installed) state = '<span class="badge ok">instalada ' + esc(e.version || '') + '</span>';
+    else if (!e.available) state = '<span class="sub">el servidor no la ofrece</span>';
+    else state = '<button class="primary sm" data-ext-install="' + esc(e.name) + '" title="' + esc((e.sql || []).join('; ')) + '">Instalar</button>';
+    return '<tr><td><b>' + esc(e.label) + '</b><div class="sub">' + esc(e.desc) + '</div></td><td style="text-align:right">' + state + '</td></tr>';
+  }).join('');
+  openModal(
+    '<h3>Extensiones espaciales en «' + esc(conn) + '»</h3>' +
+    (d.postgis ? '' : '<p class="sub">PostGIS aún no está instalado: se instalará primero como requisito.</p>') +
+    '<table><tbody>' + rows + '</tbody></table>' +
+    '<p id="ext-msg" class="sub" style="margin-top:10px">Pulsa «Instalar» para ejecutar el SQL en tu servidor (pasa el cursor sobre el botón para verlo).</p>');
+  const body = $('#modal-body');
+  body.querySelectorAll('[data-ext-install]').forEach(btn => btn.addEventListener('click', async () => {
+    const name = btn.dataset.extInstall;
+    btn.disabled = true;
+    body.querySelector('#ext-msg').textContent = 'Instalando ' + name + '…';
+    const r = await postJson('/api/postgis/extension/enable', { conn, name });
+    if (!r.ok) { body.querySelector('#ext-msg').textContent = r.d.error || 'No se pudo instalar'; btn.disabled = false; return; }
+    toast(name + ' ' + r.d.version + ' instalada en «' + conn + '»');
+    postgisExtensions(conn);                          // refresca el estado
+  }));
+}
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-pg-check]');
   if (b) postgisCheck(b.dataset.pgCheck);
+  const x = e.target.closest && e.target.closest('[data-pg-ext]');
+  if (x) postgisExtensions(x.dataset.pgExt);
 });
 
 // Atajos del formulario de conexión a PostgreSQL/PostGIS (solo rellenan; nada se guarda hasta pulsar Guardar).
@@ -254,19 +291,14 @@ const DB_PRESETS = {
   local: {
     vals: { host: 'localhost', port: '5432', user: 'postgres', dbname: '' },
     ph: { name: 'ej. postgis_local', dbname: 'nombre de tu base, ej. gis' },
-    hint: 'Servidor instalado en esta computadora. Falta el nombre de tu base de datos y, si la tiene, la contraseña.',
   },
   supabase: {
     vals: { host: '', port: '5432', user: '', dbname: 'postgres' },
     ph: { name: 'ej. supabase_prod', host: 'aws-0-us-east-1.pooler.supabase.com', user: 'postgres.abcdefghijklmnopqrst' },
-    hint: 'En Supabase: botón Connect → Session pooler. Copia el host y el usuario (postgres.<ID del proyecto>). ' +
-          'La contraseña es la de la base de datos (Project Settings → Database → Reset database password).',
   },
   remote: {
     vals: { host: '', port: '5432', user: '', dbname: '' },
     ph: { name: 'ej. cloudsql_gis', host: 'ej. 34.123.45.67 o db.miempresa.com', user: 'tu usuario', dbname: 'nombre de la base' },
-    hint: 'Servidor remoto (Google Cloud SQL, AWS RDS, Azure, un VPS…). Pide host, puerto, usuario y base a quien lo administra ' +
-          'y verifica que tu IP tenga permiso de entrada.',
   },
 };
 document.addEventListener('click', e => {
@@ -277,10 +309,122 @@ document.addEventListener('click', e => {
   if (!p || !form) return;
   Object.entries(p.vals).forEach(([k, v]) => { const el = form.querySelector('[name="' + k + '"]'); if (el) el.value = v; });
   Object.entries(p.ph).forEach(([k, v]) => { const el = form.querySelector('[name="' + k + '"]'); if (el) el.placeholder = v; });
-  const hint = $('#view').querySelector('#db-preset-hint');
-  if (hint) hint.textContent = p.hint;
   const first = form.querySelector('[name="name"]');
   if (first && !first.value) first.focus();
+  setDbKind(b.dataset.dbPreset);
+});
+// Bases de datos: pestañas Local | Remoto | Migrar. En Remoto, el tipo de servidor (PostgreSQL | Supabase | Otro) solo
+// rellena el formulario y cambia la guía; NO filtra la lista (eso lo hacen los chips de abajo).
+const DB_KIND_LABEL = { local: 'PostgreSQL / PostGIS', supabase: 'Supabase', remote: 'Otro servidor' };
+const DB_GUIDE = { local: 'g-conn-local', supabase: 'g-conn-supabase', remote: 'g-conn-remote' };
+function setDbKind(kind) {
+  const v = $('#view');
+  v.querySelectorAll('[data-db-preset]').forEach(x => x.classList.toggle('on', x.dataset.dbPreset === kind));
+  const gb = v.querySelector('#conn-guide-btn');
+  if (gb) {
+    gb.dataset.guide = DB_GUIDE[kind] || DB_GUIDE.local;
+    gb.textContent = 'Guía: ' + (DB_KIND_LABEL[kind] || DB_KIND_LABEL.local);
+  }
+  // Si la guía flotante ya está abierta, sigue al tipo elegido para que el usuario no se pierda.
+  const pop = $('#guide-pop');
+  if (gb && pop && pop.classList.contains('open') && /^g-conn-/.test(pop.dataset.id || '')) {
+    const tpl = v.querySelector('template[data-guide-tpl="' + gb.dataset.guide + '"]');
+    if (tpl) openGuide(tpl.innerHTML, gb.dataset.guide);
+  }
+}
+// Lista de conexiones: chips Todos / Local / Supabase / Otros.
+function setPgFilter(kind) {
+  const v = $('#view');
+  if (!['all', 'local', 'supabase', 'remote'].includes(kind)) kind = 'all';
+  v.querySelectorAll('[data-pg-filter]').forEach(x => x.classList.toggle('on', x.dataset.pgFilter === kind));
+  const t = v.querySelector('#tbl-pgs');
+  if (t) {
+    t.dataset.show = kind;
+    const n = kind === 'all' ? t.querySelectorAll('tr[data-pgkind]').length : t.querySelectorAll('tr[data-pgkind="' + kind + '"]').length;
+    const empty = v.querySelector('#pg-empty');
+    if (empty) empty.hidden = n > 0;
+    t.closest('.db-scroll').hidden = n === 0;
+  }
+  lsSet('pg-filter', kind);
+}
+function setConnForm(open) {
+  const m = $('#view').querySelector('#conn-modal');
+  if (!m) return;
+  m.hidden = !open;
+  if (open) { const n = m.querySelector('[name="name"]'); if (n) n.focus(); }
+  else { const p = $('#guide-pop'); if (p && /^g-conn-/.test(p.dataset.id || '')) closeGuide(); }
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest && e.target.closest('[data-pg-filter]');
+  if (c) return setPgFilter(c.dataset.pgFilter);
+  if (e.target.closest && e.target.closest('[data-toggle-conn]')) return setConnForm(true);
+  if (e.target.closest && e.target.closest('[data-conn-close]')) return setConnForm(false);
+  // «Migrar…» en una fila: abre la pestaña Migrar con esa base ya elegida como origen.
+  const m = e.target.closest && e.target.closest('[data-migrate-from]');
+  if (m) {
+    const src = $('#view').querySelector('#sb-source');
+    if (src) {
+      const name = m.dataset.migrateFrom;
+      if ([...src.options].some(o => o.value === name)) {
+        const q = $('#view').querySelector('[data-select-filter="#sb-source"]');
+        if (q) { q.value = ''; q.dispatchEvent(new Event('input')); }
+        src.value = name;
+        src.dispatchEvent(new Event('change'));
+      }
+    }
+    setDbScope('migrate');
+    const mv = $('#view'); if (mv && mv.scrollIntoView) mv.scrollIntoView({ block: 'start' });
+  }
+});
+// Bases locales: el chip de tipo activo filtra la lista Y fija qué formato ofrece el selector del único botón de carga.
+const SDB_FILES_ALL = 'Bases de datos espaciales|*.sqlite;*.sqlite3;*.db;*.spatialite;*.gpkg|Todos los archivos|*.*';
+const SDB_TYPES = {
+  all: { title: 'Elegir bases de datos', filter: SDB_FILES_ALL, label: 'Cargar base de datos…' },
+  sqlite: { title: 'Elegir SpatiaLite / SQLite', label: 'Cargar SpatiaLite / SQLite…',
+            filter: 'SQLite / SpatiaLite|*.sqlite;*.sqlite3;*.db;*.spatialite|Todos los archivos|*.*' },
+  gpkg: { title: 'Elegir GeoPackage', label: 'Cargar GeoPackage…',
+          filter: 'GeoPackage|*.gpkg|Todos los archivos|*.*' },
+  gdb: { folder: true, title: 'Elegir Geodatabase', label: 'Cargar carpeta .gdb…' },
+};
+function sdbActiveType() {
+  const on = $('#view').querySelector('[data-db-ftype].on');
+  return on ? on.dataset.dbFtype : 'all';
+}
+function setSdbType(kind) {
+  const v = $('#view');
+  if (!SDB_TYPES[kind]) kind = 'all';
+  v.querySelectorAll('[data-db-ftype]').forEach(x => x.classList.toggle('on', x.dataset.dbFtype === kind));
+  const t = v.querySelector('#tbl-sdb');
+  if (t) {
+    t.dataset.show = kind;
+    const n = kind === 'all' ? t.querySelectorAll('tr[data-sdbkind]').length : t.querySelectorAll('tr[data-sdbkind="' + kind + '"]').length;
+    const empty = v.querySelector('#sdb-empty');
+    if (empty) empty.hidden = n > 0;
+    t.closest('.db-scroll').hidden = n === 0;
+  }
+  const btn = v.querySelector('#sdb-load');
+  if (btn) btn.textContent = SDB_TYPES[kind].label;
+  lsSet('sdb-type', kind);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-db-ftype]');
+  if (b) setSdbType(b.dataset.dbFtype);
+});
+function setDbScope(scope) {
+  const v = $('#view');
+  v.querySelectorAll('[data-db-scope]').forEach(x => x.classList.toggle('on', x.dataset.dbScope === scope));
+  v.querySelectorAll('[data-db-pane]').forEach(x => { x.hidden = x.dataset.dbPane !== scope; });
+  lsSet('db-scope', scope);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-db-scope]');
+  if (b) setDbScope(b.dataset.dbScope);
+});
+// Configuración: los botones «Ir a» llevan a su sección.
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-cfg-go]');
+  const sec = b && $('#view').querySelector('#' + b.dataset.cfgGo);
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
 async function loadView(key, silent) {
@@ -476,13 +620,19 @@ function bindView() {
     const name = basename(path) || 'workspace';
     await startJob('add-workspace', { name, path, utm_zone: utm });
   }));
-  // Cargar archivos de BD espacial (uno o varios) con el selector nativo del SO
-  $('#view').querySelectorAll('button[data-pick-dbs]').forEach(b => b.addEventListener('click', async () => {
-    const paths = await openFilePicker({
-      title: b.dataset.pickLabel || 'Elegir archivos de BD',
-      filter: 'Bases de datos espaciales|*.sqlite;*.sqlite3;*.db;*.gpkg;*.gdb;*.spatialite|Todos los archivos|*.*',
-      multiselect: true,
-    });
+  // Cargar bases de datos espaciales locales con UN solo botón. El tipo activo (chips Todos / SpatiaLite /
+  // GeoPackage / Geodatabase) decide el selector: archivos con ese filtro, o la carpeta .gdb.
+  $('#view').querySelectorAll('button[data-pick-sdb]').forEach(b => b.addEventListener('click', async () => {
+    const type = SDB_TYPES[sdbActiveType()] || SDB_TYPES.all;
+    if (type.folder) {
+      // Geodatabase de ESRI: es una CARPETA que termina en .gdb (selector de carpetas del SO)
+      const path = await openDirPicker();
+      if (!path) return;
+      if (!/\.gdb[\\/]*$/i.test(path)) { toast('Elige la carpeta cuyo nombre termina en .gdb', true); return; }
+      await startJob('add-spatial-dbs', { files: [path] });
+      return;
+    }
+    const paths = await openFilePicker({ title: type.title, filter: type.filter, multiselect: true });
     if (!paths || !paths.length) return;
     await startJob('add-spatial-dbs', { files: paths });
   }));
@@ -555,8 +705,15 @@ function bindView() {
   }
   bindFileActions();
   if ($('#view').querySelector('#doc-dropzone')) initDocuments();
-  if ($('#view').querySelector('#gee-map')) initGee();
+  if ($('#view').querySelector('#gee-map') || $('#view').querySelector('#gee-login')) initGee();
+  if ($('#view').querySelector('[data-db-scope]')) {
+    const sc = lsGet('db-scope');
+    setDbScope(sc === 'remote' || sc === 'migrate' ? sc : 'local');
+    setDbKind('local'); setSdbType(lsGet('sdb-type')); setPgFilter(lsGet('pg-filter'));
+  }
   if ($('#view').querySelector('#sb-plan')) initSupabase();
+  else if ($('#view').querySelector('#sm-save')) { initMcpConnect($('#view')); initSupabaseMcp($('#view')); }   // Configuración: solo el token
+  if ($('#view').querySelector('#tools-root')) initTools();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-graph')) { bindBrainControls(); startBrainView(); }
   if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
@@ -790,25 +947,79 @@ function initSupabase() {
     const i = l.indexOf(':');
     return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : null;
   }).filter(p => p && p[1]));
-  const params = dry => ({
-    where: lines('#sb-where'), columns: lines('#sb-columns'),
-    source: q('#sb-source').value, target: q('#sb-target').value,
-    tables: [...root.querySelectorAll('#sb-tables-list input:checked')].map(i => i.value).join(','),
-    schema: q('#sb-schema').value, if_exists: q('#sb-ifexists').value, dry_run: dry,
-    confirm_replace: q('#sb-ifexists').value === 'replace',
-  });
-  const draw = rep => {
-    const rows = (rep.tablas || []).map(t => {
-      const g = t.geometria ? `${esc(t.geometria.tipo)} · SRID ${esc(t.geometria.srid)}` : 'sin geometría';
-      const st = rep.dry_run ? (t.existe_en_destino ? 'ya existe en destino' : 'nueva')
-                             : esc(t.estado || '') + (t.filas_en_destino != null ? ` (${t.filas_en_destino} filas)` : '');
-      const av = (t.avisos || []).map(a => `<div class="sub">⚠ ${esc(a)}</div>`).join('');
-      return `<tr><td>${esc(t.origen)}</td><td>${esc(t.destino)}</td><td>${t.filas}</td><td>${g}</td><td>${st}${av}</td></tr>`;
-    }).join('');
-    out.innerHTML = `<p><b>${rep.dry_run ? 'Plan' : 'Resultado'}:</b> ${esc(rep.origen)} → ${esc(rep.destino)} ` +
-      `/ esquema <code>${esc(rep.esquema_destino)}</code> · ${rep.filas_totales} filas</p>` +
-      `<table><tr><th>Origen</th><th>Destino</th><th>Filas</th><th>Geometría</th><th>Estado</th></tr>${rows}</table>`;
+  const optOf = id => { const s = q(id); return s && s.selectedOptions && s.selectedOptions[0]; };
+  // Destino que entiende el backend: nombre de la conexión, ruta de un GeoPackage registrado o de uno nuevo en un workspace.
+  const targetValue = () => {
+    const o = optOf('#sb-target');
+    if (!o) return '';
+    if (o.dataset.kind === 'gpkg') return o.dataset.path || '';
+    if (o.dataset.kind === 'nuevo') {                        // en cualquier carpeta: una base de datos no tiene que estar en un workspace
+      const dir = (q('#sb-newgpkg-dir').value || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+      const name = (q('#sb-newgpkg-name').value || '').trim().replace(/\.gpkg$/i, '');
+      if (!dir || !/^[\w\-. ]+$/.test(name)) return '';
+      return dir + '/' + name + '.gpkg';
+    }
+    return o.value;
   };
+  const params = dry => {
+    const so = optOf('#sb-source'), to = optOf('#sb-target');
+    return {
+      where: lines('#sb-where'), columns: lines('#sb-columns'),
+      source: q('#sb-source').value, target: targetValue(),
+      source_schema: so && so.dataset.kind === 'servidor' ? (q('#sb-source-schema').value || 'public') : 'public',
+      tables: [...root.querySelectorAll('#sb-tables-list input:checked')].map(i => i.value).join(','),
+      schema: to && to.dataset.kind === 'servidor' ? q('#sb-schema').value : '',
+      if_exists: q('#sb-ifexists').value, dry_run: dry,
+      confirm_replace: q('#sb-ifexists').value === 'replace',
+    };
+  };
+  const draw = rep => {
+    const tablas = rep.tablas || [];
+    const rows = tablas.map(t => {
+      const g = t.geometria ? `${esc(t.geometria.tipo)} · SRID ${esc(t.geometria.srid)}` : 'sin geometría';
+      const label = rep.dry_run ? (t.existe_en_destino ? 'ya existe en destino' : 'nueva')
+                                : esc(t.estado || '') + (t.filas_en_destino != null ? ` (${t.filas_en_destino} filas)` : '');
+      const cls = rep.dry_run ? (t.existe_en_destino ? 'warn' : '') : (/error|fall|fail/i.test(t.estado || '') ? 'err' : '');
+      const av = (t.avisos || []).map(a => `<div class="mg-note">⚠ ${esc(a)}</div>`).join('');
+      return `<tr><td>${esc(t.origen)}</td><td>${esc(t.destino)}</td><td>${t.filas}</td><td>${g}</td>` +
+             `<td><span class="mg-st ${cls}">${label}</span>${av}</td></tr>`;
+    }).join('');
+    out.innerHTML = `<p class="mg-title">${rep.dry_run ? 'Plan' : 'Resultado'}` +
+      `<span>${rep.dry_run ? 'revisa y, si todo está bien, pulsa Migrar' : 'migración terminada'}</span></p>` +
+      `<div class="mg-stats"><span class="mg-stat">${esc(rep.origen)} → ${esc(String(rep.destino || '').split(/[\\/]/).pop())}</span>` +
+      `<span class="mg-stat mut">${rep.esquema_destino ? 'esquema ' + esc(rep.esquema_destino) : 'GeoPackage · una capa por tabla'}</span>` +
+      `<span class="mg-stat mut">${tablas.length} ${tablas.length === 1 ? 'tabla' : 'tablas'}</span>` +
+      `<span class="mg-stat mut">${rep.filas_totales} filas</span></div>` +
+      `<div class="db-scroll"><table><tr><th>Origen</th><th>Destino</th><th>Filas</th><th>Geometría</th><th>Estado</th></tr>${rows}</table></div>`;
+  };
+  // Bajo cada selector: de qué tipo es lo elegido, y solo se muestran los campos que aplican a esa combinación.
+  const SRC_KIND = { archivo: 'Archivo local (SQLite / GeoPackage / Geodatabase)', servidor: 'Servidor PostgreSQL / PostGIS' };
+  const DST_KIND = { servidor: 'Servidor PostgreSQL / PostGIS', gpkg: 'GeoPackage existente: se añade una capa por tabla',
+                     nuevo: 'Se crea un GeoPackage nuevo (una capa por tabla)' };
+  const paintKinds = () => {
+    const so = optOf('#sb-source'), to = optOf('#sb-target');
+    q('#sb-source-kind').textContent = so ? (SRC_KIND[so.dataset.kind] || '') : '';
+    q('#sb-target-kind').textContent = to ? (DST_KIND[to.dataset.kind] || '') : '';
+    q('#sb-source-schema-row').hidden = !(so && so.dataset.kind === 'servidor');
+    q('#sb-newgpkg-row').hidden = !(to && to.dataset.kind === 'nuevo');
+    q('#sb-schema-field').hidden = !(to && to.dataset.kind === 'servidor');       // el esquema destino solo existe en servidores
+  };
+  ['#sb-source', '#sb-target'].forEach(id => q(id).addEventListener('change', paintKinds));
+  paintKinds();
+  // Con muchas bases un <select> es incómodo: aparece un buscador que oculta las opciones que no coinciden.
+  root.querySelectorAll('input[data-select-filter]').forEach(inp => {
+    const sel = q(inp.dataset.selectFilter);
+    if (!sel) return;
+    inp.hidden = sel.options.length <= 8;
+    inp.addEventListener('input', () => {
+      const t = inp.value.trim().toLowerCase();
+      [...sel.options].forEach(o => { o.hidden = !!t && !o.textContent.toLowerCase().includes(t); });
+      if (sel.selectedOptions[0] && sel.selectedOptions[0].hidden) {
+        const ok = [...sel.options].find(o => !o.hidden);
+        if (ok) { sel.value = ok.value; sel.dispatchEvent(new Event('change')); }
+      }
+    });
+  });
   const call = async dry => {
     const r = await fetch('/api/migrate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                             body: JSON.stringify(params(dry)) });
@@ -818,6 +1029,15 @@ function initSupabase() {
   };
   planBtn.addEventListener('click', async () => {
     runBtn.disabled = true; planned = null;
+    const so = optOf('#sb-source'), to = optOf('#sb-target');
+    if (!so || !so.value) { toast('Elige el origen', true); return; }
+    if (!targetValue()) {
+      toast(to && to.dataset.kind === 'nuevo' ? 'Elige la carpeta y escribe un nombre para el GeoPackage nuevo (letras, números, guion)' : 'Elige el destino', true);
+      return;
+    }
+    const same = so.value === to.value && ((so.dataset.kind === 'servidor' && to.dataset.kind === 'servidor') ||
+                                            (so.dataset.kind === 'archivo' && to.dataset.kind === 'gpkg'));
+    if (same) { toast('El origen y el destino son la misma base: elige otro destino', true); return; }
     out.textContent = 'Calculando plan…';
     const { ok, d } = await call(true);
     if (!ok) { out.textContent = ''; toast(d.error || 'No se pudo calcular el plan', true); return; }
@@ -861,20 +1081,77 @@ function initSupabase() {
     const src = q('#sb-source').value;
     tblBox.innerHTML = ''; tblSum.textContent = 'Cargando…';
     if (!src) { tblSummary(); return; }
-    const { ok, d } = await postJson('/api/migrate/tables', { source: src });
+    const { ok, d } = await postJson('/api/migrate/tables', { source: src, source_schema: params(true).source_schema });
     if (src !== q('#sb-source').value) return;                       // el usuario cambió de origen mientras cargaba
     if (!ok) { tblSum.textContent = d.error || 'No se pudieron listar las tablas'; return; }
     tblBox.innerHTML = (d.tables || []).map(t =>
       `<label class="sb-chk"><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`).join('');
     tblSummary();
   };
-  q('#sb-source').addEventListener('change', loadTables);
+  // Si el origen es un servidor, el usuario elige también el esquema (las tablas salen de ese esquema).
+  const schemaSel = q('#sb-source-schema');
+  const loadSchemas = async () => {
+    const so = optOf('#sb-source');
+    schemaSel.innerHTML = '';
+    if (!so || so.dataset.kind !== 'servidor') return;
+    const src = so.value;
+    const { ok, d } = await postJson('/api/migrate/schemas', { source: src });
+    if (src !== q('#sb-source').value) return;
+    const list = ok && d.schemas && d.schemas.length ? d.schemas : ['public'];
+    schemaSel.innerHTML = list.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    schemaSel.value = list.includes('public') ? 'public' : list[0];
+  };
+  const loadSource = async () => { await loadSchemas(); await loadTables(); };
+  q('#sb-source').addEventListener('change', loadSource);
+  schemaSel.addEventListener('change', loadTables);
   tblBox.addEventListener('change', tblSummary);
-  loadTables();
-  ['#sb-source', '#sb-target', '#sb-tables-list', '#sb-schema', '#sb-ifexists', '#sb-where', '#sb-columns'].forEach(id => {
+  loadSource();
+  ['#sb-source', '#sb-source-schema', '#sb-target', '#sb-newgpkg-dir', '#sb-newgpkg-name', '#sb-tables-list', '#sb-schema',
+   '#sb-ifexists', '#sb-where', '#sb-columns'].forEach(id => {
     q(id).addEventListener('input', () => { runBtn.disabled = true; planned = null; });
     q(id).addEventListener('change', () => { runBtn.disabled = true; planned = null; });
   });
+}
+
+/* ------------- Herramientas: las tools de los MCP tal como las ve el LLM ------------- */
+async function initTools() {
+  const root = $('#view');
+  const list = root.querySelector('#tools-list'), qbox = root.querySelector('#tools-q'), count = root.querySelector('#tools-count');
+  let data = null;
+  const ACCESS = { directa: ['directa', ''], atlas_call: ['atlas_call', 'warn'], solo_directa: ['solo directa', 'red'] };
+  const paint = () => {
+    if (!data) return;
+    if (!data.online) { list.innerHTML = `<div class="card"><p class="sub">${esc(data.message || 'Gateway sin conexion.')}</p></div>`; count.textContent = ''; return; }
+    const needle = (qbox.value || '').trim().toLowerCase();
+    let shown = 0;
+    const blocks = (data.servers || []).map(s => {
+      const tools = (s.tools || []).filter(t => !needle || [t.name, s.server, t.description, (t.params || []).map(p => p.name).join(' ')]
+        .join(' ').toLowerCase().includes(needle));
+      shown += tools.length;
+      if (!tools.length) return '';
+      const rows = tools.map(t => {
+        const [lbl, cls] = ACCESS[t.access] || [t.access, ''];
+        const params = (t.params || []).map(p => p.required ? `<b>${esc(p.name)}*</b>` : esc(p.name)).join(', ');
+        return `<div class="tl-tool"><span class="tl-name">${esc(t.name)}</span><span class="tl-tag ${cls}">${esc(lbl)}</span>` +
+          (t.description ? `<p class="tl-desc">${esc(t.description)}</p>` : '') +
+          (params ? `<div class="tl-params">${params}</div>` : '') +
+          (t.protection ? `<div class="tl-guard">⚠ ${esc(t.protection)}</div>` : '') + '</div>';
+      }).join('');
+      return `<details class="tl-srv" ${needle || (data.servers || []).length <= 3 ? 'open' : ''}><summary><b>${esc(s.server)}</b>` +
+        `<span class="tl-n">${tools.length} tools</span><span class="sub">${esc(s.description || '')}</span></summary>` +
+        `<div class="tl-list">${rows}</div></details>`;
+    }).join('');
+    list.innerHTML = blocks || '<div class="card"><p class="sub">Ninguna tool coincide con el filtro.</p></div>';
+    count.textContent = `${shown} de ${data.total} tools · modo ${data.mode}`;
+  };
+  const load = async () => {
+    list.innerHTML = '<p class="sub">Cargando…</p>';
+    try { data = await api('/api/gateway/tools'); } catch (e) { data = { online: false, message: 'No se pudo consultar el gateway: ' + e.message }; }
+    paint();
+  };
+  qbox.addEventListener('input', debounce(paint, 120));
+  root.querySelector('#tools-refresh').addEventListener('click', load);
+  load();
 }
 
 /* ------------- Supabase a traves de AtlasGeo: token + proyecto ------------- */
@@ -986,6 +1263,9 @@ async function initGee() {
   if (_geeAoi) { try { _geeAoi.destroy(); } catch (e) { /* mapa ya retirado */ } _geeAoi = null; }
   const root = $('#view');
   const q = id => root.querySelector(id) || document.querySelector(id);
+  // initGee sirve a DOS vistas: «Teledetección > Earth Engine» (mapa y editor) y «Sistema > Configuración»
+  // (cuenta de Google, proyecto, cliente JS y repositorio). Cada una trae solo sus elementos.
+  const hasMap = !!q('#gee-map'), hasConn = !!q('#gee-login');
   const tabsBar = $('#tabs');                         // el estado de GEE va en la misma fila que las pestañas
   if (tabsBar && !tabsBar.hidden && !document.querySelector('.gee-tabrow') && q('#gee-bar')) {
     const row = document.createElement('div');
@@ -1004,7 +1284,8 @@ async function initGee() {
   const codeBuf = _geeEd.buf;                         // lo que hay en el editor por lenguaje (persiste entre vistas)
   let changingProject = false;
 
-  /* ---------------- conexión ---------------- */
+  /* ---------------- conexión (solo en la vista Configuración) ---------------- */
+  if (hasConn) {
   const render = st => {
     const done = { login: st.logged_in, project: !!st.project, verified: st.verified };
     const order = ['login', 'project', 'verified'];
@@ -1093,6 +1374,21 @@ async function initGee() {
     if (v.ok) changingProject = false;
     refresh();
   });
+  refresh().then(st => { if (st && st.login_pending) watchLogin(); });     // primer estado (y retoma un inicio de sesión a medias)
+  }
+  if (!hasMap) {                                      // vista Configuración: no hay mapa ni editor; solo el repositorio
+    const rs = q('#gee-repo-status');
+    if (rs && q('#gee-repo')) {
+      const note = r => { rs.textContent = r ? 'Repositorio: ' + r : 'Aún no hay repositorio configurado.'; };
+      api('/api/gee/scripts-repo').then(d => { q('#gee-repo').value = d.repo || ''; note(d.repo); }).catch(() => {});
+      q('#gee-repo-save').addEventListener('click', async () => {
+        const { ok, d } = await post('/api/gee/scripts-repo', { repo: q('#gee-repo').value });
+        toast(ok ? 'Repositorio guardado' : (d.error || 'No válido'), !ok);
+        if (ok) { q('#gee-repo').value = d.repo; note(d.repo); }
+      });
+    }
+    return;
+  }
 
   /* ---------------- área de interés (mapa + archivo) + asset ---------------- */
   let haveAoi = false;
@@ -1442,23 +1738,13 @@ async function initGee() {
   showLeft(lsGet('gee-left-tab'));
   showSScripts('local');
 
-  /* ---- ventana de conexión (cuenta, proyecto y repositorio) ---- */
-  const pop = q('#gee-conn-panel');
-  const setPop = open => pop.classList.toggle('hidden', !open);
-  q('#gee-conn-open').addEventListener('click', () => setPop(true));
-  q('#gee-conn-close').addEventListener('click', () => setPop(false));
-  pop.addEventListener('click', e => { if (e.target === pop) setPop(false); });
-  document.addEventListener('keydown', function esc_(e) {
-    if (!q('#gee-conn-panel')) { document.removeEventListener('keydown', esc_); return; }
-    if (e.key === 'Escape') setPop(false);
-  });
-
-  /* ---- scripts del Code Editor de Google (repositorio git) ---- */
+  /* ---- scripts del Code Editor de Google (repositorio git; el repositorio se configura en Sistema > Configuración) ---- */
   let repoShow = 10;
+  let repoCurrent = '';
   const loadRepo = async () => {
     const box = q('#gee-repo-list');
     if (!box) return;
-    if (!q('#gee-repo').value.trim()) { box.innerHTML = '<div class="empty">Configura tu repositorio en ⚙ Conexión.</div>'; return; }
+    if (!repoCurrent.trim()) { box.innerHTML = '<div class="empty">Configura tu repositorio en Sistema › Configuración › Earth Engine.</div>'; return; }
     box.innerHTML = '<div class="empty">Consultando Google…</div>';
     let d;
     try { d = await api('/api/gee/scripts-repo/list'); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
@@ -1480,15 +1766,10 @@ async function initGee() {
     }));
   };
   const repoNote = r => {
-    q('#gee-repo-status').textContent = r ? 'Repositorio: ' + r : 'Aún no hay repositorio configurado.';
+    repoCurrent = r || '';
     q('#gee-repo-name').textContent = r || 'Code Editor de Google';
   };
-  api('/api/gee/scripts-repo').then(d => { q('#gee-repo').value = d.repo || ''; repoNote(d.repo); if (d.repo) loadRepo(); }).catch(() => {});
-  q('#gee-repo-save').addEventListener('click', async () => {
-    const { ok, d } = await post('/api/gee/scripts-repo', { repo: q('#gee-repo').value });
-    toast(ok ? 'Repositorio guardado' : (d.error || 'No válido'), !ok);
-    if (ok) { q('#gee-repo').value = d.repo; repoNote(d.repo); loadRepo(); }
-  });
+  api('/api/gee/scripts-repo').then(d => { repoNote(d.repo); if (d.repo) loadRepo(); }).catch(() => {});
   q('#gee-repo-refresh').addEventListener('click', loadRepo);
   q('#gee-script-push').addEventListener('click', async () => {
     const name = q('#gee-script-name').value.trim();
@@ -1618,12 +1899,16 @@ async function initGee() {
   loadExports(true, true);
 
   paintCode();
-  const st = await refresh();
-  if (st && st.login_pending) watchLogin();
+  let st = null;                                   // la conexión se configura en Sistema > Configuración; aquí solo se lee su estado
+  try { st = await api('/api/gee/status'); } catch (e) { /* sin estado: se queda «Sin conexión» */ }
+  const pill = q('#gee-pill');
+  if (pill && st) {
+    pill.textContent = st.ready ? 'Conectado · ' + st.project : (st.logged_in ? 'Falta verificar' : 'Sin conexión');
+    pill.className = 'badge ' + (st.ready ? 'ok' : 'off');
+  }
   loadWorkspaceFiles(); loadScripts(!_geeEd.started); _geeEd.started = true;   // solo la 1.ª vez abre el último script
-  if (st && !st.ready) setPop(true);               // primera vez: lo primero es conectar
   if (st && st.ready) loadAssets();
-  else q('#gee-assets').innerHTML = '<div class="empty">Conecta Google Earth Engine para ver tus assets.</div>';
+  else q('#gee-assets').innerHTML = '<div class="empty">Conecta Google Earth Engine en Sistema › Configuración para ver tus assets.</div>';
 }
 
 /* ----------------------- Documentos -> Markdown (MarkItDown) --------------- */
