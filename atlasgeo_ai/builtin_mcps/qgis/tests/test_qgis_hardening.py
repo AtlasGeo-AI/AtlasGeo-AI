@@ -2,7 +2,7 @@
 fugas en _active_runs/_jobs, excepciones en el callback), mensajes malformados, buffers gigantes sin autenticar,
 execute_code con SystemExit y respuestas con longitud absurda.
 
-Reutiliza el QGIS/Qt de mentira y los helpers de test_qgis_server.py.
+Reutiliza el QGIS/Qt de mentira y los helpers de qgis_testkit.py (la fixture `perfil` esta en conftest.py).
 """
 
 from __future__ import annotations
@@ -15,12 +15,10 @@ from unittest.mock import MagicMock as _MagicMock
 
 import pytest
 
-import test_qgis_server as base  # noqa: E402  (pytest agrega tests/ a sys.path)
-from test_qgis_server import _plugin, _server_with_socket
+import qgis_testkit as base  # noqa: E402  (pytest agrega tests/ a sys.path)
+from qgis_testkit import _plugin, _server_with_socket
 
-perfil = base.perfil   # reexporta la fixture sin importarla por nombre (evita F811 al usarla como parametro)
-
-q = base.q
+Q = base.Q
 run = base.run
 
 
@@ -196,7 +194,7 @@ def test_cliente_respuesta_con_longitud_absurda_se_descarta(monkeypatch):
         srv = await base._fake_server(handler)
         port = srv.sockets[0].getsockname()[1]
         monkeypatch.setenv("QGIS_MCP_AUTH", "0")
-        client = q.QgisMCPClient(host="127.0.0.1", port=port)
+        client = Q.client.QgisMCPClient(host="127.0.0.1", port=port)
         assert await client.connect() is True
         with pytest.raises(RuntimeError):
             await client.send_command("ping", {}, timeout=3)
