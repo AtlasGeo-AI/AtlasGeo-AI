@@ -4,7 +4,7 @@
         xmlns="http://schemas.esri.com/DADF/Registry"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
-  <AddInInfo id="{7d1f6c52-3b0e-4f0b-9a55-4a71a7c0a7b1}" version="1.5.0" desktopVersion="3.1.0">
+  <AddInInfo id="{7d1f6c52-3b0e-4f0b-9a55-4a71a7c0a7b1}" version="1.7.0" desktopVersion="3.1.0">
     <Name>AtlasGeo AI Bridge</Name>
     <Description>Puente en vivo entre AtlasGeo AI (LLM) y esta sesion de ArcGIS Pro: carga capas en el mapa activo sin crear proyectos.</Description>
     <Image>Images\AddinDesktop32.png</Image>

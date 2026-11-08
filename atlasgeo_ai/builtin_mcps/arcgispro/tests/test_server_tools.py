@@ -440,7 +440,9 @@ def test_save_arcgis_project_y_create_arcgis_layout_envian_su_accion(monkeypatch
     asyncio.run(server.save_arcgis_project())
     asyncio.run(server.create_arcgis_layout(layout_name="Mapa A3", page_width=42.0, page_height=29.7))
 
-    assert sent[0] == ("save_project", {}, 111)
+    assert sent[0][0] == "save_project" and sent[0][2] == 111
+    # sin project_path el servidor propone el .aprx por defecto (o None si no hay workspace claro): nunca el dialogo de Pro
+    assert set(sent[0][1]) == {"project_path"}
     assert sent[1] == ("create_layout", {"layout_name": "Mapa A3", "map": None, "page_width": 42.0,
                                           "page_height": 29.7, "page_units": "Centimeters"}, 111)
 
@@ -465,7 +467,8 @@ def test_add_layout_text_envia_accion_al_puente(monkeypatch, tmp_path):
     out = asyncio.run(server.add_layout_text(layout_name="Mapa A3", text="Zona de estudio"))
     assert out["status"] == "ok"
     assert sent == [("add_layout_text", {"layout_name": "Mapa A3", "text": "Zona de estudio", "x": None, "y": None,
-                                          "font_size": 18.0, "text_color": None}, 111)]
+                                          "font_size": 18.0, "text_color": None, "halo": True,
+                                          "halo_color": None, "halo_size": 1.5}, 111)]
 
 
 def test_add_map_grid_envia_accion_al_puente(monkeypatch, tmp_path):
@@ -632,10 +635,10 @@ def test_proyecto_por_defecto_exige_project_path_con_varias_raices_sin_workspace
     b.mkdir()
     monkeypatch.setenv("ARCGIS_MCP_ALLOWED_ROOTS", os.pathsep.join([str(a), str(b)]))
     monkeypatch.delenv("ATLASGEO_ARCGIS_DEFAULT_PROJECT", raising=False)
-    monkeypatch.setattr(server, "_active_workspace_root", lambda roots: None)
+    monkeypatch.setattr(server, "_active_workspace_root", lambda roots, preferred=None: None)
     with pytest.raises(server.PathAccessError):
         server._default_project_path()
-    monkeypatch.setattr(server, "_active_workspace_root", lambda roots: str(b))
+    monkeypatch.setattr(server, "_active_workspace_root", lambda roots, preferred=None: str(b))
     assert server._default_project_path() == os.path.join(str(b), "AtlasGeo AI", "AtlasGeoAI.aprx")
     monkeypatch.setenv("ATLASGEO_ARCGIS_DEFAULT_PROJECT", "X:/p.aprx")
     assert server._default_project_path() == "X:/p.aprx"
@@ -671,3 +674,62 @@ def test_bridge_status_avisa_addin_desactualizado(monkeypatch, tmp_path):
         json.dumps({"time": time.time(), "pid": 9, "project": None, "version": "1.4.0"}), encoding="utf-8")
     out = asyncio.run(server.arcgis_bridge_status())
     assert out["sessions"][0]["outdated"] is True and "warning" in out and out["bridge_dir"].endswith("arcgis")
+
+
+def test_run_arcpy_tool_out_name_con_extension_es_un_nombre_no_una_ruta(monkeypatch, allowed_root, tmp_path_factory):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="ok")
+    out = asyncio.run(server.run_arcpy_tool(
+        toolbox="management", tool_name="CreateFileGDB",
+        params={"out_folder_path": str(allowed_root), "out_name": "t.gdb"}, path_params=["out_folder_path"]))
+    assert out["status"] == "ok"
+    # ... pero un out_name con separadores o '..' sigue pasando por PathGuard
+    outside = tmp_path_factory.mktemp("fuera3")
+    for evil in (str(outside / "x.gdb"), "../x.gdb", "sub/x.gdb"):
+        bad = asyncio.run(server.run_arcpy_tool(
+            toolbox="management", tool_name="CreateFileGDB",
+            params={"out_folder_path": str(allowed_root), "out_name": evil}, path_params=["out_folder_path"]))
+        assert bad["error_type"] == "PathAccessError", evil
+    # y un parametro que NO es de nombre con ".gdb" suelto sigue validandose
+    other = asyncio.run(server.run_arcpy_tool(
+        toolbox="management", tool_name="Copy", params={"in_data": "t.gdb", "out_data": str(allowed_root / "o.shp")}))
+    assert other["error_type"] == "PathAccessError"
+
+
+def test_copy_dataset_acepta_workspace_memory(monkeypatch, allowed_root):
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="ok")
+    out = asyncio.run(server.copy_dataset(in_path=str(allowed_root / "a.shp"), out_path="memory/copia"))
+    assert out["status"] == "ok"
+    assert calls[-1][1]["out_path"] == "memory/copia"
+
+
+def test_set_layer_labels_envia_la_mascara_de_texto(monkeypatch, tmp_path):
+    _fake_bridge(monkeypatch, tmp_path)
+    sent: list = []
+    monkeypatch.setattr(server.live_bridge, "submit_action", lambda a, p, pid=None, **k: sent.append((a, p, pid)) or "r1")
+    monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "errors": []})
+    asyncio.run(server.set_layer_labels(layer="X", label_field="n", halo_color=[255, 255, 200], halo_size=2.0))
+    asyncio.run(server.set_layer_labels(layer="X", label_field="n", halo=False))
+    assert sent[0][1]["halo"] is True and sent[0][1]["halo_color"] == [255, 255, 200] and sent[0][1]["halo_size"] == 2.0
+    assert sent[1][1]["halo"] is False
+
+
+def test_workspace_en_foco_decide_la_carpeta_del_proyecto_por_defecto(monkeypatch, tmp_path):
+    """El foco de la sesion gana al primer workspace activo (antes el .aprx caia en el workspace equivocado)."""
+    import types
+
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    cfg = types.SimpleNamespace(
+        list_workspaces=lambda: {"A": {"path": str(a)}, "B": {"path": str(b)}},
+        get_active_workspaces=lambda: ["A", "B"],
+    )
+    import atlasgeo_ai.tools.config_store as store
+
+    monkeypatch.setattr(store, "AtlasConfig", lambda: cfg)
+    roots = (a, b)
+    assert server._active_workspace_root(roots) == str(a)
+    assert server._active_workspace_root(roots, "B") == str(b)
+    assert server._active_workspace_root(roots, "NoExiste") == str(a)

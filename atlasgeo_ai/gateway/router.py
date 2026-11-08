@@ -159,8 +159,12 @@ def _caller() -> dict[str, str]:
     return {"client": info.client, "session": info.id}
 
 
-# Tools de GEE que dependen del workspace (area/asset activos y carpeta de salida): cada workspace maneja lo suyo.
-_WORKSPACE_TOOLS = {("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export"), ("gee", "gee_run_code")}
+# Tools que dependen del workspace en foco: GEE (area/asset activos y carpeta de salida) y ArcGIS Pro (donde se guarda el
+# .aprx por defecto): cada workspace maneja lo suyo.
+_WORKSPACE_TOOLS = {
+    ("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export"), ("gee", "gee_run_code"),
+    ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
+}
 
 
 def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:

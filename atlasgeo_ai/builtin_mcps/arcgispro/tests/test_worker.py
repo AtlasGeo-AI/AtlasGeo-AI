@@ -507,7 +507,8 @@ def test_export_layers_to_gpkg_crea_un_gpkg_y_escribe_cada_capa(tmp_path):
     )
     assert res["status"] == "ok" and res["layers"] == ["NDWI_2026", "nbr"]
     assert calls[0] == ("create", gpkg, "GEOPACKAGE")
-    assert calls[1] == ("export", r"memory\ndwi", gpkg + r"\main.NDWI_2026")
+    # sin prefijo ``main.``: con el, la 2.a capa anadida a un GPKG existente falla (ERROR 000210)
+    assert calls[1] == ("export", r"memory\ndwi", gpkg + r"\NDWI_2026")
 
 
 def test_export_layers_to_gpkg_una_capa_mala_no_tumba_las_demas(tmp_path):
@@ -516,3 +517,104 @@ def test_export_layers_to_gpkg_una_capa_mala_no_tumba_las_demas(tmp_path):
     )
     assert res["status"] == "parcial" and res["layers"] == ["y"] and res["errors"][0]["item"] == "x"
     assert worker._gpkg_layer_name("1 capa-ñ") == "c_1_capa"
+
+
+# ---------------------------------------------------------------- Raster temporal de arcpy.sa y copy entre workspaces
+
+class _LazyRaster:
+    """Imita ``arcpy.Raster`` de algebra de mapas: tiene ``save`` y no es un ``Result`` (sin ``getOutput``)."""
+
+    def __init__(self):
+        self.saved = None
+
+    def save(self, path):
+        self.saved = path
+
+
+def test_sa_raster_temporal_se_guarda_en_out_raster_antes_de_devolver_la_licencia():
+    lazy = _LazyRaster()
+    arcpy, log = _fresh_arcpy()
+    arcpy.sa.Slope = lambda in_raster: lazy
+    out = worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope",
+                                          "params": {"in_raster": "dem", "out_raster": "C:/w/pend.tif"}})
+    assert lazy.saved == "C:/w/pend.tif"
+    assert out["out_raster"] == "C:/w/pend.tif"
+    assert log == [("out", "Spatial"), ("in", "Spatial")]
+
+
+def test_sa_raster_temporal_sin_out_raster_da_error_claro_y_devuelve_la_licencia():
+    arcpy, log = _fresh_arcpy()
+    arcpy.sa.Slope = lambda in_raster: _LazyRaster()
+    with pytest.raises(worker.ArcpyExecutionError, match="out_raster"):
+        worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope", "params": {"in_raster": "dem"}})
+    assert log == [("out", "Spatial"), ("in", "Spatial")]
+
+
+def test_copy_dataset_cae_a_conversion_si_copy_no_cruza_workspaces():
+    from types import SimpleNamespace
+
+    calls = []
+
+    def copy(in_data, out_data):
+        raise RuntimeError("ERROR 000979: Cannot copy between different workspaces")
+
+    arc = SimpleNamespace(
+        management=SimpleNamespace(Copy=copy),
+        conversion=SimpleNamespace(ExportFeatures=lambda s, d: calls.append(("fc", s, d)) or "listo"),
+        Describe=lambda p: SimpleNamespace(dataType="FeatureClass"),
+    )
+    # por defecto NO convierte: el error orienta a db_migrate / QGIS y a convert=true
+    with pytest.raises(worker.ArcpyExecutionError, match="db_migrate"):
+        worker.curated_copy_dataset(arc, {"in_path": "a.gpkg/main.t", "out_path": "b.gdb/t"})
+    assert calls == []
+    assert worker.curated_copy_dataset(
+        arc, {"in_path": "a.gpkg/main.t", "out_path": "b.gdb/t", "convert": True}) == "listo"
+    assert calls == [("fc", "a.gpkg/main.t", "b.gdb/t")]
+
+
+def test_copy_dataset_no_enmascara_otros_errores_de_copy():
+    from types import SimpleNamespace
+
+    def copy(in_data, out_data):
+        raise RuntimeError("ERROR 000732: no existe")
+
+    arc = SimpleNamespace(management=SimpleNamespace(Copy=copy))
+    with pytest.raises(RuntimeError, match="000732"):
+        worker.curated_copy_dataset(arc, {"in_path": "a", "out_path": "b"})
+
+
+def test_buffer_crea_el_gpkg_de_destino_si_no_existe(tmp_path):
+    from types import SimpleNamespace
+
+    calls = []
+    gpkg = str(tmp_path / "nuevo" / "salida.gpkg")
+    arc = SimpleNamespace(
+        management=SimpleNamespace(CreateSQLiteDatabase=lambda p, t: calls.append(("create", p, t))),
+        analysis=SimpleNamespace(Buffer=lambda **k: calls.append(("buffer", k["out_feature_class"])) or "ok"),
+    )
+    worker.curated_buffer_features(arc, {"in_path": "a", "out_path": gpkg + "/buf", "distance": "1 Meters"})
+    assert calls[0] == ("create", gpkg, "GEOPACKAGE") and calls[1][0] == "buffer"
+    # si el .gpkg ya existe no se vuelve a crear
+    calls.clear()
+    open(gpkg, "wb").close()
+    worker.curated_buffer_features(arc, {"in_path": "a", "out_path": gpkg + "/buf", "distance": "1 Meters"})
+    assert [c[0] for c in calls] == ["buffer"]
+
+
+def test_errores_de_escritura_a_shapefile_traen_pista_de_formato(tmp_path):
+    from types import SimpleNamespace
+
+    def buffer(**k):
+        raise RuntimeError("ERROR 010672: The output workspace does not support database fields containing 64 bit integer values.")
+
+    arc = SimpleNamespace(analysis=SimpleNamespace(Buffer=buffer))
+    with pytest.raises(worker.ArcpyExecutionError, match=r"\.gdb.*\.gpkg"):
+        worker.curated_buffer_features(arc, {"in_path": "a", "out_path": str(tmp_path / "x.shp"), "distance": "1 Meters"})
+
+
+def test_worker_de_un_solo_job_no_llama_a_check_in(monkeypatch):
+    """CheckInExtension mata el proceso (0xC0000005) en Pro 3.3: en el subprocess la licencia se libera al salir."""
+    arcpy, log = _fresh_arcpy()
+    monkeypatch.setattr(worker, "_ONE_SHOT_PROCESS", True)
+    worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope", "params": {"in_raster": "dem"}})
+    assert log == [("out", "Spatial")]

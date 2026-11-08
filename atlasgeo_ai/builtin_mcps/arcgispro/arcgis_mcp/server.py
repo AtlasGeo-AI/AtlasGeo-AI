@@ -119,6 +119,20 @@ def _looks_like_path(value: str) -> bool:
     return False
 
 
+_NAME_PARAM_KEYS = frozenset({"out_name", "name", "out_feature_class_name", "gdb_name", "out_layer_name"})
+
+
+def _is_bare_name_param(key: str, value: Any) -> bool:
+    """``out_name='t.gdb'`` es un NOMBRE (arcpy lo une a ``out_folder_path``, que si pasa por PathGuard), no una ruta.
+
+    Solo para parametros de nombre conocidos y valores sin separadores, unidad ni ``..`` (no puede escapar de la raiz).
+    """
+    if str(key).lower() not in _NAME_PARAM_KEYS or not isinstance(value, str):
+        return False
+    v = value.strip()
+    return bool(v) and not re.search(r"[\\/:]|\.\.", v)
+
+
 def _iter_path_values(value: Any):
     """Cada str de `value` (recursivo en listas/dicts; partido por ';') que parece una ruta."""
     if isinstance(value, str):
@@ -196,7 +210,10 @@ async def _guarded_job(
     resolved: dict[str, Any] = dict(extra_params)
     try:
         for key, raw_value in resolve_paths.items():
-            resolved[key] = None if raw_value is None else str(guard.resolve(raw_value))
+            if isinstance(raw_value, str) and _IN_MEMORY_RE.match(raw_value.strip()):
+                resolved[key] = raw_value.strip()      # workspace 'memory'/'in_memory': RAM de arcpy, no toca disco
+            else:
+                resolved[key] = None if raw_value is None else str(guard.resolve(raw_value))
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
     return await _call_worker(action, resolved, timeout)
@@ -236,6 +253,8 @@ async def run_arcpy_tool(
       contra PathGuard, este o no en ``path_params``.
     * ``extensions``: licencias a reservar (ej. ["Spatial"]); se deducen del toolbox (sa->Spatial, 3d->3D,
       ia->ImageAnalyst) y se devuelven al terminar. El resultado incluye ``messages`` (arcpy.GetMessages()).
+    * Toolbox ``sa`` (algebra de mapas: Slope, Int, Con...): devuelven un raster temporal; pasa ``out_raster`` (ruta
+      de salida) en ``params`` para guardarlo (no es argumento de la funcion; se valida con PathGuard).
     * Usa ``list_arcpy_toolboxes`` primero para descubrir el ``toolbox`` y
       ``tool_name`` exactos antes de invocar esto a ciegas.
     """
@@ -267,6 +286,8 @@ async def run_arcpy_tool(
         # Defensa en profundidad: cualquier otro valor que parezca ruta debe caer dentro de las raices permitidas.
         for key, value in raw_params.items():
             if key in resolve_paths:
+                continue
+            if _is_bare_name_param(key, value):
                 continue
             for candidate in _iter_path_values(value):
                 guard.resolve(candidate)
@@ -336,12 +357,16 @@ async def create_feature_class(
 
 
 @mcp.tool()
-async def copy_dataset(in_path: str, out_path: str, timeout: float = 300.0) -> dict[str, Any]:
-    """Copia un dataset (feature class, tabla o raster) a una nueva ubicacion."""
+async def copy_dataset(in_path: str, out_path: str, convert: bool = False, timeout: float = 300.0) -> dict[str, Any]:
+    """Copia un dataset (feature class, tabla o raster) a una nueva ubicacion.
+
+    ``Copy`` de ArcGIS no cruza workspaces distintos (p. ej. GeoPackage -> gdb). Si pasa, el error lo indica y sugiere
+    ``db_migrate`` (o QGIS ``gdal:convertformat``); con ``convert=true`` se intenta la conversion nativa de arcpy
+    (ExportFeatures / ExportTable / CopyRaster), que es opcional."""
     return await _guarded_job(
         "curated:copy_dataset",
         resolve_paths={"in_path": in_path, "out_path": out_path},
-        extra_params={},
+        extra_params={"convert": bool(convert)},
         timeout=timeout,
     )
 
@@ -562,14 +587,18 @@ def _same_path(a: Any, b: Any) -> bool:
     return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))
 
 
-def _active_workspace_root(roots: tuple) -> str | None:
-    """Carpeta del primer workspace ACTIVO de AtlasGeo que cae dentro de las raices permitidas (None si no hay)."""
+def _active_workspace_root(roots: tuple, preferred: str | None = None) -> str | None:
+    """Carpeta del workspace ``preferred`` (el FOCO de la sesion, que pasa el gateway) si cae dentro de las raices
+    permitidas; si no, la del primer workspace ACTIVO de AtlasGeo que lo haga (None si no hay)."""
     try:
         from atlasgeo_ai.tools.config_store import AtlasConfig
 
         cfg = AtlasConfig()
         workspaces = cfg.list_workspaces()
-        for name in cfg.get_active_workspaces():
+        names = list(cfg.get_active_workspaces())
+        if preferred and preferred in workspaces:
+            names.insert(0, preferred)
+        for name in names:
             path = str((workspaces.get(name) or {}).get("path", "")).strip()
             if not path:
                 continue
@@ -582,7 +611,7 @@ def _active_workspace_root(roots: tuple) -> str | None:
     return None
 
 
-def _default_project_path() -> str:
+def _default_project_path(workspace: str | None = None) -> str:
     """.aprx por defecto del modo project, de forma DETERMINISTA: env ATLASGEO_ARCGIS_DEFAULT_PROJECT; si no, la unica
     raiz permitida; si hay varias, la carpeta del workspace activo. Con varias raices y sin workspace activo se
     pide project_path explicito (antes se tomaba roots[0], que dependia del orden de registro)."""
@@ -596,7 +625,7 @@ def _default_project_path() -> str:
     if len(guard.roots) == 1:
         base = str(guard.roots[0])
     else:
-        base = _active_workspace_root(guard.roots)
+        base = _active_workspace_root(guard.roots, workspace)
     if base is None:
         raise PathAccessError(
             "Hay varias raices permitidas y ningun workspace activo: indica project_path (ruta del .aprx) "
@@ -686,6 +715,7 @@ async def load_layers_in_arcgis(
     mode: str = "auto",
     session_pid: int | None = None,
     timeout: float = 300.0,
+    workspace: str | None = None,
 ) -> dict[str, Any]:
     """Carga shapefiles, feature classes (.gdb), rasters o nubes LAS/LAZ en ArcGIS Pro.
 
@@ -721,7 +751,7 @@ async def load_layers_in_arcgis(
                 "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
 
     try:
-        project = str(guard.resolve(project_path or _default_project_path()))
+        project = str(guard.resolve(project_path or _default_project_path(workspace)))
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
     outcome = await _call_worker(
@@ -842,25 +872,49 @@ async def set_layer_labels(
     map_name: str | None = None,
     session_pid: int | None = None,
     timeout: float = 60.0,
+    halo: bool = True,
+    halo_color: list[int] | None = None,
+    halo_size: float = 1.5,
 ) -> dict[str, Any]:
     """Activa/desactiva el etiquetado de una capa en el mapa activo de la sesion EN VIVO de ArcGIS Pro.
 
     Requiere el puente activo. ``label_field``: campo a mostrar como etiqueta (crea/reemplaza la primera
     clase de etiquetas de la capa); si se omite, solo cambia la visibilidad de las etiquetas ya
     configuradas. ``text_color``: [r,g,b] o [r,g,b,a], por defecto negro.
+
+    ``halo`` (mascara de texto, por defecto activa): contorno de ``halo_color`` ([r,g,b], blanco por defecto) y
+    ``halo_size`` puntos alrededor de las letras para que se lean sobre cualquier fondo; ``halo=false`` lo quita.
     """
     return await _run_live_action(
         "set_labels",
         {"layer": layer, "map": map_name, "enabled": enabled, "label_field": label_field,
-         "font_size": font_size, "text_color": text_color},
+         "font_size": font_size, "text_color": text_color,
+         "halo": halo, "halo_color": halo_color, "halo_size": halo_size},
         session_pid, timeout,
     )
 
 
 @mcp.tool()
-async def save_arcgis_project(session_pid: int | None = None, timeout: float = 60.0) -> dict[str, Any]:
-    """Guarda el proyecto ``.aprx`` abierto en la sesion EN VIVO de ArcGIS Pro. Requiere el puente activo."""
-    return await _run_live_action("save_project", {}, session_pid, timeout)
+async def save_arcgis_project(
+    project_path: str | None = None, session_pid: int | None = None, timeout: float = 60.0,
+    workspace: str | None = None,
+) -> dict[str, Any]:
+    """Guarda el proyecto ``.aprx`` abierto en la sesion EN VIVO de ArcGIS Pro. Requiere el puente activo.
+
+    Si el proyecto aun NO tiene titulo (``Untitled``), se guarda en ``project_path`` sin abrir el dialogo "Guardar
+    como" de Pro; por defecto ``<workspace en foco>/AtlasGeo AI/AtlasGeoAI.aprx`` (``workspace``: nombre del
+    workspace; el gateway pasa el de la sesion). Un proyecto que ya tiene ruta se guarda donde esta (``project_path``
+    se ignora)."""
+    try:
+        target = str(_path_guard().resolve(project_path)) if project_path else None
+        if target is None:
+            try:
+                target = str(_path_guard().resolve(_default_project_path(workspace)))
+            except PathAccessError:
+                target = None        # sin workspace claro: el add-in pedira project_path solo si el proyecto no tiene titulo
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    return await _run_live_action("save_project", {"project_path": target}, session_pid, timeout)
 
 
 @mcp.tool()
@@ -927,13 +981,20 @@ async def add_layout_text(
     text_color: list[int] | None = None,
     session_pid: int | None = None,
     timeout: float = 60.0,
+    halo: bool = True,
+    halo_color: list[int] | None = None,
+    halo_size: float = 1.5,
 ) -> dict[str, Any]:
     """Agrega un texto libre (titulo, nota, mensaje) a un layout existente, en la sesion EN VIVO de
     ArcGIS Pro. Requiere el puente activo. Sin ``x``/``y`` se ubica centrado cerca del borde superior.
+
+    ``halo`` (mascara de texto, por defecto activa): contorno de ``halo_color`` ([r,g,b], blanco por defecto) y
+    ``halo_size`` puntos alrededor de las letras para que se lean sobre el mapa; ``halo=false`` lo quita.
     """
     return await _run_live_action(
         "add_layout_text",
-        {"layout_name": layout_name, "text": text, "x": x, "y": y, "font_size": font_size, "text_color": text_color},
+        {"layout_name": layout_name, "text": text, "x": x, "y": y, "font_size": font_size, "text_color": text_color,
+         "halo": halo, "halo_color": halo_color, "halo_size": halo_size},
         session_pid, timeout,
     )
 

@@ -145,6 +145,49 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **RustGIS** | Trabaja en la ventana abierta de RustGIS. |
 | **Locales** | Memoria, workspaces, scripts validados, ingesta de documentos, reportes. |
 
+### ArcGIS Pro
+
+AtlasGeo trabaja con ArcGIS Pro de dos maneras que se complementan (solo Windows):
+
+| | **Geoproceso con `arcpy`** | **Puente en vivo (add-in)** |
+|---|---|---|
+| Necesita | ArcGIS Pro instalado y con licencia. Pro abierto **no** hace falta. | Pro **abierto** con el add-in *AtlasGeo AI Bridge* instalado. |
+| Cómo corre | En segundo plano, con el Python que trae tu Pro (`arcgispro-py3`), no con el de AtlasGeo. | Dentro de la sesión que tienes abierta: ves los cambios al instante. |
+| Para qué | Buffer, recortes, reproyección, álgebra de mapas, cualquier herramienta de geoprocesamiento. | Cargar capas, simbología, etiquetas, layouts y guardar el proyecto. |
+
+**Qué puede hacer**
+
+- **Geoprocesar con cualquier herramienta de `arcpy`:** `list_arcpy_toolboxes` y `search_arcpy_tools` descubren la herramienta; `run_arcpy_tool` la ejecuta con las licencias que necesite (Spatial, 3D, Image Analyst).
+- **Operaciones de uso frecuente ya preparadas:** `buffer_features`, `clip_features`, `project_features`, `create_feature_class`, `copy_dataset`, `define_raster_projection`, `georeference_raster`.
+- **Escribir en GeoPackage:** si el `.gpkg` de destino no existe, se crea solo. Los shapefile no admiten los enteros de 64 bits de un GeoPackage; si pasa, el error te dice que uses `.gdb` o `.gpkg`.
+- **Proyectos `.aprx`:** `list_map_layers`, `repair_data_sources` (rutas rotas) y `export_layout` (PDF, PNG, JPEG, TIFF).
+- **Cargar capas en tu mapa abierto** (`load_layers_in_arcgis`): shapefile, clases de entidad, rásteres y nubes LAS/LAZ. Quedan **encima del mapa base** (puntos, líneas, polígonos y, debajo, los rásteres). Sin el puente, escribe un `.aprx` y lo abre.
+- **Dar formato:** `set_layer_symbology` (color único o por categorías), `set_layer_labels` y `zoom_to_layer_arcgis`. Las etiquetas llevan **máscara (halo) blanca** por defecto para leerse sobre cualquier fondo; `halo_color`, `halo_size` o `halo=false` la ajustan.
+- **Armar el mapa impreso:** `create_arcgis_layout`, `add_map_surround` (leyenda, norte, escala, tabla), `add_layout_text` (con la misma máscara), `add_map_grid` y `export_layout`.
+- **Guardar y cerrar:** `save_arcgis_project` guarda en la carpeta de tu workspace activo sin abrir diálogos; `close_arcgis_pro` cierra Pro y pide confirmación.
+- **Diagnóstico:** `health_check`, `ping_arcpy` y `arcgis_bridge_status`.
+
+Lo que **borra o sobrescribe** (`delete_dataset`, herramientas como `DeleteFeatures`, `close_arcgis_pro`) pide confirmación explícita, y solo se leen y escriben las carpetas de tus workspaces registrados (y la de proyectos de ArcGIS).
+
+**Add-in: qué versión instalar**
+
+El add-in se compila para el .NET que usa cada versión de Pro; `atlasgeo arcgis install-addin` elige la correcta según el Pro que detecta.
+
+| Tu ArcGIS Pro | .NET | Archivo | Incluido |
+|---|---|---|---|
+| 3.3 o superior | .NET 8 | `AtlasBridge_net8.esriAddinX` | Sí |
+| 3.1 – 3.2 | .NET 6 | `AtlasBridge_net6.esriAddinX` | No: se compila en una máquina con Pro 3.1–3.2 (el comando te explica cómo) |
+
+La versión mínima compatible es **Pro 3.1**. Tras instalar o actualizar el add-in, **reinicia Pro**.
+
+```bash
+atlasgeo install arcgis            # detecta Pro y configura ARCPY_PYTHON_PATH en el .env
+atlasgeo arcgis install-addin      # instala el puente (elige net6 o net8 solo)
+atlasgeo arcgis status             # versión de Pro, add-in instalado y si el puente está activo
+```
+
+> **Si el puente aparece como "desactualizado"** (`arcgis_bridge_status`), reinstala el add-in y reinicia Pro: el del repo es más nuevo que el que corre.
+
 ### Google Earth Engine
 
 Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **resultado final**.

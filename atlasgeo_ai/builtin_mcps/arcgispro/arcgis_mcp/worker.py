@@ -152,6 +152,32 @@ def _extensions_for(toolbox: str, requested: Any) -> list[str]:
     return names
 
 
+_ONE_SHOT_PROCESS = False      # lo activa main(): el subprocess vive solo lo que dura un job
+
+
+def _is_lazy_raster(result: Any) -> bool:
+    """``arcpy.Raster`` temporal (resultado de ``arcpy.sa``): tiene ``save`` y no es un ``Result`` de geoproceso."""
+    return callable(getattr(result, "save", None)) and not callable(getattr(result, "getOutput", None))
+
+
+def _persist_lazy_raster(result: Any, out_raster: Any, toolbox: str, tool_name: str) -> Any:
+    """Guarda el ``Raster`` temporal en ``out_raster``; el llamador suelta la referencia ANTES de devolver la licencia.
+
+    Devolver la extension (``CheckInExtension``) con un ``Raster`` de algebra de mapas aun vivo provoca una violacion de
+    acceso (0xC0000005) que mata el worker sin dejar JSON. Sin ``out_raster`` se rechaza con un mensaje claro.
+    """
+    if not out_raster:
+        raise ArcpyExecutionError(
+            f"arcpy.{toolbox}.{tool_name} devuelve un raster temporal: indica donde guardarlo con el parametro "
+            "'out_raster' (ruta dentro de un workspace permitido)."
+        )
+    try:
+        result.save(str(out_raster))
+    except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+        raise ArcpyExecutionError(f"arcpy.{toolbox}.{tool_name}: no se pudo guardar el raster en {out_raster!r}: {exc}") from exc
+    return {"out_raster": str(out_raster)}
+
+
 def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
     """Despacha ``arcpy.<toolbox>.<tool_name>(**tool_params)``.
 
@@ -180,8 +206,20 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
                 raise ArcpyExecutionError(f"No se pudo reservar la extension '{ext}': {status}")
             checked_out.append(ext)
 
+        # Las funciones de algebra de mapas (``arcpy.sa``) devuelven un ``Raster`` temporal que se evalua en
+        # diferido: ``out_raster`` (opcional, no es argumento de la funcion) indica donde guardarlo.
+        tool_params = dict(tool_params)
+        out_raster = tool_params.pop("out_raster", None) if toolbox == "sa" else None
         try:
             result = fn(**tool_params)
+            if _is_lazy_raster(result):
+                lazy, result = result, None
+                try:
+                    result = _persist_lazy_raster(lazy, out_raster, toolbox, tool_name)
+                finally:
+                    del lazy       # sin referencias vivas al Raster antes de CheckInExtension
+        except ArcpyExecutionError:
+            raise
         except TypeError as exc:
             raise ArcpyDispatchError(
                 f"Argumentos invalidos para arcpy.{toolbox}.{tool_name}: {exc}"
@@ -193,7 +231,9 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
             ) from exc
         messages = _gp_messages(arcpy_module)
     finally:
-        if callable(check_in):
+        # En el worker de un solo job NO se devuelve la licencia: ``arcpy.CheckInExtension`` provoca una violacion de
+        # acceso (0xC0000005) en ArcGIS Pro 3.3 que mata el proceso sin dejar JSON, y la licencia se libera al salir.
+        if callable(check_in) and not _ONE_SHOT_PROCESS:
             for ext in checked_out:
                 try:
                     check_in(ext)
@@ -272,6 +312,53 @@ def ping(arcpy_module: Any, params: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
+_GPKG_RE = re.compile(r"^(?P<gpkg>.*?\.gpkg)(?:[\\/].*)?$", re.IGNORECASE)
+
+_WRITE_HINTS = {
+    "000210": "el destino no se pudo crear",
+    "000208": "el destino no se pudo crear",
+    "010672": "el destino no admite enteros de 64 bits (los shapefile no los soportan; un GeoPackage de origen trae `fid`/OBJECTID de 64 bits)",
+    "002809": "un campo (p. ej. OBJECTID de un GeoPackage) no es compatible con el destino",
+}
+
+
+def _prepare_output(arcpy_module: Any, out_path: Any) -> None:
+    """Si el destino cae dentro de un .gpkg que aun no existe, lo crea (ArcGIS no crea el .gpkg solo al escribir
+    ``<gpkg>/capa``: falla con ERROR 000210)."""
+    match = _GPKG_RE.match(str(out_path or ""))
+    if not match:
+        return
+    gpkg = match.group("gpkg")
+    if os.path.exists(gpkg):
+        return
+    os.makedirs(os.path.dirname(gpkg) or ".", exist_ok=True)
+    arcpy_module.management.CreateSQLiteDatabase(gpkg, "GEOPACKAGE")
+
+
+def _explain_write_error(exc: Exception, out_path: Any) -> Exception:
+    """Anade al error de escritura de arcpy una pista accionable sobre el formato de destino."""
+    text = str(exc)
+    code = next((c for c in _WRITE_HINTS if c in text), None)
+    if code is None:
+        return exc
+    target = str(out_path or "")
+    advice = ("Escribe el resultado en una geodatabase (.gdb) o en un GeoPackage (.gpkg); evita shapefile (.shp) "
+              "cuando el origen viene de un GeoPackage.")
+    return ArcpyExecutionError(f"{text.strip()} | Destino {target!r}: {_WRITE_HINTS[code]}. {advice}")
+
+
+def _write_output(arcpy_module: Any, out_path: Any, call: Callable[[], Any]) -> Any:
+    """Prepara el destino (crea el .gpkg si falta), ejecuta ``call`` y devuelve su resultado coercido a JSON."""
+    _prepare_output(arcpy_module, out_path)
+    try:
+        return coerce_result(call())
+    except Exception as exc:  # noqa: BLE001 - se re-lanza con una pista, o tal cual
+        wrapped = _explain_write_error(exc, out_path)
+        if wrapped is exc:
+            raise
+        raise wrapped from exc
+
+
 def curated_create_feature_class(arcpy_module: Any, params: dict) -> Any:
     out_path = params["out_path"]
     geometry_type = params.get("geometry_type", "POLYGON")
@@ -284,14 +371,38 @@ def curated_create_feature_class(arcpy_module: Any, params: dict) -> Any:
     }
     if spatial_reference:
         kwargs["spatial_reference"] = spatial_reference
-    result = arcpy_module.management.CreateFeatureclass(**kwargs)
-    return coerce_result(result)
+    return _write_output(arcpy_module, out_path, lambda: arcpy_module.management.CreateFeatureclass(**kwargs))
 
 
 def curated_copy_dataset(arcpy_module: Any, params: dict) -> Any:
-    result = arcpy_module.management.Copy(
-        in_data=params["in_path"], out_data=params["out_path"]
-    )
+    _prepare_output(arcpy_module, params["out_path"])
+    try:
+        result = arcpy_module.management.Copy(in_data=params["in_path"], out_data=params["out_path"])
+        return coerce_result(result)
+    except Exception as exc:  # noqa: BLE001 - se reintenta por conversion solo si es el limite de Copy
+        if "000979" not in str(exc):          # "Cannot copy between different workspaces"
+            raise
+        first_error = exc
+    if not params.get("convert"):
+        raise ArcpyExecutionError(
+            f"{first_error} | Copy de ArcGIS no cruza workspaces. Opciones: db_migrate (GeoPackage/PostGIS <-> gdb), "
+            "QGIS gdal:convertformat, o repite copy_dataset con convert=true para la conversion nativa de arcpy."
+        ) from first_error
+    # Conversion opcional (convert=true): segun el tipo de dato.
+    src, dst = params["in_path"], params["out_path"]
+    try:
+        kind = str(getattr(arcpy_module.Describe(src), "dataType", "") or "")
+        if kind in ("FeatureClass", "FeatureLayer", "ShapeFile"):
+            result = arcpy_module.conversion.ExportFeatures(src, dst)
+        elif kind in ("Table", "TableView"):
+            result = arcpy_module.conversion.ExportTable(src, dst)
+        elif kind in ("RasterDataset", "RasterLayer", "RasterBand"):
+            result = arcpy_module.management.CopyRaster(src, dst)
+        else:
+            raise first_error
+    except Exception as exc:  # noqa: BLE001
+        wrapped = _explain_write_error(exc, dst)
+        raise ArcpyExecutionError(f"Copy fallo ({first_error}) y la conversion alternativa tambien: {wrapped}") from exc
     return coerce_result(result)
 
 
@@ -314,7 +425,8 @@ def curated_export_layers_to_gpkg(arcpy_module: Any, params: dict) -> Any:
     for item in params.get("items") or []:
         name = _gpkg_layer_name(item.get("name") or os.path.splitext(os.path.basename(str(item["path"])))[0])
         try:
-            arcpy_module.conversion.ExportFeatures(item["path"], f"{gpkg}\\main.{name}")
+            # Sin prefijo ``main.``: con el prefijo, la 2.a capa que se anade a un GPKG ya existente falla (ERROR 000210).
+            arcpy_module.conversion.ExportFeatures(item["path"], f"{gpkg}\\{name}")
             written.append(name)
         except Exception as exc:  # noqa: BLE001 - una capa mala no tumba las demas
             errors.append({"item": name, "error": str(exc)})
@@ -328,30 +440,27 @@ def curated_delete_dataset(arcpy_module: Any, params: dict) -> Any:
 
 
 def curated_buffer_features(arcpy_module: Any, params: dict) -> Any:
-    result = arcpy_module.analysis.Buffer(
+    return _write_output(arcpy_module, params["out_path"], lambda: arcpy_module.analysis.Buffer(
         in_features=params["in_path"],
         out_feature_class=params["out_path"],
         buffer_distance_or_field=params["distance"],
-    )
-    return coerce_result(result)
+    ))
 
 
 def curated_clip_features(arcpy_module: Any, params: dict) -> Any:
-    result = arcpy_module.analysis.Clip(
+    return _write_output(arcpy_module, params["out_path"], lambda: arcpy_module.analysis.Clip(
         in_features=params["in_path"],
         clip_features=params["clip_path"],
         out_feature_class=params["out_path"],
-    )
-    return coerce_result(result)
+    ))
 
 
 def curated_project_features(arcpy_module: Any, params: dict) -> Any:
-    result = arcpy_module.management.Project(
+    return _write_output(arcpy_module, params["out_path"], lambda: arcpy_module.management.Project(
         in_dataset=params["in_path"],
         out_dataset=params["out_path"],
         out_coor_system=params["out_coor_system"],
-    )
-    return coerce_result(result)
+    ))
 
 
 def curated_list_map_layers(arcpy_module: Any, params: dict) -> Any:
@@ -802,6 +911,8 @@ def main() -> None:
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
+    global _ONE_SHOT_PROCESS
+    _ONE_SHOT_PROCESS = True
     raw = sys.stdin.read()
     try:
         job = json.loads(raw) if raw.strip() else {}

@@ -615,6 +615,26 @@ async def _handle_ensure_vault(vault: VaultManager, args: dict[str, Any]) -> dic
     }
 
 
+def _rescan_focus_workspace_sync() -> str:
+    """Reescanea el workspace en foco para que el catalogo refleje los archivos que dejo la tarea.
+
+    Best-effort: cualquier fallo (sin workspace, carpeta ausente...) se informa en una linea y NUNCA hace fallar a
+    ``log_execution``. Devuelve '' si no hay nada que reescanear."""
+    try:
+        from atlasgeo_ai.gateway.workspace import focus_workspace
+        from atlasgeo_ai.tools import resources
+
+        name = focus_workspace()
+        if not name:
+            return ""
+        rep = resources.rescan_workspace(name)
+        if rep.get("estado") == "no_registrado":
+            return ""
+        return f"Workspace '{name}' reescaneado: {rep.get('counts', {})}"
+    except Exception as exc:  # noqa: BLE001 - el reescaneo es un extra, no puede romper el registro
+        return f"(No se pudo reescanear el workspace: {exc})"
+
+
 async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
     try:
         note = vault.log_execution(
@@ -630,21 +650,18 @@ async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> di
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] log_execution falló: {exc}")
-    return {
-        "isError": False,
-        "content": [
-            {
-                "type": "text",
-                "text": (
-                    "Ejecución registrada (REGLA 3.1 - lineage).\n"
-                    f"Nota: {note}\n"
-                    "Memoria persistida para próximas sesiones."
-                    if args.get("memory_note")
-                    else f"Nota: {note}"
-                ),
-            }
-        ],
-    }
+    text = (
+        "Ejecución registrada (REGLA 3.1 - lineage).\n"
+        f"Nota: {note}\n"
+        "Memoria persistida para próximas sesiones."
+        if args.get("memory_note")
+        else f"Nota: {note}"
+    )
+    # log_execution es lo ULTIMO de cada tarea: aqui se reescanea el workspace para que el catalogo vea lo generado.
+    rescan = await asyncio.to_thread(_rescan_focus_workspace_sync)
+    if rescan:
+        text += f"\n{rescan}"
+    return {"isError": False, "content": [{"type": "text", "text": text}]}
 
 
 async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
