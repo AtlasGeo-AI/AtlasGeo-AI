@@ -1,0 +1,38 @@
+# ==============================================================================
+# SCRIPT_ID: qgis_config_tests
+# DESCRIPTION: Configuracion: puerto no numerico, token y puerto leidos del perfil del usuario.
+# INPUTS: {}
+# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
+# DEPENDENCIES: [pytest, mcp]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import json as _json
+
+from qgis_testkit import QGIS_DIR, load_isolated
+
+def test_config_tolera_puerto_no_numerico(monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_PORT", "abc")
+    monkeypatch.setenv("QGIS_MCP_TIMEOUT", "")
+    cfg = load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.PORT == 9876 and cfg.TIMEOUT_DEFAULT == 30.0
+    monkeypatch.setenv("QGIS_MCP_PORT", "9999")
+    monkeypatch.setenv("QGIS_MCP_TIMEOUT", "45")
+    cfg = load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.PORT == 9999 and cfg.TIMEOUT_DEFAULT == 45.0
+
+
+def test_config_token_y_puerto_se_leen_del_perfil(perfil, monkeypatch):
+    cfg = load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.read_token() == "" and cfg.resolve_port() == 9876 and cfg.auth_enabled() is True
+    perfil.mkdir(parents=True)
+    (perfil / "qgis_mcp_token").write_text("abc123\n", encoding="utf-8")
+    (perfil / "qgis_mcp.json").write_text(_json.dumps({"port": 9911}), encoding="utf-8")
+    assert cfg.read_token() == "abc123" and cfg.resolve_port() == 9911
+    monkeypatch.setenv("QGIS_MCP_TOKEN", "desde_env")
+    monkeypatch.setenv("QGIS_MCP_PORT", "9922")
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    cfg = load_isolated(QGIS_DIR, "src.setting.config")
+    assert cfg.read_token() == "desde_env" and cfg.resolve_port() == 9922 and cfg.auth_enabled() is False

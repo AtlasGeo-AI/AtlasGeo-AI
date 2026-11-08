@@ -108,3 +108,11 @@ def verify_outputs(paths: list[Path], algorithm: str) -> None:
             f"{algorithm} termino sin error pero NO creo la salida: {', '.join(missing)}. "
             "Revisa que las capas de entrada se solapen y que la ruta sea escribible."
         )
+
+
+def confined_output(path: str) -> tuple[str, dict | None]:
+    """Valida una ruta de salida contra los workspaces. Devuelve (ruta absoluta, None) o (ruta original, error)."""
+    try:
+        return str(confine(path)), None
+    except PathAccessError as exc:
+        return path, {"error": f"Ruta de salida rechazada: {exc}"}

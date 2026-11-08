@@ -1,0 +1,69 @@
+# ==============================================================================
+# SCRIPT_ID: qgis_plugin_tests
+# DESCRIPTION: Plugin de QGIS (con QGIS/Qt simulado): token, handshake, confirm en delete_file y serializacion.
+# INPUTS: {}
+# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
+# DEPENDENCIES: [pytest, mcp]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import json as _json
+
+from qgis_testkit import QGIS_DIR, _feed, _plugin, _server_with_socket
+
+def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    token = plugin._load_or_create_token()
+    assert len(token) >= 32 and (perfil / "qgis_mcp_token").read_text(encoding="utf-8") == token
+    assert plugin._load_or_create_token() == token
+    plugin._write_port_file(9911)
+    assert _json.loads((perfil / "qgis_mcp.json").read_text(encoding="utf-8"))["port"] == 9911
+    plugin._remove_port_file()
+    assert not (perfil / "qgis_mcp.json").exists()
+
+
+def test_plugin_cierra_la_conexion_sin_token_valido(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"type": "execute_code", "params": {"code": "import os"}})   # sin handshake
+    assert sock.disconnectFromHost.called and replies[-1]["message"] == "unauthorized"
+    assert all(r.get("result", {}).get("ran") is None for r in replies)           # no se ejecuto nada
+
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"auth": "token-incorrecto"})
+    assert sock.disconnectFromHost.called and replies[-1]["status"] == "error"
+
+
+def test_plugin_acepta_comandos_tras_el_handshake_correcto(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"auth": srv.token}, {"type": "ping", "params": {}})
+    assert not sock.disconnectFromHost.called
+    assert replies[0]["result"] == {"authenticated": True} and replies[1]["result"] == {"ran": "ping"}
+
+
+def test_plugin_auth_desactivada_con_qgis_mcp_auth_0(perfil, monkeypatch):
+    monkeypatch.setenv("QGIS_MCP_AUTH", "0")
+    plugin = _plugin(monkeypatch)
+    srv, sock, replies = _server_with_socket(plugin)
+    _feed(srv, sock, {"type": "ping", "params": {}})
+    assert not sock.disconnectFromHost.called and replies[0]["result"] == {"ran": "ping"}
+    assert not (perfil / "qgis_mcp_token").exists()
+
+
+def test_plugin_delete_file_exige_confirm_true(perfil, monkeypatch, tmp_path):
+    plugin = _plugin(monkeypatch)
+    srv = plugin.QgisMCPServer(port=1)
+    f = tmp_path / "p.qgz"
+    f.write_text("x", encoding="utf-8")
+    assert "confirm" in srv.delete_file(str(f))["error"] and f.exists()
+    assert "confirm" in srv.delete_file(str(f), confirm="true")["error"] and f.exists()
+    assert srv.delete_file(str(f), confirm=True)["status"] == "success" and not f.exists()
+
+
+def test_el_plugin_serializa_fechas_en_iso_y_el_tipo_de_geometria_por_nombre():
+    src = (QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
+    assert "isinstance(value, (QDateTime, QDate, QTime))" in src and "Qt.DateFormat.ISODate" in src
+    assert "QgsWkbTypes.geometryDisplayString" in src
