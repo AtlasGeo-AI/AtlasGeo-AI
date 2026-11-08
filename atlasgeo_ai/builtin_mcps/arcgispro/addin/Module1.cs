@@ -64,6 +64,10 @@ namespace AtlasBridge
         [JsonPropertyName("label_field")] public string LabelField { get; set; }
         [JsonPropertyName("font_size")] public double FontSize { get; set; } = 10;
         [JsonPropertyName("text_color")] public List<int> TextColor { get; set; }
+        // Mascara (halo) del texto: contorno de color alrededor de las letras para que se lean sobre cualquier fondo.
+        [JsonPropertyName("halo")] public bool Halo { get; set; } = true;
+        [JsonPropertyName("halo_color")] public List<int> HaloColor { get; set; }
+        [JsonPropertyName("halo_size")] public double HaloSize { get; set; } = 1.5;
 
         // create_layout / add_map_surround / add_layout_text
         [JsonPropertyName("layout_name")] public string LayoutName { get; set; }
@@ -90,6 +94,9 @@ namespace AtlasBridge
         [JsonPropertyName("grid_type")] public string GridType { get; set; }
         [JsonPropertyName("grid_spacing")] public double? GridSpacing { get; set; }
         [JsonPropertyName("grid_name")] public string GridName { get; set; }
+
+        // save_project: destino .aprx para un proyecto SIN TITULO (sin esto Pro abriria el dialogo "Guardar como").
+        [JsonPropertyName("project_path")] public string ProjectPath { get; set; }
 
         // close_pro
         [JsonPropertyName("save")] public bool Save { get; set; } = false;
@@ -407,6 +414,7 @@ namespace AtlasBridge
             var map = await ResolveMapAsync(req.Map, req.Cancel);
             result.Map = map.Name;
             Layer last = null;
+            var newLayers = new List<Layer>();
             for (int i = 0; i < req.Paths.Count; i++)
             {
                 req.Cancel.ThrowIfCancellationRequested();
@@ -419,6 +427,7 @@ namespace AtlasBridge
                         LayerFactory.Instance.CreateLayer(new Uri(source), map, -1, name ?? ""));
                     if (layer == null) throw new InvalidOperationException("ArcGIS Pro no pudo crear la capa");
                     last = layer;
+                    newLayers.Add(layer);
                     result.Added.Add(new Added { Data = path, Layer = layer.Name });
                 }
                 catch (Exception ex)
@@ -426,11 +435,41 @@ namespace AtlasBridge
                     result.Errors.Add(new Failed { Data = path, Error = ex.Message });
                 }
             }
+            await BringToTopAsync(map, newLayers);
             result.Ok = result.Errors.Count == 0;
             if (req.Zoom && last != null && MapView.Active != null && MapView.Active.Map == map)
             {
                 try { await MapView.Active.ZoomToAsync(last); } catch { /* el zoom es opcional */ }
             }
+        }
+
+        // Las capas nuevas quedan ENCIMA de todo (mapa base incluido): puntos > lineas > poligonos > rasters, y dentro de cada
+        // grupo en el orden en que se pidieron. Es cosmetico: si falla no se aborta la carga.
+        private static async Task BringToTopAsync(Map map, List<Layer> layers)
+        {
+            if (layers.Count == 0) return;
+            try
+            {
+                await QueuedTask.Run(() =>
+                {
+                    int Rank(Layer l)
+                    {
+                        if (l is FeatureLayer fl)
+                        {
+                            var t = fl.ShapeType;
+                            if (t == esriGeometryType.esriGeometryPoint || t == esriGeometryType.esriGeometryMultipoint) return 0;
+                            if (t == esriGeometryType.esriGeometryPolyline) return 1;
+                            if (t == esriGeometryType.esriGeometryPolygon) return 2;
+                            return 3;
+                        }
+                        return 4;
+                    }
+                    var ordered = layers.Select((l, i) => (layer: l, i)).OrderBy(t => Rank(t.layer)).ThenBy(t => t.i)
+                        .Select(t => t.layer).ToList();
+                    for (int k = ordered.Count - 1; k >= 0; k--) map.MoveLayer(ordered[k], 0);
+                });
+            }
+            catch { /* el orden es opcional */ }
         }
 
         // Mapa activo; si no hay, el pedido por nombre, el primero del proyecto, o uno nuevo que se abre.
@@ -557,6 +596,16 @@ namespace AtlasBridge
         private static string ArcadeField(string field) =>
             "$feature[\"" + field.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"]";
 
+        // Mascara (halo) del texto: relleno solido alrededor de las letras (blanco por defecto).
+        private static CIMTextSymbol ApplyHalo(CIMTextSymbol symbol, Request req)
+        {
+            if (!req.Halo || req.HaloSize <= 0) return symbol;
+            var haloColor = ToColor(req.HaloColor, ColorFactory.Instance.WhiteRGB);
+            symbol.HaloSize = req.HaloSize;
+            symbol.HaloSymbol = SymbolFactory.Instance.ConstructPolygonSymbol(haloColor, SimpleFillStyle.Solid, null);
+            return symbol;
+        }
+
         private static CIMColor ToColor(List<int> rgba, CIMColor fallback)
         {
             if (rgba == null || rgba.Count < 3) return fallback;
@@ -648,7 +697,7 @@ namespace AtlasBridge
                     var color = ToColor(req.TextColor, ColorFactory.Instance.BlackRGB);
                     lc.TextSymbol = new CIMSymbolReference
                     {
-                        Symbol = SymbolFactory.Instance.ConstructTextSymbol(color, req.FontSize > 0 ? req.FontSize : 10, "Arial", "Regular"),
+                        Symbol = ApplyHalo(SymbolFactory.Instance.ConstructTextSymbol(color, req.FontSize > 0 ? req.FontSize : 10, "Arial", "Regular"), req),
                     };
                     def.LabelClasses = labelClasses.ToArray();
                     layer.SetDefinition(def);
@@ -668,7 +717,29 @@ namespace AtlasBridge
             RequireProject();
             if (Project.Current.ReadOnly)
                 throw new InvalidOperationException("El proyecto actual es de solo lectura y no se puede guardar.");
-            var saved = await RunOnUiThreadAsync(() => Project.Current.SaveAsync());
+            // Proyecto sin titulo (Pro lo crea en %TEMP%\ArcGISProTempNNN\Untitled\Untitled.aprx): SaveAsync() abriria el
+            // dialogo "Guardar como" y el puente quedaria bloqueado. Se guarda directo en project_path con SaveAsAsync.
+            var current = Project.Current.Path ?? "";
+            var untitled = current.IndexOf("ArcGISProTemp", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool saved;
+            if (untitled)
+            {
+                if (string.IsNullOrWhiteSpace(req.ProjectPath))
+                    throw new InvalidOperationException(
+                        "El proyecto no tiene titulo y guardarlo abriria un dialogo en Pro: indica project_path (ruta .aprx).");
+                var target = Path.GetFullPath(req.ProjectPath);
+                if (!string.Equals(Path.GetExtension(target), ".aprx", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("project_path debe terminar en .aprx: " + target);
+                // SaveAsAsync(ruta) trata la ruta como la CARPETA del proyecto y nombra el .aprx por su nombre base: con
+                // "X.aprx" quedaba "X.aprx/X.aprx" (carpeta con extension). Se pasa la ruta SIN extension.
+                var projectFolder = Path.Combine(Path.GetDirectoryName(target), Path.GetFileNameWithoutExtension(target));
+                Directory.CreateDirectory(Path.GetDirectoryName(projectFolder));
+                saved = await RunOnUiThreadAsync(() => Project.Current.SaveAsAsync(projectFolder));
+            }
+            else
+            {
+                saved = await RunOnUiThreadAsync(() => Project.Current.SaveAsync());
+            }
             if (!saved)
                 throw new InvalidOperationException("ArcGIS Pro no pudo guardar el proyecto.");
             result.Ok = true;
@@ -841,7 +912,7 @@ namespace AtlasBridge
                 var y = req.Y ?? page.Height * 0.93;
                 var point = new MapPointBuilderEx(x, y, null).ToGeometry();
                 var color = ToColor(req.TextColor, ColorFactory.Instance.BlackRGB);
-                var symbol = SymbolFactory.Instance.ConstructTextSymbol(color, req.FontSize > 0 ? req.FontSize : 18, "Arial", "Bold");
+                var symbol = ApplyHalo(SymbolFactory.Instance.ConstructTextSymbol(color, req.FontSize > 0 ? req.FontSize : 18, "Arial", "Bold"), req);
                 ElementFactory.Instance.CreateTextGraphicElement(layout, TextType.PointText, point, symbol, req.Text, "Texto AtlasGeo AI");
             });
             result.Ok = true;
