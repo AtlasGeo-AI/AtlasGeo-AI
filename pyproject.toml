@@ -28,30 +28,22 @@ classifiers = [
 ]
 dependencies = [
     "aiosqlite>=0.22.1",
-    "anyio>=4.14.2",
     "asyncpg>=0.31.0",
     "fastapi>=0.115.0",
     "fastmcp>=3.4.6,<4",
-    "sse-starlette>=2.1.0",
     "markitdown[pdf,docx,xlsx,xls,pptx]>=0.1.7",
     "mcp[cli]>=1.29.0,<2",
-    "python-dotenv>=1.0.0",
     "uvicorn[standard]>=0.52.1",
     "py7zr>=0.21.0",
     "scikit-learn>=1.9.1",
-    "joblib>=1.6.0",
-    "pyproj>=3.8.0",
     "earthengine-api>=1.7.47",
-    "shapely>=2.1.2",
-    "laspy>=2.7.0",
+    # geopandas arrastra shapely, pyproj, pyogrio y numpy; scikit-learn arrastra scipy y joblib;
+    # mcp arrastra anyio y sse-starlette; fastmcp arrastra python-dotenv. No se repiten aqui.
     "geopandas>=1.2.0",
     # Vienen de serie para que LiDAR, teledeteccion y los scripts del LLM funcionen desde el primer uso.
     # Los extras lidar / lidar-ml / geo / remote_sensing se mantienen solo por compatibilidad (ya quedan cubiertos).
     "laspy[lazrs]>=2.7.0",
-    "numpy>=1.26.0",
-    "scipy>=1.11",
     "rasterio>=1.3.0",
-    "pyogrio>=0.7",
     "fiona>=1.9",
     "psycopg[binary]>=3.1",
     "pystac-client>=0.8.0",

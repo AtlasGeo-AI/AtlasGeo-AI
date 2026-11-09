@@ -114,6 +114,19 @@ def _claude_targets() -> list[Path]:
         cands.append(Path(apdata) / "Claude" / "claude_desktop_config.json")
     if local:
         cands.append(Path(local) / "Claude" / "claude_desktop_config.json")
+    # Instalaciones nuevas (MSIX / Microsoft Store): el config vive en
+    #   %LOCALAPPDATA%\Claude-Data\claude_<hash>\claude_desktop_config.json
+    #   %LOCALAPPDATA%\Packages\Claude_<hash>\LocalCache\Roaming\Claude\claude_desktop_config.json
+    # <hash> es el id del editor (pzs8sxrjxfjjc), igual en todas las maquinas, pero se busca con glob
+    # por si cambia. Van DESPUES de las rutas clasicas, que siguen funcionando igual.
+    if local:
+        base = Path(local)
+        for pattern, sub in (("Claude-Data/claude_*", ""), ("Packages/Claude_*", "LocalCache/Roaming/Claude")):
+            try:
+                for d in sorted(base.glob(pattern)):
+                    cands.append((d / sub if sub else d) / "claude_desktop_config.json")
+            except OSError:
+                pass
     cands.append(_home() / ".claude" / "claude_desktop_config.json")
     return cands
 
@@ -978,7 +991,8 @@ def _client_json_path(client: str, target: str | None, *, create: bool) -> tuple
     if not create:
         return None, "no_encontrado"
     if _binary_installed(spec):
-        return candidates[0], None
+        # Crear donde ya exista la carpeta del cliente (instalacion nueva o clasica); si no, la primera.
+        return next((p for p in candidates if p.parent.is_dir()), candidates[0]), None
     return None, "cliente sin binario instalado ni archivo de configuracion: no se crea su config"
 
 
