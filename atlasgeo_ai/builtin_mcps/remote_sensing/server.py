@@ -1,32 +1,35 @@
 # ==============================================================================
 # SCRIPT_ID: remote_sensing_mcp_server
-# DESCRIPTION: Servidor MCP de sensores remotos. Búsqueda de escenas satelitales
-#   vía STAC público (Earth Search / Element84, sin credenciales) con
-#   `pystac-client`, y cálculo de índices espectrales (NDVI, SAVI) sobre bandas
-#   raster con `rasterio`. Si las librerías no están instaladas, el servidor
-#   arranca igual (degradación elegante) y cada tool devuelve un mensaje de
-#   error accionable.
-# INPUTS: {"bbox": "list[float] [minx,miny,maxx,maxy] WGS84", "red_band_path/nir_band_path": "str ruta raster"}
-# OUTPUTS: {"list[dict]/dict": "items STAC o estadísticas del índice calculado"}
+# DESCRIPTION: Servidor MCP de sensores remotos sobre catálogos STAC públicos
+#   (Earth Search, Planetary Computer o cualquier URL STAC): búsqueda, descarga
+#   recortada o de la escena completa con metadatos, índices espectrales,
+#   máscaras de nubes, detección de cambios, recorte y mosaico. Si faltan las
+#   librerías el servidor arranca igual y cada tool devuelve un error accionable.
+# INPUTS: {"bbox": "list[float] [minx,miny,maxx,maxy] WGS84", "bands": "dict[str, str] ruta o URL COG"}
+# OUTPUTS: {"list[dict]/dict": "items STAC, rutas de los GeoTIFF generados y sus estadísticas"}
 # DEPENDENCIES: [pystac-client>=0.8.0, rasterio>=1.3.0, numpy>=1.26.0]
-# EPSG_TARGET: dynamic (WGS84 para bbox de búsqueda STAC; el de las bandas para compute_index)
+# EPSG_TARGET: dynamic (WGS84 para el bbox de búsqueda; el CRS de las bandas para el resto)
 # ==============================================================================
-"""Servidor MCP de sensores remotos (búsqueda STAC + índices espectrales).
+"""Servidor MCP de sensores remotos (catálogos STAC, sin credenciales).
 
-`search_stac` usa Earth Search (Element84) por defecto, un catálogo STAC
-público que NO requiere API key. `compute_index` calcula NDVI/SAVI a partir de
-únicamente banda roja + NIR (índices como NDWI/NBR necesitan bandas
-adicionales — verde/SWIR — y quedan fuera de esta primera versión).
+Cada tool delega en una función `_xxx_impl` síncrona y sin MCP para poder probarla sin levantar el servidor.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import math
 import os
+import posixpath
+import shutil
+import time
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
@@ -112,9 +115,12 @@ STAC_CATALOGS = {
 }
 
 # Colecciones sin `eo:cloud_cover` (radar, DEM, termico/MODIS, atmosfera): el filtro de nubes las vaciaria.
+MAX_STAC_ITEMS = 500
+DEFAULT_STAC_LIMIT = 50
+
 _NO_CLOUD_PREFIXES = ("modis", "sentinel-1", "sentinel-3", "sentinel-5p", "cop-dem", "nasadem", "alos-dem", "naip", "aster")
 
-_SUPPORTED_INDICES = {"ndvi", "savi"}
+_RED_NIR_INDICES = {"ndvi", "savi"}  # los que compute_index calcula con solo roja + NIR
 
 # Token de lectura (SAS) de Planetary Computer por contenedor de Azure: anonimo y gratuito; dura ~45 min.
 _PC_TOKEN_TTL_S = 20 * 60
@@ -131,9 +137,6 @@ def _is_planetary(stac_url: str) -> bool:
 
 
 def _http_get_json(url: str, timeout: float = 20.0) -> dict[str, Any]:
-    import json
-    import urllib.request
-
     with urllib.request.urlopen(url, timeout=timeout) as resp:  # noqa: S310 - URL fija de Planetary Computer
         return json.loads(resp.read().decode("utf-8"))
 
@@ -147,8 +150,6 @@ def _needs_pc_signing(href: str) -> bool:
     catalogo STAC ajeno no debe poder pedir un token para `https://otro.com/x.blob.core.windows.net`."""
     if not (isinstance(href, str) and href.startswith("https://") and "sig=" not in href):
         return False
-    import urllib.parse
-
     try:
         host = (urllib.parse.urlsplit(href).hostname or "").lower()
     except ValueError:
@@ -169,6 +170,23 @@ def _same_path(a: str, b: str) -> bool:
     return norm(a) == norm(b)
 
 
+# Claves que un COG de entrada deja en el perfil y no valen para un GeoTIFF de salida sin teselas.
+_COG_PROFILE_KEYS = ("photometric", "blockxsize", "blockysize", "tiled")
+
+
+def _write_tif(path: str, profile: dict[str, Any], bands: list[Any], descriptions: list[str] | None = None,
+               **updates: Any) -> None:
+    """Escribe `bands` (arrays 2D) como GeoTIFF en `path`, de forma atómica y creando la carpeta."""
+    profile = {k: v for k, v in profile.items() if k not in _COG_PROFILE_KEYS}
+    profile.update(driver="GTiff", count=len(bands), **updates)
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    with _atomic_tif(path) as part, rasterio.open(part, "w", **profile) as dst:
+        for i, band in enumerate(bands, start=1):
+            dst.write(band, i)
+        for i, text in enumerate(descriptions or [], start=1):
+            dst.set_band_description(i, text)
+
+
 @contextlib.contextmanager
 def _atomic_tif(path: str):
     """Ruta `.part` para escribir y mover a `path` solo si todo salio bien (sin salidas truncadas ni pisar la previa)."""
@@ -177,18 +195,13 @@ def _atomic_tif(path: str):
         yield part
         os.replace(part, path)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.remove(part)
-        except OSError:
-            pass
         raise
 
 
 def _pc_token_for(href: str) -> str | None:
     """Token SAS del contenedor de Azure de `href` (cacheado). None si el servicio no responde."""
-    import time
-    import urllib.parse
-
     parts = urllib.parse.urlsplit(href)
     account = parts.netloc.split(".")[0]
     container = parts.path.lstrip("/").split("/")[0]
@@ -227,7 +240,7 @@ _REQUESTER_PAYS_NOTE = ("los assets están en un bucket de AWS de pago por solic
 
 
 def _is_requester_pays(href: str) -> bool:
-    return isinstance(href, str) and href.startswith("s3://") and href[5:].split("/")[0] in _REQUESTER_PAYS_BUCKETS
+    return isinstance(href, str) and href.startswith("s3://") and href[5:].split("/", 1)[0] in _REQUESTER_PAYS_BUCKETS
 
 
 def _remote_error(exc: Exception, href: str) -> str:
@@ -260,7 +273,7 @@ async def search_stac(
     max_cloud_cover: float | None = 15.0,
     collection: str = "sentinel-2-l2a",
     stac_url: str = DEFAULT_STAC_URL,
-    limit: int = 50,
+    limit: int = DEFAULT_STAC_LIMIT,
     assets: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Busca escenas satelitales en un catálogo STAC público. Sin credenciales.
@@ -276,10 +289,9 @@ async def search_stac(
     `date_start`/`date_end` en formato ISO 8601 (ej. "2024-01-01"). Filtra por
     `eo:cloud_cover` menor a `max_cloud_cover` (se ignora en colecciones sin nubes: radar,
     DEM, MODIS, Sentinel-3/5P; pasa `null` para no filtrar). Devuelve una lista de items con
-    id, fecha, cobertura de nubes y las URLs de sus assets (bandas) y `asset_info` (scale/offset/nodata que declara el
-    catálogo: pásalos a `compute_spectral_index`) — usa esas
-    URLs como entrada de `download_assets` (recorta al área de interés) y luego
-    `compute_spectral_index`.
+    id, fecha, cobertura de nubes, las URLs de sus assets (bandas) y `asset_info` (scale/offset/
+    nodata que declara el catálogo: pásalos a `compute_spectral_index`). Usa esas URLs en
+    `download_assets` (recorta al área de interés) y luego `compute_spectral_index`.
 
     `limit` (default 50, máx. 500) acota las escenas devueltas. `assets` = nombres de los
     assets a incluir (p. ej. ["red", "nir", "scl"]); sin él solo van las bandas/datos útiles
@@ -300,11 +312,12 @@ async def search_stac(
     )
 
 
-# Assets que no son datos: miniaturas, previsualizaciones, teselas y metadatos (inflan la respuesta del LLM).
-_NON_DATA_ROLES = {"thumbnail", "overview", "metadata", "tiles", "preview"}
-_NON_DATA_NAMES = {"thumbnail", "rendered_preview", "tilejson", "preview", "overview", "info"}
+# Previsualizaciones (nunca son datos) y, en la búsqueda, también los metadatos: inflan la respuesta del LLM.
+_PREVIEW_ROLES = {"thumbnail", "overview", "tiles", "preview"}
+_PREVIEW_NAMES = {"thumbnail", "rendered_preview", "tilejson", "preview", "overview"}
+_NON_DATA_ROLES = _PREVIEW_ROLES | {"metadata"}
+_NON_DATA_NAMES = _PREVIEW_NAMES | {"info"}
 _NON_DATA_TYPES = ("image/jpeg", "image/png", "image/webp", "application/json", "application/xml", "text/xml")
-MAX_STAC_ITEMS = 500
 
 
 def _is_data_asset(name: str, asset: Any) -> bool:
@@ -396,15 +409,15 @@ def _search_stac_impl(
     max_cloud_cover: float | None,
     collection: str,
     stac_url: str,
-    limit: int = 50,
+    limit: int = DEFAULT_STAC_LIMIT,
     assets: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     stac_url = _resolve_stac_url(stac_url)
     try:
         limit = int(limit)
     except (TypeError, ValueError):
-        limit = 50
-    limit = 50 if limit <= 0 else min(limit, MAX_STAC_ITEMS)
+        limit = DEFAULT_STAC_LIMIT
+    limit = DEFAULT_STAC_LIMIT if limit <= 0 else min(limit, MAX_STAC_ITEMS)
     use_cloud = max_cloud_cover is not None and not collection.lower().startswith(_NO_CLOUD_PREFIXES)
     try:
         client = _open_stac(stac_url)
@@ -460,7 +473,6 @@ def _search_stac_impl(
                 **({"access_note": _REQUESTER_PAYS_NOTE}
                    if any(_is_requester_pays(h) for h in out_assets.values()) else {}),
                 "assets": out_assets,
-                # scale/offset/nodata declarados por el catalogo (raster:bands): pasalos a compute_spectral_index.
                 "asset_info": asset_info,
             }
         )
@@ -518,49 +530,29 @@ async def compute_index(
     limita el cálculo a esa área: úsalo siempre con URLs COG (sin él se leería la escena entera y se
     rechaza). Índices que requieren bandas adicionales (NDWI, NBR, EVI...) usa `compute_spectral_index`.
     """
-    if not _RASTERIO_AVAILABLE:
-        return {"error": "No se puede calcular el índice. " + _RASTERIO_ERROR}
-    if not _NUMPY_AVAILABLE:
-        return {"error": "No se puede calcular el índice. " + _NUMPY_ERROR}
-
     idx = index.strip().lower()
-    if idx not in _SUPPORTED_INDICES:
-        return {
-            "error": (
-                f"Índice '{index}' no soportado con solo banda roja+NIR. "
-                f"Soportados: {sorted(_SUPPORTED_INDICES)}. NDWI/NBR/EVI requieren "
-                "bandas adicionales (verde/SWIR) y no están implementados."
-            )
-        }
-    if not _is_readable(red_band_path):
-        return {"error": f"No existe el archivo: {red_band_path}"}
-    if not _is_readable(nir_band_path):
-        return {"error": f"No existe el archivo: {nir_band_path}"}
-
-    out_path = output_path or _default_index_output(red_band_path, idx)
-    # Misma ruta que compute_spectral_index: respeta NoData, comprueba la grilla y maneja bien los 0.
+    if idx not in _RED_NIR_INDICES:
+        return {"error": f"Índice '{index}' no soportado con solo roja+NIR ({sorted(_RED_NIR_INDICES)}): "
+                         "usa compute_spectral_index, que admite verde, azul, SWIR y red-edge."}
     return await asyncio.to_thread(
-        _compute_spectral_index_impl, idx, {"red": red_band_path, "nir": nir_band_path}, out_path,
-        scale, offset, nodata, bbox, bbox_crs,
+        _compute_spectral_index_impl, idx, {"red": red_band_path, "nir": nir_band_path},
+        output_path or _default_index_output(red_band_path, idx), scale, offset, nodata, bbox, bbox_crs,
     )
 
 
 def _default_index_output(band_path: str, index: str) -> str:
-    """`<banda>_<indice>.tif` junto al archivo local; para URLs/rutas remotas va a ~/.atlasgeo/remote_sensing/
-    (antes caia en el directorio de trabajo del proceso, que puede ser cualquier sitio)."""
+    """`<banda>_<indice>.tif` junto al archivo local; para URLs/rutas remotas, en ~/.atlasgeo/remote_sensing/."""
     if os.path.isfile(band_path):
         base, _ext = os.path.splitext(band_path)
         return f"{base}_{index}.tif"
-    clean = band_path.split("?")[0].rstrip("/")
+    clean = band_path.split("?", 1)[0].rstrip("/")
     stem = os.path.splitext(os.path.basename(clean))[0] or "band"
     stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)[:80] or "band"
     return str(user_home() / "remote_sensing" / f"{stem}_{index}.tif")
 
 
 # ------------------------------------------------------------------------------
-# F4: índices con más bandas, descarga recortada, recorte y detección de cambios.
-# Cada tool delega en una función plana `_xxx_impl` (sin async/MCP) para poder
-# probarla y reutilizarla sin levantar el servidor.
+# Índices, recorte y descarga recortada.
 # ------------------------------------------------------------------------------
 
 _DOWNLOAD_WORKERS = 4
@@ -581,7 +573,8 @@ def _download_pool() -> ThreadPoolExecutor:
         _DOWNLOAD_POOL = ThreadPoolExecutor(max_workers=_DOWNLOAD_WORKERS, thread_name_prefix="rs-download")
     return _DOWNLOAD_POOL
 
-def _nd(a: "np.ndarray", b: "np.ndarray") -> "np.ndarray":
+
+def _nd(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return (a - b) / (a + b)
 
 
@@ -611,7 +604,7 @@ def _deps_error() -> str | None:
     return None
 
 
-def _evaluate_index(index: str, bands: dict[str, "np.ndarray"]) -> "np.ndarray":
+def _evaluate_index(index: str, bands: dict[str, np.ndarray]) -> np.ndarray:
     """Evalúa la fórmula del índice sobre las bandas ya cargadas."""
     _, formula = _INDEX_SPECS[index]
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -630,7 +623,7 @@ def _not_alignable(src: Any, ref: Any) -> str | None:
     if abs(abs(src.transform.a) - abs(ref.transform.a)) < 1e-9 * max(abs(ref.transform.a), 1.0):
         return "Misma resolución pero distinta extensión: recórtalas con clip_raster usando el mismo bbox."
     tol = max(abs(src.transform.a), abs(ref.transform.a))
-    if any(abs(x - y) > tol for x, y in zip(src.bounds, ref.bounds)):
+    if any(abs(x - y) > tol for x, y in zip(src.bounds, ref.bounds, strict=True)):
         return "Cubren extensiones distintas: recórtalas con clip_raster usando el mismo bbox."
     return None
 
@@ -727,13 +720,7 @@ def _compute_spectral_index_impl(
         result = np.where(np.isfinite(result) & ~invalid, result, np.nan).astype("float32")
 
         out_path = output_path or _default_index_output(bands[required[0]], idx)
-        profile.update(dtype="float32", count=1, nodata=float("nan"), driver="GTiff")
-        for key in ("photometric", "blockxsize", "blockysize", "tiled"):
-            profile.pop(key, None)  # heredados del COG de entrada; sin tiled=YES GDAL avisa y los ignora
-        os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-        with _atomic_tif(out_path) as part:
-            with rasterio.open(part, "w", **profile) as dst:
-                dst.write(result, 1)
+        _write_tif(out_path, profile, [result], dtype="float32", nodata=float("nan"))
 
         valid = result[~np.isnan(result)]
         return {
@@ -774,8 +761,9 @@ async def compute_spectral_index(
     cercano) a la grilla de la banda más fina. `asset_info` de search_stac trae scale/offset/nodata.
     `scale`/`offset` convierten DN a reflectancia si hace falta — importante para EVI/SAVI. Usa los de
     `asset_info`; sin él, Sentinel-2 L2A baseline 04.00 o posterior (desde 2022) es scale=0.0001 y
-    offset=-0.1 en planetary-computer, pero offset=0 en earth-search (ya lo entrega restado). Los píxeles NoData (máscara o valor declarado en
-    el archivo) salen como NoData y NO reciben scale/offset; si el archivo no declara NoData,
+    offset=-0.1 en planetary-computer, pero offset=0 en earth-search (ya lo entrega restado). Los
+    píxeles NoData (máscara o valor declarado en el archivo) salen como NoData y NO reciben
+    scale/offset; si el archivo no declara NoData,
     indícalo con `nodata` (en Sentinel-2 es 0). `bbox` (en `bbox_crs`, default WGS84) limita el
     cálculo a esa área: con URLs COG lee solo esa ventana (sin él se rechaza si es la escena entera).
     Si la salida trae `warning`, las bandas parecían DN sin escalar: repite con `scale`.
@@ -792,12 +780,11 @@ def _bbox_error(bbox: Any) -> str | None:
     return None if ok else "bbox debe ser [minx, miny, maxx, maxy] con min < max y números finitos."
 
 
-def _bbox_window(src: Any, bbox: list[float], bbox_crs: str) -> "Window":
+def _bbox_window(src: Any, bbox: list[float], bbox_crs: str) -> Window:
     """Ventana de píxeles enteros que CUBRE el bbox (hacia afuera), recortada al raster.
 
-    Antes se redondeaba al píxel más cercano: se podía perder la fila/columna del borde, y dos bandas de
-    distinta resolución (10 m y 20 m) recortadas con el mismo bbox quedaban desfasadas, dejando una
-    columna NoData en el índice. Cubriendo hacia afuera la banda gruesa siempre contiene a la fina."""
+    Redondear al píxel más cercano pierde la fila/columna del borde y desfasa bandas de 10 m y 20 m recortadas
+    con el mismo bbox (columna NoData en el índice); cubriendo hacia afuera la banda gruesa contiene a la fina."""
     bounds = transform_bounds(bbox_crs, src.crs, *bbox) if src.crs else tuple(bbox)
     w = src.window(*bounds)
     eps = 1e-6  # un bbox que cae justo en el borde de un píxel no debe crecer un píxel entero
@@ -814,35 +801,15 @@ def _bbox_window(src: Any, bbox: list[float], bbox_crs: str) -> "Window":
 
 
 def _clip_to_bbox(src_path: str, out_path: str, bbox: list[float] | None, bbox_crs: str) -> dict[str, Any]:
-    """Lee un raster (local o URL COG) y escribe un GeoTIFF; con bbox solo baja esa ventana.
-    Escribe a `<salida>.part` y lo renombra al terminar: un corte no deja un .tif a medias que
-    `overwrite=false` tomaria luego por bueno."""
-    src_path = _sign_pc_href(src_path)  # URLs de Planetary Computer sin firmar (p. ej. pegadas a mano)
-    with rasterio.open(src_path) as src:
-        if bbox is None:
-            window = Window(0, 0, src.width, src.height)
-        else:
-            window = _bbox_window(src, bbox, bbox_crs)
+    """Lee un raster (local o URL COG) y escribe un GeoTIFF; con bbox solo baja esa ventana. La escritura es
+    atómica: un corte no deja un .tif a medias que `overwrite=false` tomaría luego por bueno."""
+    with _open_raster(src_path) as src:
+        window = Window(0, 0, src.width, src.height) if bbox is None else _bbox_window(src, bbox, bbox_crs)
         data = src.read(window=window)
         profile = src.profile.copy()
-        profile.update(
-            driver="GTiff", height=int(window.height), width=int(window.width),
-            transform=window_transform(window, src.transform), compress="deflate", tiled=False,
-        )
-        profile.pop("blockxsize", None)
-        profile.pop("blockysize", None)
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-    part = out_path + ".part"
-    try:
-        with rasterio.open(part, "w", **profile) as dst:
-            dst.write(data)
-        os.replace(part, out_path)
-    finally:
-        if os.path.exists(part):
-            try:
-                os.remove(part)
-            except OSError:
-                pass
+        transform = window_transform(window, src.transform)
+    _write_tif(out_path, profile, list(data), height=int(window.height), width=int(window.width),
+               transform=transform, compress="deflate")
     return {"output_path": out_path, "shape": [int(window.height), int(window.width)],
             "size_bytes": os.path.getsize(out_path)}
 
@@ -853,14 +820,12 @@ def _clip_raster_impl(
     err = _deps_error()
     if err:
         return {"error": "No se puede recortar el raster. " + err}
-    if len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
-        return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max."}
+    if _bbox_error(bbox):
+        return {"error": _bbox_error(bbox)}
     if not _is_readable(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
     if _same_path(input_path, output_path):
         return {"error": "output_path no puede ser el archivo de entrada (nunca se sobrescriben originales)."}
-    if not all(math.isfinite(float(v)) for v in bbox):
-        return {"error": "bbox debe contener solo números finitos."}
     try:
         return {"input_path": input_path, "bbox": bbox, "bbox_crs": bbox_crs,
                 **_clip_to_bbox(input_path, output_path, bbox, bbox_crs)}
@@ -891,8 +856,8 @@ def _download_assets_impl(
         return {"error": "No se puede descargar. " + err}
     if not assets:
         return {"error": "indica 'assets': {nombre_banda: url_o_ruta} (salen de search_stac)."}
-    if bbox is not None and (len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]):
-        return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max."}
+    if bbox is not None and _bbox_error(bbox):
+        return {"error": _bbox_error(bbox)}
 
     def _one(item: tuple[str, str]) -> tuple[str, dict[str, Any]]:
         name, href = item
@@ -938,8 +903,6 @@ async def download_assets(
 # ------------------------------------------------------------------------------
 # Escena COMPLETA con metadatos (productos de nivel 1 que hay que calibrar fuera).
 # ------------------------------------------------------------------------------
-_PREVIEW_ROLES = {"thumbnail", "overview", "tiles"}
-_PREVIEW_NAMES = {"thumbnail", "rendered_preview", "tilejson", "preview", "overview"}
 _METADATA_TYPES = ("application/xml", "text/xml", "application/json", "text/plain")
 _SCENE_CHUNK = 1024 * 1024
 
@@ -960,13 +923,10 @@ def _http_url(href: str) -> str:
 def _scene_relpaths(hrefs: dict[str, str]) -> dict[str, str]:
     """Ruta local de cada archivo RELATIVA a la carpeta común de la escena, con su nombre original: un
     producto SAFE de Sentinel conserva `measurement/`, `annotation/`... y Landsat queda plano junto a su MTL."""
-    import posixpath
-    import urllib.parse
-
     paths = {n: urllib.parse.unquote(urllib.parse.urlsplit(h).path) for n, h in hrefs.items()}
     dirs = [posixpath.dirname(p).split("/") for p in paths.values()]
     common = []
-    for parts in zip(*dirs):
+    for parts in zip(*dirs, strict=False):  # se corta en la ruta más corta: buscamos el prefijo común
         if len(set(parts)) != 1:
             break
         common.append(parts[0])
@@ -978,8 +938,6 @@ def _scene_relpaths(hrefs: dict[str, str]) -> dict[str, str]:
 
 
 def _remote_size(url: str) -> int | None:
-    import urllib.request
-
     try:
         req = urllib.request.Request(url, method="HEAD")  # noqa: S310 - URL del catálogo STAC
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
@@ -991,9 +949,6 @@ def _remote_size(url: str) -> int | None:
 
 def _fetch_file(url: str, dest: str) -> int:
     """Descarga `url` byte a byte (sin reinterpretar el contenido) a `dest` vía `.part`."""
-    import shutil
-    import urllib.request
-
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     part = dest + ".part"
     try:
@@ -1049,7 +1004,7 @@ def _download_scene_impl(
 
     urls = {n: _http_url(a.href) for n, a in chosen.items()}
     rel = _scene_relpaths({n: a.href for n, a in chosen.items()})
-    sizes = dict(zip(urls, _download_pool().map(_remote_size, urls.values())))
+    sizes = dict(zip(urls, _download_pool().map(_remote_size, urls.values()), strict=True))
     total = sum(s or 0 for s in sizes.values())
     mb = lambda b: round((b or 0) / 1e6, 1)  # noqa: E731
     if total > max_gb * 1e9:
@@ -1154,16 +1109,10 @@ def _merge_rasters_impl(input_paths: list[str], output_path: str) -> dict[str, A
                 nd = float("nan") if np.issubdtype(np.dtype(first.dtypes[0]), np.floating) else 0
             mosaic, transform = rasterio.merge.merge(parts, nodata=nd)
             profile = first.profile.copy()
-            profile.update(driver="GTiff", height=mosaic.shape[1], width=mosaic.shape[2], transform=transform,
-                           nodata=nd, compress="deflate", tiled=False)
-            profile.pop("blockxsize", None)
-            profile.pop("blockysize", None)
-            reprojected = sum(1 for a, b in zip(parts, srcs) if a is not b)
+            reprojected = sum(1 for a, b in zip(parts, srcs, strict=True) if a is not b)
             crs = str(first.crs)
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
-        with _atomic_tif(output_path) as part:
-            with rasterio.open(part, "w", **profile) as dst:
-                dst.write(mosaic)
+        _write_tif(output_path, profile, list(mosaic), height=mosaic.shape[1], width=mosaic.shape[2],
+                   transform=transform, nodata=nd, compress="deflate")
         return {"output_path": output_path, "inputs": len(input_paths), "reprojected_inputs": reprojected,
                 "crs": crs, "shape": [int(mosaic.shape[1]), int(mosaic.shape[2])]}
     except Exception as exc:  # noqa: BLE001
@@ -1235,12 +1184,7 @@ def _apply_cloud_mask_impl(
             bits = sum(1 << c for c in set(classes))
             masked = (scl.astype("uint16") & bits) != 0
         out = np.where(masked, np.nan, data).astype("float32")
-        profile.update(dtype="float32", count=1, nodata=float("nan"), driver="GTiff")
-        profile.pop("photometric", None)
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
-        with _atomic_tif(output_path) as part:
-            with rasterio.open(part, "w", **profile) as dst:
-                dst.write(out, 1)
+        _write_tif(output_path, profile, [out], dtype="float32", nodata=float("nan"))
         n = int(masked.size)
         return {
             "output_path": output_path,
@@ -1324,16 +1268,9 @@ def _change_detection_impl(
             os.path.splitext(after_path)[0] + "_cambio.tif" if os.path.isfile(after_path)
             else _default_index_output(after_path, "cambio")
         )
-        profile.update(dtype="float32", count=2, nodata=float("nan"), driver="GTiff")
-        for key in ("photometric", "blockxsize", "blockysize", "tiled"):
-            profile.pop(key, None)  # heredados del COG de entrada; sin tiled=YES GDAL avisa y los ignora
-        os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
-        with _atomic_tif(out_path) as part:
-            with rasterio.open(part, "w", **profile) as dst:
-                dst.write(diff, 1)
-                dst.write(classes, 2)
-                dst.set_band_description(1, "diferencia (despues - antes)")
-                dst.set_band_description(2, "clase: -1 perdida, 0 sin cambio, 1 ganancia")
+        _write_tif(out_path, profile, [diff, classes],
+                   ["diferencia (despues - antes)", "clase: -1 perdida, 0 sin cambio, 1 ganancia"],
+                   dtype="float32", nodata=float("nan"))
 
         n = int(valid.sum())
         loss, gain = int((classes == -1).sum()), int((classes == 1).sum())
