@@ -110,14 +110,25 @@ async def api_lidar_live_preview(payload: dict[str, Any]) -> JSONResponse:
 
 @router.post("/api/lidar/stage-path")
 async def api_lidar_stage_path(payload: dict[str, Any]) -> JSONResponse:
-    """Dónde quedará en la vista previa el resultado de aplicar `suffix` a `path` (el visor lo abre al terminar el Job)."""
+    """Dónde quedará el resultado de aplicar `suffix` a `path` (el visor lo abre al terminar el Job): en la vista previa,
+    o con `save` directamente en el workspace (productos: MDT, DSM, CHM...) con un nombre que no pisa nada."""
     raw = clean_path(payload.get("path"))
     if not raw:
         return JSONResponse({"error": "'path' requerido"}, status_code=400)
     src = _abs(raw)
     if not (_within(src) or lidar_stage.is_staged(src)):
         return JSONResponse({"error": "ruta fuera de workspaces/repo"}, status_code=403)
-    out = lidar_stage.stage_path(str(src), str(payload.get("suffix") or "_ml"), str(payload.get("ext") or "") or None)
+    suffix, ext = str(payload.get("suffix") or "_ml"), str(payload.get("ext") or "") or None
+    if payload.get("save"):
+        try:
+            out = await asyncio.to_thread(lidar_stage.workspace_path, str(src), suffix, ext)
+        except FileNotFoundError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        if not _within(Path(out)):
+            return JSONResponse({"error": "La nube no está dentro de un workspace: guárdala primero o usa Descargar"},
+                                status_code=403)
+        return JSONResponse({"path": out, "saved": True})
+    out = lidar_stage.stage_path(str(src), suffix, ext)
     return JSONResponse({"path": out})
 
 

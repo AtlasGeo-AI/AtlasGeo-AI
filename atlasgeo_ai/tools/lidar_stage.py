@@ -3,7 +3,8 @@
 # DESCRIPTION: Área de vista previa (staging) de LiDAR. Los resultados de clasificar
 #   se escriben primero en una carpeta TEMPORAL del sistema (no en el perfil) para verlos en el visor de la
 #   WebUI SIN tocar el workspace; el usuario decide después: guardarlos en el
-#   workspace del original (nunca sobrescribe), descargarlos o descartarlos.
+#   workspace del original (nunca sobrescribe), descargarlos o descartarlos. Los productos (MDT, DSM...)
+#   no pasan por aquí: `workspace_path` da su ruta directa en el workspace, con nombre único.
 # INPUTS: {"path": "str ruta de una nube (original o en staging)"}
 # OUTPUTS: {"str": "ruta de salida/destino"}
 # DEPENDENCIES: [atlasgeo_ai.paths]
@@ -59,6 +60,25 @@ def stage_path(input_path: str, suffix: str, ext: str | None = None) -> str:
     return str(out)
 
 
+def _unique(dest_dir: Path, stem: str, ext: str) -> Path:
+    dest = dest_dir / f"{stem}{ext}"
+    n = 2
+    while dest.exists():
+        dest = dest_dir / f"{stem}_{n}{ext}"
+        n += 1
+    return dest
+
+
+def workspace_path(input_path: str, suffix: str, ext: str | None = None) -> str:
+    """Ruta para guardar un producto DIRECTAMENTE en el workspace (sin pasar por la vista previa): junto a la nube
+    de entrada o, si esta está en la vista previa, junto a su original. Nombre único: nunca sobrescribe."""
+    src = Path(input_path)
+    origin = source_of(src) if is_staged(src) else str(src)
+    if not origin or not Path(origin).parent.is_dir():
+        raise FileNotFoundError("No se conoce la carpeta del original; usa Descargar.")
+    return str(_unique(Path(origin).parent, f"{src.stem}{suffix}", ext or src.suffix or ".las"))
+
+
 def commit(path: str, name: str = "") -> str:
     """Copia un resultado en staging a la carpeta del original (nombre único; nunca sobrescribe)."""
     p = Path(path)
@@ -68,12 +88,7 @@ def commit(path: str, name: str = "") -> str:
     dest_dir = Path(origin).parent if origin and Path(origin).parent.is_dir() else None
     if dest_dir is None:
         raise FileNotFoundError("No se conoce la carpeta del original; usa Descargar.")
-    stem = Path(name).stem if name else p.stem
-    dest = dest_dir / f"{stem}{p.suffix}"
-    n = 2
-    while dest.exists():
-        dest = dest_dir / f"{stem}_{n}{p.suffix}"
-        n += 1
+    dest = _unique(dest_dir, Path(name).stem if name else p.stem, p.suffix)
     shutil.copy2(p, dest)
     return str(dest)
 

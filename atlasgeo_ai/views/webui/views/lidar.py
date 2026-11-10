@@ -32,15 +32,17 @@ _CLASSIFY = [
     ("Ruido", "lidar-classify-noise", {"stage": "1"}, "_sinruido",
      '<circle cx="6" cy="16" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="18" cy="17" r="1.4"/><circle cx="15" cy="5" r="1.4"/><path d="M4 20h16"/>'),
 ]
-# Productos: se generan de la nube YA clasificada (por Calibrado o por ML), sea cual sea el método.
+# Productos: se generan de la nube YA clasificada (por Calibrado o por ML), sea cual sea el método. save=1: se guardan
+# DIRECTAMENTE en el workspace (nombre único), sin pasar por la vista previa; si la nube clasificada aún está en la vista
+# previa, el visor la guarda antes en el workspace.
 _PRODUCTS = [
-    ("MDT", "lidar-generate-dem", {"surface": "dtm", "stage": "1"}, "_dtm",
+    ("MDT", "lidar-generate-dem", {"surface": "dtm", "save": "1"}, "_dtm",
      '<path d="M3 18l5-7 4 4 4-8 5 11z"/>'),
-    ("DSM", "lidar-generate-dem", {"surface": "dsm", "stage": "1"}, "_dsm",
+    ("DSM", "lidar-generate-dem", {"surface": "dsm", "save": "1"}, "_dsm",
      '<path d="M3 18l3-5 2 2 3-7 3 8 2-3 3 5z"/>'),
-    ("CHM", "lidar-chm", {"stage": "1"}, "_chm",
+    ("CHM", "lidar-chm", {"save": "1"}, "_chm",
      '<path d="M12 21V9M12 9c-3 0-5-2-5-5 3 0 5 2 5 5ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/><path d="M4 21h16"/>'),
-    ("Vegetación", "lidar-classify-vegetation", {"stage": "1"}, "_veg",
+    ("Vegetación", "lidar-classify-vegetation", {"save": "1"}, "_veg",
      '<path d="M12 21v-7M12 14c-4 0-6-3-6-7 4 0 6 3 6 7ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/>'),
 ]
 _TOOLS = [
@@ -154,6 +156,9 @@ def render(state: dict[str, Any]) -> str:
         <button type="button" class="btn" id="lidar-result-toggle" hidden title="Alterna entre la nube original y el resultado clasificado">Resultado</button>
         <button type="button" class="btn" id="lidar-zones-toggle" title="Nubes grandes: dibuja rectángulos y procésalos uno a uno">Zonas</button>
       </div>
+      <div id="lidar-zbar" class="lidar-zbar" hidden title="Altitud (colores de la vista «Altura»)">
+        <div class="lidar-zbar-ramp"></div><div class="lidar-zbar-ticks" id="lidar-zbar-ticks"></div>
+      </div>
       <div id="lidar-legend" class="lidar-legend"></div>
     </div>
     <div class="lidar-tools">
@@ -219,7 +224,7 @@ def render(state: dict[str, Any]) -> str:
       </div>
 
       <div class="lstep"><span>4</span> Productos</div>
-      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning. Necesitan el suelo clasificado (clase 2). Elige la resolución antes de generar: más grande (p. ej. 2–5 m) es mucho más rápido; más pequeña (0.5 m) da más detalle y tarda más.</div>
+      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning, y se guardan directamente en el workspace (si la nube clasificada aún no está guardada, se guarda antes). Necesitan el suelo clasificado (clase 2). Elige la resolución antes de generar: más grande (p. ej. 2–5 m) es mucho más rápido; más pequeña (0.5 m) da más detalle y tarda más.</div>
       <div class="lopt"><input id="lidar-prod-res" placeholder="resolución del producto m (1.0)" title="Tamaño de celda del MDT/DSM/CHM. Menor = más detalle y más lento"></div>
       <div class="lopt">
         <label title="Donde había edificios u otros objetos el MDT queda con mesetas y escalones. Solo en zonas bajas (no en cerros ni pies de cerro). Se detectan esos huecos y se rellenan interpolando desde el terreno vecino (plano si los vecinos son planos, rampa pareja si un lado está más alto) y se corrigen solo los puntos anómalos del borde. El resto del MDT no se toca"><input type="checkbox" id="lidar-prod-clean" checked> Alisar huellas de edificios (MDT)</label>
@@ -238,7 +243,7 @@ def render(state: dict[str, Any]) -> str:
         <div class="lidar-tools-head"><b>Diagnóstico</b></div>
         <div class="lgrid">{''.join(_btn(i) for i in _TOOLS)}</div>
         <div class="lidar-zone-actions">
-          <button type="button" class="btn" id="lidar-auto-run" title="MDT automático de TODA la nube sin dibujar zonas (teselas internas). No guarda la nube clasificada">MDT de toda la nube</button>
+          <button type="button" class="btn" id="lidar-auto-run" title="MDT automático de TODA la nube sin dibujar zonas (teselas internas). El MDT se guarda en el workspace; no guarda la nube clasificada">MDT de toda la nube</button>
         </div>
         <div class="lidar-tools-head"><b>Vista</b></div>
         <div class="lgrid">
