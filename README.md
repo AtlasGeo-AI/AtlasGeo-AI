@@ -137,7 +137,7 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **ArcGIS Pro** | `arcpy`, simbología, layouts y puente en vivo con el add-in (solo Windows). |
 | **ENVI / IDL** | Tareas de teledetección sobre una sesión de ENVI. |
 | **LiDAR** | Nubes LAS/LAZ: ruido, suelo, vegetación, ML, MDT/MDS/CHM. |
-| **Remote sensing** | Búsqueda STAC, índices espectrales, máscaras de nubes y detección de cambios. |
+| **Remote sensing** | Búsqueda y descarga STAC (Sentinel, Landsat, HLS, MODIS, DEM), índices, máscaras de nubes, cambios y mosaicos. |
 | **Earth Engine** | Composites, series temporales y recetas en la nube de Google; lista, sube y borra tus assets; lista y sube scripts a tu Code Editor. |
 | **PostGIS · SpatiaLite · GeoPackage** | Esquema, SQL espacial, índices, extents y migraciones. |
 | **Supabase** | Proyecto en la nube (esquema, SQL, migraciones) vía AtlasGeo. |
@@ -233,6 +233,38 @@ Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesió
 **Herramientas:** `gee_status` · `gee_search` · `gee_preview` · `gee_composite` · `gee_timeseries` · `gee_run_code` · `gee_validate_output` · `gee_script` / `gee_list_recipes` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
 
 > **A tener en cuenta:** `gee_timeseries` promedia los tiles de un mismo día y usa una resolución más gruesa por defecto (10× la nativa); revisa los valores atípicos, pueden ser nubes que la máscara no atrapó.
+
+### Remote sensing (catálogos STAC)
+
+Busca y descarga imágenes de catálogos públicos **sin cuenta** y las procesa en tu equipo. Lee solo la ventana de tu área (COG), no la escena entera.
+
+**Sensores y servicios**
+
+| Sensor | Niveles | earth-search (AWS) | Planetary Computer |
+|---|---|---|---|
+| Sentinel-2 | L2A · L1C | ✔ · ✔ (L1C: bucket de pago) | ✔ L2A |
+| Landsat 8/9 | C2 L2 · L1 | ✔ L2 (bucket de pago) | ✔ L2 · L1 |
+| Sentinel-1 (radar) | GRD · RTC | ✔ GRD (bucket de pago) | ✔ GRD · RTC |
+| HLS (Landsat + Sentinel-2 armonizados) | L30 · S30 | — | ✔ |
+| MODIS | índices, reflectancia, temperatura, fuego… | — | ✔ |
+| DEM | Copernicus 30/90 m, NASADEM, ALOS | ✔ | ✔ |
+
+También acepta la URL de **cualquier catálogo STAC**. Las URLs de Planetary Computer se firman solas; los buckets de pago de AWS se avisan y se sugiere la misma escena en Planetary Computer.
+
+**Qué puede hacer**
+
+- **Buscar** por zona, fechas y % de nubes; cada escena indica su tile, si **cubre tu área** (huella real) y su `scale`/`offset`.
+- **Descargar recortado** al bbox, varias bandas en paralelo y con la misma grilla.
+- **Descargar la escena completa con sus metadatos** (MTL, SAFE, XML de calibración) para calibrarla en **ENVI**. Los productos de nivel 1 vienen marcados como *sin calibrar* para no calcular índices sobre ellos.
+- **Índices:** `ndvi`, `savi`, `evi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `ndre`. Remuestrea solo las bandas de 20 m a 10 m y avisa si llegan DN sin escalar.
+- **Máscara de nubes:** SCL (Sentinel-2), QA_PIXEL (Landsat) y Fmask (HLS), detectada automáticamente.
+- **Detección de cambios** entre dos fechas: % y hectáreas de pérdida y ganancia; avisa si las capas están en unidades distintas.
+- **Mosaico** de tiles o filas vecinas, reproyectando si cambia la zona UTM; rechaza mezclar productos distintos.
+- **Recorte** de cualquier ráster o URL COG con bbox en WGS84 o UTM.
+
+**Herramientas:** `list_stac_collections` · `search_stac` · `download_assets` · `download_scene` · `clip_raster` · `compute_spectral_index` / `compute_index` · `apply_cloud_mask` · `change_detection` · `merge_rasters`.
+
+> **A tener en cuenta:** para análisis usa productos de nivel 2 (L2A, C2 L2, RTC, HLS), que ya vienen corregidos. Sentinel-2 L1C completo solo está en un bucket de pago de AWS; en Planetary Computer, el Sentinel-1 GRD no trae el XML de anotación del producto.
 
 ### LiDAR: dos formas de obtener el suelo
 
