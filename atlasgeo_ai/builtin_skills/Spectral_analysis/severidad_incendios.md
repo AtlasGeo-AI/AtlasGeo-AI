@@ -74,7 +74,7 @@ Los umbrales son referencias generales: **cámbialos por región y tipo de cober
 Imágenes y fechas usadas, índice y umbrales, área quemada y por clase (con unidad), limitaciones (fechas, nubes, calibración), mapa y archivos.
 
 ## Herramientas
-`compute_spectral_index` con `nbr` y `change_detection` en AtlasGeo; `apply_cloud_mask` en ambas fechas; reclasificación y áreas con `raster-algebra-reclasificacion-zonales`.
+NBR y dNBR con el álgebra de mapas del software disponible (`raster-algebra-reclasificacion-zonales`), pasando antes a reflectancia con la escala y el offset del producto (`teledeteccion-optica-preproceso-indices`), tras `apply_cloud_mask` en ambas fechas; reclasificación y áreas con la misma skill.
 
 ## Fuentes
 - [F1] Key, C. H. y Benson, N. C. (2006). Landscape Assessment (LA). En: FIREMON: Fire Effects Monitoring and Inventory System. USDA Forest Service, RMRS. https://www.nrfirescience.org/resource/18930 — verificado: 2026-10-10 — tipo: libro

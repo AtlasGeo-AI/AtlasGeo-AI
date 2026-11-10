@@ -604,7 +604,7 @@ y `atlasgeo doctor` muestra qué extras faltan.
 | `lidar-gpu` | Entrenar y predecir en GPU NVIDIA (xgboost) | El ML corre en CPU |
 | `lidar-pdal` | PDAL nativo (SMRF/PMF). Necesita `libpdal`, mejor con conda | LiDAR usa laspy (más lento) |
 | `geo` | Scripts del LLM con geopandas, fiona, pyogrio, scipy, psycopg | Esos scripts fallan al importar |
-| `remote_sensing` | Búsqueda STAC (pystac-client) y rasters (rasterio) | `search_stac` y `compute_index` no funcionan |
+| `remote_sensing` | Búsqueda STAC (pystac-client) y rasters (rasterio) | `search_stac` y las descargas no funcionan |
 
 ```bash
 atlasgeo install extras                 # lista los extras y qué falta en este entorno

@@ -65,7 +65,7 @@ Si el usuario no indica qué índice usar, **empieza con MNDWI** (suprime mejor 
 Índice y umbral con su justificación, fecha y sensor, área de agua (con unidad y CRS de cálculo), cambios entre fechas, falsos positivos tratados, exactitud y capas de salida.
 
 ## Herramientas
-`compute_spectral_index` (`ndwi`, `mndwi`) y `apply_cloud_mask`; vectorización y limpieza con las herramientas de geoproceso (`raster-algebra-reclasificacion-zonales`, `gis-geoprocesamiento-vectorial`); `change_detection` entre fechas.
+Índices `ndwi` y `mndwi` con el álgebra de mapas del software disponible (`raster-algebra-reclasificacion-zonales`), pasando antes a reflectancia con la escala y el offset del producto (`teledeteccion-optica-preproceso-indices`), tras `apply_cloud_mask`; vectorización y limpieza con las herramientas de geoproceso (`gis-geoprocesamiento-vectorial`); la comparación entre fechas, como diferencia del mismo índice en la misma rejilla.
 
 ## Fuentes
 - [F1] McFeeters, S. K. (1996). The use of the Normalized Difference Water Index (NDWI) in the delineation of open water features. Int. J. Remote Sensing 17:1425–1432. https://rjes.wdcb.ru/v20/2020ES000686/refsdir-686/McFe96.html — verificado: 2026-10-10 — tipo: paper

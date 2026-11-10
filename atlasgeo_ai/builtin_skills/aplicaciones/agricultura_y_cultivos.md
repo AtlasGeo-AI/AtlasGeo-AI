@@ -65,7 +65,7 @@ Pregunta: **cultivos de interés y calendario agrícola local** (siembra, cosech
 Cultivos y calendario usados, imágenes, método, exactitud por cultivo, superficie con incertidumbre, mapa de vigor/estrés si aplica, y limitaciones.
 
 ## Herramientas
-AtlasGeo: `search_stac`, `download_assets`, `apply_cloud_mask`, `compute_spectral_index` (ndvi, evi, ndre, ndmi), `change_detection`; clasificación y evaluación en las skills citadas.
+AtlasGeo: `search_stac` y `download_assets` para obtener las escenas y `apply_cloud_mask` para nubes; los índices (ndvi, evi, ndre, ndmi) y las diferencias entre fechas con el álgebra de mapas del software disponible (`raster-algebra-reclasificacion-zonales`), pasando antes a reflectancia con la escala y el offset del producto (`teledeteccion-optica-preproceso-indices`); clasificación y evaluación en las skills citadas.
 
 ## Fuentes
 - [F1] Weiss, M., Jacob, F. y Duveiller, G. (2020). Remote sensing for agricultural applications: A meta-review. Remote Sensing of Environment 236:111402. https://doi.org/10.1016/j.rse.2019.111402 — verificado: 2026-10-10 — tipo: paper

@@ -43,7 +43,8 @@ def test_discover_tools_ve_los_mcp_reales():
     tools = cap.discover_tools()
     assert {"qgis", "lidar", "remote_sensing", "postgis", "arcgispro", "odm"} <= set(tools)
     assert "canopy_height_model" in tools["lidar"] and "clip_points" in tools["lidar"]
-    assert {"compute_spectral_index", "download_assets", "change_detection", "clip_raster"} <= set(tools["remote_sensing"])
+    assert {"search_stac", "download_assets", "download_scene", "clip_raster", "merge_rasters"} <= set(tools["remote_sensing"])
+    assert not {"compute_spectral_index", "compute_index", "change_detection"} & set(tools["remote_sensing"])
     assert "run_processing" in tools["qgis"]
 
 
@@ -60,7 +61,7 @@ def test_catalogo_no_apunta_a_tools_inexistentes():
 
 def test_find_tool_for_task():
     top = cap.find_tool_for_task("calcular el indice ndvi")[0]
-    assert (top["mcp"], top["tool"]) == ("remote_sensing", "compute_spectral_index")
+    assert (top["mcp"], top["tool"]) == ("qgis", "run_processing") and "rastercalculator" in top["hint"]
     top = cap.find_tool_for_task("recortar la nube de puntos lidar")[0]
     assert top["tool"] == "clip_points"
     top = cap.find_tool_for_task("hacer un buffer")[0]
@@ -86,7 +87,7 @@ def test_tool_mcp_find_tool_for_task():
 
     res = asyncio.run(local_tools._handle_find_tool({"query": "cambios entre dos fechas deforestacion"}))
     data = json.loads(res["content"][0]["text"])
-    assert data["matches"][0]["tool"] == "change_detection"
+    assert data["matches"][0]["tool"] == "run_processing" and "rastercalculator" in data["matches"][0]["hint"]
     gap = asyncio.run(local_tools._handle_find_tool({"query": "importar shapefile a base de datos"}))
     assert "gap" in json.loads(gap["content"][0]["text"]).get("note", "")
 

@@ -1535,7 +1535,7 @@ def build_local_tools(
                 description=(
                     "PRIMER PASO antes de programar: dado una tarea GIS/teledetección en lenguaje natural "
                     "devuelve la tool MCP que ya la resuelve (con el algoritmo/parámetro a usar). Ej. "
-                    "'calcular NDVI' -> remote_sensing.compute_spectral_index; 'buffer' -> qgis.run_processing "
+                    "'buscar escenas Sentinel-2' -> remote_sensing.search_stac; 'buffer' -> qgis.run_processing "
                     "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."
                 ),
                 inputSchema=FIND_TOOL_SCHEMA,

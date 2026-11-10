@@ -64,7 +64,7 @@ Para composiciones: la **mediana** reduce nubes residuales; el compuesto "máxim
 Método, imágenes de entrada (fecha, sensor), propósito permitido (visualización) y prohibido (cuantificación), métrica de calidad, número de observaciones y limitaciones.
 
 ## Herramientas
-Fusión y compuestos con las herramientas de análisis de imagen del motor disponible o con composición temporal (`find_tool_for_task`); máscaras de nubes con `apply_cloud_mask`; alineación en `raster-mosaico-recorte-remuestreo`.
+Fusión y compuestos con las herramientas de análisis de imagen del motor disponible o con composición temporal (`find_tool_for_task`); máscaras de nubes con `apply_cloud_mask`; unión de tiles vecinos de una misma fecha con `merge_rasters`; alineación en `raster-mosaico-recorte-remuestreo`.
 
 ## Fuentes
 - [F1] Vivone, G. et al. (2015). A critical comparison among pansharpening algorithms. IEEE TGRS 53(5):2565–2586. https://doi.org/10.1109/TGRS.2014.2361734 — verificado: 2026-10-10 — tipo: paper

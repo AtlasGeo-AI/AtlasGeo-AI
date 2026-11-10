@@ -19,6 +19,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from atlasgeo_ai.builtin_mcps.remote_sensing import server as rs  # noqa: E402
+from atlasgeo_ai.builtin_mcps.remote_sensing import catalog, raster  # noqa: E402
 
 AZ = "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD13Q1/a.tif"
 
@@ -51,48 +52,48 @@ def _client(calls, items=()):
 
 
 def _patch(monkeypatch, calls, items=()):
-    monkeypatch.setattr(rs, "_PYSTAC_AVAILABLE", True)
-    monkeypatch.setattr(rs, "_StacClient", SimpleNamespace(open=lambda url: (calls.append({"open": url}), _client(calls, items))[1]))
+    monkeypatch.setattr(catalog, "_PYSTAC_AVAILABLE", True)
+    monkeypatch.setattr(catalog, "_StacClient", SimpleNamespace(open=lambda url: (calls.append({"open": url}), _client(calls, items))[1]))
 
 
 def test_alias_de_catalogo():
-    assert rs._resolve_stac_url("planetary-computer") == rs.PLANETARY_STAC_URL
-    assert rs._resolve_stac_url("PC") == rs.PLANETARY_STAC_URL
-    assert rs._resolve_stac_url("earth-search") == rs.DEFAULT_STAC_URL
-    assert rs._resolve_stac_url("https://otro.test/stac") == "https://otro.test/stac"
-    assert rs._resolve_stac_url("") == rs.DEFAULT_STAC_URL
+    assert catalog._resolve_stac_url("planetary-computer") == catalog.PLANETARY_STAC_URL
+    assert catalog._resolve_stac_url("PC") == catalog.PLANETARY_STAC_URL
+    assert catalog._resolve_stac_url("earth-search") == catalog.DEFAULT_STAC_URL
+    assert catalog._resolve_stac_url("https://otro.test/stac") == "https://otro.test/stac"
+    assert catalog._resolve_stac_url("") == catalog.DEFAULT_STAC_URL
 
 
 def test_firma_por_contenedor_con_cache(monkeypatch):
-    rs._pc_token_cache.clear()
+    catalog._pc_token_cache.clear()
     pedidos = []
-    monkeypatch.setattr(rs, "_http_get_json", lambda url, timeout=20.0: (pedidos.append(url), {"token": "sv=1&sig=abc"})[1])
-    a = rs._sign_pc_href(AZ)
-    b = rs._sign_pc_href(AZ.replace("a.tif", "b.tif"))
+    monkeypatch.setattr(catalog, "_http_get_json", lambda url, timeout=20.0: (pedidos.append(url), {"token": "sv=1&sig=abc"})[1])
+    a = raster._sign_pc_href(AZ)
+    b = raster._sign_pc_href(AZ.replace("a.tif", "b.tif"))
     assert a == AZ + "?sv=1&sig=abc" and b.endswith("b.tif?sv=1&sig=abc")
-    assert pedidos == [f"{rs._PC_API}/sas/v1/token/modiseuwest/modis-061-cogs"]          # un solo pedido por contenedor
-    assert rs._sign_pc_href(a) == a                                                       # ya firmada: no se toca
-    assert rs._sign_pc_href("https://x.test/t.tif") == "https://x.test/t.tif"             # no es de Azure
+    assert pedidos == [f"{catalog._PC_API}/sas/v1/token/modiseuwest/modis-061-cogs"]          # un solo pedido por contenedor
+    assert raster._sign_pc_href(a) == a                                                       # ya firmada: no se toca
+    assert raster._sign_pc_href("https://x.test/t.tif") == "https://x.test/t.tif"             # no es de Azure
 
 
 def test_firma_falla_sin_romper(monkeypatch):
-    rs._pc_token_cache.clear()
+    catalog._pc_token_cache.clear()
 
     def boom(url, timeout=20.0):
         raise OSError("sin red")
 
-    monkeypatch.setattr(rs, "_http_get_json", boom)
-    assert rs._sign_pc_href(AZ) == AZ
+    monkeypatch.setattr(catalog, "_http_get_json", boom)
+    assert raster._sign_pc_href(AZ) == AZ
 
 
 def test_search_planetary_firma_assets_y_omite_nubes_en_modis(monkeypatch):
-    rs._pc_token_cache.clear()
+    catalog._pc_token_cache.clear()
     calls = []
     _patch(monkeypatch, calls, [_item(AZ)])
-    monkeypatch.setattr(rs, "_http_get_json", lambda url, timeout=20.0: {"token": "sig=zzz"})
+    monkeypatch.setattr(catalog, "_http_get_json", lambda url, timeout=20.0: {"token": "sig=zzz"})
     out = asyncio.run(rs.search_stac([-76.3, -10.8, -76.2, -10.7], "2024-06-01", "2024-06-30",
                                      collection="modis-13Q1-061", stac_url="planetary-computer"))
-    assert calls[0]["open"] == rs.PLANETARY_STAC_URL
+    assert calls[0]["open"] == catalog.PLANETARY_STAC_URL
     assert "query" not in calls[1]                                                       # MODIS no tiene eo:cloud_cover
     assert out[0]["assets"]["ndvi"].endswith("?sig=zzz") and out[0]["assets"]["thumb"] == "https://x.test/t.jpg"
     assert out[0]["platform"] == "terra"

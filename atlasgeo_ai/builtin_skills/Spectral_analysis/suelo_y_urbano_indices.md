@@ -60,7 +60,7 @@ Pregunta qué quiere diferenciar (construido vs suelo agrícola vs roca). Si no 
 Índices y umbrales con su calibración, área por clase (CRS métrico), exactitud, confusiones y limitaciones.
 
 ## Herramientas
-`compute_spectral_index` para índices disponibles (catálogo de fórmulas por sensor [F3]); álgebra de mapas para NDBI/BSI (`raster-algebra-reclasificacion-zonales`); validación con `ml-espacial-clasificacion-exactitud`.
+Índices (incluidos NDBI y BSI; catálogo de fórmulas por sensor [F3]) con el álgebra de mapas del software disponible (`raster-algebra-reclasificacion-zonales`), pasando antes a reflectancia con la escala y el offset del producto (`teledeteccion-optica-preproceso-indices`); validación con `ml-espacial-clasificacion-exactitud`.
 
 ## Fuentes
 - [F1] Zha, Y., Gao, J. y Ni, S. (2003). Use of normalized difference built-up index in automatically mapping urban areas from TM imagery. International Journal of Remote Sensing 24(3):583–594. https://doi.org/10.1080/01431160304987 — verificado: 2026-10-10 — tipo: paper
