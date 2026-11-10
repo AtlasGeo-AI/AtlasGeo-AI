@@ -65,6 +65,7 @@ def test_mascara_fmask_de_hls_por_bits(tmp_path):
     fmask = _write(tmp_path / "f.tif", [[64, 66, 72, 96]], dtype="uint8")
     res = raster._apply_cloud_mask_impl(band, fmask, str(tmp_path / "o.tif"))
     assert res["mask_type"] == "fmask" and res["masked_pixels"] == 2
+    assert res["masked_classes"] == [1, 2, 3]          # HLS v2.0: el bit 0 (cirro) está reservado y no se usa
 
 
 def test_mascara_scl_sigue_igual_y_mask_type_explicito(tmp_path):
@@ -121,18 +122,6 @@ def test_search_marca_nivel_1_y_bucket_de_pago(monkeypatch):
     monkeypatch.setattr(catalog, "_open_stac", lambda url: _Client("https://a.com/x.tif"))
     l2 = catalog._search_stac_impl([0.1, 0.1, 0.2, 0.2], "2024-01-01", "2024-01-02", None, "sentinel-2-l2a", "earth-search")[0]
     assert "needs_calibration" not in l2 and "access_note" not in l2
-
-
-# ---------------------------------------------------------------- cambios y mosaico
-def test_change_detection_con_escalas_y_aviso_de_unidades(tmp_path):
-    antes = _write(tmp_path / "antes.tif", np.full((2, 2), 3000), dtype="int16")       # NDVI x10000
-    despues = _write(tmp_path / "despues.tif", np.full((2, 2), 0.5))                   # NDVI 0-1
-    crudo = raster._change_detection_impl(antes, despues, str(tmp_path / "c.tif"))
-    assert "unidades distintas" in crudo["warning"]
-    bien = raster._change_detection_impl(antes, despues, str(tmp_path / "b.tif"), 0.1, 0.0001, 1.0)
-    assert "warning" not in bien and bien["mean_difference"] == pytest.approx(0.2, abs=1e-4)
-    assert bien["gain_pct"] == 100.0
-    assert "distintos de 0" in raster._change_detection_impl(antes, despues, str(tmp_path / "z.tif"), 0.1, 0.0)["error"]
 
 
 def test_merge_rechaza_mezclar_productos(tmp_path):

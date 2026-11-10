@@ -64,7 +64,7 @@ Escenas elegidas (fecha, sensor, nubosidad en el AOI), por qué se eligieron, qu
 
 ## Herramientas
 AtlasGeo: `search_stac(bbox, date_start, date_end, max_cloud_cover, collection, stac_url)` busca en el catálogo; `download_assets(assets, output_dir, bbox)` baja solo la ventana; `apply_cloud_mask(band_path, scl_path, output_path)`
-aplica la máscara; `clip_raster` recorta lo ya descargado. El `bbox` es `[minx, miny, maxx, maxy]` en longitud/latitud.
+aplica la máscara (SCL, QA_PIXEL o Fmask); `clip_raster` recorta lo ya descargado; `merge_rasters` une tiles vecinos cuando el área cruza dos escenas (`covers_bbox: false`); `download_scene` baja la escena completa con sus metadatos cuando el producto es de nivel 1 (`needs_calibration`) y hay que calibrarlo. El `bbox` es `[minx, miny, maxx, maxy]` en longitud/latitud.
 Catálogos (`stac_url`), ambos abiertos y sin cuenta: `earth-search` (por defecto) y `planetary-computer` (añade MODIS, Landsat nivel 1, Sentinel-3 y Sentinel-5P, HLS y ASTER).
 Con `list_stac_collections(stac_url, query)` se ve qué colecciones hay antes de elegir `collection`. Las URL de `planetary-computer` ya vienen firmadas.
 En colecciones sin nubes (radar, DEM, MODIS) el filtro `max_cloud_cover` se ignora. Los productos netCDF de Sentinel-3 y Sentinel-5P no son rásteres COG: no se recortan con `download_assets`.

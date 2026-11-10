@@ -66,7 +66,7 @@ para validar. Pregunta por la **estación**: comparar fechas de épocas distinta
 Periodo y fechas, método y umbrales, área de cambio **con intervalo**, exactitud, limitaciones (nubes, estacionalidad), y ruta de los mapas de magnitud y de año de cambio.
 
 ## Herramientas
-`change_detection` de AtlasGeo calcula diferencia entre dos índices con umbral (porcentaje y hectáreas); para series y quiebres, algoritmos específicos en el motor disponible (`find_tool_for_task`). Cierra con `log_execution`.
+La diferencia entre dos fechas (mismo índice, misma rejilla y mismas unidades) se calcula con el álgebra de mapas del software disponible (`raster-algebra-reclasificacion-zonales`); para series y quiebres, algoritmos específicos en el motor disponible (`find_tool_for_task`). Cierra con `log_execution`.
 
 ## Fuentes
 - [F1] Zhu, Z. (2017). Change detection using Landsat time series: A review of frequencies, preprocessing, algorithms, and applications. ISPRS Journal of Photogrammetry and Remote Sensing 130:370–384. https://doi.org/10.1016/j.isprsjprs.2017.06.013 — verificado: 2026-10-10 — tipo: paper

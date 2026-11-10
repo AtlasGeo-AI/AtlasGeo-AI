@@ -66,7 +66,7 @@ Necesitas: **imagen en reflectancia de superficie** y enmascarada (ver `teledete
 Índice(s) elegidos y por qué, fecha y sensor, estadísticas por zona (media, mediana, rango), comparación temporal con su contexto estacional, limitaciones y mapa(s).
 
 ## Herramientas
-`compute_spectral_index` de AtlasGeo calcula `ndvi`, `savi`, `evi`, `ndre` y `ndmi` (parámetros `scale` y `offset` para reflectancia); `apply_cloud_mask` antes de calcular; `change_detection` para diferencias entre fechas.
+Índices `ndvi`, `savi`, `evi`, `ndre` y `ndmi` con el álgebra de mapas del software disponible (`raster-algebra-reclasificacion-zonales`), pasando antes a reflectancia con la escala y el offset del producto (`teledeteccion-optica-preproceso-indices`); `apply_cloud_mask` antes de calcular; las diferencias entre fechas, con la misma herramienta.
 
 ## Fuentes
 - [F1] Rouse, J. W., Haas, R. H., Schell, J. A. y Deering, D. W. (1974). Monitoring vegetation systems in the Great Plains with ERTS. NASA, 3rd ERTS-1 Symposium, pp. 309–317. https://ntrs.nasa.gov/citations/19740022614 — verificado: 2026-10-10 — tipo: paper

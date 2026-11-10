@@ -2,8 +2,8 @@
 # SCRIPT_ID: remote_sensing_mcp_server
 # DESCRIPTION: Servidor MCP de sensores remotos sobre catálogos STAC públicos
 #   (Earth Search, Planetary Computer o cualquier URL STAC): búsqueda, descarga
-#   recortada o de la escena completa con metadatos, índices espectrales,
-#   máscaras de nubes, detección de cambios, recorte y mosaico. Si faltan las
+#   recortada o de la escena completa con metadatos, máscaras de nubes, recorte
+#   y mosaico. Los índices y el análisis los hace el GIS del usuario. Si faltan las
 #   librerías el servidor arranca igual y cada tool devuelve un error accionable.
 # INPUTS: {"bbox": "list[float] [minx,miny,maxx,maxy] WGS84", "bands": "dict[str, str] ruta o URL COG"}
 # OUTPUTS: {"list[dict]/dict": "items STAC, rutas de los GeoTIFF generados y sus estadísticas"}
@@ -35,10 +35,7 @@ from atlasgeo_ai.builtin_mcps.remote_sensing.catalog import (
 # asyncio.to_thread puede colgar la DLL en Windows.
 from atlasgeo_ai.builtin_mcps.remote_sensing.raster import (
     _apply_cloud_mask_impl,
-    _change_detection_impl,
     _clip_raster_impl,
-    _compute_index_impl,
-    _compute_spectral_index_impl,
     _download_assets_impl,
     _merge_rasters_impl,
 )
@@ -71,8 +68,8 @@ async def search_stac(
     `eo:cloud_cover` menor a `max_cloud_cover` (se ignora en colecciones sin nubes: radar,
     DEM, MODIS, Sentinel-3/5P; pasa `null` para no filtrar). Devuelve una lista de items con
     id, fecha, cobertura de nubes, las URLs de sus assets (bandas) y `asset_info` (scale/offset/
-    nodata que declara el catálogo: pásalos a `compute_spectral_index`). Usa esas URLs en
-    `download_assets` (recorta al área de interés) y luego `compute_spectral_index`.
+    nodata que declara el catálogo: úsalos para pasar a reflectancia al calcular índices en el GIS).
+    Usa esas URLs en `download_assets` (recorta al área de interés).
 
     `limit` (default 50, máx. 500) acota las escenas devueltas. `assets` = nombres de los
     assets a incluir (p. ej. ["red", "nir", "scl"]); sin él solo van las bandas/datos útiles
@@ -94,65 +91,6 @@ async def list_stac_collections(stac_url: str = DEFAULT_STAC_URL, query: str = "
     el `collection` de `search_stac`. `stac_url`: `earth-search`, `planetary-computer` o una URL.
     `query` filtra por texto en el id o título (ej. "modis", "landsat", "sentinel")."""
     return await asyncio.to_thread(_list_stac_collections_impl, stac_url, query)
-
-
-@mcp.tool()
-async def compute_index(
-    red_band_path: str,
-    nir_band_path: str,
-    index: str = "ndvi",
-    output_path: str = "",
-    scale: float = 1.0,
-    offset: float = 0.0,
-    nodata: float | None = None,
-    bbox: list[float] | None = None,
-    bbox_crs: str = "EPSG:4326",
-) -> dict[str, Any]:
-    """Calcula un índice espectral (NDVI o SAVI) a partir de bandas roja e infrarroja cercana.
-
-    Lee ambas bandas (archivo o URL COG) con `rasterio` (si tienen distinta resolución se
-    remuestrean a la más fina), calcula el índice pixel a pixel,
-    guarda el resultado como GeoTIFF de una banda en `output_path` (si se
-    omite, se genera junto a `red_band_path` con sufijo `_<index>.tif`) y
-    devuelve estadísticas (mínimo, máximo, media, píxeles nodata). `scale`/`offset`/`nodata`
-    como en `compute_spectral_index` (importantes para SAVI). `bbox` (en `bbox_crs`, default WGS84)
-    limita el cálculo a esa área: úsalo siempre con URLs COG (sin él se leería la escena entera y se
-    rechaza). Índices que requieren bandas adicionales (NDWI, NBR, EVI...) usa `compute_spectral_index`.
-    """
-    return await asyncio.to_thread(
-        _compute_index_impl, red_band_path, nir_band_path, index, output_path, scale, offset, nodata, bbox, bbox_crs)
-
-
-@mcp.tool()
-async def compute_spectral_index(
-    index: str,
-    bands: dict[str, str],
-    output_path: str = "",
-    scale: float = 1.0,
-    offset: float = 0.0,
-    nodata: float | None = None,
-    bbox: list[float] | None = None,
-    bbox_crs: str = "EPSG:4326",
-) -> dict[str, Any]:
-    """Calcula un índice espectral con las bandas que necesite y lo guarda como GeoTIFF.
-
-    Índices: ndvi, savi (red+nir), ndwi/mndwi (green+nir | green+swir), ndmi (nir+swir),
-    nbr (nir+swir2: SWIR2, p. ej. B12 de Sentinel-2), ndre (nir+rededge), evi (nir+red+blue). `bands` mapea el nombre de
-    cada banda a su ruta (o URL COG), p. ej. {"nir": "B08.tif", "red": "B04.tif"}.
-    Deben cubrir la misma zona (usa clip_raster/download_assets con el mismo bbox); si tienen
-    distinta resolución (p. ej. B11 de 20 m con B08 de 10 m) se remuestrean solas (vecino más
-    cercano) a la grilla de la banda más fina. `asset_info` de search_stac trae scale/offset/nodata.
-    `scale`/`offset` convierten DN a reflectancia si hace falta — importante para EVI/SAVI. Usa los de
-    `asset_info`; sin él, Sentinel-2 L2A baseline 04.00 o posterior (desde 2022) es scale=0.0001 y
-    offset=-0.1 en planetary-computer, pero offset=0 en earth-search (ya lo entrega restado). Los
-    píxeles NoData (máscara o valor declarado en el archivo) salen como NoData y NO reciben
-    scale/offset; si el archivo no declara NoData,
-    indícalo con `nodata` (en Sentinel-2 es 0). `bbox` (en `bbox_crs`, default WGS84) limita el
-    cálculo a esa área: con URLs COG lee solo esa ventana (sin él se rechaza si es la escena entera).
-    Si la salida trae `warning`, las bandas parecían DN sin escalar: repite con `scale`.
-    """
-    return await asyncio.to_thread(
-        _compute_spectral_index_impl, index, bands, output_path, scale, offset, nodata, bbox, bbox_crs)
 
 
 @mcp.tool()
@@ -214,8 +152,8 @@ async def download_scene(
 async def merge_rasters(input_paths: list[str], output_path: str) -> dict[str, Any]:
     """Une (mosaico) varios rasters de la MISMA banda/índice en un GeoTIFF: típico cuando el
     área de interés cruza dos escenas/tiles de Sentinel-2. Los que estén en otro CRS se
-    reproyectan al del primero. Donde se solapan gana el primero. Hazlo antes de
-    `compute_spectral_index` o `change_detection`."""
+    reproyectan al del primero. Donde se solapan gana el primero. Hazlo antes de calcular
+    índices o comparar fechas."""
     return await asyncio.to_thread(_merge_rasters_impl, input_paths, output_path)
 
 
@@ -231,33 +169,15 @@ async def apply_cloud_mask(
       cirro (10), igual que gee_composite; añade 11 para nieve/hielo.
     - Landsat C2: asset `qa_pixel` (bits). Por defecto nube dilatada (1), cirro (2), nube (3)
       y sombra (4); añade 5 para nieve.
-    - HLS: asset `Fmask` (bits). Por defecto cirro (0), nube (1), adyacente (2) y sombra (3).
+    - HLS: asset `Fmask` (bits). Por defecto nube (1), adyacente a nube/sombra (2) y sombra (3);
+      el bit 0 (cirro) está reservado en HLS v2.0 y el cirro va dentro de "nube".
     `mask_type` = auto (lo detecta por el archivo) | scl | qa_pixel | fmask; `mask_classes`
     son clases en SCL y números de bit en los otros dos. Los píxeles enmascarados quedan como
-    NaN y no entran en índices ni en detección de cambios. La capa de calidad se remuestrea
+    NaN (no entran en índices ni comparaciones). La capa de calidad se remuestrea
     sola a la grilla de la banda.
     """
     return await asyncio.to_thread(
         _apply_cloud_mask_impl, band_path, scl_path, output_path, mask_classes, mask_type)
-
-
-@mcp.tool()
-async def change_detection(
-    before_path: str, after_path: str, output_path: str = "", threshold: float = 0.1,
-    before_scale: float = 1.0, after_scale: float = 1.0,
-) -> dict[str, Any]:
-    """Detecta cambios entre dos fechas de un mismo índice/banda (mismo tamaño de grilla).
-
-    Calcula diferencia = después - antes y clasifica: pérdida (< -threshold), sin cambio
-    y ganancia (> threshold). Guarda un GeoTIFF de 2 bandas (diferencia y clase) y
-    devuelve % de pérdida/ganancia (y hectáreas si el CRS es proyectado). Típico:
-    NDVI de dos años -> deforestación/regeneración; NDWI -> cambios de agua.
-    Las dos capas deben estar en las mismas unidades: `before_scale`/`after_scale` las
-    multiplican antes de restar (p. ej. 0.0001 para un NDVI de MODIS guardado x10000). Si la
-    salida trae `warning`, las unidades no coincidían.
-    """
-    return await asyncio.to_thread(
-        _change_detection_impl, before_path, after_path, output_path, threshold, before_scale, after_scale)
 
 
 if __name__ == "__main__":
