@@ -7,6 +7,7 @@ Sin latido pero con `bridge.json` = ENVI ocupado (IDL tiene un solo hilo) o cerr
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -23,9 +24,15 @@ EXTENSION_FILE = "atlasgeo_bridge.sav"
 _LEGACY = ("atlasgeo_bridge.pro",)   # version 1 (.pro): el ENVI runtime no puede compilarla
 FRESH_S = 15.0                    # latido mas viejo que esto = ENVI no esta atendiendo
 
+# Variables de entorno que lee la extension (los mismos nombres estan en atlasgeo_bridge.pro).
+ENV_BRIDGE_DIR = "ATLASGEO_ENVI_BRIDGE_DIR"   # buzon (por defecto ~/.atlasgeo/envi_bridge)
+ENV_OWNER = "ATLASGEO_ENVI_OWNER"             # "atlasgeo" si lo abrio AtlasGeo; si falta, "extension"
+ENV_REQUEST = "ATLASGEO_ENVI_REQUEST"         # modo headless: ruta del pedido .txt
+OWNER_ATLASGEO = "atlasgeo"
+
 
 def bridge_dir() -> Path:
-    forced = os.getenv("ATLASGEO_ENVI_BRIDGE_DIR", "").strip()
+    forced = os.getenv(ENV_BRIDGE_DIR, "").strip()
     return Path(forced) if forced else envi_bridge_dir()
 
 
@@ -57,10 +64,8 @@ def state() -> dict[str, Any]:
 def clear_announce() -> None:
     """Olvida el anuncio de una sesion que ya no existe (p. ej. tras cerrar el ENVI que abrio AtlasGeo)."""
     for name in ("bridge.json", "heartbeat"):
-        try:
+        with contextlib.suppress(OSError):
             (bridge_dir() / name).unlink()
-        except OSError:
-            pass
 
 
 # ---- extension instalada ---------------------------------------------------------------------------------
@@ -72,6 +77,7 @@ def _digest(path: Path) -> str | None:
 
 
 def extension_status(ext_dir: Path | None) -> dict[str, Any]:
+    """Si la extension esta instalada en `ext_dir` y si es la misma que la del repo (compara el contenido)."""
     target = ext_dir / EXTENSION_FILE if ext_dir else None
     installed = bool(target and target.is_file())
     info: dict[str, Any] = {"extension_installed": installed, "extension_path": str(target) if target else None}
@@ -100,15 +106,14 @@ def install_extension(ext_dir: Path) -> dict[str, Any]:
         for old in _LEGACY:
             (ext_dir / old).unlink(missing_ok=True)
     except OSError as exc:
-        try:
+        with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
         return {"ok": False, "error": f"No se pudo instalar la extension en {target}: {exc} (¿ENVI abierto? cierralo y reintenta)."}
     return {"ok": True, "installed_to": str(target), "bridge_dir": str(bridge_dir()), "bridge_version": BRIDGE_VERSION}
 
 
 def uninstall_extension(ext_dir: Path) -> dict[str, Any]:
+    """Quita la extension (y la version .pro antigua si quedo) de la carpeta de extensiones de ENVI."""
     removed = []
     for name in (EXTENSION_FILE, *_LEGACY):
         f = ext_dir / name

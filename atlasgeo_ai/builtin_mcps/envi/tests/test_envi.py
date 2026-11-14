@@ -95,17 +95,17 @@ def test_catalog_search_and_details():
 
 @pytest.mark.skipif(not HAS_ENVI, reason="ENVI no instalado")
 def test_run_validations_without_launching_envi(tmp_path):
-    assert "desconocidos" in tasks.run_task_impl("ISODATAClassification", {"bogus": 1}, None, False, 10)["error"]
-    assert "Faltan" in tasks.run_task_impl("ISODATAClassification", {}, None, False, 10)["error"]
+    assert "desconocidos" in tasks.run_task_impl("ISODATAClassification", {"bogus": 1}, timeout=10)["error"]
+    assert "Faltan" in tasks.run_task_impl("ISODATAClassification", {}, timeout=10)["error"]
     assert "No existe" in tasks.run_task_impl(
-        "ISODATAClassification", {"input_raster": str(tmp_path / "x.dat")}, None, False, 10)["error"]
+        "ISODATAClassification", {"input_raster": str(tmp_path / "x.dat")}, timeout=10)["error"]
 
 
 @pytest.mark.skipif(not HAS_ENVI or os.getenv("ATLASGEO_ENVI_E2E") != "1", reason="e2e real: ATLASGEO_ENVI_E2E=1")
 def test_run_isodata_real(tmp_path):
     raster = Path(install.envi_home(install.find_exe())) / "data" / "qb_boulder_msi"
     res = tasks.run_task_impl("ISODATAClassification", {"input_raster": str(raster), "number_of_classes": 3,
-                                                        "iterations": 2}, str(tmp_path), False, 600)
+                                                        "iterations": 2}, output_dir=str(tmp_path), timeout=600)
     assert res["status"] == "ok" and Path(res["outputs"]["output_raster"]["path"]).exists()
 
 
@@ -164,8 +164,8 @@ def test_run_body_reabre_y_reintenta_si_la_sesion_se_cerro(monkeypatch):
 
     monkeypatch.setattr(manager, "SESSION", FakeSession())
     monkeypatch.setattr(manager, "persistent", lambda: True)
-    res = manager.run_body(Path("x.exe"), "req_t", ["  printf, u, 'x'"], 5.0)
-    assert res.get("lines") == ["DONE"] and calls["n"] == 2
+    res = manager.run_body(Path("x.exe"), ["printf, u, 'x'"], 5.0)
+    assert res == {"lines": ["DONE"], "elapsed_s": res["elapsed_s"]} and calls["n"] == 2
 
 
 def test_run_body_gui_va_delante_en_la_cola(monkeypatch):
@@ -181,8 +181,17 @@ def test_run_body_gui_va_delante_en_la_cola(monkeypatch):
 
     monkeypatch.setattr(manager, "SESSION", FakeSession())
     monkeypatch.setattr(manager, "persistent", lambda: True)
-    manager.run_body(Path("x.exe"), "req_abc", [], 5.0, gui=True)
-    assert names == ["dsp_abc"]
+    manager.run_body(Path("x.exe"), ["a = 1"], 5.0, gui=True)
+    manager.run_body(Path("x.exe"), ["a = 1"], 5.0)
+    assert names[0].startswith("dsp_") and names[1].startswith("req_") and names[0][4:] != names[1][4:]
+
+
+def test_modo_headless_recibe_el_pedido_ya_armado(monkeypatch):
+    llamadas = []
+    monkeypatch.setattr(manager, "persistent", lambda: False)
+    monkeypatch.setattr(manager.headless, "run", lambda exe, name, text, timeout: llamadas.append((name, text)) or {"lines": []})
+    manager.run_body(Path("x.exe"), ["a = 1", "printf, u, a"], 5.0)
+    assert llamadas[0][0].startswith("req_") and llamadas[0][1] == "a = 1\nprintf, u, a\n"
 
 
 # ---- Capacidades reales, Landsat 9 y avisos de "programando lo que ya es tarea" ------------------
@@ -214,7 +223,7 @@ def test_run_idl_code_rechaza_bloques_multilinea_sin_ejecutar(monkeypatch):
 
 
 def test_codigo_idl_con_tarea_existente_o_flaash_devuelve_avisos():
-    code.CODE_CALLS["n"] = 0
+    code.reset_code_calls()
     hints = code.code_hint("t = ENVITask('QUAC')\nflaash_params = 1", {"quac": {}})
     assert any("run_envi_task" in h for h in hints)
     assert any("FLAASH" in h for h in hints)

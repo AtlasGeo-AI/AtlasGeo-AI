@@ -52,7 +52,7 @@ def test_float_no_finito_no_genera_identificadores_idl(valor, esperado):
 
 def test_ruta_con_apostrofe_en_perfil_de_usuario():
     """C:/Users/O'Brien/... rompia '!path=!path+...' y el .pro del puente."""
-    assert codegen.sq(r"C:\Users\O'Brien\Temp") == "C:/Users/O''Brien/Temp"
+    assert codegen.path_lit(r"C:\Users\O'Brien\Temp") == "'C:/Users/O''Brien/Temp'"
 
 
 def test_lanzar_envi_como_el_acceso_directo_sin_workbench(tmp_path, monkeypatch):
@@ -77,12 +77,10 @@ def test_lanzar_envi_como_el_acceso_directo_sin_workbench(tmp_path, monkeypatch)
         capturado["cmd"], capturado["env"] = cmd, kw["env"]
         return P()
 
-    from atlasgeo_ai.tools import process_control
-
     monkeypatch.setattr(manager.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(manager.bridge, "state", lambda: {"state": "alive"})
     registrados = []
-    monkeypatch.setattr(process_control, "register_pid", lambda sw, pid, exe=None: registrados.append((sw, pid)))
+    monkeypatch.setattr(manager, "register_pid", lambda sw, pid, exe=None: registrados.append((sw, pid)))
     s = manager.Session()
     assert s._launch(exe, 5.0) is None
     assert capturado["cmd"] == [str(exe), "-novm", str(rt)]
@@ -142,7 +140,7 @@ def test_salida_igual_a_entrada_se_rechaza_incluso_con_overwrite(tarea_falsa, tm
     original = tmp_path / "original.dat"
     original.write_bytes(b"datos")
     res = tasks.run_task_impl(
-        "Copiar", {"input_raster": str(original), "output_raster_uri": str(original)}, None, True, 10
+        "Copiar", {"input_raster": str(original), "output_raster_uri": str(original)}, overwrite=True, timeout=10
     )
     assert "entrada" in res["error"] and tarea_falsa == []
     assert original.read_bytes() == b"datos"
@@ -153,7 +151,7 @@ def test_parametro_con_salto_de_linea_se_rechaza_antes_de_ejecutar(tarea_falsa, 
     original.write_bytes(b"x")
     res = tasks.run_task_impl(
         "Copiar", {"input_raster": str(original), "output_raster_uri": str(tmp_path / "o\nspawn,'calc'.dat")},
-        None, False, 10,
+        timeout=10,
     )
     assert "no valido" in res["error"] and tarea_falsa == []
 
@@ -161,11 +159,11 @@ def test_parametro_con_salto_de_linea_se_rechaza_antes_de_ejecutar(tarea_falsa, 
 def test_tarea_valida_genera_el_codigo_esperado(tarea_falsa, tmp_path):
     original = tmp_path / "a.dat"
     original.write_bytes(b"x")
-    tasks.run_task_impl("Copiar", {"input_raster": str(original)}, str(tmp_path / "out"), False, 10)
+    tasks.run_task_impl("Copiar", {"input_raster": str(original)}, output_dir=str(tmp_path / "out"), timeout=10)
     assert len(tarea_falsa) == 1
-    body = tarea_falsa[0][2]
-    assert body[0] == "  t = ENVITask('Copiar')" and "  t.Execute" in body
-    assert any(line.startswith("  t.OUTPUT_RASTER_URI = ") and "Copiar_raster" in line for line in body)
+    body = tarea_falsa[0][1]
+    assert body[0] == "t = ENVITask('Copiar')" and "t.Execute" in body
+    assert any(line.startswith("t.OUTPUT_RASTER_URI = ") and "Copiar_raster" in line for line in body)
 
 
 def test_no_autoasigna_la_uri_de_una_salida_opcional(tmp_path, monkeypatch):
@@ -188,10 +186,48 @@ def test_no_autoasigna_la_uri_de_una_salida_opcional(tmp_path, monkeypatch):
     original = tmp_path / "a.dat"
     original.write_bytes(b"x")
     try:
-        tasks.run_task_impl("SetMeta", {"input_raster": str(original)}, None, False, 10)
+        tasks.run_task_impl("SetMeta", {"input_raster": str(original)}, timeout=10)
     finally:
         catalog.catalog.cache_clear()
-    assert llamadas and not any("output_raster_URI" in line for line in llamadas[0][2])
+    assert llamadas and not any("output_raster_URI" in line for line in llamadas[0][1])
+
+
+def test_la_salida_se_detecta_por_uri_param_y_no_por_el_nombre(tmp_path, monkeypatch):
+    """Si el .task enlaza la salida con su URI (`uri_param`), se usa ese enlace aunque el nombre no diga OUTPUT."""
+    home = _home_con_tareas(tmp_path, {"t": {
+        "name": "Clasificar",
+        "parameters": [
+            {"name": "INPUT_RASTER", "type": "ENVIRaster", "direction": "INPUT", "required": True},
+            {"name": "RESULT_URI", "type": "ENVIURI", "direction": "INPUT"},
+            {"name": "LOOKUP_URI", "type": "ENVIURI", "direction": "INPUT"},
+            {"name": "RESULT", "type": "ENVIRaster", "direction": "OUTPUT", "required": True, "uri_param": "RESULT_URI"},
+        ],
+    }})
+    exe = home / "IDL88" / "bin" / "bin.x86_64" / "idlrt.exe"
+    monkeypatch.setenv("ENVI_HOME", str(home))
+    monkeypatch.setattr(install, "find_exe", lambda: exe)
+    catalog.catalog.cache_clear()
+    llamadas = []
+    monkeypatch.setattr(manager, "run_body", lambda *a, **k: llamadas.append(a) or {"error": "x"})
+    entrada = tmp_path / "a.dat"
+    entrada.write_bytes(b"x")
+    try:
+        tasks.run_task_impl("Clasificar", {"input_raster": str(entrada)}, output_dir=str(tmp_path / "out"), timeout=10)
+    finally:
+        catalog.catalog.cache_clear()
+    body = llamadas[0][1]
+    assert any(line.startswith("t.RESULT_URI = ") and "Clasificar_result" in line for line in body)
+    assert not any(line.startswith("t.LOOKUP_URI") for line in body)       # URI de entrada: no se inventa
+
+
+def test_find_idl_tool_busca_en_envi_home(tmp_path, monkeypatch):
+    bindir = tmp_path / "ENVI61" / "IDL90" / "bin" / "bin.x86_64"
+    bindir.mkdir(parents=True)
+    (bindir / "envi_idl.exe").write_bytes(b"")
+    monkeypatch.delenv("ENVI_IDL_EXE", raising=False)
+    monkeypatch.setenv("ENVI_HOME", str(tmp_path / "ENVI61"))
+    assert install.find_idl_tool("envi_idl.exe") == bindir / "envi_idl.exe"
+    assert install.find_idl_tool("no_existe.exe") is None
 
 
 def test_display_con_ruta_hostil_devuelve_error(tmp_path, monkeypatch):

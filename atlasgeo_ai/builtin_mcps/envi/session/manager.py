@@ -16,6 +16,7 @@ import atexit
 import os
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -23,15 +24,28 @@ from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.envi.core import install
 from atlasgeo_ai.builtin_mcps.envi.idl.codegen import request_text
 from atlasgeo_ai.builtin_mcps.envi.session import bridge, headless, procs
+from atlasgeo_ai.tools.process_control import register_pid
 
 log = get_logger("envi-mcp", server_name="envi")
 
+MODE_CONNECTED = "conectado"   # tu ENVI con AtlasGeo Bridge
+MODE_LAUNCHED = "lanzado"      # ENVI abierto por AtlasGeo
+MODE_NONE = "ninguno"
+
 CLOSED_MSG = "La sesion de ENVI se cerro durante la tarea."
-_CLOSED_CHECK_S = 10.0
+STARTUP_TIMEOUT_S = 240.0      # arranque de ENVI hasta que la extension anuncia el puente
+_STARTUP_POLL_S = 0.5
+_REQUEST_POLL_S = 0.2
+_CLOSED_CHECK_S = 10.0         # cada cuanto se mira si tu ENVI sigue abierto mientras atiende un pedido largo
 
 
 def persistent() -> bool:
     return os.getenv("ENVI_PERSISTENT", "1").strip().lower() not in ("0", "false", "no")
+
+
+def _request_name(gui: bool) -> str:
+    """`dsp_*` (mostrar) va delante en la cola del puente; `req_*` (calculo) despues."""
+    return ("dsp_" if gui else "req_") + uuid.uuid4().hex[:10]
 
 
 class Session:
@@ -43,25 +57,26 @@ class Session:
     def owned_alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def _own_pids(self) -> set[int]:
-        return {self.proc.pid} if self.owned_alive() and self.proc is not None else set()
+    def own_pids(self) -> set[int]:
+        """PID del ENVI que abrio AtlasGeo (vacio si no hay), para no contarlo como "otra instancia"."""
+        return {self.proc.pid} if self.proc is not None and self.owned_alive() else set()
 
     def mode(self) -> str:
         if self.owned_alive():
-            return "lanzado"
-        return "conectado" if bridge.state()["state"] == "alive" else "ninguno"
+            return MODE_LAUNCHED
+        return MODE_CONNECTED if bridge.state()["state"] == "alive" else MODE_NONE
 
     def alive(self) -> bool:
-        return self.mode() != "ninguno"
+        return self.mode() != MODE_NONE
 
     # ---- abrir --------------------------------------------------------------------------------------------
-    def ensure(self, exe: Path, startup_timeout: float = 240.0) -> str | None:
+    def ensure(self, exe: Path, startup_timeout: float = STARTUP_TIMEOUT_S) -> str | None:
         """Deja una sesion lista (tu ENVI o uno nuevo). Devuelve un mensaje de error o None."""
         st = bridge.state()
         if self.owned_alive():
             if st["state"] == "alive":
                 return None
-            log.warning("[envi] el ENVI de AtlasGeo no da latido; se reinicia")
+            log.warning("el ENVI de AtlasGeo no da latido; se reinicia")
             self.stop()
         elif st["state"] == "alive":
             if procs.running(procs.IDL_PROCS):
@@ -69,7 +84,7 @@ class Session:
             # Latido reciente de un ENVI que ya se cerro (o lo mataron): el anuncio no vale.
             bridge.clear_announce()
             st = {"state": "none"}
-        others = procs.running(procs.ENVI_PROCS, exclude=self._own_pids())
+        others = procs.running(procs.ENVI_PROCS, exclude=self.own_pids())
         if others:
             pids = ", ".join(f"{o['name']} (PID {o['pid']})" for o in others)
             if st["state"] == "stale":
@@ -93,7 +108,7 @@ class Session:
             return res["error"]
         self.notice = (f"Se instalo la extension AtlasGeo Bridge en {res['installed_to']}: desde ahora tu ENVI "
                        "tambien queda conectado a AtlasGeo cuando lo abras tu (menu 'AtlasGeo Bridge' para desconectar).")
-        log.info(f"[envi] {self.notice}")
+        log.info("%s", self.notice)
         return None
 
     def _launch(self, exe: Path, startup_timeout: float) -> str | None:
@@ -106,17 +121,15 @@ class Session:
         d = bridge.bridge_dir()
         d.mkdir(parents=True, exist_ok=True)
         bridge.clear_announce()
-        env = {**os.environ, "ATLASGEO_ENVI_BRIDGE_DIR": str(d), "ATLASGEO_ENVI_OWNER": "atlasgeo"}
-        log.info("[envi] abriendo ENVI (sesion de AtlasGeo)")
+        env = {**os.environ, bridge.ENV_BRIDGE_DIR: str(d), bridge.ENV_OWNER: bridge.OWNER_ATLASGEO}
+        log.info("abriendo ENVI (sesion de AtlasGeo)")
         self.proc = subprocess.Popen([str(exe), "-novm", str(envi_rt)], env=env, stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+                                     creationflags=procs.NO_WINDOW)
         try:  # 'Matar programa' de la WebUI solo puede terminar PIDs que AtlasGeo registro (nunca tu ENVI)
-            from atlasgeo_ai.tools.process_control import register_pid
-
             register_pid("envi", self.proc.pid, exe.name)
         except Exception:  # noqa: BLE001 - el registro es una ayuda, no debe impedir abrir ENVI
-            pass
+            log.warning("no se pudo registrar el PID %s de ENVI", self.proc.pid, exc_info=True)
         t0 = time.time()
         while time.time() - t0 < startup_timeout:
             if bridge.state()["state"] == "alive":
@@ -124,7 +137,7 @@ class Session:
             if self.proc.poll() is not None:
                 self.stop()
                 return "ENVI se cerro al arrancar (¿licencia, o ya hay un ENVI abierto?)."
-            time.sleep(0.5)
+            time.sleep(_STARTUP_POLL_S)
         self.stop()
         return (f"ENVI no estuvo listo en {startup_timeout:.0f}s (no cargo la extension AtlasGeo Bridge: revisa "
                 "`atlasgeo envi status`).")
@@ -168,7 +181,7 @@ class Session:
                     if self.proc is not None:
                         self.stop()
                     return CLOSED_MSG
-            time.sleep(0.2)
+            time.sleep(_REQUEST_POLL_S)
         if self.proc is not None:
             self.stop()  # ENVI propio colgado: se reabre en la proxima llamada
             return f"ENVI excedio el timeout de {timeout:.0f}s; la sesion se reinicio (sube `timeout` si la tarea es pesada)."
@@ -194,18 +207,18 @@ SESSION = Session()
 atexit.register(SESSION.stop)
 
 
-def run_body(exe: Path, pro_name: str, body: list[str], timeout: float, gui: bool = False) -> dict[str, Any]:
+def run_body(exe: Path, body: list[str], timeout: float, gui: bool = False) -> dict[str, Any]:
     """Ejecuta `body` (una sentencia IDL por linea) en la sesion de ENVI, o headless si ENVI_PERSISTENT=0.
 
-    `gui=True` lo pone delante en la cola (mostrar capas: rapido); corre en el mismo hilo que todo lo demas."""
+    Devuelve {"lines", "elapsed_s"} o {"error"}. `gui=True` lo pone delante en la cola (mostrar capas: rapido);
+    corre en el mismo hilo que todo lo demas."""
     try:
         text = request_text(body)
     except ValueError as exc:
         return {"error": f"Pedido no valido: {exc}"}
+    name = _request_name(gui)
     if not persistent():
-        return headless.run(exe, pro_name, body, timeout)
-    if gui:
-        pro_name = "dsp_" + pro_name.split("_", 1)[1]
+        return headless.run(exe, name, text, timeout)
     t0 = time.time()
     res: list[str] | str = CLOSED_MSG
     with procs.RUN_LOCK:
@@ -213,11 +226,11 @@ def run_body(exe: Path, pro_name: str, body: list[str], timeout: float, gui: boo
             err = SESSION.ensure(exe)
             if err:
                 return {"error": err}
-            res = SESSION.request(pro_name, text, timeout)
+            res = SESSION.request(name, text, timeout)
             if res == CLOSED_MSG and attempt == 1:
-                log.warning("[envi] la sesion se cerro durante el pedido; se reabre y se reintenta una vez")
+                log.warning("la sesion se cerro durante el pedido; se reabre y se reintenta una vez")
                 continue
             break
     if isinstance(res, str):
         return {"error": res}
-    return {"lines": res, "elapsed_s": round(time.time() - t0, 1), "stderr": ""}
+    return {"lines": res, "elapsed_s": round(time.time() - t0, 1)}

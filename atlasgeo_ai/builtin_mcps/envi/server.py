@@ -82,7 +82,8 @@ async def run_envi_task(
     corre en el hilo de la ventana de ENVI: mientras dura, ENVI no responde. Se ejecutan de una en una.
     Tipos no soportados (ROI, clasificadores, DAG...) -> usa run_idl_code.
     """
-    return await asyncio.to_thread(run_task_impl, task_name, params, output_dir, overwrite, timeout, show)
+    return await asyncio.to_thread(run_task_impl, task_name, params, output_dir=output_dir, overwrite=overwrite,
+                                   timeout=timeout, show=show)
 
 
 @mcp.tool()

@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
-import uuid
+from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import results
 from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager, procs
 
+PROBE_TIMEOUT_S = 120.0
+
 _MODE_NOTE = {
-    "conectado": "AtlasGeo usa TU ventana de ENVI (extension AtlasGeo Bridge).",
-    "lanzado": "AtlasGeo abrio su propia ventana de ENVI (no habia ninguna abierta).",
-    "ninguno": "No hay sesion: la primera tarea usa tu ENVI si tiene AtlasGeo Bridge, o abre uno (~30 s).",
+    manager.MODE_CONNECTED: "AtlasGeo usa TU ventana de ENVI (extension AtlasGeo Bridge).",
+    manager.MODE_LAUNCHED: "AtlasGeo abrio su propia ventana de ENVI (no habia ninguna abierta).",
+    manager.MODE_NONE: "No hay sesion: la primera tarea usa tu ENVI si tiene AtlasGeo Bridge, o abre uno.",
 }
 
 
-def extension_info(exe) -> dict[str, Any]:
+def extension_info(exe: Path) -> dict[str, Any]:
     return bridge.extension_status(install.user_extensions_dir(install.envi_home(exe)))
 
 
@@ -41,7 +43,7 @@ def check_impl() -> dict[str, Any]:
         "session_note": _MODE_NOTE[mode],
         "bridge": bridge.state(),
         **extension_info(exe),
-        "other_instances": procs.running(procs.ENVI_PROCS, exclude=manager.SESSION._own_pids()),
+        "other_instances": procs.running(procs.ENVI_PROCS, exclude=manager.SESSION.own_pids()),
         "note": "ENVI admite una sesion por licencia. Cada pedido corre en el hilo de la ventana de ENVI: mientras "
                 "dura, la ventana no responde. Si falla al abrir, revisa la licencia en Harris License Administrator.",
     }
@@ -53,12 +55,12 @@ def open_session_impl() -> dict[str, Any]:
         return err
     with procs.RUN_LOCK:
         was = manager.SESSION.alive()
-        e = manager.SESSION.ensure(exe)
-    if e:
-        return {"error": e}
-    # Comprobacion real: el puente responde y el objeto ENVI es valido (si no, el puente lo recrea).
-    probe = manager.run_body(exe, f"req_{uuid.uuid4().hex[:10]}",
-                             ["  printf, u, 'OUT'+tab+'valid'+tab+strtrim(string(fix(obj_valid(e))),2)"], 120.0, gui=True)
+        error = manager.SESSION.ensure(exe)
+    if error:
+        return {"error": error}
+    # Comprobacion real: el puente responde y el objeto ENVI es valido.
+    probe = manager.run_body(exe, ["printf, u, 'OUT'+tab+'valid'+tab+strtrim(string(fix(obj_valid(e))),2)"],
+                             PROBE_TIMEOUT_S, gui=True)
     if "error" in probe:
         return {"status": "error", **probe}
     outs, err_msg, done = results.parse_lines(probe["lines"])
@@ -74,9 +76,9 @@ def open_session_impl() -> dict[str, Any]:
 def close_session_impl() -> dict[str, Any]:
     with procs.RUN_LOCK:
         mode = manager.SESSION.mode()
-        if mode == "conectado":
+        if mode == manager.MODE_CONNECTED:
             return {"status": "ok", "closed": False, "session_mode": mode,
                     "note": "Es tu ventana de ENVI: AtlasGeo no la cierra. Para que deje de usarla, pulsa "
                             "'AtlasGeo Bridge' en el menu de extensiones de ENVI (desconectar)."}
         closed = manager.SESSION.stop()
-    return {"status": "ok", "closed": closed, "was_open": mode == "lanzado", "session_mode": mode}
+    return {"status": "ok", "closed": closed, "was_open": mode == manager.MODE_LAUNCHED, "session_mode": mode}

@@ -22,24 +22,33 @@ SETUP_HELP = (
 RUNNER = "idlrt.exe" if os.name == "nt" else "idlrt"
 
 
-def find_exe() -> Path | None:
-    """`idlrt.exe` de la instalacion de ENVI (ENVI_IDL_EXE puede apuntar a cualquier exe de esa carpeta)."""
+def find_idl_tool(name: str) -> Path | None:
+    """Un ejecutable de IDL88/bin/bin.x86_64 de ENVI (`ENVI_IDL_EXE` > `ENVI_HOME` > Program Files; la mas nueva)."""
     explicit = os.getenv("ENVI_IDL_EXE", "").strip()
     if explicit and Path(explicit).is_file():
-        p = Path(explicit)
-        return p.with_name(RUNNER) if p.with_name(RUNNER).is_file() else p
+        candidate = Path(explicit).with_name(name)
+        if candidate.is_file():
+            return candidate
     home = os.getenv("ENVI_HOME", "").strip()
-    patterns = []
-    if home:
-        patterns.append(str(Path(home) / "IDL*" / "bin" / "bin.x86_64" / RUNNER))
-    for pf in {os.getenv("ProgramFiles", r"C:\Program Files"), os.getenv("ProgramFiles(x86)", "")}:
+    patterns = [str(Path(home) / "IDL*" / "bin" / "bin.x86_64" / name)] if home else []
+    for pf in {os.getenv("PROGRAMFILES", r"C:\Program Files"), os.getenv("PROGRAMFILES(X86)", "")}:
         if pf:
-            patterns.append(str(Path(pf) / "*" / "ENVI*" / "IDL*" / "bin" / "bin.x86_64" / RUNNER))
+            patterns.append(str(Path(pf) / "*" / "ENVI*" / "IDL*" / "bin" / "bin.x86_64" / name))
     found = sorted({p for pat in patterns for p in glob.glob(pat)}, reverse=True)
     return Path(found[0]) if found else None
 
 
+def find_exe() -> Path | None:
+    """`idlrt.exe` de la instalacion de ENVI. Si ENVI_IDL_EXE apunta a otro exe sin idlrt al lado, se usa ese."""
+    found = find_idl_tool(RUNNER)
+    if found:
+        return found
+    explicit = os.getenv("ENVI_IDL_EXE", "").strip()
+    return Path(explicit) if explicit and Path(explicit).is_file() else None
+
+
 def envi_home(exe: Path) -> Path:
+    """Carpeta de ENVI (p. ej. ENVI56): ENVI_HOME o, si no, la que contiene IDL88/bin/bin.x86_64."""
     home = os.getenv("ENVI_HOME", "").strip()
     return Path(home) if home else exe.parents[3]
 

@@ -13,6 +13,7 @@ from atlasgeo_ai.builtin_mcps.envi.core import install
 
 
 def task_dirs(exe: Path) -> list[Path]:
+    """Carpetas con .task: las de la instalacion y las extra de ENVI_TASK_DIRS (separadas por os.pathsep)."""
     home = install.envi_home(exe)
     dirs = [home / "resource" / "templates" / "tasks", home / "extensions", home / "custom_code"]
     for extra in os.getenv("ENVI_TASK_DIRS", "").split(os.pathsep):
@@ -41,12 +42,12 @@ def catalog(exe_str: str) -> dict[str, dict[str, Any]]:
                 and isinstance(params, list)
                 and all(isinstance(p, dict) and isinstance(p.get("name"), str) and "type" in p for p in params)
             ):
-                data["_file"] = str(f)
                 cat[str(data["name"]).lower()] = data
     return cat
 
 
 def short(text: Any, n: int) -> str:
+    """Texto en una linea, recortado a `n` caracteres con elipsis."""
     s = " ".join(str(text or "").split())
     return s if len(s) <= n else s[: n - 1] + "…"
 
