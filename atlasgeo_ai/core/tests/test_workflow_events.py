@@ -183,7 +183,7 @@ def test_workflow_muestra_backends_del_catalogo_sin_arrancar_el_gateway(monkeypa
     monkeypatch.setattr(ga, "read_events", lambda *a, **k: [])
     monkeypatch.setattr(ga, "_from_log", lambda *a, **k: {"backends": {}, "activity": []})
     d = ga.gateway_activity()
-    for name in ("__local__", "postgis", "metashape", "supabase", "arcgispro"):
+    for name in ("__local__", "postgis", "metashape", "supabase", "arcgispro", "envi", "rustgis"):
         assert name in d["backends"], name
     assert d["backends"]["supabase"]["status"] in ("unconfigured", "idle")
 

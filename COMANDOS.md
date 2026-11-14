@@ -59,7 +59,7 @@ atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/
 atlasgeo install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
 atlasgeo install qgis                # copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)
 atlasgeo install arcgis              # detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env
-atlasgeo install rustgis             # instala el puente opcional con rustgis-cli
+atlasgeo install rustgis             # detecta rustgis-cli y guarda RUSTGIS_CLI_PATH en .env (no instala RustGIS)
 atlasgeo install all --yes           # todo, sin preguntar
 atlasgeo install all --no-obsidian   # todo excepto Obsidian
 ```

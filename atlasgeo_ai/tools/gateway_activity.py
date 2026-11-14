@@ -227,6 +227,7 @@ _OPTIONAL_BACKENDS = {
     "arcgispro": "sin configurar (ArcGIS Pro: atlasgeo install arcgis)",
     "metashape": "sin configurar (METASHAPE_EXE)",
     "envi": "sin configurar (ENVI / IDL)",
+    "rustgis": "sin configurar (rustgis-cli: atlasgeo install rustgis o RUSTGIS_CLI_PATH)",
     "supabase": "sin configurar (token + proyecto en la vista Supabase)",
 }
 _LOCAL = "__local__"
