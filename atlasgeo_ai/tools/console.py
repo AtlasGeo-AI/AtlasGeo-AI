@@ -176,6 +176,28 @@ async def h_install_arcgis(job: "Job", p: dict[str, Any]) -> None:
         job.emit("warn", f"Ruta configurada ({res.get('python_path')}) pero 'import arcpy' falló — revisa la licencia")
 
 
+async def h_install_arcgis_addin(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.commands import arcgis_cmd
+
+    job.emit("sys", "Copiando el add-in «AtlasGeo AI Bridge» a Documentos\\ArcGIS\\AddIns\\ArcGISPro...")
+    res = await asyncio.to_thread(arcgis_cmd.install)
+    if not res.get("ok"):
+        raise SystemExit(res.get("error", "no se pudo instalar el add-in"))
+    job.emit("ok", f"Add-in instalado ({res.get('variant')}) en {res.get('installed_to')}")
+    job.emit("sys", "Abre (o reinicia) ArcGIS Pro: el puente conecta al iniciar.")
+
+
+async def h_install_envi_extension(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.commands import envi_cmd
+
+    job.emit("sys", "Copiando la extensión «AtlasGeo Bridge» a la carpeta de extensiones de ENVI...")
+    res = await asyncio.to_thread(envi_cmd.install)
+    if not res.get("ok"):
+        raise SystemExit(res.get("error", "no se pudo instalar la extensión"))
+    job.emit("ok", f"Extensión {res.get('bridge_version')} instalada en {res.get('installed_to')}")
+    job.emit("sys", "Abre (o reinicia) ENVI: en su menú de extensiones aparece «AtlasGeo Bridge (conectar/desconectar)».")
+
+
 async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
     from atlasgeo_ai.paths import graphify_dir
 
@@ -1191,6 +1213,8 @@ HANDLERS: dict[str, Any] = {
     "install-deps": h_install_deps,
     "install-qgis-plugin": h_install_qgis_plugin,
     "install-arcgis": h_install_arcgis,
+    "install-arcgis-addin": h_install_arcgis_addin,
+    "install-envi-extension": h_install_envi_extension,
     "graphify-install": h_graphify_install,
     "graphify-uninstall": h_graphify_uninstall,
     "graphify-update": h_graphify_update,
@@ -1236,6 +1260,8 @@ TITLES: dict[str, str] = {
     "install-deps": "Instalar dependencias",
     "install-qgis-plugin": "Configurar QGIS (copiar plugin)",
     "install-arcgis": "Configurar ArcGIS Pro (detectar arcpy)",
+    "install-arcgis-addin": "Instalar add-in de ArcGIS Pro",
+    "install-envi-extension": "Instalar extensión de ENVI",
     "graphify-install": "Instalar graphify",
     "graphify-uninstall": "Desinstalar graphify",
     "graphify-update": "Actualizar grafo (graphify)",

@@ -368,6 +368,16 @@ def _cmd_arcgis(args) -> None:
     }[args.action](args)
 
 
+def _cmd_envi(args) -> None:
+    from atlasgeo_ai.commands import envi_cmd
+
+    {
+        "install-extension": envi_cmd.envi_install,
+        "uninstall-extension": envi_cmd.envi_uninstall,
+        "status": envi_cmd.envi_status,
+    }[args.action](args)
+
+
 def _cmd_workspace(args) -> None:
     from atlasgeo_ai.commands import workspace_cmd
 

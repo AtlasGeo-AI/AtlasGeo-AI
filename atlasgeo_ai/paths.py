@@ -118,6 +118,12 @@ def lidar_staging_dir() -> Path:
     return Path(tempfile.gettempdir()) / "atlasgeo_lidar_staging"
 
 
+def envi_bridge_dir() -> Path:
+    """Buzon del puente con ENVI (~/.atlasgeo/envi_bridge/): la extension "AtlasGeo Bridge" anuncia aqui que ENVI
+    esta escuchando (`bridge.json` + `heartbeat`) y atiende los pedidos de `box/`. Runtime, no versionado."""
+    return user_home() / "envi_bridge"
+
+
 def workspace_dir() -> Path:
     return user_home() / "workspace"
 

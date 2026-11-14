@@ -114,6 +114,41 @@ def test_arcgis_instala_addin(monkeypatch):
     assert any("ArcGIS Pro" in n for n, _ in res.pending)
 
 
+def test_envi_detectado_instala_la_extension_en_default(monkeypatch):
+    def boom(*_a):
+        raise AssertionError("no debe preguntar en --default")
+    monkeypatch.setattr(builtins, "input", boom)
+    plan = wizard.ask_plan({**SC, "envi": True}, default=True)
+    assert "envi" in plan.selected
+    assert "envi" not in wizard.ask_plan(SC, default=True).selected       # sin ENVI no se toca nada
+
+
+def test_envi_instala_extension(monkeypatch):
+    from atlasgeo_ai.commands import envi_cmd
+
+    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": True, "installed_to": "x/atlasgeo_bridge.sav"})
+    res = wizard.Result()
+    wizard._envi(res)
+    assert res.rows[0] == ("Extensión de ENVI", "instalada", "ok")
+    assert any("AtlasGeo Bridge" in c for _n, c in res.pending)
+
+
+def test_envi_abierto_deja_la_extension_pendiente_con_su_comando(monkeypatch):
+    from atlasgeo_ai.commands import envi_cmd
+
+    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": False, "error": "archivo en uso (¿ENVI abierto?)"})
+    res = wizard.Result()
+    wizard._envi(res)
+    assert res.rows[0][2] == "warn"
+    assert any("atlasgeo envi install-extension" in c for _n, c in res.pending)
+
+
+def test_escaneo_muestra_la_extension_de_envi(capsys):
+    wizard.show_scan({**SC, "envi": True, "envi_ext": False})
+    out = capsys.readouterr().out
+    assert "Extensión de ENVI" in out and "se instalará" in out
+
+
 def test_rustgis_detectado_se_registra(monkeypatch):
     from atlasgeo_ai.tools import installer
 

@@ -76,12 +76,12 @@ Asistente de instalación por primera vez. **Todo lo que pide el usuario es opci
 2. **Clientes LLM** — cuáles están instalados y cuáles ya tienen AtlasGeo conectado.
 3. **Herramientas necesarias** — Python, uv, git, Graphify, SpatiaLite, `earthengine-api`, conversor de documentos, GPU.
 4. **Nube y servicios** — Google Earth Engine y Supabase (si ya hay sesión/proyecto).
-5. **Piezas de AtlasGeo** — perfil `~/.atlasgeo`, add-in de ArcGIS Pro.
+5. **Piezas de AtlasGeo** — perfil `~/.atlasgeo`, add-in de ArcGIS Pro, extensión de ENVI.
 
 Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica cómo) · · opcional / no aplica.
 
 **Luego:**
-- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), Metashape, Supabase y Google Earth Engine.
+- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), extensión de ENVI (**puente en vivo**), Metashape, Supabase y Google Earth Engine.
 - **Tus datos (opcional)** — clientes LLM donde inyectar AtlasGeo; PostgreSQL local; Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
 - **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE y la conexión con tus clientes LLM.
 - **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
@@ -93,7 +93,7 @@ atlasgeo init                  # asistente guiado
 atlasgeo init --default        # sin preguntas
 ```
 
-- **`--default`**: instala perfil, cerebros, clientes LLM detectados, Graphify, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in) y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
+- **`--default`**: instala perfil, cerebros, clientes LLM detectados, Graphify, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in), la extensión de ENVI y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
 - En el **Workflow** de la WebUI todos los backends (incluidos Supabase, PostGIS, Metashape y las herramientas locales) aparecen desde el inicio: los que faltan por configurar figuran como «sin configurar»; no hace falta `atlasgeo gateway start`.
 
 ### `setup`
@@ -590,6 +590,29 @@ atlasgeo arcgis uninstall-addin
 
 Con el puente activo, `load_layers_in_arcgis` carga las capas en el mapa activo de tu sesion, sin crear proyectos.
 Sin puente, escribe un `.aprx` y lo abre en Pro.
+
+## ENVI: puente en vivo
+
+```
+atlasgeo envi install-extension     # instala la extension "AtlasGeo Bridge" (.sav) en ~/.idl/envi/extensions5_6 (reinicia ENVI)
+atlasgeo envi status                # version de ENVI, extension instalada y si el puente esta activo
+atlasgeo envi uninstall-extension
+```
+
+También se instala sola en `atlasgeo init` si se detecta ENVI, y desde la WebUI (Sistema → Configuración →
+"Puentes en vivo", junto al add-in de ArcGIS Pro, con su estado: sin instalar, versión antigua, instalado, conectado).
+
+Con la extension, las tools de ENVI (`run_envi_task`, `envi_display`, `run_idl_code`...) trabajan en **tu ventana de
+ENVI abierta**, igual que el add-in de ArcGIS Pro. En el menu de extensiones de ENVI, "AtlasGeo Bridge
+(conectar/desconectar)" deja de prestarle la ventana a AtlasGeo y la vuelve a conectar. Si no hay ningun ENVI abierto,
+AtlasGeo abre uno (sin el editor IDL Workbench) y `envi_close_session` puede cerrarlo; tu ventana nunca la cierra.
+Cada pedido corre en el hilo de la ventana de ENVI: mientras dura, ENVI no responde.
+ENVI corre en modo runtime (no compila `.pro`): `run_idl_code` ejecuta una sentencia por linea (bloques en una sola
+linea: `if c then begin & a = 1 & endif`). La extension se distribuye compilada; si cambias
+`envi/bridge/atlasgeo_bridge.pro`, recompilala con `python atlasgeo_ai/builtin_mcps/envi/bridge/build.py`.
+Variables opcionales del `.env`: `ENVI_HOME`, `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`),
+`ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (sin ventana, un ENVI
+por llamada).
 
 ## Dependencias opcionales (`install extras`)
 

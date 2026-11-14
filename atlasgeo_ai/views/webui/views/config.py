@@ -48,7 +48,7 @@ def render(state: dict[str, Any]) -> str:
          _sb.mcp_card()),
         ("gee", "Google Earth Engine", "Cuenta de Google, proyecto, cliente JavaScript y repositorio del Code Editor.",
          _gee.CONNECTION_CARD),
-        ("desktop", "QGIS y ArcGIS Pro", "Plugins que conectan tus programas de escritorio con el gateway.",
+        ("desktop", "QGIS, ArcGIS Pro y ENVI", "Plugins y puentes que conectan tus programas de escritorio con el gateway.",
          _system.desktop_card()),
         ("clients", "Clientes LLM y skill de graphify", "Cómo se instala AtlasGeo y en qué clientes LLM está disponible.",
          _system.install_card() + _graphify.skill_card(state)),

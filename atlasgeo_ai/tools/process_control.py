@@ -26,7 +26,7 @@ from typing import Any, Callable
 
 # Lista cerrada: software -> ejecutables que se pueden terminar.
 KILLABLE: dict[str, tuple[str, ...]] = {
-    "envi": ("envi.exe", "envi_idl.exe", "idl.exe", "idl_opserver.exe"),
+    "envi": ("envi.exe", "envi_idl.exe", "idl.exe", "idlrt.exe", "idl_opserver.exe"),
     "qgis": ("qgis-bin.exe", "qgis-ltr-bin.exe", "qgis-bin-ltr.exe"),
     "metashape": ("metashape.exe",),
     "arcgispro": ("ArcGISPro.exe",),

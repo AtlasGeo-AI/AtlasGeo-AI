@@ -206,11 +206,12 @@ def _envi_configured() -> bool:
     exe = os.getenv("ENVI_IDL_EXE", "").strip()
     if exe and Path(exe).is_file():
         return True
+    # El servidor ejecuta idlrt.exe (el mismo que abre ENVI); los demas ejecutables sirven para detectar la instalacion.
     roots = [os.getenv("ENVI_HOME", "").strip()] if os.getenv("ENVI_HOME") else []
-    patterns = [str(Path(r) / "IDL*" / "bin" / "bin.x86_64" / "envi_idl.exe") for r in roots]
     for pf in {os.getenv("ProgramFiles", r"C:\Program Files"), os.getenv("ProgramFiles(x86)", "")}:
         if pf:
-            patterns.append(str(Path(pf) / "*" / "ENVI*" / "IDL*" / "bin" / "bin.x86_64" / "envi_idl.exe"))
+            roots.append(str(Path(pf) / "*" / "ENVI*"))
+    patterns = [str(Path(r) / "IDL*" / "bin" / "bin.x86_64" / name) for r in roots for name in ("idlrt.exe", "idl.exe", "envi_idl.exe")]
     return any(glob.glob(pat) for pat in patterns)
 
 
@@ -377,7 +378,8 @@ def get_server_registry() -> list[ServerSpec]:
                 args=(str(envi_src),),
                 cwd=_server_dir("envi"),
                 env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("envi"))},
-                description="ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en headless",
+                description="ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en tu ventana de ENVI "
+                            "(extension AtlasGeo Bridge) o en una que abre AtlasGeo",
                 entry_check=envi_src,
             )
         )
