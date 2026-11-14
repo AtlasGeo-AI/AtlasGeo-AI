@@ -171,7 +171,10 @@ def zone_bytes_estimate(input_path: str, zones: list[dict], thin_cell: float | N
                         buffer_m: float = 0.0) -> int:
     """Bytes aproximados de los puntos de las zonas (densidad media de la nube x área de las zonas; si se adelgaza,
     como mucho 1 punto por celda, 2 con `keep_top`). Con `buffer_m` incluye el margen de cada zona."""
-    import laspy
+    try:
+        import laspy
+    except ImportError:                 # extra `lidar` no instalado: la propia tool devuelve el error accionable
+        return 0
 
     with laspy.open(input_path) as f:
         h = f.header

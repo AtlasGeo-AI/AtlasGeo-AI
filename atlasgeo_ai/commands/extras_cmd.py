@@ -26,9 +26,7 @@ PACKAGE = "atlasgeo-ai"
 
 # extra -> (que desbloquea, entra en --all)
 EXTRAS: dict[str, tuple[str, bool]] = {
-    "lidar": ("LiDAR: leer .las/.laz, MDT/MDS/CHM y rasters (laspy, lazrs, numpy, rasterio, pyproj)", True),
-    "lidar-ml": ("Clasificación de suelo con machine learning (scikit-learn, scipy, laspy)", True),
-    "lidar-gpu": ("ML de LiDAR en GPU NVIDIA (xgboost, psutil)", True),
+    "lidar": ("LiDAR: nubes .las/.laz, clasificación, MDT/MDS/CHM y ML en GPU NVIDIA (laspy, lazrs, xgboost)", True),
     "lidar-pdal": ("PDAL nativo (SMRF/PMF); necesita libpdal, mejor con conda. No entra en --all", False),
     "geo": ("Scripts del LLM con geopandas, fiona, pyogrio, scipy y psycopg", True),
     "remote_sensing": ("Teledetección: búsqueda STAC (pystac-client) y rasters (rasterio)", True),

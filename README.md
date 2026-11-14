@@ -102,12 +102,18 @@ atlasgeo init            # asistente por pasos (o `atlasgeo init --default` sin 
 atlasgeo doctor          # diagnóstico de servidores, dependencias y binarios
 ```
 
-Todo lo necesario para empezar **viene incluido**: LiDAR (laspy, rasterio), machine learning (scikit-learn, xgboost), `geo` (geopandas, fiona, psycopg) y teledetección (STAC). No hay que instalar nada más.
+Viene incluido lo que usan varios servidores: rasters (rasterio), `geo` (geopandas, fiona, psycopg), machine learning (scikit-learn, scipy) y teledetección (STAC).
 
-- **GPU:** AtlasGeo detecta sola una GPU NVIDIA (RTX 3060, 5060, etc.) y entrena el ML de LiDAR en ella; sin GPU usa la CPU. No hay que configurar nada.
+**LiDAR es un extra** (no todos procesan nubes de puntos). Instálalo si lo vas a usar:
+
+```bash
+atlasgeo install extras lidar      # laspy + lazrs (.las/.laz) y xgboost (ML en GPU NVIDIA)
+```
+
+- **GPU:** con el extra `lidar`, AtlasGeo detecta sola una GPU NVIDIA (RTX 3060, 5060, etc.) y entrena el ML de LiDAR en ella; sin GPU usa la CPU. No hay que configurar nada.
 - **PDAL** (MDT calibrado y filtros SMRF/PMF/CSF): AtlasGeo busca el ejecutable `pdal` sola, en este orden: variable `ATLASGEO_PDAL_EXE`, el PATH, tu instalación de **QGIS/OSGeo4W** y conda. Si tienes QGIS, ya funciona. Si no tienes ninguno, instala QGIS o `conda install -c conda-forge pdal`.
 
-El único extra que queda es `lidar-pdal`, solo para quien quiera la API de Python de PDAL (necesita `libpdal` nativo):
+`lidar-pdal` es opcional, solo para quien quiera la API de Python de PDAL (necesita `libpdal` nativo):
 
 ```bash
 atlasgeo install extras lidar-pdal

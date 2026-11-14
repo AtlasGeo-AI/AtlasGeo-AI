@@ -74,7 +74,7 @@ def deps_error() -> str | None:
             missing.append(pip)
     if missing:
         return ("Falta instalar para la clasificación ML: " + ", ".join(missing)
-                + ". Instala el extra con: `atlasgeo install extras lidar-ml`.")
+                + ". Instala el extra con: `atlasgeo install extras lidar`.")
     return None
 
 
@@ -115,7 +115,7 @@ def gpu_status(refresh: bool = False) -> dict[str, Any]:
 
             import xgboost as xgb
         except ImportError:
-            info["reason"] = "xgboost no instalado (atlasgeo install extras lidar-gpu)"
+            info["reason"] = "xgboost no instalado (atlasgeo install extras lidar)"
         else:
             try:
                 X = np.random.default_rng(0).random((400, 4)).astype(np.float32)

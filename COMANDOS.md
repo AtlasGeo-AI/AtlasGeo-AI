@@ -599,9 +599,7 @@ y `atlasgeo doctor` muestra qué extras faltan.
 
 | Extra | Desbloquea | Sin él |
 |---|---|---|
-| `lidar` | Leer `.las`/`.laz`, MDT/MDS/CHM y rasters de LiDAR (laspy, lazrs, numpy, rasterio, pyproj) | Las tools de LiDAR devuelven «Falta instalar…» |
-| `lidar-ml` | Clasificación de suelo con machine learning (scikit-learn, scipy) | `lidar classify` (ML) y `lidar train` no están disponibles |
-| `lidar-gpu` | Entrenar y predecir en GPU NVIDIA (xgboost) | El ML corre en CPU |
+| `lidar` | Nubes `.las`/`.laz`: clasificación, MDT/MDS/CHM y ML acelerado en GPU NVIDIA (laspy, lazrs, xgboost) | Las tools de LiDAR devuelven «Falta 'laspy'…» con el comando para instalarlo |
 | `lidar-pdal` | PDAL nativo (SMRF/PMF). Necesita `libpdal`, mejor con conda | LiDAR usa laspy (más lento) |
 | `geo` | Scripts del LLM con geopandas, fiona, pyogrio, scipy, psycopg | Esos scripts fallan al importar |
 | `remote_sensing` | Búsqueda STAC (pystac-client) y rasters (rasterio) | `search_stac` y las descargas no funcionan |
@@ -651,7 +649,7 @@ Si desinstalaste sin quitar los clientes, cada cliente mostrará el MCP como fal
 
 ## LiDAR: clasificación con machine learning (`lidar`)
 
-Requiere el extra `lidar-ml` (scikit-learn + scipy + laspy): `atlasgeo install extras lidar-ml`.
+Requiere el extra `lidar` (laspy + xgboost; scikit-learn y scipy vienen de serie): `atlasgeo install extras lidar`.
 
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz

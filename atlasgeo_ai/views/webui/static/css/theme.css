@@ -614,3 +614,8 @@ body.console-open main{padding-bottom:0}
 @keyframes cp-slide{0%{left:-35%}100%{left:100%}}
 @media(max-width:860px){.console-wrap{right:8px;bottom:8px;width:calc(100vw - 16px)}}
 @media (prefers-reduced-motion:reduce){.console-progress.indet .cp-bar{animation:none;width:100%;opacity:.5}}
+
+/* LiDAR sin su extra instalado */
+.lidar-missing{margin:0 0 10px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);border-radius:10px;
+  background:color-mix(in srgb,var(--warn) 10%,transparent);color:var(--ink);font-size:var(--fs-sm)}
+.lidar-missing code{font-family:var(--mono);color:var(--warn)}

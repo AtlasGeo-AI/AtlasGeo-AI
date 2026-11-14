@@ -13,7 +13,7 @@
 #   classify --method complete                   -> con el suelo hecho, ruido/edificios/vegetación y el resto 1.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [builtin_mcps.lidar (laspy, numpy, scipy, scikit-learn)]
+# DEPENDENCIES: [builtin_mcps.lidar (extra `lidar`: laspy, xgboost; de serie: numpy, scipy, scikit-learn)]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 

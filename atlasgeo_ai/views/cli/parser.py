@@ -76,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     _ex = inst_sub.add_parser(
         "extras",
-        help="Instala dependencias opcionales (lidar, lidar-ml, lidar-gpu, lidar-pdal, geo, remote_sensing); sin argumentos las lista",
+        help="Instala dependencias opcionales (lidar, lidar-pdal, geo, remote_sensing); sin argumentos las lista",
     )
     _ex.add_argument("nombres", nargs="*", help="Extras a instalar, separados por espacio o coma (p. ej. lidar geo)")
     _ex.add_argument("--all", action="store_true", help="Todos los extras excepto lidar-pdal (necesita libpdal nativo)")

@@ -88,7 +88,7 @@ def check_gpu() -> list[Check]:
                                   text=True, timeout=10).stdout.strip().splitlines()[0]
         except (OSError, subprocess.SubprocessError, IndexError):
             pass
-        return [("ok" if has_xgb else "warn", "GPU", f"{name or 'NVIDIA'}" + ("" if has_xgb else " · falta xgboost (extra lidar-gpu)"))]
+        return [("ok" if has_xgb else "warn", "GPU", f"{name or 'NVIDIA'}" + ("" if has_xgb else " · falta xgboost (extra lidar)"))]
     return [("warn", "GPU", "sin NVIDIA: el ML de LiDAR corre en CPU")]
 
 

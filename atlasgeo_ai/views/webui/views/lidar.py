@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from typing import Any
 
@@ -118,8 +119,12 @@ def render(state: dict[str, Any]) -> str:
     options = _file_options(selected)
     empty = ("Activa un workspace para empezar" if not active
              else ("Elige una nube…" if options else "Sin nubes en este workspace: sube un .las/.laz"))
+    missing = "" if importlib.util.find_spec("laspy") else (
+        "<div class='lidar-missing'>LiDAR es un extra y no está instalado: ejecuta "
+        "<code>atlasgeo install extras lidar</code> y reinicia AtlasGeo.</div>")
     return f"""
 <div class="lidar-app">
+  {missing}
   <div class="lidar-bar">
     {_ws_select(active, selected)}
     <select id="lidar-select" class="lidar-file">
