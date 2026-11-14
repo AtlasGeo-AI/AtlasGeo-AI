@@ -145,3 +145,49 @@ def purge_stale(max_age_s: float = 3600.0) -> int:
         except OSError:
             pass
     return n
+
+
+# ------------------------------------------------------------------------------
+# Espacio en disco: se comprueba ANTES de procesar (una nube clasificada puede ocupar tanto como la original)
+# ------------------------------------------------------------------------------
+
+SPACE_MARGIN = 1.15                     # margen sobre lo estimado (cabeceras, archivo .tmp mientras se escribe)
+
+
+def _gb(n: float) -> str:
+    return f"{n / 2**30:.1f} GB"
+
+
+def ensure_space(folder: str | Path, need_bytes: float, what: str = "el resultado") -> None:
+    """OSError si en la unidad de `folder` no caben `need_bytes` (con margen). La carpeta debe existir."""
+    need = need_bytes * SPACE_MARGIN
+    free = shutil.disk_usage(str(folder)).free
+    if free < need:
+        raise OSError(f"Sin espacio en disco para {what}: hacen falta ~{_gb(need)} en {Path(folder).anchor or folder} "
+                      f"y quedan {_gb(free)}. Libera espacio o procesa menos zonas.")
+
+
+def zone_bytes_estimate(input_path: str, zones: list[dict], thin_cell: float | None = None, keep_top: bool = False,
+                        buffer_m: float = 0.0) -> int:
+    """Bytes aproximados de los puntos de las zonas (densidad media de la nube x área de las zonas; si se adelgaza,
+    como mucho 1 punto por celda, 2 con `keep_top`). Con `buffer_m` incluye el margen de cada zona."""
+    import laspy
+
+    with laspy.open(input_path) as f:
+        h = f.header
+        n, rec = int(h.point_count), int(h.point_format.size)
+        x0, y0, x1, y1 = float(h.mins[0]), float(h.mins[1]), float(h.maxs[0]), float(h.maxs[1])
+    area = max((x1 - x0) * (y1 - y0), 1.0)
+    pts = 0.0
+    for z in zones:
+        try:
+            a, b, c, d = (float(v) for v in z["bbox"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        w = min(c + buffer_m, x1) - max(a - buffer_m, x0)
+        hgt = min(d + buffer_m, y1) - max(b - buffer_m, y0)
+        if w <= 0 or hgt <= 0:
+            continue
+        full = n * (w * hgt) / area
+        pts += min(full, (w * hgt) / thin_cell ** 2 * (2 if keep_top else 1)) if thin_cell else full
+    return int(min(pts, n) * rec)

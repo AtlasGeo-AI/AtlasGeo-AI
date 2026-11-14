@@ -669,7 +669,16 @@ atlasgeo lidar classify nube.laz --device cpu          # auto (default): GPU si 
 atlasgeo lidar train oficial1.laz --name zona --replace   # reemplaza el modelo existente desde cero (default: acumula)
 atlasgeo lidar train oficial1.laz --name zona --device cpu
 atlasgeo lidar info nube.laz
+atlasgeo lidar classify nube_suelo.laz --method complete   # con el suelo hecho: ruido 7, edificios 6, vegetación 3/4/5, resto 1
+atlasgeo lidar dem nube_suelo.laz --resolution 0.5    # MDT GeoTIFF: malla TIN; huecos sin suelo en suave; fuera de cobertura sin dato
+atlasgeo lidar dem nube_suelo.laz -o mdt.tif          # --output: salida (default <nube>_dtm.tif, nunca pisa un archivo existente)
+atlasgeo lidar dem nube_suelo.laz --surface dsm       # DSM (superficie superior: techos y copas)
+atlasgeo lidar dem nube_suelo.laz --sin-relleno       # deja los planos del TIN en los huecos sin suelo
+atlasgeo lidar dem nube_suelo.laz --sin-huellas       # no alisa las huellas de edificios
 ```
+
+**Resolución del MDT:** debe ser al menos igual a la separación media de los puntos de suelo (el comando y la WebUI la
+informan). Más fina, entre punto y punto solo hay triángulos y el relieve sale facetado.
 
 En la WebUI (pestaña LiDAR) los botones de clasificar muestran el resultado en el visor ANTES de guardarlo;
 la barra "Vista previa · sin guardar" ofrece Guardar en el workspace (nunca sobrescribe), Descargar o Descartar.

@@ -275,8 +275,9 @@ function bindLidarView() {
     if (!G.current) return;
     const vis = Object.keys((lidarView.data || {}).classification_counts || {}).filter(c => !lidarView.hidden.has(Number(c)));
     if (!vis.length) return toast('No hay clases visibles', true);
-    await lidarPending(G.current, '_filtered', true);
-    startJob('lidar-filter-points', { path: G.current, keep_classifications: vis.join(','), stage: '1' });
+    const out = await lidarSavePath(G.current, '_filtered');       // directo al workspace (nombre único)
+    if (!out) return;
+    startJob('lidar-filter-points', { path: G.current, keep_classifications: vis.join(','), output_path: out });
   });
 
   bindLidarStage();
@@ -391,6 +392,7 @@ function lidarProcess(list) {
     method: 'ground-auto', params: JSON.stringify(G.auto.best), resolution: lidarRes(),
     mdt: '0', dsm: '0', keep_top: '1',                 // solo clasifica; MDT/DSM/CHM se piden después (paso 4)
     full: ($('#lidar-opt-full') || {}).checked ? '1' : '0',
+    complete: (($('#lidar-opt-complete') || { checked: true }).checked) ? '1' : '0',   // ruido, edificios y vegetación
   });
 }
 
@@ -552,6 +554,7 @@ async function lidarRunJob(btn) {
   }
   const raster = btn.dataset.lidarJob === 'lidar-generate-dem' || btn.dataset.lidarJob === 'lidar-chm';
   if (raster && !(($('#lidar-prod-clean') || {}).checked)) params.clean = '0';       // por defecto se alisan las huellas de edificios
+  if (raster && !(($('#lidar-prod-fill') || { checked: true }).checked)) params.fill_gaps = '0';   // por defecto, huecos en suave
   { const cs = (($('#lidar-clean-slope') || {}).value || '').trim(); if (raster && cs) params.clean_slope = cs; }   // pendiente máx. donde se corrige
   if (raster && (($('#lidar-prod-tiled') || {}).checked)) {      // opcional: menos RAM, con diferencias mínimas en los bordes
     params.tiled = '1';
@@ -1055,9 +1058,15 @@ async function lidarZonesRun(list, extra) {
   list.forEach(z => { z.status = 'pendiente'; });
   G.runNames = new Set(list.map(z => z.name)); G.zoneDone = 0; lidarZoneMsg('');
   if (extra && extra.method === 'ground-auto') { G.autoBusy = true; lidarAutoReport('0% · Iniciando el procesamiento por zonas…'); }
-  await lidarPending(src, extra && extra.method === 'ground-auto' ? '_suelo_zonas' : '_zonas_ml', true);
+  // directo al workspace: la primera corrida crea un archivo con nombre único; las siguientes sobre la misma nube
+  // ACUMULAN en ese mismo archivo (las zonas ya hechas se conservan). Un resultado antiguo en la vista previa también sirve.
+  const prev = G.resultOf.get(src);
+  const out = prev && /\.(las|laz)$/i.test(prev) ? prev
+    : await lidarSavePath(src, extra && extra.method === 'ground-auto' ? '_suelo_zonas' : '_zonas_ml');
+  if (!out) { list.forEach(z => { z.status = 'pendiente'; }); G.runNames = new Set(); lidarRenderZones(); return; }
+  G.pendingOut = out;
   const res = await startJob('lidar-classify-zones', {
-    path: src, stage: '1', model: ($('#lidar-model') || {}).value || 'auto', device: lidarDevice(),
+    path: src, output_path: out, model: ($('#lidar-model') || {}).value || 'auto', device: lidarDevice(),
     zones: JSON.stringify(list.map(z => ({ name: z.name, bbox: z.bbox }))), ...(extra || {}),
   });
   if (!res) { G.runNames = new Set(); return; }
@@ -1076,20 +1085,22 @@ function bindLidarZones() {
     if (G.zoneRunning) return toast('Detén el proceso antes de reiniciar', true);
     const src = lidarSource(), res = G.resultOf.get(src);
     try {
-      if (res) { await lidarPost('/api/lidar/discard', { path: res }); G.cache.delete(res); }
+      // solo se borra lo que está en la vista previa; lo guardado en el workspace se conserva (la próxima corrida crea otro)
+      if (res && lidarIsStaged(res)) { await lidarPost('/api/lidar/discard', { path: res }); G.cache.delete(res); }
       const pr = G.products;
       if (pr) {
         for (const other of [pr.cloud, pr.mdt, pr.dsm]) {
-          if (other && other !== res) { try { await lidarPost('/api/lidar/discard', { path: other }); } catch (e) { /* no existía */ } }
+          if (other && other !== res && lidarIsStaged(other)) { try { await lidarPost('/api/lidar/discard', { path: other }); } catch (e) { /* no existía */ } }
         }
         G.products = null; lidarRenderProducts();
       }
     } catch (e) { return toast(e.message, true); }
+    if (res && !lidarIsStaged(res)) toast('El resultado anterior queda guardado en el workspace: ' + basename(res));
     G.resultOf.delete(src); G.zoneDone = 0;
     lidarZonesOf(src).forEach(z => { z.status = 'pendiente'; });
     lidarZoneMsg('');
     await lidarSelect(src, true);
-    toast('Resultado descartado: zonas pendientes');
+    if (!res || lidarIsStaged(res)) toast('Resultado descartado: zonas pendientes');
   });
   on('#lidar-zone-all',() => { const l = lidarZonesNow(), all = l.length && l.every(z => z.sel); l.forEach(z => { z.sel = !all; }); lidarRenderZones(); });
   on('#lidar-zone-run', () => lidarProcess(lidarZonesNow().filter(z => z.sel)));

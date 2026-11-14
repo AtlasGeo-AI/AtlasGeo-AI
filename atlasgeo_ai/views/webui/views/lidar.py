@@ -23,13 +23,13 @@ from atlasgeo_ai.views.webui.helpers import esc
 from atlasgeo_ai.views.webui.registry import view
 
 # (etiqueta, tipo de job, params, sufijo del archivo que produce, glifo)
-# stage=1: el resultado va a la vista previa (no al workspace); en el visor el usuario
-# elige Guardar / Descargar / Descartar.
+# save=1: el resultado se guarda DIRECTAMENTE en el workspace (nombre único, nunca sobrescribe), no en la carpeta
+# temporal del sistema; antes de procesar se comprueba que haya espacio en disco.
 # Clasificación de toda la nube sin zonas (Avanzado). El suelo se clasifica en el paso «Método» (Calibrado o ML).
 _CLASSIFY = [
-    ("ML auto", "lidar-classify-ml", {"stage": "1"}, "_ml",
+    ("ML auto", "lidar-classify-ml", {"save": "1"}, "_ml",
      '<circle cx="6" cy="7" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="14" cy="12" r="2"/><circle cx="20" cy="12" r="1.4"/><path d="M8 7l4 4M8 17l4-4M16 12h2.6"/>'),
-    ("Ruido", "lidar-classify-noise", {"stage": "1"}, "_sinruido",
+    ("Ruido", "lidar-classify-noise", {"save": "1"}, "_sinruido",
      '<circle cx="6" cy="16" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="18" cy="17" r="1.4"/><circle cx="15" cy="5" r="1.4"/><path d="M4 20h16"/>'),
 ]
 # Productos: se generan de la nube YA clasificada (por Calibrado o por ML), sea cual sea el método. save=1: se guardan
@@ -190,6 +190,9 @@ def render(state: dict[str, Any]) -> str:
         <div class="lopt">
           <label title="Desmarcado (recomendado): la nube se adelgaza (rápido, poca RAM) conservando el punto más bajo y el más alto de cada celda. Marcado: se clasifican TODOS los puntos de cada zona (lento; en zonas muy densas puede agotar la RAM)"><input type="checkbox" id="lidar-opt-full"> Nube completa (lento)</label>
         </div>
+        <div class="lopt">
+          <label title="Después del suelo clasifica el resto según el estándar ASPRS: ruido bajo el terreno (7), edificios (6: techos lisos, planos y de un solo retorno a más de 2.5 m), vegetación baja/media/alta (3/4/5: de 0.3 a 2 m, de 2 a 5 m y más de 5 m sobre el suelo) y lo demás sin clasificar (1). Edificios es una aproximación geométrica: revísala"><input type="checkbox" id="lidar-opt-complete" checked> Completar clases (vegetación, edificios, ruido)</label>
+        </div>
       </div>
 
       <div data-method-panel="ml" hidden>
@@ -229,6 +232,9 @@ def render(state: dict[str, Any]) -> str:
       <div class="lopt">
         <label title="Donde había edificios u otros objetos el MDT queda con mesetas y escalones. Solo en zonas bajas (no en cerros ni pies de cerro). Se detectan esos huecos y se rellenan interpolando desde el terreno vecino (plano si los vecinos son planos, rampa pareja si un lado está más alto) y se corrigen solo los puntos anómalos del borde. El resto del MDT no se toca"><input type="checkbox" id="lidar-prod-clean" checked> Alisar huellas de edificios (MDT)</label>
         <input id="lidar-clean-slope" placeholder="pendiente máx. ° (8)" title="Solo se corrige donde el terreno de alrededor tiene menos pendiente que esto (zonas bajas). Los cerros y sus pies quedan intactos. Bájalo (p. ej. 5) si aún se toca un pie de cerro; súbelo si no se corrigen casas en una ladera suave">
+      </div>
+      <div class="lopt">
+        <label title="Donde no hay puntos de suelo (vegetación densa, edificios, agua) la malla une puntos lejanos con triángulos PLANOS: quedan facetas que estropean el relieve y las curvas de nivel. Marcado: esos huecos se rellenan con una superficie suave que continúa la pendiente del terreno medido, y lo que queda fuera de la cobertura del vuelo queda sin dato. El terreno medido no cambia"><input type="checkbox" id="lidar-prod-fill" checked> Rellenar huecos sin suelo (suave)</label>
       </div>
       <div class="lopt">
         <label title="Por defecto el producto se calcula con TODA la nube a la vez (resultado más fiel). Por teselas lee y calcula de a una: usa mucho menos RAM, útil si el equipo se satura o se congela, pero pueden aparecer diferencias mínimas en los bordes entre teselas"><input type="checkbox" id="lidar-prod-tiled"> Generar por teselas (poca RAM)</label>

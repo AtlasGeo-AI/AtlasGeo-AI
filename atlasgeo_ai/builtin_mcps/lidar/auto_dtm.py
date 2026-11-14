@@ -602,14 +602,15 @@ def _in_ground_set(las, gx: np.ndarray, gy: np.ndarray, gz: np.ndarray) -> np.nd
 
 def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus: bool = True, consensus_tol: float = 0.3,
                          progress: Progress = _noop, adaptive: bool = True, products: ZoneProducts | None = None,
-                         membership: bool = False):
+                         membership: bool = False, complete: bool = False):
     """Devuelve `f(las, nombre, núcleo) -> (clases, info)` para `ml_classify.classify_zones(zone_classifier=...)`.
 
     Por zona: adelgaza (punto más bajo por celda) -> [si el terreno de la zona es de otro tipo que el de la calibración,
     calibra su propia configuración una vez por tipo] -> filtro de suelo (PDAL) -> limpia picos -> contraste con el otro
     método (consenso) -> superficie del suelo en rejilla -> a TODOS los puntos de la zona les asigna clase 2 (suelo) si están
     a <= tolerancia de esa superficie, y el resto pasa de suelo (2) a sin clasificar. Las clases que ya traía la nube
-    (vegetación, edificios...) se respetan. Con `products`, además genera el MDT (y DSM) de la zona con el MISMO suelo limpio."""
+    (vegetación, edificios...) se respetan. Con `complete`, en la MISMA zona (RAM acotada a la zona) se completan las demás
+    clases: ruido 7, edificios 6, vegetación 3/4/5 y el resto 1 (`complete_classes.classify_arrays`). Con `products`, además genera el MDT (y DSM) de la zona con el MISMO suelo limpio."""
     thin = thin_cell_for(resolution)
     prof0 = cfg.get("_profile")
     key0 = (prof0["label"], bool(prof0["objects_dense"])) if prof0 else None
@@ -671,7 +672,12 @@ def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus
                 s_at = ndimage.map_coordinates(surf, [(x - x0) / cell - 0.5, (y - y0) / cell - 0.5], order=1, mode="nearest")
                 ground = np.abs(z - s_at) <= tol
             old = np.asarray(las.classification)
-            new = np.where(ground, 2, np.where(old == 2, 1, old)).astype(old.dtype)
+            new = np.where(ground, 2, np.where((old == 2) | (old == 0), 1, old)).astype(old.dtype)   # 0 «nunca clasificado» -> 1
+            if complete:
+                from atlasgeo_ai.builtin_mcps.lidar import complete_classes
+                full = complete_classes.classify_arrays(x, y, z, new, complete_classes.multi_returns(las))
+                if full is not None:
+                    new = full.astype(old.dtype)
             if products is not None:
                 try:
                     products.add(name, zbox, las, (gx, gy, gz), tmp, progress)

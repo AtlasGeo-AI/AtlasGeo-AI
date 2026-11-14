@@ -9,6 +9,8 @@
 #   train <nubes clasificadas...> --name <modelo>  -> entrena un modelo ML supervisado.
 #   models                                       -> lista los modelos guardados.
 #   info <nube>                                  -> puntos, CRS y clases.
+#   dem <nube> [--resolution m] [--sin-relleno]  -> MDT/DSM GeoTIFF (huecos sin suelo en suave).
+#   classify --method complete                   -> con el suelo hecho, ruido/edificios/vegetación y el resto 1.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "reportes formateados"}
 # DEPENDENCIES: [builtin_mcps.lidar (laspy, numpy, scipy, scikit-learn)]
@@ -22,7 +24,7 @@ from typing import Any
 
 from atlasgeo_ai.views.cli import ux
 
-_SUFFIX = {"ml": "_ml", "ground": "_ground", "noise": "_sinruido", "vegetation": "_veg"}
+_SUFFIX = {"ml": "_ml", "ground": "_ground", "noise": "_sinruido", "vegetation": "_veg", "complete": "_clases"}
 
 
 def _fail(msg: str) -> None:
@@ -67,6 +69,10 @@ def lidar_classify(args) -> None:
             save_model=args.save_model or "", only_unclassified=args.only_unclassified, device=args.device,
             progress=lambda m: m and print(ux.dim(f"  {m}")),
         )
+    elif method == "complete":
+        from atlasgeo_ai.builtin_mcps.lidar import complete_classes
+
+        rep = complete_classes.complete_classes(str(src), out)
     else:
         from atlasgeo_ai.builtin_mcps.lidar import server as lidar
 
@@ -76,7 +82,9 @@ def lidar_classify(args) -> None:
     if "error" in rep:
         _fail(rep["error"])
     print(ux.ok(f"Listo -> {rep['output_path']}"))
-    if "class_counts" in rep:
+    if method == "complete":
+        _print_classes(rep)
+    elif "class_counts" in rep:
         _print_classes(rep)
         pr = rep["params"]
         print(ux.dim(f"  parámetros estimados: celda {pr['cell_m']} m · pendiente {pr['slope_tan']} · tolerancia suelo {pr['ground_tol_m']} m"))
@@ -119,6 +127,37 @@ def lidar_models(_args) -> None:
     for m in models:
         f1 = f"F1 {m['macro_f1']}" if m.get("macro_f1") else ""
         print(f"  {ux.bold(m['name']):<24} {m.get('created') or ''}  clases {m.get('classes')}  {f1}")
+    print()
+
+
+def lidar_dem(args) -> None:
+    from atlasgeo_ai.builtin_mcps.lidar.server import _generate_dem_impl
+    from atlasgeo_ai.tools import lidar_stage
+
+    src = Path(args.input)
+    if not src.is_file():
+        _fail(f"No existe: {src}")
+    if not args.resolution > 0:
+        _fail("--resolution debe ser > 0")
+    out = args.output or lidar_stage.workspace_path(str(src), f"_{args.surface}", ".tif")
+    if Path(out).exists():                          # REGLA 3.2: nunca sobrescribir
+        _fail(f"Ya existe {out}; elige otra ruta con -o.")
+    print(ux.rule(f"LiDAR · {args.surface.upper()} a {args.resolution:g} m"))
+    print(ux.dim(f"  {src}  ->  {out}"))
+    rep = _generate_dem_impl(str(src), out, args.resolution, args.surface, None,
+                             clean_objects=not args.sin_huellas, fill_gaps=not args.sin_relleno)
+    if "error" in rep:
+        _fail(rep["error"])
+    print(ux.ok(f"Listo -> {rep['output_path']}  (elevación {rep['elevation_min']}..{rep['elevation_max']} m)"))
+    gaps = rep.get("gaps") or {}
+    if gaps.get("holes"):
+        print(ux.dim(f"  huecos sin suelo rellenados en suave: {gaps['holes']} ({gaps['filled_pct']} % del MDT)"
+                     + (f" · fuera de cobertura sin dato: {gaps['outside_pct']} %" if gaps.get("outside_pct") else "")))
+    sp = rep.get("ground_spacing_m")
+    if sp:
+        print(ux.dim(f"  separación media de los puntos de suelo: {sp:.2f} m"))
+        if args.resolution < sp:
+            print(ux.warn(f"  La resolución es más fina que la separación del suelo: se verán facetas. Usa al menos {sp:.1f} m."))
     print()
 
 

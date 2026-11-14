@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
 import threading
 import platform
 import shutil
 import sys
+import tempfile
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -398,15 +400,36 @@ def _lidar_output_path(input_path: str, suffix: str) -> str:
     return str(src.with_name(f"{src.stem}{suffix}{src.suffix or '.las'}"))
 
 
-def _lidar_out(p: dict[str, Any], input_path: str, suffix: str) -> str:
-    """Salida de un Job LiDAR: la explícita, o (stage=1, lo que usa la WebUI) el área de vista previa
-    para ver el resultado ANTES de guardarlo en el workspace, o junto al original (CLI/LLM)."""
+def _lidar_out(p: dict[str, Any], input_path: str, suffix: str, need_bytes: float | None = None) -> str:
+    """Salida de un Job LiDAR: la explícita (la WebUI guarda directo en el workspace), o (stage=1) el área de vista
+    previa, o junto al original (CLI/LLM). Antes de procesar comprueba que quepa: por defecto, tanto como la entrada
+    (una nube clasificada tiene los mismos puntos); `need_bytes=0` omite la comprobación."""
     explicit = (p.get("output_path") or "").strip()
     if explicit:
-        return explicit
-    if str(p.get("stage") or "").strip().lower() in ("1", "true", "yes", "on"):
-        return lidar_stage.stage_path(input_path, suffix)
-    return _lidar_output_path(input_path, suffix)
+        out = explicit
+    elif str(p.get("stage") or "").strip().lower() in ("1", "true", "yes", "on"):
+        out = lidar_stage.stage_path(input_path, suffix)
+    else:
+        out = _lidar_output_path(input_path, suffix)
+    need = need_bytes if need_bytes is not None else (os.path.getsize(input_path) if os.path.isfile(input_path) else 0)
+    if need:
+        _lidar_check_space(out, need)
+    return out
+
+
+def _lidar_check_space(out: str, need_bytes: float, what: str = "la nube clasificada") -> None:
+    folder = Path(out).parent
+    if not folder.is_dir():
+        return
+    try:
+        lidar_stage.ensure_space(folder, need_bytes, what)
+    except OSError as exc:
+        raise SystemExit(str(exc)) from None
+
+
+def _round_up(v: float, step: float = 0.1) -> float:
+    """Redondea hacia arriba a `step` (resolución sugerida, p. ej. 0.32 -> 0.4)."""
+    return round(math.ceil(v / step - 1e-9) * step, 2)
 
 
 def _lidar_stage_on(p: dict[str, Any]) -> bool:
@@ -610,7 +633,7 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
             thin_cell = auto_dtm.thin_cell_for(res_m)
             keep_top = want_dsm or str(p.get("keep_top") or "0").strip().lower() in ("1", "true", "yes", "on")
         if want_mdt or want_dsm:
-            base_out = _lidar_out(p, input_path, "_suelo_zonas")
+            base_out = _lidar_out(p, input_path, "_suelo_zonas", need_bytes=0)
             mdt_path = (lidar_stage.stage_path(input_path, "_mdt", ".tif") if _lidar_stage_on(p)
                         else str(Path(input_path).with_suffix("")) + "_mdt.tif") if want_mdt else None
             dsm_path = (lidar_stage.stage_path(input_path, "_dsm", ".tif") if _lidar_stage_on(p)
@@ -618,9 +641,22 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
             products = auto_dtm.ZoneProducts(str(Path(base_out).with_name(Path(base_out).stem + "_zonas")), mdt_path, dsm_path,
                                              res_m, auto_dtm.grid_origin(input_path, res_m),
                                              float(p.get("smooth") or 0.7), int(float(p.get("fill_cells") or 3)))
+        complete = _lidar_flag(p.get("complete") if p.get("complete") is not None else "1")
+        if complete:
+            job.emit("sys", "En cada zona, tras el suelo se completan las clases: ruido (7), edificios (6), vegetación "
+                            "baja/media/alta (3/4/5) y el resto sin clasificar (1). Edificios es una aproximación geométrica: revísala")
         zone_classifier = auto_dtm.make_zone_classifier(cfg, res_m, progress=_lidar_progress(job), products=products,
-                                                        membership=bool(thin_cell))
-    output_path = _lidar_out(p, input_path, "_suelo_zonas" if ground_auto else "_zonas_ml")
+                                                        membership=bool(thin_cell), complete=complete)
+    output_path = _lidar_out(p, input_path, "_suelo_zonas" if ground_auto else "_zonas_ml", need_bytes=0)
+    # espacio ANTES de procesar: la salida (lo que ya tenía + las zonas nuevas, se reescribe en un .tmp) y los recortes
+    # temporales de cada zona (con su margen) en la carpeta temporal del sistema
+    est = await asyncio.to_thread(lidar_stage.zone_bytes_estimate, input_path, zones, thin_cell, keep_top)
+    prev = os.path.getsize(output_path) if os.path.isfile(output_path) else 0
+    _lidar_check_space(output_path, prev + est)
+    _lidar_check_space(os.path.join(tempfile.gettempdir(), "x"),
+                       await asyncio.to_thread(lidar_stage.zone_bytes_estimate, input_path, zones, thin_cell, keep_top,
+                                               float(p.get("buffer_m") or 15.0)),
+                       "los recortes temporales de las zonas")
     job.emit("sys", f"{len(zones)} zona(s) de {Path(input_path).name}: se procesan una a una "
                     + (f"(suelo con la calibración: {cfg.get('name')}; MDT{' y DSM' if want_dsm else ''} por zona)" if ground_auto else (f"(modelo guardado: {model})" if model not in ("", "auto")
                                                                   else "(modelo: AUTO — sin modelo guardado: se entrena en cada zona con pseudo-etiquetas; no es tu modelo entrenado)")))
@@ -774,16 +810,20 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
         clean_slope = float(p.get("clean_slope") or 8.0)
     except ValueError:
         clean_slope = 8.0
+    fill = str(p.get("fill_gaps") if p.get("fill_gaps") is not None else "1").strip().lower() not in ("0", "false", "no", "off")
+    if surface == "dtm" and fill:
+        job.emit("sys", "Los huecos sin suelo se rellenan con una superficie suave (no con planos del TIN) y lo que queda fuera "
+                        "de la cobertura del vuelo queda sin dato (desactívalo con «Rellenar huecos» si no lo quieres)")
     if _lidar_flag(p.get("tiled")):
         tile_m = float(p.get("tile_size") or 500)
         job.emit("sys", f"Modo POR TESELAS ({tile_m:g} m): usa menos RAM, pero pueden aparecer diferencias mínimas en los bordes de las teselas")
         rep = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, output_path, resolution, surface, classes, tile_m,
-                                      _lidar_progress(job), clean, clean_slope)
+                                      _lidar_progress(job), clean, clean_slope, fill)
         for w in rep.get("tiles_skipped") or []:
             job.emit("warn", f"Tesela omitida ({w})")
     else:
         rep = await asyncio.to_thread(lambda: _generate_dem_impl(input_path, output_path, resolution, surface, classes, clean_objects=clean,
-                                                                  clean_max_slope=clean_slope))
+                                                                  clean_max_slope=clean_slope, fill_gaps=fill))
     if "error" in rep:
         raise SystemExit(rep["error"])
     method = {"tin-pdal": "malla TIN (PDAL)", "tin-pdal-tiles": "malla TIN (PDAL) por teselas",
@@ -793,6 +833,17 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
         job.emit("out", f"Huellas corregidas: {tr['objects']} objeto(s) · {tr.get('changed_pct', tr['filled_pct'])} % del MDT modificado (el resto no se toca)"
                         + (f" · {tr['skipped_hills']} hueco(s) en cerro/pie de cerro sin tocar" if tr.get("skipped_hills") else "")
                         + (f" · {tr['skipped_large']} hueco(s) enormes sin tocar" if tr.get("skipped_large") else ""))
+    gaps = rep.get("gaps") or {}
+    if gaps.get("holes"):
+        job.emit("out", f"Huecos sin suelo rellenados en suave: {gaps['holes']} ({gaps['filled_pct']} % del MDT, el mayor "
+                        f"{gaps['largest_m2']:,} m²)" + (f" · fuera de cobertura, sin dato: {gaps['outside_pct']} %"
+                                                          if gaps.get("outside_pct") else ""))
+    spacing = rep.get("ground_spacing_m")
+    if spacing:
+        job.emit("out", f"Separación media de los puntos de suelo: {spacing:.2f} m")
+        if resolution < spacing:
+            job.emit("warn", f"La resolución {resolution:g} m es más fina que la separación de los puntos de suelo ({spacing:.2f} m): "
+                             f"entre punto y punto solo hay triángulos y se verán facetas. Usa al menos {_round_up(spacing):g} m.")
     job.emit(
         "ok",
         f"{rep['surface'].upper()} generado ({method}) -> {rep['output_path']} "

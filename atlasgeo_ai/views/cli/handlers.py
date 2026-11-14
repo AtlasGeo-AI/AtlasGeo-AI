@@ -391,6 +391,7 @@ def _cmd_lidar(args) -> None:
         "train": lidar_cmd.lidar_train,
         "models": lidar_cmd.lidar_models,
         "info": lidar_cmd.lidar_info,
+        "dem": lidar_cmd.lidar_dem,
     }[args.action](args)
 
 

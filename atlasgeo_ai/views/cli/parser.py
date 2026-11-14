@@ -375,7 +375,8 @@ def build_parser() -> argparse.ArgumentParser:
     ld_c = ld_sub.add_parser("classify", help="Clasifica una nube (ML auto-entrenado por defecto; escribe un LAS/LAZ nuevo)")
     ld_c.add_argument("input", help="Nube .las/.laz")
     ld_c.add_argument("-o", "--output", default="", help="Salida (default: <nube>_ml.las junto al original)")
-    ld_c.add_argument("--method", choices=["ml", "ground", "noise", "vegetation"], default="ml")
+    ld_c.add_argument("--method", choices=["ml", "ground", "noise", "vegetation", "complete"], default="ml",
+                      help="complete: con el suelo ya clasificado, añade ruido (7), edificios (6), vegetación (3/4/5) y el resto 1")
     ld_c.add_argument("--model", default="auto", help="'auto' (aprende de la propia nube) o el nombre de un modelo guardado")
     ld_c.add_argument("--save-model", default="", help="Guarda el modelo auto-entrenado con este nombre para reutilizarlo en otras hojas")
     ld_c.add_argument("--min-building-height", type=float, default=2.5, help="Altura mínima de un edificio en m (default 2.5)")
@@ -391,6 +392,13 @@ def build_parser() -> argparse.ArgumentParser:
     ld_sub.add_parser("models", help="Lista los modelos ML guardados y el dispositivo (GPU/CPU) disponible")
     ld_i = ld_sub.add_parser("info", help="Puntos, CRS y clases de una nube")
     ld_i.add_argument("input")
+    ld_d = ld_sub.add_parser("dem", help="MDT (o DSM) GeoTIFF de una nube con el suelo clasificado (malla TIN con huecos en suave)")
+    ld_d.add_argument("input", help="Nube .las/.laz con suelo (clase 2)")
+    ld_d.add_argument("-o", "--output", default="", help="Salida .tif (default: <nube>_dtm.tif junto a la nube, sin pisar nada)")
+    ld_d.add_argument("--resolution", type=float, default=1.0, help="Tamaño de celda en m (default 1.0)")
+    ld_d.add_argument("--surface", choices=["dtm", "dsm"], default="dtm")
+    ld_d.add_argument("--sin-relleno", action="store_true", help="No rellenar en suave los huecos sin suelo (deja los planos del TIN)")
+    ld_d.add_argument("--sin-huellas", action="store_true", help="No alisar las huellas de edificios")
 
     gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
