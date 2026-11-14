@@ -1,5 +1,5 @@
 # ==============================================================================
-# SCRIPT_ID: lidar_complete_classes
+# SCRIPT_ID: lidar_classify_complete
 # DESCRIPTION: Completa la clasificación ASPRS de una nube que ya tiene el suelo (clase 2): ruido (7, puntos bajo el
 #   suelo), edificios (6, techos: superficies lisas, planas y de un solo retorno a más de 2.5 m sobre el suelo), vegetación
 #   baja/media/alta (3/4/5 por altura sobre el suelo, desde 0.3 m) y el resto sin clasificar (1, nunca 0). Solo toca puntos 0/1:

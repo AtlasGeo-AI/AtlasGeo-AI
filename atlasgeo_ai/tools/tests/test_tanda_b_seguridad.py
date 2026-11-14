@@ -207,29 +207,29 @@ def test_import_brain_rechaza_zip_slip(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def ml(tmp_path, monkeypatch):
-    ml_classify = pytest.importorskip("atlasgeo_ai.builtin_mcps.lidar.ml_classify")
+    models = pytest.importorskip("atlasgeo_ai.builtin_mcps.lidar.classify.ml.models")
     d = tmp_path / "models"
     d.mkdir()
-    monkeypatch.setattr(ml_classify, "models_dir", lambda: d)
-    return ml_classify, d
+    monkeypatch.setattr(models, "models_dir", lambda: d)
+    return models, d
 
 
 def test_model_file_rechaza_ruta_fuera_de_models_dir(ml, tmp_path):
-    ml_classify, d = ml
+    models, d = ml
     evil = tmp_path / "evil.joblib"
     evil.write_bytes(b"x")
     with pytest.raises(ValueError):
-        ml_classify._model_file(str(evil))
-    assert ml_classify._model_file("zona").parent == d.resolve()
+        models._model_file(str(evil))
+    assert models._model_file("zona").parent == d.resolve()
     inside = d / "ok.joblib"
     inside.write_bytes(b"x")
-    assert ml_classify._model_file(str(inside)) == inside.resolve()
+    assert models._model_file(str(inside)) == inside.resolve()
 
 
 def test_list_models_usa_sidecar_sin_cargar_el_pickle(ml, monkeypatch):
     import json
 
-    ml_classify, d = ml
+    models, d = ml
     (d / "zona.joblib").write_bytes(b"no-es-un-pickle-valido")
     (d / "zona.meta.json").write_text(
         json.dumps({"created": "2026-01-01", "classes": [2, 5], "metrics": {"macro_f1": 0.9}, "n_train": 10}),
@@ -238,7 +238,7 @@ def test_list_models_usa_sidecar_sin_cargar_el_pickle(ml, monkeypatch):
     import joblib
 
     monkeypatch.setattr(joblib, "load", lambda *a, **k: pytest.fail("no debe cargar el bundle"))
-    models = ml_classify.list_models()
+    models = models.list_models()
     assert models[0]["name"] == "zona" and models[0]["macro_f1"] == 0.9 and "error" not in models[0]
 
 

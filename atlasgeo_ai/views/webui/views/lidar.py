@@ -5,7 +5,7 @@
 #   clasificar (ML, ruido, vegetación; el suelo va por el flujo calibrado) y generar productos (MDT,
 #   DSM, CHM, vegetación; densidad e info en Avanzado). Cada botón lanza un Job determinista (sin LLM) via
 #   atlasgeo_ai/tools/console.py (h_lidar_*); la lógica vive en
-#   builtin_mcps/lidar/server.py. La interacción está en static/js/lidar3d.js.
+#   los subpaquetes de builtin_mcps/lidar/. La interacción está en static/js/lidar3d.js.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.helpers, registry]
@@ -18,7 +18,7 @@ import importlib.util
 import json
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.lidar import pdal_cli
+from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.tools.lidar_files import scan_lidar_files
 from atlasgeo_ai.views.webui.helpers import esc
 from atlasgeo_ai.views.webui.registry import view

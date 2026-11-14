@@ -4,7 +4,7 @@
 #   (techo plano, un retorno), árboles (rugosos, varios retornos), arbustos y un
 #   punto bajo: 6, 3/4/5, 7 y nada en 0. Sin red ni PDAL.
 # INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de complete_classes.complete_classes"}
+# OUTPUTS: {"asserts": "cobertura de classify.complete"}
 # DEPENDENCIES: [pytest, numpy, scipy, laspy]
 # EPSG_TARGET: 32718 (sintetico)
 # ==============================================================================
@@ -17,8 +17,9 @@ import pytest
 laspy = pytest.importorskip("laspy")
 pytest.importorskip("scipy")
 
-from atlasgeo_ai.builtin_mcps.lidar import complete_classes as cc  # noqa: E402
-
+from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.zone_classifier import make_zone_classifier  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.complete import classify_arrays, complete_classes, max_points_for_ram, multi_returns  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.tests.support import patch_lidar  # noqa: E402
 
 def _cloud(path):
     rng = np.random.default_rng(3)
@@ -57,7 +58,7 @@ def _cloud(path):
 def test_clases_completas(tmp_path):
     src, out = tmp_path / "n.las", tmp_path / "o.las"
     total = _cloud(src)
-    rep = cc.complete_classes(str(src), str(out))
+    rep = complete_classes(str(src), str(out))
     assert "error" not in rep, rep
     got = laspy.read(str(out))
     c = np.asarray(got.classification)
@@ -78,46 +79,43 @@ def test_clases_completas(tmp_path):
 def test_errores(tmp_path):
     src = tmp_path / "n.las"
     _cloud(src)
-    assert "error" in cc.complete_classes(str(src), str(src))
-    assert "error" in cc.complete_classes(str(src), str(tmp_path / "o.las"), veg_low=5, veg_high=2)
-    assert "error" in cc.complete_classes(str(src), str(tmp_path / "o.las"), veg_min=3)
+    assert "error" in complete_classes(str(src), str(src))
+    assert "error" in complete_classes(str(src), str(tmp_path / "o.las"), veg_low=5, veg_high=2)
+    assert "error" in complete_classes(str(src), str(tmp_path / "o.las"), veg_min=3)
 
 
 def test_por_arreglos_igual_que_por_archivo(tmp_path):
     """La misma función sirve por zona (arreglos): mismo resultado que la nube entera."""
     src, out = tmp_path / "n.las", tmp_path / "o.las"
     _cloud(src)
-    cc.complete_classes(str(src), str(out))
+    complete_classes(str(src), str(out))
     las = laspy.read(str(src))
-    arr = cc.classify_arrays(las.x, las.y, las.z, las.classification, cc.multi_returns(las))
+    arr = classify_arrays(las.x, las.y, las.z, las.classification, multi_returns(las))
     assert np.array_equal(arr, np.asarray(laspy.read(str(out)).classification))
-    assert cc.classify_arrays(las.x, las.y, las.z, np.zeros(len(arr), np.uint8)) is None      # sin suelo
+    assert classify_arrays(las.x, las.y, las.z, np.zeros(len(arr), np.uint8)) is None      # sin suelo
 
 
 def test_limite_automatico_por_ram(tmp_path, monkeypatch):
     src = tmp_path / "n.las"
     _cloud(src)
-    monkeypatch.setattr(cc, "max_points_for_ram", lambda: 1000)
-    rep = cc.complete_classes(str(src), str(tmp_path / "o.las"))
+    patch_lidar(monkeypatch, "max_points_for_ram", lambda: 1000)
+    rep = complete_classes(str(src), str(tmp_path / "o.las"))
     assert "error" in rep and "por zonas" in rep["error"] and not (tmp_path / "o.las").exists()
-    assert cc.max_points_for_ram() == 1000
     monkeypatch.undo()
-    assert cc.max_points_for_ram() > 0
+    assert max_points_for_ram() > 0
 
 
 @pytest.mark.parametrize("complete", [True, False])
 def test_flujo_por_zonas_completa_clases(tmp_path, monkeypatch, complete):
     """Con «Nube completa» las clases se completan dentro de cada zona (sin leer la nube entera)."""
-    from atlasgeo_ai.builtin_mcps.lidar import auto_dtm
-
     src = tmp_path / "n.las"
     _cloud(src)
     las = laspy.read(str(src))
     g = np.asarray(las.classification) == 2
     gx, gy, gz = (np.asarray(v)[g] for v in (las.x, las.y, las.z))
-    monkeypatch.setattr(auto_dtm, "_ground_points", lambda *a, **k: (gx, gy, gz))   # el filtro de suelo (PDAL) devuelve el suelo real
+    patch_lidar(monkeypatch, "_ground_points", lambda *a, **k: (gx, gy, gz))   # el filtro de suelo (PDAL) devuelve el suelo real
     las.classification = np.zeros(len(g), np.uint8)                                  # la zona llega sin clasificar
-    classify = auto_dtm.make_zone_classifier({"method": "smrf", "name": "t"}, 1.0, consensus=False, adaptive=False,
+    classify = make_zone_classifier({"method": "smrf", "name": "t"}, 1.0, consensus=False, adaptive=False,
                                              complete=complete)
     new, _ = classify(las, "z1")
     got = set(np.unique(new).tolist())

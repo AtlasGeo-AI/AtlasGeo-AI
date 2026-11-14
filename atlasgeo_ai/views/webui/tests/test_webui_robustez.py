@@ -67,10 +67,11 @@ def test_lidar_limites_numericos_invalidos(client, tmp_path, monkeypatch):
     f.write_bytes(b"x")
     monkeypatch.setattr(lidar, "_within", lambda p: True)
     seen = {}
-    import atlasgeo_ai.builtin_mcps.lidar.server as ls
+    from atlasgeo_ai.builtin_mcps.lidar.points import info
+    from atlasgeo_ai.builtin_mcps.lidar.raster import preview
 
-    monkeypatch.setattr(ls, "_dem_preview_impl", lambda p, n: seen.setdefault("n", n) and {"ok": True})
-    monkeypatch.setattr(ls, "_las_preview_impl", lambda p, n, *a: seen.setdefault("m", n) and {"ok": True})
+    monkeypatch.setattr(preview, "_dem_preview_impl", lambda p, n: seen.setdefault("n", n) and {"ok": True})
+    monkeypatch.setattr(info, "_las_preview_impl", lambda p, n, *a: seen.setdefault("m", n) and {"ok": True})
     r = client.post("/api/lidar/dem-preview", json={"path": str(f), "max_side": "abc"})
     assert r.status_code < 500
     r = client.post("/api/lidar/dem-preview", json={"path": str(f), "max_side": 10 ** 9})

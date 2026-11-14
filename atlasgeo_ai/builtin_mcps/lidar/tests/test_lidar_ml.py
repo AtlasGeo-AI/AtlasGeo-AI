@@ -4,7 +4,7 @@
 #   y supervisado) y del área de vista previa (staging: guardar sin sobrescribir,
 #   descartar) con una nube sintética (suelo en pendiente + edificio + árboles + ruido).
 # INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de ml_classify y tools.lidar_stage"}
+# OUTPUTS: {"asserts": "cobertura de classify.ml, classify.zones y tools.lidar_stage"}
 # DEPENDENCIES: [pytest, laspy, numpy, scipy, scikit-learn]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -25,7 +25,18 @@ pytest.importorskip("joblib")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.lidar import ml_classify  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.ml.classifier import RasgoModel, classify_ml  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.ml.device import LIMITS, _tune_memory, resolve_device  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.ml.models import list_models  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.ml.train import train_model  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.zones import classify_zones  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.core.deps import _PDAL_EXE  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.points.info import _has_class_sample, _las_preview_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.clean import clean_object_traces  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import _generate_dem_tiled_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.tests.support import patch_lidar  # noqa: E402
 from atlasgeo_ai.tools import lidar_stage  # noqa: E402
 
 
@@ -71,7 +82,7 @@ def _home(tmp_path, monkeypatch):
 
 def test_auto_classification_finds_ground_buildings_and_trees(tmp_path):
     truth = _make_las(tmp_path / "a.las")
-    rep = ml_classify.classify_ml(str(tmp_path / "a.las"), str(tmp_path / "a_ml.las"))
+    rep = classify_ml(str(tmp_path / "a.las"), str(tmp_path / "a_ml.las"))
     assert "error" not in rep, rep
     pred = np.asarray(laspy.read(str(tmp_path / "a_ml.las")).classification)
     assert len(pred) == len(truth)
@@ -84,17 +95,17 @@ def test_auto_classification_finds_ground_buildings_and_trees(tmp_path):
 
 def test_original_is_never_overwritten(tmp_path):
     _make_las(tmp_path / "a.las")
-    same = ml_classify.classify_ml(str(tmp_path / "a.las"), str(tmp_path / "a.las"))
+    same = classify_ml(str(tmp_path / "a.las"), str(tmp_path / "a.las"))
     assert "error" in same
 
 
 def test_saved_model_is_reusable_on_another_tile(tmp_path):
     _make_las(tmp_path / "a.las", seed=0)
     truth_b = _make_las(tmp_path / "b.las", seed=1)
-    r1 = ml_classify.classify_ml(str(tmp_path / "a.las"), str(tmp_path / "a_ml.las"), save_model="zona")
+    r1 = classify_ml(str(tmp_path / "a.las"), str(tmp_path / "a_ml.las"), save_model="zona")
     assert "error" not in r1, r1
-    assert [m["name"] for m in ml_classify.list_models()] == ["zona"]
-    r2 = ml_classify.classify_ml(str(tmp_path / "b.las"), str(tmp_path / "b_ml.las"), model="zona")
+    assert [m["name"] for m in list_models()] == ["zona"]
+    r2 = classify_ml(str(tmp_path / "b.las"), str(tmp_path / "b_ml.las"), model="zona")
     assert "error" not in r2, r2
     pred = np.asarray(laspy.read(str(tmp_path / "b_ml.las")).classification)
     assert (pred[truth_b == 2] == 2).mean() > 0.95
@@ -103,20 +114,20 @@ def test_saved_model_is_reusable_on_another_tile(tmp_path):
 def test_training_accumulates_into_same_model_and_replace_resets(tmp_path):
     truth = _make_las(tmp_path / "a.las")
     a = laspy.read(str(tmp_path / "a.las")); a.classification = truth.astype(np.uint8); a.write(str(tmp_path / "a_lab.las"))
-    r1 = ml_classify.train_model([str(tmp_path / "a_lab.las")], "acum")
+    r1 = train_model([str(tmp_path / "a_lab.las")], "acum")
     assert "error" not in r1 and r1["n_clouds"] == 1 and not r1["added_to_existing"]
-    r2 = ml_classify.train_model([str(tmp_path / "a_lab.las")], "acum")                 # mismo nombre: AÑADE
+    r2 = train_model([str(tmp_path / "a_lab.las")], "acum")                 # mismo nombre: AÑADE
     assert r2["added_to_existing"] and r2["n_clouds"] == 2
     assert r2["metrics"].get("macro_f1", 0) > 0.8                      # la validación sigue existiendo al acumular nubes
-    models = ml_classify.list_models()
+    models = list_models()
     assert [m["name"] for m in models] == ["acum"] and models[0]["n_clouds"] == 2 and len(models[0]["sources"]) == 2
-    r3 = ml_classify.train_model([str(tmp_path / "a_lab.las")], "acum", add=False)       # reemplaza
+    r3 = train_model([str(tmp_path / "a_lab.las")], "acum", add=False)       # reemplaza
     assert not r3["added_to_existing"] and r3["n_clouds"] == 1
 
 
 def test_unknown_model_gives_clear_error(tmp_path):
     _make_las(tmp_path / "a.las")
-    rep = ml_classify.classify_ml(str(tmp_path / "a.las"), str(tmp_path / "o.las"), model="no_existe")
+    rep = classify_ml(str(tmp_path / "a.las"), str(tmp_path / "o.las"), model="no_existe")
     assert "error" in rep and "no_existe" in rep["error"]
 
 
@@ -125,11 +136,11 @@ def test_supervised_training_from_classified_cloud(tmp_path):
     ref = laspy.read(str(tmp_path / "ref.las"))
     ref.classification = truth.astype(np.uint8)
     ref.write(str(tmp_path / "ref_labeled.las"))
-    rep = ml_classify.train_model([str(tmp_path / "ref_labeled.las")], "sup")
+    rep = train_model([str(tmp_path / "ref_labeled.las")], "sup")
     assert "error" not in rep, rep
     assert rep["metrics"]["macro_f1"] > 0.9
     assert Path(rep["model_path"]).is_file()
-    assert "error" in ml_classify.train_model([str(tmp_path / "ref.las")], "sin_etiquetas")   # nube sin clases
+    assert "error" in train_model([str(tmp_path / "ref.las")], "sin_etiquetas")   # nube sin clases
 
 
 def test_staging_commit_never_overwrites_and_discard_returns_source(tmp_path):
@@ -138,7 +149,7 @@ def test_staging_commit_never_overwrites_and_discard_returns_source(tmp_path):
     _make_las(src)
     out = lidar_stage.stage_path(str(src), "_ml")
     assert lidar_stage.is_staged(out) and not lidar_stage.is_staged(src)
-    assert "error" not in ml_classify.classify_ml(str(src), out)
+    assert "error" not in classify_ml(str(src), out)
     first = lidar_stage.commit(out)
     second = lidar_stage.commit(out)
     assert Path(first).parent == src.parent and first != second and Path(second).is_file()
@@ -187,14 +198,14 @@ def test_zones_processed_one_by_one_without_duplicating_overlap(tmp_path):
     truth = _make_las(tmp_path / "a.las")
     events = []
     zones = [{"name": "Zona 1", "bbox": [0, 0, 55, 100]}, {"name": "Zona 2", "bbox": [45, 0, 100, 100]}]   # solapan 45-55
-    rep = ml_classify.classify_zones(str(tmp_path / "a.las"), str(tmp_path / "z.las"), zones,
+    rep = classify_zones(str(tmp_path / "a.las"), str(tmp_path / "z.las"), zones,
                                      on_zone=lambda name, st, info: events.append((name, st)))
     assert "error" not in rep, rep
     assert events == [("Zona 1", "procesando"), ("Zona 1", "hecho"), ("Zona 2", "procesando"), ("Zona 2", "hecho")]
     out = laspy.read(str(tmp_path / "z.las"))
     assert len(out.points) == len(truth)                          # cada punto una sola vez
     assert (np.asarray(out.classification) > 0).all()
-    assert "error" in ml_classify.classify_zones(str(tmp_path / "a.las"), str(tmp_path / "a.las"), zones)
+    assert "error" in classify_zones(str(tmp_path / "a.las"), str(tmp_path / "a.las"), zones)
 
 
 def test_zone_stop_keeps_finished_zones(tmp_path):
@@ -206,27 +217,25 @@ def test_zone_stop_keeps_finished_zones(tmp_path):
 
     def progress(msg):                                            # latido: el usuario pulsa Detener durante la zona 2
         if msg == "" and state["zone2"]:
-            raise ml_classify.Cancelled()
+            raise Cancelled()
 
     zones = [{"name": "Zona 1", "bbox": [0, 0, 50, 100]}, {"name": "Zona 2", "bbox": [50, 0, 100, 100]}]
-    rep = ml_classify.classify_zones(str(tmp_path / "a.las"), str(tmp_path / "z.las"), zones, progress=progress, on_zone=on_zone)
+    rep = classify_zones(str(tmp_path / "a.las"), str(tmp_path / "z.las"), zones, progress=progress, on_zone=on_zone)
     assert rep["cancelled"] is True
     assert [(z["name"], z["status"]) for z in rep["zones"]] == [("Zona 1", "hecho")]
     out = laspy.read(str(tmp_path / "z.las"))
     assert 0 < len(out.points) < 52640 and np.asarray(out.x).max() <= 50.001
 
     def stop_now(msg):
-        raise ml_classify.Cancelled()
+        raise Cancelled()
 
-    none = ml_classify.classify_zones(str(tmp_path / "a.las"), str(tmp_path / "z0.las"), zones, progress=stop_now)
+    none = classify_zones(str(tmp_path / "a.las"), str(tmp_path / "z0.las"), zones, progress=stop_now)
     assert "error" in none and not (tmp_path / "z0.las").exists()   # nada terminado: no deja archivo vacío
 
 
 def test_preview_streams_and_counts_all_points(tmp_path):
-    from atlasgeo_ai.builtin_mcps.lidar import server as lidar
-
     truth = _make_las(tmp_path / "a.las")
-    rep = lidar._las_preview_impl(str(tmp_path / "a.las"), 3000)
+    rep = _las_preview_impl(str(tmp_path / "a.las"), 3000)
     assert rep["sampled"] and 2500 < rep["sample_size"] <= 3000 and rep["total_points"] == len(truth)
     assert sum(rep["classification_counts"].values()) == len(truth)
     assert 0 <= min(p[0] for p in rep["points"]) and max(p[0] for p in rep["points"]) <= 1
@@ -269,24 +278,24 @@ def test_zone_results_accumulate_across_runs(tmp_path):
     """Una zona primero, luego el resto: el archivo de salida conserva lo anterior y no duplica puntos."""
     truth = _make_las(tmp_path / "a.las")
     out = str(tmp_path / "z.las")
-    r1 = ml_classify.classify_zones(str(tmp_path / "a.las"), out, [{"name": "Zona 1", "bbox": [0, 0, 50, 100]}])
+    r1 = classify_zones(str(tmp_path / "a.las"), out, [{"name": "Zona 1", "bbox": [0, 0, 50, 100]}])
     n1 = len(laspy.read(out).points)
     assert r1["kept_points"] == 0 and 0 < n1 < len(truth)
-    r2 = ml_classify.classify_zones(str(tmp_path / "a.las"), out, [{"name": "Zona 2", "bbox": [50.0001, 0, 100, 100]}])
+    r2 = classify_zones(str(tmp_path / "a.las"), out, [{"name": "Zona 2", "bbox": [50.0001, 0, 100, 100]}])
     assert r2["kept_points"] == n1 and r2["total_points"] == len(truth) - 0 or r2["total_points"] <= len(truth)
     assert len(laspy.read(out).points) == r2["total_points"]
-    r3 = ml_classify.classify_zones(str(tmp_path / "a.las"), out, [{"name": "Zona 1b", "bbox": [0, 0, 50, 100]}])   # re-procesar reemplaza
+    r3 = classify_zones(str(tmp_path / "a.las"), out, [{"name": "Zona 1b", "bbox": [0, 0, 50, 100]}])   # re-procesar reemplaza
     assert len(laspy.read(out).points) == r3["total_points"] <= len(truth)
     assert not (tmp_path / "z.tmp.las").exists()
 
 
 def test_device_falls_back_to_cpu_without_usable_gpu(tmp_path, monkeypatch):
-    dev, note = ml_classify.resolve_device("cpu")
+    dev, note = resolve_device("cpu")
     assert dev == "cpu"
-    monkeypatch.setattr(ml_classify, "_GPU", {"available": False, "name": "X", "total_mb": 1, "free_mb": 1, "reason": "sin driver"})
-    assert ml_classify.resolve_device("gpu")[0] == "cpu" and "sin driver" in ml_classify.resolve_device("auto")[1]
+    patch_lidar(monkeypatch, "_GPU", {"available": False, "name": "X", "total_mb": 1, "free_mb": 1, "reason": "sin driver"})
+    assert resolve_device("gpu")[0] == "cpu" and "sin driver" in resolve_device("auto")[1]
     # una GPU que "existe" pero falla al entrenar (VRAM/driver): sigue en CPU y lo anota
-    model = ml_classify.RasgoModel("gpu")
+    model = RasgoModel("gpu")
     monkeypatch.setattr(model, "_fit_xgb", lambda X, y: (_ for _ in ()).throw(RuntimeError("out of memory")))
     X = np.random.default_rng(0).random((600, 5)).astype(np.float32)
     y = (X[:, 0] > 0.5).astype(int) + 2
@@ -295,17 +304,17 @@ def test_device_falls_back_to_cpu_without_usable_gpu(tmp_path, monkeypatch):
     assert rep["device"] == "cpu" and "out of memory" in rep["fallback"]
     assert set(model.predict(X)) <= {2, 3}
     _make_las(tmp_path / "a.las")
-    r = ml_classify.classify_ml(str(tmp_path / "a.las"), str(tmp_path / "o.las"), device="gpu")
+    r = classify_ml(str(tmp_path / "a.las"), str(tmp_path / "o.las"), device="gpu")
     assert "error" not in r and r["device"]["device"] == "cpu"
 
 
 def test_memory_tuning_shrinks_batches_when_ram_is_low(monkeypatch):
-    monkeypatch.setattr(ml_classify, "_avail_ram", lambda: 300 * 1024**2)
-    ml_classify._tune_memory()
-    small = (ml_classify.CHUNK, ml_classify.MAX_CORE_POINTS)
-    monkeypatch.setattr(ml_classify, "_avail_ram", lambda: 32 * 1024**3)
-    ml_classify._tune_memory()
-    assert small[0] < ml_classify.CHUNK and small[1] < ml_classify.MAX_CORE_POINTS
+    patch_lidar(monkeypatch, "_avail_ram", lambda: 300 * 1024**2)
+    _tune_memory()
+    small = (LIMITS.chunk, LIMITS.max_core_points)
+    patch_lidar(monkeypatch, "_avail_ram", lambda: 32 * 1024**3)
+    _tune_memory()
+    assert small[0] < LIMITS.chunk and small[1] < LIMITS.max_core_points
 
 
 def test_pdal_pipeline_is_killed_when_job_is_cancelled(tmp_path):
@@ -313,7 +322,7 @@ def test_pdal_pipeline_is_killed_when_job_is_cancelled(tmp_path):
     import os
     import time
 
-    from atlasgeo_ai.builtin_mcps.lidar import pdal_cli
+    from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 
     if os.name == "nt":
         exe = tmp_path / "fakepdal.cmd"
@@ -347,21 +356,19 @@ def test_tiled_dsm_equals_whole_cloud_and_tiled_dtm_is_close(tmp_path):
     """El modo por teselas (opcional) coincide con el de toda la nube: idéntico en DSM, casi idéntico en el TIN del MDT."""
     import rasterio
 
-    from atlasgeo_ai.builtin_mcps.lidar import server
-
     src = tmp_path / "g.las"
     _ground_cloud(src)
-    whole = server._generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
-    tiled = server._generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
+    whole = _generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
+    tiled = _generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
     assert "error" not in whole and "error" not in tiled, (whole, tiled)
     assert tiled["tiles"] > 1 and tiled["tiles_with_data"] > 1
     with rasterio.open(whole["output_path"]) as a, rasterio.open(tiled["output_path"]) as b:
         assert a.shape == b.shape and a.transform == b.transform
         assert np.array_equal(a.read(1), b.read(1))
-    if server._PDAL_EXE is None:
+    if _PDAL_EXE is None:
         return
-    w2 = server._generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
-    t2 = server._generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
+    w2 = _generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
+    t2 = _generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
     assert "error" not in w2 and "error" not in t2, (w2, t2)
     with rasterio.open(w2["output_path"]) as a, rasterio.open(t2["output_path"]) as b:
         A, B = a.read(1, masked=True), b.read(1, masked=True)
@@ -397,8 +404,8 @@ def test_core_propagation_does_not_leak_ground_into_canopy(tmp_path, monkeypatch
         calls.append(nn)
         return np.sort(np.random.default_rng(0).choice(nn, nn // 3, replace=False))
 
-    monkeypatch.setattr(ml_classify, "_core_subset", core)
-    rep = ml_classify.classify_ml(str(tmp_path / "bosque.las"), str(tmp_path / "bosque_ml.las"), model="auto")
+    patch_lidar(monkeypatch, "_core_subset", core)
+    rep = classify_ml(str(tmp_path / "bosque.las"), str(tmp_path / "bosque_ml.las"), model="auto")
     assert "error" not in rep, rep
     assert calls, "no se usó la ruta del núcleo"
     out = laspy.read(str(tmp_path / "bosque_ml.las"))
@@ -415,9 +422,9 @@ def test_model_remembers_training_spacing_and_thins_denser_clouds(tmp_path):
     ref = laspy.read(str(tmp_path / "ref.las"))
     ref.classification = truth.astype(np.uint8)
     ref.write(str(tmp_path / "ref_lab.las"))
-    rep = ml_classify.train_model([str(tmp_path / "ref_lab.las")], "dens")
+    rep = train_model([str(tmp_path / "ref_lab.las")], "dens")
     assert "error" not in rep, rep
-    assert ml_classify.list_models()[0]["spacing_m"] > 0
+    assert list_models()[0]["spacing_m"] > 0
     # misma escena pero ~9 veces más densa (copias con jitter de 1 cm)
     rng = np.random.default_rng(1)
     x, y, z = (np.asarray(v, dtype=np.float64) for v in (ref.x, ref.y, ref.z))
@@ -429,7 +436,7 @@ def test_model_remembers_training_spacing_and_thins_denser_clouds(tmp_path):
     dense.classification = np.zeros(x.size * reps, dtype=np.uint8)
     dense.write(str(tmp_path / "denso.las"))
     msgs: list[str] = []
-    out = ml_classify.classify_ml(str(tmp_path / "denso.las"), str(tmp_path / "denso_ml.las"), model="dens", progress=msgs.append)
+    out = classify_ml(str(tmp_path / "denso.las"), str(tmp_path / "denso_ml.las"), model="dens", progress=msgs.append)
     assert "error" not in out, out
     assert any("más densa" in m for m in msgs), msgs[:5]
     pred = np.asarray(laspy.read(str(tmp_path / "denso_ml.las")).classification)
@@ -438,8 +445,6 @@ def test_model_remembers_training_spacing_and_thins_denser_clouds(tmp_path):
 
 def test_dem_clean_flattens_building_traces_and_leaves_the_rest_untouched():
     """Huella de una casa: sin suelo adentro + anillo de alero/muro «suelo» alrededor -> el MDT queda liso (el plano real)."""
-    from atlasgeo_ai.builtin_mcps.lidar import dem_clean
-
     res, n = 0.5, 200
     yy, xx = np.mgrid[0:n, 0:n] * res
     plane = (0.05 * xx + 0.02 * yy).astype(np.float64)
@@ -451,7 +456,7 @@ def test_dem_clean_flattens_building_traces_and_leaves_the_rest_untouched():
     count = np.ones((n, n), dtype=np.int32)
     count[hole] = 0
     count[ring] = 1
-    fixed, st = dem_clean.clean_object_traces(dem, count, res)
+    fixed, st = clean_object_traces(dem, count, res)
     assert st["objects"] == 1
     assert np.abs(fixed - plane)[hole].max() < 0.05                       # dentro de la huella: el plano real
     assert np.abs(fixed - plane)[ring].max() < 0.05                       # el escalón del borde también desaparece
@@ -478,10 +483,8 @@ def _house_on_slope(slope: float):
 
 def test_dem_clean_keeps_detail_on_gentle_slopes_and_still_fixes_the_house():
     """Terreno de poca pendiente (~7°) con relieve fino: el alero se corrige y fuera de la huella casi nada cambia."""
-    from atlasgeo_ai.builtin_mcps.lidar import dem_clean
-
     res, terrain, dem, count, hole, ring = _house_on_slope(0.12)
-    fixed, st = dem_clean.clean_object_traces(dem, count, res)
+    fixed, st = clean_object_traces(dem, count, res)
     assert st["objects"] == 1 and st["skipped_hills"] == 0
     assert np.abs(fixed - terrain)[hole | ring].max() < 0.40                # el escalón de 0.8 m desaparece
     assert (np.abs(fixed - terrain)[ring] < 0.15).mean() > 0.9
@@ -492,26 +495,22 @@ def test_dem_clean_keeps_detail_on_gentle_slopes_and_still_fixes_the_house():
 
 def test_dem_clean_leaves_hills_untouched():
     """Cerro (~17°): ahí los huecos son árboles, no casas. La limpieza NO debe tocar nada (ni cerros ni pies de cerro)."""
-    from atlasgeo_ai.builtin_mcps.lidar import dem_clean
-
     res, terrain, dem, count, hole, ring = _house_on_slope(0.30)
-    fixed, st = dem_clean.clean_object_traces(dem, count, res)
+    fixed, st = clean_object_traces(dem, count, res)
     assert st["objects"] == 0 and st["skipped_hills"] >= 1
     assert np.array_equal(fixed, dem.astype(np.float32))
 
 
 def test_class_probe_fails_fast_on_unclassified_cloud(tmp_path):
     """Una nube sin suelo (p. ej. la original) se detecta en segundos sin leerla entera; una clasificada pasa."""
-    from atlasgeo_ai.builtin_mcps.lidar import server
-
     raw = tmp_path / "raw.las"
     _ground_cloud(raw, n=500000, size=200.0)
     L = laspy.read(str(raw))
     L.classification = np.zeros(len(L.points), dtype=np.uint8)
     L.write(str(raw))
-    assert server._has_class_sample(str(raw), [2]) is False
+    assert _has_class_sample(str(raw), [2]) is False
     # suelo solo en una parte pequeña del archivo: el muestreo repartido igual lo encuentra
     L.classification = np.where(np.arange(len(L.points)) % 40 == 0, 2, 0).astype(np.uint8)
     L.write(str(tmp_path / "parcial.las"))
-    assert server._has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
-    assert server._has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
+    assert _has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
+    assert _has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None

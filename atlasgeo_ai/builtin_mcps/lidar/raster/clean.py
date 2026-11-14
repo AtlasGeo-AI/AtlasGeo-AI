@@ -1,5 +1,5 @@
 # ==============================================================================
-# SCRIPT_ID: lidar_dem_clean
+# SCRIPT_ID: lidar_raster_clean
 # DESCRIPTION: Limpia las «huellas» de edificios y otros objetos en un MDT. Donde un objeto tapó el suelo no hay puntos de
 #   suelo; el TIN lo rellena con facetas planas y, en el borde, quedan puntos de alero/muro clasificados como suelo (escalones
 #   y mesetas). Se detectan esos huecos (celdas lejos de cualquier punto de suelo) y se rellenan con una superficie LISA
@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from atlasgeo_ai.builtin_mcps.lidar.pdal_cli import NODATA  # valor «sin dato» único del módulo (ver pdal_cli)
+from atlasgeo_ai.builtin_mcps.lidar.core.pdal_cli import NODATA  # valor «sin dato» único del módulo (ver pdal_cli)
 
 MAX_COMPONENT_CELLS = 3_000_000       # huecos mayores (bosque entero): se dejan, el TIN ya es suave ahí
 

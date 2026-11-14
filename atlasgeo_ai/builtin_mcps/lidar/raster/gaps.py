@@ -1,5 +1,5 @@
 # ==============================================================================
-# SCRIPT_ID: lidar_dem_gaps
+# SCRIPT_ID: lidar_raster_gaps
 # DESCRIPTION: Rellena con una superficie SUAVE los huecos del MDT donde no hay puntos de suelo (vegetación densa,
 #   edificios, agua, sombras del escaneo). El TIN une los puntos de suelo más cercanos con triángulos PLANOS: en un hueco
 #   grande quedan facetas que estropean el relieve y las curvas de nivel. Aquí esas celdas se recalculan con la ecuación
@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from atlasgeo_ai.builtin_mcps.lidar.pdal_cli import NODATA
+from atlasgeo_ai.builtin_mcps.lidar.core.pdal_cli import NODATA
 
 MAX_BIHARMONIC_CELLS = 150_000      # hueco mayor: Laplace iterativo (más plano, pero sin facetas y con RAM acotada)
 MAX_COMPONENT_CELLS = 3_000_000     # hueco enorme (lago, bosque entero): se deja el TIN

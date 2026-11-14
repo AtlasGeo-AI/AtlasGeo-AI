@@ -62,22 +62,23 @@ def lidar_classify(args) -> None:
     print(ux.rule(f"LiDAR · clasificar ({method})"))
     print(ux.dim(f"  {src}  ->  {out}"))
     if method == "ml":
-        from atlasgeo_ai.builtin_mcps.lidar import ml_classify
+        from atlasgeo_ai.builtin_mcps.lidar.classify import ml
 
-        rep = ml_classify.classify_ml(
+        rep = ml.classify_ml(
             str(src), out, args.model, min_building_height=args.min_building_height, smooth=not args.no_smooth,
             save_model=args.save_model or "", only_unclassified=args.only_unclassified, device=args.device,
             progress=lambda m: m and print(ux.dim(f"  {m}")),
         )
     elif method == "complete":
-        from atlasgeo_ai.builtin_mcps.lidar import complete_classes
+        from atlasgeo_ai.builtin_mcps.lidar.classify import complete
 
-        rep = complete_classes.complete_classes(str(src), out)
+        rep = complete.complete_classes(str(src), out)
     else:
-        from atlasgeo_ai.builtin_mcps.lidar import server as lidar
+        from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
+        from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl
 
-        impl = {"ground": lidar._classify_ground_impl, "noise": lidar._classify_noise_impl,
-                "vegetation": lidar._classify_vegetation_impl}[method]
+        impl = {"ground": _classify_ground_impl, "noise": _classify_noise_impl,
+                "vegetation": _classify_vegetation_impl}[method]
         rep = impl(str(src), out)
     if "error" in rep:
         _fail(rep["error"])
@@ -98,10 +99,10 @@ def lidar_classify(args) -> None:
 
 
 def lidar_train(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar import ml_classify
+    from atlasgeo_ai.builtin_mcps.lidar.classify import ml
 
     print(ux.rule("LiDAR · entrenar modelo"))
-    rep = ml_classify.train_model([str(Path(p)) for p in args.inputs], args.name, add=not args.replace, device=args.device, progress=lambda m: m and print(ux.dim(f"  {m}")))
+    rep = ml.train_model([str(Path(p)) for p in args.inputs], args.name, add=not args.replace, device=args.device, progress=lambda m: m and print(ux.dim(f"  {m}")))
     if "error" in rep:
         _fail(rep["error"])
     print(ux.ok(f"Modelo '{rep['name']}' guardado -> {rep['model_path']}"))
@@ -113,15 +114,15 @@ def lidar_train(args) -> None:
 
 
 def lidar_models(_args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar import ml_classify
+    from atlasgeo_ai.builtin_mcps.lidar.classify import ml
 
     print(ux.rule("LiDAR · modelos ML"))
-    err = ml_classify.deps_error()
+    err = ml.deps_error()
     if err:
         _fail(err)
-    g = ml_classify.gpu_status()
+    g = ml.gpu_status()
     print(ux.dim(f"  dispositivo: {'GPU ' + str(g['name']) + ' (' + str(g['free_mb']) + ' MB libres)' if g['available'] else 'CPU/RAM — ' + (g['reason'] or 'sin GPU')}"))
-    models = ml_classify.list_models()
+    models = ml.list_models()
     if not models:
         print(ux.dim("  Sin modelos guardados. Crea uno con `lidar train` o `lidar classify --save-model <nombre>`."))
     for m in models:
@@ -131,7 +132,7 @@ def lidar_models(_args) -> None:
 
 
 def lidar_dem(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.server import _generate_dem_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl
     from atlasgeo_ai.tools import lidar_stage
 
     src = Path(args.input)
@@ -162,7 +163,7 @@ def lidar_dem(args) -> None:
 
 
 def lidar_info(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.server import _las_info_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl
 
     rep = _las_info_impl(args.input)
     if "error" in rep:

@@ -68,7 +68,7 @@ def check_qgis() -> list[Check]:
 
 def check_pdal() -> list[Check]:
     try:
-        from atlasgeo_ai.builtin_mcps.lidar import pdal_cli
+        from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 
         exe = pdal_cli.find_pdal_exe()
         if exe:
