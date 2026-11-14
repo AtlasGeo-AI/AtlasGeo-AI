@@ -5,7 +5,7 @@
 #   clasificar (ML, ruido, vegetación; el suelo va por el flujo calibrado) y generar productos (MDT,
 #   DSM, CHM, vegetación; densidad e info en Avanzado). Cada botón lanza un Job determinista (sin LLM) via
 #   atlasgeo_ai/tools/console.py (h_lidar_*); la lógica vive en
-#   builtin_mcps/lidar/server.py. La interacción está en static/js/lidar3d.js.
+#   los subpaquetes de builtin_mcps/lidar/. La interacción está en static/js/lidar3d.js.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.helpers, registry]
@@ -14,33 +14,36 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.lidar import pdal_cli
+from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.tools.lidar_files import scan_lidar_files
 from atlasgeo_ai.views.webui.helpers import esc
 from atlasgeo_ai.views.webui.registry import view
 
 # (etiqueta, tipo de job, params, sufijo del archivo que produce, glifo)
-# stage=1: el resultado va a la vista previa (no al workspace); en el visor el usuario
-# elige Guardar / Descargar / Descartar.
+# save=1: el resultado se guarda DIRECTAMENTE en el workspace (nombre único, nunca sobrescribe), no en la carpeta
+# temporal del sistema; antes de procesar se comprueba que haya espacio en disco.
 # Clasificación de toda la nube sin zonas (Avanzado). El suelo se clasifica en el paso «Método» (Calibrado o ML).
 _CLASSIFY = [
-    ("ML auto", "lidar-classify-ml", {"stage": "1"}, "_ml",
+    ("ML auto", "lidar-classify-ml", {"save": "1"}, "_ml",
      '<circle cx="6" cy="7" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="14" cy="12" r="2"/><circle cx="20" cy="12" r="1.4"/><path d="M8 7l4 4M8 17l4-4M16 12h2.6"/>'),
-    ("Ruido", "lidar-classify-noise", {"stage": "1"}, "_sinruido",
+    ("Ruido", "lidar-classify-noise", {"save": "1"}, "_sinruido",
      '<circle cx="6" cy="16" r="1.4"/><circle cx="12" cy="10" r="1.4"/><circle cx="18" cy="17" r="1.4"/><circle cx="15" cy="5" r="1.4"/><path d="M4 20h16"/>'),
 ]
-# Productos: se generan de la nube YA clasificada (por Calibrado o por ML), sea cual sea el método.
+# Productos: se generan de la nube YA clasificada (por Calibrado o por ML), sea cual sea el método. save=1: se guardan
+# DIRECTAMENTE en el workspace (nombre único), sin pasar por la vista previa; si la nube clasificada aún está en la vista
+# previa, el visor la guarda antes en el workspace.
 _PRODUCTS = [
-    ("MDT", "lidar-generate-dem", {"surface": "dtm", "stage": "1"}, "_dtm",
+    ("MDT", "lidar-generate-dem", {"surface": "dtm", "save": "1"}, "_dtm",
      '<path d="M3 18l5-7 4 4 4-8 5 11z"/>'),
-    ("DSM", "lidar-generate-dem", {"surface": "dsm", "stage": "1"}, "_dsm",
+    ("DSM", "lidar-generate-dem", {"surface": "dsm", "save": "1"}, "_dsm",
      '<path d="M3 18l3-5 2 2 3-7 3 8 2-3 3 5z"/>'),
-    ("CHM", "lidar-chm", {"stage": "1"}, "_chm",
+    ("CHM", "lidar-chm", {"save": "1"}, "_chm",
      '<path d="M12 21V9M12 9c-3 0-5-2-5-5 3 0 5 2 5 5ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/><path d="M4 21h16"/>'),
-    ("Vegetación", "lidar-classify-vegetation", {"stage": "1"}, "_veg",
+    ("Vegetación", "lidar-classify-vegetation", {"save": "1"}, "_veg",
      '<path d="M12 21v-7M12 14c-4 0-6-3-6-7 4 0 6 3 6 7ZM12 12c3 0 5-2 5-5-3 0-5 2-5 5Z"/>'),
 ]
 _TOOLS = [
@@ -116,8 +119,12 @@ def render(state: dict[str, Any]) -> str:
     options = _file_options(selected)
     empty = ("Activa un workspace para empezar" if not active
              else ("Elige una nube…" if options else "Sin nubes en este workspace: sube un .las/.laz"))
+    missing = "" if importlib.util.find_spec("laspy") else (
+        "<div class='lidar-missing'>LiDAR es un extra y no está instalado: ejecuta "
+        "<code>atlasgeo install extras lidar</code> y reinicia AtlasGeo.</div>")
     return f"""
 <div class="lidar-app">
+  {missing}
   <div class="lidar-bar">
     {_ws_select(active, selected)}
     <select id="lidar-select" class="lidar-file">
@@ -154,6 +161,9 @@ def render(state: dict[str, Any]) -> str:
         <button type="button" class="btn" id="lidar-result-toggle" hidden title="Alterna entre la nube original y el resultado clasificado">Resultado</button>
         <button type="button" class="btn" id="lidar-zones-toggle" title="Nubes grandes: dibuja rectángulos y procésalos uno a uno">Zonas</button>
       </div>
+      <div id="lidar-zbar" class="lidar-zbar" hidden title="Altitud (colores de la vista «Altura»)">
+        <div class="lidar-zbar-ramp"></div><div class="lidar-zbar-ticks" id="lidar-zbar-ticks"></div>
+      </div>
       <div id="lidar-legend" class="lidar-legend"></div>
     </div>
     <div class="lidar-tools">
@@ -184,6 +194,9 @@ def render(state: dict[str, Any]) -> str:
         <div id="lidar-auto-report" class="zempty" hidden></div>
         <div class="lopt">
           <label title="Desmarcado (recomendado): la nube se adelgaza (rápido, poca RAM) conservando el punto más bajo y el más alto de cada celda. Marcado: se clasifican TODOS los puntos de cada zona (lento; en zonas muy densas puede agotar la RAM)"><input type="checkbox" id="lidar-opt-full"> Nube completa (lento)</label>
+        </div>
+        <div class="lopt">
+          <label title="Después del suelo clasifica el resto según el estándar ASPRS: ruido bajo el terreno (7), edificios (6: techos lisos, planos y de un solo retorno a más de 2.5 m), vegetación baja/media/alta (3/4/5: de 0.3 a 2 m, de 2 a 5 m y más de 5 m sobre el suelo) y lo demás sin clasificar (1). Edificios es una aproximación geométrica: revísala"><input type="checkbox" id="lidar-opt-complete" checked> Completar clases (vegetación, edificios, ruido)</label>
         </div>
       </div>
 
@@ -219,11 +232,14 @@ def render(state: dict[str, Any]) -> str:
       </div>
 
       <div class="lstep"><span>4</span> Productos</div>
-      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning. Necesitan el suelo clasificado (clase 2). Elige la resolución antes de generar: más grande (p. ej. 2–5 m) es mucho más rápido; más pequeña (0.5 m) da más detalle y tarda más.</div>
+      <div class="zempty">Se generan de la nube ya clasificada, con Calibrado o con Machine Learning, y se guardan directamente en el workspace (si la nube clasificada aún no está guardada, se guarda antes). Necesitan el suelo clasificado (clase 2). Elige la resolución antes de generar: más grande (p. ej. 2–5 m) es mucho más rápido; más pequeña (0.5 m) da más detalle y tarda más.</div>
       <div class="lopt"><input id="lidar-prod-res" placeholder="resolución del producto m (1.0)" title="Tamaño de celda del MDT/DSM/CHM. Menor = más detalle y más lento"></div>
       <div class="lopt">
         <label title="Donde había edificios u otros objetos el MDT queda con mesetas y escalones. Solo en zonas bajas (no en cerros ni pies de cerro). Se detectan esos huecos y se rellenan interpolando desde el terreno vecino (plano si los vecinos son planos, rampa pareja si un lado está más alto) y se corrigen solo los puntos anómalos del borde. El resto del MDT no se toca"><input type="checkbox" id="lidar-prod-clean" checked> Alisar huellas de edificios (MDT)</label>
         <input id="lidar-clean-slope" placeholder="pendiente máx. ° (8)" title="Solo se corrige donde el terreno de alrededor tiene menos pendiente que esto (zonas bajas). Los cerros y sus pies quedan intactos. Bájalo (p. ej. 5) si aún se toca un pie de cerro; súbelo si no se corrigen casas en una ladera suave">
+      </div>
+      <div class="lopt">
+        <label title="Donde no hay puntos de suelo (vegetación densa, edificios, agua) la malla une puntos lejanos con triángulos PLANOS: quedan facetas que estropean el relieve y las curvas de nivel. Marcado: esos huecos se rellenan con una superficie suave que continúa la pendiente del terreno medido, y lo que queda fuera de la cobertura del vuelo queda sin dato. El terreno medido no cambia"><input type="checkbox" id="lidar-prod-fill" checked> Rellenar huecos sin suelo (suave)</label>
       </div>
       <div class="lopt">
         <label title="Por defecto el producto se calcula con TODA la nube a la vez (resultado más fiel). Por teselas lee y calcula de a una: usa mucho menos RAM, útil si el equipo se satura o se congela, pero pueden aparecer diferencias mínimas en los bordes entre teselas"><input type="checkbox" id="lidar-prod-tiled"> Generar por teselas (poca RAM)</label>
@@ -238,7 +254,7 @@ def render(state: dict[str, Any]) -> str:
         <div class="lidar-tools-head"><b>Diagnóstico</b></div>
         <div class="lgrid">{''.join(_btn(i) for i in _TOOLS)}</div>
         <div class="lidar-zone-actions">
-          <button type="button" class="btn" id="lidar-auto-run" title="MDT automático de TODA la nube sin dibujar zonas (teselas internas). No guarda la nube clasificada">MDT de toda la nube</button>
+          <button type="button" class="btn" id="lidar-auto-run" title="MDT automático de TODA la nube sin dibujar zonas (teselas internas). El MDT se guarda en el workspace; no guarda la nube clasificada">MDT de toda la nube</button>
         </div>
         <div class="lidar-tools-head"><b>Vista</b></div>
         <div class="lgrid">

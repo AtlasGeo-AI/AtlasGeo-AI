@@ -3,7 +3,8 @@
 # DESCRIPTION: Área de vista previa (staging) de LiDAR. Los resultados de clasificar
 #   se escriben primero en una carpeta TEMPORAL del sistema (no en el perfil) para verlos en el visor de la
 #   WebUI SIN tocar el workspace; el usuario decide después: guardarlos en el
-#   workspace del original (nunca sobrescribe), descargarlos o descartarlos.
+#   workspace del original (nunca sobrescribe), descargarlos o descartarlos. Los productos (MDT, DSM...)
+#   no pasan por aquí: `workspace_path` da su ruta directa en el workspace, con nombre único.
 # INPUTS: {"path": "str ruta de una nube (original o en staging)"}
 # OUTPUTS: {"str": "ruta de salida/destino"}
 # DEPENDENCIES: [atlasgeo_ai.paths]
@@ -59,6 +60,25 @@ def stage_path(input_path: str, suffix: str, ext: str | None = None) -> str:
     return str(out)
 
 
+def _unique(dest_dir: Path, stem: str, ext: str) -> Path:
+    dest = dest_dir / f"{stem}{ext}"
+    n = 2
+    while dest.exists():
+        dest = dest_dir / f"{stem}_{n}{ext}"
+        n += 1
+    return dest
+
+
+def workspace_path(input_path: str, suffix: str, ext: str | None = None) -> str:
+    """Ruta para guardar un producto DIRECTAMENTE en el workspace (sin pasar por la vista previa): junto a la nube
+    de entrada o, si esta está en la vista previa, junto a su original. Nombre único: nunca sobrescribe."""
+    src = Path(input_path)
+    origin = source_of(src) if is_staged(src) else str(src)
+    if not origin or not Path(origin).parent.is_dir():
+        raise FileNotFoundError("No se conoce la carpeta del original; usa Descargar.")
+    return str(_unique(Path(origin).parent, f"{src.stem}{suffix}", ext or src.suffix or ".las"))
+
+
 def commit(path: str, name: str = "") -> str:
     """Copia un resultado en staging a la carpeta del original (nombre único; nunca sobrescribe)."""
     p = Path(path)
@@ -68,12 +88,7 @@ def commit(path: str, name: str = "") -> str:
     dest_dir = Path(origin).parent if origin and Path(origin).parent.is_dir() else None
     if dest_dir is None:
         raise FileNotFoundError("No se conoce la carpeta del original; usa Descargar.")
-    stem = Path(name).stem if name else p.stem
-    dest = dest_dir / f"{stem}{p.suffix}"
-    n = 2
-    while dest.exists():
-        dest = dest_dir / f"{stem}_{n}{p.suffix}"
-        n += 1
+    dest = _unique(dest_dir, Path(name).stem if name else p.stem, p.suffix)
     shutil.copy2(p, dest)
     return str(dest)
 
@@ -130,3 +145,52 @@ def purge_stale(max_age_s: float = 3600.0) -> int:
         except OSError:
             pass
     return n
+
+
+# ------------------------------------------------------------------------------
+# Espacio en disco: se comprueba ANTES de procesar (una nube clasificada puede ocupar tanto como la original)
+# ------------------------------------------------------------------------------
+
+SPACE_MARGIN = 1.15                     # margen sobre lo estimado (cabeceras, archivo .tmp mientras se escribe)
+
+
+def _gb(n: float) -> str:
+    return f"{n / 2**30:.1f} GB"
+
+
+def ensure_space(folder: str | Path, need_bytes: float, what: str = "el resultado") -> None:
+    """OSError si en la unidad de `folder` no caben `need_bytes` (con margen). La carpeta debe existir."""
+    need = need_bytes * SPACE_MARGIN
+    free = shutil.disk_usage(str(folder)).free
+    if free < need:
+        raise OSError(f"Sin espacio en disco para {what}: hacen falta ~{_gb(need)} en {Path(folder).anchor or folder} "
+                      f"y quedan {_gb(free)}. Libera espacio o procesa menos zonas.")
+
+
+def zone_bytes_estimate(input_path: str, zones: list[dict], thin_cell: float | None = None, keep_top: bool = False,
+                        buffer_m: float = 0.0) -> int:
+    """Bytes aproximados de los puntos de las zonas (densidad media de la nube x área de las zonas; si se adelgaza,
+    como mucho 1 punto por celda, 2 con `keep_top`). Con `buffer_m` incluye el margen de cada zona."""
+    try:
+        import laspy
+    except ImportError:                 # extra `lidar` no instalado: la propia tool devuelve el error accionable
+        return 0
+
+    with laspy.open(input_path) as f:
+        h = f.header
+        n, rec = int(h.point_count), int(h.point_format.size)
+        x0, y0, x1, y1 = float(h.mins[0]), float(h.mins[1]), float(h.maxs[0]), float(h.maxs[1])
+    area = max((x1 - x0) * (y1 - y0), 1.0)
+    pts = 0.0
+    for z in zones:
+        try:
+            a, b, c, d = (float(v) for v in z["bbox"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        w = min(c + buffer_m, x1) - max(a - buffer_m, x0)
+        hgt = min(d + buffer_m, y1) - max(b - buffer_m, y0)
+        if w <= 0 or hgt <= 0:
+            continue
+        full = n * (w * hgt) / area
+        pts += min(full, (w * hgt) / thin_cell ** 2 * (2 if keep_top else 1)) if thin_cell else full
+    return int(min(pts, n) * rec)

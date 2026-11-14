@@ -25,5 +25,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install 3.12
-      - run: uv sync --extra lidar --extra lidar-ml --extra remote_sensing --extra geo
+      - run: uv sync --extra lidar --extra remote_sensing --extra geo
       - run: uv run pytest -q -p no:cacheprovider

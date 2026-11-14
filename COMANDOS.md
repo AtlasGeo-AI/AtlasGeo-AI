@@ -599,9 +599,7 @@ y `atlasgeo doctor` muestra qué extras faltan.
 
 | Extra | Desbloquea | Sin él |
 |---|---|---|
-| `lidar` | Leer `.las`/`.laz`, MDT/MDS/CHM y rasters de LiDAR (laspy, lazrs, numpy, rasterio, pyproj) | Las tools de LiDAR devuelven «Falta instalar…» |
-| `lidar-ml` | Clasificación de suelo con machine learning (scikit-learn, scipy) | `lidar classify` (ML) y `lidar train` no están disponibles |
-| `lidar-gpu` | Entrenar y predecir en GPU NVIDIA (xgboost) | El ML corre en CPU |
+| `lidar` | Nubes `.las`/`.laz`: clasificación, MDT/MDS/CHM y ML acelerado en GPU NVIDIA (laspy, lazrs, xgboost) | Las tools de LiDAR devuelven «Falta 'laspy'…» con el comando para instalarlo |
 | `lidar-pdal` | PDAL nativo (SMRF/PMF). Necesita `libpdal`, mejor con conda | LiDAR usa laspy (más lento) |
 | `geo` | Scripts del LLM con geopandas, fiona, pyogrio, scipy, psycopg | Esos scripts fallan al importar |
 | `remote_sensing` | Búsqueda STAC (pystac-client) y rasters (rasterio) | `search_stac` y las descargas no funcionan |
@@ -651,7 +649,7 @@ Si desinstalaste sin quitar los clientes, cada cliente mostrará el MCP como fal
 
 ## LiDAR: clasificación con machine learning (`lidar`)
 
-Requiere el extra `lidar-ml` (scikit-learn + scipy + laspy): `atlasgeo install extras lidar-ml`.
+Requiere el extra `lidar` (laspy + xgboost; scikit-learn y scipy vienen de serie): `atlasgeo install extras lidar`.
 
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
@@ -669,7 +667,16 @@ atlasgeo lidar classify nube.laz --device cpu          # auto (default): GPU si 
 atlasgeo lidar train oficial1.laz --name zona --replace   # reemplaza el modelo existente desde cero (default: acumula)
 atlasgeo lidar train oficial1.laz --name zona --device cpu
 atlasgeo lidar info nube.laz
+atlasgeo lidar classify nube_suelo.laz --method complete   # con el suelo hecho: ruido 7, edificios 6, vegetación 3/4/5, resto 1
+atlasgeo lidar dem nube_suelo.laz --resolution 0.5    # MDT GeoTIFF: malla TIN; huecos sin suelo en suave; fuera de cobertura sin dato
+atlasgeo lidar dem nube_suelo.laz -o mdt.tif          # --output: salida (default <nube>_dtm.tif, nunca pisa un archivo existente)
+atlasgeo lidar dem nube_suelo.laz --surface dsm       # DSM (superficie superior: techos y copas)
+atlasgeo lidar dem nube_suelo.laz --sin-relleno       # deja los planos del TIN en los huecos sin suelo
+atlasgeo lidar dem nube_suelo.laz --sin-huellas       # no alisa las huellas de edificios
 ```
+
+**Resolución del MDT:** debe ser al menos igual a la separación media de los puntos de suelo (el comando y la WebUI la
+informan). Más fina, entre punto y punto solo hay triángulos y el relieve sale facetado.
 
 En la WebUI (pestaña LiDAR) los botones de clasificar muestran el resultado en el visor ANTES de guardarlo;
 la barra "Vista previa · sin guardar" ofrece Guardar en el workspace (nunca sobrescribe), Descargar o Descartar.

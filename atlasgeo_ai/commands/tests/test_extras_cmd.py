@@ -25,7 +25,8 @@ def test_resolve_une_nombres_sueltos_y_separados_por_coma_sin_duplicados():
 def test_resolve_all_excluye_lidar_pdal():
     todos = extras_cmd.resolve([], select_all=True)
     assert "lidar-pdal" not in todos
-    assert {"lidar", "lidar-ml", "lidar-gpu", "geo", "remote_sensing"} <= set(todos)
+    assert {"lidar", "geo", "remote_sensing"} <= set(todos)
+    assert not {"lidar-ml", "lidar-gpu"} & set(todos)             # unificados en `lidar`
 
 
 def test_resolve_rechaza_un_extra_desconocido():

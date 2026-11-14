@@ -466,6 +466,7 @@ function openConsole(jobId) {
   $('#console-body').innerHTML = '';
   if (es) es.close();
   activeJob = jobId;
+  consoleProgress.start();
   const stopBtn = $('#console-stop'); if (stopBtn) stopBtn.hidden = false;
   es = new EventSource('/api/jobs/' + jobId + '/stream');
   const thisEs = es;
@@ -482,6 +483,7 @@ function openConsole(jobId) {
       if (j && j.status && j.status !== 'running') { status = j.status; err = j.error || null; }
     } catch (_) { /* job inexistente o servidor caído: se queda en "conexión perdida" */ }
     if (activeJob !== jobId) return;                  // el usuario ya abrió otro job
+    consoleProgress.end(status);
     if (status === 'error' && err) addLine('err', new Date().toLocaleTimeString(), '[' + err + ']', 'job');
     if (typeof lidarJobDone === 'function') lidarJobDone(status, err);
     $('#console-title').textContent = status === 'success' ? 'Completado' : (status === 'cancelled' ? 'Detenido' : 'Conexión perdida');
@@ -489,13 +491,14 @@ function openConsole(jobId) {
     if (dot) dot.style.background = status === 'success' || status === 'cancelled' ? 'var(--brand)' : 'var(--err)';
     setTimeout(refresh, 350);
   });
-  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); if (!/^\[(autodtm|productos)\] /.test(d.text || '')) addLine(d.stream, d.ts, d.text, 'job');   // JSON interno: no se muestra
+  es.addEventListener('line', ev => { const d = JSON.parse(ev.data); consoleProgress.line(d.text); if (!/^\[(autodtm|productos)\] /.test(d.text || '')) addLine(d.stream, d.ts, d.text, 'job');   // JSON interno: no se muestra
       if (typeof lidarJobLine === 'function') lidarJobLine(d.text); });
   es.addEventListener('done', ev => {
     const d = JSON.parse(ev.data);
     es.close(); es = null;
     if (dot) dot.classList.remove('running');
     const sb = $('#console-stop'); if (sb) sb.hidden = true;
+    consoleProgress.end(d.status);
     if (typeof lidarJobDone === 'function') lidarJobDone(d.status, d.error);
     $('#console-title').textContent = d.status === 'success' ? 'Completado' : (d.status === 'cancelled' ? 'Detenido' : 'Error');
     $('#console-status').textContent = d.status;
@@ -518,6 +521,7 @@ function openLiveLog() {
   if (liveEs) { liveEs.close(); liveEs = null; }
   $('#console').classList.add('open');
   document.body.classList.add('console-open');
+  consoleProgress.hide();
   $('#console-title').textContent = 'Registro en vivo';
   $('#console-status').textContent = 'logs/*.log';
   const dot = $('#console-dot');
@@ -542,6 +546,99 @@ function addLine(level, ts, text, src) {
   body.appendChild(div);
   body.scrollTop = body.scrollHeight;
 }
+/* Barra de progreso de la consola. Si el proceso informa su avance («[ 37%] …», «tesela 3 de 8», «45%») la barra lo
+ * muestra; si no (p. ej. un MDT que es un solo paso de PDAL), queda en movimiento con el tiempo transcurrido. */
+const consoleProgress = (() => {
+  let t0 = 0, timer = null, pct = null;
+  const el = () => $('#console-progress');
+  const fmt = s => { const m = Math.floor(s / 60), r = Math.floor(s % 60); return (m ? m + ' min ' : '') + r + ' s'; };
+  function paint() {
+    const box = el(); if (!box) return;
+    box.classList.toggle('indet', pct == null);
+    $('#console-bar').style.width = pct == null ? '' : pct + '%';
+    $('#console-pct').textContent = (pct == null ? '' : pct + '% · ') + fmt((Date.now() - t0) / 1000);
+  }
+  function parse(text) {
+    const t = String(text || '');
+    let m = /\[\s*(\d{1,3})\s*%\]/.exec(t) || /(?:^|\s)(\d{1,3}(?:\.\d+)?)\s*%(?!\))/.exec(t);
+    if (m) return Math.min(100, Math.round(parseFloat(m[1])));
+    m = /(?:tesela|zona|bloque|lote|paso|parte|escena|archivo)s?\D{0,20}?(\d+)\s*(?:de|\/)\s*(\d+)/i.exec(t);
+    if (m && +m[2] > 0 && +m[1] <= +m[2]) return Math.round(100 * (+m[1] - 1) / +m[2]);   // «3 de 8»: van 2 terminadas
+    return null;
+  }
+  return {
+    start() {
+      const box = el(); if (!box) return;
+      t0 = Date.now(); pct = null; box.hidden = false; box.classList.remove('done', 'fail');
+      clearInterval(timer); timer = setInterval(paint, 1000); paint();
+    },
+    line(text) {
+      if (!timer) return;
+      const v = parse(text);
+      if (v != null && (pct == null || v >= pct)) { pct = v; paint(); }      // nunca retrocede
+    },
+    end(status) {
+      const box = el(); if (!box || box.hidden) return;
+      clearInterval(timer); timer = null;
+      const ok = status === 'success' || status === true;
+      if (ok) pct = 100;
+      paint();
+      box.classList.remove('indet');
+      box.classList.add(ok ? 'done' : 'fail');
+      if (!ok && pct == null) $('#console-bar').style.width = '100%';
+      $('#console-pct').textContent = (ok ? '100% · ' : (status === 'cancelled' ? 'detenido · ' : 'error · ')) + fmt((Date.now() - t0) / 1000);
+    },
+    hide() { clearInterval(timer); timer = null; const box = el(); if (box) box.hidden = true; },
+  };
+})();
+
+/* Consola flotante: se arrastra por la cabecera, se redimensiona por la esquina y se minimiza; recuerda su sitio. */
+(function bindFloatingConsole() {
+  const win = $('#console'), head = $('#console-head');
+  if (!win || !head) return;
+  const clamp = () => {
+    if (!win.style.left) return;                                   // aún en su sitio por defecto (abajo a la derecha)
+    const r = win.getBoundingClientRect();
+    const x = Math.min(Math.max(0, r.left), Math.max(0, window.innerWidth - Math.min(r.width, 120)));
+    const y = Math.min(Math.max(0, r.top), Math.max(0, window.innerHeight - 40));
+    win.style.left = x + 'px'; win.style.top = y + 'px';
+  };
+  const save = () => lsSet('console.box', JSON.stringify({ left: win.style.left, top: win.style.top,
+    width: win.style.width, height: win.style.height, min: win.classList.contains('min') }));
+  try {
+    const b = JSON.parse(lsGet('console.box') || 'null');
+    if (b) {
+      if (b.left) Object.assign(win.style, { left: b.left, top: b.top, right: 'auto', bottom: 'auto' });
+      if (b.width) win.style.width = b.width;
+      if (b.height) win.style.height = b.height;
+      win.classList.toggle('min', !!b.min);
+    }
+  } catch (e) { /* posición guardada inválida: la de por defecto */ }
+  head.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const r = win.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+    win.classList.add('dragging');
+    head.setPointerCapture(e.pointerId);
+    const move = ev => {
+      Object.assign(win.style, { left: (ev.clientX - dx) + 'px', top: (ev.clientY - dy) + 'px', right: 'auto', bottom: 'auto' });
+    };
+    const up = () => {
+      head.removeEventListener('pointermove', move); head.removeEventListener('pointerup', up);
+      win.classList.remove('dragging'); clamp(); save();
+    };
+    head.addEventListener('pointermove', move); head.addEventListener('pointerup', up);
+  });
+  head.addEventListener('dblclick', e => { if (!e.target.closest('button')) { win.classList.toggle('min'); save(); } });
+  $('#console-min').addEventListener('click', () => { win.classList.toggle('min'); save(); });
+  win.addEventListener('mouseup', e => {                           // fin de redimensionar por la esquina
+    if (win.classList.contains('min') || head.contains(e.target)) return;
+    const r = win.getBoundingClientRect();
+    if (Math.abs(r.width - win.offsetWidth) > 1) return;
+    win.style.width = r.width + 'px'; win.style.height = r.height + 'px'; save();
+  });
+  window.addEventListener('resize', clamp);
+})();
+
 /* ----------------------------- Bind de la vista --------------------------- */
 function bindView() {
   // Filtros en vivo por tabla (input[data-filter] -> selector de la tabla)
@@ -2245,6 +2342,7 @@ $('#console-stop').addEventListener('click', async () => {
 });
 $('#console-close').addEventListener('click', () => {
   $('#console').classList.remove('open');
+  if (!es) consoleProgress.hide();
   document.body.classList.remove('console-open');
   if (liveEs) { liveEs.close(); liveEs = null; }
 });

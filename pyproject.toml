@@ -40,37 +40,32 @@ dependencies = [
     # geopandas arrastra shapely, pyproj, pyogrio y numpy; scikit-learn arrastra scipy y joblib;
     # mcp arrastra anyio y sse-starlette; fastmcp arrastra python-dotenv. No se repiten aqui.
     "geopandas>=1.2.0",
-    # Vienen de serie para que LiDAR, teledeteccion y los scripts del LLM funcionen desde el primer uso.
-    # Los extras lidar / lidar-ml / geo / remote_sensing se mantienen solo por compatibilidad (ya quedan cubiertos).
-    "laspy[lazrs]>=2.7.0",
+    # Compartidas por varios servidores (teledeteccion, GEE, QGIS, WebUI) y por los scripts del LLM.
+    # Las librerias SOLO de LiDAR van en el extra `lidar` (no todos los usuarios procesan nubes de puntos).
+    # Los extras geo / remote_sensing se mantienen solo por compatibilidad (ya quedan cubiertos).
     "rasterio>=1.3.0",
     "fiona>=1.9",
     "psycopg[binary]>=3.1",
     "pystac-client>=0.8.0",
-    # xgboost: AtlasGeo detecta la GPU NVIDIA (nvidia-smi) y, si la hay, entrena/predice en CUDA; si no, usa CPU.
-    "xgboost>=2.0",
     "psutil>=5.9",
 ]
 
 [project.optional-dependencies]
-# LiDAR / sensores remotos (Fase 6). Opcionales: los servidores MCP degradan
-# con un mensaje claro si faltan, en vez de crashear al arrancar.
-lidar = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "rasterio>=1.3.0", "pyproj>=3.6.0"]
+# Opcionales: si faltan, los servidores MCP arrancan igual y cada tool devuelve el comando que las instala.
+# LiDAR: leer/escribir LAS/LAZ (laspy + lazrs) y ML acelerado (xgboost: GPU NVIDIA si la hay, si no CPU).
+# numpy, scipy, scikit-learn, rasterio y pyproj ya vienen de serie.
+lidar = ["laspy[lazrs]>=2.7.0", "xgboost>=2.0"]
 # PDAL: AtlasGeo lo usa por LINEA DE COMANDOS (ejecutable `pdal` de QGIS/OSGeo4W, conda o PATH;
 # o ATLASGEO_PDAL_EXE). El paquete pip 'pdal' solo compila si ya hay libpdal nativo, asi que
 # este extra es opcional (`conda install -c conda-forge python-pdal`).
 lidar-pdal = ["pdal>=3.4"]
-# Clasificación LiDAR por machine learning (atlasgeo lidar classify / botón "ML auto" de la WebUI).
-lidar-ml = ["laspy[lazrs]>=2.5.0", "numpy>=1.26.0", "scipy>=1.11", "scikit-learn>=1.4", "joblib>=1.3"]
-# GPU opcional (XGBoost CUDA) para entrenar/predecir; sin GPU utilizable AtlasGeo sigue solo en CPU/RAM.
-lidar-gpu = ["xgboost>=2.0", "psutil>=5.9"]
 # Librerias que los scripts del LLM (sandbox) usan a menudo: analisis raster/vectorial y PostGIS.
 geo = ["scipy>=1.11", "shapely>=2.0", "geopandas>=1.0", "pyogrio>=0.7", "fiona>=1.9", "psycopg[binary]>=3.1"]
 remote_sensing = ["pystac-client>=0.8.0", "rasterio>=1.3.0", "numpy>=1.26.0"]
 
 [dependency-groups]
 # Herramientas de prueba: `uv sync` las instala por defecto (CI usa `uv run pytest`).
-dev = ["pytest>=8.0", "httpx>=0.27"]
+dev = ["pytest>=8.0", "httpx>=0.27", "laspy[lazrs]>=2.7.0"]   # laspy: los tests de LiDAR la necesitan
 
 [project.scripts]
 atlasgeo = "atlasgeo_ai.views.cli:app"

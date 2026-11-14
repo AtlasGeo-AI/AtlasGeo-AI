@@ -70,17 +70,23 @@
   </main>
 </div>
 
-<!-- Terminal Log Console (drawer inferior) -->
-<div class="console-wrap" id="console">
-  <div class="console-head">
+<!-- Consola: ventana flotante (se arrastra por la cabecera, se redimensiona por la esquina, se minimiza) -->
+<div class="console-wrap" id="console" role="dialog" aria-label="Consola">
+  <div class="console-head" id="console-head" title="Arrastra para mover la consola">
     <div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
     <span class="console-dot" id="console-dot"></span>
     <span class="console-title" id="console-title">Registro en vivo</span>
     <span class="console-status" id="console-status"></span>
     <div class="spacer"></div>
     <button class="btn danger" id="console-stop" hidden title="Detener el proceso en marcha">Detener</button>
+    <button class="icon-btn sm" id="console-min" title="Minimizar / restaurar">
+      <span class="material-symbols-outlined">remove</span></button>
     <button class="icon-btn sm" id="console-close" title="Cerrar">
       <span class="material-symbols-outlined">close</span></button>
+  </div>
+  <div class="console-progress" id="console-progress" hidden>
+    <div class="cp-track"><div class="cp-bar" id="console-bar"></div></div>
+    <span class="cp-text" id="console-pct"></span>
   </div>
   <div class="console-body" id="console-body"></div>
 </div>
