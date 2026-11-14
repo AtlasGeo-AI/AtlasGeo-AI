@@ -270,17 +270,61 @@ También acepta la URL de **cualquier catálogo STAC**. Las URLs de Planetary Co
 
 > **A tener en cuenta:** para análisis usa productos de nivel 2 (L2A, C2 L2, RTC, HLS), que ya vienen corregidos. Sentinel-2 L1C completo solo está en un bucket de pago de AWS; en Planetary Computer, el Sentinel-1 GRD no trae el XML de anotación del producto.
 
-### LiDAR: dos formas de obtener el suelo
+### LiDAR (nubes de puntos LAS/LAZ)
 
-| | **Calibración (MDT automático)** | **Machine learning** |
-|---|---|---|
-| Para qué | Obtener un **MDT** limpio sin puntos de control | **Clasificar** la nube (suelo, vegetación, edificios, ruido) |
-| Cómo funciona | Perfila el terreno en una ventana pequeña, prueba varias configuraciones de los filtros de suelo de PDAL (**SMRF** y **CSF**) y elige la mejor por validación cruzada (aparta ~5 % del suelo, interpola con el resto y mide el error). La ganadora se aplica a toda la nube por teselas y se construye un TIN. | Gradient boosting sobre ~30 rasgos geométricos (altura sobre el suelo, forma local 3D, retornos, intensidad, color). Sin umbrales a mano. |
-| Modos | Una calibración por zona; si una tesela tiene otro tipo de terreno, se recalibra sola (`adaptive`), y puede contrastar SMRF contra CSF (`consensus`). | **auto**: se auto-entrena con los puntos de los que está seguro. **Modelo guardado**: `atlasgeo lidar train` aprende de nubes ya clasificadas y se reutiliza en otras hojas. |
-| Salida | Ráster MDT + informe de calidad por tesela (RMSE, P95, picos, huecos) | Nube clasificada + conteo por clase, métricas y confianza |
-| Requiere | El ejecutable `pdal` (se detecta en QGIS/OSGeo4W, conda o PATH) | Nada extra; usa la GPU NVIDIA si la hay |
+Clasifica nubes de dron o de avión y genera **MDT, DSM y CHM** pensados para curvas de nivel. Es un extra: `atlasgeo install extras lidar`. El ejecutable `pdal` (QGIS/OSGeo4W, conda o PATH) es necesario para la calibración y el MDT por TIN.
 
-Además, `classify_ground` permite elegir directamente `smrf`, `pmf` o `csf` de PDAL; sin PDAL degrada a una heurística de grilla de laspy.
+**Cómo funciona** (pestaña LiDAR de la WebUI)
+
+1. **Zonas:** dibujas rectángulos sobre la nube. Se procesan **una a una** (la RAM solo carga una zona) y se acumulan en un único archivo del workspace.
+2. **Método:** *Calibrado* o *Machine Learning*.
+3. **Clasificar:** la nube clasificada se guarda **directamente en el workspace**, con nombre único (nunca sobrescribe).
+4. **Productos:** MDT, DSM y CHM desde la nube clasificada, también directos al workspace.
+
+Antes de empezar comprueba que haya **espacio en disco** y **RAM** suficientes; si no, no arranca y dice qué hacer.
+
+**Calibrado: suelo sin puntos de control**
+
+- **Perfila el terreno** de una zona representativa: pendiente (P50/P90) → *llano*, *ondulado* o *escarpado*, y si hay muchos objetos (ciudad).
+- **Prueba varias configuraciones** de los filtros de suelo de PDAL: 4–5 de **SMRF** (pendiente, ventana y umbral según el terreno; ventana ≥ 32 m en ciudad) y 2 de **CSF** (tela de 1 y 2 m, rigidez según el terreno).
+- **Elige la mejor por validación cruzada:** aparta ~5 % del suelo, interpola con el resto (TIN) y mide el error (RMSE, P95), penalizando picos y huecos.
+- **Por zona:** si una zona tiene otro tipo de terreno se recalibra sola, y contrasta SMRF con CSF (*consenso*).
+- **Completa las clases ASPRS** en cada zona: ruido (7), edificios (6), vegetación baja/media/alta (3/4/5) y el resto sin clasificar (1). `classify_ground` también permite elegir `smrf`, `pmf` o `csf` a mano; sin PDAL usa una heurística de grilla.
+
+**Machine learning**
+
+Gradient boosting sobre ~30 rasgos por punto (altura sobre el suelo, forma local 3D, retornos, intensidad, color). En modo **auto** se entrena con los puntos de los que está seguro; con un **modelo guardado** (`atlasgeo lidar train`) aprende de nubes ya clasificadas. Usa la GPU NVIDIA si la hay (selector *Dispositivo*).
+
+> **La calidad depende del entrenamiento.** Entrena con nubes **bien clasificadas** (sobre todo el suelo), del **mismo tipo de sensor y densidad** y de terreno parecido: un modelo entrenado con nubes de avión rinde peor en nubes de dron. Un F1 de 0.80 significa ~1 de cada 5 puntos mal clasificado. **Para el MDT usa el suelo del método Calibrado:** el ML no asegura una superficie continua y un arbusto marcado como suelo se convierte en una loma.
+
+**MDT**
+
+Malla **TIN** de PDAL con los puntos de suelo. Los huecos grandes sin suelo (bajo árboles o techos) se rellenan con una **superficie suave** sin tocar el terreno medido; lo que queda fuera de la nube queda sin dato y se alisan las huellas de edificios. Al terminar indica la **separación media de los puntos de suelo**: usa una resolución **igual o mayor**; más fina deja facetas.
+
+**Nube completa, adelgazada o por teselas**
+
+| Opción | Qué hace | A favor | En contra |
+|---|---|---|---|
+| **Adelgazada** (por defecto) | Guarda el punto más bajo por celda (¼ de la resolución, entre 10 y 50 cm) | Rápida y con poca RAM | Menos puntos de suelo: a resoluciones finas aparecen facetas |
+| **Nube completa** | Clasifica **todos** los puntos de cada zona | **Mejor MDT**, todo el detalle del sensor | Lenta, más RAM y archivo más grande |
+| **Por teselas** (Productos) | Genera el MDT/DSM en teselas de ~500 m con margen | RAM acotada con cualquier tamaño de nube: úsala **si tienes poca RAM** | Puede haber **diferencias mínimas en los bordes** de las teselas |
+
+**Límites**
+
+- **RAM:** un MDT, DSM o CHM con la nube entera estima ~100 bytes por punto y se detiene si supera el 80 % de la RAM libre (sugiere teselas). Completar las clases de una nube entera (CLI) también calcula su límite con la RAM libre.
+- **Topes:** 50 M celdas por grilla en RAM, 30 M puntos para el filtro de ruido sin PDAL y 1 M puntos en la vista previa 3D.
+- **CRS:** la nube debe estar en un CRS proyectado en metros (UTM); en grados devuelve error.
+- Los filtros de suelo de PDAL **cargan la zona entera en RAM**: con nubes grandes trabaja siempre por zonas.
+
+**Fortalezas y debilidades**
+
+| Fortalezas | Debilidades |
+|---|---|
+| MDT calibrado **sin puntos de control**: elige solo la configuración del filtro de suelo | **No clasifica agua (9):** el láser casi no rebota en el agua; queda como suelo, sin clasificar o ruido |
+| Nubes de cualquier tamaño por zonas y teselas, con RAM acotada | **Edificios** es una aproximación geométrica (techos lisos y planos): revísala |
+| Clases ASPRS completas y MDT con huecos rellenados en suave | Bajo vegetación muy densa no hay suelo medido: esas zonas son **interpoladas** |
+| Guarda directo en el workspace, nunca sobrescribe, y comprueba disco y RAM antes | El **ML depende del entrenamiento** y no garantiza un suelo continuo |
+| Funciona sin PDAL (heurísticas) y usa la GPU NVIDIA para el ML | La **resolución** del MDT la limita la densidad de suelo; *Nube completa* mejora el MDT pero es pesada |
 
 ## Bases de datos
 
