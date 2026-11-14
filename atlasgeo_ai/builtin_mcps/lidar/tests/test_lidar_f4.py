@@ -128,7 +128,7 @@ def test_laz_sin_backend_da_error_claro_que_no_menciona_pdal_como_causa(tmp_path
     laz_path.write_bytes(b"LASF")
     monkeypatch.setattr(lidar.laspy.LazBackend, "detect_available", staticmethod(lambda: ()))
     rep = lidar._las_info_impl(str(laz_path))
-    assert "lazrs" in rep["error"] and "PDAL NO es necesario" in rep["error"]
+    assert "lazrs" in rep["error"] and "pdal no es necesario" in rep["error"].lower()
     assert "error" not in lidar._las_info_impl(las_path)          # .las no se ve afectado
 
 

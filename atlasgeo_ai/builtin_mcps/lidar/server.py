@@ -1,35 +1,19 @@
 # ==============================================================================
 # SCRIPT_ID: lidar_mcp_server
-# DESCRIPTION: Servidor MCP para procesamiento de nubes de puntos LiDAR (LAS/LAZ).
-#   Usa `laspy` como dependencia principal (portable, sin binarios nativos). PDAL
-#   es OPCIONAL (grupo `lidar-pdal`, típicamente instalado vía conda, no pip): si
-#   está presente, `classify_ground` lo usa automáticamente (motor "inteligente",
-#   filtros reales SMRF/PMF/CSF); si no, degrada a la heurística de
-#   grilla+umbral de laspy. OJO: SMRF/PMF/CSF NO son streamables: PDAL también
-#   carga la nube en RAM para clasificar el suelo. Si `laspy`
-#   y/o `rasterio` no están instalados, el servidor arranca igual (degradación
-#   elegante) y cada tool devuelve un mensaje de error accionable en vez de un
-#   ImportError crudo.
+# DESCRIPTION: Servidor MCP de nubes de puntos LiDAR (LAS/LAZ): inspección, clasificación (suelo, ruido, vegetación,
+#   machine learning), filtrado, recorte, vista previa y rasters (MDT, DSM, CHM). Lee y escribe con laspy; usa PDAL
+#   (ejecutable de QGIS/OSGeo4W, conda o el PATH) cuando está disponible para los filtros de suelo y el MDT por TIN.
 # INPUTS: {"path/input_path": "str ruta a archivo .las/.laz", "output_path": "str ruta de salida"}
 # OUTPUTS: {"dict": "estadísticas/resultado por tool (ver docstrings)"}
-# DEPENDENCIES: [laspy>=2.5.0, numpy>=1.26.0, rasterio>=1.3.0 (opcional, generate_dem), pdal>=3.4 (opcional, classify_ground via conda)]
-# EPSG_TARGET: dynamic (se lee del header LAS cuando está presente)
+# DEPENDENCIES: [laspy, numpy, scipy, rasterio, psutil, pdal (opcional)]
+# EPSG_TARGET: dynamic (se lee del header LAS)
 # ==============================================================================
 """Servidor MCP de LiDAR (nubes de puntos LAS/LAZ).
 
-`laspy` es la dependencia principal (portable, sin binarios nativos) y cubre
-todas las tools incluso sin PDAL. PDAL es opcional: cuando está instalado
-(normalmente vía `conda install -c conda-forge python-pdal`, ver grupo extra
-`lidar-pdal` en pyproject.toml, NO instalable con pip en la mayoría de
-entornos Windows), `classify_ground` lo detecta y USA AUTOMÁTICAMENTE
-(`engine="auto"`, el default) porque sus filtros `filters.smrf`/`filters.pmf`
-son muchísimo mejores que la heurística propia. IMPORTANTE: esos filtros NO
-son streamables (PDAL los ejecuta en modo estándar, con la nube en memoria),
-así que PDAL mejora la CALIDAD de la clasificación, no el uso de RAM; para
-nubes que no caben en memoria hay que trabajar por zonas/teselas
-(`classify_ml` por zonas, `generate_dem` por teselas). Sin PDAL, `classify_ground` y `generate_dem` siguen usando
-heurísticas simples documentadas como tales (grilla + umbral de elevación
-local), que NO reemplazan un SMRF/PMF completo.
+Sin PDAL todas las tools funcionan con heurísticas propias (laspy + numpy/scipy); con PDAL, `classify_ground` usa
+filtros reales (SMRF/PMF/CSF) y `generate_dem` una malla TIN. Esos filtros no son streamables: PDAL también carga la
+nube en RAM, así que las nubes grandes se procesan por zonas (clasificación) o por teselas (rasters). Si falta una
+dependencia, el servidor arranca igual y cada tool devuelve un error accionable.
 """
 
 from __future__ import annotations
@@ -39,6 +23,8 @@ import contextlib
 import json
 import math
 import os
+import shutil
+import tempfile
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -49,8 +35,7 @@ from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
 # PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios.
 use_bundled_geo_data()
 
-# Logging centralizado en ~/.atlasgeo/logs/lidar.log (prohibido loguear dentro
-# de builtin_mcps/, ver AGENTS.md).
+# Logging centralizado en ~/.atlasgeo/logs/lidar.log (nunca dentro de builtin_mcps/).
 log = get_logger("lidar-mcp", server_name="lidar")
 
 mcp = FastMCP("LiDAR-Server")
@@ -84,13 +69,8 @@ except ImportError:  # pragma: no cover
     from_origin = None  # type: ignore[assignment]
     _RASTERIO_AVAILABLE = False
 
-# PDAL (opcional, "motor inteligente" de classify_ground): el paquete pip
-# 'pdal' NO se puede instalar en la mayoría de entornos Windows via pip/uv
-# porque requiere compilar contra la librería nativa libpdal (nmake/MSVC) ya
-# instalada en el sistema. La vía soportada es `conda install -c conda-forge
-# python-pdal` (ver grupo opcional `lidar-pdal` en pyproject.toml). El
-# servidor arranca igual si falta: classify_ground degrada a la heurística de
-# laspy y lo indica en el campo "method" del resultado.
+# Paquete pip 'pdal' (opcional): en Windows solo se instala con libpdal nativo (`conda install -c conda-forge
+# python-pdal`). Sin él se usa el ejecutable `pdal` por línea de comandos (pdal_cli).
 try:
     import pdal
 except ImportError:  # pragma: no cover
@@ -103,19 +83,17 @@ _PDAL_EXE = pdal_cli.find_pdal_exe()
 _PDAL_AVAILABLE = pdal is not None or _PDAL_EXE is not None
 
 
-_LASPY_ERROR = "Falta instalar 'laspy'. Instala el extra de LiDAR: `atlasgeo install extras lidar`."
-_NUMPY_ERROR = "Falta instalar 'numpy'. Instala el extra de LiDAR: `atlasgeo install extras lidar`."
-_RASTERIO_ERROR = "Falta instalar 'rasterio'. Instala el extra de LiDAR: `atlasgeo install extras lidar`."
+_LASPY_ERROR = "Falta 'laspy' (extra de LiDAR). Instálalo con: `atlasgeo install extras lidar`."
+_NUMPY_ERROR = "Falta 'numpy', que viene con AtlasGeo: reinstala con `uv tool install --reinstall atlasgeo-ai`."
+_RASTERIO_ERROR = "Falta 'rasterio', que viene con AtlasGeo: reinstala con `uv tool install --reinstall atlasgeo-ai`."
 _PDAL_ERROR = (
     "No se encontró PDAL (opcional). AtlasGeo usa el ejecutable `pdal` si existe en QGIS/OSGeo4W, conda o el PATH "
     "(o indícalo con la variable ATLASGEO_PDAL_EXE); el paquete pip 'pdal' no se instala en Windows sin libpdal nativo. "
     "Opciones: instalar QGIS/OSGeo4W (incluye pdal.exe) o `conda install -c conda-forge pdal python-pdal`."
 )
 
-# Umbral de puntos a partir del cual `classify_ground` AVISA (engine_note) de que la nube es grande.
-# Con PDAL disponible se prefiere PDAL siempre (mejor algoritmo: SMRF/PMF/CSF), no por memoria: esos
-# filtros NO son streamables y PDAL también carga la nube en RAM (`laspy.read` también). El umbral solo
-# decide cuándo recomendar trabajar por zonas/teselas. Configurable por env PDAL_THRESHOLD_POINTS.
+# Puntos a partir de los cuales `classify_ground` avisa (engine_note) de que conviene trabajar por zonas: PDAL y laspy
+# cargan la nube entera en RAM. Configurable con la variable de entorno PDAL_THRESHOLD_POINTS.
 PDAL_THRESHOLD_POINTS = int(os.getenv("PDAL_THRESHOLD_POINTS", "5000000"))
 
 # Valor «sin dato» único de los GeoTIFF del módulo (definido en pdal_cli).
@@ -127,17 +105,18 @@ try:
     MAX_GRID_CELLS = int(os.getenv("ATLASGEO_LIDAR_MAX_GRID_CELLS", "50000000"))
 except ValueError:  # pragma: no cover
     MAX_GRID_CELLS = 50_000_000
-# Tope de puntos del kNN exacto (cKDTree en RAM) y del kNN aproximado en Python puro (sin scipy).
+# Tope de puntos del kNN en RAM (cKDTree) de classify_noise sin PDAL y del filtro SOR de filter_points.
 MAX_KNN_POINTS = int(os.getenv("ATLASGEO_LIDAR_MAX_KNN_POINTS", "30000000"))
-MAX_KNN_POINTS_NO_SCIPY = 200_000
-# Iteraciones máximas del relleno de huecos del MDT por dilatación (cada una recorre toda la grilla).
+# Iteraciones máximas del relleno de celdas vacías por dilatación (CHM y vegetación; cada una recorre la grilla).
 MAX_FILL_ITER = 50
 # Tope de puntos de la vista previa (se envían como JSON al navegador).
 MAX_PREVIEW_POINTS = 1_000_000
 # Tope de teselas del modo por teselas (una extensión absurda por coordenadas atípicas daría millones).
 MAX_TILES = 50_000
 
+_PDAL_GROUND_METHODS = ("smrf", "pmf", "csf")
 _same_file = pdal_cli.same_file
+_SAME_FILE_ERROR = "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."
 
 # Nombres ASPRS estándar de clase LAS (subconjunto más común).
 _ASPRS_CLASSES = {
@@ -181,18 +160,25 @@ def _grid_index(x: "np.ndarray", y: "np.ndarray", cell_size: float) -> tuple["np
     return cell_id, ncols, minx, miny
 
 
-def _read_las(path: str):
-    """laspy.read con un error CLARO si el archivo es .laz y no hay backend de compresión.
-
-    Sin `lazrs`/`laszip` laspy no puede leer .laz (aunque PDAL no tenga nada que ver): el
-    mensaje original ("No LazBackend selected") confunde y suele atribuirse a PDAL.
-    """
+def _require_laz_backend(path: str) -> None:
+    """Error claro si es un .laz y laspy no tiene backend de compresión: el mensaje original de laspy
+    ("No LazBackend selected") confunde y suele atribuirse a PDAL, que no tiene nada que ver."""
     if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
-        raise RuntimeError(
-            "No se puede leer un .laz: falta el backend de compresión de laspy (lazrs). Instálalo con "
-            "`atlasgeo install extras lidar`. PDAL NO es necesario para esto."
-        )
+        raise RuntimeError("No se puede leer un .laz: falta el backend de compresión de laspy (lazrs). Instálalo con "
+                           "`atlasgeo install extras lidar`. PDAL no es necesario para esto.")
+
+
+def _read_las(path: str):
+    _require_laz_backend(path)
     return pdal_cli.read_las(path)
+
+
+def _ensure_parent(path: str) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+
+
+def _gb(n_bytes: float) -> str:
+    return f"{n_bytes / 2**30:.1f} GB"
 
 
 def _header_crs(path: str):
@@ -221,7 +207,7 @@ def _geographic_error(crs: Any, allow_geographic: bool, what: str = "cell_size/r
         epsg = None
     label = f"EPSG:{epsg}" if epsg else "CRS geográfico"
     return (f"La nube está en un CRS geográfico ({label}, unidades en grados): {what} se interpretaría en grados "
-            "(1.0 = ~111 km) y el resultado sería basura. Reproyecta la nube a un CRS proyectado en metros "
+            "(1.0 = ~111 km) y el resultado no tendría sentido. Reproyecta la nube a un CRS proyectado en metros "
             "(p. ej. la zona UTM) o pasa allow_geographic=True si de verdad quieres celdas/distancias en grados.")
 
 
@@ -246,8 +232,48 @@ def _header_cells(path: str, resolution: float) -> int | None:
         return None
 
 
-def _atomic_replace(tmp: str, dst: str) -> None:
-    os.replace(tmp, dst)
+def _estimate_point_count(path: str) -> int | None:
+    """Puntos de la nube según el header (sin leerla); None si no se puede leer."""
+    if not _LASPY_AVAILABLE:
+        return None
+    try:
+        with pdal_cli.open_las(path) as reader:
+            return int(reader.header.point_count)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# RAM que pide generar un raster con la nube ENTERA (TIN de PDAL o promedio en Python): todos los puntos en memoria
+# (coordenadas en float64 + atributos + la malla de Delaunay) y varias copias de la rejilla (DEM, conteos, relleno).
+RAM_BYTES_PER_POINT = 100
+RAM_BYTES_PER_CELL = 40
+RAM_USABLE = 0.8                       # parte de la RAM libre que se permite usar
+
+
+def _ram_available() -> int | None:
+    try:
+        import psutil
+        return int(psutil.virtual_memory().available)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _ram_error(path: str, resolution: float, what: str = "El MDT") -> str | None:
+    """Mensaje si generar el raster con la nube entera no cabe en la RAM libre AHORA (None si cabe o no se sabe).
+    Evita colgar el equipo: el usuario debe elegir teselas o una resolución más gruesa."""
+    free = _ram_available()
+    n = _estimate_point_count(path)
+    if free is None or n is None:
+        return None
+    cells = _header_cells(path, resolution) or 0
+    need = n * RAM_BYTES_PER_POINT + cells * RAM_BYTES_PER_CELL
+    if need <= free * RAM_USABLE:
+        return None
+    coarser = cells * RAM_BYTES_PER_CELL > need / 2          # la rejilla pesa más que los puntos: ayuda subir la resolución
+    return (f"{what} con la nube entera ({n:,} puntos a {resolution:g} m) necesita ~{_gb(need)} de RAM y ahora hay "
+            f"{_gb(free)} libres: se detuvo para no colgar el equipo. Usa «Por teselas» (RAM acotada)"
+            + (", una resolución más gruesa" if coarser else "")
+            + " o clasifica sin «Nube completa» (nube adelgazada); cerrar otros programas también libera RAM.")
 
 
 def _rm_quiet(path: str) -> None:
@@ -302,11 +328,7 @@ def _las_info_impl(path: str) -> dict[str, Any]:
 
     try:
         # Solo header + histograma por bloques: nunca la nube entera en RAM (LAS de varios GB).
-        if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
-            raise RuntimeError(
-                "No se puede leer un .laz: falta el backend de compresión de laspy (lazrs). Instálalo con "
-                "`atlasgeo install extras lidar`. PDAL NO es necesario para esto."
-            )
+        _require_laz_backend(path)
         hist = np.zeros(256, dtype=np.int64)
         with pdal_cli.open_las(path) as reader:
             header = reader.header
@@ -362,19 +384,6 @@ async def las_info(path: str) -> dict[str, Any]:
     return await asyncio.to_thread(_las_info_impl, path)
 
 
-def _estimate_point_count(path: str) -> int | None:
-    """Cuenta puntos leyendo SOLO el header LAS (`laspy.open`, sin cargar la
-    nube completa en memoria) — barato incluso para archivos muy grandes.
-    Devuelve None si `laspy` no está disponible o el header no es legible."""
-    if not _LASPY_AVAILABLE:
-        return None
-    try:
-        with pdal_cli.open_las(path) as reader:
-            return int(reader.header.point_count)
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def _classify_ground_laspy_impl(
     input_path: str,
     output_path: str,
@@ -390,7 +399,7 @@ def _classify_ground_laspy_impl(
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
     if not _pos(cell_size):
         return {"error": "cell_size debe ser > 0."}
     geo = _check_projected(input_path, allow_geographic, "cell_size")
@@ -414,7 +423,7 @@ def _classify_ground_laspy_impl(
         classification = np.where(is_ground, 2, 1).astype(np.uint8)
         las.classification = classification
 
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
             las.write(tmp_out)
 
@@ -469,17 +478,17 @@ def _classify_ground_pdal_impl(
     `resolution=cell` y `threshold` (`slope/window/scalar` no aplican).
 
     No requiere `laspy`/`numpy` para clasificar: PDAL lee/escribe el LAS por
-    su cuenta. OJO: smrf/pmf/csf NO son streamables, PDAL carga la nube en
+    su cuenta. Nota: smrf/pmf/csf no son streamables, PDAL carga la nube en
     memoria; no es una vía out-of-core (ver `PDAL_THRESHOLD_POINTS`).
     """
     if not _PDAL_AVAILABLE:
         return {"error": "No se puede clasificar el suelo con PDAL. " + _PDAL_ERROR}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
-    if method not in ("smrf", "pmf", "csf"):
+    if method not in _PDAL_GROUND_METHODS:
         return {"error": "pdal_method debe ser 'smrf', 'pmf' o 'csf'."}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
     for pname, pval in (("cell_size", cell), ("pdal_window", window), ("pdal_scalar", scalar)):
         if not _pos(pval):
             return {"error": f"{pname} debe ser > 0."}
@@ -513,7 +522,7 @@ def _classify_ground_pdal_impl(
             }
             params_used = {"cell_size": cell, "slope": slope, "max_window_size": window, "initial_distance": threshold}
 
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         pipeline_spec = {
             "pipeline": [
                 {"type": "readers.las", "filename": input_path},
@@ -573,9 +582,7 @@ def _classify_ground_impl(
     pdal_scalar: float = 1.25,
     allow_geographic: bool = False,
 ) -> dict[str, Any]:
-    """Lógica plana (sin async/MCP) de `classify_ground`, reutilizable por la
-    WebUI. Elige AUTOMÁTICAMENTE el mejor motor disponible ("ser inteligente"
-    sin que el usuario tenga que decidir):
+    """Lógica plana (sin async/MCP) de `classify_ground`, reutilizable por la WebUI. Elige el motor:
 
     - `engine="auto"` (por defecto): usa PDAL (`filters.smrf`/`pmf`/`csf`, un
       filtro real, muy superior a la heurística) si está instalado; si no,
@@ -592,12 +599,12 @@ def _classify_ground_impl(
     """
     if engine not in ("auto", "pdal", "laspy"):
         return {"error": "engine debe ser 'auto', 'pdal' o 'laspy'."}
-    if pdal_method not in ("smrf", "pmf", "csf"):
+    if pdal_method not in _PDAL_GROUND_METHODS:
         return {"error": "pdal_method debe ser 'smrf', 'pmf' o 'csf'."}
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
 
     point_count = _estimate_point_count(input_path)
     large_cloud = point_count is not None and point_count > PDAL_THRESHOLD_POINTS
@@ -787,8 +794,8 @@ def _has_class_sample(path: str, classes: list[int], windows: int = 100, n: int 
         return None
 
 
-def _point_counts(path: str | Any, classes: list[int], x0: float, y_top: float, res: float, h: int, w: int,
-                  chunked: bool = True) -> tuple[np.ndarray, np.ndarray]:
+def _point_counts(path: str | Any, classes: list[int], x0: float, y_top: float, res: float, h: int,
+                  w: int) -> tuple[np.ndarray, np.ndarray]:
     """(puntos de `classes` por celda, puntos de cualquier clase por celda) en la rejilla de origen (x0, y_top).
     `path` puede ser una ruta (se lee por bloques, poca RAM) o un LasData ya leído."""
     ground = np.zeros(h * w, dtype=np.int32)
@@ -849,7 +856,7 @@ def _clean_dem_file(input_path: str, output_path: str, classes: list[int], resol
     try:
         with rasterio.open(tmp_out, "w", **prof) as dst:
             dst.write(fixed, 1)
-        _atomic_replace(tmp_out, output_path)
+        os.replace(tmp_out, output_path)
     except BaseException:
         _rm_quiet(tmp_out)
         raise
@@ -865,7 +872,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
     un fallo (o una cancelación) nunca borra ni deja a medias un GeoTIFF previo del usuario. Si falta scipy el TIN se
     conserva sin la limpieza de huellas (`object_traces` explica el motivo)."""
     limits = ",".join(f"Classification[{int(c)}:{int(c)}]" for c in classes)
-    os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+    _ensure_parent(output_path)
     tmp_tif = output_path + ".tin.tmp.tif"
     spec = {"pipeline": [
         {"type": "readers.las", "filename": input_path},
@@ -915,7 +922,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
                 "points_used": None, "object_traces": traces, "gaps": post.get("gaps"),
                 "ground_spacing_m": post.get("ground_spacing_m"),
             }
-        _atomic_replace(tmp_tif, output_path)
+        os.replace(tmp_tif, output_path)
         return rep
     except Exception as exc:  # noqa: BLE001
         _rm_quiet(tmp_tif)                       # solo el temporal: el archivo previo del usuario no se toca
@@ -963,7 +970,7 @@ def _generate_dem_impl(
     if not _pos(resolution):
         return {"error": "resolution debe ser > 0."}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
     cells = _header_cells(input_path, resolution)
     if cells is not None and cells > MAX_GRID_CELLS:
         # la grilla densa no cabe en RAM: se procesa por teselas (RAM acotada) en vez de reventar la memoria
@@ -973,6 +980,9 @@ def _generate_dem_impl(
             rep["engine_note"] = (f"La grilla ({cells:,} celdas) supera el tope de {MAX_GRID_CELLS:,}: se generó por "
                                   "teselas (puede haber diferencias mínimas en los bordes de las teselas).")
         return rep
+    low = _ram_error(input_path, resolution, "El MDT" if surface == "dtm" else "El DSM")
+    if low:
+        return {"error": low, "suggest_tiled": True}
 
     if surface == "dtm" and method != "mean":
         if _PDAL_EXE is None:
@@ -1021,7 +1031,7 @@ def _generate_dem_impl(
         cell_id = row_idx * cols + col_idx
 
         pdal_cli.check_cancel()
-        arr = np.full(rows * cols, -9999.0, dtype=np.float64)
+        arr = np.full(rows * cols, NODATA, dtype=np.float64)
         if surface == "dsm":
             np.maximum.at(arr, cell_id, z)
             filled_ids = np.unique(cell_id)
@@ -1045,7 +1055,7 @@ def _generate_dem_impl(
             log.warning(f"[lidar] no se pudo parsear CRS para generate_dem: {exc}")
 
         transform = from_origin(minx, maxy, resolution, resolution)
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
             with rasterio.open(
                 tmp_out,
@@ -1057,11 +1067,11 @@ def _generate_dem_impl(
                 dtype="float32",
                 crs=crs,
                 transform=transform,
-                nodata=-9999.0,
+                nodata=NODATA,
             ) as dst:
                 dst.write(dem, 1)
 
-        valid = dem[dem != -9999.0]
+        valid = dem[dem != NODATA]
         return {
             "input_path": input_path,
             "output_path": output_path,
@@ -1097,10 +1107,9 @@ def _generate_dem_tiled_impl(
     GeoTIFF final y se libera. La rejilla es global (las teselas encajan exactas); cada tesela se calcula con un margen de
     puntos para que la malla TIN no se «corte» en el borde. Puede dejar diferencias mínimas en los bordes de las teselas
     respecto al cálculo de toda la nube (por eso NO es el modo por defecto)."""
-    import shutil
-    import tempfile
-
     from rasterio.windows import Window
+
+    from atlasgeo_ai.builtin_mcps.lidar import ml_classify
 
     progress = progress or (lambda _m: None)
     missing = _missing_deps()
@@ -1113,12 +1122,9 @@ def _generate_dem_tiled_impl(
     if not _pos(resolution):
         return {"error": "resolution debe ser > 0."}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
     if not _pos(tile_m):
         tile_m = 500.0
-
-
-    from atlasgeo_ai.builtin_mcps.lidar import ml_classify
 
     classes = list(classes) if classes else ([2] if surface == "dtm" else None)
     use_pdal = surface == "dtm" and _PDAL_EXE is not None
@@ -1157,9 +1163,9 @@ def _generate_dem_tiled_impl(
     try:
         progress(f"Por teselas: {len(wins)} tesela(s) de ≈{tile_cells * resolution:g} m (malla {cols}×{rows})")
         files = ml_classify._split_zone_files(input_path, boxes, tmp, progress=progress)
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with rasterio.open(output_path, "w", driver="GTiff", height=rows, width=cols, count=1, dtype="float32", crs=crs,
-                           transform=from_origin(minx, maxy, resolution, resolution), nodata=-9999.0, tiled=True,
+                           transform=from_origin(minx, maxy, resolution, resolution), nodata=NODATA, tiled=True,
                            blockxsize=256, blockysize=256, compress="deflate") as dst:
             for i, (c0, r0, nc, nr, x0, y0, x1, y1) in enumerate(wins):
                 pdal_cli.check_cancel()
@@ -1179,7 +1185,7 @@ def _generate_dem_tiled_impl(
                         {"type": "filters.delaunay"},
                         {"type": "filters.faceraster", "resolution": float(resolution), "origin_x": ox, "origin_y": oy,
                          "width": bw, "height": bh},
-                        {"type": "writers.raster", "filename": tif, "gdaldriver": "GTiff", "data_type": "float32", "nodata": -9999.0},
+                        {"type": "writers.raster", "filename": tif, "gdaldriver": "GTiff", "data_type": "float32", "nodata": NODATA},
                     ]}
                     try:
                         pdal_cli.run_pipeline(_PDAL_EXE, spec)
@@ -1187,7 +1193,7 @@ def _generate_dem_tiled_impl(
                             arr = ds.read(1)
                         if (clean_objects or fill_gaps) and arr.shape == (bh, bw):
                             cnt, every = _point_counts(_read_las(path), classes, ox, oy + bh * resolution, resolution, bh, bw)
-                            arr, _st = _postprocess_dem(arr, cnt, every, resolution, -9999.0, clean_objects, clean_max_slope,
+                            arr, _st = _postprocess_dem(arr, cnt, every, resolution, NODATA, clean_objects, clean_max_slope,
                                                         fill_gaps)
                         if mg:
                             arr = arr[mg:mg + nr, mg:mg + nc]
@@ -1196,10 +1202,7 @@ def _generate_dem_tiled_impl(
                     except Exception as exc:  # noqa: BLE001
                         skipped.append(f"tesela {i + 1}: {str(exc)[:120]}")     # p. ej. sin suficiente suelo para triangular
                     finally:
-                        try:
-                            os.remove(tif)
-                        except OSError:
-                            pass
+                        _rm_quiet(tif)
                 else:
                     las = _read_las(path)
                     xs, ys, zs = (np.asarray(las.x, dtype=np.float64), np.asarray(las.y, dtype=np.float64),
@@ -1211,7 +1214,7 @@ def _generate_dem_tiled_impl(
                         ci = np.clip(((xs[m] - minx) / resolution).astype(np.int64) - c0, 0, nc - 1)
                         ri = np.clip(((maxy - ys[m]) / resolution).astype(np.int64) - r0, 0, nr - 1)
                         cell = ri * nc + ci
-                        acc = np.full(nr * nc, -9999.0, dtype=np.float64)
+                        acc = np.full(nr * nc, NODATA, dtype=np.float64)
                         ids = np.unique(cell)
                         if surface == "dsm":
                             np.maximum.at(acc, cell, zs[m])
@@ -1222,23 +1225,17 @@ def _generate_dem_tiled_impl(
                             np.add.at(cnt, cell, 1)
                             acc[ids] = sums[ids] / cnt[ids]
                         arr = acc.reshape(nr, nc).astype(np.float32)
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
+                _rm_quiet(path)
                 if arr is None:
                     continue
-                valid = arr[arr != -9999.0]
+                valid = arr[arr != NODATA]
                 if valid.size:
                     dst.write(arr.astype(np.float32), 1, window=Window(c0, r0, nc, nr))
                     done += 1
                     lo, hi = min(lo, float(valid.min())), max(hi, float(valid.max()))
                 progress(f"{surface.upper()} por teselas: {i + 1} de {len(wins)}")
         if not done:
-            try:
-                os.remove(output_path)
-            except OSError:
-                pass
+            _rm_quiet(output_path)
             why = f" ({skipped[0]})" if skipped else ""
             return {"error": "Ninguna tesela produjo datos: ¿la nube tiene suelo clasificado (clase 2)?" + why}
         return {
@@ -1249,10 +1246,7 @@ def _generate_dem_tiled_impl(
             "tiles": len(wins), "tiles_with_data": done, "tiles_skipped": skipped,
         }
     except pdal_cli.PipelineCancelled:
-        try:
-            os.remove(output_path)
-        except OSError:
-            pass
+        _rm_quiet(output_path)
         raise
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1285,73 +1279,13 @@ async def generate_dem(
 # ------------------------------------------------------------------------------
 
 
-def _approx_mean_knn_distance(x: "np.ndarray", y: "np.ndarray", z: "np.ndarray", k: int) -> "np.ndarray":
-    """Aproxima, para cada punto, la distancia media a sus `k` vecinos 3D más
-    cercanos usando la misma grilla espacial que el resto del servidor
-    (`_grid_index`-like binning por celdas XY), en vez de un árbol espacial
-    exacto (`scipy.spatial.cKDTree`).
+def _mean_knn_distance(x: "np.ndarray", y: "np.ndarray", z: "np.ndarray", k: int) -> "np.ndarray":
+    """Distancia media de cada punto a sus `k` vecinos 3D más cercanos (cKDTree, exacto)."""
+    from scipy.spatial import cKDTree
 
-    LIMITACIÓN DOCUMENTADA: `scipy` no es una dependencia del proyecto (evita
-    sumar un paquete pesado solo para esto), así que la búsqueda de vecinos
-    se limita a una ventana de celdas 3x3 alrededor de cada punto, ampliada
-    hasta 9x9 si no se encuentran `k` vecinos. En nubes con densidad muy
-    irregular (huecos grandes, clusters dispersos) esto puede subestimar la
-    distancia real a los k-vecinos más cercanos frente a un kNN exacto. Para
-    nubes LiDAR con densidad razonablemente uniforme (el caso típico) la
-    aproximación es suficiente para detectar puntos claramente aislados
-    (ruido/outliers dispersos), que es el uso previsto de este filtro.
-    """
-    n = x.shape[0]
-    if n <= k:
-        # Sin suficientes puntos para estimar una distribución de vecinos;
-        # no se puede evaluar el criterio SOR de forma significativa.
-        return np.zeros(n, dtype=np.float64)
-
-    minx, maxx = float(x.min()), float(x.max())
-    miny, maxy = float(y.min()), float(y.max())
-    area = max((maxx - minx) * (maxy - miny), 1e-9)
-    density = n / area
-    target_per_cell = max(2 * k, 8)
-    cell_size = max(float((target_per_cell / density) ** 0.5), 1e-6)
-
-    ix = np.floor((x - minx) / cell_size).astype(np.int64)
-    iy = np.floor((y - miny) / cell_size).astype(np.int64)
-
-    buckets: dict[tuple[int, int], list[int]] = {}
-    for idx in range(n):
-        buckets.setdefault((int(ix[idx]), int(iy[idx])), []).append(idx)
-
-    mean_dist = np.zeros(n, dtype=np.float64)
-    max_ring = 4
-    for idx in range(n):
-        cx, cy = int(ix[idx]), int(iy[idx])
-        candidates: list[int] = []
-        ring = 1
-        while ring <= max_ring:
-            candidates = []
-            for dx in range(-ring, ring + 1):
-                for dy in range(-ring, ring + 1):
-                    bucket = buckets.get((cx + dx, cy + dy))
-                    if bucket:
-                        candidates.extend(bucket)
-            if len(candidates) - 1 >= k:
-                break
-            ring += 1
-        candidates = [c for c in candidates if c != idx]
-        if not candidates:
-            # Punto sin vecinos ni en la ventana máxima: casi con certeza un
-            # outlier aislado -> se le asigna una distancia grande a propósito.
-            mean_dist[idx] = cell_size * (max_ring * 2 + 1)
-            continue
-        cand_arr = np.asarray(candidates, dtype=np.int64)
-        dx_ = x[cand_arr] - x[idx]
-        dy_ = y[cand_arr] - y[idx]
-        dz_ = z[cand_arr] - z[idx]
-        dists = np.sqrt(dx_ * dx_ + dy_ * dy_ + dz_ * dz_)
-        dists.sort()
-        take = dists[:k] if dists.shape[0] >= k else dists
-        mean_dist[idx] = float(take.mean())
-    return mean_dist
+    pts = np.column_stack([x, y, z])
+    d, _ = cKDTree(pts).query(pts, k=k + 1)               # el primer vecino es el propio punto
+    return d[:, 1:].mean(axis=1)
 
 
 def _filter_points_impl(
@@ -1379,7 +1313,7 @@ def _filter_points_impl(
     if sor_k < 1:
         return {"error": "sor_k debe ser >= 1."}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
     if not math.isfinite(float(sor_std_ratio)):
         return {"error": "sor_std_ratio debe ser un número finito."}
 
@@ -1421,14 +1355,11 @@ def _filter_points_impl(
             y = np.asarray(las.y, dtype=np.float64)
             idx_alive = np.where(mask)[0]
             removed_by_sor = 0
-            if statistical_outlier_removal and idx_alive.size > MAX_KNN_POINTS_NO_SCIPY:
-                return {"error": f"El filtro de ruido estadístico (SOR) de filter_points es de Python puro y no escala: "
-                                 f"{idx_alive.size:,} puntos > {MAX_KNN_POINTS_NO_SCIPY:,}. Usa classify_noise (PDAL/scipy), "
-                                 "o recorta/filtra antes por clase y altura."}
+            if idx_alive.size > MAX_KNN_POINTS:
+                return {"error": f"El filtro de ruido estadístico (SOR) no cabe en RAM: {idx_alive.size:,} puntos > "
+                                 f"{MAX_KNN_POINTS:,}. Usa classify_noise (PDAL) o recorta/filtra antes por clase y altura."}
             if idx_alive.size > sor_k:
-                mean_dist = _approx_mean_knn_distance(
-                    x[idx_alive], y[idx_alive], z[idx_alive], sor_k
-                )
+                mean_dist = _mean_knn_distance(x[idx_alive], y[idx_alive], z[idx_alive], sor_k)
                 mu = float(mean_dist.mean())
                 sigma = float(mean_dist.std())
                 threshold = mu + sor_std_ratio * sigma
@@ -1442,14 +1373,14 @@ def _filter_points_impl(
                 "k": sor_k,
                 "std_ratio": sor_std_ratio,
                 "removed": removed_by_sor,
-                "method": "aproximado por grilla (ver limitación en el docstring; NO es cKDTree/scipy exacto)",
+                "method": "kNN exacto (cKDTree)",
             }
 
         kept = int(mask.sum())
         removed = total - kept
 
         new_las = las[mask]
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
             new_las.write(tmp_out)
 
@@ -1499,11 +1430,8 @@ async def filter_points(
       Para cada punto (entre los que sobreviven los filtros anteriores)
       calcula la distancia media a sus `sor_k` vecinos 3D más cercanos y
       descarta los puntos cuya distancia media exceda
-      `media + sor_std_ratio * desviación_estándar` de esa distribución.
-      ADVERTENCIA: es una aproximación por grilla (NO usa
-      `scipy.spatial.cKDTree`, ya que `scipy` no es dependencia del
-      proyecto); puede subestimar la distancia real en nubes muy
-      irregulares. Ver `_approx_mean_knn_distance` para el detalle.
+      `media + sor_std_ratio * desviación_estándar` de esa distribución
+      (kNN exacto en RAM: hasta `MAX_KNN_POINTS` puntos).
 
     Devuelve conteos de puntos totales/conservados/eliminados y, cuando es
     posible, cuántos puntos no cumplió cada criterio individualmente.
@@ -1523,10 +1451,8 @@ async def filter_points(
 
 
 # ------------------------------------------------------------------------------
-# las_preview: muestra ligera (X/Y normalizados 0-1 + clasificación) para
-# dibujar la nube en un <canvas> del navegador SIN mandar millones de puntos.
-# Consumida por la WebUI vía POST /api/lidar/preview (atlasgeo_ai/views/webui/
-# server.py), no por un Job de consola (los Jobs solo emiten líneas de texto).
+# Vistas previas para el visor 3D de la WebUI (POST /api/lidar/preview y /api/lidar/dem-preview): una muestra ligera
+# con coordenadas normalizadas 0-1, sin mandar millones de puntos al navegador.
 # ------------------------------------------------------------------------------
 
 
@@ -1539,7 +1465,6 @@ def _dem_preview_impl(path: str, max_side: int = 300) -> dict[str, Any]:
     if not os.path.isfile(path):
         return {"error": f"No existe el archivo: {path}"}
     try:
-        import numpy as _np
         from rasterio.enums import Resampling
 
         with rasterio.open(path) as ds:
@@ -1551,12 +1476,12 @@ def _dem_preview_impl(path: str, max_side: int = 300) -> dict[str, Any]:
             res = ds.res
             crs = ds.crs.to_string() if ds.crs else ""
             full_cells = int(ds.width * ds.height)
-        data = _np.ma.filled(arr.astype("float64"), _np.nan)
-        valid = _np.isfinite(data)
+        data = np.ma.filled(arr.astype("float64"), np.nan)
+        valid = np.isfinite(data)
         if not valid.any():
             return {"error": "El raster no tiene celdas con datos."}
         zmin, zmax = float(data[valid].min()), float(data[valid].max())
-        rows, cols = _np.nonzero(valid)
+        rows, cols = np.nonzero(valid)
         zn = (data[rows, cols] - zmin) / ((zmax - zmin) or 1.0)
         xn = (cols + 0.5) / out_w
         yn = 1.0 - (rows + 0.5) / out_h
@@ -1576,9 +1501,8 @@ def _dem_preview_impl(path: str, max_side: int = 300) -> dict[str, Any]:
 def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None = None) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `las_preview`, reutilizable por la WebUI.
 
-    Lee la nube, y si supera `max_points` toma una muestra ALEATORIA (nunca se
-    envían millones de puntos al navegador: sería inmanejable para un canvas
-    2D). Las coordenadas X/Y se normalizan a [0, 1] (resta el mínimo, divide
+    Lee la nube por bloques y, si supera `max_points`, toma una muestra ALEATORIA (nunca se envían millones de
+    puntos al navegador). Las coordenadas X/Y se normalizan a [0, 1] (resta el mínimo, divide
     por el rango) para que el frontend no tenga que lidiar con coordenadas
     UTM/geográficas reales al dibujar.
     """
@@ -1593,8 +1517,7 @@ def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None =
 
     try:
         # Lectura por BLOQUES (nunca la nube entera en RAM): muestrea al vuelo y cuenta las clases de todos los puntos.
-        if str(path).lower().endswith(".laz") and not laspy.LazBackend.detect_available():
-            raise RuntimeError("No se puede leer un .laz: falta el backend de compresión (atlasgeo install extras lidar).")
+        _require_laz_backend(path)
         rng = np.random.default_rng()
         with pdal_cli.open_las(path) as reader:
             h = reader.header
@@ -1608,8 +1531,10 @@ def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None =
                 cls_c = np.asarray(chunk.classification, dtype=np.int64)
                 hist += np.bincount(cls_c, minlength=256)[:256]
                 pick = np.flatnonzero(rng.random(cls_c.shape[0]) < frac) if frac < 1.0 else np.arange(cls_c.shape[0])
-                xs_l.append(np.asarray(chunk.x)[pick]); ys_l.append(np.asarray(chunk.y)[pick])
-                zs_l.append(np.asarray(chunk.z)[pick]); cs_l.append(cls_c[pick])
+                xs_l.append(np.asarray(chunk.x)[pick])
+                ys_l.append(np.asarray(chunk.y)[pick])
+                zs_l.append(np.asarray(chunk.z)[pick])
+                cs_l.append(cls_c[pick])
             minx, miny, minz = (float(v) for v in h.mins)
             maxx, maxy, maxz = (float(v) for v in h.maxs)
         if ref_path and os.path.isfile(ref_path):
@@ -1651,8 +1576,7 @@ def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None =
 
 @mcp.tool()
 async def las_preview(path: str, max_points: int = 30000) -> dict[str, Any]:
-    """Genera una muestra ligera de una nube LAS/LAZ para visualizarla (p.ej.
-    en un canvas 2D): hasta `max_points` puntos [x_norm, y_norm, clasificación, z_norm]
+    """Genera una muestra ligera de una nube LAS/LAZ para visualizarla: hasta `max_points` puntos [x_norm, y_norm, clasificación, z_norm]
     con X/Y/Z normalizados a [0,1], más el histograma de clases presentes. Si la
     nube tiene más de `max_points` puntos, se submuestrea aleatoriamente.
     """
@@ -1660,15 +1584,15 @@ async def las_preview(path: str, max_points: int = 30000) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------
-# canopy_height_model: CHM = DSM - DTM sobre UNA grilla común (F4). Hacerlo con
+# canopy_height_model: CHM = DSM - DTM sobre UNA grilla común. Hacerlo con
 # dos generate_dem separados desalinea las grillas (el DTM usa solo puntos de
 # suelo, cuyo bbox es distinto del de todos los puntos), por eso se calcula aquí.
 # ------------------------------------------------------------------------------
 
 
-def _fill_nodata_nearest(arr: "np.ndarray", nodata: float, max_iter: int = 50) -> "np.ndarray":
+def _fill_nodata_nearest(arr: "np.ndarray", nodata: float, max_iter: int = MAX_FILL_ITER) -> "np.ndarray":
     """Rellena celdas sin dato con el promedio de sus vecinas 8-conectadas
-    (dilatación iterativa, sin scipy). Deja sin dato lo que no alcance en max_iter."""
+    (dilatación iterativa). Deja sin dato lo que no alcance en max_iter."""
     out = arr.copy()
     for _ in range(max_iter):
         empty = out == nodata
@@ -1716,10 +1640,10 @@ def _chm_from_rasters_impl(dsm_path: str, mdt_path: str, output_path: str, max_h
             win_m = Window(round((left - dm.bounds.left) / res), round((dm.bounds.top - top) / res), cols, rows)
             dsm, dtm = ds.read(1, window=win_s, masked=True), dm.read(1, window=win_m, masked=True)
             crs = ds.crs or dm.crs
-        nodata = -9999.0
+        nodata = NODATA
         bad = np.ma.getmaskarray(dsm) | np.ma.getmaskarray(dtm)
         chm = np.where(bad, nodata, np.clip(dsm.filled(0) - dtm.filled(0), 0.0, max_height)).astype(np.float32)
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with rasterio.open(output_path, "w", driver="GTiff", height=rows, width=cols, count=1, dtype="float32", crs=crs,
                            transform=from_origin(left, top, res, res), nodata=nodata, compress="deflate") as dst:
             dst.write(chm, 1)
@@ -1758,7 +1682,10 @@ def _canopy_height_impl(
     if big:
         return {"error": big}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
+    low = _ram_error(input_path, resolution, "El CHM")
+    if low:
+        return {"error": low, "suggest_tiled": True}
 
     try:
         las = _read_las(input_path)
@@ -1778,10 +1705,10 @@ def _canopy_height_impl(
         col = np.clip(((x - minx) / resolution).astype(np.int64), 0, cols - 1)
         row = np.clip(((maxy - y) / resolution).astype(np.int64), 0, rows - 1)
         cell = row * cols + col
-        nodata = -9999.0
+        nodata = NODATA
 
         dsm = np.full(rows * cols, nodata, dtype=np.float64)
-        np.maximum.at(dsm, cell, z)  # -9999 es menor que cualquier z real razonable
+        np.maximum.at(dsm, cell, z)  # NODATA es menor que cualquier z real
 
         sums = np.zeros(rows * cols)
         counts = np.zeros(rows * cols, dtype=np.int64)
@@ -1805,7 +1732,7 @@ def _canopy_height_impl(
         except Exception as exc:  # noqa: BLE001
             log.warning(f"[lidar] no se pudo parsear CRS para canopy_height_model: {exc}")
 
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
             with rasterio.open(
                 tmp_out, "w", driver="GTiff", height=rows, width=cols, count=1, dtype="float32",
@@ -1871,7 +1798,7 @@ def _clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> d
     if len(bbox) != 4 or not all(math.isfinite(v) for v in bbox) or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
         return {"error": "bbox debe ser [minx, miny, maxx, maxy] con min < max (en el CRS de la nube)."}
     if _same_file(input_path, output_path):
-        return {"error": "output_path no puede ser el mismo archivo de entrada (nunca se sobrescriben datos originales)."}
+        return {"error": _SAME_FILE_ERROR}
 
     try:
         las = _read_las(input_path)
@@ -1883,7 +1810,7 @@ def _clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> d
             return {"error": "El bbox no contiene ningún punto (revisa que esté en el CRS de la nube).",
                     "cloud_bounds": [float(x.min()), float(y.min()), float(x.max()), float(y.max())]}
         new_las = las[mask]
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
             new_las.write(tmp_out)
         return {"input_path": input_path, "output_path": output_path, "bbox": bbox,
@@ -1923,25 +1850,14 @@ def _classify_noise_impl(
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
     if _same_file(input_path, output_path):
-        return {"error": "input_path y output_path no pueden coincidir (no se sobrescribe el original)."}
+        return {"error": _SAME_FILE_ERROR}
     if not (isinstance(mean_k, (int, float)) and math.isfinite(mean_k) and mean_k >= 1):
         return {"error": "mean_k debe ser un entero >= 1."}
     mean_k = int(mean_k)
     if not math.isfinite(float(multiplier)):
         return {"error": "multiplier debe ser un número finito."}
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
-        if _PDAL_EXE is None:
-            # sin PDAL el kNN corre en RAM (cKDTree) o en Python puro: se rechaza una nube que no cabe, ANTES de leerla
-            import importlib.util
-
-            n_hdr = _estimate_point_count(input_path)
-            cap = MAX_KNN_POINTS if importlib.util.find_spec("scipy") is not None else MAX_KNN_POINTS_NO_SCIPY
-            if n_hdr is not None and n_hdr > cap:
-                return {"error": f"La nube tiene {n_hdr:,} puntos (> {cap:,}) y classify_noise sin PDAL no cabe en RAM / "
-                                 "no escala. Instala PDAL (ATLASGEO_PDAL_EXE) o recorta la nube con clip_points."}
-            if n_hdr is not None and n_hdr <= mean_k:
-                return {"error": f"La nube tiene {n_hdr} puntos: muy pocos para mean_k={mean_k}."}
+        _ensure_parent(output_path)
         if _PDAL_EXE is not None:
             spec = {"pipeline": [
                 {"type": "readers.las", "filename": input_path},
@@ -1955,18 +1871,17 @@ def _classify_noise_impl(
             return {"input_path": input_path, "output_path": output_path, "method": "PDAL filters.outlier",
                     "engine": "pdal", "total_points": total, "noise_points": noise,
                     "noise_pct": round(100.0 * noise / total, 3) if total else 0.0}
+        # sin PDAL el kNN corre en RAM: se rechaza una nube que no cabe ANTES de leerla
+        n_hdr = _estimate_point_count(input_path)
+        if n_hdr is not None and n_hdr > MAX_KNN_POINTS:
+            return {"error": f"La nube tiene {n_hdr:,} puntos (> {MAX_KNN_POINTS:,}) y classify_noise sin PDAL no cabe "
+                             "en RAM. Instala PDAL (ATLASGEO_PDAL_EXE) o recorta la nube con clip_points."}
+        if n_hdr is not None and n_hdr <= mean_k:
+            return {"error": f"La nube tiene {n_hdr} puntos: muy pocos para mean_k={mean_k}."}
         las = _read_las(input_path)
         x, y, z = (np.asarray(v, dtype=np.float64) for v in (las.x, las.y, las.z))
-        try:
-            from scipy.spatial import cKDTree
-
-            pts = np.column_stack([x, y, z])
-            d, _ = cKDTree(pts).query(pts, k=mean_k + 1)
-            mean_d = d[:, 1:].mean(axis=1)
-            method = "kNN estadistico (scipy)"
-        except ImportError:
-            mean_d = _approx_mean_knn_distance(x, y, z, mean_k)
-            method = "kNN estadistico (aproximado por grilla)"
+        mean_d = _mean_knn_distance(x, y, z, mean_k)
+        method = "kNN estadístico (cKDTree)"
         is_noise = mean_d > (mean_d.mean() + multiplier * mean_d.std())
         cls = np.asarray(las.classification).copy()
         cls[is_noise] = 7
@@ -1993,7 +1908,7 @@ def _classify_vegetation_impl(
     if not os.path.isfile(input_path):
         return {"error": f"No existe el archivo: {input_path}"}
     if _same_file(input_path, output_path):
-        return {"error": "input_path y output_path no pueden coincidir (no se sobrescribe el original)."}
+        return {"error": _SAME_FILE_ERROR}
     if not (math.isfinite(low) and math.isfinite(high) and 0 < low < high):
         return {"error": "Debe cumplirse 0 < low < high."}
     if not _pos(cell_size):
@@ -2014,7 +1929,7 @@ def _classify_vegetation_impl(
         big = _grid_cells_error(shape[0] * shape[1], "La grilla de vegetación")
         if big:
             return {"error": big}
-        nodata = -9999.0
+        nodata = NODATA
         acc, cnt = np.zeros(shape), np.zeros(shape)
         np.add.at(acc, (iy[ground], ix[ground]), z[ground])
         np.add.at(cnt, (iy[ground], ix[ground]), 1.0)
@@ -2027,7 +1942,7 @@ def _classify_vegetation_impl(
         veg = np.where(hag < low, 3, np.where(hag <= high, 4, 5)).astype(cls.dtype)
         cls = np.where(free, veg, cls)
         las.classification = cls
-        os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
+        _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
             las.write(tmp_out)
         hist = _class_hist(cls)
@@ -2042,7 +1957,7 @@ def _classify_vegetation_impl(
 
 @mcp.tool()
 async def classify_noise(input_path: str, output_path: str, mean_k: int = 8, multiplier: float = 3.0) -> dict[str, Any]:
-    """Clasifica como ruido (clase 7) los puntos aislados (outliers estadísticos). Usa PDAL si está; si no, scipy/numpy."""
+    """Clasifica como ruido (clase 7) los puntos aislados (outliers estadísticos). Usa PDAL si está; si no, scipy."""
     return await asyncio.to_thread(_classify_noise_impl, input_path, output_path, mean_k, multiplier)
 
 

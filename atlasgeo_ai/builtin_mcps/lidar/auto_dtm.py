@@ -29,6 +29,7 @@ from typing import Any, Callable
 import numpy as np
 
 from atlasgeo_ai.builtin_mcps.lidar import pdal_cli
+from atlasgeo_ai.builtin_mcps.lidar.pdal_cli import NODATA
 from atlasgeo_ai.builtin_mcps.lidar.ml_classify import Cancelled, lowest_per_cell  # noqa: F401  (lowest_per_cell se reexporta)
 
 Progress = Callable[[str], None]
@@ -495,9 +496,9 @@ class ZoneProducts:
         r0 = max(0, math.floor((top - core[3]) / res - 0.5) + 1); r1 = min(h, math.floor((top - core[1]) / res - 0.5) + 1)
         if c1 <= c0 or r1 <= r0:
             return False
-        sub = np.where(np.isfinite(data[r0:r1, c0:c1]), data[r0:r1, c0:c1], -9999.0).astype("float32")
+        sub = np.where(np.isfinite(data[r0:r1, c0:c1]), data[r0:r1, c0:c1], NODATA).astype("float32")
         with rasterio.open(path, "w", driver="GTiff", height=sub.shape[0], width=sub.shape[1], count=1, dtype="float32", crs=crs,
-                           transform=from_origin(left + c0 * res, top - r0 * res, res, res), nodata=-9999.0, compress="deflate") as dst:
+                           transform=from_origin(left + c0 * res, top - r0 * res, res, res), nodata=NODATA, compress="deflate") as dst:
             dst.write(sub, 1)
         return True
 
@@ -528,7 +529,7 @@ class ZoneProducts:
             _pdal([{"type": "readers.las", "filename": gpath}, {"type": "filters.delaunay"},
                    {"type": "filters.faceraster", "resolution": res, "origin_x": float(left), "origin_y": float(bottom),
                     "width": width, "height": height},
-                   {"type": "writers.raster", "filename": raw, "gdaldriver": "GTiff", "data_type": "float32", "nodata": -9999.0}],
+                   {"type": "writers.raster", "filename": raw, "gdaldriver": "GTiff", "data_type": "float32", "nodata": NODATA}],
                   1800, progress)
             with rasterio.open(raw) as ds:
                 band, crs = ds.read(1, masked=True), ds.crs
@@ -569,9 +570,9 @@ class ZoneProducts:
             return
         srcs = [rasterio.open(f) for f in files]
         try:
-            arr, tr = merge(srcs, nodata=-9999.0)
+            arr, tr = merge(srcs, nodata=NODATA)
             prof = srcs[0].profile
-            prof.update(height=arr.shape[1], width=arr.shape[2], transform=tr, nodata=-9999.0, compress="deflate")
+            prof.update(height=arr.shape[1], width=arr.shape[2], transform=tr, nodata=NODATA, compress="deflate")
             prof.pop("blockxsize", None)
             prof.pop("blockysize", None)
             prof["tiled"] = False
@@ -939,7 +940,7 @@ def run_auto_dtm(input_path: str, output_path: str, resolution: float = 1.0, par
         raw_tif = os.path.join(tmp, "tin.tif")
         _pdal([{"type": "readers.las", "filename": clean}, {"type": "filters.delaunay"},
                {"type": "filters.faceraster", "resolution": float(resolution)},
-               {"type": "writers.raster", "filename": raw_tif, "gdaldriver": "GTiff", "data_type": "float32", "nodata": -9999.0}], 3600, progress)
+               {"type": "writers.raster", "filename": raw_tif, "gdaldriver": "GTiff", "data_type": "float32", "nodata": NODATA}], 3600, progress)
         _pct(progress, (92, 92), 0, "rellenando huecos pequeños, recortando el borde y suavizando…")
         with rasterio.open(raw_tif) as ds:
             band = ds.read(1, masked=True)
@@ -947,12 +948,12 @@ def run_auto_dtm(input_path: str, output_path: str, resolution: float = 1.0, par
             epsg = ds.crs.to_epsg() if ds.crs else None
             tin_crs = ds.crs
         data, n_valid0, filled = _fill_and_smooth(band, int(fill_cells), float(smooth))
-        arr = np.where(np.isfinite(data), data, -9999.0).astype("float32")
-        prof.update(dtype="float32", nodata=-9999.0, count=1, compress="deflate", tiled=True, blockxsize=256, blockysize=256)
+        arr = np.where(np.isfinite(data), data, NODATA).astype("float32")
+        prof.update(dtype="float32", nodata=NODATA, count=1, compress="deflate", tiled=True, blockxsize=256, blockysize=256)
         os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
         with rasterio.open(output_path, "w", **prof) as dst:
             dst.write(arr, 1)
-        valid = arr[arr != -9999.0]
+        valid = arr[arr != NODATA]
         disc_path = None
         if cx_all:
             from rasterio.transform import from_origin
@@ -961,11 +962,11 @@ def run_auto_dtm(input_path: str, output_path: str, resolution: float = 1.0, par
             cell = 5.0
             gx0, gy1 = float(cxs.min() - cell / 2), float(cys.max() + cell / 2)
             w, h = int(np.ceil((cxs.max() + cell / 2 - gx0) / cell)), int(np.ceil((gy1 - (cys.min() - cell / 2)) / cell))
-            grid_dz = np.full((h, w), -9999.0, dtype="float32")
+            grid_dz = np.full((h, w), NODATA, dtype="float32")
             grid_dz[np.clip(((gy1 - cys) / cell).astype(int), 0, h - 1), np.clip(((cxs - gx0) / cell).astype(int), 0, w - 1)] = czs
             disc_path = os.path.splitext(output_path)[0] + "_discrepancia.tif"
             with rasterio.open(disc_path, "w", driver="GTiff", height=h, width=w, count=1, dtype="float32", crs=tin_crs,
-                               transform=from_origin(gx0, gy1, cell, cell), nodata=-9999.0, compress="deflate") as dd:
+                               transform=from_origin(gx0, gy1, cell, cell), nodata=NODATA, compress="deflate") as dd:
                 dd.write(grid_dz, 1)
         _pct(progress, (100, 100), 0, "GeoTIFF escrito")
     finally:

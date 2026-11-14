@@ -232,14 +232,13 @@ def test_extension_absurda_da_error_de_teselas(tmp_path, monkeypatch):
 def test_knn_sin_pdal_respeta_topes(nube, tmp_path, monkeypatch):
     monkeypatch.setattr(lidar, "_PDAL_EXE", None)
     monkeypatch.setattr(lidar, "MAX_KNN_POINTS", 10)
-    monkeypatch.setattr(lidar, "MAX_KNN_POINTS_NO_SCIPY", 10)
     rep = lidar._classify_noise_impl(nube, str(tmp_path / "n.las"))
     assert "error" in rep and "puntos" in rep["error"]
     assert not (tmp_path / "n.las").exists()
 
 
-def test_sor_python_puro_tiene_tope(nube, tmp_path, monkeypatch):
-    monkeypatch.setattr(lidar, "MAX_KNN_POINTS_NO_SCIPY", 20)
+def test_sor_tiene_tope_de_ram(nube, tmp_path, monkeypatch):
+    monkeypatch.setattr(lidar, "MAX_KNN_POINTS", 20)
     rep = lidar._filter_points_impl(nube, str(tmp_path / "f.las"), statistical_outlier_removal=True)
     assert "error" in rep and "SOR" in rep["error"]
     assert not (tmp_path / "f.las").exists()
