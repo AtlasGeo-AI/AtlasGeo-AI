@@ -87,7 +87,7 @@ Abre tu cliente LLM y pídele una tarea: verá las herramientas de AtlasGeo. `at
 | **Linux** | En progreso: el núcleo es portable, falta verificarlo en CI. |
 | **macOS** | Planeado. |
 
-ArcGIS Pro solo existe en Windows; en otros sistemas ese backend aparece como no disponible.
+ArcGIS Pro solo existe en Windows; en otros sistemas ese backend aparece como no disponible. ENVI solo se ha probado en Windows con la versión 5.6 (ver [ENVI](#envi)).
 
 | Cliente LLM | Estado |
 |---|---|
@@ -141,7 +141,7 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 |---|---|
 | **QGIS** | Algoritmos de procesamiento, capas, estilos, etiquetas y layouts sobre QGIS abierto. |
 | **ArcGIS Pro** | `arcpy`, simbología, layouts y puente en vivo con el add-in (solo Windows). |
-| **ENVI / IDL** | Tareas de teledetección sobre una sesión de ENVI. |
+| **ENVI / IDL** | ~240 tareas nativas de teledetección (calibración, corrección atmosférica, índices, clasificación) en tu ventana de ENVI con la extensión AtlasGeo Bridge. |
 | **LiDAR** | Nubes LAS/LAZ: ruido, suelo, vegetación, ML, MDT/MDS/CHM. |
 | **Remote sensing** | Búsqueda y descarga STAC (Sentinel, Landsat, HLS, MODIS, DEM), máscaras de nubes y mosaicos. |
 | **Earth Engine** | Composites, series temporales y recetas en la nube de Google; lista, sube y borra tus assets; lista y sube scripts a tu Code Editor. |
@@ -193,6 +193,78 @@ atlasgeo arcgis status             # versión de Pro, add-in instalado y si el p
 ```
 
 > **Si el puente aparece como "desactualizado"** (`arcgis_bridge_status`), reinstala el add-in y reinicia Pro: el del repo es más nuevo que el que corre.
+
+### ENVI
+
+AtlasGeo usa el **catálogo nativo de tareas de ENVI** (`ENVITask`: clasificación, calibración, corrección atmosférica, índices, pansharpening, detección de cambios…) en lugar de reimplementar algoritmos. El flujo es el mismo que en QGIS y ArcGIS: **buscar → ver parámetros → ejecutar**. El catálogo se lee de los `.task` de tu instalación sin abrir ENVI (240 tareas en ENVI 5.6). Probado en Windows.
+
+**Dónde trabaja**
+
+| | **Tu ENVI (conectado)** | **ENVI abierto por AtlasGeo (lanzado)** | **Headless** (`ENVI_PERSISTENT=0`) |
+|---|---|---|---|
+| Cuándo | Tienes ENVI abierto con la extensión *AtlasGeo Bridge* | No hay ningún ENVI abierto | Lo activas en el `.env` |
+| Cómo se ve | Los resultados aparecen en **tu ventana** | AtlasGeo abre ENVI como su acceso directo, **sin el editor IDL Workbench** | Sin ventana: un ENVI por llamada |
+| Cerrar | AtlasGeo **nunca** cierra ni mata tu ENVI | `envi_close_session` lo cierra | Se cierra solo al terminar |
+
+Si hay un ENVI abierto **sin** la extensión, AtlasGeo no abre otro (la licencia admite una sola sesión): te dice cómo instalarla o que lo cierres.
+
+**Qué puede hacer**
+
+- **Descubrir y ejecutar tareas nativas:** `search_envi_tasks` busca por nombre, etiqueta o descripción (mejor en inglés: `quac`, `layer stack`, `spectral index`); `get_envi_task_details` muestra tipos, rangos y opciones; `run_envi_task` ejecuta con las rutas de archivo como entrada.
+- **Salidas seguras:** si no indicas la ruta, se crean en `envi_outputs/` junto a la primera entrada, con nombre único. **Nunca** sobrescribe un archivo existente sin `overwrite=true` y **nunca** escribe sobre un archivo de entrada, ni siquiera con `overwrite`.
+- **Ver el resultado:** lo que produce una tarea o un código se **carga solo en la vista de ENVI**; `envi_display` abre cualquier raster.
+- **Saber qué hay antes de empezar:** `envi_check` informa versión, tareas clave disponibles (por ejemplo, **FLAASH no existe como tarea en ENVI 5.6**: propone QUAC o DOS), estado de la sesión y de la extensión.
+- **Landsat 9 en ENVI que no lo reconoce:** `prepare_landsat_for_envi` crea una copia del `_MTL.txt` declarada como Landsat 8 (mismos sensores), sin tocar el original.
+- **Código IDL como último recurso:** `run_idl_code`, para lo que no cubre ninguna tarea. Avisa si lo que programas ya existe como tarea.
+
+**La extensión AtlasGeo Bridge**
+
+Es el equivalente del add-in de ArcGIS Pro: se carga al abrir ENVI, añade al menú de extensiones **"AtlasGeo Bridge (conectar/desconectar)"** y atiende los pedidos de AtlasGeo en tu ventana. Se instala en la carpeta de extensiones de tu usuario (`~/.idl/envi/extensions5_6`, sin permisos de administrador) de cualquiera de estas formas:
+
+```bash
+atlasgeo envi install-extension     # instala o actualiza (cierra ENVI antes y ábrelo después)
+atlasgeo envi status                # versión de ENVI, extensión instalada y si el puente está activo
+atlasgeo envi uninstall-extension
+```
+
+- También se instala sola en `atlasgeo init` si se detecta ENVI, y desde el panel web: *Sistema → Configuración → Puentes en vivo* (junto al add-in de ArcGIS Pro, con su estado).
+- Si AtlasGeo necesita abrir ENVI y la extensión falta o está desactualizada, la instala antes y te lo avisa.
+- `bridge_alive: False` en `atlasgeo envi status` es normal con ENVI cerrado: el puente solo existe mientras ENVI está abierto.
+
+**Compatibilidad**
+
+El ENVI normal arranca en **modo runtime** (`idlrt -novm envi_rt.sav`), que **no compila código `.pro`**. Por eso la extensión se distribuye **compilada** (`atlasgeo_bridge.sav`). Según la documentación de IDL, un `.sav` se carga en la misma versión de IDL y en las posteriores, pero no en las anteriores.
+
+| Versión de ENVI | IDL | Estado |
+|---|---|---|
+| **5.6** | 8.8 | **Probado** (conectado, lanzado, tareas, código y vista). |
+| 5.7, 6.x y posteriores | 9.x | Debería funcionar sin cambios (el `.sav` es compatible hacia adelante); **no probado**. Compruébalo con `atlasgeo envi status`. |
+| 5.5 o anteriores | ≤ 8.7 | El `.sav` incluido no carga: recompílalo en ese equipo con `python atlasgeo_ai/builtin_mcps/envi/bridge/build.py`. |
+| ENVI Classic | — | No compatible. |
+
+Si cambias `envi/bridge/atlasgeo_bridge.pro`, recompila el `.sav` con `build.py` (necesita licencia de desarrollo de IDL; usa `envi_idl.exe`).
+
+**Herramientas**
+
+| Herramienta | Qué hace |
+|---|---|
+| `envi_check` | Instalación, versión, tareas clave (FLAASH, QUAC, DOS…), sesión y extensión. Llámala primero. |
+| `search_envi_tasks` | Busca tareas por nombre, etiqueta o descripción. |
+| `get_envi_task_details` | Parámetros de una tarea: tipo, entrada/salida, obligatorio, valor por defecto, rango y opciones. |
+| `run_envi_task` | Ejecuta una tarea nativa, asigna y protege las salidas y muestra los rasters producidos. |
+| `envi_display` | Abre rasters como capas en la vista de ENVI. |
+| `prepare_landsat_for_envi` | Copia del MTL de Landsat 9 declarada como Landsat 8, para ENVI que no lo reconoce. |
+| `run_idl_code` | Código IDL libre (último recurso), con `e` (ENVI), `u` (salida con `printf`) y `tab` ya definidos. |
+| `envi_open_session` | Deja lista la sesión: usa tu ENVI o abre uno. |
+| `envi_close_session` | Cierra el ENVI que abrió AtlasGeo; el tuyo nunca. |
+
+> **A tener en cuenta**
+> - **Un pedido a la vez y en el hilo de la ventana:** IDL tiene un solo hilo, así que mientras corre una tarea ENVI no responde. Si una tarea en tu ENVI supera el `timeout`, AtlasGeo **no** lo mata: descarta ese resultado cuando llegue.
+> - **`run_idl_code` ejecuta una sentencia por línea** (modo runtime: no se compilan procedimientos). Los bloques van en una sola línea: `if n gt 0 then begin & a = 1 & b = 2 & endif`, `for i=0,n-1 do printf, u, i`. No se pueden definir `pro` ni `function`.
+> - **ENVI 5.6.0 no abre el MTL de Landsat Collection 2** (`GROUP = LANDSAT_METADATA_FILE`), que es el que distribuye USGS hoy. Alternativa con tareas nativas: `BuildBandStack` de las bandas `.TIF` + `ApplyGainOffset` con los coeficientes del MTL (`REFLECTANCE_MULT / sin(SUN_ELEVATION)` y `REFLECTANCE_ADD / sin(SUN_ELEVATION)`).
+> - **Paletas de color:** la API de ENVI 5.6 no permite asignar una paleta a un raster continuo; para mostrar índices con colores y leyenda usa la tarea `ColorSliceClassification`.
+
+Variables opcionales del `.env`: `ENVI_HOME` (carpeta de instalación), `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`), `ENVI_TASK_DIRS` (carpetas extra con `.task` propios), `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (modo headless).
 
 ### Google Earth Engine
 

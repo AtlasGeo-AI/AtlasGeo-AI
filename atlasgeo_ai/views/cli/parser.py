@@ -270,6 +270,12 @@ def build_parser() -> argparse.ArgumentParser:
     arc_sub.add_parser("uninstall-addin", help="Quita el add-in")
     arc_sub.add_parser("status", help="Version de Pro, add-in instalado y si el puente esta activo ahora")
 
+    envi_p = sub.add_parser("envi", help="ENVI: instala la extension 'AtlasGeo Bridge' (trabajar en tu ventana) y muestra su estado")
+    envi_sub = envi_p.add_subparsers(dest="action", required=True)
+    envi_sub.add_parser("install-extension", help="Instala la extension en tu carpeta de extensiones de ENVI (reinicia ENVI)")
+    envi_sub.add_parser("uninstall-extension", help="Quita la extension")
+    envi_sub.add_parser("status", help="Version de ENVI, extension instalada y si el puente esta activo ahora")
+
     ws = sub.add_parser("workspace", help="Gestiona workspaces: create/add/rescan/list/remove")
     ws_sub = ws.add_subparsers(dest="action", required=True)
     ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")

@@ -23,6 +23,7 @@ from atlasgeo_ai.views.cli import ux  # noqa: E402
 from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_add_workspace,
     _cmd_arcgis,
+    _cmd_envi,
     _cmd_experts,
     _cmd_gee,
     _cmd_migrate,
@@ -76,6 +77,7 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "workspace": _cmd_workspace,
         "lidar": _cmd_lidar,
         "arcgis": _cmd_arcgis,
+        "envi": _cmd_envi,
         "experts": _cmd_experts,
         "gee": _cmd_gee,
         "migrate": _cmd_migrate,

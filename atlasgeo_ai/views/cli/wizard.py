@@ -31,6 +31,7 @@ COMPONENTS: list[tuple[str, str, str]] = [
     ("postgis", "PostGIS local", "PostgreSQL espacial (pide usuario y contraseña)"),
     ("qgis", "Plugin de QGIS", "puente en vivo con QGIS Desktop"),
     ("arcgis", "ArcGIS Pro", "intérprete arcpy + add-in del puente en vivo"),
+    ("envi", "Extensión de ENVI", "puente en vivo: AtlasGeo trabaja en tu ventana de ENVI"),
     ("metashape", "Metashape", "registra metashape.exe para fotogrametría"),
     ("rustgis", "RustGIS", "registra rustgis-cli: el MCP trabaja en su ventana abierta"),
     ("supabase", "Supabase", "proyecto en la nube vía AtlasGeo (token + ID)"),
@@ -39,12 +40,13 @@ COMPONENTS: list[tuple[str, str, str]] = [
 NAMES = {k: n for k, n, _d in COMPONENTS}
 # con --default solo se instala lo que no necesita datos del usuario (y lo detectado en el equipo)
 DEFAULT_SELECTION = ("graphify", "spatialite")
-AUTO_IF_DETECTED = ("qgis", "arcgis", "metashape", "rustgis")
+AUTO_IF_DETECTED = ("qgis", "arcgis", "envi", "metashape", "rustgis")
 
 LATER = {
     "postgis": "atlasgeo install postgis   (o WebUI → Datos → Bases de datos)",
     "qgis": "atlasgeo install qgis       (luego actívalo en QGIS)",
     "arcgis": "atlasgeo install arcgis && atlasgeo arcgis install-addin",
+    "envi": "cierra ENVI y ejecuta: atlasgeo envi install-extension   (o WebUI → Configuración)",
     "metashape": "define METASHAPE_EXE en ~/.atlasgeo/.env (ruta a metashape.exe)",
     "rustgis": "instala RustGIS y ejecuta: atlasgeo install rustgis   (opcional)",
     "supabase": "atlasgeo supabase connect --project-ref <ID>   (o WebUI → Supabase)",
@@ -121,6 +123,13 @@ def scan() -> dict[str, Any]:
         return _scan()
 
 
+def _envi_extension_installed() -> bool:
+    from atlasgeo_ai.commands import envi_cmd
+
+    st = envi_cmd.status()
+    return bool(st.get("extension_installed") and st.get("extension_current"))
+
+
 def _scan() -> dict[str, Any]:
     from atlasgeo_ai.commands import arcgis_cmd, doctor_cmd
     from atlasgeo_ai.paths import user_home
@@ -154,6 +163,7 @@ def _scan() -> dict[str, Any]:
         "arcgis_addin": bool(_safe(arcgis_cmd._installed, None)),
         "envi": envi_lvl == "ok",
         "envi_txt": envi_txt,
+        "envi_ext": envi_lvl == "ok" and bool(_safe(_envi_extension_installed, False)),
         "metashape": _safe(_find_metashape, None),
         "pdal": pdal_lvl == "ok",
         "pdal_txt": pdal_txt,
@@ -227,6 +237,8 @@ def show_scan(sc: dict[str, Any]) -> None:
         _row("Perfil ~/.atlasgeo", sc["profile"], "existe", "se creará"),
         _row("Add-in de ArcGIS Pro", sc["arcgis_addin"], "instalado",
              "se instalará" if arc else "no aplica (sin ArcGIS Pro)", not arc),
+        _row("Extensión de ENVI", bool(sc.get("envi_ext")), "instalada y al día",
+             "se instalará" if sc["envi"] else "no aplica (sin ENVI)", not sc["envi"]),
     ])
     print()
     print(ux.dim("  ✓ listo   ⚠ falta y es necesario   · opcional / no aplica"))
@@ -242,7 +254,7 @@ def _detected(sc: dict[str, Any]) -> dict[str, bool]:
     return {
         "graphify": True, "spatialite": True,
         "postgis": bool(sc["postgres"].get("instalado")),
-        "qgis": bool(sc["qgis"]), "arcgis": bool(sc["arcgis"].get("instalado")),
+        "qgis": bool(sc["qgis"]), "arcgis": bool(sc["arcgis"].get("instalado")), "envi": bool(sc["envi"]),
         "metashape": bool(sc["metashape"]), "rustgis": bool(sc["rustgis"].get("instalado")),
         "supabase": False, "gee": False,
     }
@@ -429,7 +441,20 @@ def _arcgis(res: Result) -> None:
     else:
         res.add("ArcGIS Pro", "arcpy listo, add-in pendiente", "warn")
         ux.sub(str(a.get("error", ""))[:220])
-        res.pending.append(("Add-in ArcGIS", "cierra ArcGIS Pro y ejecuta: atlasgeo arcgis install-addin"))
+        res.pending.append(("Add-in ArcGIS", "cierra ArcGIS Pro y ejecuta: atlasgeo arcgis install-addin   (o WebUI → Configuración)"))
+
+
+def _envi(res: Result) -> None:
+    from atlasgeo_ai.commands import envi_cmd
+
+    a = ux.step_run("Extensión «AtlasGeo Bridge» de ENVI", envi_cmd.install, pause=0.1)
+    if a.get("ok"):
+        res.add("Extensión de ENVI", "instalada", "ok")
+        res.pending.append(("ENVI", "abre (o reinicia) ENVI: el puente conecta al iniciar (menú «AtlasGeo Bridge»)"))
+    else:
+        res.add("Extensión de ENVI", "pendiente", "warn")
+        ux.sub(str(a.get("error", ""))[:220])
+        res.later("envi", "Extensión de ENVI")
 
 
 def _rustgis(res: Result) -> None:
@@ -525,6 +550,7 @@ def execute(plan: Plan, sc: dict[str, Any]) -> Result:
         "postgis": lambda: _postgis(res, plan, sc),
         "qgis": lambda: _qgis(res),
         "arcgis": lambda: _arcgis(res),
+        "envi": lambda: _envi(res),
         "metashape": lambda: _metashape(res),
         "rustgis": lambda: _rustgis(res),
         "supabase": lambda: _supabase(res, plan),

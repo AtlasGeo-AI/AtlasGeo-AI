@@ -32,16 +32,24 @@ def _port_in_use(port: int) -> bool:
 
 
 def check_envi() -> list[Check]:
-    from atlasgeo_ai.builtin_mcps.envi import server as envi
+    from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
+    from atlasgeo_ai.builtin_mcps.envi.ops.session_ops import extension_info
+    from atlasgeo_ai.builtin_mcps.envi.session import bridge, procs
 
-    exe = envi._find_exe()
+    exe = install.find_exe()
     if exe is None:
         return [("warn", "ENVI", "no encontrado (define ENVI_HOME o ENVI_IDL_EXE en .env si lo usas)")]
-    out: list[Check] = [("ok", "ENVI", f"{exe} · {len(envi._catalog(str(exe)))} tareas en el catalogo")]
-    others = envi._other_envi_instances()
-    if others:
+    out: list[Check] = [("ok", "ENVI", f"{exe} · {len(catalog.catalog(str(exe)))} tareas en el catalogo")]
+    ext = extension_info(exe)
+    if ext["extension_installed"] and "extension_hint" not in ext:
+        out.append(("ok", "ENVI puente", f"extension AtlasGeo Bridge {bridge.BRIDGE_VERSION} instalada"))
+    else:
+        out.append(("warn", "ENVI puente", ext["extension_hint"]))
+    others = procs.running(procs.ENVI_PROCS)
+    if others and bridge.state()["state"] != "alive":
         pids = ", ".join(f"{o['name']} PID {o['pid']}" for o in others)
-        out.append(("warn", "ENVI sesion", f"hay otra instancia abierta ({pids}): ENVI solo admite una por licencia"))
+        out.append(("warn", "ENVI sesion", f"hay un ENVI abierto sin el puente ({pids}): ENVI solo admite una sesion "
+                                           "por licencia; instala la extension y reinicia ENVI"))
     return out
 
 
