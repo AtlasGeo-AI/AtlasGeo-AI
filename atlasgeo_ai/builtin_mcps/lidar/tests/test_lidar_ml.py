@@ -514,3 +514,20 @@ def test_class_probe_fails_fast_on_unclassified_cloud(tmp_path):
     L.write(str(tmp_path / "parcial.las"))
     assert _has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
     assert _has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
+
+
+def test_tools_ml_del_servidor_llaman_al_clasificador(monkeypatch):
+    """Las tools MCP delegan en classify.ml (una tool con el mismo nombre que la función no debe llamarse a sí misma)."""
+    import asyncio
+
+    from atlasgeo_ai.builtin_mcps.lidar import server
+    from atlasgeo_ai.builtin_mcps.lidar.classify import ml
+
+    seen = {}
+    monkeypatch.setattr(ml, "classify_ml", lambda *a, **k: seen.setdefault("ml", a) and {"ok": True})
+    monkeypatch.setattr(ml, "train_model", lambda *a, **k: {"trained": a[1]})
+    monkeypatch.setattr(ml, "deps_error", lambda: None)
+    monkeypatch.setattr(ml, "list_models", lambda: [{"name": "m"}])
+    assert asyncio.run(server.classify_ml("a.las", "b.las")) == {"ok": True} and seen["ml"][:2] == ("a.las", "b.las")
+    assert asyncio.run(server.train_lidar_model(["a.las"], "m")) == {"trained": "m"}
+    assert asyncio.run(server.list_lidar_models()) == {"models": [{"name": "m"}]}

@@ -23,7 +23,7 @@ from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.calibrate import _pct, _pdal, _read_ground, _thin_file, auto_window, calibrate, deps_error, thin_cell_for
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.metrics import complement, consensus_merge, holdout, local_spikes
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import NOISE, NO_NOISE, ONLY_GROUND, _ground_stage, terrain_profile
-from atlasgeo_ai.builtin_mcps.lidar.core.deps import NODATA, from_origin, laspy, rasterio
+from atlasgeo_ai.builtin_mcps.lidar.core.deps import NODATA
 from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled, Progress, _noop
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import lowest_per_cell
 

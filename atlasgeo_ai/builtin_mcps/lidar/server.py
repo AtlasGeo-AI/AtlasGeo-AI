@@ -23,7 +23,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
-from atlasgeo_ai.builtin_mcps.lidar.classify.ml import classify_ml, deps_error, list_models, train_model
+from atlasgeo_ai.builtin_mcps.lidar.classify import ml
 from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl
 from atlasgeo_ai.builtin_mcps.lidar.points.edit import _clip_points_impl, _filter_points_impl
 from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl, _las_preview_impl, _point_density_impl
@@ -246,7 +246,7 @@ async def classify_ml(
     seguros); o el nombre de un modelo guardado (`train_lidar_model` / `save_model`). Devuelve conteo por clase,
     parámetros estimados, validación y confianza. Requiere scikit-learn + scipy."""
     return await asyncio.to_thread(
-        lambda: classify_ml(input_path, output_path, model, min_building_height=min_building_height,
+        lambda: ml.classify_ml(input_path, output_path, model, min_building_height=min_building_height,
                                         save_model=save_model, only_unclassified=only_unclassified)
     )
 
@@ -257,14 +257,14 @@ async def train_lidar_model(training_paths: list[str], name: str, add: bool = Tr
     zona). Se guarda en ~/.atlasgeo/lidar/models y se aplica con classify_ml(model=name) a otras hojas. Con `add=True`
     (defecto) y un `name` existente, el modelo ACUMULA: suma las nubes nuevas a lo que ya aprendió; `add=False` lo
     reemplaza desde cero."""
-    return await asyncio.to_thread(lambda: train_model(training_paths, name, add=add))
+    return await asyncio.to_thread(lambda: ml.train_model(training_paths, name, add=add))
 
 
 @mcp.tool()
 async def list_lidar_models() -> dict[str, Any]:
     """Lista los modelos de clasificación LiDAR guardados (nombre, clases, F1)."""
-    err = deps_error()
-    return {"error": err} if err else {"models": await asyncio.to_thread(list_models)}
+    err = ml.deps_error()
+    return {"error": err} if err else {"models": await asyncio.to_thread(ml.list_models)}
 
 
 if __name__ == "__main__":

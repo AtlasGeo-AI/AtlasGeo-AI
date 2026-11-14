@@ -27,7 +27,7 @@ from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.calibrate import _pdal,
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.full_run import _fill_and_smooth
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.metrics import complement, consensus_merge, local_spikes
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import NOISE, NO_NOISE, ONLY_GROUND, _ground_stage, terrain_profile
-from atlasgeo_ai.builtin_mcps.lidar.core.deps import NODATA, laspy
+from atlasgeo_ai.builtin_mcps.lidar.core.deps import NODATA
 from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled, Progress, _noop
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import lowest_per_cell
 
@@ -67,7 +67,6 @@ class ZoneProducts:
 
     @staticmethod
     def _key(name: str, core: list[float]) -> str:
-        import hashlib
         safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name)
         return f"{safe}_{hashlib.md5(','.join(f'{v:.2f}' for v in core).encode()).hexdigest()[:8]}"
 
