@@ -276,6 +276,13 @@ def build_parser() -> argparse.ArgumentParser:
     envi_sub.add_parser("uninstall-extension", help="Quita la extension")
     envi_sub.add_parser("status", help="Version de ENVI, extension instalada y si el puente esta activo ahora")
 
+    ms_p = sub.add_parser("metashape", help="Metashape: instala 'AtlasGeo Bridge' (trabajar en tu ventana), estado y catalogo de la API")
+    ms_sub = ms_p.add_subparsers(dest="action", required=True)
+    ms_sub.add_parser("install-bridge", help="Instala el puente en la carpeta de scripts de Metashape (reinicia Metashape)")
+    ms_sub.add_parser("uninstall-bridge", help="Quita el puente")
+    ms_sub.add_parser("status", help="Ejecutable, puente instalado y si tu ventana esta conectada ahora")
+    ms_sub.add_parser("catalog", help="Regenera el catalogo de la API de Metashape instalada (search_metashape_api)")
+
     ws = sub.add_parser("workspace", help="Gestiona workspaces: create/add/rescan/list/remove")
     ws_sub = ws.add_subparsers(dest="action", required=True)
     ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")

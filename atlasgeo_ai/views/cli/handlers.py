@@ -378,6 +378,17 @@ def _cmd_envi(args) -> None:
     }[args.action](args)
 
 
+def _cmd_metashape(args) -> None:
+    from atlasgeo_ai.commands import metashape_cmd
+
+    {
+        "install-bridge": metashape_cmd.metashape_install,
+        "uninstall-bridge": metashape_cmd.metashape_uninstall,
+        "status": metashape_cmd.metashape_status,
+        "catalog": metashape_cmd.metashape_catalog,
+    }[args.action](args)
+
+
 def _cmd_workspace(args) -> None:
     from atlasgeo_ai.commands import workspace_cmd
 

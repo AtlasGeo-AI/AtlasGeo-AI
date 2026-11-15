@@ -131,6 +131,16 @@ def _envi_bridge() -> dict[str, Any]:
             "alive": bool(st.get("bridge_alive")), "version": st.get("envi_version")}
 
 
+def _metashape_bridge() -> dict[str, Any]:
+    from atlasgeo_ai.commands import metashape_cmd
+
+    st = metashape_cmd.status()
+    if st.get("ok") is False:
+        return {"present": False}
+    return {"present": True, "installed": bool(st.get("bridge_installed")), "current": bool(st.get("bridge_current")),
+            "alive": bool(st.get("bridge_alive")), "version": st.get("metashape_version")}
+
+
 def _bridge_row(program: str, piece: str, info: dict[str, Any], job: str, closed_hint: str) -> str:
     if not info.get("present"):
         state, action = '<span style="color:var(--muted)">no detectado</span>', ""
@@ -151,16 +161,18 @@ def _bridge_row(program: str, piece: str, info: dict[str, Any], job: str, closed
 
 
 def desktop_card() -> str:
-    """Plugins de QGIS, add-in de ArcGIS Pro y extension de ENVI. Se muestra en Sistema > Configuración."""
+    """Plugins de QGIS y puentes de ArcGIS Pro, ENVI y Metashape. Se muestra en Sistema > Configuración."""
     rows = (
         _bridge_row("ArcGIS Pro", "Add-in «AtlasGeo AI Bridge»", _safe(_arcgis_bridge, {"present": False}),
                     "install-arcgis-addin", "Cierra ArcGIS Pro antes de instalar; se activa al abrirlo")
         + _bridge_row("ENVI", "Extensión «AtlasGeo Bridge»", _safe(_envi_bridge, {"present": False}),
                       "install-envi-extension", "Cierra ENVI antes de instalar; se activa al abrirlo")
+        + _bridge_row("Metashape", "Script «AtlasGeo Bridge»", _safe(_metashape_bridge, {"present": False}),
+                      "install-metashape-bridge", "Se activa al abrir (o reiniciar) Metashape")
     )
     return f"""
 <div class="card"><h3>Software de escritorio</h3>
-  <p class="sub">Copia o detecta lo necesario para conectar QGIS, ArcGIS Pro y ENVI con el gateway.</p>
+  <p class="sub">Copia o detecta lo necesario para conectar QGIS, ArcGIS Pro, ENVI y Metashape con el gateway.</p>
   <div class="grid-2">
     <button class="ghost" data-job="install-qgis-plugin">Configurar QGIS (copiar plugin)</button>
     <button class="ghost" data-job="install-arcgis">Configurar ArcGIS Pro (detectar arcpy)</button>
@@ -168,7 +180,8 @@ def desktop_card() -> str:
   <h3 style="margin-top:18px">Puentes en vivo</h3>
   <p class="sub">Con el puente instalado, AtlasGeo trabaja en la ventana que ya tienes abierta. Instálalo con el
      programa cerrado y ábrelo después: el puente conecta al iniciar. También por consola:
-     <code>atlasgeo arcgis install-addin</code> · <code>atlasgeo envi install-extension</code>.</p>
+     <code>atlasgeo arcgis install-addin</code> · <code>atlasgeo envi install-extension</code> ·
+     <code>atlasgeo metashape install-bridge</code>.</p>
   <table><thead><tr><th>Programa</th><th>Pieza</th><th>Estado</th><th></th></tr></thead><tbody>{rows}</tbody></table>
 </div>
 """

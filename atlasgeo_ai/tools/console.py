@@ -198,6 +198,17 @@ async def h_install_envi_extension(job: "Job", p: dict[str, Any]) -> None:
     job.emit("sys", "Abre (o reinicia) ENVI: en su menú de extensiones aparece «AtlasGeo Bridge (conectar/desconectar)».")
 
 
+async def h_install_metashape_bridge(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.commands import metashape_cmd
+
+    job.emit("sys", "Copiando «AtlasGeo Bridge» a la carpeta de scripts de Metashape...")
+    res = await asyncio.to_thread(metashape_cmd.install)
+    if not res.get("ok"):
+        raise SystemExit(res.get("error", "no se pudo instalar el puente"))
+    job.emit("ok", f"Puente {res.get('bridge_version')} instalado en {res.get('installed_to')}")
+    job.emit("sys", "Abre (o reinicia) Metashape: aparece el menú «AtlasGeo» (Conectar / Desconectar / Estado).")
+
+
 async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
     from atlasgeo_ai.paths import graphify_dir
 
@@ -1215,6 +1226,7 @@ HANDLERS: dict[str, Any] = {
     "install-arcgis": h_install_arcgis,
     "install-arcgis-addin": h_install_arcgis_addin,
     "install-envi-extension": h_install_envi_extension,
+    "install-metashape-bridge": h_install_metashape_bridge,
     "graphify-install": h_graphify_install,
     "graphify-uninstall": h_graphify_uninstall,
     "graphify-update": h_graphify_update,
@@ -1262,6 +1274,7 @@ TITLES: dict[str, str] = {
     "install-arcgis": "Configurar ArcGIS Pro (detectar arcpy)",
     "install-arcgis-addin": "Instalar add-in de ArcGIS Pro",
     "install-envi-extension": "Instalar extensión de ENVI",
+    "install-metashape-bridge": "Instalar puente de Metashape",
     "graphify-install": "Instalar graphify",
     "graphify-uninstall": "Desinstalar graphify",
     "graphify-update": "Actualizar grafo (graphify)",

@@ -124,6 +124,18 @@ def envi_bridge_dir() -> Path:
     return user_home() / "envi_bridge"
 
 
+def metashape_dir() -> Path:
+    """Runtime de Metashape (~/.atlasgeo/metashape/): catalogo de la API por version, indice de jobs y
+    pedidos headless (`requests/`). No versionado."""
+    return user_home() / "metashape"
+
+
+def metashape_bridge_dir() -> Path:
+    """Buzon del puente con Metashape (~/.atlasgeo/metashape_bridge/): el script AtlasGeo Bridge de tu Metashape
+    anuncia aqui que esta escuchando (`bridge.json` + `heartbeat`) y atiende los pedidos de `box/`."""
+    return user_home() / "metashape_bridge"
+
+
 def workspace_dir() -> Path:
     return user_home() / "workspace"
 

@@ -14,12 +14,10 @@
 from __future__ import annotations
 
 import asyncio
-import glob
 import os
 import shutil
 import sys
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.views.cli import ux
@@ -47,7 +45,7 @@ LATER = {
     "qgis": "atlasgeo install qgis       (luego actívalo en QGIS)",
     "arcgis": "atlasgeo install arcgis && atlasgeo arcgis install-addin",
     "envi": "cierra ENVI y ejecuta: atlasgeo envi install-extension   (o WebUI → Configuración)",
-    "metashape": "define METASHAPE_EXE en ~/.atlasgeo/.env (ruta a metashape.exe)",
+    "metashape": "instala Agisoft Metashape o define METASHAPE_EXE en ~/.atlasgeo/.env (ruta a metashape.exe)",
     "rustgis": "instala RustGIS y ejecuta: atlasgeo install rustgis   (opcional)",
     "supabase": "atlasgeo supabase connect --project-ref <ID>   (o WebUI → Supabase)",
     "gee": "atlasgeo gee login && atlasgeo gee project <ID>   (o WebUI → GEE)",
@@ -83,19 +81,17 @@ class Result:
 # ------------------------------------------------------------------ 1. deteccion
 
 def _find_metashape() -> str | None:
-    exe = os.getenv("METASHAPE_EXE", "").strip()
-    if exe and Path(exe).is_file():
-        return exe
-    found = shutil.which("metashape")
-    if found:
-        return found
-    hits: list[str] = []
-    for pf in {os.getenv("ProgramFiles", r"C:\Program Files"), os.getenv("ProgramW6432", "")}:
-        if pf:
-            hits += glob.glob(str(Path(pf) / "Agisoft" / "Metashape*" / "metashape.exe"))
-    for pat in ("/opt/metashape*/metashape.sh", "/Applications/Metashape*.app"):
-        hits += glob.glob(pat)
-    return sorted(hits)[-1] if hits else None
+    from atlasgeo_ai.builtin_mcps.metashape.core import install
+
+    exe = install.find_exe()
+    return str(exe) if exe else None
+
+
+def _metashape_bridge_installed() -> bool:
+    from atlasgeo_ai.commands import metashape_cmd
+
+    st = metashape_cmd.status()
+    return bool(st.get("bridge_installed") and st.get("bridge_current"))
 
 
 def _check(fn) -> tuple[str, str]:
@@ -165,6 +161,7 @@ def _scan() -> dict[str, Any]:
         "envi_txt": envi_txt,
         "envi_ext": envi_lvl == "ok" and bool(_safe(_envi_extension_installed, False)),
         "metashape": _safe(_find_metashape, None),
+        "metashape_bridge": bool(_safe(_metashape_bridge_installed, False)),
         "pdal": pdal_lvl == "ok",
         "pdal_txt": pdal_txt,
         "gpu": bool(shutil.which("nvidia-smi")),
@@ -239,6 +236,8 @@ def show_scan(sc: dict[str, Any]) -> None:
              "se instalará" if arc else "no aplica (sin ArcGIS Pro)", not arc),
         _row("Extensión de ENVI", bool(sc.get("envi_ext")), "instalada y al día",
              "se instalará" if sc["envi"] else "no aplica (sin ENVI)", not sc["envi"]),
+        _row("Puente de Metashape", bool(sc.get("metashape_bridge")), "instalado y al día",
+             "se instalará" if sc["metashape"] else "no aplica (sin Metashape)", not sc["metashape"]),
     ])
     print()
     print(ux.dim("  ✓ listo   ⚠ falta y es necesario   · opcional / no aplica"))
@@ -481,6 +480,17 @@ def _metashape(res: Result) -> None:
     ux.step_run("Registrando Metashape", lambda: _write_env_var(user_home() / ".env", "METASHAPE_EXE", exe), pause=0.1)
     os.environ["METASHAPE_EXE"] = exe
     res.add("Metashape", "registrado", "ok")
+
+    from atlasgeo_ai.commands import metashape_cmd
+
+    b = ux.step_run("Puente «AtlasGeo Bridge» de Metashape", metashape_cmd.install, pause=0.1)
+    if b.get("ok"):
+        res.add("Puente de Metashape", "instalado", "ok")
+        res.pending.append(("Metashape", "abre (o reinicia) Metashape: el puente conecta al iniciar (menú «AtlasGeo»)"))
+    else:
+        res.add("Puente de Metashape", "pendiente", "warn")
+        ux.sub(str(b.get("error", ""))[:220])
+        res.pending.append(("Puente de Metashape", "ejecuta: atlasgeo metashape install-bridge   (o WebUI → Configuración)"))
 
 
 def _supabase(res: Result, plan: Plan) -> None:

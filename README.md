@@ -264,6 +264,44 @@ Si cambias `envi/bridge/atlasgeo_bridge.pro`, recompila el `.sav` con `build.py`
 > - **ENVI 5.6.0 no abre el MTL de Landsat Collection 2** (`GROUP = LANDSAT_METADATA_FILE`), que es el que distribuye USGS hoy. Alternativa con tareas nativas: `BuildBandStack` de las bandas `.TIF` + `ApplyGainOffset` con los coeficientes del MTL (`REFLECTANCE_MULT / sin(SUN_ELEVATION)` y `REFLECTANCE_ADD / sin(SUN_ELEVATION)`).
 > - **Paletas de color:** la API de ENVI 5.6 no permite asignar una paleta a un raster continuo; para mostrar índices con colores y leyenda usa la tarea `ColorSliceClassification`.
 
+### Agisoft Metashape
+
+AtlasGeo controla **Metashape Pro** completo: proyectos, cada etapa del pipeline, puntos de control, multiespectral y, para todo lo demás, **la API entera** de la versión instalada (catálogo generado por introspección: buscar → ver argumentos → llamar). Se autodetecta en `Program Files\Agisoft\Metashape*` (o `METASHAPE_EXE`). Probado con Metashape Pro 2.2.1 en Windows.
+
+**Dónde trabaja** (`target` en cada tool)
+
+| | **Tu Metashape (live)** | **Headless** |
+|---|---|---|
+| Cuándo | Tienes Metashape abierto con *AtlasGeo Bridge* (o AtlasGeo abre uno si pides `target='live'`) | Sin ventana conectada (`auto`) o si lo pides |
+| Cómo se ve | Lo que hace AtlasGeo aparece en **tu ventana**, sobre el proyecto abierto | Un Metashape invisible por pedido, sobre el `.psx` que indiques |
+| Seguridad | Nunca descarta cambios sin guardar ni cambia tu proyecto por su cuenta; tu ventana nunca se cierra | No toca tu ventana |
+
+**Qué puede hacer**
+
+- **Proyectos:** `metashape_project_info` (chunks, cámaras alineadas, productos con resolución, bandas B1..Bn), `metashape_open_project`, `metashape_create_project`, `metashape_import_raster` (un ortomosaico o DEM que ya tienes).
+- **Pipeline por etapas** (jobs con progreso y cancelación): `metashape_run_stage` — `add_photos`, `align`, `optimize`, `depth_maps`, `point_cloud`, `mesh`, `texture`, `tiled_model`, `dem`, `orthomosaic`, `classify_ground`, `export`; o todo de una vez con `process_photos`. `options` pasa cualquier argumento de la API (enums por nombre).
+- **GCP y calidad:** `metashape_import_markers` (CSV, con puntos de **chequeo** fuera del ajuste), `metashape_detect_markers` (dianas codificadas) y `metashape_quality` (RMSE X/Y/Z de control y chequeo, error de reproyección, % alineado, resolución).
+- **Multiespectral** (MicaSense, DJI P4M/M3M…): `process_photos(multispectral=true)` agrupa las bandas por captura; `metashape_calibrate_reflectance` (panel/sensor de sol); `metashape_export_index` (p. ej. NDVI `(B5-B3)/(B5+B3)`) y `metashape_export_bands`.
+- **Toda la API:** `search_metashape_api` → `get_metashape_api_details` → `call_metashape_method` (cualquier método o propiedad por ruta: `chunk`, `chunk.sensors[0]`, `document`…). `run_metashape_code` como último recurso.
+
+**El puente AtlasGeo Bridge**
+
+Es un script que Metashape carga al arrancar (carpeta de scripts del usuario, sin administrador). Añade el menú **AtlasGeo** (Conectar / Desconectar / Estado).
+
+```bash
+atlasgeo metashape install-bridge    # instala o actualiza (reinicia Metashape)
+atlasgeo metashape status            # ejecutable, puente instalado y si tu ventana está conectada
+atlasgeo metashape catalog           # regenera el catálogo de la API
+atlasgeo metashape uninstall-bridge
+```
+
+También se instala en `atlasgeo init`, desde *Sistema → Configuración → Puentes en vivo* y solo cuando AtlasGeo abre Metashape.
+
+> **A tener en cuenta**
+> - El `python.exe` de la instalación de Agisoft **no** trae el módulo `Metashape` (solo existe dentro de `metashape.exe`): no lo uses como `METASHAPE_PYTHON_PATH`.
+> - Para importar rasters el proyecto debe estar **guardado** (`.psx`); si no, Metashape falla con `Empty frame path`.
+> - En tu ventana las operaciones corren en el hilo de la interfaz; las largas (etapas, exportaciones) van como job y se pueden cancelar.
+
 Variables opcionales del `.env`: `ENVI_HOME` (carpeta de instalación), `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`), `ENVI_TASK_DIRS` (carpetas extra con `.task` propios), `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (modo headless).
 
 ### Google Earth Engine

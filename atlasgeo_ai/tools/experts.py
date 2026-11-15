@@ -159,7 +159,13 @@ EXPERTS: tuple[Expert, ...] = (
         exclusivos=("metashape",),
         areas=("fotogrametria", "drones", "calidad"),
         rol=("Eres el experto en fotogrametría de AtlasGeo. Verifica traslape, GCP y CRS antes de procesar; los procesos son largos: "
-             "lánzalos y consulta su estado en lugar de esperar. Valida con puntos de chequeo independientes."),
+             "lánzalos y consulta su estado en lugar de esperar. Valida con puntos de chequeo independientes. "
+             "PROTOCOLO METASHAPE: 1) metashape_check (versión, licencia, si la ventana del usuario está conectada); "
+             "2) metashape_project_info para ver qué ya existe; 3) etapas con metashape_run_stage o todo con process_photos "
+             "(jobs: get_job_status); GCP con metashape_import_markers (deja puntos de CHEQUEO) y mide con metashape_quality; "
+             "multiespectral: metashape_calibrate_reflectance antes del ortomosaico y metashape_export_index para índices; "
+             "4) lo que no cubra una tool: search_metashape_api → get_metashape_api_details → call_metashape_method; "
+             "run_metashape_code solo como último recurso."),
     ),
     Expert(
         id="atlasgeo-documentalista", titulo="Experto en extracción de información de documentos",

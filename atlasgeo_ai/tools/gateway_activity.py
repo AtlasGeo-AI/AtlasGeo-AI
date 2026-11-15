@@ -225,7 +225,7 @@ _from_events = from_events      # alias historico (tests y llamadores previos)
 _OPTIONAL_BACKENDS = {
     "postgis": "sin configurar (credenciales POSTGRES_* o conexiones en Bases de datos)",
     "arcgispro": "sin configurar (ArcGIS Pro: atlasgeo install arcgis)",
-    "metashape": "sin configurar (METASHAPE_EXE)",
+    "metashape": "sin configurar (Agisoft Metashape no detectado: instalalo o define METASHAPE_EXE)",
     "envi": "sin configurar (ENVI / IDL)",
     "rustgis": "sin configurar (rustgis-cli: atlasgeo install rustgis o RUSTGIS_CLI_PATH)",
     "supabase": "sin configurar (token + proyecto en la vista Supabase)",

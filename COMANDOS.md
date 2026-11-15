@@ -387,8 +387,6 @@ atlasgeo project rm mi_proyecto                                        # alias e
 | **`atlasgeo project rm <alias>`** | Quita el registro del proyecto. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
 | **`atlasgeo workspace remove <alias> --delete`** | Quita el registro del workspace. | **Borra la carpeta física**, pero **SOLO si fue creada por AtlasGeo** (`origen: "creado"`). | Si la carpeta fue mapeada externamente (`origen: "mapeado"`), **RECHAZA borrarla** para evitar pérdida de datos del usuario. |
 
----
-
 ### `project`
 Proyectos registrados (= workspaces con ficha `.atlasgeo/ATLASGEO.md`) para retomar sin recargar.
 
@@ -613,6 +611,27 @@ linea: `if c then begin & a = 1 & endif`). La extension se distribuye compilada;
 Variables opcionales del `.env`: `ENVI_HOME`, `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`),
 `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (sin ventana, un ENVI
 por llamada).
+
+## Metashape: puente en vivo y catalogo de la API
+
+```
+atlasgeo metashape install-bridge    # copia "AtlasGeo Bridge" a %LOCALAPPDATA%\Agisoft\Metashape Pro\scripts (reinicia Metashape)
+atlasgeo metashape status            # ejecutable, puente instalado y si tu ventana esta conectada
+atlasgeo metashape uninstall-bridge
+atlasgeo metashape catalog           # regenera el catalogo de la API instalada (lo usa search_metashape_api)
+```
+
+Metashape se autodetecta en `Program Files\Agisoft\Metashape*`; `METASHAPE_EXE` en `~/.atlasgeo/.env` lo fuerza.
+El `python.exe` que trae la instalacion NO sirve como `METASHAPE_PYTHON_PATH` (el modulo `Metashape` solo existe dentro
+de `metashape.exe`): esa variable es solo para un Python aparte con la rueda oficial `Metashape-*.whl`.
+
+También se instala en `atlasgeo init` si se detecta Metashape, desde la WebUI (Sistema → Configuración → "Puentes en
+vivo") y solo cuando AtlasGeo abre Metashape. Con el puente, las tools (`metashape_project_info`,
+`metashape_run_stage`, `metashape_import_raster`, `call_metashape_method`...) trabajan en **tu ventana abierta**: el menu
+"AtlasGeo" de Metashape tiene Conectar / Desconectar / Estado. Sin ventana conectada trabajan headless (un Metashape
+invisible por pedido) sobre el `.psx` que indiques; `target` en cada tool fuerza `live` o `headless`. Los procesos
+largos (etapas, pipeline, exportaciones) son jobs: `get_job_status` / `cancel_job`. Variables opcionales:
+`METASHAPE_SCRIPTS_DIR` (si tu Metashape usa otra carpeta de scripts).
 
 ## Dependencias opcionales (`install extras`)
 
