@@ -18,6 +18,8 @@ GLYPHS: dict[str, str] = {
     "databases": "database",
     "files": "folder_open",
     "workspaces": "workspaces",
+    "biblioteca": "local_library",
+    "workflows": "schema",
     "projects": "account_tree",
     "graphify": "hub",
     "map": "map",

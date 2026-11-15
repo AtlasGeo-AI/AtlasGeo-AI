@@ -65,6 +65,9 @@ def _slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9_]+", "_", name.strip().lower()).strip("_") or "workspace"
 
 
+slugify = _slugify   # nombre publico para otros registros (Biblioteca global)
+
+
 def _category_for(ext: str) -> str:
     for cat, exts in CATEGORIES.items():
         if ext in exts:

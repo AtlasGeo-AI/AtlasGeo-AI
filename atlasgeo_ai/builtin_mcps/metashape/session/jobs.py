@@ -23,7 +23,9 @@ log = get_logger("metashape-mcp", server_name="metashape")
 
 STALL_SECONDS = 600
 PROCS: dict[str, subprocess.Popen] = {}
-_PROGRESS_KEYS = ("state", "stage", "percent", "message", "products", "error")
+_PROGRESS_KEYS = ("state", "stage", "percent", "message", "products", "error", "pasos", "paso_fallido", "workflow",
+                  "desde")
+TERMINAL = ("done", "error", "cancelled", "stalled")
 
 
 def index_path() -> Path:
@@ -64,7 +66,7 @@ def busy_live_job() -> str | None:
 
 
 def start(op: str, params: dict[str, Any], job_root: Path, *, project: str | None = None, chunk: Any = None,
-          target: str = "auto", label: str = "") -> dict[str, Any]:
+          target: str = "auto", label: str = "", extra: dict[str, str] | None = None) -> dict[str, Any]:
     where, err = manager.resolve_target(target)
     if err:
         return {"error": err}
@@ -77,7 +79,7 @@ def start(op: str, params: dict[str, Any], job_root: Path, *, project: str | Non
     job_dir.mkdir(parents=True, exist_ok=True)
     write_json(job_dir / "progress.json", _initial_progress())
     body = {**manager.payload(op, params, project, chunk), "job_dir": str(job_dir)}
-    entry = {"dir": str(job_dir), "mode": where, "op": op, "label": label}
+    entry = {"dir": str(job_dir), "mode": where, "op": op, "label": label, **(extra or {})}
     if where == "headless":
         proc = headless.start(body, job_dir)
         if isinstance(proc, str):   # interprete/exe inexistente: el job no debe quedar "running"
@@ -121,8 +123,23 @@ def status(job_id: str) -> dict[str, Any]:
         elif proc is None and stale:
             data.update(state="stalled",
                         message=f"sin actualizar hace >{STALL_SECONDS // 60} min (¿se cerró Metashape?)")
-    return {"job_id": job_id, "mode": entry.get("mode"), "op": entry.get("op"),
-            **{k: data.get(k) for k in _PROGRESS_KEYS}, "job_dir": str(jd)}
+    out = {"job_id": job_id, "mode": entry.get("mode"), "op": entry.get("op"),
+           **{k: data.get(k) for k in _PROGRESS_KEYS if k in data or k in ("state", "error")}, "job_dir": str(jd)}
+    if entry.get("workflow") and out.get("state") in TERMINAL and not entry.get("registrado"):
+        _record_workflow_run(job_id, entry["workflow"], out)
+    return out
+
+
+def _record_workflow_run(job_id: str, workflow: str, status: dict[str, Any]) -> None:
+    """F4: la corrida terminada queda en el cerebro enlazada a la ficha del workflow (una sola vez)."""
+    from atlasgeo_ai.tools import workflows
+
+    if workflows.record_run(workflow, status) is None:
+        return
+    idx = load_index()
+    if job_id in idx:
+        idx[job_id]["registrado"] = "1"
+        save_index(idx)
 
 
 def list_all() -> list[dict[str, Any]]:

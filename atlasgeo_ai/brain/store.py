@@ -38,7 +38,7 @@ _log = logging.getLogger(__name__)
 
 NODE_TYPES = (
     "script", "skill", "lesson", "error", "doc", "job", "workspace",
-    "mcp", "tool", "report", "note", "concept", "external",
+    "mcp", "tool", "report", "note", "concept", "external", "workflow",
 )
 EDGE_RELS = (
     "uses", "produced", "learned_from", "fixes", "mentions", "related",

@@ -50,7 +50,7 @@ def prepare_document(M: Any, doc: Any, req: Dict[str, Any], live: bool) -> None:
 
 
 def run(M: Any, doc: Any, req: Dict[str, Any], live: bool, **ctx_kw: Any) -> Dict[str, Any]:
-    from . import ops_api, ops_multispectral, ops_project, ops_quality, ops_stages  # noqa: F401 - registran OPS
+    from . import ops_api, ops_batch, ops_multispectral, ops_project, ops_quality, ops_stages  # noqa: F401 - registran OPS
 
     name = req.get("op")
     if name not in OPS:

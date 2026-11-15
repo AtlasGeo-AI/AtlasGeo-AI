@@ -296,6 +296,132 @@ async def h_remove_workspace(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"Workspace '{p['name']}': {rep['estado']}")
 
 
+async def h_add_biblioteca(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import biblioteca
+
+    nombre = str(p.get("name") or "").strip()
+    job.emit("sys", f"Registrando '{nombre}' y escaneando sus archivos (CRS, extension, resolucion)...")
+    rep = await asyncio.to_thread(biblioteca.add, nombre, str(p.get("path") or ""), str(p.get("crs") or ""))
+    if rep.get("error"):
+        raise SystemExit(rep["error"])
+    counts = ", ".join(f"{k}={v}" for k, v in sorted(rep.get("counts", {}).items())) or "-"
+    job.emit("ok", f"Carpeta '{nombre}' en la Biblioteca global: {rep['path']}")
+    job.emit("out", f"Contenido: {counts} · con datos geograficos: {rep.get('con_geo', 0)}")
+
+
+async def h_rescan_biblioteca(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import biblioteca
+
+    rep = await asyncio.to_thread(biblioteca.rescan, p["name"])
+    if rep.get("error"):
+        raise SystemExit(rep["error"])
+    counts = ", ".join(f"{k}={v}" for k, v in sorted(rep.get("counts", {}).items())) or "-"
+    job.emit("ok", f"'{p['name']}' re-escaneada")
+    job.emit("out", f"Contenido: {counts}")
+
+
+async def h_remove_biblioteca(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import biblioteca
+
+    rep = await asyncio.to_thread(biblioteca.remove, p["name"])
+    if rep.get("error"):
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"'{p['name']}' quitada de la Biblioteca (tus archivos siguen intactos)")
+
+
+async def h_add_workflow(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import workflows
+
+    path = str(p.get("path") or "")
+    alias = str(p.get("name") or "").strip()
+    if alias == Path(path).name:          # la WebUI rellena el alias con el nombre del archivo: sin la extension
+        alias = ""
+    rep = await asyncio.to_thread(workflows.add, path, alias)
+    if rep.get("error"):
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"Workflow '{rep['nombre']}' ({rep['software']}) registrado: {rep['path']}")
+    if rep.get("pasos"):
+        job.emit("out", "Pasos: " + " → ".join(rep["pasos"]))
+
+
+async def h_remove_workflow(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import workflows
+
+    rep = await asyncio.to_thread(workflows.remove, p["name"])
+    if rep.get("error"):
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"Workflow '{p['name']}' quitado del registro (el archivo sigue intacto)")
+
+
+async def h_validate_workflow(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import workflows
+
+    res = await asyncio.to_thread(workflows.validate, p["name"])
+    if res.get("error"):
+        raise SystemExit(res["error"])
+    job.emit("ok" if res["valido"] else "warn",
+             f"'{p['name']}': {'válido' if res['valido'] else 'con errores'} "
+             f"({res['errores']} error(es), {res['avisos']} aviso(s))")
+    for s in res["pasos"]:
+        for m in s["mensajes"]:
+            job.emit("err" if s["estado"] == "error" else "warn", f"{s['n']}. {s['paso']}: {m}")
+
+
+async def h_set_automation(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import automatizacion
+
+    res = await asyncio.to_thread(automatizacion.set_, str(p.get("name") or ""), str(p.get("errores") or "confirmar"),
+                                  str(p.get("vigilante") or "") in ("1", "on", "true"))
+    if res.get("error"):
+        raise SystemExit(res["error"])
+    job.emit("ok", f"'{res['workspace']}': errores = {res['errores']} · vigilante = "
+                   f"{'activado' if res['vigilante'] else 'desactivado'}")
+
+
+def _automation(name: str) -> dict[str, Any]:
+    from atlasgeo_ai.tools import automatizacion
+
+    try:
+        return automatizacion.get(name)
+    except (KeyError, OSError):
+        return {}
+
+
+def _workflows_listing() -> list[dict[str, Any]]:
+    from atlasgeo_ai.tools import workflows
+    from atlasgeo_ai.tools.config_store import ConfigCorruptError
+
+    try:
+        return workflows.listing()
+    except (OSError, ConfigCorruptError):
+        return []
+
+
+def _biblioteca_listing() -> list[dict[str, Any]]:
+    from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.tools.config_store import ConfigCorruptError
+
+    try:
+        return biblioteca.listing()
+    except (OSError, ConfigCorruptError):   # un registro roto no debe tumbar toda la WebUI
+        return []
+
+
+def biblioteca_catalog(name: str) -> dict[str, Any]:
+    """Catalogo de una carpeta de la Biblioteca con el mismo formato que el de un workspace (+ metadatos geo)."""
+    from atlasgeo_ai.tools import biblioteca
+
+    try:
+        data = biblioteca.catalog(name)
+    except (KeyError, FileNotFoundError) as exc:
+        return {"workspace": name, "error": str(exc)}
+    catalog = {}
+    for cat in biblioteca.CATEGORIES:
+        files = data.get("catalog", {}).get(cat, [])
+        catalog[cat] = {"total": len(files), "files": files[:25]}
+    return {"workspace": f"Biblioteca · {name}", "path": data.get("path"), "catalog": catalog}
+
+
 async def h_add_spatial_db(job: "Job", p: dict[str, Any]) -> None:
     rep = await asyncio.to_thread(resources.add_spatial_db, p["name"], p["path"])
     if rep.get("estado") == "no_encontrado":
@@ -1232,6 +1358,13 @@ HANDLERS: dict[str, Any] = {
     "graphify-update": h_graphify_update,
     "add-workspace": h_add_workspace,
     "rescan-workspace": h_rescan_workspace,
+    "add-biblioteca": h_add_biblioteca,
+    "rescan-biblioteca": h_rescan_biblioteca,
+    "remove-biblioteca": h_remove_biblioteca,
+    "add-workflow": h_add_workflow,
+    "remove-workflow": h_remove_workflow,
+    "validate-workflow": h_validate_workflow,
+    "set-automation": h_set_automation,
     "remove-workspace": h_remove_workspace,
     "set-active-workspace": h_set_active_workspace,
     "edit-workspace": h_edit_workspace,
@@ -1280,6 +1413,13 @@ TITLES: dict[str, str] = {
     "graphify-update": "Actualizar grafo (graphify)",
     "add-workspace": "Cargar workspace",
     "rescan-workspace": "Rescanear workspace",
+    "add-biblioteca": "Agregar carpeta a la Biblioteca",
+    "rescan-biblioteca": "Rescanear carpeta de la Biblioteca",
+    "remove-biblioteca": "Quitar carpeta de la Biblioteca",
+    "add-workflow": "Registrar workflow",
+    "remove-workflow": "Quitar workflow",
+    "validate-workflow": "Validar workflow",
+    "set-automation": "Automatización del workspace",
     "remove-workspace": "Eliminar workspace",
     "set-active-workspace": "Activar workspace",
     "edit-workspace": "Editar workspace",
@@ -1547,13 +1687,15 @@ def state() -> dict[str, Any]:
         "workspaces": [
             {"name": k, "path": v.get("path", ""), "counts": v.get("counts", {}),
              "scanned_at": v.get("scanned_at", ""), "active": bool(v.get("active", False)),
-             "utm_zone": v.get("utm_zone", ""), "epsg": v.get("epsg", "")}
+             "utm_zone": v.get("utm_zone", ""), "epsg": v.get("epsg", ""), "automatizacion": _automation(k)}
             for k, v in resources.list_workspaces(config).items()
         ],
         "spatial_dbs": [
             {"name": k, "path": v.get("path", "")}
             for k, v in resources.list_spatial_dbs(config).items()
         ],
+        "biblioteca": _biblioteca_listing(),
+        "workflows": _workflows_listing(),
         "postgis_conns": [
             {"name": k, "host": v.get("host", ""), "port": v.get("port", 5432),
              "user": v.get("user", ""), "dbname": v.get("dbname", ""),

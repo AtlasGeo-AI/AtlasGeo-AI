@@ -378,6 +378,30 @@ def _cmd_envi(args) -> None:
     }[args.action](args)
 
 
+def _cmd_biblioteca(args) -> None:
+    from atlasgeo_ai.commands import biblioteca_cmd
+
+    {
+        "add": biblioteca_cmd.biblioteca_add,
+        "list": biblioteca_cmd.biblioteca_list,
+        "remove": biblioteca_cmd.biblioteca_remove,
+        "rescan": biblioteca_cmd.biblioteca_rescan,
+    }[args.action](args)
+
+
+def _cmd_workflow(args) -> None:
+    from atlasgeo_ai.commands import biblioteca_cmd
+
+    {
+        "add": biblioteca_cmd.workflow_add,
+        "list": biblioteca_cmd.workflow_list,
+        "show": biblioteca_cmd.workflow_show,
+        "remove": biblioteca_cmd.workflow_remove,
+        "validate": biblioteca_cmd.workflow_validate,
+        "run": biblioteca_cmd.workflow_run,
+    }[args.action](args)
+
+
 def _cmd_metashape(args) -> None:
     from atlasgeo_ai.commands import metashape_cmd
 
@@ -400,8 +424,36 @@ def _cmd_workspace(args) -> None:
         "remove": workspace_cmd.workspace_remove,
         "put": workspace_cmd.workspace_put,
         "files": workspace_cmd.workspace_files,
+        "config": _workspace_config,
     }[args.action]
     handler(args)
+
+
+def _workspace_config(args) -> None:
+    from atlasgeo_ai.tools import automatizacion
+    from atlasgeo_ai.views.cli import ux
+
+    vig = None if args.vigilante is None else args.vigilante == "on"
+    res = (automatizacion.set_(args.alias, args.errores, vig) if args.errores or vig is not None
+           else _safe_get(args.alias))
+    if res.get("error"):
+        raise SystemExit(ux.err(res["error"]))
+    print(f"  {res['workspace']}: errores={res['errores']} · vigilante={'on' if res['vigilante'] else 'off'}")
+
+
+def _safe_get(alias: str) -> dict:
+    from atlasgeo_ai.tools import automatizacion
+
+    try:
+        return automatizacion.get(alias)
+    except KeyError as exc:
+        return {"error": str(exc)}
+
+
+def _cmd_vigilante(args) -> None:
+    from atlasgeo_ai.tools import vigilante
+
+    vigilante.main([args.job, "--intervalo", str(args.intervalo), "--atascado-min", str(args.atascado_min)])
 
 
 def _cmd_lidar(args) -> None:

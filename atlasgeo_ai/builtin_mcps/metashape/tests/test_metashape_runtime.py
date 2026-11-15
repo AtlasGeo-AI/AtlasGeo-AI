@@ -124,7 +124,7 @@ def test_dem_y_ortomosaico_se_construyen_en_el_crs_del_chunk(fake_metashape):
     ch = fake_metashape.Chunk()
     assert chunk_projection(fake_metashape, ch) == {}
     ch.crs = fake_metashape.CoordinateSystem("EPSG::32718")
-    assert chunk_projection(fake_metashape, ch)["projection"] is ch.crs   # API 1.x (sin OrthoProjection)
+    assert chunk_projection(fake_metashape, ch)["projection"].crs is ch.crs      # API 2.x: OrthoProjection
 
 
 def test_op_desconocida_y_parseo_de_docstrings():

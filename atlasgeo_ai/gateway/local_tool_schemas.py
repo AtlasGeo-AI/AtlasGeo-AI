@@ -723,6 +723,87 @@ WORKSPACE_CREATE_SCHEMA = {
     "required": ["name", "utm_zone"],
 }
 
+BIBLIOTECA_FIND_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "texto": {"type": "string", "maxLength": 200,
+                  "description": "Palabras del nombre o ruta del archivo (todas deben aparecer), p. ej. 'sentinel 2026'."},
+        "tipo": {"type": "string", "maxLength": 40,
+                 "description": "Categoria (rasters, nubes_puntos, imagenes, grupos_fotos, scripts, documentos, otros) "
+                                "o subtipo (elevacion, imagen, raster, nube_puntos, foto_gps = foto con GPS en el EXIF, "
+                                "grupo_fotos = carpeta de fotos con GPS, p. ej. un vuelo de dron)."},
+        "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                 "description": "AOI [minlon, minlat, maxlon, maxlat] en WGS84 (eje X, eje Y): solo archivos que lo "
+                                "intersectan."},
+        "carpeta": {"type": "string", "maxLength": 60, "description": "Buscar solo en esa carpeta de la Biblioteca."},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+    },
+    "additionalProperties": False,
+}
+
+WORKFLOW_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "software": {"type": "string", "enum": ["metashape", "qgis"], "description": "Filtrar por programa."},
+        "texto": {"type": "string", "maxLength": 200, "description": "Palabras del alias, ruta o nombres de paso."},
+    },
+    "additionalProperties": False,
+}
+
+WORKFLOW_INFO_SCHEMA = {
+    "type": "object",
+    "properties": {"nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."}},
+    "required": ["nombre"],
+    "additionalProperties": False,
+}
+
+WORKFLOW_VALIDATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
+        "estado": {"type": "array", "items": {"type": "string", "enum": [
+            "fotos", "alineado", "profundidad", "nube", "malla", "uv", "textura", "teselas", "dem", "orto"]},
+            "description": "Productos que YA tiene el proyecto (default: solo fotos)."},
+    },
+    "required": ["nombre"],
+    "additionalProperties": False,
+}
+
+WORKFLOW_RUN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
+        "project": {"type": "string", "description": "Proyecto del programa (.psx). Sin el, el abierto en la ventana."},
+        "desde_paso": {"type": "integer", "minimum": 1, "default": 1,
+                       "description": "Retomar desde este paso (el que fallo), sin repetir los anteriores."},
+        "target": {"type": "string", "enum": ["auto", "live", "headless"], "default": "auto"},
+        "solo_validar": {"type": "boolean", "default": False},
+        "forzar": {"type": "boolean", "default": False,
+                   "description": "Lanzar aunque la validacion encuentre pasos que fallarian."},
+    },
+    "required": ["nombre"],
+    "additionalProperties": False,
+}
+
+JOB_WATCH_SCHEMA = {
+    "type": "object",
+    "properties": {"job_id": {"type": "string", "minLength": 1, "maxLength": 64, "description": "job_id del proceso."}},
+    "required": ["job_id"],
+    "additionalProperties": False,
+}
+
+EMPTY_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
+
+RESOLVE_RESOURCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "nombre": {"type": "string", "minLength": 1, "maxLength": 200,
+                   "description": "Nombre (o parte) del archivo buscado, p. ej. 'dem_oxapampa'."},
+    },
+    "required": ["nombre"],
+    "additionalProperties": False,
+}
+
 WORKSPACE_CATALOG_SCHEMA = {
     "type": "object",
     "properties": {

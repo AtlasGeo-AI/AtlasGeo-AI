@@ -4,6 +4,7 @@ El proyecto se guarda como JSON en el .psx para que el estado sobreviva entre pr
 Variables de entorno de control:
   FAKE_METASHAPE_FAIL_ALIGN=1  -> deja < 3 camaras alineadas (fallo esperado)
   FAKE_METASHAPE_SLEEP=<seg>   -> duerme dentro de matchPhotos (para probar cancelacion)
+  FAKE_METASHAPE_FAIL_TASK=<n> -> la tarea `Tasks.<n>` falla al aplicarse (workflows: paso fallido y retomar)
 """
 import csv
 import json
@@ -181,6 +182,12 @@ class Chunk:
         self.model = _Product("model")
         _p(progress)
 
+    def buildUV(self, progress=None, **kw):
+        _p(progress)
+
+    def buildTexture(self, progress=None, **kw):
+        _p(progress)
+
     def buildDem(self, source_data=None, progress=None, **kw):
         self.elevation = _Product("dem", 0.1)
         _p(progress)
@@ -279,6 +286,48 @@ class Document:
 
     def clear(self):
         self.__init__()
+
+
+class OrthoProjection:
+    Planar, Cylindrical = "Planar", "Cylindrical"
+
+    def __init__(self):
+        self.crs = None
+        self.type = self.Planar
+        self.radius = 1.0
+
+
+class _Task:
+    """Tarea simulada: atributos con valores por defecto y `apply` que llama al metodo del chunk equivalente."""
+    method = ""
+    defaults: dict = {}
+    target = "Metashape.Tasks.TargetType.ChunkTarget"
+
+    def __init__(self):
+        for k, v in self.defaults.items():
+            setattr(self, k, v)
+
+    def apply(self, obj, progress=None):
+        if os.environ.get("FAKE_METASHAPE_FAIL_TASK") == type(self).__name__:
+            raise RuntimeError(f"fallo simulado en {type(self).__name__}")
+        getattr(obj, self.method)(progress=progress)
+
+
+def _task(name, method, **defaults):
+    return type(name, (_Task,), {"method": method, "defaults": defaults})
+
+
+class Tasks:
+    MatchPhotos = _task("MatchPhotos", "matchPhotos", downscale=1, mask_tiepoints=True, keypoint_limit=40000)
+    AlignCameras = _task("AlignCameras", "alignCameras", adaptive_fitting=False, reset_alignment=False)
+    BuildDepthMaps = _task("BuildDepthMaps", "buildDepthMaps", downscale=4, reuse_depth=False)
+    BuildPointCloud = _task("BuildPointCloud", "buildPointCloud", point_confidence=False, uniform_sampling=True)
+    BuildModel = _task("BuildModel", "buildModel", source_data=DepthMapsData)
+    BuildUV = _task("BuildUV", "buildUV", texture_size=8192)
+    BuildTexture = _task("BuildTexture", "buildTexture", texture_size=8192)
+    BuildDem = _task("BuildDem", "buildDem", source_data=PointCloudData, projection=None)
+    BuildOrthomosaic = _task("BuildOrthomosaic", "buildOrthomosaic", surface_data=ModelData, projection=None,
+                             refine_seamlines=False)
 
 
 app = _App()

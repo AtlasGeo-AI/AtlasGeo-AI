@@ -28,6 +28,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from atlasgeo_ai.builtin_mcps.metashape.ops import api, gcp, processing, setup
+from atlasgeo_ai.builtin_mcps.metashape.ops import workflow as workflow_ops
 from atlasgeo_ai.builtin_mcps.metashape.ops import multispectral as multispectral_ops
 from atlasgeo_ai.builtin_mcps.metashape.ops import project as project_ops
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs
@@ -131,6 +132,19 @@ async def process_photos(photos_dir: str, output_dir: str, name: str = "proyecto
     modifican; la salida va a `output_dir`."""
     return await asyncio.to_thread(processing.process_photos_impl, photos_dir, output_dir, name, quality, products,
                                    crs_epsg, overwrite, multispectral, use_sun_sensor, target)
+
+
+@mcp.tool()
+async def metashape_run_workflow(workflow: str, project: str | None = None, chunk: str | int | None = None,
+                                 desde_paso: int = 1, target: str = "auto", solo_validar: bool = False,
+                                 forzar: bool = False, reporte: bool = True) -> dict[str, Any]:
+    """Ejecuta un workflow del usuario (Batch Process de Metashape: alias de workflow_list o ruta al .xml) TAL CUAL,
+    como job fase por fase (get_job_status muestra cada paso). Antes lo valida contra lo que ya tiene el proyecto
+    (orden y dependencias); si un paso fallaria no lo lanza (forzar=true para insistir). `solo_validar=true` solo
+    revisa. Tras un error, corrige y retoma con `desde_paso` = el paso fallido. Al terminar deja junto al .psx el
+    reporte PDF de Metashape y el resumen de AtlasGeo (reporte=false para omitirlos)."""
+    return await asyncio.to_thread(workflow_ops.run_impl, workflow, project, chunk, desde_paso, target, solo_validar,
+                                   forzar, reporte)
 
 
 @mcp.tool(annotations=READ)

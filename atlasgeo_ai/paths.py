@@ -124,6 +124,18 @@ def envi_bridge_dir() -> Path:
     return user_home() / "envi_bridge"
 
 
+def biblioteca_dir() -> Path:
+    """Biblioteca global (~/.atlasgeo/biblioteca/): `registro.json` con las carpetas que registra el usuario
+    y un catalogo escaneado por carpeta (`<slug>.json`). Los datos NO se copian: viven en sus carpetas."""
+    return user_home() / "biblioteca"
+
+
+def workflows_dir() -> Path:
+    """Registro de workflows (~/.atlasgeo/workflows/registro.json): recetas de procesamiento (Batch Process de
+    Metashape, modelos de QGIS...) que el usuario registra; el archivo sigue en su lugar (no se copia)."""
+    return user_home() / "workflows"
+
+
 def metashape_dir() -> Path:
     """Runtime de Metashape (~/.atlasgeo/metashape/): catalogo de la API por version, indice de jobs y
     pedidos headless (`requests/`). No versionado."""

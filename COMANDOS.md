@@ -387,6 +387,84 @@ atlasgeo project rm mi_proyecto                                        # alias e
 | **`atlasgeo project rm <alias>`** | Quita el registro del proyecto. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
 | **`atlasgeo workspace remove <alias> --delete`** | Quita el registro del workspace. | **Borra la carpeta física**, pero **SOLO si fue creada por AtlasGeo** (`origen: "creado"`). | Si la carpeta fue mapeada externamente (`origen: "mapeado"`), **RECHAZA borrarla** para evitar pérdida de datos del usuario. |
 
+### Biblioteca global (`biblioteca`)
+
+Datos que sirven a **cualquier** workspace: rasters (imágenes satelitales, DEM), nubes de puntos, fotos de dron,
+scripts y documentos. Registras carpetas con un **alias** (por lugar o proyecto, p. ej. "Oxapampa"; por defecto el
+nombre de la carpeta) y su **sistema de coordenadas** (EPSG:4326 o una zona UTM). AtlasGeo las escanea y anota de cada
+archivo su tipo, CRS, extensión (WGS84) y resolución, para que el LLM encuentre datos **por lugar**
+(`biblioteca_find` con un AOI) desde cualquier workspace. Los archivos en un CRS distinto del de la carpeta quedan
+marcados (`crs_distinto`). Los datos no se copian y para el LLM son de **solo lectura**: los productos van al
+workspace. Una carpeta no puede estar dentro de un workspace (ni contenerlo).
+
+**No van en la Biblioteca** (se omiten al escanear y se cuentan): bases de datos espaciales y vectores (sección
+*Bases de datos*), proyectos de QGIS/ArcGIS Pro/Metashape y workflows (sección *Workflows*).
+
+```bash
+atlasgeo biblioteca add "D:\Datos\Oxapampa" --crs 18S       # alias = nombre de la carpeta ("Oxapampa")
+atlasgeo biblioteca add "D:\Descargas\S2_export" --nombre Oxapampa --crs EPSG:4326
+                                             # --nombre: alias propio (no renombra la carpeta)
+atlasgeo biblioteca list                     # carpetas con CRS y contenido por tipo (avisa si el disco no esta conectado)
+atlasgeo biblioteca rescan Oxapampa          # tras agregar o quitar archivos
+atlasgeo biblioteca remove Oxapampa          # solo la quita del registro: NO borra archivos
+```
+
+Registro en `~/.atlasgeo/biblioteca/registro.json` y un catálogo por carpeta (`<alias>.json`) en la misma carpeta
+del perfil. Las fotos con GPS en el EXIF (dron o celular) quedan ubicadas (`foto_gps`) y cada carpeta con 3 o más se
+resume como `grupo_fotos` (fotos, zona cubierta, cámara, fechas, altitud y si la cámara es de un dron), así
+`biblioteca_find(tipo="grupo_fotos", bbox=AOI)` encuentra vuelos sobre un área. Del XMP de los drones (DJI,
+MicaSense, Parrot…) se lee además la altitud sobre el despegue, el gimbal (cuántas fotos son oblicuas), el estado
+RTK con su precisión (fijo/flotante/simple), la velocidad y, en cámaras multiespectrales, la banda, su longitud de
+onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta GCP?, ¿calibrar reflectancia?). Los bloques internos de proyectos
+(`<proyecto>.files`) se ignoran.
+
+### Workflows (`workflow`)
+
+Recetas de procesamiento del usuario, **independientes** de la Biblioteca y de los workspaces: *Batch Process* de
+Metashape (`.xml`, *Workflow → Batch Process → Save*) y modelos de QGIS (`.model3`). Se registra el archivo con un
+alias; **el archivo sigue en su lugar** y se edita en su programa: si cambia, AtlasGeo vuelve a leer sus pasos y sube
+la versión. El LLM los ve con `workflow_list` / `workflow_info` y debe usarlos tal cual.
+
+```bash
+atlasgeo workflow add "D:\Recetas\dron_rgb.xml" --nombre "Dron RGB estandar"
+atlasgeo workflow list                       # programa, version, estado (ok / actualizado / no_encontrado) y pasos
+atlasgeo workflow show "Dron RGB estandar"   # pasos en orden con sus parametros
+atlasgeo workflow remove "Dron RGB estandar" # solo lo quita del registro: NO borra el archivo
+atlasgeo workflow validate "Dron RGB estandar"  # orden y dependencias (p. ej. textura sin malla) ANTES de ejecutar
+atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx"            # job fase por fase (headless)
+atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --desde-paso 3   # retomar tras un error
+```
+
+**Ejecucion** (Metashape): cada `<job>` del Batch Process es una fase; los pasos compuestos del GUI se traducen a la
+API (*AlignPhotos* = MatchPhotos + AlignCameras; la nube densa genera antes los mapas de profundidad) y los parametros
+del `.xml` se aplican tal cual (los que una tarea no conoce se informan como `parametros_ignorados`). Se guarda el
+proyecto tras cada fase y, si una falla, el job indica `paso_fallido` para retomar desde ahi. Al terminar quedan junto
+al `.psx` el reporte PDF de Metashape (`<proyecto>_reporte_metashape.pdf`) y el resumen de AtlasGeo
+(`<proyecto>_reporte_atlasgeo.md/.json`: pasos, tiempos, calidad), y la corrida se registra en el cerebro enlazada a la
+ficha del workflow. El LLM usa `workflow_validate` y `workflow_run`.
+
+### Automatizacion y modo vigilante (`workspace config`, `vigilante`)
+
+Cada workspace decide como actua el LLM en los procesos largos; se guarda en `<workspace>/.atlasgeo/settings.json`
+(tambien desde la WebUI: *Workspaces → Automatización*):
+
+```bash
+atlasgeo workspace config Prueba3                                   # ver la configuracion
+atlasgeo workspace config Prueba3 --errores resolver --vigilante on # el LLM corrige solo + vigilante activo
+atlasgeo workspace config Prueba3 --errores confirmar --vigilante off   # (por defecto)
+atlasgeo vigilante f85dedd2                  # vigila un job: termina solo ante error, atasco o fin
+atlasgeo vigilante f85dedd2 --intervalo 30 --atascado-min 60
+```
+
+- **`--errores resolver`**: ante un fallo el LLM corrige (max. 3 intentos) y retoma desde el paso fallido;
+  **`confirmar`**: explica el error, propone el arreglo y espera tu confirmacion.
+- **Modo vigilante**: un script de Python (cero tokens) lee el progreso del job; las fases terminadas solo se anotan.
+  Ante un error, un job atascado o el fin deja el evento en `<workspace>/.atlasgeo/eventos.jsonl`, muestra una
+  notificacion de Windows y **termina**, lo que reactiva al LLM que lo dejo en segundo plano (`job_watch` le da el
+  comando). Si la sesion estaba cerrada, el LLM lo ve con `job_events` al volver.
+
+---
+
 ### `project`
 Proyectos registrados (= workspaces con ficha `.atlasgeo/ATLASGEO.md`) para retomar sin recargar.
 

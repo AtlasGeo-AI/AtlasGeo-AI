@@ -77,6 +77,14 @@ from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos e
     ATLASGEO_EXPERTS_SCHEMA,
     ATLASGEO_PATHS_SCHEMA,
     RELOAD_SCHEMA,
+    BIBLIOTECA_FIND_SCHEMA,
+    RESOLVE_RESOURCE_SCHEMA,
+    EMPTY_SCHEMA,
+    JOB_WATCH_SCHEMA,
+    WORKFLOW_INFO_SCHEMA,
+    WORKFLOW_LIST_SCHEMA,
+    WORKFLOW_RUN_SCHEMA,
+    WORKFLOW_VALIDATE_SCHEMA,
     WORKSPACE_LIST_SCHEMA,
     WORKSPACE_CATALOG_SCHEMA,
     WORKSPACE_REFRESH_SCHEMA,
@@ -1279,6 +1287,128 @@ async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps({"workspace": name, "path": str(root), "catalogo": catalog}, indent=2, ensure_ascii=False)}]}
 
 
+def _json(data: Any) -> dict[str, Any]:
+    return {"isError": False, "content": [{"type": "text", "text": json.dumps(data, indent=2, ensure_ascii=False)}]}
+
+
+async def _handle_biblioteca_list(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import biblioteca
+
+    return _json({"carpetas": await asyncio.to_thread(biblioteca.listing),
+                  "nota": "Biblioteca global (solo lectura). Busca archivos con biblioteca_find."})
+
+
+async def _handle_biblioteca_find(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import biblioteca
+
+    try:
+        limit = max(1, min(int(args.get("limit", 50)), 200))
+    except (TypeError, ValueError):
+        limit = 50
+    res = await asyncio.to_thread(biblioteca.find, args.get("texto") or "", args.get("tipo") or None,
+                                  args.get("bbox"), args.get("carpeta") or None, limit)
+    return _error(f"[gateway] {res['error']}") if "error" in res else _json(res)
+
+
+async def _handle_workflow_list(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import workflows
+
+    items = await asyncio.to_thread(workflows.listing, args.get("software") or None, args.get("texto") or "")
+    return _json({"workflows": items, "nota": "Recetas del usuario: no cambies sus parametros. workflow_info muestra "
+                                              "los pasos; la ejecucion automatica llega con su adaptador."})
+
+
+async def _handle_workflow_info(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import workflows
+
+    res = await asyncio.to_thread(workflows.info, args.get("nombre") or "")
+    return _error(f"[gateway] {res['error']}") if "error" in res else _json(res)
+
+
+async def _handle_workflow_validate(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import workflows
+
+    res = await asyncio.to_thread(workflows.validate, args.get("nombre") or "", args.get("estado"))
+    return _error(f"[gateway] {res['error']}") if "error" in res else _json(res)
+
+
+# Adaptador (tool del MCP del programa) que ejecuta los workflows de cada software.
+WORKFLOW_ADAPTERS = {"metashape": "metashape_run_workflow"}
+
+
+async def _handle_workflow_run(router: Any, args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import workflows
+
+    nombre = args.get("nombre") or ""
+    data = await asyncio.to_thread(workflows.info, nombre)
+    if data.get("error"):
+        return _error(f"[gateway] {data['error']}")
+    tool = WORKFLOW_ADAPTERS.get(data.get("software"))
+    if tool is None:
+        return _error(f"[gateway] Aun no hay adaptador para ejecutar workflows de {data.get('software')}: por ahora "
+                      "se registran y se leen sus pasos (workflow_info).")
+    call = {"workflow": nombre, **{k: args[k] for k in ("project", "desde_paso", "target", "solo_validar", "forzar")
+                                   if k in args}}
+    return await router.call_tool(tool, call)
+
+
+def _focus_settings() -> dict[str, Any] | None:
+    from atlasgeo_ai.tools import automatizacion
+
+    name = workspace.focus_workspace()
+    try:
+        return automatizacion.get(name) if name else None
+    except KeyError:
+        return None
+
+
+async def _handle_workspace_settings(args: dict[str, Any]) -> dict[str, Any]:
+    cfg = await asyncio.to_thread(_focus_settings)
+    if cfg is None:
+        return _error("[gateway] sin workspace en foco (workspace_select).")
+    cfg["significado"] = ("errores=resolver: corrige y retoma solo (max. 3 intentos); errores=confirmar: propone el "
+                          "arreglo y espera al usuario. vigilante=true: tras lanzar un proceso largo usa job_watch.")
+    return _json(cfg)
+
+
+async def _handle_job_watch(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import vigilante
+
+    job_id = (args.get("job_id") or "").strip()
+    found = await asyncio.to_thread(vigilante.resolve_job, job_id)
+    if found is None:
+        return _error(f"[gateway] job '{job_id}' desconocido (list_jobs).")
+    from atlasgeo_ai.tools import automatizacion
+
+    cfg = await asyncio.to_thread(automatizacion.for_path, found[1]) or _focus_settings() or dict(automatizacion.DEFAULTS)
+    if not cfg.get("vigilante"):
+        return _json({"vigilante": False, "nota": "El modo vigilante esta desactivado en este workspace (WebUI > "
+                                                  "Workspaces > Automatizacion). Consulta el avance con get_job_status."})
+    return _json({"vigilante": True, "politica_errores": cfg.get("errores"), "comando": vigilante.command(job_id),
+                  "instrucciones": ("Ejecuta el comando EN SEGUNDO PLANO (p. ej. Bash con run_in_background) y no "
+                                    "consultes el job mientras tanto: el comando termina solo ante un error, un atasco "
+                                    "o el fin, e imprime el evento con la accion a seguir. Si tu cliente no puede "
+                                    "esperar en segundo plano, revisa job_events al volver.")})
+
+
+async def _handle_job_events(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import vigilante
+
+    name = workspace.focus_workspace()
+    if not name:
+        return _error("[gateway] sin workspace en foco (workspace_select).")
+    events = await asyncio.to_thread(vigilante.pending, name)
+    return _json({"workspace": name, "pendientes": events,
+                  "nota": "Atiende cada evento segun su 'accion' (y la politica de errores del workspace)."})
+
+
+async def _handle_resolve_resource(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import biblioteca
+
+    res = await asyncio.to_thread(biblioteca.resolve, args.get("nombre") or "", workspace.focus_workspace() or None)
+    return _error(f"[gateway] {res['error']}") if "error" in res else _json(res)
+
+
 async def _handle_workspace_refresh(args: dict[str, Any]) -> dict[str, Any]:
     try:
         rep = workspace.refresh_workspace(args["workspace"])
@@ -1893,5 +2023,115 @@ def build_local_tools(
                 inputSchema=WORKSPACE_REFRESH_SCHEMA,
             ),
             lambda args: _handle_workspace_refresh(args),
+        ),
+        (
+            Tool(
+                name="biblioteca_list",
+                description=(
+                    "Carpetas de la Biblioteca global (datos que sirven a cualquier workspace: imagenes "
+                    "satelitales, DEM, vectores base, workflows...), cada una con el nombre que le puso el "
+                    "usuario (p. ej. por lugar) y cuantos archivos de cada tipo tiene. SOLO LECTURA."
+                ),
+                inputSchema=EMPTY_SCHEMA,
+            ),
+            lambda args: _handle_biblioteca_list(args),
+        ),
+        (
+            Tool(
+                name="biblioteca_find",
+                description=(
+                    "Busca archivos en la Biblioteca global por texto, tipo (rasters, elevacion, vectores, "
+                    "workflows, metashape...) y/o AOI (bbox WGS84 [minlon, minlat, maxlon, maxlat]): devuelve "
+                    "rutas absolutas con CRS, extension y resolucion. Usalo ANTES de descargar datos que quiza ya "
+                    "existen. Los archivos son de SOLO LECTURA: los productos van al workspace."
+                ),
+                inputSchema=BIBLIOTECA_FIND_SCHEMA,
+            ),
+            lambda args: _handle_biblioteca_find(args),
+        ),
+        (
+            Tool(
+                name="resolve_resource",
+                description=(
+                    "Encuentra un archivo por su nombre: primero en el workspace en foco y despues en la "
+                    "Biblioteca global (lo del workspace gana si hay uno con el mismo nombre)."
+                ),
+                inputSchema=RESOLVE_RESOURCE_SCHEMA,
+            ),
+            lambda args: _handle_resolve_resource(args),
+        ),
+        (
+            Tool(
+                name="workflow_list",
+                description=(
+                    "Workflows (recetas de procesamiento) que registro el usuario: Batch Process de Metashape, modelos "
+                    "de QGIS. Cada uno con su programa, version y pasos. Buscalos ANTES de armar un procesamiento a "
+                    "mano: si existe una receta para el caso, usala tal cual."
+                ),
+                inputSchema=WORKFLOW_LIST_SCHEMA,
+            ),
+            lambda args: _handle_workflow_list(args),
+        ),
+        (
+            Tool(
+                name="workflow_info",
+                description="Pasos de un workflow registrado en orden, con sus parametros, programa y version.",
+                inputSchema=WORKFLOW_INFO_SCHEMA,
+            ),
+            lambda args: _handle_workflow_info(args),
+        ),
+        (
+            Tool(
+                name="workflow_validate",
+                description=(
+                    "Revisa un workflow ANTES de ejecutarlo (horas de proceso): orden y dependencias de sus pasos "
+                    "(p. ej. textura sin malla, ortomosaico sin DEM ni malla) y pasos dudosos. `estado` = lo que ya "
+                    "tiene el proyecto. workflow_run(solo_validar=true) valida contra el proyecto real."
+                ),
+                inputSchema=WORKFLOW_VALIDATE_SCHEMA,
+            ),
+            lambda args: _handle_workflow_validate(args),
+        ),
+        (
+            Tool(
+                name="workflow_run",
+                description=(
+                    "Ejecuta un workflow del usuario TAL CUAL (sin cambiar sus parametros) con el adaptador de su "
+                    "programa (hoy Metashape), como job fase por fase: valida antes, guarda tras cada paso y al "
+                    "terminar deja el reporte junto al proyecto. Tras un error, corrige y retoma con desde_paso. "
+                    "Despues llama job_watch(job_id) para dejar al vigilante si el workspace lo tiene activo."
+                ),
+                inputSchema=WORKFLOW_RUN_SCHEMA,
+            ),
+            lambda args: _handle_workflow_run(router, args),
+        ),
+        (
+            Tool(
+                name="workspace_settings",
+                description=("Automatizacion del workspace en foco: errores = resolver (corriges y retomas solo) o "
+                             "confirmar (esperas al usuario) y si el modo vigilante esta activo. Consultalo ANTES de "
+                             "reintentar un proceso que fallo."),
+                inputSchema=EMPTY_SCHEMA,
+            ),
+            lambda args: _handle_workspace_settings(args),
+        ),
+        (
+            Tool(
+                name="job_watch",
+                description=("Tras lanzar un proceso largo (workflow_run, process_photos, metashape_run_stage): si el "
+                             "workspace tiene el modo vigilante, devuelve el comando del vigilante para dejarlo en "
+                             "segundo plano; te despierta solo ante un error o al terminar (cero tokens mientras)."),
+                inputSchema=JOB_WATCH_SCHEMA,
+            ),
+            lambda args: _handle_job_watch(args),
+        ),
+        (
+            Tool(
+                name="job_events",
+                description=("Eventos pendientes del vigilante en el workspace (errores, atascos, fin) que aun nadie "
+                             "atendio, p. ej. si la sesion estaba cerrada cuando termino el proceso."),
+                inputSchema=EMPTY_SCHEMA,
+            ),
+            lambda args: _handle_job_events(args),
         ),
     ]

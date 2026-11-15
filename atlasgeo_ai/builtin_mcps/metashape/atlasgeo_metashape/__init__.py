@@ -5,4 +5,4 @@ ejecuta con `metashape.exe -r` (headless). Toda la logica es un despachador de o
 (`dispatch.run`) que reciben un pedido JSON y devuelven un resultado JSON.
 """
 
-RUNTIME_VERSION = "1.0.3"   # = session/bridge.py BRIDGE_VERSION
+RUNTIME_VERSION = "1.0.4"   # = session/bridge.py BRIDGE_VERSION

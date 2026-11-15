@@ -283,6 +283,8 @@ AtlasGeo controla **Metashape Pro** completo: proyectos, cada etapa del pipeline
 - **GCP y calidad:** `metashape_import_markers` (CSV, con puntos de **chequeo** fuera del ajuste), `metashape_detect_markers` (dianas codificadas) y `metashape_quality` (RMSE X/Y/Z de control y chequeo, error de reproyección, % alineado, resolución).
 - **Multiespectral** (MicaSense, DJI P4M/M3M…): `process_photos(multispectral=true)` agrupa las bandas por captura; `metashape_calibrate_reflectance` (panel/sensor de sol); `metashape_export_index` (p. ej. NDVI `(B5-B3)/(B5+B3)`) y `metashape_export_bands`.
 - **Toda la API:** `search_metashape_api` → `get_metashape_api_details` → `call_metashape_method` (cualquier método o propiedad por ruta: `chunk`, `chunk.sensors[0]`, `document`…). `run_metashape_code` como último recurso.
+- **Tus workflows:** registra el `.xml` de tu *Batch Process* (pestaña *Workflows* o `atlasgeo workflow add`) y AtlasGeo lo valida (orden y dependencias) y lo ejecuta **tal cual**, fase por fase, con retomar desde el paso que falle (`workflow_run`). Al terminar deja junto al `.psx` el reporte PDF de Metashape y un resumen de AtlasGeo, y registra la corrida en el cerebro.
+- **Procesos de horas sin gastar tokens:** con el *modo vigilante* del workspace (*Workspaces → Automatización*), un script vigila el job y despierta al LLM solo ante un error o al terminar; tú eliges si ante un error corrige solo o te pide confirmación.
 
 **El puente AtlasGeo Bridge**
 

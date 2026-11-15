@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from atlasgeo_ai.views.webui.helpers import code, counts_str, edit_btn, edit_tpl, empty, esc, filter_input
@@ -63,6 +64,14 @@ def render(state: dict[str, Any]) -> str:
                 f'data-job="set-active-workspace" data-workspace="{esc(w["name"])}" '
                 f'data-active="1">Activar</button></div>')
 
+    def auto_cell(w: dict) -> str:
+        a = w.get("automatizacion") or {}
+        if not a:
+            return '<span style="color:var(--muted)">—</span>'
+        errores = "resuelve solo" if a.get("errores") == "resolver" else "pide confirmación"
+        vig = '<span class="st-ok">vigilante</span>' if a.get("vigilante") else '<span style="color:var(--muted)">sin vigilante</span>'
+        return f"<small>{esc(errores)} · {vig}</small>"
+
     def rows() -> str:
         if not wss:
             return empty("Sin workspaces cargados. Crea uno nuevo, mapea una carpeta o carga un workspace.")
@@ -70,6 +79,7 @@ def render(state: dict[str, Any]) -> str:
             f"""<tr><td><b>{esc(w['name'])}</b></td><td>{code(w.get('path'))}</td>
             <td class="mono">{esc(counts_str(w.get('counts')))}</td>
             <td>{esc(w.get('utm_zone') or '—')}</td>
+            <td>{auto_cell(w)}</td>
             <td>{esc(w.get('scanned_at') or '-')}</td>
             <td>{active_cell(w)}</td>
             <td><div class="row-actions">
@@ -82,7 +92,29 @@ def render(state: dict[str, Any]) -> str:
             for w in wss
         )
         return (f'<table id="tbl-workspaces"><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th><th>UTM</th>'
-                f'<th>Escaneado</th><th>Estado</th><th>Acciones</th></tr>{trs}</table>')
+                f'<th>Automatización</th><th>Escaneado</th><th>Estado</th><th>Acciones</th></tr>{trs}</table>')
+
+    def automation_tpl() -> str:
+        """Ventana emergente (botón Automatización). Cada opción trae la configuración actual de su workspace
+        (`data-fill`): al elegirlo se rellenan los campos."""
+        opts = "".join(
+            f'<option value="{esc(w["name"])}" data-fill="{esc(json.dumps(w.get("automatizacion") or {}))}">'
+            f'{esc(w["name"])}</option>' for w in wss)
+        return f"""
+<template id="tpl-automation">
+  <form data-kind="set-automation" class="edit-form">
+    <label class="edit-field"><span>Workspace</span><select name="name" required>{opts}</select></label>
+    <label class="edit-field"><span>Si un proceso falla</span>
+      <select name="errores">
+        <option value="confirmar">Pedir confirmación antes de reintentar</option>
+        <option value="resolver">El LLM corrige y continúa solo (máx. 3 intentos)</option>
+      </select></label>
+    <label class="edit-field"><span>Atlas modo vigilante</span>
+      <span><input type="checkbox" name="vigilante" value="1"> despierta al LLM solo ante un error o al terminar</span>
+    </label>
+    <button class="primary">Guardar</button>
+  </form>
+</template>"""
 
     actives = state.get("active_workspaces") or []
     if actives:
@@ -94,57 +126,48 @@ def render(state: dict[str, Any]) -> str:
         banner = ('<p class="sub" style="margin-top:6px">Activa uno o varios workspaces para que '
                   'el LLM se centre solo en ellos (ahorra tokens).</p>')
 
+    automation_btn = (
+        '<div class="row-actions" style="justify-content:flex-end;margin-bottom:12px">'
+        '<button class="ghost" data-modal-tpl="tpl-automation" data-modal-title="Automatización del workspace">'
+        '<span class="material-symbols-outlined">tune</span> Automatización</button></div>' if wss else "")
+
     return f"""
+{automation_btn}
+<div class="grid-2">
 <div class="card">
   <div class="card-head"><h3>Crear espacio de trabajo</h3></div>
   <form data-kind="add-workspace" data-create-workspace="1">
-    <div class="upload-layout">
-      <div class="upload-side">
-        <p class="sub">Crea una carpeta NUEVA para tu proyecto en tu computador (donde quieras
-          guardarla). AtlasGeo genera su mapeo <code>.atlasgeo/</code> dentro y la registra.</p>
-        <div><label class="field-label" for="ws-create-name">Nombre del workspace</label>
-          <input id="ws-create-name" name="name" placeholder="nombre (ej. catastro_pasco)" required></div>
-        <div><label class="field-label" for="ws-create-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
-          <input id="ws-create-utm" name="utm_zone" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
-        {UTM_DATALIST}
-      </div>
-      <div class="upload-main">
-        <div class="dropzone drop-wide" data-pick="#ws-create-path" data-pick-label="Elegir carpeta (dónde guardarla)">
-          <span class="material-symbols-outlined drop-ico">create_new_folder</span>
-          <div class="big">Elegir carpeta (dónde guardarla)</div>
-          <small>haz clic para buscar dónde guardarla en tu computador</small>
-        </div>
-        <input type="hidden" name="path" id="ws-create-path">
-        <input type="hidden" name="create" value="1">
-        <button class="primary">Crear espacio de trabajo</button>
-      </div>
+    <div><label class="field-label" for="ws-create-name">Nombre del workspace</label>
+      <input id="ws-create-name" name="name" placeholder="nombre (ej. catastro_pasco)" required></div>
+    <div><label class="field-label" for="ws-create-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
+      <input id="ws-create-utm" name="utm_zone" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
+    {UTM_DATALIST}
+    <div class="dropzone drop-wide" data-pick="#ws-create-path" data-pick-label="Elegir carpeta (dónde guardarla)">
+      <span class="material-symbols-outlined drop-ico">create_new_folder</span>
+      <div class="big">Elegir carpeta (dónde guardarla)</div>
     </div>
+    <input type="hidden" name="path" id="ws-create-path">
+    <input type="hidden" name="create" value="1">
+    <button class="primary">Crear espacio de trabajo</button>
   </form>
 </div>
 
 <div class="card">
   <div class="card-head"><h3>Registrar carpeta existente</h3></div>
-  <div class="upload-layout">
-    <div class="upload-side">
-      <p class="sub">¿Ya tienes la carpeta (te la compartieron o ya existe), con o sin mapeo?
-        Elígela y AtlasGeo crea su <code>.atlasgeo/</code> en su lugar y la registra con el nombre de la carpeta.</p>
-      <div><label class="field-label" for="ws-map-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
-        <input id="ws-map-utm" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
-    </div>
-    <div class="upload-main">
-      <div class="dropzone drop-wide" data-pick-map data-pick-label="Buscar carpeta y mapear">
-        <span class="material-symbols-outlined drop-ico">folder_open</span>
-        <div class="big">Buscar carpeta y mapear</div>
-        <small>haz clic para buscar tu carpeta de workspace</small>
-      </div>
-    </div>
+  <div><label class="field-label" for="ws-map-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
+    <input id="ws-map-utm" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
+  <div class="dropzone drop-wide" data-pick-map data-pick-label="Buscar carpeta y mapear">
+    <span class="material-symbols-outlined drop-ico">folder_open</span>
+    <div class="big">Buscar carpeta y mapear</div>
   </div>
+</div>
 </div>
 
 <div class="card"><h3>Mis espacios de trabajo</h3>
   {banner}
   <div style="margin:14px 0 10px">{filter_input('#tbl-workspaces', 'Filtrar por nombre o ruta…')}</div>
   <div class="wrap-gap">{rows()}</div></div>
+{automation_tpl()}
 {edit_tpl('edit-workspace', 'Guardar cambios', [
     {"name": "new_name", "label": "Nombre", "type": "text", "placeholder": "nombre del workspace"},
     {"name": "utm_zone", "label": "Zona UTM (opcional)", "type": "text", "placeholder": "18S, 50N o EPSG:32650"},

@@ -93,14 +93,16 @@ function setPickLabel(el, path) {
 const NAV_GROUPS = [
   { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
   { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'documents'] },
-  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases'] },
+  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows'] },
   { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee'] },
   { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills', 'graphify'] },
   { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools'] },
 ];
 const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
-  lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', gee: 'Earth Engine',
+  lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', biblioteca: 'Biblioteca global',
+  workflows: 'Workflows',
+  gee: 'Earth Engine',
   brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
   system: 'Sistema', config: 'Configuración', tools: 'Herramientas',
 };
@@ -649,6 +651,10 @@ function bindView() {
   $('#view').querySelectorAll('button[data-edit]').forEach(b => b.addEventListener('click', async () => {
     openEditModal(b.dataset.edit, b.dataset.editName);
   }));
+  // Ventana emergente genérica: button[data-modal-tpl="id"] abre el <template id> con sus formularios (job al enviar)
+  $('#view').querySelectorAll('button[data-modal-tpl]').forEach(b => b.addEventListener('click', () => {
+    openTemplateModal(b.dataset.modalTpl, b.dataset.modalTitle || '');
+  }));
   $('#view').querySelectorAll('form[data-kind]').forEach(f => f.addEventListener('submit', async e => {
     e.preventDefault();
     const kind = f.dataset.kind;
@@ -685,6 +691,9 @@ function bindView() {
     if (path) {
       target.value = path;
       setPickLabel(el, path);
+      // data-pick-name="#input": propone el nombre de la carpeta como alias (editable) si aún está vacío.
+      const nameEl = el.dataset.pickName ? $('#view').querySelector(el.dataset.pickName) : null;
+      if (nameEl && !nameEl.value.trim()) nameEl.value = basename(path);
     }
   }));
   // Selector de UN archivo (ruta absoluta real) hacia un input de texto —
@@ -760,7 +769,8 @@ function bindView() {
   }));
   $('#view').querySelectorAll('button[data-catalog]').forEach(b => b.addEventListener('click', async () => {
     try {
-      const d = await api('/api/workspace/' + encodeURIComponent(b.dataset.catalog) + '/catalog');
+      const src = b.dataset.catalogSrc === 'biblioteca' ? '/api/biblioteca/' : '/api/workspace/';
+      const d = await api(src + encodeURIComponent(b.dataset.catalog) + '/catalog');
       if (d.error) return toast(d.error, true);
       openModalCatalog(d);
     } catch (e) { toast(e.message, true); }
@@ -863,6 +873,39 @@ function openEditModal(kind, name) {
     await startJob(kind, data);
     closeModal();
   });
+}
+
+// Rellena el formulario con el JSON `data-fill` de la opción elegida en un <select> (p. ej. la configuración
+// actual del workspace): los checkbox se marcan si el valor es verdadero.
+function applyOptionFill(select) {
+  const opt = select.options[select.selectedIndex];
+  if (!opt || !opt.dataset.fill) return;
+  let values = {};
+  try { values = JSON.parse(opt.dataset.fill); } catch (e) { return; }
+  const form = select.form;
+  for (const [key, val] of Object.entries(values)) {
+    const el = form.elements[key];
+    if (!el || el === select) continue;
+    if (el.type === 'checkbox') el.checked = !!val;
+    else el.value = String(val);
+  }
+}
+
+function openTemplateModal(id, title) {
+  const tpl = $('#view').querySelector('template#' + CSS.escape(id));
+  if (!tpl) return toast('Sin plantilla ' + id, true);
+  openModal(title ? '<h3>' + esc(title) + '</h3>' : '');
+  $('#modal-body').appendChild(tpl.content.cloneNode(true));
+  $('#modal').querySelectorAll('select').forEach(sel => {
+    if (![...sel.options].some(o => o.dataset.fill)) return;
+    sel.addEventListener('change', () => applyOptionFill(sel));
+    applyOptionFill(sel);
+  });
+  $('#modal').querySelectorAll('form[data-kind]').forEach(f => f.addEventListener('submit', async e => {
+    e.preventDefault();
+    await startJob(f.dataset.kind, Object.fromEntries(new FormData(f)));
+    closeModal();
+  }));
 }
 
 function findEditItem(kind, name) {
@@ -2137,8 +2180,12 @@ function openModalCatalog(d) {
   for (const [cat, info] of Object.entries(d.catalog)) {
     html += '<h4 style="margin:12px 0 6px;color:var(--brand2)">' + esc(cat) + ' (' + info.total + ')</h4>';
     if (!info.files.length) { html += '<p class="sub">vacío</p>'; continue; }
-    html += '<table><tr><th>Archivo</th><th>Bytes</th></tr>' +
-      info.files.map(f => '<tr><td><code>' + esc(f.path) + '</code></td><td>' + f.size + '</td></tr>').join('') + '</table>';
+    // Biblioteca: tipo detectado, CRS y resolucion (los workspaces no los traen y la columna queda vacia).
+    const geo = f => [f.subtipo, f.software, f.crs, f.res ? f.res[0] + ' m' : '', f.geo_error ? '⚠ ' + f.geo_error : '']
+      .filter(Boolean).join(' · ');
+    html += '<table><tr><th>Archivo</th><th>Bytes</th><th>Info</th></tr>' +
+      info.files.map(f => '<tr><td><code>' + esc(f.path) + '</code></td><td>' + f.size + '</td><td>' + esc(geo(f)) +
+        '</td></tr>').join('') + '</table>';
   }
   openModal(html);
 }

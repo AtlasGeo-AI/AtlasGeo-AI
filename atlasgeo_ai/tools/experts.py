@@ -153,6 +153,8 @@ EXPERTS: tuple[Expert, ...] = (
         cuando=("Usar para planificar y procesar vuelos con dron: ODM/WebODM y Metashape, puntos de control, ortomosaico, MDS/MDT y "
                 "lectura del reporte de calidad."),
         mcps=("odm", "metashape"),
+        extra_tools=("workflow_list", "workflow_info", "workflow_validate", "workflow_run", "job_watch", "job_events",
+                     "workspace_settings", "biblioteca_find", "biblioteca_list"),
         skills=("fotogrametria-drones-planificacion-calidad", "fotogrametria-procesamiento",
                 "gis-crs-datums-proyecciones", "gis-gnss-y-datos-de-campo", "gis-georreferenciacion",
                 "terreno-volumenes-diferencias-mdt"),
@@ -165,7 +167,10 @@ EXPERTS: tuple[Expert, ...] = (
              "(jobs: get_job_status); GCP con metashape_import_markers (deja puntos de CHEQUEO) y mide con metashape_quality; "
              "multiespectral: metashape_calibrate_reflectance antes del ortomosaico y metashape_export_index para índices; "
              "4) lo que no cubra una tool: search_metashape_api → get_metashape_api_details → call_metashape_method; "
-             "run_metashape_code solo como último recurso."),
+             "run_metashape_code solo como último recurso. RECETAS DEL USUARIO: si workflow_list tiene una para el "
+             "caso, úsala tal cual (workflow_validate → workflow_run) en vez de armar etapas a mano. PROCESOS LARGOS: "
+             "job_watch(job_id) tras lanzarlos; ante un error sigue workspace_settings (resolver o confirmar) y retoma "
+             "con desde_paso. Para fotos o DEM ya existentes busca antes en biblioteca_find."),
     ),
     Expert(
         id="atlasgeo-documentalista", titulo="Experto en extracción de información de documentos",
