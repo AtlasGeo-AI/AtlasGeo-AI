@@ -124,6 +124,90 @@ async def api_dirs_mkdir(payload: dict[str, Any]) -> JSONResponse:
     return JSONResponse({"path": str(target).replace("\\", "/"), "created": True})
 
 
+_LOCATE_BUDGET_S = 6.0          # tope de la busqueda de una carpeta soltada
+_LOCATE_SKIP = {"windows", "program files", "program files (x86)", "programdata", "appdata", "$recycle.bin",
+                "system volume information", "node_modules", ".git", ".venv", "__pycache__", "recovery"}
+
+
+def _locate_roots() -> list[tuple[Path, int]]:
+    """(raiz, profundidad) donde buscar, de lo mas probable a lo menos: carpetas de los workspaces y de la Biblioteca
+    (y sus padres), las carpetas personales y las unidades."""
+    import string  # noqa: PLC0415
+
+    roots: list[tuple[Path, int]] = []
+    known: list[str] = []
+    try:
+        from atlasgeo_ai.tools import biblioteca
+        from atlasgeo_ai.tools.config_store import AtlasConfig
+
+        known += [str(v.get("path") or "") for v in AtlasConfig().list_workspaces().values()]
+        known += [str(c.get("path") or "") for c in biblioteca.listing()]
+    except Exception:  # noqa: BLE001 - sin registros: se busca en las carpetas personales
+        pass
+    for raw in filter(None, known):
+        p = Path(raw)
+        roots += [(p.parent, 3), (p, 4)]
+    home = Path.home()
+    roots += [(home / n, 6) for n in ("Desktop", "Escritorio", "Documents", "Documentos", "Downloads", "Descargas",
+                                      "Pictures", "Imágenes", "Videos", "OneDrive")]
+    roots.append((home, 4))
+    if os.name == "nt":
+        roots += [(Path(f"{ch}:\\"), 5 if ch != "C" else 4) for ch in string.ascii_uppercase
+                  if ch != "A" and Path(f"{ch}:\\").exists()]
+    return [(r, d) for r, d in roots if r.is_dir()]
+
+
+def locate_dir(name: str, children: list[str], budget_s: float = _LOCATE_BUDGET_S) -> list[str]:
+    """Carpetas llamadas `name` que contienen todos los `children` (muestra de su contenido). El navegador nunca da
+    la ruta de una carpeta soltada: se encuentra por nombre y se confirma por contenido. Recorre las raices de la mas
+    probable a la menos y para en la primera que tenga coincidencias (o al agotar el tiempo)."""
+    import time  # noqa: PLC0415
+    from collections import deque  # noqa: PLC0415
+
+    target = name.strip().lower()
+    sample = [c for c in children if c][:20]
+    deadline = time.monotonic() + budget_s
+    found: dict[str, str] = {}
+    depth_seen: dict[str, int] = {}          # carpeta -> niveles que quedaban al recorrerla (no se repite mas corto)
+    for root, depth in _locate_roots():
+        frontier = deque([(root, depth)])
+        while frontier and time.monotonic() < deadline:
+            current, remaining = frontier.popleft()
+            key = os.path.normcase(str(current))
+            if depth_seen.get(key, -1) >= remaining:
+                continue
+            depth_seen[key] = remaining
+            try:
+                entries = [e for e in os.scandir(current) if e.is_dir(follow_symlinks=False)]
+            except OSError:
+                continue
+            for entry in entries:
+                low = entry.name.lower()
+                if low == target and os.path.normcase(entry.path) not in found:
+                    try:
+                        names = set(os.listdir(entry.path))
+                    except OSError:
+                        names = set()
+                    if all(c in names for c in sample):
+                        found[os.path.normcase(entry.path)] = entry.path
+                if remaining > 1 and low not in _LOCATE_SKIP and not low.startswith((".", "$")):
+                    frontier.append((Path(entry.path), remaining - 1))
+        if found or time.monotonic() >= deadline:
+            break
+    return [str(Path(f)).replace("\\", "/") for f in found.values()]
+
+
+@router.post("/api/locate-dir")
+async def api_locate_dir(payload: dict[str, Any]) -> JSONResponse:
+    """Ruta real de una carpeta SOLTADA en la pagina: `name` y una muestra de los nombres que contiene."""
+    name = str(payload.get("name") or "").strip()
+    if not name or any(c in name for c in '/\\:*?"<>|'):
+        return JSONResponse({"error": "nombre de carpeta no válido"}, status_code=400)
+    children = [str(c) for c in (payload.get("children") or []) if isinstance(c, str)][:20]
+    paths = await asyncio.to_thread(locate_dir, name, children)
+    return JSONResponse({"paths": paths})
+
+
 @router.post("/api/pick-dir")
 async def api_pick_dir(payload: dict[str, Any]) -> JSONResponse:
     """Abre el diálogo NATIVO de selección de carpeta del SO (Windows, macOS o
@@ -240,7 +324,20 @@ namespace AtlasPick
             dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_CREATEPROMPT);
             dlg.SetTitle(title);
 
-            uint hr = dlg.Show(IntPtr.Zero);
+            // Dueño invisible y TopMost en el centro de la pantalla: sin él el diálogo nace detrás del
+            // navegador (el proceso no tiene el foco) y el usuario cree que no se abrió.
+            var area = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+            var owner = new System.Windows.Forms.Form();
+            owner.TopMost = true;
+            owner.ShowInTaskbar = false;
+            owner.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
+            owner.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+            owner.Bounds = new System.Drawing.Rectangle(area.Left + area.Width / 2, area.Top + area.Height / 3, 1, 1);
+            owner.Opacity = 0;
+            owner.Show();
+            owner.Activate();
+            uint hr = dlg.Show(owner.Handle);
+            owner.Close();
             if (hr != 0) return null;
 
             IntPtr item;
@@ -260,7 +357,7 @@ namespace AtlasPick
 """
     script = (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
-        "Add-Type -TypeDefinition @'\n"
+        "Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing -TypeDefinition @'\n"
         + csharp
         + "'@\n"
         + "$p = [AtlasPick.Pick]::ShowFolder($env:ATLASGEO_PICK_TITLE);"
@@ -383,14 +480,20 @@ def _windows_files_script(multiselect: bool) -> str:
     ms = "$true" if multiselect else "$false"
     return (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
-        "Add-Type -AssemblyName System.Windows.Forms;"
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
         "$d = New-Object System.Windows.Forms.OpenFileDialog;"
         "$d.Title = $env:ATLASGEO_PICK_TITLE;"
         "$d.Filter = $env:ATLASGEO_PICK_FILTER;"
         f"$d.Multiselect = {ms};"
         "$d.CheckFileExists = $true;"
         "$d.RestoreDirectory = $true;"
-        "if ($d.ShowDialog() -eq 'OK') { [Console]::Write(($d.FileNames -join [char]10)) } else { [Console]::Write('') };"
+        # Dueño TopMost invisible: sin él el diálogo nace detrás del navegador.
+        "$o = New-Object System.Windows.Forms.Form;"
+        "$o.TopMost = $true; $o.ShowInTaskbar = $false; $o.Opacity = 0;"
+        "$o.FormBorderStyle = 'None'; $o.StartPosition = 'CenterScreen'; $o.Size = New-Object System.Drawing.Size(1,1);"
+        "$o.Show(); $o.Activate();"
+        "$r = $d.ShowDialog($o); $o.Close();"
+        "if ($r -eq 'OK') { [Console]::Write(($d.FileNames -join [char]10)) } else { [Console]::Write('') };"
         "Exit"
     )
 

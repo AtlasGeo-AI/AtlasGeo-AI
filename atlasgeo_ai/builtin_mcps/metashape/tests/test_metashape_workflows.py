@@ -123,6 +123,40 @@ def test_paso_fallido_y_retomar_desde_ahi(receta, monkeypatch):
         ["omitido", "omitido", "hecho", "hecho"]
 
 
+def test_align_degenerado_falla_y_calibracion_fija_lo_resuelve(receta, monkeypatch):
+    """Vuelo nadir sin GCP: la autocalibracion lleva la focal a una fraccion del EXIF (DEM aplastado con RMSE de
+    camaras 0). El paso AlignPhotos debe fallar con el diagnostico, y calibracion_fija=true debe resolverlo."""
+    tmp, photos, _ = receta
+    psx = _proyecto_con_fotos(tmp, photos)
+    monkeypatch.setenv("FAKE_METASHAPE_FOCAL_DRIFT", "-0.95")
+    st = wait_job(workflow.run_impl("DEM y orto", str(psx), None, 1, "headless", False, False, False)["job_id"])
+    assert st["state"] == "error" and st["paso_fallido"] == 1, st
+    assert "calibracion_fija" in st["error"] and "-95 %" in st["error"]
+    assert st["pasos"][0]["calibracion"][0]["deriva_pct"] == -95.0
+    res = workflow.run_impl("DEM y orto", str(psx), None, 1, "headless", False, False, False, calibracion_fija=True)
+    st = wait_job(res["job_id"])
+    assert st["state"] == "done", st
+    assert [p["estado"] for p in st["products"]["pasos"]] == ["hecho"] * 4
+
+
+def test_deriva_de_focal():
+    class Cal:
+        f = 91.0
+
+    class Sensor:
+        label, focal_length, pixel_width, calibration, fixed_calibration = "cam", 13.2, 0.0066, Cal(), False
+
+    d = batch.focal_drift([Sensor()])[0]
+    assert d["f_exif_px"] == 2000.0 and d["deriva_pct"] == -95.5
+    assert batch.focal_collapse([Sensor()])
+    Sensor.fixed_calibration = True
+    assert not batch.focal_collapse([Sensor()])
+    Cal.f, Sensor.fixed_calibration = 2080.0, False
+    assert not batch.focal_collapse([Sensor()])            # 4 % es una autocalibracion normal
+    Sensor.calibration = None
+    assert batch.focal_drift([Sensor()]) == []
+
+
 def test_no_lanza_un_workflow_que_fallaria(receta, tmp_path):
     tmp, photos, _ = receta
     psx = _proyecto_con_fotos(tmp, photos)
@@ -161,7 +195,8 @@ def ws(perfil, monkeypatch):
 
 
 def test_configuracion_por_workspace(ws):
-    assert automatizacion.get("Obra") == {"workspace": "Obra", "errores": "confirmar", "vigilante": False}
+    assert automatizacion.get("Obra") == {"workspace": "Obra", "errores": "confirmar", "vigilante": False,
+                                          "fotogrametria": automatizacion.FOTO_DEFAULTS}
     res = automatizacion.set_("Obra", "resolver", True)
     assert res["errores"] == "resolver" and res["vigilante"] is True
     saved = json.loads((ws / ".atlasgeo" / "settings.json").read_text(encoding="utf-8"))
@@ -169,6 +204,34 @@ def test_configuracion_por_workspace(ws):
     assert "errores" in automatizacion.set_("Obra", "magia")["error"]
     assert "no registrado" in automatizacion.set_("Nada", "resolver")["error"]
     assert automatizacion.for_path(ws / "sub" / "x")["errores"] == "resolver"
+
+
+def test_fotogrametria_del_workspace_la_usa_metashape(ws, monkeypatch):
+    f = automatizacion.set_("Obra", geoide="egm2008", calibracion_fija=True)["fotogrametria"]
+    assert f == {"geoide": "EGM2008", "calibracion_fija": True}
+    assert automatizacion.get("Obra")["errores"] == "confirmar"                      # no pisa la automatizacion
+    assert automatizacion.set_("Obra", geoide="ninguno")["fotogrametria"]["geoide"] == ""
+    assert "geoide" in automatizacion.set_("Obra", geoide="WGS99")["error"]
+
+    automatizacion.set_("Obra", geoide="EGM2008")
+    lanzados = []
+    monkeypatch.setattr(processing.jobs, "start", lambda op, params, *a, **k: lanzados.append(params) or {"job_id": "x"})
+    fotos = ws / "fotos"
+    fotos.mkdir()
+    for i in range(3):
+        (fotos / f"f{i}.jpg").write_bytes(b"x")
+    psx = ws / "vuelo.psx"
+    psx.write_text("{}", encoding="utf-8")
+    processing.run_stage_impl(str(psx), "add_photos", None, {"photos_dir": str(fotos)}, "headless")
+    processing.run_stage_impl(str(psx), "add_photos", None, {"photos_dir": str(fotos), "geoide": "EGM96",
+                                                             "altura_fotos": "nivel_mar"}, "headless")
+    processing.process_photos_impl(str(fotos), str(ws / "salida"), "v", "medium", None, None, False, False, False,
+                                   "headless")
+    assert [(p.get("geoide"), p.get("altura_fotos")) for p in lanzados] == [
+        ("EGM2008", "elipsoidal"),                    # geoide del workspace = las fotos traen altura elipsoidal
+        ("EGM96", "nivel_mar"),                       # lo pedido en el chat manda
+        ("EGM2008", "elipsoidal")]
+    assert lanzados[2]["calibracion_fija"] is True
 
 
 def _job_dir(root: Path, **progress) -> Path:
@@ -185,7 +248,7 @@ def test_vigilante_despierta_ante_error_con_la_politica_del_workspace(ws, monkey
     jd = _job_dir(ws, state="error", error="sin memoria", paso_fallido=3, workflow="DEM y orto")
     ev = vigilante.watch(str(jd), interval=0.01)
     assert ev["tipo"] == "error" and ev["paso_fallido"] == 3 and ev["politica_errores"] == "confirmar"
-    assert "ESPERA su confirmacion" in ev["accion"] and "desde_paso=3" in ev["accion"]
+    assert "job_confirmation" in ev["accion"] and "desde_paso=3" in ev["accion"]
     pend = vigilante.pending("Obra")
     assert len(pend) == 1 and pend[0]["tipo"] == "error" and vigilante.pending("Obra") == []
 
@@ -232,12 +295,233 @@ def test_cli_y_webui_de_automatizacion(ws, capsys):
     from atlasgeo_ai.views.webui import registry
 
     _run_command("workspace", build_parser().parse_args(["workspace", "config", "Obra", "--errores", "resolver",
-                                                         "--vigilante", "on"]))
-    assert "errores=resolver" in capsys.readouterr().out and automatizacion.get("Obra")["vigilante"] is True
+                                                         "--vigilante", "on", "--geoide", "EGM2008",
+                                                         "--calibracion-fija", "on"]))
+    out = capsys.readouterr().out
+    assert "errores=resolver" in out and "geoide=EGM2008" in out and automatizacion.get("Obra")["vigilante"] is True
     html = registry.render("workspaces", console.state())
-    assert 'data-kind="set-automation"' in html and "resuelve solo" in html
-    assert 'data-modal-tpl="tpl-automation"' in html and '<template id="tpl-automation">' in html
-    assert html.index("data-modal-tpl") < html.index("Crear espacio de trabajo")      # el boton va arriba
-    assert '&quot;vigilante&quot;: true' in html                                  # rellena la config actual
-    for kind in ("set-automation", "validate-workflow"):
+    assert 'data-kind="set-automation"' in html and "resuelve solo" in html and "EGM2008" in html
+    assert 'data-modal-select="Obra"' in html and '<template id="tpl-automation">' in html   # boton en la fila
+    assert 'name="altura_fotos"' not in html and 'name="geoide"' in html and 'name="calibracion_fija"' in html
+    assert '&quot;vigilante&quot;: true' in html and '&quot;geoide&quot;: &quot;EGM2008&quot;' in html
+    for kind in ("set-automation", "validate-workflow", "decide-confirmation"):
         assert kind in console.HANDLERS and kind in console.TITLES
+
+
+# ---- Politica "pedir confirmacion": propuesta, decision del usuario y bloqueo del reintento ---------------------
+def _fallo(nombre: str) -> None:
+    workflows.record_run(nombre, {"job_id": "j1", "state": "error", "error": "sin memoria", "paso_fallido": 3})
+
+
+def test_confirmar_bloquea_el_reintento_hasta_que_el_usuario_aprueba(ws, tmp_path):
+    from atlasgeo_ai.tools import confirmaciones
+
+    xml = tmp_path / "r.xml"
+    xml.write_text(RECETA, encoding="utf-8")
+    workflows.add(str(xml), "Receta")
+    assert confirmaciones.gate("Obra", "Receta")["permitido"]                 # sin fallos previos
+    _fallo("Receta")
+    gate = confirmaciones.gate("Obra", "Receta")
+    assert not gate["permitido"] and "proponer" in gate["error"]
+    item = confirmaciones.proponer("Obra", "Receta", "Bajo la calidad de la nube a media.",
+                                   {"desde_paso": 3, "otra": 1})
+    assert item["estado"] == "esperando_confirmacion" and item["reintento"] == {"desde_paso": 3}
+    assert item["job_id"] == "j1" and item["paso_fallido"] == 3
+    assert "espera la decision" in confirmaciones.gate("Obra", "Receta")["error"]
+    assert [i["id"] for i in confirmaciones.listing()] == [item["id"]]
+    assert vigilante.wait_decision("Obra", item["id"], 0.01, max_s=0.05)["sigue_esperando"]
+    assert confirmaciones.decidir("Obra", item["id"], True, "webui")["estado"] == "aprobada"
+    assert "ya esta aprobada" in confirmaciones.decidir("Obra", item["id"], False)["error"]
+    gate = confirmaciones.gate("Obra", "Receta")
+    assert gate["permitido"] and gate["confirmacion"] == item["id"] and gate["reintento"] == {"desde_paso": 3}
+    ev = vigilante.wait_decision("Obra", item["id"], 0.01)
+    assert ev["estado"] == "aprobada" and "desde_paso" in ev["accion"]
+    confirmaciones.mark_executed("Obra", item["id"], "j2")
+    assert confirmaciones.get("Obra", item["id"])["estado"] == "ejecutada"
+    automatizacion.set_("Obra", "resolver", False)                         # resolver: nunca bloquea
+    _fallo("Receta")
+    assert confirmaciones.gate("Obra", "Receta")["permitido"]
+
+
+def test_rechazar_y_proponer_de_nuevo_reemplaza(ws, tmp_path):
+    from atlasgeo_ai.tools import confirmaciones
+
+    xml = tmp_path / "r.xml"
+    xml.write_text(RECETA, encoding="utf-8")
+    workflows.add(str(xml), "Receta")
+    _fallo("Receta")
+    a = confirmaciones.proponer("Obra", "Receta", "Primera idea")
+    b = confirmaciones.proponer("Obra", "Receta", "Segunda idea")
+    assert confirmaciones.get("Obra", a["id"])["estado"] == "rechazada"
+    assert confirmaciones.decidir("Obra", b["id"], False)["estado"] == "rechazada"
+    assert not confirmaciones.gate("Obra", "Receta")["permitido"]
+    assert "vacia" in confirmaciones.proponer("Obra", "Receta", " ")["error"]
+    assert "No hay un workflow" in confirmaciones.proponer("Obra", "Nada", "x")["error"]
+
+
+def test_tool_job_confirmation_y_workflow_run_bloqueado(ws, tmp_path, monkeypatch):
+    from atlasgeo_ai.gateway import local_tools, workspace
+
+    xml = tmp_path / "r.xml"
+    xml.write_text(RECETA, encoding="utf-8")
+    workflows.add(str(xml), "Receta")
+    _fallo("Receta")
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "Obra")
+
+    class Router:
+        calls: list = []
+
+        async def call_tool(self, name, args):
+            self.calls.append((name, args))
+            return {"isError": False, "content": [{"type": "text", "text": json.dumps({"job_id": "j2"})}]}
+
+    router = Router()
+    res = asyncio.run(local_tools._handle_workflow_run(router, {"nombre": "Receta"}))
+    assert res["isError"] and "proponer" in res["content"][0]["text"] and not router.calls
+    out = json.loads(asyncio.run(local_tools._handle_job_confirmation(
+        {"accion": "proponer", "workflow": "Receta", "propuesta": "Retomo en el DEM", "reintento": {"desde_paso": 3}}
+    ))["content"][0]["text"])
+    assert "--confirmacion" in out["esperar"] and out["estado"] == "esperando_confirmacion"
+    pend = json.loads(asyncio.run(local_tools._handle_job_confirmation({"accion": "estado"}))["content"][0]["text"])
+    assert len(pend["pendientes"]) == 1
+    asyncio.run(local_tools._handle_job_confirmation({"accion": "aprobar", "id": out["id"]}))
+    res = asyncio.run(local_tools._handle_workflow_run(router, {"nombre": "Receta", "desde_paso": 3}))
+    assert not res.get("isError") and router.calls[-1] == ("metashape_run_workflow",
+                                                          {"workflow": "Receta", "desde_paso": 3})
+    from atlasgeo_ai.tools import confirmaciones
+
+    assert confirmaciones.get("Obra", out["id"])["estado"] == "ejecutada"
+
+
+def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
+    """El router real devuelve CallToolResult (pydantic), no dict: no debe romper y debe leer job_id y errores."""
+    from mcp.types import CallToolResult, TextContent
+
+    from atlasgeo_ai.gateway import local_tools, workspace
+
+    xml = tmp_path / "r.xml"
+    xml.write_text(RECETA, encoding="utf-8")
+    workflows.add(str(xml), "Receta")
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "Obra")
+
+    class Router:
+        def __init__(self, result):
+            self.result = result
+
+        async def call_tool(self, name, args):
+            return self.result
+
+    ok = CallToolResult(content=[TextContent(type="text", text=json.dumps({"job_id": "j9"}))])
+    assert asyncio.run(local_tools._handle_workflow_run(Router(ok), {"nombre": "Receta"})) is ok
+    assert asyncio.run(local_tools._handle_workflow_run(Router(ok), {"nombre": "Receta", "solo_validar": True})) is ok
+    falla = CallToolResult(isError=True, content=[TextContent(type="text", text="sin proyecto")])
+    assert local_tools._tool_failure(falla) == "sin proyecto"
+    rechazo = CallToolResult(content=[TextContent(type="text", text=json.dumps({"error": "paso 3 sin DEM"}))])
+    assert local_tools._tool_failure(rechazo) == "paso 3 sin DEM"
+    assert local_tools._tool_failure(ok) is None
+
+
+def test_cli_y_webui_de_confirmaciones(ws, tmp_path, capsys):
+    from atlasgeo_ai.tools import confirmaciones, console
+    from atlasgeo_ai.views.cli.main import _run_command
+    from atlasgeo_ai.views.cli.parser import build_parser
+    from atlasgeo_ai.views.webui import registry
+
+    xml = tmp_path / "r.xml"
+    xml.write_text(RECETA, encoding="utf-8")
+    workflows.add(str(xml), "Receta")
+    _fallo("Receta")
+    item = confirmaciones.proponer("Obra", "Receta", "Retomo en el DEM con calidad media")
+    html = registry.render("workspaces", console.state())
+    assert "Confirmaciones pendientes" in html and "Retomo en el DEM" in html
+    assert 'data-job="decide-confirmation"' in html and 'data-decision="aprobar"' in html
+    _run_command("confirmacion", build_parser().parse_args(["confirmacion", "list"]))
+    assert item["id"] in capsys.readouterr().out
+    _run_command("confirmacion", build_parser().parse_args(["confirmacion", "rechazar", item["id"],
+                                                            "--workspace", "Obra"]))
+    assert confirmaciones.get("Obra", item["id"])["estado"] == "rechazada"
+
+
+# ---- CRS del chunk al cargar fotos (el EXIF lo pisa con WGS84) ---------------------------------------------------
+def test_add_photos_conserva_o_fija_el_utm(fake_metashape, tmp_path):
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import ops_stages
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.context import Context
+
+    fotos = [f"f{i}.jpg" for i in range(5)]
+    doc = fake_metashape.Document()
+    ctx = Context(fake_metashape, doc, live=False)
+
+    ch = doc.addChunk()                                         # proyecto creado en UTM, fotos sin crs_epsg
+    ch.crs = fake_metashape.CoordinateSystem("EPSG::32718")
+    out = ops_stages.st_add_photos(ctx, ch, {"photos": fotos}, lambda pct: None)
+    assert out["crs_restaurado"] and ch.crs.name == "EPSG::32718" and "aviso_crs" not in out
+    assert ch.cameras[0].reference.location[0] > 400000          # lat/lon convertidos a metros, no reetiquetados
+
+    ch = doc.addChunk()                                         # crs_epsg explicito
+    out = ops_stages.st_add_photos(ctx, ch, {"photos": fotos, "crs_epsg": 32718}, lambda pct: None)
+    assert ch.crs.name == "EPSG::32718" and "crs_restaurado" not in out
+
+    ch = doc.addChunk()                                         # sin nada: queda en WGS84 y se avisa
+    out = ops_stages.st_add_photos(ctx, ch, {"photos": fotos}, lambda pct: None)
+    assert "grados" in out["aviso_crs"] and not ops_stages.is_projected(ch.crs)
+
+
+def test_add_photos_y_process_photos_toman_el_utm_del_workspace(env, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.metashape.ops import common
+    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
+    tmp, photos = env
+    monkeypatch.setattr(pathguard, "workspace_containing", lambda p: "Obra" if str(tmp) in str(p) else None)
+    monkeypatch.setattr(AtlasConfig, "list_workspaces", lambda self: {"Obra": {"epsg": "32718"}})
+    assert common.workspace_epsg(None, str(photos)) == 32718
+    assert common.workspace_epsg("D:/otro/sitio.psx") is None
+
+    lanzados = []
+    monkeypatch.setattr(processing.jobs, "start", lambda op, params, *a, **k: lanzados.append(params) or {"job_id": "x"})
+    psx = tmp / "obra" / "vuelo.psx"
+    project.create_impl(str(psx), "Vuelo", None, False, "headless")
+    processing.run_stage_impl(str(psx), "add_photos", None, {"photos_dir": str(photos)}, "headless")
+    processing.run_stage_impl(str(psx), "add_photos", None, {"photos_dir": str(photos), "crs_epsg": 32717}, "headless")
+    processing.process_photos_impl(str(photos), str(tmp / "salida"), "v", "medium", None, None, False, False, False,
+                                   "headless")
+    assert [(p.get("crs_epsg"), p.get("crs_workspace")) for p in lanzados] == [(None, 32718), (32717, 32718),
+                                                                                (None, 32718)]
+    assert "geoide" in processing.run_stage_impl(str(psx), "add_photos", None,
+                                                 {"photos_dir": str(photos), "geoide": "EGM84"}, "headless")["error"]
+
+
+def test_plan_crs_no_aplica_el_geoide_dos_veces():
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.ops_stages import plan_crs
+
+    assert plan_crs('GEOGCS["WGS 84"]', 32717, None) == {"destino": "EPSG::32717", "origen": None, "aviso": None}
+    eli = plan_crs('GEOGCS["WGS 84"]', 32618, "EGM2008", "elipsoidal")      # cualquier zona, altura elipsoidal
+    assert eli["destino"] == "EPSG::32618+3855" and eli["origen"] == "EPSG::4326" and not eli["aviso"]
+    mar = plan_crs('GEOGCS["WGS 84"]', 32718, "egm2008", "nivel_mar")       # ya viene sobre el nivel del mar
+    assert mar["destino"] == "EPSG::32718+3855" and mar["origen"] == "EPSG::4326+5773"
+    duda = plan_crs('GEOGCS["WGS 84"]', 32718, "EGM2008")                   # auto sin saberlo: solo UTM y aviso
+    assert duda["destino"] == "EPSG::32718" and "dos veces" in duda["aviso"]
+    sabe = plan_crs('COMPD_CS["WGS 84 + EGM96 height"]', 32718, "EGM2008")  # Metashape ya leyo el tipo de altura
+    assert sabe["destino"] == "EPSG::32718+3855" and sabe["origen"] is None and not sabe["aviso"]
+
+
+# ---- Calibracion fija (vuelos solo nadir) ------------------------------------------------------------------------
+def test_calibracion_fija_desde_el_exif_y_realinea(fake_metashape, tmp_path):
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import ops_stages
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.context import Context, OpError
+
+    doc = fake_metashape.Document()
+    ch = doc.addChunk()
+    doc.save(str(tmp_path / "p.psx"))
+    ch.addPhotos(filenames=[f"f{i}.jpg" for i in range(5)])
+    ctx = Context(fake_metashape, doc, live=False)
+    out = ops_stages.st_align(ctx, ch, {"calibracion_fija": True}, lambda pct: None)
+    sensor = ch.sensors[0]
+    assert out["calibracion_fija"] == ["sensor"] and sensor.fixed_calibration is True
+    assert abs(sensor.user_calib.f - 8.8 / 0.0024) < 1e-6 and "reset_alignment" not in ch.align_kwargs
+    ops_stages.st_align(ctx, ch, {"calibracion_fija": True}, lambda pct: None)
+    assert ch.align_kwargs.get("reset_alignment") is True                 # ya alineado: realinea
+    sensor.focal_length = sensor.calibration = None
+    with pytest.raises(OpError, match="focal"):
+        ops_stages.fix_calibration(fake_metashape, ch)
+    assert ops_stages.st_align(ctx, ch, {}, lambda pct: None).get("calibracion_fija") is None

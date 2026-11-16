@@ -85,7 +85,8 @@ async def metashape_open_project(path: str, read_only: bool = False) -> dict[str
 @mcp.tool()
 async def metashape_create_project(path: str, chunk_label: str | None = None, crs_epsg: int | None = None,
                                    overwrite: bool = False, target: str = "auto") -> dict[str, Any]:
-    """Crea un proyecto .psx vacio con un chunk (CRS opcional, p. ej. 32718). No sobrescribe sin overwrite."""
+    """Crea un proyecto .psx vacio con un chunk (CRS opcional, p. ej. 32718). No sobrescribe sin overwrite.
+    Metashape cambia el CRS del chunk al del EXIF al cargar fotos; add_photos lo restaura (y convierte)."""
     return await asyncio.to_thread(project_ops.create_impl, path, chunk_label, crs_epsg, overwrite, target)
 
 
@@ -107,16 +108,28 @@ async def metashape_run_stage(stage: str, project: str | None = None, chunk: str
                               quality: str = "medium", photos_dir: str | None = None, multispectral: bool = False,
                               crs_epsg: int | None = None, product: str | None = None, path: str | None = None,
                               overwrite: bool = False, options: dict[str, Any] | None = None,
-                              target: str = "auto") -> dict[str, Any]:
+                              target: str = "auto", calibracion_fija: bool = False, geoide: str | None = None,
+                              altura_fotos: str = "auto") -> dict[str, Any]:
     """Ejecuta UNA etapa sobre un proyecto como job (devuelve job_id; usa get_job_status).
 
-    stage: add_photos (photos_dir, multispectral, crs_epsg) | align | optimize | depth_maps | point_cloud |
+    stage: add_photos (photos_dir, multispectral, crs_epsg) | align (calibracion_fija) | optimize | depth_maps |
+    point_cloud |
     mesh | texture | tiled_model | dem | orthomosaic | classify_ground | export (product = dem | orthomosaic |
     point_cloud | model | tiled_model | report | reference, path). quality: low|medium|high|ultra.
     `options`: argumentos extra de la llamada de Metashape (enums por nombre, p. ej.
-    {"filter_mode": "AggressiveFiltering"}, {"keypoint_limit": 60000}); ver get_metashape_api_details."""
+    {"filter_mode": "AggressiveFiltering"}, {"keypoint_limit": 60000}); ver get_metashape_api_details.
+    `calibracion_fija=true` (align): fija la calibracion del EXIF; usala en vuelos solo nadir con poco relieve,
+    donde la autocalibracion hace derivar la focal (si ya estaba alineado, realinea).
+    CRS (add_photos): el GPS del EXIF es WGS84 geografico y Metashape pone ese CRS al chunk. Prioridad: `crs_epsg`
+    > el CRS proyectado que ya tenia el chunk (p. ej. uno compuesto puesto a mano) > la zona UTM del workspace;
+    siempre convirtiendo las posiciones de las camaras, para que el DEM y el ortomosaico salgan en metros.
+    `geoide` (EGM2008 | EGM96) da cotas sobre el nivel del mar: chunk 'EPSG::<utm>+<vertical>' en cualquier zona.
+    `altura_fotos`: elipsoidal | nivel_mar | auto. En 'auto' el geoide solo se aplica si Metashape ya reconocio el
+    tipo de altura de las fotos; si no, queda solo UTM y avisa (aplicarlo a una altura que ya era sobre el nivel del
+    mar la hunde ~20-40 m). Pregunta al usuario el tipo de altura de su dron si no lo sabes."""
     params = {"quality": quality, "photos_dir": photos_dir, "multispectral": multispectral, "crs_epsg": crs_epsg,
-              "product": product, "path": path, "overwrite": overwrite, "options": options}
+              "product": product, "path": path, "overwrite": overwrite, "options": options,
+              "calibracion_fija": calibracion_fija or None, "geoide": geoide, "altura_fotos": altura_fotos}
     return await asyncio.to_thread(processing.run_stage_impl, project, stage, chunk, params, target)
 
 
@@ -124,27 +137,34 @@ async def metashape_run_stage(stage: str, project: str | None = None, chunk: str
 async def process_photos(photos_dir: str, output_dir: str, name: str = "proyecto", quality: str = "medium",
                          products: list[str] | None = None, crs_epsg: int | None = None, overwrite: bool = False,
                          multispectral: bool = False, use_sun_sensor: bool = False,
-                         target: str = "headless") -> dict[str, Any]:
+                         target: str = "headless", calibracion_fija: bool = False, geoide: str | None = None,
+                         altura_fotos: str = "auto") -> dict[str, Any]:
     """Pipeline completo en segundo plano: fotos -> proyecto nuevo -> alinear -> nube densa -> DEM -> ortomosaico ->
     exportar. Devuelve job_id (usa get_job_status). `products`: dem, orthomosaic, point_cloud, report (default
     todos). `multispectral=true` agrupa las bandas por captura y calibra la reflectancia con paneles (y sensor de
-    sol con use_sun_sensor). Por defecto headless; `target='live'` lo hace en tu ventana. Las fotos nunca se
-    modifican; la salida va a `output_dir`."""
+    sol con use_sun_sensor). `calibracion_fija=true`: calibracion del EXIF fija (vuelos solo nadir con poco
+    relieve: evita que la focal derive). Sin `crs_epsg` usa la zona UTM del workspace (el GPS del EXIF es WGS84
+    geografico). `geoide` y `altura_fotos`: como en metashape_run_stage(add_photos). Por defecto headless;
+    `target='live'` lo hace en tu ventana. Las fotos nunca se modifican; la salida va a `output_dir`."""
     return await asyncio.to_thread(processing.process_photos_impl, photos_dir, output_dir, name, quality, products,
-                                   crs_epsg, overwrite, multispectral, use_sun_sensor, target)
+                                   crs_epsg, overwrite, multispectral, use_sun_sensor, target, calibracion_fija,
+                                   geoide, altura_fotos)
 
 
 @mcp.tool()
 async def metashape_run_workflow(workflow: str, project: str | None = None, chunk: str | int | None = None,
                                  desde_paso: int = 1, target: str = "auto", solo_validar: bool = False,
-                                 forzar: bool = False, reporte: bool = True) -> dict[str, Any]:
+                                 forzar: bool = False, reporte: bool = True,
+                                 calibracion_fija: bool = False) -> dict[str, Any]:
     """Ejecuta un workflow del usuario (Batch Process de Metashape: alias de workflow_list o ruta al .xml) TAL CUAL,
     como job fase por fase (get_job_status muestra cada paso). Antes lo valida contra lo que ya tiene el proyecto
     (orden y dependencias); si un paso fallaria no lo lanza (forzar=true para insistir). `solo_validar=true` solo
     revisa. Tras un error, corrige y retoma con `desde_paso` = el paso fallido. Al terminar deja junto al .psx el
-    reporte PDF de Metashape y el resumen de AtlasGeo (reporte=false para omitirlos)."""
+    reporte PDF de Metashape y el resumen de AtlasGeo (reporte=false para omitirlos). Si AlignPhotos hace derivar la
+    focal mas de 25 % del EXIF (bloque degenerado, DEM aplastado) el paso falla: retoma con `calibracion_fija=true`
+    (fija la calibracion del EXIF antes de alinear; no cambia los parametros de la receta)."""
     return await asyncio.to_thread(workflow_ops.run_impl, workflow, project, chunk, desde_paso, target, solo_validar,
-                                   forzar, reporte)
+                                   forzar, reporte, calibracion_fija)
 
 
 @mcp.tool(annotations=READ)

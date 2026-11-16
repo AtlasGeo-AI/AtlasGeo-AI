@@ -1,15 +1,18 @@
 # ==============================================================================
 # SCRIPT_ID: commands_biblioteca_cmd
 # DESCRIPTION: Comandos CLI de la Biblioteca global (`atlasgeo biblioteca ...`: carpetas con alias y sistema de
-#   coordenadas) y del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape/QGIS). Nada se copia
-#   ni se borra: quitar algo solo lo saca del registro.
+#   coordenadas), del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro y
+#   ENVI) y de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra:
+#   quitar algo solo lo saca del registro.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "resultado de la accion"}
-# DEPENDENCIES: [atlasgeo_ai.tools.biblioteca]
+# DEPENDENCIES: [atlasgeo_ai.tools.biblioteca, tools.workflows, tools.confirmaciones]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
 from __future__ import annotations
+
+import time
 
 
 def _show(res: dict) -> None:
@@ -80,12 +83,28 @@ def workflow_show(args) -> None:
         print(f"   {i}. {step['paso']} ({step['target']}): {params}")
 
 
+def _params(pairs: list[str]) -> dict:
+    """--param NOMBRE=VALOR (repetible) -> {NOMBRE: VALOR}."""
+    out = {}
+    for pair in pairs or []:
+        key, sep, value = pair.partition("=")
+        if not sep or not key.strip():
+            raise SystemExit(f"--param debe ser NOMBRE=VALOR: {pair!r}")
+        out[key.strip()] = value
+    return out
+
+
 def workflow_validate(args) -> None:
     from atlasgeo_ai.tools import workflows
 
-    res = workflows.validate(args.nombre)
+    res = workflows.validate(args.nombre, parametros=_params(args.param), herramienta=args.herramienta)
     if res.get("error"):
         _show(res)
+        return
+    if res["software"] != "metashape":
+        print(f"  {args.nombre}: {'valido' if res['valido'] else 'CON PROBLEMAS'} · pasos: {' -> '.join(res['pasos'])}")
+        for m in res["problemas"] + res["avisos"]:
+            print(f"   - {m}")
         return
     print(f"  {args.nombre}: {'valido' if res['valido'] else 'CON ERRORES'} "
           f"({res['errores']} error(es), {res['avisos']} aviso(s))")
@@ -100,8 +119,20 @@ def workflow_run(args) -> None:
     if data.get("error"):
         _show(data)
         return
+    if data["software"] == "envi":
+        from atlasgeo_ai.builtin_mcps.envi.ops import models
+
+        res = models.run_model_impl(data["path"], _params(args.param), output_dir=args.output_dir)
+        workflows.record_run(args.nombre, {"job_id": f"envi-cli-{int(time.time())}", "state":
+                                           "done" if res.get("status") == "ok" else "error", "error": res.get("error")})
+        _show(res)
+        return
     if data["software"] != "metashape":
-        _show({"error": f"Aun no hay adaptador para ejecutar workflows de {data['software']}."})
+        _show({"error": f"Los modelos de {workflows.SOFTWARE_NAMES[data['software']]} se ejecutan con su programa "
+                        "conectado al gateway: pideselo al LLM (workflow_run) o abrelo en el programa."})
+        return
+    if not args.project:
+        _show({"error": "Indica --project con el .psx de Metashape."})
         return
     from atlasgeo_ai.builtin_mcps.metashape.ops import workflow
 
@@ -113,6 +144,27 @@ def workflow_run(args) -> None:
     _show({k: v for k, v in res.items() if k not in ("validacion",)})
     if res.get("job_id"):
         print(f"  Sigue el avance: atlasgeo vigilante {res['job_id']}")
+
+
+def confirmacion_list(args) -> None:
+    from atlasgeo_ai.tools import confirmaciones
+
+    items = confirmaciones.listing(args.workspace)
+    if not items:
+        print("  Sin propuestas pendientes.")
+        return
+    for i in items:
+        print(f"  [{i['id']}] {i['workspace']} · workflow {i['workflow']} · {i['creada']}")
+        if i.get("fallo"):
+            print(f"      fallo: {i['fallo']}")
+        print(f"      propuesta: {i['propuesta']}")
+    print("  Decide con: atlasgeo confirmacion aprobar|rechazar <id> --workspace <ws>")
+
+
+def confirmacion_decidir(args) -> None:
+    from atlasgeo_ai.tools import confirmaciones
+
+    _show(confirmaciones.decidir(args.workspace, args.id, args.action == "aprobar", "cli"))
 
 
 def workflow_remove(args) -> None:

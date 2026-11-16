@@ -70,7 +70,16 @@ def render(state: dict[str, Any]) -> str:
             return '<span style="color:var(--muted)">—</span>'
         errores = "resuelve solo" if a.get("errores") == "resolver" else "pide confirmación"
         vig = '<span class="st-ok">vigilante</span>' if a.get("vigilante") else '<span style="color:var(--muted)">sin vigilante</span>'
-        return f"<small>{esc(errores)} · {vig}</small>"
+        f = a.get("fotogrametria") or {}
+        foto = ("UTM + " + f["geoide"]) if f.get("geoide") else "solo UTM"
+        if f.get("calibracion_fija"):
+            foto += " · calib. fija"
+        return f"<small>{esc(errores)} · {vig}<br>{esc(foto)}</small>"
+
+    def config_fill(w: dict) -> str:
+        """Valores actuales para rellenar la ventana de Configuración (`data-fill`)."""
+        a = w.get("automatizacion") or {}
+        return json.dumps({**{k: a[k] for k in ("errores", "vigilante") if k in a}, **(a.get("fotogrametria") or {})})
 
     def rows() -> str:
         if not wss:
@@ -86,24 +95,27 @@ def render(state: dict[str, Any]) -> str:
               <button class="primary sm" data-resume="{esc(w['name'])}" title="Retomar sin re-escanear">Retomar</button>
               <button class="ghost sm" data-job="rescan-workspace" data-name="{esc(w['name'])}">Rescanear</button>
               <button class="ghost sm" data-catalog="{esc(w['name'])}">Catálogo</button>
+              <button class="ghost sm" data-modal-tpl="tpl-automation" data-modal-select="{esc(w['name'])}"
+                data-modal-title="Configuración de {esc(w['name'])}">Configuración</button>
               {edit_btn('edit-workspace', w['name'])}
               <button class="danger sm" data-job="remove-workspace" data-name="{esc(w['name'])}">Eliminar</button>
             </div></td></tr>"""
             for w in wss
         )
         return (f'<table id="tbl-workspaces"><tr><th>Workspace</th><th>Ruta</th><th>Catálogo</th><th>UTM</th>'
-                f'<th>Automatización</th><th>Escaneado</th><th>Estado</th><th>Acciones</th></tr>{trs}</table>')
+                f'<th>Configuración</th><th>Escaneado</th><th>Estado</th><th>Acciones</th></tr>{trs}</table>')
 
     def automation_tpl() -> str:
-        """Ventana emergente (botón Automatización). Cada opción trae la configuración actual de su workspace
-        (`data-fill`): al elegirlo se rellenan los campos."""
+        """Ventana emergente (botón Configuración de cada fila, que preselecciona su workspace). Cada opción trae la
+        configuración actual de su workspace (`data-fill`): al elegirlo se rellenan los campos."""
         opts = "".join(
-            f'<option value="{esc(w["name"])}" data-fill="{esc(json.dumps(w.get("automatizacion") or {}))}">'
-            f'{esc(w["name"])}</option>' for w in wss)
+            f'<option value="{esc(w["name"])}" data-fill="{esc(config_fill(w))}">{esc(w["name"])}</option>'
+            for w in wss)
         return f"""
 <template id="tpl-automation">
   <form data-kind="set-automation" class="edit-form">
     <label class="edit-field"><span>Workspace</span><select name="name" required>{opts}</select></label>
+    <h4>Automatización</h4>
     <label class="edit-field"><span>Si un proceso falla</span>
       <select name="errores">
         <option value="confirmar">Pedir confirmación antes de reintentar</option>
@@ -112,9 +124,42 @@ def render(state: dict[str, Any]) -> str:
     <label class="edit-field"><span>Atlas modo vigilante</span>
       <span><input type="checkbox" name="vigilante" value="1"> despierta al LLM solo ante un error o al terminar</span>
     </label>
+    <h4>Fotogrametría (fotos de dron)</h4>
+    <label class="edit-field"><span>Sistema de los productos</span>
+      <select name="geoide">
+        <option value="">Solo UTM</option>
+        <option value="EGM2008">UTM + EGM2008</option>
+      </select></label>
+    <p class="sub">Si tu dron ya guarda la altura sobre el nivel del mar, elige <b>Solo UTM</b>: con un geoide se
+      corregiría dos veces.</p>
+    <label class="edit-field"><span>Calibración fija</span>
+      <span><input type="checkbox" name="calibracion_fija" value="1"> fija la cámara del EXIF al alinear
+        (vuelos solo nadir sin puntos de control)</span>
+    </label>
+    <p class="sub">La zona UTM se cambia con <b>Editar</b>. Lo que pidas en el chat manda sobre esto.</p>
     <button class="primary">Guardar</button>
   </form>
 </template>"""
+
+    def confirmations() -> str:
+        """Propuestas del LLM que esperan la decision del usuario (workspaces con errores=confirmar)."""
+        items = state.get("confirmaciones") or []
+        if not items:
+            return ""
+        rows_html = "".join(
+            f"""<div class="confirm-item">
+              <div class="confirm-head"><b>{esc(i['workflow'])}</b>
+                <span class="tag">{esc(i['workspace'])}</span><small>{esc(i.get('creada', ''))}</small></div>
+              {f'<p class="confirm-err">Falló: {esc(i["fallo"])}</p>' if i.get('fallo') else ''}
+              <p>{esc(i['propuesta'])}</p>
+              <div class="row-actions">
+                <button class="primary sm" data-job="decide-confirmation" data-decision="aprobar"
+                  data-name="{esc(i['id'])}" data-workspace="{esc(i['workspace'])}">Aprobar y relanzar</button>
+                <button class="ghost sm" data-job="decide-confirmation" data-decision="rechazar"
+                  data-name="{esc(i['id'])}" data-workspace="{esc(i['workspace'])}">Rechazar</button>
+              </div></div>""" for i in items)
+        return (f'<div class="card confirm-card"><div class="card-head"><h3>Confirmaciones pendientes '
+                f'<span class="h3-note">{len(items)}</span></h3></div>{rows_html}</div>')
 
     actives = state.get("active_workspaces") or []
     if actives:
@@ -126,39 +171,46 @@ def render(state: dict[str, Any]) -> str:
         banner = ('<p class="sub" style="margin-top:6px">Activa uno o varios workspaces para que '
                   'el LLM se centre solo en ellos (ahorra tokens).</p>')
 
-    automation_btn = (
-        '<div class="row-actions" style="justify-content:flex-end;margin-bottom:12px">'
-        '<button class="ghost" data-modal-tpl="tpl-automation" data-modal-title="Automatización del workspace">'
-        '<span class="material-symbols-outlined">tune</span> Automatización</button></div>' if wss else "")
+    utm_hint = "18S, 50N o tu ciudad"
 
     return f"""
-{automation_btn}
+{UTM_DATALIST}
+{confirmations()}
 <div class="grid-2">
 <div class="card">
   <div class="card-head"><h3>Crear espacio de trabajo</h3></div>
-  <form data-kind="add-workspace" data-create-workspace="1">
-    <div><label class="field-label" for="ws-create-name">Nombre del workspace</label>
-      <input id="ws-create-name" name="name" placeholder="nombre (ej. catastro_pasco)" required></div>
-    <div><label class="field-label" for="ws-create-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
-      <input id="ws-create-utm" name="utm_zone" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
-    {UTM_DATALIST}
-    <div class="dropzone drop-wide" data-pick="#ws-create-path" data-pick-label="Elegir carpeta (dónde guardarla)">
-      <span class="material-symbols-outlined drop-ico">create_new_folder</span>
-      <div class="big">Elegir carpeta (dónde guardarla)</div>
+  <form data-kind="add-workspace" data-create-workspace="1" class="form-stack">
+    <div class="field-row">
+      <div><label class="field-label" for="ws-create-name">Nombre</label>
+        <input id="ws-create-name" name="name" placeholder="ej. catastro_pasco" required></div>
+      <div><label class="field-label" for="ws-create-utm">Zona UTM</label>
+        <input id="ws-create-utm" name="utm_zone" list="utm-zones" placeholder="{esc(utm_hint)}" required></div>
     </div>
     <input type="hidden" name="path" id="ws-create-path">
     <input type="hidden" name="create" value="1">
-    <button class="primary">Crear espacio de trabajo</button>
+    <div class="form-actions">
+      <button type="button" class="path-pick" data-pick="#ws-create-path" data-pick-label="Elegir ubicación">
+        <span class="material-symbols-outlined">create_new_folder</span>
+        <span class="pp-txt"><span class="big">Elegir ubicación</span><small>dónde crearla · o suelta aquí la carpeta</small></span>
+      </button>
+      <button class="primary">Crear</button>
+    </div>
   </form>
 </div>
 
 <div class="card">
   <div class="card-head"><h3>Registrar carpeta existente</h3></div>
-  <div><label class="field-label" for="ws-map-utm">Zona UTM de trabajo <b>(obligatoria)</b></label>
-    <input id="ws-map-utm" list="utm-zones" placeholder="ej. 18S  ·  50N  ·  o escribe tu ciudad (Lima, Madrid…)" required></div>
-  <div class="dropzone drop-wide" data-pick-map data-pick-label="Buscar carpeta y mapear">
-    <span class="material-symbols-outlined drop-ico">folder_open</span>
-    <div class="big">Buscar carpeta y mapear</div>
+  <div class="form-stack">
+    <div class="field-row one">
+      <div><label class="field-label" for="ws-map-utm">Zona UTM</label>
+        <input id="ws-map-utm" list="utm-zones" placeholder="{esc(utm_hint)}" required></div>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="path-pick" data-pick-map data-pick-label="Elegir carpeta y registrar">
+        <span class="material-symbols-outlined">folder_open</span>
+        <span class="pp-txt"><span class="big">Elegir carpeta y registrar</span><small>o suelta aquí la carpeta</small></span>
+      </button>
+    </div>
   </div>
 </div>
 </div>

@@ -32,6 +32,7 @@ from mcp.types import ToolAnnotations
 from atlasgeo_ai.builtin_mcps.envi.core.catalog import details_impl, search_impl
 from atlasgeo_ai.builtin_mcps.envi.ops.code import run_code_impl
 from atlasgeo_ai.builtin_mcps.envi.ops.display import display_impl
+from atlasgeo_ai.builtin_mcps.envi.ops import models
 from atlasgeo_ai.builtin_mcps.envi.ops.landsat import prepare_landsat_impl
 from atlasgeo_ai.builtin_mcps.envi.ops.session_ops import check_impl, close_session_impl, open_session_impl
 from atlasgeo_ai.builtin_mcps.envi.ops.tasks import run_task_impl
@@ -83,6 +84,17 @@ async def run_envi_task(
     Tipos no soportados (ROI, clasificadores, DAG...) -> usa run_idl_code.
     """
     return await asyncio.to_thread(run_task_impl, task_name, params, output_dir=output_dir, overwrite=overwrite,
+                                   timeout=timeout, show=show)
+
+
+@mcp.tool()
+async def envi_run_model(model: str, params: dict[str, Any] | None = None, output_dir: str | None = None,
+                         overwrite: bool = False, timeout: float = 3600.0, show: bool = True) -> dict[str, Any]:
+    """Ejecuta un modelo de ENVI Modeler (.model) TAL CUAL: sus tareas en orden, pasando la salida de cada una a la
+    siguiente. `params`: valores del nodo de entradas del modelo ({INPUT_RASTER: ruta, ...}). Las salidas de las
+    tareas finales van a `output_dir` (default: `envi_outputs` junto a la primera entrada); nunca se sobrescriben
+    sin overwrite=true. Adaptador de los workflows de AtlasGeo: usa workflow_run con el alias registrado."""
+    return await asyncio.to_thread(models.run_model_impl, model, params, output_dir=output_dir, overwrite=overwrite,
                                    timeout=timeout, show=show)
 
 

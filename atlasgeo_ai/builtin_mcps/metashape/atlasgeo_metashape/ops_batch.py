@@ -26,7 +26,8 @@ def run_batch(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
         raise OpError(f"desde_paso debe estar entre 1 y {len(pasos)}.")
     inicio = time.time()
     ctx.update(force=True, workflow=p.get("workflow"), desde=desde)
-    estado = batch.run(ctx, pasos, desde=desde, guarda=bool(p.get("guarda_proyecto", True)))
+    estado = batch.run(ctx, pasos, desde=desde, guarda=bool(p.get("guarda_proyecto", True)),
+                       calibracion_fija=bool(p.get("calibracion_fija")))
     productos: Dict[str, Any] = {"project": project, "pasos": estado}
     if p.get("reporte", True):
         productos.update(_report(ctx, p, project, estado, inicio))

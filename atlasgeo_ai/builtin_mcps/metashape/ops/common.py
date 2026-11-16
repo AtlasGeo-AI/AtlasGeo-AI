@@ -25,6 +25,45 @@ def where(target: str, project: str | None, needs_project: bool = True) -> tuple
     return resolved, None
 
 
+def workspace_epsg(*paths: str | None) -> int | None:
+    """EPSG de trabajo (UTM) del workspace que contiene alguna de las rutas, o None.
+
+    Las fotos de dron traen el GPS en WGS84 geografico y Metashape pasa el chunk a ese CRS al cargarlas: sin un
+    CRS proyectado el DEM y el ortomosaico salen en grados."""
+    from atlasgeo_ai.gateway.pathguard import workspace_containing
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
+    for path in paths:
+        name = workspace_containing(path) if path else None
+        if not name:
+            continue
+        try:
+            entry = AtlasConfig().list_workspaces().get(name) or {}
+            epsg = int(entry.get("epsg") or 0)
+        except (TypeError, ValueError):
+            continue
+        if epsg:
+            return epsg
+    return None
+
+
+def workspace_fotogrametria(*paths: str | None) -> dict[str, Any]:
+    """Configuracion de fotogrametria del workspace que contiene alguna de las rutas (altura de las fotos del dron,
+    geoide, calibracion fija); los valores por defecto si no esta en un workspace. Lo pedido en el chat manda."""
+    from atlasgeo_ai.tools import automatizacion
+
+    for path in paths:
+        if not path:
+            continue
+        try:
+            cfg = automatizacion.for_path(path)
+        except (KeyError, OSError):
+            cfg = None
+        if cfg:
+            return cfg["fotogrametria"]
+    return dict(automatizacion.FOTO_DEFAULTS)
+
+
 def job_root(project: str | None, dest: str | None = None) -> Path:
     """Carpeta donde va `_atlasgeo_jobs/<id>/`: junto al .psx del pedido o, en tu ventana, junto al .psx abierto.
 

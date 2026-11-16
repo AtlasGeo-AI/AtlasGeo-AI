@@ -108,16 +108,17 @@ _WF_STATE = {"ok": ("st-ok", "al día"), "actualizado": ("st-ok", "actualizado (
 
 def _wf_rows(items: list[dict[str, Any]]) -> str:
     if not items:
-        return empty("Sin workflows. Registra el .xml de un Batch Process de Metashape o un modelo de QGIS.")
+        return empty("Sin workflows. Registra un Batch Process de Metashape, un modelo de QGIS, una caja de ArcGIS Pro "
+                     "o un modelo de ENVI.")
     trs = []
     for it in items:
         cls, label = _WF_STATE.get(it.get("estado"), ("", it.get("estado") or ""))
-        pasos = " → ".join(it.get("pasos") or []) or "(pasos: cuando tenga su adaptador)"
+        pasos = " → ".join(it.get("pasos") or []) or "(pasos no legibles: se ejecuta igual)"
         trs.append(f"""<tr><td><b>{esc(it['nombre'])}</b></td><td>{esc(it.get('software'))} · v{it.get('version', 1)}</td>
         <td><span class="{cls}">{esc(label)}</span></td><td><small>{esc(pasos)}</small></td><td>{code(it.get('path'))}</td>
         <td><div class="row-actions">
           <button class="ghost sm" data-job="validate-workflow" data-name="{esc(it['nombre'])}"
-            title="Revisa orden y dependencias de los pasos">Validar</button>
+            title="Revisa los pasos (orden, dependencias) antes de ejecutar">Validar</button>
           <button class="danger sm" data-job="remove-workflow" data-name="{esc(it['nombre'])}"
             title="Solo lo quita del registro: el archivo no se borra">Quitar</button></div></td></tr>""")
     return (f'<table id="tbl-workflows"><tr><th>Workflow</th><th>Programa</th><th>Estado</th><th>Pasos</th>'
@@ -125,7 +126,7 @@ def _wf_rows(items: list[dict[str, Any]]) -> str:
 
 
 @view("workflows", "Workflows", "workflows", "Workflows",
-      "Tus recetas de procesamiento (Metashape, QGIS) para que AtlasGeo las ejecute tal cual", order=56)
+      "Tus recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI) para que AtlasGeo las ejecute tal cual", order=56)
 def render_workflows(state: dict[str, Any]) -> str:
     items = state.get("workflows") or []
     return f"""
@@ -135,19 +136,20 @@ def render_workflows(state: dict[str, Any]) -> str:
     <div class="upload-layout">
       <div class="upload-side">
         <p class="sub">Tus recetas, independientes de la Biblioteca y de los workspaces: el <b>Batch Process</b> de
-          Metashape (<i>Workflow → Batch Process → Save</i>, archivo <code>.xml</code>) o un modelo de QGIS
-          (<code>.model3</code>). El archivo se queda donde está: edítalo en su programa y AtlasGeo vuelve a leer
-          sus pasos solo.</p>
+          Metashape (<i>Workflow → Batch Process → Save</i>, <code>.xml</code>), un modelo de QGIS
+          (<code>.model3</code>), una caja de ArcGIS Pro (<code>.atbx</code>/<code>.tbx</code>) o un modelo de ENVI
+          Modeler (<code>.model</code>). El archivo se queda donde está: edítalo en su programa y AtlasGeo vuelve a
+          leer sus pasos solo.</p>
         <div><label class="field-label" for="wf-name">Alias</label>
           <input id="wf-name" name="name" placeholder="ej. Dron RGB estándar (por defecto, el nombre del archivo)"
                  maxlength="60"></div>
       </div>
       <div class="upload-main">
         <div class="dropzone drop-wide" data-pick-file="#wf-path" data-pick-label="Elegir archivo del workflow"
-             data-pick-filter="Workflows|*.xml;*.model3|Todos los archivos|*.*">
+             data-pick-filter="Workflows|*.xml;*.model3;*.atbx;*.tbx;*.model|Todos los archivos|*.*">
           <span class="material-symbols-outlined drop-ico">schema</span>
           <div class="big">Elegir archivo del workflow</div>
-          <small>.xml de Batch Process (Metashape) o .model3 (QGIS)</small>
+          <small>.xml (Metashape) · .model3 (QGIS) · .atbx/.tbx (ArcGIS Pro) · .model (ENVI)</small>
         </div>
         <input type="hidden" name="path" id="wf-path">
         <button class="primary">Registrar workflow</button>

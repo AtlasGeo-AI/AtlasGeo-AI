@@ -244,6 +244,8 @@ def test_workflow_rechaza_archivos_que_no_son_recetas(perfil):
     assert workflows.add(str(perfil / "no.xml"))["estado"] == "no_encontrado"
     model = perfil / "modelo.model3"
     model.write_text("<model/>", encoding="utf-8")
+    assert workflows.add(str(model))["estado"] == "invalida"                 # .model3 sin un modelo de QGIS dentro
+    model.write_text('<!DOCTYPE model>\n<Option type="Map"/>', encoding="utf-8")
     assert workflows.add(str(model))["software"] == "qgis"
 
 

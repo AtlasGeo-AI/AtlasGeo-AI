@@ -11,20 +11,6 @@ The plugin's server is stateless and answers each POST with a single JSON
 response (it sends no server-initiated messages), so a plain request/response
 loop is all that is needed. Standard library only, no pip install.
 
-Usage (claude_desktop_config.json):
-
-    {
-      "mcpServers": {
-        "obsidian": {
-          "command": "python",
-          "args": ["C:\\\\path\\\\to\\\\obsidian_mcp_bridge.py", "http://127.0.0.1:27200/mcp"],
-          "env": { "OBSIDIAN_BEARER_TOKEN": "your-token-here" }
-        }
-      }
-    }
-
-The token can also be passed as a second argument instead of the env var, but
-the env var keeps it out of the process list.
 """
 import http.client
 import json

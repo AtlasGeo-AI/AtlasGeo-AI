@@ -17,30 +17,19 @@ import hashlib
 import json
 import re
 import time
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import workflows_dir
+from atlasgeo_ai.tools import workflow_formats as formats
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 
-WORKFLOW_EXTS = {".xml": "metashape", ".model3": "qgis"}
-SOFTWARE = tuple(sorted(set(WORKFLOW_EXTS.values())))
-_SNIFF_BYTES = 4096
+WORKFLOW_EXTS = formats.WORKFLOW_EXTS
+SOFTWARE = formats.SOFTWARE
+workflow_software = formats.software_of
+read_steps = formats.read
 _NAME_RE = re.compile(r"^[\w .\-()áéíóúñÁÉÍÓÚÑ]{1,60}$")
-
-
-def workflow_software(path: Path) -> str | None:
-    """Software del workflow segun extension y CONTENIDO (un .xml cualquiera no es un workflow)."""
-    soft = WORKFLOW_EXTS.get(Path(path).suffix.lower())
-    if soft != "metashape":
-        return soft
-    try:
-        with open(path, "rb") as fh:
-            head = fh.read(_SNIFF_BYTES).decode("utf-8", "ignore")
-    except OSError:
-        return None
-    return "metashape" if "<batchjobs" in head else None
+SOFTWARE_NAMES = {"metashape": "Metashape", "qgis": "QGIS", "arcgis": "ArcGIS Pro", "envi": "ENVI"}
 
 
 def registro_path() -> Path:
@@ -65,34 +54,6 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _param(el: ET.Element) -> Any:
-    """Parametro del .xml: texto, o dict si tiene hijos (p. ej. <projection><crs>...</crs>...</projection>)."""
-    children = list(el)
-    if children:
-        return {c.tag: _param(c) for c in children}
-    return (el.text or "").strip()
-
-
-def _metashape_steps(path: Path) -> dict[str, Any]:
-    """Pasos de un Batch Process: [{paso, target, params}] en orden + version de Metashape que lo guardo."""
-    root = ET.parse(path).getroot()
-    steps = [{"paso": job.get("name", ""), "target": job.get("target", "all"),
-              "params": {child.tag: _param(child) for child in job}}
-             for job in root.findall("job")]
-    return {"version_software": root.get("version"), "guarda_proyecto": root.get("save_project") == "true",
-            "pasos": steps}
-
-
-def read_steps(path: Path, software: str) -> dict[str, Any]:
-    """Pasos del workflow (Metashape). Otros programas: solo se registra el archivo hasta su adaptador (F2)."""
-    try:
-        if software == "metashape":
-            return _metashape_steps(path)
-    except (ET.ParseError, OSError) as exc:
-        return {"pasos": [], "error_lectura": f"{type(exc).__name__}: {exc}"[:200]}
-    return {"pasos": []}
-
-
 def add(archivo: str, nombre: str = "") -> dict[str, Any]:
     path = Path(archivo or "").expanduser()
     if not str(archivo or "").strip() or not path.is_file():
@@ -101,7 +62,8 @@ def add(archivo: str, nombre: str = "") -> dict[str, Any]:
     software = workflow_software(path)
     if software is None:
         return {"estado": "invalida", "error": f"{path.name} no es un workflow reconocido (Batch Process de Metashape "
-                                              ".xml o modelo de QGIS .model3)."}
+                                              ".xml, modelo de QGIS .model3, caja de ArcGIS Pro .atbx/.tbx o modelo "
+                                              "de ENVI .model)."}
     nombre = (nombre or "").strip() or path.stem
     if not _NAME_RE.match(nombre):
         return {"estado": "invalida", "error": "Alias con caracteres no validos (max. 60)."}
@@ -141,6 +103,11 @@ def _refresh(nombre: str, item: dict[str, Any]) -> str:
     return "actualizado"
 
 
+def registered_paths(software: str | None = None) -> list[str]:
+    """Rutas de los workflows registrados (sin releerlos): para que los adaptadores acepten esos archivos."""
+    return [w["path"] for w in _load()["workflows"].values() if not software or w.get("software") == software]
+
+
 def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]]:
     words = [w for w in (texto or "").lower().split() if w]
     out = []
@@ -174,18 +141,37 @@ def steps(nombre: str) -> dict[str, Any]:
     return data
 
 
-def validate(nombre: str, estado: list[str] | None = None) -> dict[str, Any]:
-    """Revisa orden y dependencias ANTES de ejecutar (horas de proceso). `estado` = productos que ya tiene el
-    proyecto (por defecto solo fotos)."""
-    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch
-
+def validate(nombre: str, estado: list[str] | None = None, parametros: dict[str, Any] | None = None,
+             herramienta: str | None = None) -> dict[str, Any]:
+    """Revisa el workflow ANTES de ejecutar. Metashape: orden y dependencias contra `estado` (productos que ya
+    tiene el proyecto; por defecto solo fotos). QGIS, ArcGIS Pro y ENVI: que se lea, sus pasos y las entradas
+    obligatorias que faltan en `parametros` (y en ArcGIS, que `herramienta` de la caja)."""
     data = steps(nombre)
     if data.get("error"):
         return data
-    if data["software"] != "metashape":
-        return {"error": f"La validacion de workflows de {data['software']} llega con su adaptador."}
-    res = batch.validate(data.get("pasos") or [], estado if estado is not None else ["fotos"])
-    return {"workflow": nombre, "version": data.get("version"), **res}
+    if data["software"] == "metashape":
+        from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch
+
+        res = batch.validate(data.get("pasos") or [], estado if estado is not None else ["fotos"])
+    else:
+        res = formats.validate(data, parametros, herramienta)
+    return {"workflow": nombre, "software": data["software"], "version": data.get("version"), **res}
+
+
+def set_last_run(nombre: str, run: dict[str, Any]) -> None:
+    """Ultima corrida del workflow (estado, job, error, paso fallido): la usa la politica de confirmacion."""
+    with file_lock(registro_path()):
+        reg = _load()
+        item = reg["workflows"].get(nombre)
+        if item is None:
+            return
+        item["ultima_corrida"] = {**run, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        _save(reg)
+
+
+def last_run(nombre: str) -> dict[str, Any] | None:
+    item = _load()["workflows"].get(nombre) or {}
+    return item.get("ultima_corrida")
 
 
 # ---- cerebro: ficha del workflow e historial de corridas -----------------------------------------------------
@@ -215,17 +201,26 @@ def sync_brain(nombre: str) -> str | None:
 
 
 def record_run(nombre: str, job: dict[str, Any]) -> str | None:
-    """Nodo `job` de una corrida enlazado a la ficha del workflow (para saber que receta funciona en que caso)."""
+    """Nodo `job` de una corrida enlazado a la ficha del workflow (para saber que receta funciona en que caso) y
+    `ultima_corrida` en el registro."""
+    set_last_run(nombre, {"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
+                          "paso_fallido": job.get("paso_fallido"), "project": job.get("project")})
     try:
         from atlasgeo_ai.brain import get_brain
 
         wf_id = sync_brain(nombre) or _brain_id(nombre)
         brain = get_brain()
+        software = (_load()["workflows"].get(nombre) or {}).get("software") or "?"
         calidad = (job.get("products") or {}).get("calidad") or {}
-        summary = (f"{job.get('state')}: workflow '{nombre}' en {(job.get('products') or {}).get('project', '?')}"
-                   f" · alineadas {calidad.get('aligned')}/{calidad.get('cameras')}")
+        summary = f"{job.get('state')}: workflow '{nombre}' ({SOFTWARE_NAMES.get(software, software)})"
+        if job.get("project") or (job.get("products") or {}).get("project"):
+            summary += f" en {job.get('project') or job['products']['project']}"
+        if calidad:
+            summary += f" · alineadas {calidad.get('aligned')}/{calidad.get('cameras')}"
+        if job.get("error"):
+            summary += f" · error: {str(job['error'])[:160]}"
         node = brain.add("job", f"workflow {nombre} {job.get('job_id')}", summary=summary,
-                         tags=["workflow", "metashape", str(job.get("state"))],
+                         tags=["workflow", software, str(job.get("state"))],
                          meta={"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
                                "paso_fallido": job.get("paso_fallido"), "calidad": calidad,
                                "reporte": (job.get("products") or {}).get("reporte_atlasgeo")})

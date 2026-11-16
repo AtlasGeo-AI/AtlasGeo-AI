@@ -10,6 +10,7 @@ import math
 import os
 from typing import Any, Dict, List, Optional
 
+from .batch import focal_collapse, focal_drift
 from .context import Context, OpError
 from .dispatch import op
 from .ops_project import projection_count
@@ -45,9 +46,15 @@ def import_markers(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {"chunk": ch.label, "markers": markers}
     if missing:
         out["warning"] = f"No se encontraron como marcadores: {missing}"
-    if any(not m["projections"] for m in markers):
-        out["next_step"] = ("Los marcadores sin proyecciones hay que ubicarlos en las fotos (en Metashape, o con "
-                            "detect_markers si son dianas codificadas) y luego optimizar las camaras.")
+    sin_ubicar = [m["label"] for m in markers if not m["projections"]]
+    if sin_ubicar:
+        out["sin_ubicar"] = sin_ubicar
+        out["next_step"] = (
+            "DETENTE y pide al usuario que ubique estos puntos en las fotos: en su ventana de Metashape, en 4-6 fotos "
+            "por punto, arrastrando la bandera al centro de la diana (queda verde). Es manual porque de ahi sale la "
+            "precision. Solo si son dianas codificadas de Agisoft se ubican solas con detect_markers (sus nombres "
+            "deben coincidir con los del CSV). Cuando el usuario confirme, optimiza (stage='optimize') y revisa el "
+            "RMSE de chequeo con metashape_quality.")
     return out
 
 
@@ -136,6 +143,13 @@ def quality(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
     for key, attr in (("dem_resolution_m", "elevation"), ("orthomosaic_resolution_m", "orthomosaic")):
         prod = getattr(ch, attr, None)
         out[key] = round(float(prod.resolution), 4) if prod is not None and getattr(prod, "resolution", None) else None
+    out["calibracion"] = focal_drift(ch.sensors)
+    malos = focal_collapse(ch.sensors)
+    if malos:
+        d = malos[0]
+        out["aviso"] = (f"La focal autocalibrada ({d['f_px']} px) se alejo {d['deriva_pct']:+.0f} % de la del EXIF "
+                        f"({d['f_exif_px']} px): bloque degenerado, el DEM sale aplastado aunque el error de camaras "
+                        "sea 0. Realinea con calibracion_fija=true o agrega GCP.")
     if not check:
         out["note"] = ("Sin puntos de chequeo: la exactitud real no esta medida (el RMSE de control es optimista). "
                        "Marca algunos GCP como chequeo (check_points en import_markers).")

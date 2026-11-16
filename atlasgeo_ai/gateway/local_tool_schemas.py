@@ -744,7 +744,8 @@ BIBLIOTECA_FIND_SCHEMA = {
 WORKFLOW_LIST_SCHEMA = {
     "type": "object",
     "properties": {
-        "software": {"type": "string", "enum": ["metashape", "qgis"], "description": "Filtrar por programa."},
+        "software": {"type": "string", "enum": ["arcgis", "envi", "metashape", "qgis"],
+                     "description": "Filtrar por programa."},
         "texto": {"type": "string", "maxLength": 200, "description": "Palabras del alias, ruta o nombres de paso."},
     },
     "additionalProperties": False,
@@ -763,7 +764,10 @@ WORKFLOW_VALIDATE_SCHEMA = {
         "nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
         "estado": {"type": "array", "items": {"type": "string", "enum": [
             "fotos", "alineado", "profundidad", "nube", "malla", "uv", "textura", "teselas", "dem", "orto"]},
-            "description": "Productos que YA tiene el proyecto (default: solo fotos)."},
+            "description": "Metashape: productos que YA tiene el proyecto (default: solo fotos)."},
+        "parametros": {"type": "object", "description": "QGIS/ArcGIS/ENVI: valores de las entradas del modelo."},
+        "herramienta": {"type": "string", "maxLength": 120,
+                        "description": "ArcGIS: herramienta de la caja (si tiene varias)."},
     },
     "required": ["nombre"],
     "additionalProperties": False,
@@ -773,15 +777,43 @@ WORKFLOW_RUN_SCHEMA = {
     "type": "object",
     "properties": {
         "nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
-        "project": {"type": "string", "description": "Proyecto del programa (.psx). Sin el, el abierto en la ventana."},
+        "project": {"type": "string", "description": "Metashape: proyecto (.psx). Sin el, el abierto en la ventana."},
         "desde_paso": {"type": "integer", "minimum": 1, "default": 1,
-                       "description": "Retomar desde este paso (el que fallo), sin repetir los anteriores."},
+                       "description": "Metashape: retomar desde este paso (el que fallo), sin repetir los anteriores."},
         "target": {"type": "string", "enum": ["auto", "live", "headless"], "default": "auto"},
+        "parametros": {"type": "object",
+                       "description": ("QGIS/ArcGIS/ENVI: valores de las entradas del modelo ({nombre: valor}; rutas "
+                                       "de entrada y de salida). workflow_info lista las entradas.")},
+        "herramienta": {"type": "string", "maxLength": 120,
+                        "description": "ArcGIS: herramienta de la caja .atbx a ejecutar (si tiene varias)."},
+        "output_dir": {"type": "string", "description": "ENVI: carpeta de salidas (default: junto a la entrada)."},
         "solo_validar": {"type": "boolean", "default": False},
         "forzar": {"type": "boolean", "default": False,
-                   "description": "Lanzar aunque la validacion encuentre pasos que fallarian."},
+                   "description": "Lanzar aunque la validacion encuentre problemas."},
+        "calibracion_fija": {"type": "boolean", "default": False,
+                             "description": ("Metashape: fija la calibracion del EXIF antes de AlignPhotos (vuelos "
+                                             "solo nadir sin GCP, donde la autocalibracion aplasta el DEM). Usala "
+                                             "si AlignPhotos fallo por deriva de la focal.")},
     },
     "required": ["nombre"],
+    "additionalProperties": False,
+}
+
+JOB_CONFIRMATION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "accion": {"type": "string", "enum": ["proponer", "estado", "aprobar", "rechazar"],
+                   "description": ("proponer: tras un fallo en un workspace con errores=confirmar, deja tu arreglo "
+                                   "para que el usuario decida. aprobar/rechazar: SOLO si el usuario lo dijo en el "
+                                   "chat. estado: propuestas pendientes o una concreta.")},
+        "workflow": {"type": "string", "maxLength": 60, "description": "Alias del workflow que fallo (proponer)."},
+        "propuesta": {"type": "string", "maxLength": 2000,
+                      "description": "Que fallo y que vas a cambiar, en palabras del usuario (proponer)."},
+        "reintento": {"type": "object", "description": ("Argumentos de workflow_run para el reintento (desde_paso, "
+                                                         "parametros, forzar...).")},
+        "id": {"type": "string", "maxLength": 16, "description": "Id de la propuesta (aprobar/rechazar/estado)."},
+    },
+    "required": ["accion"],
     "additionalProperties": False,
 }
 

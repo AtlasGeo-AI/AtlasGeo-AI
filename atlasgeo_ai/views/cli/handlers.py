@@ -434,11 +434,17 @@ def _workspace_config(args) -> None:
     from atlasgeo_ai.views.cli import ux
 
     vig = None if args.vigilante is None else args.vigilante == "on"
-    res = (automatizacion.set_(args.alias, args.errores, vig) if args.errores or vig is not None
+    cal = None if args.calibracion_fija is None else args.calibracion_fija == "on"
+    geoide = None if args.geoide is None else ("" if args.geoide == "ninguno" else args.geoide)
+    cambios = (args.errores, vig, geoide, cal)
+    res = (automatizacion.set_(args.alias, *cambios) if any(c is not None for c in cambios)
            else _safe_get(args.alias))
     if res.get("error"):
         raise SystemExit(ux.err(res["error"]))
+    f = res["fotogrametria"]
     print(f"  {res['workspace']}: errores={res['errores']} · vigilante={'on' if res['vigilante'] else 'off'}")
+    print(f"  fotogrametria: geoide={f['geoide'] or 'ninguno (solo UTM)'} · "
+          f"calibracion_fija={'on' if f['calibracion_fija'] else 'off'}")
 
 
 def _safe_get(alias: str) -> dict:
@@ -453,7 +459,20 @@ def _safe_get(alias: str) -> dict:
 def _cmd_vigilante(args) -> None:
     from atlasgeo_ai.tools import vigilante
 
-    vigilante.main([args.job, "--intervalo", str(args.intervalo), "--atascado-min", str(args.atascado_min)])
+    argv = ["--intervalo", str(args.intervalo), "--atascado-min", str(args.atascado_min)]
+    if args.confirmacion:
+        argv += ["--confirmacion", args.confirmacion, "--workspace", args.workspace or ""]
+    vigilante.main(([args.job] if args.job else []) + argv)
+
+
+def _cmd_confirmacion(args) -> None:
+    from atlasgeo_ai.commands import biblioteca_cmd
+
+    {
+        "list": biblioteca_cmd.confirmacion_list,
+        "aprobar": biblioteca_cmd.confirmacion_decidir,
+        "rechazar": biblioteca_cmd.confirmacion_decidir,
+    }[args.action](args)
 
 
 def _cmd_lidar(args) -> None:

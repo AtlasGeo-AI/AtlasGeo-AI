@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch
-from atlasgeo_ai.builtin_mcps.metashape.ops.common import job_root, where
+from atlasgeo_ai.builtin_mcps.metashape.ops.common import job_root, where, workspace_fotogrametria
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs, manager
 
 
@@ -18,7 +18,7 @@ def _resolve(workflow: str) -> dict[str, Any]:
     data = workflows.steps(workflow)
     if not data.get("error"):
         if data["software"] != "metashape":
-            return {"error": f"'{workflow}' es un workflow de {data['software']}, no de Metashape."}
+            return {"error": f"'{workflow}' es un workflow de {data['software']}, no de Metashape: usa workflow_run."}
         return {"nombre": workflow, "version": data.get("version"), "pasos": data.get("pasos") or [],
                 "guarda_proyecto": data.get("guarda_proyecto", True), "registrado": True}
     path = Path(workflow)
@@ -39,7 +39,7 @@ def _project_state(project: str | None, chunk: Any, dest: str) -> tuple[set[str]
 
 
 def run_impl(workflow: str, project: str | None, chunk: Any, desde_paso: int, target: str, solo_validar: bool,
-             forzar: bool, reporte: bool) -> dict[str, Any]:
+             forzar: bool, reporte: bool, calibracion_fija: bool = False) -> dict[str, Any]:
     wf = _resolve(workflow)
     if "error" in wf:
         return wf
@@ -66,9 +66,10 @@ def run_impl(workflow: str, project: str | None, chunk: Any, desde_paso: int, ta
         return {"error": f"El workflow '{wf['nombre']}' tiene {validacion['errores']} paso(s) que fallarian: corrige "
                          "el .xml (o repite con forzar=true si sabes que el proyecto ya tiene lo necesario).",
                 "validacion": validacion}
+    calibracion_fija = calibracion_fija or workspace_fotogrametria(project, opened)["calibracion_fija"]
     params = {"pasos": wf["pasos"], "desde": desde_paso, "workflow": wf["nombre"], "version": wf["version"],
-              "guarda_proyecto": wf["guarda_proyecto"], "reporte": reporte}
-    extra = {"workflow": wf["nombre"]} if wf["registrado"] else None
+              "guarda_proyecto": wf["guarda_proyecto"], "reporte": reporte, "calibracion_fija": calibracion_fija}
+    extra = {"workflow": wf["nombre"], "project": opened or project} if wf["registrado"] else None
     res = jobs.start("batch", params, job_root(project, dest), project=project, chunk=chunk, target=dest,
                      label=wf["nombre"], extra=extra)
     if "job_id" in res:

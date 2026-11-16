@@ -126,7 +126,7 @@ def status(job_id: str) -> dict[str, Any]:
     out = {"job_id": job_id, "mode": entry.get("mode"), "op": entry.get("op"),
            **{k: data.get(k) for k in _PROGRESS_KEYS if k in data or k in ("state", "error")}, "job_dir": str(jd)}
     if entry.get("workflow") and out.get("state") in TERMINAL and not entry.get("registrado"):
-        _record_workflow_run(job_id, entry["workflow"], out)
+        _record_workflow_run(job_id, entry["workflow"], {**out, "project": entry.get("project")})
     return out
 
 

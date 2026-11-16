@@ -359,6 +359,17 @@ async def h_validate_workflow(job: "Job", p: dict[str, Any]) -> None:
     res = await asyncio.to_thread(workflows.validate, p["name"])
     if res.get("error"):
         raise SystemExit(res["error"])
+    if res["software"] != "metashape":
+        # Sin parametros: las entradas obligatorias se listan como lo que pedira al ejecutarse.
+        problemas = [m for m in res["problemas"] if not m.startswith("Faltan entradas")]
+        job.emit("ok" if not problemas else "warn",
+                 f"'{p['name']}': {'se puede ejecutar' if not problemas else 'con problemas'} · pasos: "
+                 + " → ".join(res["pasos"]))
+        if res["entradas_obligatorias"]:
+            job.emit("out", "Entradas que pide: " + ", ".join(res["entradas_obligatorias"]))
+        for m in problemas + res["avisos"]:
+            job.emit("warn", m)
+        return
     job.emit("ok" if res["valido"] else "warn",
              f"'{p['name']}': {'válido' if res['valido'] else 'con errores'} "
              f"({res['errores']} error(es), {res['avisos']} aviso(s))")
@@ -367,15 +378,42 @@ async def h_validate_workflow(job: "Job", p: dict[str, Any]) -> None:
             job.emit("err" if s["estado"] == "error" else "warn", f"{s['n']}. {s['paso']}: {m}")
 
 
+async def h_decide_confirmation(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import confirmaciones
+
+    aprobar = str(p.get("decision")) == "aprobar"
+    res = await asyncio.to_thread(confirmaciones.decidir, str(p.get("workspace") or ""), str(p.get("name") or ""),
+                                  aprobar, "webui")
+    if res.get("error"):
+        raise SystemExit(res["error"])
+    job.emit("ok", f"Propuesta {res['id']} ({res['workflow']}) {res['estado']}: "
+                   + ("el LLM puede relanzar el workflow con su arreglo." if aprobar else "no se relanzará."))
+
+
+def _confirmations() -> list[dict[str, Any]]:
+    from atlasgeo_ai.tools import confirmaciones
+
+    try:
+        return confirmaciones.listing()
+    except (KeyError, OSError):
+        return []
+
+
 async def h_set_automation(job: "Job", p: dict[str, Any]) -> None:
     from atlasgeo_ai.tools import automatizacion
 
+    def on(key: str) -> bool:              # checkbox: sin marcar no viaja en el formulario
+        return str(p.get(key) or "") in ("1", "on", "true")
+
     res = await asyncio.to_thread(automatizacion.set_, str(p.get("name") or ""), str(p.get("errores") or "confirmar"),
-                                  str(p.get("vigilante") or "") in ("1", "on", "true"))
+                                  on("vigilante"), str(p.get("geoide") or ""), on("calibracion_fija"))
     if res.get("error"):
         raise SystemExit(res["error"])
+    f = res["fotogrametria"]
     job.emit("ok", f"'{res['workspace']}': errores = {res['errores']} · vigilante = "
-                   f"{'activado' if res['vigilante'] else 'desactivado'}")
+                   f"{'activado' if res['vigilante'] else 'desactivado'} · fotos: "
+                   f"{('UTM + ' + f['geoide']) if f['geoide'] else 'solo UTM'}, calibración fija "
+                   f"{'sí' if f['calibracion_fija'] else 'no'}")
 
 
 def _automation(name: str) -> dict[str, Any]:
@@ -1365,6 +1403,7 @@ HANDLERS: dict[str, Any] = {
     "remove-workflow": h_remove_workflow,
     "validate-workflow": h_validate_workflow,
     "set-automation": h_set_automation,
+    "decide-confirmation": h_decide_confirmation,
     "remove-workspace": h_remove_workspace,
     "set-active-workspace": h_set_active_workspace,
     "edit-workspace": h_edit_workspace,
@@ -1419,7 +1458,8 @@ TITLES: dict[str, str] = {
     "add-workflow": "Registrar workflow",
     "remove-workflow": "Quitar workflow",
     "validate-workflow": "Validar workflow",
-    "set-automation": "Automatización del workspace",
+    "set-automation": "Configuración del workspace",
+    "decide-confirmation": "Decisión sobre una propuesta del LLM",
     "remove-workspace": "Eliminar workspace",
     "set-active-workspace": "Activar workspace",
     "edit-workspace": "Editar workspace",
@@ -1696,6 +1736,7 @@ def state() -> dict[str, Any]:
         ],
         "biblioteca": _biblioteca_listing(),
         "workflows": _workflows_listing(),
+        "confirmaciones": _confirmations(),
         "postgis_conns": [
             {"name": k, "host": v.get("host", ""), "port": v.get("port", 5432),
              "user": v.get("user", ""), "dbname": v.get("dbname", ""),

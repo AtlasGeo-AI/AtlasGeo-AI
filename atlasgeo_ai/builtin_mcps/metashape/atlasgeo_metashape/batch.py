@@ -13,6 +13,10 @@ import os
 import time
 from typing import Any, Callable, Dict, Iterable, List, Set, Tuple
 
+# Deriva maxima de la focal autocalibrada respecto del EXIF antes de dar el bloque por degenerado (una camara real
+# se autocalibra a pocos % del EXIF; un vuelo nadir sin GCP puede llevarla a una fraccion y aplastar el DEM).
+DERIVA_FOCAL_MAX_PCT = 25.0
+
 # paso del GUI -> (necesita, produce). "superficie" = dem o malla; "raster" = dem u ortomosaico.
 RULES: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "AddPhotos": ((), ("fotos",)),
@@ -232,9 +236,50 @@ def _targets(ctx: Any, target: str) -> List[Any]:
     return [ctx.chunk()]
 
 
-def run(ctx: Any, pasos: List[Dict[str, Any]], desde: int = 1, guarda: bool = True) -> List[Dict[str, Any]]:
+def focal_drift(sensors: Iterable[Any]) -> List[Dict[str, Any]]:
+    """Focal ajustada vs la del EXIF (focal mm / pixel mm) por sensor. Sin EXIF o sin calibrar no se informa."""
+    out = []
+    for s in sensors:
+        focal, pixel = getattr(s, "focal_length", None), getattr(s, "pixel_width", None)
+        f = getattr(getattr(s, "calibration", None), "f", None)
+        if not (focal and pixel and f):
+            continue
+        exif = float(focal) / float(pixel)
+        out.append({"sensor": s.label, "f_exif_px": round(exif, 1), "f_px": round(float(f), 1),
+                    "deriva_pct": round(100.0 * (float(f) - exif) / exif, 1),
+                    "fija": bool(getattr(s, "fixed_calibration", False))})
+    return out
+
+
+def focal_collapse(sensors: Iterable[Any]) -> List[Dict[str, Any]]:
+    """Sensores autocalibrados cuya focal se alejo del EXIF mas de DERIVA_FOCAL_MAX_PCT (bloque degenerado)."""
+    return [d for d in focal_drift(sensors) if not d["fija"] and abs(d["deriva_pct"]) > DERIVA_FOCAL_MAX_PCT]
+
+
+def _collapse_error(chunk: Any, malos: List[Dict[str, Any]]) -> str:
+    d = malos[0]
+    return (f"AlignPhotos ({chunk.label}): la autocalibracion llevo la focal de {d['f_exif_px']} px (EXIF) a "
+            f"{d['f_px']} px ({d['deriva_pct']:+.0f} %): el bloque es degenerado (tipico de vuelos solo nadir sin "
+            "GCP) y el DEM saldria aplastado aunque el RMSE de camaras sea 0. No se guardo este paso. Retoma con "
+            "calibracion_fija=true (fija la calibracion del EXIF) o agrega GCP/fotos oblicuas.")
+
+
+def _prepare_align(M: Any, chunks: List[Any], params: Dict[str, Any]) -> Dict[str, Any]:
+    """calibracion_fija: fija la calibracion del EXIF antes de alinear y, si ya estaba alineado, realinea."""
+    from .ops_stages import fix_calibration
+
+    realinear = False
+    for chunk in chunks:
+        realinear |= any(getattr(c, "transform", None) is not None for c in chunk.cameras)
+        fix_calibration(M, chunk)
+    return {**params, "reset_alignment": True} if realinear else params
+
+
+def run(ctx: Any, pasos: List[Dict[str, Any]], desde: int = 1, guarda: bool = True,
+        calibracion_fija: bool = False) -> List[Dict[str, Any]]:
     """Ejecuta los pasos desde `desde` (1 = el primero). Guarda el proyecto tras cada paso para poder retomar.
-    Si un paso falla, deja `paso_fallido` (1-based) en el progreso y relanza el error."""
+    Si un paso falla, deja `paso_fallido` (1-based) en el progreso y relanza el error. Tras AlignPhotos se
+    comprueba que la autocalibracion no haya hecho derivar la focal (bloque degenerado): si paso, el paso falla."""
     M = ctx.M
     total = len(pasos)
     estado = [{"n": i + 1, "paso": s["paso"], "estado": "pendiente" if i + 1 >= desde else "omitido"}
@@ -249,8 +294,17 @@ def run(ctx: Any, pasos: List[Dict[str, Any]], desde: int = 1, guarda: bool = Tr
         estado[i]["inicio"] = time.time()
         ctx.update(force=True, pasos=estado)
         try:
-            ignored = _apply(M, ctx, _targets(ctx, step.get("target", "all")), name, step.get("params") or {},
-                             ctx.callback(name, lo, hi))
+            chunks = _targets(ctx, step.get("target", "all"))
+            params = step.get("params") or {}
+            if name == "AlignPhotos" and calibracion_fija:
+                params = _prepare_align(M, chunks, params)
+            ignored = _apply(M, ctx, chunks, name, params, ctx.callback(name, lo, hi))
+            if name == "AlignPhotos":
+                for chunk in chunks:
+                    malos = focal_collapse(chunk.sensors)
+                    if malos:
+                        estado[i]["calibracion"] = malos
+                        raise RuntimeError(_collapse_error(chunk, malos))
         except BaseException:
             estado[i]["estado"] = "error"
             ctx.data["paso_fallido"] = i + 1

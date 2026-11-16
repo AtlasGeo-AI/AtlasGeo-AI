@@ -421,19 +421,31 @@ onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta 
 ### Workflows (`workflow`)
 
 Recetas de procesamiento del usuario, **independientes** de la Biblioteca y de los workspaces: *Batch Process* de
-Metashape (`.xml`, *Workflow → Batch Process → Save*) y modelos de QGIS (`.model3`). Se registra el archivo con un
-alias; **el archivo sigue en su lugar** y se edita en su programa: si cambia, AtlasGeo vuelve a leer sus pasos y sube
-la versión. El LLM los ve con `workflow_list` / `workflow_info` y debe usarlos tal cual.
+Metashape (`.xml`, *Workflow → Batch Process → Save*), modelos de QGIS (`.model3`, Diseñador de modelos), cajas de
+herramientas de ArcGIS Pro (`.atbx` con modelos de ModelBuilder o scripts; la `.tbx` antigua se ejecuta pero no se
+leen sus pasos) y modelos de ENVI Modeler (`.model`). Se registra el archivo con un alias; **el archivo sigue en su
+lugar** y se edita en su programa: si cambia, AtlasGeo vuelve a leer sus pasos y sube la versión. El LLM los ve con
+`workflow_list` / `workflow_info` y debe usarlos tal cual.
 
 ```bash
 atlasgeo workflow add "D:\Recetas\dron_rgb.xml" --nombre "Dron RGB estandar"
+atlasgeo workflow add "D:\Recetas\clasificar.model"            # modelo de ENVI Modeler
 atlasgeo workflow list                       # programa, version, estado (ok / actualizado / no_encontrado) y pasos
-atlasgeo workflow show "Dron RGB estandar"   # pasos en orden con sus parametros
+atlasgeo workflow show "Dron RGB estandar"   # pasos en orden con sus parametros (y entradas que pide el modelo)
 atlasgeo workflow remove "Dron RGB estandar" # solo lo quita del registro: NO borra el archivo
 atlasgeo workflow validate "Dron RGB estandar"  # orden y dependencias (p. ej. textura sin malla) ANTES de ejecutar
+atlasgeo workflow validate cuencas --param DEM="D:\dem.tif"          # QGIS/ENVI: entradas obligatorias que faltan
+atlasgeo workflow validate MiCaja --herramienta Inundacion           # ArcGIS: herramienta de la caja
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx"            # job fase por fase (headless)
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --desde-paso 3   # retomar tras un error
+atlasgeo workflow run clasificar --param INPUT_RASTER="D:\s2.dat" --output-dir "D:\salidas"   # modelo de ENVI
 ```
+
+**QGIS y ArcGIS Pro** se ejecutan desde el LLM (`workflow_run`), que usa el programa conectado al gateway: QGIS con
+su complemento abierto (`qgis_run_model`) y ArcGIS Pro con su worker de arcpy (`arcgis_run_model`). ENVI corre
+también desde la CLI (`envi_run_model`): sus tareas en orden, pasando la salida de cada una a la siguiente; las
+salidas finales van a `--output-dir` (por defecto `envi_outputs` junto a la entrada). Las salidas de QGIS y ArcGIS
+deben quedar dentro de un workspace.
 
 **Ejecucion** (Metashape): cada `<job>` del Batch Process es una fase; los pasos compuestos del GUI se traducen a la
 API (*AlignPhotos* = MatchPhotos + AlignCameras; la nube densa genera antes los mapas de profundidad) y los parametros
@@ -443,21 +455,36 @@ al `.psx` el reporte PDF de Metashape (`<proyecto>_reporte_metashape.pdf`) y el 
 (`<proyecto>_reporte_atlasgeo.md/.json`: pasos, tiempos, calidad), y la corrida se registra en el cerebro enlazada a la
 ficha del workflow. El LLM usa `workflow_validate` y `workflow_run`.
 
-### Automatizacion y modo vigilante (`workspace config`, `vigilante`)
+### Configuracion del workspace: automatizacion, fotogrametria y modo vigilante (`workspace config`, `vigilante`)
 
-Cada workspace decide como actua el LLM en los procesos largos; se guarda en `<workspace>/.atlasgeo/settings.json`
-(tambien desde la WebUI: *Workspaces → Automatización*):
+Cada workspace decide como actua el LLM en los procesos largos y como se procesan sus fotos de dron; se guarda en
+`<workspace>/.atlasgeo/settings.json` (tambien desde la WebUI: boton *Configuración* de cada workspace):
 
 ```bash
 atlasgeo workspace config Prueba3                                   # ver la configuracion
 atlasgeo workspace config Prueba3 --errores resolver --vigilante on # el LLM corrige solo + vigilante activo
 atlasgeo workspace config Prueba3 --errores confirmar --vigilante off   # (por defecto)
+atlasgeo workspace config Prueba3 --geoide EGM2008                 # fotos con altura elipsoidal -> s.n.m.
+atlasgeo workspace config Prueba3 --geoide ninguno                  # solo UTM: alturas como vienen (por defecto)
+atlasgeo workspace config Prueba3 --calibracion-fija on             # vuelos solo nadir sin puntos de control
 atlasgeo vigilante f85dedd2                  # vigila un job: termina solo ante error, atasco o fin
 atlasgeo vigilante f85dedd2 --intervalo 30 --atascado-min 60
+atlasgeo vigilante --confirmacion 3fa2c1d0 --workspace Prueba3   # espera tu decision sobre una propuesta
+atlasgeo confirmacion list                   # propuestas del LLM que esperan tu decision (--workspace para filtrar)
+atlasgeo confirmacion aprobar 3fa2c1d0 --workspace Prueba3      # el LLM puede relanzar con su arreglo
+atlasgeo confirmacion rechazar 3fa2c1d0 --workspace Prueba3     # el workflow no se relanza
 ```
 
 - **`--errores resolver`**: ante un fallo el LLM corrige (max. 3 intentos) y retoma desde el paso fallido;
-  **`confirmar`**: explica el error, propone el arreglo y espera tu confirmacion.
+  **`confirmar`**: explica el error y deja su arreglo como **propuesta** (`job_confirmation`), que queda
+  `esperando_confirmacion` en `<workspace>/.atlasgeo/confirmaciones.json`. Mientras no la apruebes (WebUI:
+  *Workspaces → Confirmaciones*; CLI `confirmacion`; o diciéndoselo en el chat) `workflow_run` no relanza ese
+  workflow. El LLM espera tu decisión con el vigilante (`--confirmacion`), sin gastar tokens.
+- **Fotogrametria** (Metashape la usa por defecto al cargar fotos, alinear y en los workflows; lo pedido en el chat
+  manda): `--geoide EGM2008` = las fotos traen altura elipsoidal y los productos salen en UTM + EGM2008
+  (cualquier zona), sobre el nivel del mar; `--geoide ninguno` = solo UTM, las alturas quedan como vienen (elige
+  esto si tu dron ya guarda la altura sobre el nivel del mar: con un geoide se corregiria dos veces);
+  `--calibracion-fija on` = fija la camara del EXIF al alinear.
 - **Modo vigilante**: un script de Python (cero tokens) lee el progreso del job; las fases terminadas solo se anotan.
   Ante un error, un job atascado o el fin deja el evento en `<workspace>/.atlasgeo/eventos.jsonl`, muestra una
   notificacion de Windows y **termina**, lo que reactiva al LLM que lo dejo en segundo plano (`job_watch` le da el

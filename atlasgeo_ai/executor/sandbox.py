@@ -72,6 +72,8 @@ _ENV_BLOCKLIST = frozenset({
     "TMPDIR", "SHELL", "IFS", "BASH_ENV", "ENV", "NODE_OPTIONS",
 })
 _ENV_BLOCK_PREFIXES = ("PYTHON", "LD_", "DYLD_", "ATLASGEO_", "SANDBOX_")
+# Hilos de las librerias de algebra lineal del subproceso (ver build_safe_env).
+_BLAS_THREAD_VARS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
@@ -117,6 +119,10 @@ def build_safe_env(
             "PYTHONWARNINGS": "ignore",
         }
     )
+    # OpenBLAS/OpenMP reservan un bufer por hilo de CPU al importar numpy y scipy (~490 MB con 8 hilos), lo que
+    # agota el tope de memoria del sandbox antes de leer un dato. Con pocos hilos quedan ~120-180 MB.
+    hilos = str(max(1, _env_int("ATLASGEO_SANDBOX_THREADS", 2)))
+    env.update({var: hilos for var in _BLAS_THREAD_VARS})
     if home is not None:
         h = str(home)
         env.update(

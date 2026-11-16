@@ -84,7 +84,18 @@ def _accion(tipo: str, politica: str, data: dict[str, Any]) -> str:
     retomar = f" y retoma con workflow_run(..., desde_paso={paso})" if paso else ""
     if politica == "resolver":
         return f"Analiza el error, corrige (max. 3 intentos){retomar}; luego relanza el vigilante."
-    return f"Explica el error al usuario, propon el arreglo y ESPERA su confirmacion antes de reintentar{retomar}."
+    return ("Explica el error al usuario y deja tu arreglo con job_confirmation(accion='proponer', workflow, "
+            f"propuesta, reintento); espera su decision con el comando que te devuelve{retomar} solo si la aprueba.")
+
+
+def _record_end(job_id: str) -> None:
+    """Al terminar, el estado del job deja la corrida registrada (cerebro y ultima corrida del workflow)."""
+    try:
+        from atlasgeo_ai.builtin_mcps.metashape.session import jobs
+
+        jobs.status(job_id)
+    except Exception:  # noqa: BLE001 - registrar es una ayuda: el evento se entrega igual
+        pass
 
 
 def notify(title: str, text: str) -> None:
@@ -131,6 +142,7 @@ def watch(job: str, interval: float = DEFAULT_INTERVAL_S, stall_min: float = DEF
                 state = "stalled"
         if state in WAKE:
             tipo = WAKE[state]
+            _record_end(job_id)
             event = {"tipo": tipo, "job_id": job_id, "job_dir": str(job_dir), "workflow": data.get("workflow"),
                      "estado": state, "etapa": stage, "paso_fallido": data.get("paso_fallido"),
                      "error": data.get("error"), "politica_errores": cfg["errores"],
@@ -173,17 +185,47 @@ def pending(workspace: str, mark_seen: bool = True) -> list[dict[str, Any]]:
     return out
 
 
+def wait_decision(workspace: str, cid: str, interval: float = 5.0, max_s: float | None = None) -> dict[str, Any]:
+    """Espera (sin LLM) a que el usuario apruebe o rechace la propuesta `cid` y termina con la decision."""
+    from atlasgeo_ai.tools import confirmaciones
+
+    item = confirmaciones.wait(workspace, cid, interval, max_s)
+    if item.get("error") or item.get("sigue_esperando"):
+        return item
+    aprobada = item["estado"] == confirmaciones.APROBADA
+    accion = (f"El usuario APROBO: relanza con workflow_run(nombre='{item['workflow']}', "
+              f"**{json.dumps(item.get('reintento') or {}, ensure_ascii=False)})."
+              if aprobada else "El usuario RECHAZO la propuesta: no relances; preguntale como seguir.")
+    return {"tipo": "decision", "confirmacion": cid, "workflow": item["workflow"], "estado": item["estado"],
+            "accion": accion}
+
+
 def command(job_id: str) -> str:
     return f'"{sys.executable}" -m atlasgeo_ai.tools.vigilante {job_id}'
 
 
+def decision_command(workspace: str, cid: str) -> str:
+    return f'"{sys.executable}" -m atlasgeo_ai.tools.vigilante --confirmacion {cid} --workspace "{workspace}"'
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Vigila un job largo y termina solo ante error, atasco o fin.")
-    ap.add_argument("job", help="job_id (list_jobs) o carpeta del job")
+    ap = argparse.ArgumentParser(description="Vigila un job largo y termina solo ante error, atasco o fin; o espera "
+                                             "la decision del usuario sobre una propuesta (--confirmacion).")
+    ap.add_argument("job", nargs="?", help="job_id (list_jobs) o carpeta del job")
     ap.add_argument("--intervalo", type=float, default=DEFAULT_INTERVAL_S, help="segundos entre lecturas")
     ap.add_argument("--atascado-min", type=float, default=DEFAULT_STALL_MIN, help="minutos sin avance = atascado")
+    ap.add_argument("--confirmacion", help="id de la propuesta (job_confirmation) cuya decision se espera")
+    ap.add_argument("--workspace", help="workspace de la propuesta (con --confirmacion)")
     args = ap.parse_args(argv)
-    print(json.dumps(watch(args.job, args.intervalo, args.atascado_min), ensure_ascii=False), flush=True)
+    if args.confirmacion:
+        if not args.workspace:
+            ap.error("--confirmacion requiere --workspace")
+        result = wait_decision(args.workspace, args.confirmacion, min(args.intervalo, 5.0))
+    elif args.job:
+        result = watch(args.job, args.intervalo, args.atascado_min)
+    else:
+        ap.error("indica el job o --confirmacion")
+    print(json.dumps(result, ensure_ascii=False), flush=True)
     return 0
 
 

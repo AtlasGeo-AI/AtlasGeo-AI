@@ -1,10 +1,14 @@
 """Modulo `Metashape` SIMULADO para probar el runtime de AtlasGeo sin Agisoft (imita la API 2.x que se usa).
 
+SOLO PARA TESTS: lo carga tests/conftest.py. En produccion AtlasGeo siempre usa el Metashape real (este archivo
+no se importa fuera de tests/). No reconstruye nada: imita lo justo para probar la logica de AtlasGeo.
+
 El proyecto se guarda como JSON en el .psx para que el estado sobreviva entre procesos headless.
 Variables de entorno de control:
-  FAKE_METASHAPE_FAIL_ALIGN=1  -> deja < 3 camaras alineadas (fallo esperado)
-  FAKE_METASHAPE_SLEEP=<seg>   -> duerme dentro de matchPhotos (para probar cancelacion)
-  FAKE_METASHAPE_FAIL_TASK=<n> -> la tarea `Tasks.<n>` falla al aplicarse (workflows: paso fallido y retomar)
+  FAKE_METASHAPE_FAIL_ALIGN=1         -> deja < 3 camaras alineadas (fallo esperado)
+  FAKE_METASHAPE_SLEEP=<seg>          -> duerme dentro de matchPhotos (para probar cancelacion)
+  FAKE_METASHAPE_FAIL_TASK=<n>        -> la tarea `Tasks.<n>` falla al aplicarse (workflows: paso fallido y retomar)
+  FAKE_METASHAPE_FOCAL_DRIFT=<frac>   -> la autocalibracion deja la focal en EXIF*(1+frac) (bloque degenerado)
 """
 import csv
 import json
@@ -43,6 +47,9 @@ class CoordinateSystem:
     def __init__(self, wkt=""):
         self.name = wkt
         self.authority = wkt
+        code = wkt.rsplit(":", 1)[-1]
+        utm = code.isdigit() and (32601 <= int(code) <= 32660 or 32701 <= int(code) <= 32760)
+        self.wkt = f'PROJCS["WGS 84 / UTM ({wkt})"]' if utm else f'GEOGCS["{wkt}"]'
 
     def project(self, v):
         return v
@@ -84,12 +91,21 @@ class _Marker:
         self.position = None
 
 
+class Calibration:
+    def __init__(self):
+        self.width = self.height = 0
+        self.f = self.cx = self.cy = 0.0
+
+
 class _Sensor:
     def __init__(self, bands):
         self.label = "sensor"
         self.bands = bands
         self.width, self.height = 100, 100
         self.normalize_to_float = False
+        self.focal_length, self.pixel_width = 8.8, 0.0024     # EXIF: mm y mm/pixel
+        self.calibration = self.user_calib = None
+        self.fixed_calibration = False
 
 
 class _Product:
@@ -151,7 +167,7 @@ class Chunk:
         self.cameras = [_Camera(p) for p in filenames]
         for cam in self.cameras:                      # GPS del EXIF: lon/lat en el CRS del chunk (WGS84)
             cam.reference.location = Vector([-75.37, -10.61, 3445.0])
-        self.crs = self.crs or CoordinateSystem("EPSG::4326")
+        self.crs = CoordinateSystem("EPSG::4326")     # como Metashape 2.2.1: el EXIF pisa el CRS del chunk
         self.sensors = [_Sensor(["Blue", "Green", "Red", "RedEdge", "NIR"] if filegroups else ["R", "G", "B"])]
         _p(progress)
 
@@ -160,10 +176,18 @@ class Chunk:
         _p(progress)
 
     def alignCameras(self, progress=None, **kw):
+        self.align_kwargs = kw
         keep = 1 if os.environ.get("FAKE_METASHAPE_FAIL_ALIGN") else len(self.cameras)
         for i, c in enumerate(self.cameras):
             c.transform = 1 if i < keep else None
         self.tie_points = _TiePoints(100)
+        deriva = float(os.environ.get("FAKE_METASHAPE_FOCAL_DRIFT", "0") or 0)   # autocalibracion degenerada
+        for s in self.sensors:
+            if s.fixed_calibration and s.user_calib is not None:
+                s.calibration = s.user_calib
+            else:
+                s.calibration = Calibration()
+                s.calibration.f = s.focal_length / s.pixel_width * (1 + deriva)
         _p(progress)
 
     def optimizeCameras(self, progress=None, **kw):

@@ -194,8 +194,25 @@ def test_gcp_con_puntos_de_chequeo_y_calidad(perfil):
     roles = {m["label"]: m["role"] for m in res["markers"]}
     assert roles == {"GCP1": "control", "GCP2": "control", "CHK1": "check"}, res
     assert "NOESTA" in res["warning"]
+    assert res["sin_ubicar"] == ["GCP1", "GCP2", "CHK1"] and res["next_step"].startswith("DETENTE")
     q = gcp.quality_impl(str(psx), None, "headless")
     assert q["cameras"] == 0 and "note" in q, q
+
+
+def test_optimize_avisa_gcp_sin_ubicar(fake_metashape):
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import ops_stages
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.context import Context
+
+    doc = fake_metashape.Document()
+    ch = doc.addChunk()
+    ctx = Context(fake_metashape, doc, live=False)
+    assert "aviso" not in ops_stages.st_optimize(ctx, ch, {}, lambda pct: None)       # sin GCP: nada que avisar
+    ch.markers = [fake_metashape._Marker("GCP1", [1, 2, 3]),
+                  fake_metashape._Marker("CHK1", [4, 5, 6], enabled=False)]           # el de chequeo no cuenta
+    out = ops_stages.st_optimize(ctx, ch, {}, lambda pct: None)
+    assert "['GCP1']" in out["aviso"]
+    ch.markers[0].projections["foto1"] = (10, 10)
+    assert "aviso" not in ops_stages.st_optimize(ctx, ch, {}, lambda pct: None)
 
 
 def test_parametros_de_las_tools_no_tapan_los_modulos_del_servidor():
