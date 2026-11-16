@@ -33,7 +33,7 @@ def _same(a: str, b: str) -> bool:
     return bool(a) and bool(b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
-def prepare_document(M: Any, doc: Any, req: Dict[str, Any], live: bool) -> None:
+def prepare_document(doc: Any, req: Dict[str, Any], live: bool) -> None:
     """Abre `project` en `doc` si hace falta. En vivo nunca cambia el proyecto de tu ventana por su cuenta."""
     entry = OPS[req["op"]]
     project = req.get("project") or ""
@@ -57,7 +57,7 @@ def run(M: Any, doc: Any, req: Dict[str, Any], live: bool, **ctx_kw: Any) -> Dic
         return {"ok": False, "error": f"Operacion desconocida '{name}'. Validas: {sorted(OPS)}"}
     ctx = Context(M, doc, live, chunk_sel=req.get("chunk"), job_dir=req.get("job_dir"), **ctx_kw)
     try:
-        prepare_document(M, doc, req, live)
+        prepare_document(doc, req, live)
         result = OPS[name].fn(ctx, dict(req.get("params") or {}))
         if OPS[name].writes and not OPS[name].opens and ctx.dirty:
             ctx.save()

@@ -7,14 +7,13 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch
-from atlasgeo_ai.builtin_mcps.metashape.ops.common import job_root, where, workspace_fotogrametria
+from atlasgeo_ai.builtin_mcps.metashape.ops.common import TIMEOUT_INFO_S, job_root, where, workspace_fotogrametria
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs, manager
+from atlasgeo_ai.tools import workflows
 
 
 def _resolve(workflow: str) -> dict[str, Any]:
     """Alias registrado (Workflows) o ruta a un .xml de Batch Process."""
-    from atlasgeo_ai.tools import workflows
-
     data = workflows.steps(workflow)
     if not data.get("error"):
         if data["software"] != "metashape":
@@ -30,7 +29,7 @@ def _resolve(workflow: str) -> dict[str, Any]:
 
 
 def _project_state(project: str | None, chunk: Any, dest: str) -> tuple[set[str], str | None]:
-    info = manager.call("project_info", {}, project=project, chunk=chunk, target=dest, timeout=180)
+    info = manager.call("project_info", {}, project=project, chunk=chunk, target=dest, timeout=TIMEOUT_INFO_S)
     if "error" in info:
         return set(), info["error"]
     chunks = info.get("chunks") or []

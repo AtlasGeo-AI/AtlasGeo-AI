@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch, dispatch
+from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch, calibration, crs, dispatch
 from atlasgeo_ai.builtin_mcps.metashape.ops import processing, project, workflow
 from atlasgeo_ai.builtin_mcps.metashape.tests.conftest import wait_job
 from atlasgeo_ai.tools import automatizacion, config_store, resources, vigilante, workflows
@@ -146,15 +146,24 @@ def test_deriva_de_focal():
     class Sensor:
         label, focal_length, pixel_width, calibration, fixed_calibration = "cam", 13.2, 0.0066, Cal(), False
 
-    d = batch.focal_drift([Sensor()])[0]
+    d = calibration.focal_drift([Sensor()])[0]
     assert d["f_exif_px"] == 2000.0 and d["deriva_pct"] == -95.5
-    assert batch.focal_collapse([Sensor()])
+    assert calibration.focal_collapse([Sensor()])
     Sensor.fixed_calibration = True
-    assert not batch.focal_collapse([Sensor()])
+    assert not calibration.focal_collapse([Sensor()])
     Cal.f, Sensor.fixed_calibration = 2080.0, False
-    assert not batch.focal_collapse([Sensor()])            # 4 % es una autocalibracion normal
+    assert not calibration.focal_collapse([Sensor()])            # 4 % es una autocalibracion normal
     Sensor.calibration = None
-    assert batch.focal_drift([Sensor()]) == []
+    assert calibration.focal_drift([Sensor()]) == []
+
+
+def test_proyeccion_vacia_del_xml_usa_la_del_chunk():
+    """El GUI guarda <projection/> vacio cuando el DEM/orto van en el sistema del chunk: hay que usar la del chunk
+    (con su altura, p. ej. UTM + EGM2008), no dejar el producto solo con el CRS horizontal."""
+    assert not batch.uses_own_projection({})
+    assert not batch.uses_own_projection({"projection": ""})
+    assert not batch.uses_own_projection({"projection": {"surface": "0"}})
+    assert batch.uses_own_projection({"projection": {"crs": "EPSG::32718", "surface": "0"}})
 
 
 def test_no_lanza_un_workflow_que_fallaria(receta, tmp_path):
@@ -463,16 +472,15 @@ def test_add_photos_conserva_o_fija_el_utm(fake_metashape, tmp_path):
 
     ch = doc.addChunk()                                         # sin nada: queda en WGS84 y se avisa
     out = ops_stages.st_add_photos(ctx, ch, {"photos": fotos}, lambda pct: None)
-    assert "grados" in out["aviso_crs"] and not ops_stages.is_projected(ch.crs)
+    assert "grados" in out["aviso_crs"] and not crs.is_projected(ch.crs)
 
 
 def test_add_photos_y_process_photos_toman_el_utm_del_workspace(env, monkeypatch):
     from atlasgeo_ai.builtin_mcps.metashape.ops import common
-    from atlasgeo_ai.gateway import pathguard
     from atlasgeo_ai.tools.config_store import AtlasConfig
 
     tmp, photos = env
-    monkeypatch.setattr(pathguard, "workspace_containing", lambda p: "Obra" if str(tmp) in str(p) else None)
+    monkeypatch.setattr(common, "workspace_containing", lambda p: "Obra" if str(tmp) in str(p) else None)
     monkeypatch.setattr(AtlasConfig, "list_workspaces", lambda self: {"Obra": {"epsg": "32718"}})
     assert common.workspace_epsg(None, str(photos)) == 32718
     assert common.workspace_epsg("D:/otro/sitio.psx") is None
@@ -492,7 +500,7 @@ def test_add_photos_y_process_photos_toman_el_utm_del_workspace(env, monkeypatch
 
 
 def test_plan_crs_no_aplica_el_geoide_dos_veces():
-    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.ops_stages import plan_crs
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.crs import plan_crs
 
     assert plan_crs('GEOGCS["WGS 84"]', 32717, None) == {"destino": "EPSG::32717", "origen": None, "aviso": None}
     eli = plan_crs('GEOGCS["WGS 84"]', 32618, "EGM2008", "elipsoidal")      # cualquier zona, altura elipsoidal
@@ -523,5 +531,5 @@ def test_calibracion_fija_desde_el_exif_y_realinea(fake_metashape, tmp_path):
     assert ch.align_kwargs.get("reset_alignment") is True                 # ya alineado: realinea
     sensor.focal_length = sensor.calibration = None
     with pytest.raises(OpError, match="focal"):
-        ops_stages.fix_calibration(fake_metashape, ch)
+        calibration.fix_calibration(fake_metashape, ch)
     assert ops_stages.st_align(ctx, ch, {}, lambda pct: None).get("calibracion_fija") is None

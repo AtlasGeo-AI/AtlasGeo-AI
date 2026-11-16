@@ -18,6 +18,7 @@ from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import write_json
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless, manager
 from atlasgeo_ai.paths import metashape_dir
+from atlasgeo_ai.tools import workflows
 
 log = get_logger("metashape-mcp", server_name="metashape")
 
@@ -131,9 +132,7 @@ def status(job_id: str) -> dict[str, Any]:
 
 
 def _record_workflow_run(job_id: str, workflow: str, status: dict[str, Any]) -> None:
-    """F4: la corrida terminada queda en el cerebro enlazada a la ficha del workflow (una sola vez)."""
-    from atlasgeo_ai.tools import workflows
-
+    """La corrida terminada queda en el cerebro enlazada a la ficha del workflow (una sola vez)."""
     if workflows.record_run(workflow, status) is None:
         return
     idx = load_index()

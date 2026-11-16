@@ -5,13 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.ops_stages import (
-    ALTURAS_FOTOS,
-    EXPORT_NAMES,
-    GEOIDES,
-    PIPELINE_PRODUCTS,
-    STAGES,
-)
+from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.crs import ALTURAS_FOTOS, GEOIDES
+from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.ops_stages import EXPORT_NAMES, PIPELINE_PRODUCTS, STAGES
 from atlasgeo_ai.builtin_mcps.metashape.ops.common import (
     QUALITIES,
     job_root,

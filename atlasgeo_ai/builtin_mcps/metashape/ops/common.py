@@ -6,8 +6,18 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs, manager
+from atlasgeo_ai.gateway.pathguard import workspace_containing
+from atlasgeo_ai.paths import metashape_dir
+from atlasgeo_ai.tools import automatizacion
+from atlasgeo_ai.tools.config_store import AtlasConfig
 
 QUALITIES = ("low", "medium", "high", "ultra")
+
+# Tiempos maximos (s) de las llamadas sincronas a Metashape; lo largo (etapas, exportaciones) va como job.
+TIMEOUT_VENTANA_S = 60      # leer el proyecto abierto en tu ventana
+TIMEOUT_CORTO_S = 120       # comprobar Metashape, crear un proyecto
+TIMEOUT_INFO_S = 180        # resumen del proyecto (puede abrir un headless)
+TIMEOUT_LARGO_S = 600       # abrir un proyecto, calcular la calidad
 
 
 def where(target: str, project: str | None, needs_project: bool = True) -> tuple[str | None, dict[str, Any] | None]:
@@ -30,9 +40,6 @@ def workspace_epsg(*paths: str | None) -> int | None:
 
     Las fotos de dron traen el GPS en WGS84 geografico y Metashape pasa el chunk a ese CRS al cargarlas: sin un
     CRS proyectado el DEM y el ortomosaico salen en grados."""
-    from atlasgeo_ai.gateway.pathguard import workspace_containing
-    from atlasgeo_ai.tools.config_store import AtlasConfig
-
     for path in paths:
         name = workspace_containing(path) if path else None
         if not name:
@@ -50,8 +57,6 @@ def workspace_epsg(*paths: str | None) -> int | None:
 def workspace_fotogrametria(*paths: str | None) -> dict[str, Any]:
     """Configuracion de fotogrametria del workspace que contiene alguna de las rutas (altura de las fotos del dron,
     geoide, calibracion fija); los valores por defecto si no esta en un workspace. Lo pedido en el chat manda."""
-    from atlasgeo_ai.tools import automatizacion
-
     for path in paths:
         if not path:
             continue
@@ -68,12 +73,10 @@ def job_root(project: str | None, dest: str | None = None) -> Path:
     """Carpeta donde va `_atlasgeo_jobs/<id>/`: junto al .psx del pedido o, en tu ventana, junto al .psx abierto.
 
     Solo si tu proyecto aun no esta guardado (o la ventana esta ocupada con otro job) se usa el perfil."""
-    from atlasgeo_ai.paths import metashape_dir
-
     if project:
         return Path(project).resolve().parent
     if dest == "live" and not jobs.busy_live_job():
-        opened = manager.call("project_info", target="live", timeout=60).get("project")
+        opened = manager.call("project_info", target="live", timeout=TIMEOUT_VENTANA_S).get("project")
         if opened:
             return Path(opened).resolve().parent
     return metashape_dir()

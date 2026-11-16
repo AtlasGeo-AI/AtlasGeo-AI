@@ -12,6 +12,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
+from atlasgeo_ai.builtin_mcps.metashape.session import manager
 from atlasgeo_ai.paths import metashape_dir
 
 _LOCK = threading.Lock()
@@ -34,8 +35,6 @@ def _exe_stamp() -> str | None:
 
 def load(refresh: bool = False) -> dict[str, Any]:
     """Catalogo {"version", "entries"} (lo genera si falta, si se pide o si Metashape cambio) o {"error"}."""
-    from atlasgeo_ai.builtin_mcps.metashape.session import manager
-
     with _LOCK:
         stamp = _exe_stamp()
         if not refresh and _CACHE.get("stamp") == stamp and _CACHE.get("entries"):

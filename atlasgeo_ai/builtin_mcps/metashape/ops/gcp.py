@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.metashape.ops.common import job_root, where
+from atlasgeo_ai.builtin_mcps.metashape.ops.common import TIMEOUT_LARGO_S, job_root, where
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs, manager
 
 
@@ -33,4 +33,4 @@ def quality_impl(project: str | None, chunk: Any, target: str) -> dict[str, Any]
     dest, err = where(target, project)
     if err:
         return err
-    return manager.call("quality", {}, project=project, chunk=chunk, target=dest, timeout=600)
+    return manager.call("quality", {}, project=project, chunk=chunk, target=dest, timeout=TIMEOUT_LARGO_S)

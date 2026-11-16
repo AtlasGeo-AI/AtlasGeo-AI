@@ -36,7 +36,8 @@ def run_batch(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _report(ctx: Context, p: Dict[str, Any], project: str, estado: list, inicio: float) -> Dict[str, Any]:
-    """F4: PDF de Metashape (si hay camaras alineadas) + resumen de AtlasGeo. Un fallo aqui no tumba el workflow."""
+    """PDF de Metashape (si hay camaras alineadas) y resumen de AtlasGeo. Si el reporte falla, el workflow no se
+    marca como fallido."""
     paths = batch.summary_paths(project)
     out: Dict[str, Any] = {}
     ctx.stage("Reporte", 99.0, "generando reporte")

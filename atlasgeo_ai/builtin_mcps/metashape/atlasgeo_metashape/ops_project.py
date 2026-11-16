@@ -7,6 +7,7 @@ from typing import Any, Dict
 
 from .context import Context, OpError
 from .dispatch import op
+from .ops_multispectral import band_names
 from .serialize import resolve_value, to_json
 
 RASTER_TYPES = {"orthomosaic": "OrthomosaicData", "dem": "ElevationData"}
@@ -77,8 +78,6 @@ def chunk_summary(ch: Any, detail: bool = False) -> Dict[str, Any]:
         out["markers_detail"] = [{"label": m.label, "enabled": m.reference.enabled,
                                   "location": to_json(m.reference.location), "projections": projection_count(m)}
                                  for m in ch.markers]
-        from .ops_multispectral import band_names
-
         out["bands"] = [{"formula_name": f"B{i + 1}", "band": b} for i, b in enumerate(band_names(ch))]
         rt = getattr(ch, "raster_transform", None)
         if rt is not None:

@@ -11,10 +11,13 @@ import os
 import re
 from typing import Any, Callable, Dict, List, Tuple
 
+from .calibration import fix_calibration
 from .context import Context, OpError
+from .crs import is_projected, plan_crs, set_chunk_crs, wkt
 from .dispatch import op
+from .helpers import call_api, export_target, user_options
+from .ops_multispectral import calibrate
 from .ops_project import projection_count
-from .serialize import resolve_value
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".tif", ".tiff", ".dng")
 MATCH_DOWNSCALE = {"low": 4, "medium": 2, "high": 1, "ultra": 1}
@@ -29,16 +32,6 @@ def _pick(M: Any, *names: str) -> Any:
         if hasattr(M, n):
             return getattr(M, n)
     raise OpError(f"Esta version de Metashape no expone ninguno de {names}.")
-
-
-def user_options(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
-    return resolve_value(ctx.M, p.get("options") or {})
-
-
-def call_api(fn: Callable, defaults: Dict[str, Any], options: Dict[str, Any], progress: Callable) -> Any:
-    kwargs = dict(defaults)
-    kwargs.update(options)
-    return fn(progress=progress, **kwargs)
 
 
 def _quality(p: Dict[str, Any]) -> str:
@@ -95,7 +88,7 @@ def st_add_photos(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -> Dic
             set_chunk_crs(ctx.M, ch, previo)
             out["crs_restaurado"] = True
     elif utm:
-        plan = plan_crs(_wkt(ch.crs), int(utm), p.get("geoide"), p.get("altura_fotos") or "auto")
+        plan = plan_crs(wkt(ch.crs), int(utm), p.get("geoide"), p.get("altura_fotos") or "auto")
         origen = ctx.M.CoordinateSystem(plan["origen"]) if plan["origen"] else None
         set_chunk_crs(ctx.M, ch, ctx.M.CoordinateSystem(plan["destino"]), origen)
         if plan["aviso"]:
@@ -107,89 +100,6 @@ def st_add_photos(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -> Dic
         out["aviso_crs"] = ("El chunk quedo en un CRS geografico o local: el DEM y el ortomosaico saldrian en grados. "
                             "Indica crs_epsg (UTM de la zona) o registra la zona UTM del workspace.")
     return out
-
-
-# Codigos EPSG de altura sobre el nivel del mar (geoide) que se combinan con el UTM: "EPSG::<utm>+<vertical>".
-GEOIDES = {"EGM2008": 3855, "EGM96": 5773}
-ALTURAS_FOTOS = ("auto", "elipsoidal", "nivel_mar")
-
-
-def _wkt(crs: Any) -> str:
-    return str(getattr(crs, "wkt", "") or getattr(crs, "name", "") or "").lstrip().upper()
-
-
-def is_projected(crs: Any) -> bool:
-    """CRS proyectado (UTM...) o compuesto con uno proyectado (p. ej. UTM + EGM2008); no geografico ni local."""
-    wkt = _wkt(crs)
-    return wkt.startswith(("PROJCS", "COMPD_CS", "PROJCRS", "COMPOUNDCRS")) or "UTM ZONE" in wkt
-
-
-def plan_crs(wkt_fotos: str, utm: int, geoide: str | None, altura_fotos: str = "auto") -> Dict[str, Any]:
-    """CRS destino del chunk y CRS en que vienen las alturas de las fotos, sin corregir el geoide dos veces.
-
-    El GPS del EXIF siempre es WGS84 geografico; la ALTURA puede ser elipsoidal o sobre el nivel del mar segun el
-    dron. Con `geoide` solo se combina con el UTM si se sabe de que tipo es: `altura_fotos` explicita, o el CRS que
-    Metashape asigno al leer las fotos ya trae la altura (compuesto). Si no se sabe ('auto' y CRS sin altura), se
-    aplica solo el UTM y se avisa: corregir una altura que ya estaba sobre el nivel del mar la hunde ~20-40 m."""
-    if altura_fotos not in ALTURAS_FOTOS:
-        raise OpError(f"altura_fotos debe ser una de {ALTURAS_FOTOS}.")
-    if not geoide:
-        return {"destino": f"EPSG::{utm}", "origen": None, "aviso": None}
-    clave = str(geoide).upper().replace(" ", "")
-    if clave not in GEOIDES:
-        raise OpError(f"geoide debe ser uno de {list(GEOIDES)}.")
-    destino = f"EPSG::{utm}+{GEOIDES[clave]}"
-    if altura_fotos == "elipsoidal":
-        return {"destino": destino, "origen": "EPSG::4326", "aviso": None}
-    if altura_fotos == "nivel_mar":
-        return {"destino": destino, "origen": f"EPSG::4326+{GEOIDES['EGM96']}", "aviso": None}
-    if wkt_fotos.startswith(("COMPD_CS", "COMPOUNDCRS")):
-        return {"destino": destino, "origen": None, "aviso": None}
-    return {"destino": f"EPSG::{utm}", "origen": None,
-            "aviso": (f"No se sabe si la altura de las fotos es elipsoidal o sobre el nivel del mar: se aplico solo el "
-                      f"UTM (sin {clave}) para no corregirla dos veces. Revisa la altura del EXIF (exiftool) y, si es "
-                      f"elipsoidal, repite con altura_fotos='elipsoidal'; si ya es sobre el nivel del mar, con "
-                      f"altura_fotos='nivel_mar'.")}
-
-
-def set_chunk_crs(M: Any, ch: Any, new: Any, origen: Any = None) -> None:
-    """Cambia el CRS del chunk TRANSFORMANDO antes las referencias de las camaras (GPS del EXIF en WGS84).
-
-    Las referencias se guardan en el CRS del chunk: asignar `chunk.crs` sin transformarlas hace que lat/lon se
-    lean como metros y el bloque colapsa (DEM plano a la altura de vuelo, coordenadas en 'grados'). `origen`:
-    CRS en que estan de verdad las referencias, si no es el que Metashape le puso al chunk (p. ej. alturas sobre
-    el nivel del mar en un chunk marcado como WGS84 elipsoidal)."""
-    old = origen or ch.crs
-    if old is not None and getattr(ch, "camera_crs", None) is None:
-        for cam in ch.cameras:
-            loc = cam.reference.location
-            if loc is not None:
-                cam.reference.location = M.CoordinateSystem.transform(loc, old, new)
-    ch.crs = new
-
-
-def fix_calibration(M: Any, ch: Any) -> List[str]:
-    """Fija la calibracion de cada camara (sin autocalibracion) partiendo de la focal y el pixel del EXIF.
-
-    Metashape autocalibra por defecto (`fixed_calibration=False`): en vuelos solo nadir con poco relieve la focal
-    y la altura del bloque se compensan entre si y la focal deriva (DEM desplazado en altura). Con la calibracion
-    del EXIF fija ese grado de libertad desaparece. Sin EXIF se usa la calibracion que ya tenga la camara."""
-    fixed = []
-    for sensor in ch.sensors:
-        focal, pixel = getattr(sensor, "focal_length", None), getattr(sensor, "pixel_width", None)
-        if focal and pixel:
-            cal = M.Calibration()
-            cal.width, cal.height = sensor.width, sensor.height
-            cal.f = float(focal) / float(pixel)
-        elif getattr(getattr(sensor, "calibration", None), "f", None):
-            cal = sensor.calibration
-        else:
-            raise OpError(f"La cámara '{sensor.label}' no tiene focal ni tamaño de píxel en el EXIF ni una "
-                          "calibración previa: indícalos en Metashape (Herramientas > Calibración de cámara).")
-        sensor.user_calib = cal
-        sensor.fixed_calibration = True
-        fixed.append(sensor.label)
-    return fixed
 
 
 def st_align(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -> Dict[str, Any]:
@@ -251,7 +161,7 @@ def st_point_cloud(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -> Di
     if getattr(ch, "depth_maps", None) is None:   # mapas de profundidad = primera mitad del avance de la etapa
         st_depth_maps(ctx, ch, {"quality": p.get("quality", "medium")}, _half(cb, 0))
         build_cb = _half(cb, 50)
-    build = getattr(ch, "buildPointCloud", None) or getattr(ch, "buildDenseCloud")
+    build = getattr(ch, "buildPointCloud", None) or ch.buildDenseCloud
     call_api(build, {}, user_options(ctx, p), build_cb)
     cloud = _cloud(ch)
     return {"point_count": getattr(cloud, "point_count", None)}
@@ -317,16 +227,6 @@ def st_classify_ground(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -
     return {"classified": True}
 
 
-def export_target(p: Dict[str, Any]) -> str:
-    path = p.get("path") or ""
-    if not path:
-        raise OpError("Falta path de salida.")
-    if os.path.exists(path) and not p.get("overwrite"):
-        raise OpError(f"Ya existe {path}. Usa overwrite=true u otra ruta (no se sobrescriben productos).")
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    return path
-
-
 def st_export(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -> Dict[str, Any]:
     M = ctx.M
     product = p.get("product")
@@ -343,7 +243,7 @@ def st_export(ctx: Context, ch: Any, p: Dict[str, Any], cb: Callable) -> Dict[st
         src = M.ElevationData if product == "dem" else M.OrthomosaicData
         call_api(ch.exportRaster, {"path": path, "source_data": src, **chunk_projection(M, ch)}, opts, cb)
     elif product == "point_cloud":
-        exporter = getattr(ch, "exportPointCloud", None) or getattr(ch, "exportPoints")
+        exporter = getattr(ch, "exportPointCloud", None) or ch.exportPoints
         call_api(exporter, {"path": path, "source_data": cloud_source(M)}, opts, cb)
     elif product == "model":
         call_api(ch.exportModel, {"path": path}, opts, cb)
@@ -405,7 +305,6 @@ def pipeline(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
                                          "multispectral": p.get("multispectral")}),
     ]
     if p.get("multispectral"):
-        from .ops_multispectral import calibrate
         steps.append(("Calibrar reflectancia", calibrate,
                       {"use_panels": True, "use_sun_sensor": bool(p.get("use_sun_sensor"))}))
     steps += [("Alinear cámaras", st_align, {**q, "calibracion_fija": bool(p.get("calibracion_fija"))}),

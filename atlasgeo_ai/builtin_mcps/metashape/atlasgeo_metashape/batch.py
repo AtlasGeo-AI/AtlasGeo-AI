@@ -13,9 +13,7 @@ import os
 import time
 from typing import Any, Callable, Dict, Iterable, List, Set, Tuple
 
-# Deriva maxima de la focal autocalibrada respecto del EXIF antes de dar el bloque por degenerado (una camara real
-# se autocalibra a pocos % del EXIF; un vuelo nadir sin GCP puede llevarla a una fraccion y aplastar el DEM).
-DERIVA_FOCAL_MAX_PCT = 25.0
+from .calibration import fix_calibration, focal_collapse
 
 # paso del GUI -> (necesita, produce). "superficie" = dem o malla; "raster" = dem u ortomosaico.
 RULES: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
@@ -174,6 +172,13 @@ def _make_task(M: Any, name: str, params: Dict[str, Any]) -> Tuple[Any, Set[str]
     return task, used
 
 
+def uses_own_projection(params: Dict[str, Any]) -> bool:
+    """True si el paso del .xml define su propia proyeccion. Vacia (`<projection/>` o `""`, lo que guarda el GUI
+    con "el sistema del chunk") no cuenta: se usa la del chunk, incluida su altura (p. ej. UTM + EGM2008)."""
+    proj = params.get("projection")
+    return bool(proj.get("crs")) if isinstance(proj, dict) else bool(str(proj or "").strip())
+
+
 def _chunk_projection(M: Any, chunk: Any) -> Any:
     if chunk.crs is None:
         return None
@@ -214,7 +219,7 @@ def _apply(M: Any, ctx: Any, chunks: List[Any], name: str, params: Dict[str, Any
         for api_name, api_params in expand(M, chunk, name, params):
             task, known = _make_task(M, api_name, api_params)
             used |= known
-            if api_name in ("BuildDem", "BuildOrthomosaic") and "projection" not in params:
+            if api_name in ("BuildDem", "BuildOrthomosaic") and not uses_own_projection(params):
                 proj = _chunk_projection(M, chunk)
                 if proj is not None:
                     task.projection = proj
@@ -236,26 +241,6 @@ def _targets(ctx: Any, target: str) -> List[Any]:
     return [ctx.chunk()]
 
 
-def focal_drift(sensors: Iterable[Any]) -> List[Dict[str, Any]]:
-    """Focal ajustada vs la del EXIF (focal mm / pixel mm) por sensor. Sin EXIF o sin calibrar no se informa."""
-    out = []
-    for s in sensors:
-        focal, pixel = getattr(s, "focal_length", None), getattr(s, "pixel_width", None)
-        f = getattr(getattr(s, "calibration", None), "f", None)
-        if not (focal and pixel and f):
-            continue
-        exif = float(focal) / float(pixel)
-        out.append({"sensor": s.label, "f_exif_px": round(exif, 1), "f_px": round(float(f), 1),
-                    "deriva_pct": round(100.0 * (float(f) - exif) / exif, 1),
-                    "fija": bool(getattr(s, "fixed_calibration", False))})
-    return out
-
-
-def focal_collapse(sensors: Iterable[Any]) -> List[Dict[str, Any]]:
-    """Sensores autocalibrados cuya focal se alejo del EXIF mas de DERIVA_FOCAL_MAX_PCT (bloque degenerado)."""
-    return [d for d in focal_drift(sensors) if not d["fija"] and abs(d["deriva_pct"]) > DERIVA_FOCAL_MAX_PCT]
-
-
 def _collapse_error(chunk: Any, malos: List[Dict[str, Any]]) -> str:
     d = malos[0]
     return (f"AlignPhotos ({chunk.label}): la autocalibracion llevo la focal de {d['f_exif_px']} px (EXIF) a "
@@ -266,8 +251,6 @@ def _collapse_error(chunk: Any, malos: List[Dict[str, Any]]) -> str:
 
 def _prepare_align(M: Any, chunks: List[Any], params: Dict[str, Any]) -> Dict[str, Any]:
     """calibracion_fija: fija la calibracion del EXIF antes de alinear y, si ya estaba alineado, realinea."""
-    from .ops_stages import fix_calibration
-
     realinear = False
     for chunk in chunks:
         realinear |= any(getattr(c, "transform", None) is not None for c in chunk.cameras)

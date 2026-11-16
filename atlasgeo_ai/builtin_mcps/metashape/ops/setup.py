@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.core import install
+from atlasgeo_ai.builtin_mcps.metashape.ops.common import TIMEOUT_CORTO_S
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, manager
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".dng"}
@@ -24,7 +25,7 @@ def check_impl() -> dict[str, Any]:
     if exe is None and py is None:
         return {**info, "available": False, "error": install.SETUP_HELP}
     res = manager.call("check", target="live" if info["session_mode"] != manager.MODE_NONE else "headless",
-                       timeout=120)
+                       timeout=TIMEOUT_CORTO_S)
     if "error" in res:
         return {**info, "available": False, "error": res["error"]}
     return {**info, **res}
