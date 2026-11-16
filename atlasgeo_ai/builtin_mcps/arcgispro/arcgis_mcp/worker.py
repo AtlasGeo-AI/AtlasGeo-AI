@@ -840,6 +840,34 @@ def curated_add_layers_to_project(arcpy_module: Any, params: dict) -> Any:
     return {"project": project_path, "created_project": created, "map": target.name, "added": added, "errors": errors}
 
 
+_MODEL_ALIAS = "atlaswf"     # alias propio al importar la caja: no choca con los toolboxes de arcpy
+
+
+def curated_run_toolbox_tool(arcpy_module: Any, params: dict) -> dict:
+    """Ejecuta una herramienta (modelo de ModelBuilder o script) de una caja .atbx/.tbx del usuario TAL CUAL:
+    ``arcpy.ImportToolbox(caja, alias)`` y ``<alias>.<herramienta>(**params)``. El servidor ya valido las rutas."""
+    toolbox = str(params.get("toolbox") or "")
+    tool = validate_identifier(params.get("tool"), "tool")
+    if not toolbox.lower().endswith((".atbx", ".tbx")):
+        raise ArcpyDispatchError(f"No es una caja de herramientas (.atbx/.tbx): {toolbox!r}")
+    try:
+        module = arcpy_module.ImportToolbox(toolbox, _MODEL_ALIAS)
+    except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+        raise ArcpyExecutionError(f"ArcGIS Pro no pudo importar la caja {toolbox}: {exc}") from exc
+    fn = getattr(module, tool, None) or getattr(arcpy_module, f"{tool}_{_MODEL_ALIAS}", None)
+    if fn is None or not callable(fn):
+        names = sorted(n for n in dir(module) if not n.startswith("_")) if module is not None else []
+        raise ArcpyDispatchError(f"La caja no tiene la herramienta '{tool}'. Tiene: {names}")
+    try:
+        result = fn(**dict(params.get("params") or {}))
+    except TypeError as exc:
+        raise ArcpyDispatchError(f"Parametros invalidos para {tool}: {exc}") from exc
+    except Exception as exc:  # noqa: BLE001
+        detail = _gp_messages(arcpy_module, 2)
+        raise ArcpyExecutionError(f"{tool} fallo: {exc}" + (f" | GetMessages(2): {detail}" if detail else "")) from exc
+    return {"tool": tool, "toolbox": toolbox, "result": coerce_result(result), "messages": _gp_messages(arcpy_module)}
+
+
 _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "ping": ping,
     "list_toolbox_members": list_toolbox_members,
@@ -859,6 +887,7 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "curated:repair_data_sources": curated_repair_data_sources,
     "curated:define_raster_projection": curated_define_raster_projection,
     "curated:georeference_raster": curated_georeference_raster,
+    "curated:run_toolbox_tool": curated_run_toolbox_tool,
 }
 
 

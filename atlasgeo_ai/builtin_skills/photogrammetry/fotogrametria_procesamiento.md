@@ -66,7 +66,14 @@ Si hay **menos de unas decenas de fotos** o poco traslape, **avisa** de que la r
 Motor y parámetros, número de fotos reconstruidas, tiempo, productos con CRS y resolución, calidad medida con puntos de chequeo, problemas y rutas de salida.
 
 ## Herramientas
-AtlasGeo: motor abierto — `start_reconstruction(images_dir, options)`, `get_task_status`, `get_task_output`, `download_outputs`, `cancel_task`, `remove_task`, `list_tasks`. Motor comercial — `metashape_check`, `list_photos`, `process_photos(photos_dir, output_dir, name, quality, products, crs_epsg)`, `get_job_status`, `list_jobs`, `cancel_job`.
+AtlasGeo: motor abierto — `start_reconstruction(images_dir, options)`, `get_task_status`, `get_task_output`, `download_outputs`, `cancel_task`, `remove_task`, `list_tasks`.
+Motor comercial — empieza por `metashape_check` (versión, licencia y si la ventana del usuario está conectada) y `metashape_project_info` (qué ya existe en el proyecto: no repitas etapas hechas).
+- Todo de una vez: `process_photos(photos_dir, output_dir, name, quality, products, crs_epsg, multispectral)`.
+- Paso a paso (reanudar, cambiar parámetros de una sola etapa): `metashape_run_stage(stage, project, ...)` con `add_photos`, `align`, `optimize`, `depth_maps`, `point_cloud`, `mesh`, `texture`, `dem`, `orthomosaic`, `classify_ground`, `export`.
+- Control: `metashape_import_markers` (deja puntos de chequeo con `check_points`), `metashape_detect_markers`, y mide con `metashape_quality` (RMSE de control y de chequeo, error de reproyección).
+- Multiespectral: `metashape_calibrate_reflectance` antes del ortomosaico; `metashape_export_index` / `metashape_export_bands`.
+- Productos que ya existen: `metashape_import_raster`. Lo que no cubra una tool: `search_metashape_api` → `get_metashape_api_details` → `call_metashape_method`.
+- Seguimiento: `get_job_status`, `list_jobs`, `cancel_job`.
 Cierra con `log_execution`.
 
 ## Fuentes

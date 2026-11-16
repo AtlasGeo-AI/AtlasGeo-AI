@@ -106,7 +106,7 @@ GSD y traslape logrados, número de fotos reconstruidas, número de GCP y de pun
 
 ## Herramientas
 Para el procesamiento, ver `fotogrametria-procesamiento` (selección del motor y ejecución). Herramientas de AtlasGeo: `start_reconstruction`, `get_task_status`, `get_task_output`, `download_outputs` y `list_tasks` (motor abierto);
-`list_photos`, `process_photos` y `get_job_status` (motor comercial, si está configurado). `log_execution` al terminar. Productos resultantes se cargan en el geoproceso con `find_tool_for_task`.
+`list_photos`, `process_photos`, `get_job_status`, `metashape_import_markers` (GCP y puntos de chequeo) y `metashape_quality` (RMSE de control y de chequeo, error de reproyección) (motor comercial, si está configurado). `log_execution` al terminar. Productos resultantes se cargan en el geoproceso con `find_tool_for_task`.
 
 ## Fuentes
 - [F1] OpenDroneMap (vigente). Flight Planning. https://docs.opendronemap.org/flying/ — verificado: 2026-10-10 — tipo: doc-oficial

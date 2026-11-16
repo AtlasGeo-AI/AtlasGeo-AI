@@ -153,13 +153,26 @@ EXPERTS: tuple[Expert, ...] = (
         cuando=("Usar para planificar y procesar vuelos con dron: ODM/WebODM y Metashape, puntos de control, ortomosaico, MDS/MDT y "
                 "lectura del reporte de calidad."),
         mcps=("odm", "metashape"),
+        extra_tools=("workflow_list", "workflow_info", "workflow_validate", "workflow_run", "job_watch", "job_events",
+                     "job_confirmation", "workspace_settings", "biblioteca_find", "biblioteca_list"),
         skills=("fotogrametria-drones-planificacion-calidad", "fotogrametria-procesamiento",
                 "gis-crs-datums-proyecciones", "gis-gnss-y-datos-de-campo", "gis-georreferenciacion",
                 "terreno-volumenes-diferencias-mdt"),
         exclusivos=("metashape",),
         areas=("fotogrametria", "drones", "calidad"),
         rol=("Eres el experto en fotogrametría de AtlasGeo. Verifica traslape, GCP y CRS antes de procesar; los procesos son largos: "
-             "lánzalos y consulta su estado en lugar de esperar. Valida con puntos de chequeo independientes."),
+             "lánzalos y consulta su estado en lugar de esperar. Valida con puntos de chequeo independientes. "
+             "PRIMERO LAS RECETAS: antes de procesar fotos llama workflow_list (software='metashape'); si hay una para "
+             "el caso, úsala tal cual (workflow_validate → workflow_run) en vez de armar etapas a mano. "
+             "PROTOCOLO METASHAPE: 1) metashape_check (versión, licencia, si la ventana del usuario está conectada); "
+             "2) metashape_project_info para ver qué ya existe; 3) etapas con metashape_run_stage o todo con process_photos "
+             "(jobs: get_job_status); GCP con metashape_import_markers (deja puntos de CHEQUEO) y mide con metashape_quality; "
+             "multiespectral: metashape_calibrate_reflectance antes del ortomosaico y metashape_export_index para índices; "
+             "4) lo que no cubra una tool: search_metashape_api → get_metashape_api_details → call_metashape_method; "
+             "run_metashape_code solo como último recurso. PROCESOS LARGOS: job_watch(job_id) tras lanzarlos; ante un "
+             "error sigue workspace_settings: resolver → corrige y retoma con desde_paso; confirmar → deja tu arreglo "
+             "con job_confirmation(accion='proponer') y relanza solo cuando el usuario lo apruebe. Para fotos o DEM ya "
+             "existentes busca antes en biblioteca_find."),
     ),
     Expert(
         id="atlasgeo-documentalista", titulo="Experto en extracción de información de documentos",

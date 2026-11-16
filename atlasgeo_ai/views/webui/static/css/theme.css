@@ -565,8 +565,36 @@ details.more>summary::-webkit-details-marker{display:none}
 .scroll-y table{margin-top:0}
 .scroll-y thead th{position:sticky;top:0;z-index:1;background:var(--card-low)}
 .grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid-2>.card{display:flex;flex-direction:column;gap:14px}
+/* pestañas + acciones de la vista en la misma fila (acciones al borde derecho) */
+.tab-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 4px}
+.tab-row>.tabs{margin:0}
+.field-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+.field-row.one{grid-template-columns:1fr}
+.form-stack{display:flex;flex-direction:column;gap:14px;flex:1}
+.form-actions{display:flex;gap:10px;align-items:stretch;margin-top:auto}
+/* selector de carpeta compacto (abre el diálogo nativo del SO): muestra la carpeta elegida y su ruta */
+.path-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px dashed var(--line);
+  border-radius:var(--r);background:var(--card-low);color:var(--ink);cursor:pointer;text-align:left;
+  transition:border-color .2s var(--ease),background .2s var(--ease)}
+.path-pick:hover{border-color:var(--brand);background:var(--brand-soft)}
+.path-pick .material-symbols-outlined{color:var(--brand);font-size:22px}
+.path-pick .pp-txt{display:flex;flex-direction:column;min-width:0}
+.path-pick .big{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path-pick small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.path-pick.drag{border-color:var(--brand);background:var(--brand-soft)}
+.pick-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.pick-list button{justify-content:flex-start;text-align:left;font-family:var(--mono, monospace);word-break:break-all}
+/* propuestas del LLM que esperan la decision del usuario */
+.confirm-card{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+.confirm-item{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line)}
+.confirm-item:first-of-type{border-top:0}
+.confirm-item p{margin:0}
+.confirm-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.confirm-head small{color:var(--muted)}
+.confirm-err{color:var(--warn);font-size:var(--fs-xs)}
 @media (max-width:900px){
-  .upload-layout,.opt-grid,.search-bar,.grid-2{grid-template-columns:1fr}
+  .upload-layout,.opt-grid,.search-bar,.grid-2,.field-row{grid-template-columns:1fr}
 }
 
 /* ---------- Responsive ---------- */

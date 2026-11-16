@@ -180,13 +180,11 @@ def _arcgis_allowed_roots() -> str:
 
 
 def _metashape_configured() -> bool:
-    """¿Hay un Metashape utilizable definido en .env?
+    """¿Hay un Metashape utilizable? METASHAPE_EXE, la instalacion en Program Files\\Agisoft o un Python con la
+    rueda Metashape (METASHAPE_PYTHON_PATH). Sin ninguno no se registra el MCP (no podria hacer nada util)."""
+    from atlasgeo_ai.builtin_mcps.metashape.core import install
 
-    METASHAPE_PYTHON_PATH (python con el módulo Metashape) o METASHAPE_EXE
-    (metashape.exe, modo headless). Sin ninguno no se registra el MCP: el
-    servidor no puede hacer nada útil y solo ocuparía un proceso.
-    """
-    return bool(os.getenv("METASHAPE_PYTHON_PATH") or os.getenv("METASHAPE_EXE"))
+    return install.configured()
 
 
 def _rustgis_cli() -> str:
@@ -353,7 +351,7 @@ def get_server_registry() -> list[ServerSpec]:
             )
         )
 
-    # MCP de Metashape (fotogrametría): solo si el usuario configura su intérprete/ejecutable.
+    # MCP de Metashape (fotogrametría): solo si hay una instalacion (autodetectada o del .env).
     if _metashape_configured():
         metashape_src = _server_dir("metashape", "server.py")
         servers.append(
@@ -363,7 +361,7 @@ def get_server_registry() -> list[ServerSpec]:
                 args=(str(metashape_src),),
                 cwd=_server_dir("metashape"),
                 env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("metashape"))},
-                description="Agisoft Metashape: pipeline fotogramétrico en segundo plano (worker en subproceso)",
+                description="Agisoft Metashape: tu ventana (AtlasGeo Bridge) o headless; etapas, GCP, multiespectral y API completa",
                 entry_check=metashape_src,
             )
         )

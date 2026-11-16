@@ -34,6 +34,11 @@ def _roots() -> dict[str, Path]:
     return out
 
 
+def workspace_roots() -> dict[str, Path]:
+    """{nombre: raiz resuelta} de los workspaces registrados."""
+    return _roots()
+
+
 def workspace_containing(path: Path | str, allow_root: bool = True) -> str | None:
     """Nombre del workspace registrado que contiene `path` (o None).
 

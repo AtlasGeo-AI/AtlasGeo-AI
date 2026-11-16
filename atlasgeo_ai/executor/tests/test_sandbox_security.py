@@ -51,6 +51,23 @@ def test_safe_env_is_allowlist(monkeypatch, tmp_path):
     assert env["LOCALAPPDATA"] == str(tmp_path)
 
 
+def test_safe_env_limita_hilos_de_blas(monkeypatch, tmp_path):
+    """numpy/scipy reservan un bufer por hilo al importarse: con todos los hilos agotan los 512 MB del sandbox."""
+    monkeypatch.delenv("ATLASGEO_SANDBOX_THREADS", raising=False)
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "16")
+    env = build_safe_env(home=tmp_path)
+    assert env["OPENBLAS_NUM_THREADS"] == env["OMP_NUM_THREADS"] == env["MKL_NUM_THREADS"] == "2"
+    monkeypatch.setenv("ATLASGEO_SANDBOX_THREADS", "1")
+    assert build_safe_env(home=tmp_path)["OPENBLAS_NUM_THREADS"] == "1"
+    assert build_safe_env(home=tmp_path, extra={"OMP_NUM_THREADS": "4"})["OMP_NUM_THREADS"] == "4"
+
+
+def test_sandbox_importa_numpy_y_scipy_dentro_del_tope(sb):
+    pytest.importorskip("scipy")
+    res = _run(sb, "import numpy, scipy.ndimage\na = numpy.zeros((3, 4641, 4275), numpy.float32)\nprint(a.nbytes)")
+    assert res.exit_code == 0, res.stderr
+
+
 def test_validate_env_extra_blocks_dangerous_keys():
     ok, bad = validate_env_extra(
         {"PATH": "x", "pythonpath": "y", "PYTHONHOME": "z", "MY_VAR": "1", "LD_PRELOAD": "a", "bad key": "b"}

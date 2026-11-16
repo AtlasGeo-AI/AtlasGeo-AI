@@ -6,10 +6,11 @@ subprocess separado (``worker.py``, Layer B) lanzado con el interprete de
 ``ARCPY_PYTHON_PATH`` (la instalacion de ArcGIS Pro). Por eso este archivo se
 puede importar en cualquier maquina, con o sin ArcGIS Pro instalado.
 
-Catalogo de tools (27):
+Catalogo de tools (28):
 
 1. Escape hatch y descubrimiento: ``run_arcpy_tool`` (arcpy.<toolbox>.<tool_name>(**params)),
    ``list_arcpy_toolboxes`` (nombres/miembros con ``prefix``/``limit``) y ``search_arcpy_tools``.
+   ``arcgis_run_model``: herramienta de una caja .atbx/.tbx del usuario (adaptador de workflows).
 2. Curadas de datos (worker headless): create_feature_class, copy_dataset, delete_dataset, buffer_features,
    clip_features, project_features, define_raster_projection, georeference_raster, repair_data_sources,
    list_map_layers, export_layout.
@@ -298,6 +299,40 @@ async def run_arcpy_tool(
     if extensions:
         job["extensions"] = [str(e) for e in extensions]
     return await _call_worker("run_generic_tool", job, timeout)
+
+
+def _registered_workflow(path: str) -> bool:
+    """La caja es un workflow que el usuario registro (puede vivir fuera de los workspaces: solo se lee)."""
+    try:
+        from atlasgeo_ai.tools import workflows
+    except Exception:  # noqa: BLE001 - sin paquete atlasgeo_ai: solo valen las raices permitidas
+        return False
+    target = os.path.normcase(os.path.abspath(path))
+    return any(os.path.normcase(p) == target for p in workflows.registered_paths("arcgis"))
+
+
+@mcp.tool()
+async def arcgis_run_model(toolbox: str, tool: str, params: dict[str, Any] | None = None,
+                           timeout: float = 1800.0) -> dict[str, Any]:
+    """Ejecuta una herramienta de una caja de ArcGIS Pro del usuario (.atbx/.tbx: modelo de ModelBuilder o script)
+    TAL CUAL, con ``params`` = {nombre_parametro: valor}. Adaptador de los workflows de AtlasGeo: usa workflow_run con
+    el alias registrado. La caja debe estar registrada como workflow o dentro de un workspace; toda ruta de
+    ``params`` (entradas y salidas) pasa por PathGuard."""
+    if not os.path.isfile(toolbox) or not toolbox.lower().endswith((".atbx", ".tbx")):
+        return {"status": "error", "error_type": "NotFound", "message": f"No existe la caja .atbx/.tbx: {toolbox}"}
+    guard = _path_guard()
+    try:
+        if not _registered_workflow(toolbox):
+            guard.resolve(toolbox)
+        for key, value in (params or {}).items():
+            if _is_bare_name_param(key, value):
+                continue
+            for candidate in _iter_path_values(value):
+                guard.resolve(candidate)
+    except PathAccessError as exc:
+        return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    job = {"toolbox": os.path.abspath(toolbox), "tool": tool, "params": dict(params or {})}
+    return await _call_worker("curated:run_toolbox_tool", job, timeout)
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

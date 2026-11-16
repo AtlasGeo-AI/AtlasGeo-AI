@@ -266,6 +266,62 @@ Si cambias `envi/bridge/atlasgeo_bridge.pro`, recompila el `.sav` con `build.py`
 
 Variables opcionales del `.env`: `ENVI_HOME` (carpeta de instalación), `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`), `ENVI_TASK_DIRS` (carpetas extra con `.task` propios), `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (modo headless).
 
+### Agisoft Metashape
+
+AtlasGeo controla **Metashape Pro** completo y, para todo lo demás, **la API entera** de la versión instalada. Se autodetecta en `Program Files\Agisoft\Metashape*` (o `METASHAPE_EXE`). Probado con Metashape Pro 2.2.1 en Windows.
+
+**Dónde trabaja** (`target` en cada tool)
+
+| | **Tu ventana (live)** | **Headless** |
+|---|---|---|
+| Cuándo | Metashape abierto con el puente *AtlasGeo Bridge* (ver [COMANDOS.md](COMANDOS.md)) | Sin ventana conectada, o si lo pides |
+| Cómo | Lo ves en tu ventana, sobre el proyecto abierto | Un Metashape invisible sobre el `.psx` que indiques |
+| Seguridad | Nunca descarta cambios sin guardar ni cierra tu ventana | No toca tu ventana |
+
+**Qué puede hacer**
+
+- **Proyectos:** info (chunks, cámaras, productos, bandas), abrir, crear e importar un ortomosaico o DEM existente.
+- **Pipeline por etapas** (jobs con progreso y cancelación): `add_photos`, `align`, `optimize`, `depth_maps`, `point_cloud`, `mesh`, `texture`, `tiled_model`, `dem`, `orthomosaic`, `classify_ground`, `export`; o todo de una vez con `process_photos`.
+- **Tus workflows:** registra el `.xml` de tu *Batch Process* (pestaña *Workflows* o `atlasgeo workflow add`); AtlasGeo valida orden y dependencias y lo ejecuta **tal cual**, fase por fase, retomando desde el paso que falle. Deja junto al `.psx` el reporte PDF de Metashape y un resumen de AtlasGeo, y registra la corrida en el cerebro.
+- **Calidad:** RMSE X/Y/Z de control y de chequeo, error de reproyección, % alineado, resolución y **deriva de la focal** respecto del EXIF (si supera 25 % en un workflow, *AlignPhotos* falla sin guardar y pide calibración fija).
+- **Multiespectral** (MicaSense, DJI P4M/M3M…): agrupa las bandas por captura, calibra la reflectancia (panel o sensor de sol) y exporta índices (p. ej. NDVI) o todas las bandas.
+- **Toda la API:** buscar → ver argumentos → llamar cualquier método (`search_metashape_api`, `get_metashape_api_details`, `call_metashape_method`); `run_metashape_code` como último recurso.
+
+**Procesos largos y errores** (*Workspaces → Configuración*)
+
+- **Atlas modo vigilante:** un script de Python (cero tokens) vigila el job y despierta al LLM **solo ante un error, un atasco o al terminar**; las fases intermedias solo se anotan. Ideal para procesos de horas.
+- **Si un proceso falla:** *resolver* = el LLM corrige y retoma solo desde el paso fallido (máx. 3 intentos); *confirmar* = deja su arreglo como **propuesta** y solo relanza cuando la apruebas (*Workspaces → Confirmaciones*, CLI o chat).
+
+**Coordenadas y alturas** (*Workspaces → Configuración → Fotogrametría*)
+
+| Opción | Cuándo |
+|---|---|
+| **Solo UTM** (por defecto) | Las alturas quedan como vienen en las fotos. Para orto, formas, volúmenes, o si tu dron ya guarda la altura sobre el nivel del mar |
+| **UTM + EGM2008** | Tus fotos traen altura **elipsoidal** y necesitas cotas **sobre el nivel del mar** (GCP topográficos, planos, cartografía oficial) |
+| **Calibración fija** | Vuelos solo nadir sin puntos de control: evita que la focal derive y **aplaste el DEM** aunque el error de cámaras salga 0 |
+
+- Las fotos traen la posición en **WGS 84 (grados)** y Metashape pone ese CRS al chunk al cargarlas, aunque el proyecto esté en UTM. AtlasGeo **convierte** las cámaras al cargarlas, con esta prioridad: el `crs_epsg` que pidas → el CRS que ya tenía el chunk (p. ej. uno que configuraste a mano) → la **zona UTM del workspace** (cualquier zona). Si queda en grados, avisa.
+- El geoide **no** mejora la precisión ni la forma: solo pasa las cotas a sobre el nivel del mar (`EPSG::<utm>+3855`). Si tu dron ya da altura sobre el nivel del mar, elige *Solo UTM*: con EGM2008 se corregiría dos veces (decenas de metros). Revísalo con `exiftool`.
+- Pedido en el chat (manda sobre la configuración): "con EGM2008, mi dron da altura elipsoidal" lo aplica; "…sobre el nivel del mar" solo ajusta EGM96 → EGM2008; sin decirlo, aplica solo UTM y te pregunta.
+- El EGM2008 debe estar en `C:\Program Files\Agisoft\Metashape Pro\geoids\` (descarga en agisoft.com → *Geoids*).
+
+**Puntos de control (GCP)**
+
+| Paso | Quién |
+|---|---|
+| Cargar fotos en UTM y alinear | AtlasGeo |
+| Importar el CSV de GCP (precisión, puntos de **chequeo** fuera del ajuste) | AtlasGeo |
+| **Ubicar cada punto en las fotos** | **Dianas codificadas de Agisoft:** AtlasGeo las detecta (los nombres del CSV deben coincidir, p. ej. `target 1`). **Dianas comunes** (cruces, placas): **tú**, en tu ventana, en 4–6 fotos por punto: de ahí sale la precisión |
+| Optimizar, medir el RMSE de control y chequeo, seguir con nube, DEM y orto (o tu workflow `desde_paso=2`) | AtlasGeo |
+
+- AtlasGeo se detiene y te pide ubicar los puntos que falten; `optimize` avisa si alguno quedó fuera del ajuste.
+- Un workflow usa GCP solo si su `.xml` trae esos pasos. Si los GCP tienen cotas sobre el nivel del mar, usa **UTM + EGM2008** en el chunk.
+- **RTK:** el dron guarda en cada foto el estado y la precisión de la solución (Metashape los lee). Con RTK fijo no hacen falta GCP, pero conviene poner 2–3 puntos de chequeo (sobre todo por la altura).
+
+> **A tener en cuenta**
+> - Para importar rasters el proyecto debe estar **guardado** (`.psx`); si no, Metashape falla con `Empty frame path`.
+> - En tu ventana las operaciones corren en el hilo de la interfaz; las largas van como job y se pueden cancelar.
+
 ### Google Earth Engine
 
 Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **resultado final**.

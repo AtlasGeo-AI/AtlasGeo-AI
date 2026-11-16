@@ -206,6 +206,11 @@ async def api_workspace_catalog(name: str) -> JSONResponse:
     return JSONResponse(console.workspace_catalog(name))
 
 
+@app.get("/api/biblioteca/{name}/catalog")
+async def api_biblioteca_catalog(name: str) -> JSONResponse:
+    return JSONResponse(console.biblioteca_catalog(name))
+
+
 @app.get("/api/project/{name}/resume")
 async def api_project_resume(name: str) -> JSONResponse:
     rep = projects.resume(name)

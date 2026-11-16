@@ -276,6 +276,63 @@ def build_parser() -> argparse.ArgumentParser:
     envi_sub.add_parser("uninstall-extension", help="Quita la extension")
     envi_sub.add_parser("status", help="Version de ENVI, extension instalada y si el puente esta activo ahora")
 
+    ms_p = sub.add_parser("metashape", help="Metashape: instala 'AtlasGeo Bridge' (trabajar en tu ventana), estado y catalogo de la API")
+    ms_sub = ms_p.add_subparsers(dest="action", required=True)
+    ms_sub.add_parser("install-bridge", help="Instala el puente en la carpeta de scripts de Metashape (reinicia Metashape)")
+    ms_sub.add_parser("uninstall-bridge", help="Quita el puente")
+    ms_sub.add_parser("status", help="Ejecutable, puente instalado y si tu ventana esta conectada ahora")
+    ms_sub.add_parser("catalog", help="Regenera el catalogo de la API de Metashape instalada (search_metashape_api)")
+
+    bib = sub.add_parser("biblioteca", help="Biblioteca global: carpetas de datos que usa cualquier workspace")
+    bib_sub = bib.add_subparsers(dest="action", required=True)
+    bib_add = bib_sub.add_parser("add", help="Registra una carpeta con tu nombre (p. ej. por lugar) y la escanea")
+    bib_add.add_argument("ruta", help="Carpeta con los datos (no se copia ni se modifica)")
+    bib_add.add_argument("--nombre", default="",
+                         help="Alias que veras tu y el LLM (p. ej. Oxapampa); por defecto, el nombre de la carpeta")
+    bib_add.add_argument("--crs", required=True,
+                         help="Sistema de coordenadas de la carpeta: EPSG:4326 o zona UTM (18S, EPSG:32718)")
+    bib_sub.add_parser("list", help="Carpetas registradas con su contenido por tipo")
+    bib_rm = bib_sub.add_parser("remove", help="Quita la carpeta del registro (no borra archivos)")
+    bib_rm.add_argument("nombre")
+    bib_rs = bib_sub.add_parser("rescan", help="Vuelve a escanear una carpeta (tras agregar o quitar archivos)")
+    bib_rs.add_argument("nombre")
+
+    wf = sub.add_parser("workflow", help="Workflows: recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI)")
+    wf_sub = wf.add_subparsers(dest="action", required=True)
+    wf_add = wf_sub.add_parser("add", help="Registra el archivo de una receta (queda en su lugar; editala en su programa)")
+    wf_add.add_argument("archivo", help="Batch Process de Metashape (.xml), modelo de QGIS (.model3), caja de ArcGIS "
+                                        "Pro (.atbx/.tbx) o modelo de ENVI Modeler (.model)")
+    wf_add.add_argument("--nombre", default="", help="Alias (por defecto, el nombre del archivo)")
+    wf_sub.add_parser("list", help="Workflows registrados con su programa, version y pasos")
+    wf_show = wf_sub.add_parser("show", help="Pasos de un workflow con sus parametros")
+    wf_show.add_argument("nombre")
+    wf_rm = wf_sub.add_parser("remove", help="Quita el workflow del registro (no borra el archivo)")
+    wf_rm.add_argument("nombre")
+    wf_val = wf_sub.add_parser("validate", help="Revisa el workflow antes de ejecutar (pasos, dependencias, entradas)")
+    wf_val.add_argument("nombre")
+    wf_val.add_argument("--param", action="append", default=[], metavar="NOMBRE=VALOR",
+                        help="QGIS/ArcGIS/ENVI: valor de una entrada del modelo (repetible)")
+    wf_val.add_argument("--herramienta", default=None, help="ArcGIS: herramienta de la caja (si tiene varias)")
+    wf_run = wf_sub.add_parser("run", help="Ejecuta el workflow tal cual (Metashape: job fase por fase; ENVI: modelo)")
+    wf_run.add_argument("nombre")
+    wf_run.add_argument("--project", default=None, help="Metashape: proyecto (.psx)")
+    wf_run.add_argument("--desde-paso", type=int, default=1, help="Metashape: retomar desde este paso (el que fallo)")
+    wf_run.add_argument("--target", choices=["auto", "live", "headless"], default="headless")
+    wf_run.add_argument("--param", action="append", default=[], metavar="NOMBRE=VALOR",
+                        help="ENVI: valor de una entrada del modelo (repetible)")
+    wf_run.add_argument("--output-dir", default=None, help="ENVI: carpeta de salidas")
+
+    conf = sub.add_parser("confirmacion", help="Propuestas del LLM que esperan tu decision (workspaces con "
+                                               "errores=confirmar)")
+    conf_sub = conf.add_subparsers(dest="action", required=True)
+    conf_ls = conf_sub.add_parser("list", help="Propuestas pendientes (de un workspace o de todos)")
+    conf_ls.add_argument("--workspace", default=None)
+    for name, desc in (("aprobar", "Aprueba la propuesta: el LLM puede relanzar el workflow"),
+                       ("rechazar", "Rechaza la propuesta: el workflow no se relanza")):
+        c = conf_sub.add_parser(name, help=desc)
+        c.add_argument("id", help="Id de la propuesta (atlasgeo confirmacion list)")
+        c.add_argument("--workspace", required=True)
+
     ws = sub.add_parser("workspace", help="Gestiona workspaces: create/add/rescan/list/remove")
     ws_sub = ws.add_subparsers(dest="action", required=True)
     ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")
@@ -305,6 +362,24 @@ def build_parser() -> argparse.ArgumentParser:
     ws_rm.add_argument("--delete", action="store_true",
                        help="Eliminar también la carpeta física SOLO si AtlasGeo la creó "
                             "(un directorio mapeado externo nunca se borra)")
+    ws_cfg = ws_sub.add_parser("config", help="Configuracion del workspace: automatizacion y fotogrametria")
+    ws_cfg.add_argument("alias")
+    ws_cfg.add_argument("--errores", choices=["resolver", "confirmar"], default=None,
+                        help="resolver: el LLM corrige y retoma solo; confirmar: propone y espera al usuario")
+    ws_cfg.add_argument("--vigilante", choices=["on", "off"], default=None,
+                        help="on: un script vigila los procesos largos y despierta al LLM solo ante error o al terminar")
+    ws_cfg.add_argument("--geoide", choices=["EGM2008", "ninguno"], default=None,
+                        help="EGM2008: las fotos traen altura elipsoidal y se pasa a sobre el nivel del mar; "
+                             "ninguno: solo UTM, las alturas quedan como vienen en las fotos")
+    ws_cfg.add_argument("--calibracion-fija", dest="calibracion_fija", choices=["on", "off"], default=None,
+                        help="on: fija la calibracion del EXIF al alinear (vuelos solo nadir sin GCP)")
+
+    vig = sub.add_parser("vigilante", help="Vigila un proceso largo; termina solo ante error, atasco o fin")
+    vig.add_argument("job", nargs="?", default=None, help="job_id (list_jobs) o carpeta del job")
+    vig.add_argument("--intervalo", type=float, default=15, help="segundos entre lecturas (default 15)")
+    vig.add_argument("--atascado-min", type=float, default=30, help="minutos sin avance = atascado (default 30)")
+    vig.add_argument("--confirmacion", default=None, help="En vez de un job: espera tu decision sobre esta propuesta")
+    vig.add_argument("--workspace", default=None, help="Workspace de la propuesta (con --confirmacion)")
 
     prj = sub.add_parser("project", help="Gestiona proyectos registrados (lista y retoma sin recargar)")
     prj_sub = prj.add_subparsers(dest="action", required=True)

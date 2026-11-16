@@ -239,5 +239,5 @@ def test_server_expone_las_mismas_tools():
 
     names = {t.name for t in asyncio.run(server.mcp.list_tools())}
     assert names == {"envi_check", "search_envi_tasks", "get_envi_task_details", "run_envi_task",
-                     "prepare_landsat_for_envi", "run_idl_code", "envi_display", "envi_open_session",
+                     "prepare_landsat_for_envi", "run_idl_code", "envi_display", "envi_open_session", "envi_run_model",
                      "envi_close_session"}

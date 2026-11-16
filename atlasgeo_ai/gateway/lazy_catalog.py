@@ -28,6 +28,7 @@ DANGEROUS_TOOLS = frozenset({
     "delete_file", "delete_dataset", "remove_layer", "remove_temporary_layers", "remove_task", "close_arcgis_pro", "db_migrate",
     "enable_extension",
     "gee_delete_asset", "gee_run_code",
+    "run_metashape_code", "metashape_close_session",
 })
 
 # Nucleo del flujo (cerebro, scripts, workspace): barato y se usa en casi toda tarea.

@@ -387,6 +387,109 @@ atlasgeo project rm mi_proyecto                                        # alias e
 | **`atlasgeo project rm <alias>`** | Quita el registro del proyecto. | **No borra nada.** (Es un alias directo de `workspace remove`). | 100% Seguro. |
 | **`atlasgeo workspace remove <alias> --delete`** | Quita el registro del workspace. | **Borra la carpeta física**, pero **SOLO si fue creada por AtlasGeo** (`origen: "creado"`). | Si la carpeta fue mapeada externamente (`origen: "mapeado"`), **RECHAZA borrarla** para evitar pérdida de datos del usuario. |
 
+### Biblioteca global (`biblioteca`)
+
+Datos que sirven a **cualquier** workspace: rasters (imágenes satelitales, DEM), nubes de puntos, fotos de dron,
+scripts y documentos. Registras carpetas con un **alias** (por lugar o proyecto, p. ej. "Oxapampa"; por defecto el
+nombre de la carpeta) y su **sistema de coordenadas** (EPSG:4326 o una zona UTM). AtlasGeo las escanea y anota de cada
+archivo su tipo, CRS, extensión (WGS84) y resolución, para que el LLM encuentre datos **por lugar**
+(`biblioteca_find` con un AOI) desde cualquier workspace. Los archivos en un CRS distinto del de la carpeta quedan
+marcados (`crs_distinto`). Los datos no se copian y para el LLM son de **solo lectura**: los productos van al
+workspace. Una carpeta no puede estar dentro de un workspace (ni contenerlo).
+
+**No van en la Biblioteca** (se omiten al escanear y se cuentan): bases de datos espaciales y vectores (sección
+*Bases de datos*), proyectos de QGIS/ArcGIS Pro/Metashape y workflows (sección *Workflows*).
+
+```bash
+atlasgeo biblioteca add "D:\Datos\Oxapampa" --crs 18S       # alias = nombre de la carpeta ("Oxapampa")
+atlasgeo biblioteca add "D:\Descargas\S2_export" --nombre Oxapampa --crs EPSG:4326
+                                             # --nombre: alias propio (no renombra la carpeta)
+atlasgeo biblioteca list                     # carpetas con CRS y contenido por tipo (avisa si el disco no esta conectado)
+atlasgeo biblioteca rescan Oxapampa          # tras agregar o quitar archivos
+atlasgeo biblioteca remove Oxapampa          # solo la quita del registro: NO borra archivos
+```
+
+Registro en `~/.atlasgeo/biblioteca/registro.json` y un catálogo por carpeta (`<alias>.json`) en la misma carpeta
+del perfil. Las fotos con GPS en el EXIF (dron o celular) quedan ubicadas (`foto_gps`) y cada carpeta con 3 o más se
+resume como `grupo_fotos` (fotos, zona cubierta, cámara, fechas, altitud y si la cámara es de un dron), así
+`biblioteca_find(tipo="grupo_fotos", bbox=AOI)` encuentra vuelos sobre un área. Del XMP de los drones (DJI,
+MicaSense, Parrot…) se lee además la altitud sobre el despegue, el gimbal (cuántas fotos son oblicuas), el estado
+RTK con su precisión (fijo/flotante/simple), la velocidad y, en cámaras multiespectrales, la banda, su longitud de
+onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta GCP?, ¿calibrar reflectancia?). Los bloques internos de proyectos
+(`<proyecto>.files`) se ignoran.
+
+### Workflows (`workflow`)
+
+Recetas de procesamiento del usuario, **independientes** de la Biblioteca y de los workspaces: *Batch Process* de
+Metashape (`.xml`, *Workflow → Batch Process → Save*), modelos de QGIS (`.model3`, Diseñador de modelos), cajas de
+herramientas de ArcGIS Pro (`.atbx` con modelos de ModelBuilder o scripts; la `.tbx` antigua se ejecuta pero no se
+leen sus pasos) y modelos de ENVI Modeler (`.model`). Se registra el archivo con un alias; **el archivo sigue en su
+lugar** y se edita en su programa: si cambia, AtlasGeo vuelve a leer sus pasos y sube la versión. El LLM los ve con
+`workflow_list` / `workflow_info` y debe usarlos tal cual.
+
+```bash
+atlasgeo workflow add "D:\Recetas\dron_rgb.xml" --nombre "Dron RGB estandar"
+atlasgeo workflow add "D:\Recetas\clasificar.model"            # modelo de ENVI Modeler
+atlasgeo workflow list                       # programa, version, estado (ok / actualizado / no_encontrado) y pasos
+atlasgeo workflow show "Dron RGB estandar"   # pasos en orden con sus parametros (y entradas que pide el modelo)
+atlasgeo workflow remove "Dron RGB estandar" # solo lo quita del registro: NO borra el archivo
+atlasgeo workflow validate "Dron RGB estandar"  # orden y dependencias (p. ej. textura sin malla) ANTES de ejecutar
+atlasgeo workflow validate cuencas --param DEM="D:\dem.tif"          # QGIS/ENVI: entradas obligatorias que faltan
+atlasgeo workflow validate MiCaja --herramienta Inundacion           # ArcGIS: herramienta de la caja
+atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx"            # job fase por fase (headless)
+atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --desde-paso 3   # retomar tras un error
+atlasgeo workflow run clasificar --param INPUT_RASTER="D:\s2.dat" --output-dir "D:\salidas"   # modelo de ENVI
+```
+
+**QGIS y ArcGIS Pro** se ejecutan desde el LLM (`workflow_run`), que usa el programa conectado al gateway: QGIS con
+su complemento abierto (`qgis_run_model`) y ArcGIS Pro con su worker de arcpy (`arcgis_run_model`). ENVI corre
+también desde la CLI (`envi_run_model`): sus tareas en orden, pasando la salida de cada una a la siguiente; las
+salidas finales van a `--output-dir` (por defecto `envi_outputs` junto a la entrada). Las salidas de QGIS y ArcGIS
+deben quedar dentro de un workspace.
+
+**Ejecucion** (Metashape): cada `<job>` del Batch Process es una fase; los pasos compuestos del GUI se traducen a la
+API (*AlignPhotos* = MatchPhotos + AlignCameras; la nube densa genera antes los mapas de profundidad) y los parametros
+del `.xml` se aplican tal cual (los que una tarea no conoce se informan como `parametros_ignorados`). Se guarda el
+proyecto tras cada fase y, si una falla, el job indica `paso_fallido` para retomar desde ahi. Al terminar quedan junto
+al `.psx` el reporte PDF de Metashape (`<proyecto>_reporte_metashape.pdf`) y el resumen de AtlasGeo
+(`<proyecto>_reporte_atlasgeo.md/.json`: pasos, tiempos, calidad), y la corrida se registra en el cerebro enlazada a la
+ficha del workflow. El LLM usa `workflow_validate` y `workflow_run`.
+
+### Configuracion del workspace: automatizacion, fotogrametria y modo vigilante (`workspace config`, `vigilante`)
+
+Cada workspace decide como actua el LLM en los procesos largos y como se procesan sus fotos de dron; se guarda en
+`<workspace>/.atlasgeo/settings.json` (tambien desde la WebUI: boton *Configuración* de cada workspace):
+
+```bash
+atlasgeo workspace config Prueba3                                   # ver la configuracion
+atlasgeo workspace config Prueba3 --errores resolver --vigilante on # el LLM corrige solo + vigilante activo
+atlasgeo workspace config Prueba3 --errores confirmar --vigilante off   # (por defecto)
+atlasgeo workspace config Prueba3 --geoide EGM2008                 # fotos con altura elipsoidal -> s.n.m.
+atlasgeo workspace config Prueba3 --geoide ninguno                  # solo UTM: alturas como vienen (por defecto)
+atlasgeo workspace config Prueba3 --calibracion-fija on             # vuelos solo nadir sin puntos de control
+atlasgeo vigilante f85dedd2                  # vigila un job: termina solo ante error, atasco o fin
+atlasgeo vigilante f85dedd2 --intervalo 30 --atascado-min 60
+atlasgeo vigilante --confirmacion 3fa2c1d0 --workspace Prueba3   # espera tu decision sobre una propuesta
+atlasgeo confirmacion list                   # propuestas del LLM que esperan tu decision (--workspace para filtrar)
+atlasgeo confirmacion aprobar 3fa2c1d0 --workspace Prueba3      # el LLM puede relanzar con su arreglo
+atlasgeo confirmacion rechazar 3fa2c1d0 --workspace Prueba3     # el workflow no se relanza
+```
+
+- **`--errores resolver`**: ante un fallo el LLM corrige (max. 3 intentos) y retoma desde el paso fallido;
+  **`confirmar`**: explica el error y deja su arreglo como **propuesta** (`job_confirmation`), que queda
+  `esperando_confirmacion` en `<workspace>/.atlasgeo/confirmaciones.json`. Mientras no la apruebes (WebUI:
+  *Workspaces → Confirmaciones*; CLI `confirmacion`; o diciéndoselo en el chat) `workflow_run` no relanza ese
+  workflow. El LLM espera tu decisión con el vigilante (`--confirmacion`), sin gastar tokens.
+- **Fotogrametria** (Metashape la usa por defecto al cargar fotos, alinear y en los workflows; lo pedido en el chat
+  manda): `--geoide EGM2008` = las fotos traen altura elipsoidal y los productos salen en UTM + EGM2008
+  (cualquier zona), sobre el nivel del mar; `--geoide ninguno` = solo UTM, las alturas quedan como vienen (elige
+  esto si tu dron ya guarda la altura sobre el nivel del mar: con un geoide se corregiria dos veces);
+  `--calibracion-fija on` = fija la camara del EXIF al alinear.
+- **Modo vigilante**: un script de Python (cero tokens) lee el progreso del job; las fases terminadas solo se anotan.
+  Ante un error, un job atascado o el fin deja el evento en `<workspace>/.atlasgeo/eventos.jsonl`, muestra una
+  notificacion de Windows y **termina**, lo que reactiva al LLM que lo dejo en segundo plano (`job_watch` le da el
+  comando). Si la sesion estaba cerrada, el LLM lo ve con `job_events` al volver.
+
 ---
 
 ### `project`
@@ -613,6 +716,27 @@ linea: `if c then begin & a = 1 & endif`). La extension se distribuye compilada;
 Variables opcionales del `.env`: `ENVI_HOME`, `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`),
 `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (sin ventana, un ENVI
 por llamada).
+
+## Metashape: puente en vivo y catalogo de la API
+
+```
+atlasgeo metashape install-bridge    # copia "AtlasGeo Bridge" a %LOCALAPPDATA%\Agisoft\Metashape Pro\scripts (reinicia Metashape)
+atlasgeo metashape status            # ejecutable, puente instalado y si tu ventana esta conectada
+atlasgeo metashape uninstall-bridge
+atlasgeo metashape catalog           # regenera el catalogo de la API instalada (lo usa search_metashape_api)
+```
+
+Metashape se autodetecta en `Program Files\Agisoft\Metashape*`; `METASHAPE_EXE` en `~/.atlasgeo/.env` lo fuerza.
+El `python.exe` que trae la instalacion NO sirve como `METASHAPE_PYTHON_PATH` (el modulo `Metashape` solo existe dentro
+de `metashape.exe`): esa variable es solo para un Python aparte con la rueda oficial `Metashape-*.whl`.
+
+También se instala en `atlasgeo init` si se detecta Metashape, desde la WebUI (Sistema → Configuración → "Puentes en
+vivo") y solo cuando AtlasGeo abre Metashape. Con el puente, las tools (`metashape_project_info`,
+`metashape_run_stage`, `metashape_import_raster`, `call_metashape_method`...) trabajan en **tu ventana abierta**: el menu
+"AtlasGeo" de Metashape tiene Conectar / Desconectar / Estado. Sin ventana conectada trabajan headless (un Metashape
+invisible por pedido) sobre el `.psx` que indiques; `target` en cada tool fuerza `live` o `headless`. Los procesos
+largos (etapas, pipeline, exportaciones) son jobs: `get_job_status` / `cancel_job`. Variables opcionales:
+`METASHAPE_SCRIPTS_DIR` (si tu Metashape usa otra carpeta de scripts).
 
 ## Dependencias opcionales (`install extras`)
 

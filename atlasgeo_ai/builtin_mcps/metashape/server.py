@@ -1,385 +1,291 @@
 # ==============================================================================
 # SCRIPT_ID: metashape_mcp_server
-# DESCRIPTION: Servidor MCP de Agisoft Metashape (fotogrametria). No importa
-#   Metashape: lanza `worker.py` como SUBPROCESO con el interprete que el usuario
-#   indique (METASHAPE_PYTHON_PATH = python con el modulo Metashape, o
-#   METASHAPE_EXE = metashape.exe para modo headless `-r`). El pipeline corre en
-#   segundo plano; el servidor solo lanza, consulta progreso y cancela. Sin
-#   Metashape configurado el servidor no se registra (ver gateway/config.py) y
-#   cada tool devuelve instrucciones claras.
-# INPUTS: {"photos_dir": "str carpeta con fotos", "output_dir": "str carpeta de salida"}
-# OUTPUTS: {"dict": "job_id / estado con progreso / productos (dem, ortomosaico, nube LAS, reporte)"}
-# DEPENDENCIES: [Metashape Pro (Agisoft) en un interprete aparte]
-# EPSG_TARGET: dynamic (crs_epsg opcional)
+# DESCRIPTION: Servidor MCP de Agisoft Metashape (fotogrametria). Trabaja en TU ventana de Metashape si tiene
+#   AtlasGeo Bridge (script de arranque, como el add-in de ArcGIS Pro y la extension de ENVI) o en un
+#   Metashape invisible (headless). Expone proyectos, etapas del pipeline como jobs, GCP y calidad,
+#   multiespectral y TODA la API (catalogo por introspeccion + llamada generica + codigo libre).
+#   La logica vive en core/ (instalacion, catalogo), session/ (puente, headless, jobs), ops/ (cada tool)
+#   y atlasgeo_metashape/ (codigo que corre dentro de Metashape, Python 3.9).
+# INPUTS: {"project": "str ruta .psx", "chunk": "str|int etiqueta o indice", "target": "auto|live|headless"}
+# OUTPUTS: {"dict": "resultado de la operacion o job_id con progreso y productos"}
+# DEPENDENCIES: [Agisoft Metashape Pro 1.8+/2.x]
+# EPSG_TARGET: dynamic (crs_epsg de cada operacion o el CRS del chunk)
 # ==============================================================================
 """Servidor MCP de Metashape.
 
-NO verificado contra una instalación real de Metashape en este repositorio: el worker
-usa la API documentada de Agisoft (1.x/2.x) y se prueba con un módulo `Metashape`
-simulado. La primera vez, ejecuta `metashape_check` para confirmar versión y licencia.
+`target` en las tools: `auto` (tu ventana si esta conectada, si no headless), `live` (tu ventana; si no hay
+ninguna abierta, AtlasGeo abre Metashape) o `headless` (invisible, no toca tu ventana). En headless hace falta
+`project` (.psx); en tu ventana se usa el proyecto abierto. Las operaciones que modifican un proyecto lo guardan
+al terminar si ya tiene ruta. Nunca se tocan las fotos ni se sobrescriben productos sin `overwrite=true`.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-import os
-import signal
-import subprocess
-import time
-import uuid
-from pathlib import Path
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
-from atlasgeo_ai.builtin_mcps import get_logger
-
-log = get_logger("metashape-mcp", server_name="metashape")
+from atlasgeo_ai.builtin_mcps.metashape.ops import api, gcp, processing, setup
+from atlasgeo_ai.builtin_mcps.metashape.ops import workflow as workflow_ops
+from atlasgeo_ai.builtin_mcps.metashape.ops import multispectral as multispectral_ops
+from atlasgeo_ai.builtin_mcps.metashape.ops import project as project_ops
+from atlasgeo_ai.builtin_mcps.metashape.session import jobs
 
 mcp = FastMCP("Metashape-Server")
-
-WORKER = Path(__file__).with_name("worker.py")
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".dng"}
-QUALITIES = ("low", "medium", "high")
-PRODUCTS = ("dem", "orthomosaic", "point_cloud", "report")
-_STALL_SECONDS = 600
-_PROCS: dict[str, subprocess.Popen] = {}
-_SETUP_HELP = (
-    "Metashape no está configurado. Define en .env METASHAPE_PYTHON_PATH (python con el módulo "
-    "Metashape instalado) o METASHAPE_EXE (ruta a metashape.exe, modo headless) y ejecuta atlasgeo_reload."
-)
+READ = ToolAnnotations(readOnlyHint=True)
 
 
-def _index_path() -> Path:
-    from atlasgeo_ai.paths import logs_dir
-
-    return logs_dir() / "metashape_jobs.json"
-
-
-def _load_index() -> dict[str, str]:
-    try:
-        data = json.loads(_index_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):  # ValueError cubre JSONDecodeError y UnicodeDecodeError
-        return {}
-    # Un indice corrupto (lista, null...) no debe tumbar list_jobs/get_job_status.
-    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
-
-
-def _save_index(idx: dict[str, str]) -> None:
-    p = _index_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(idx, indent=2), encoding="utf-8")
-
-
-def _runner(*extra: str) -> list[str] | None:
-    py = os.getenv("METASHAPE_PYTHON_PATH", "").strip()
-    exe = os.getenv("METASHAPE_EXE", "").strip()
-    if py:
-        return [py, str(WORKER), *extra]
-    if exe:
-        return [exe, "-r", str(WORKER), *extra]
-    return None
-
-
-def _creationflags() -> int:
-    return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-
-
-def _check_impl() -> dict[str, Any]:
-    cmd = _runner("--check")
-    if cmd is None:
-        return {"available": False, "runner": "none", "error": _SETUP_HELP}
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=90,
-            creationflags=_creationflags(),
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {
-            "available": False,
-            "runner": cmd[0],
-            "error": f"{type(exc).__name__}: {exc}",
-        }
-    for line in reversed((proc.stdout or "").strip().splitlines()):
-        try:
-            info = json.loads(line)
-            return {**info, "runner": cmd[0]}
-        except json.JSONDecodeError:
-            continue
-    return {
-        "available": False,
-        "runner": cmd[0],
-        "error": (proc.stderr or proc.stdout or "sin salida")[-400:],
-    }
-
-
-def _list_photos_impl(photos_dir: str) -> dict[str, Any]:
-    d = Path(photos_dir)
-    if not d.is_dir():
-        return {"error": f"No existe la carpeta: {photos_dir}"}
-    files = [p for p in d.iterdir() if p.suffix.lower() in IMAGE_EXTS and p.is_file()]
-    total = 0
-    for p in files:
-        try:
-            total += p.stat().st_size
-        except OSError:  # foto borrada entre iterdir() y stat()
-            pass
-    res: dict[str, Any] = {
-        "photos_dir": photos_dir,
-        "count": len(files),
-        "total_mb": round(total / 1024 / 1024, 1),
-        "extensions": sorted({p.suffix.lower() for p in files}),
-    }
-    if len(files) < 3:
-        res["warning"] = (
-            "Se necesitan al menos 3 fotos con solape (recomendado >= 20) para reconstruir."
-        )
-    return res
-
-
-def _start_impl(
-    photos_dir: str,
-    output_dir: str,
-    name: str = "proyecto",
-    quality: str = "medium",
-    products: list[str] | None = None,
-    crs_epsg: int | None = None,
-    overwrite: bool = False,
-) -> dict[str, Any]:
-    cmd_base = _runner()
-    if cmd_base is None:
-        return {"error": _SETUP_HELP}
-    if quality not in QUALITIES:
-        return {"error": f"quality debe ser una de {QUALITIES}"}
-    bad = [p for p in (products or []) if p not in PRODUCTS]
-    if bad:
-        return {"error": f"products inválidos {bad}; válidos: {list(PRODUCTS)}"}
-    info = _list_photos_impl(photos_dir)
-    if "error" in info:
-        return info
-    if info["count"] < 3:
-        return {"error": info["warning"]}
-    if not str(output_dir or "").strip():
-        return {"error": "output_dir es obligatorio (una cadena vacia escribiria en el directorio de trabajo)."}
-    safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in name) or "proyecto"
-    out = Path(output_dir).resolve()
-    if Path(photos_dir).resolve() in out.parents or out == Path(photos_dir).resolve():
-        return {
-            "error": "output_dir no puede estar dentro de photos_dir (no se modifican las fotos originales)."
-        }
-    if (out / f"{safe}.psx").exists() and not overwrite:
-        return {
-            "error": f"Ya existe {safe}.psx en {out}. Usa otro name u overwrite=true."
-        }
-
-    job_id = uuid.uuid4().hex[:8]
-    job_dir = out / "_atlasgeo_jobs" / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-    spec = {
-        "photos_dir": str(Path(photos_dir).resolve()),
-        "output_dir": str(out),
-        "job_dir": str(job_dir),
-        "name": safe,
-        "quality": quality,
-        "products": products or list(PRODUCTS),
-        "crs_epsg": crs_epsg,
-    }
-    spec_path = job_dir / "spec.json"
-    spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
-    (job_dir / "progress.json").write_text(
-        json.dumps(
-            {
-                "state": "running",
-                "stage": "Iniciando",
-                "percent": 0.0,
-                "message": "",
-                "products": {},
-                "error": None,
-                "updated_at": time.time(),
-            }
-        ),
-        encoding="utf-8",
-    )
-    cmd = _runner(str(spec_path))
-    logf = (job_dir / "worker.log").open("a", encoding="utf-8")
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=logf,
-            stderr=subprocess.STDOUT,
-            cwd=str(job_dir),
-            creationflags=_creationflags(),
-        )
-    except OSError as exc:  # interprete/exe inexistente o sin permisos: el job no debe quedar "running"
-        logf.close()
-        (job_dir / "progress.json").write_text(
-            json.dumps({"state": "error", "stage": "", "percent": 0.0, "products": {}, "message": "no arranco",
-                        "error": f"no se pudo lanzar Metashape ({cmd[0]}): {exc}", "updated_at": time.time()}),
-            encoding="utf-8",
-        )
-        return {"error": f"No se pudo lanzar Metashape con '{cmd[0]}': {exc}. Revisa METASHAPE_PYTHON_PATH/METASHAPE_EXE."}
-    logf.close()  # el hijo ya heredo el descriptor; no se filtra el manejador en el servidor
-    _PROCS[job_id] = proc
-    (job_dir / "pid").write_text(str(proc.pid), encoding="utf-8")
-    idx = _load_index()
-    idx[job_id] = str(job_dir)
-    _save_index(idx)
-    log.info(
-        f"[metashape] job {job_id}: {info['count']} fotos, calidad {quality}, salida {out}"
-    )
-    return {
-        "job_id": job_id,
-        "photos": info["count"],
-        "output_dir": str(out),
-        "quality": quality,
-        "next_step": "consulta el avance con get_job_status(job_id); puede tardar de minutos a horas.",
-    }
-
-
-def _status_impl(job_id: str) -> dict[str, Any]:
-    job_dir = _load_index().get(job_id)
-    if not job_dir:
-        return {"error": f"job '{job_id}' desconocido (ver list_jobs)"}
-    jd = Path(job_dir)
-    try:
-        data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"job_id": job_id, "state": "unknown", "error": "sin progress.json"}
-    if not isinstance(data, dict):
-        return {"job_id": job_id, "state": "unknown", "error": "progress.json corrupto"}
-    proc = _PROCS.get(job_id)
-    if data.get("state") == "running":
-        exited = proc is not None and proc.poll() is not None
-        stale = time.time() - float(data.get("updated_at", 0)) > _STALL_SECONDS
-        if exited:
-            data.update(
-                state="error",
-                error=data.get("error")
-                or f"el proceso terminó (rc={proc.returncode}) sin cerrar el job",
-                message="ver worker.log",
-            )
-        elif proc is None and stale:
-            data.update(
-                state="stalled",
-                message=f"sin actualizar hace >{_STALL_SECONDS // 60} min (¿se cerró Metashape?)",
-            )
-    return {
-        "job_id": job_id,
-        **{
-            k: data.get(k)
-            for k in ("state", "stage", "percent", "message", "products", "error")
-        },
-        "job_dir": str(jd),
-    }
-
-
-def _cancel_impl(job_id: str) -> dict[str, Any]:
-    job_dir = _load_index().get(job_id)
-    if not job_dir:
-        return {"error": f"job '{job_id}' desconocido"}
-    jd = Path(job_dir)
-    try:
-        data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    proc = _PROCS.get(job_id)
-    pid = proc.pid if proc else None
-    if pid is None:
-        try:
-            pid = int((jd / "pid").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pid = None
-    # Un job ya terminado/cancelado no se mata: su PID pudo reciclarse para otro proceso del usuario.
-    if data.get("state") != "running" or (proc is not None and proc.poll() is not None):
-        pid = None
-    if pid is not None and pid <= 0:
-        pid = None
-    if pid is not None:
-        try:
-            if os.name == "nt":
-                subprocess.run(
-                    ["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True,
-                    creationflags=_creationflags(),
-                )
-            else:
-                os.kill(pid, signal.SIGTERM)
-        except OSError as exc:
-            log.warning(f"[metashape] no se pudo terminar {pid}: {exc}")
-    if data.get("state") == "running":
-        data.update(
-            state="cancelled",
-            message="cancelado por el usuario",
-            updated_at=time.time(),
-        )
-        (jd / "progress.json").write_text(json.dumps(data), encoding="utf-8")
-    return {"job_id": job_id, "state": "cancelled"}
-
-
-@mcp.tool()
+# ---- instalacion y sesion ---------------------------------------------------------------------------------
+@mcp.tool(annotations=READ)
 async def metashape_check() -> dict[str, Any]:
-    """Comprueba que Metashape es utilizable: versión, licencia y qué intérprete se usa.
-    Ejecútala primero. Requiere METASHAPE_PYTHON_PATH o METASHAPE_EXE en .env."""
-    return await asyncio.to_thread(_check_impl)
+    """Comprueba Metashape: ejecutable, version, licencia, GPUs, si AtlasGeo Bridge esta instalado y la sesion
+    (`conectado` = tu ventana, `lanzado` = abierta por AtlasGeo, `ninguno`). Ejecutala primero."""
+    return await asyncio.to_thread(setup.check_impl)
 
 
 @mcp.tool()
+async def metashape_open_session() -> dict[str, Any]:
+    """Deja lista la ventana de Metashape: usa la tuya si tiene AtlasGeo Bridge; si no hay ninguna abierta, abre
+    una (~20 s). Llamarla de nuevo no abre otra."""
+    return await asyncio.to_thread(setup.open_session_impl)
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def metashape_close_session() -> dict[str, Any]:
+    """Cierra el Metashape que abrio AtlasGeo (se pierde lo no guardado). Tu propia ventana NUNCA se cierra.
+    Usala solo si el usuario lo pide."""
+    return await asyncio.to_thread(setup.close_session_impl)
+
+
+@mcp.tool(annotations=READ)
 async def list_photos(photos_dir: str) -> dict[str, Any]:
     """Cuenta y resume las fotos de una carpeta (formatos, tamaño total) antes de procesarlas."""
-    return await asyncio.to_thread(_list_photos_impl, photos_dir)
+    return await asyncio.to_thread(setup.list_photos_impl, photos_dir)
+
+
+# ---- proyectos ---------------------------------------------------------------------------------------------
+@mcp.tool(annotations=READ)
+async def metashape_project_info(project: str | None = None, chunk: str | int | None = None, detail: bool = False,
+                                 target: str = "auto") -> dict[str, Any]:
+    """Resumen de un proyecto: chunks, camaras (alineadas), puntos de enlace, marcadores, CRS y productos
+    (nube, malla, DEM, ortomosaico con resolucion). `detail=true` agrega sensores, bandas (nombres B1..Bn para
+    formulas), marcadores y transformacion raster. Sin `project` usa el abierto en tu ventana."""
+    return await asyncio.to_thread(project_ops.info_impl, project, chunk, detail, target)
 
 
 @mcp.tool()
-async def process_photos(
-    photos_dir: str,
-    output_dir: str,
-    name: str = "proyecto",
-    quality: str = "medium",
-    products: list[str] | None = None,
-    crs_epsg: int | None = None,
-    overwrite: bool = False,
-) -> dict[str, Any]:
-    """Lanza en segundo plano el pipeline completo de Metashape: alinear fotos, nube densa, DEM,
-    ortomosaico y exportación. Devuelve un job_id (usa get_job_status). `quality`: low|medium|high.
-    `products`: dem, orthomosaic, point_cloud, report (default todos). `crs_epsg` opcional
-    (p. ej. 32718). Las fotos originales nunca se modifican; la salida va a `output_dir`.
-    """
-    return await asyncio.to_thread(
-        _start_impl,
-        photos_dir,
-        output_dir,
-        name,
-        quality,
-        products,
-        crs_epsg,
-        overwrite,
-    )
+async def metashape_open_project(path: str, read_only: bool = False) -> dict[str, Any]:
+    """Abre un proyecto .psx en TU ventana de Metashape (o en una que abre AtlasGeo). Falla si tu proyecto
+    abierto tiene cambios sin guardar (no se descartan)."""
+    return await asyncio.to_thread(project_ops.open_impl, path, read_only)
 
 
 @mcp.tool()
+async def metashape_create_project(path: str, chunk_label: str | None = None, crs_epsg: int | None = None,
+                                   overwrite: bool = False, target: str = "auto") -> dict[str, Any]:
+    """Crea un proyecto .psx vacio con un chunk (CRS opcional, p. ej. 32718). No sobrescribe sin overwrite.
+    Metashape cambia el CRS del chunk al del EXIF al cargar fotos; add_photos lo restaura (y convierte)."""
+    return await asyncio.to_thread(project_ops.create_impl, path, chunk_label, crs_epsg, overwrite, target)
+
+
+@mcp.tool()
+async def metashape_import_raster(path: str, project: str | None = None, raster_type: str = "orthomosaic",
+                                  crs_epsg: int | None = None, new_chunk: bool = False,
+                                  chunk_label: str | None = None, chunk: str | int | None = None,
+                                  options: dict[str, Any] | None = None, target: str = "auto",
+                                  timeout: float = 1800.0) -> dict[str, Any]:
+    """Importa un GeoTIFF existente como `orthomosaic` o `dem` en el proyecto (chunk nuevo con
+    `new_chunk=true`). El proyecto debe estar guardado (.psx). `options`: argumentos extra de importRaster."""
+    return await asyncio.to_thread(project_ops.import_raster_impl, project, path, raster_type, crs_epsg, new_chunk,
+                                   chunk_label, chunk, options, target, timeout)
+
+
+# ---- procesamiento (jobs) ----------------------------------------------------------------------------------
+@mcp.tool()
+async def metashape_run_stage(stage: str, project: str | None = None, chunk: str | int | None = None,
+                              quality: str = "medium", photos_dir: str | None = None, multispectral: bool = False,
+                              crs_epsg: int | None = None, product: str | None = None, path: str | None = None,
+                              overwrite: bool = False, options: dict[str, Any] | None = None,
+                              target: str = "auto", calibracion_fija: bool = False, geoide: str | None = None,
+                              altura_fotos: str = "auto") -> dict[str, Any]:
+    """Ejecuta UNA etapa sobre un proyecto como job (devuelve job_id; usa get_job_status).
+
+    stage: add_photos (photos_dir, multispectral, crs_epsg) | align (calibracion_fija) | optimize | depth_maps |
+    point_cloud |
+    mesh | texture | tiled_model | dem | orthomosaic | classify_ground | export (product = dem | orthomosaic |
+    point_cloud | model | tiled_model | report | reference, path). quality: low|medium|high|ultra.
+    `options`: argumentos extra de la llamada de Metashape (enums por nombre, p. ej.
+    {"filter_mode": "AggressiveFiltering"}, {"keypoint_limit": 60000}); ver get_metashape_api_details.
+    `calibracion_fija=true` (align): fija la calibracion del EXIF; usala en vuelos solo nadir con poco relieve,
+    donde la autocalibracion hace derivar la focal (si ya estaba alineado, realinea).
+    CRS (add_photos): el GPS del EXIF es WGS84 geografico y Metashape pone ese CRS al chunk. Prioridad: `crs_epsg`
+    > el CRS proyectado que ya tenia el chunk (p. ej. uno compuesto puesto a mano) > la zona UTM del workspace;
+    siempre convirtiendo las posiciones de las camaras, para que el DEM y el ortomosaico salgan en metros.
+    `geoide` (EGM2008 | EGM96) da cotas sobre el nivel del mar: chunk 'EPSG::<utm>+<vertical>' en cualquier zona.
+    `altura_fotos`: elipsoidal | nivel_mar | auto. En 'auto' el geoide solo se aplica si Metashape ya reconocio el
+    tipo de altura de las fotos; si no, queda solo UTM y avisa (aplicarlo a una altura que ya era sobre el nivel del
+    mar la hunde ~20-40 m). Pregunta al usuario el tipo de altura de su dron si no lo sabes."""
+    params = {"quality": quality, "photos_dir": photos_dir, "multispectral": multispectral, "crs_epsg": crs_epsg,
+              "product": product, "path": path, "overwrite": overwrite, "options": options,
+              "calibracion_fija": calibracion_fija or None, "geoide": geoide, "altura_fotos": altura_fotos}
+    return await asyncio.to_thread(processing.run_stage_impl, project, stage, chunk, params, target)
+
+
+@mcp.tool()
+async def process_photos(photos_dir: str, output_dir: str, name: str = "proyecto", quality: str = "medium",
+                         products: list[str] | None = None, crs_epsg: int | None = None, overwrite: bool = False,
+                         multispectral: bool = False, use_sun_sensor: bool = False,
+                         target: str = "headless", calibracion_fija: bool = False, geoide: str | None = None,
+                         altura_fotos: str = "auto") -> dict[str, Any]:
+    """Pipeline completo en segundo plano: fotos -> proyecto nuevo -> alinear -> nube densa -> DEM -> ortomosaico ->
+    exportar. Devuelve job_id (usa get_job_status). `products`: dem, orthomosaic, point_cloud, report (default
+    todos). `multispectral=true` agrupa las bandas por captura y calibra la reflectancia con paneles (y sensor de
+    sol con use_sun_sensor). `calibracion_fija=true`: calibracion del EXIF fija (vuelos solo nadir con poco
+    relieve: evita que la focal derive). Sin `crs_epsg` usa la zona UTM del workspace (el GPS del EXIF es WGS84
+    geografico). `geoide` y `altura_fotos`: como en metashape_run_stage(add_photos). Por defecto headless;
+    `target='live'` lo hace en tu ventana. Las fotos nunca se modifican; la salida va a `output_dir`."""
+    return await asyncio.to_thread(processing.process_photos_impl, photos_dir, output_dir, name, quality, products,
+                                   crs_epsg, overwrite, multispectral, use_sun_sensor, target, calibracion_fija,
+                                   geoide, altura_fotos)
+
+
+@mcp.tool()
+async def metashape_run_workflow(workflow: str, project: str | None = None, chunk: str | int | None = None,
+                                 desde_paso: int = 1, target: str = "auto", solo_validar: bool = False,
+                                 forzar: bool = False, reporte: bool = True,
+                                 calibracion_fija: bool = False) -> dict[str, Any]:
+    """Ejecuta un workflow del usuario (Batch Process de Metashape: alias de workflow_list o ruta al .xml) TAL CUAL,
+    como job fase por fase (get_job_status muestra cada paso). Antes lo valida contra lo que ya tiene el proyecto
+    (orden y dependencias); si un paso fallaria no lo lanza (forzar=true para insistir). `solo_validar=true` solo
+    revisa. Tras un error, corrige y retoma con `desde_paso` = el paso fallido. Al terminar deja junto al .psx el
+    reporte PDF de Metashape y el resumen de AtlasGeo (reporte=false para omitirlos). Si AlignPhotos hace derivar la
+    focal mas de 25 % del EXIF (bloque degenerado, DEM aplastado) el paso falla: retoma con `calibracion_fija=true`
+    (fija la calibracion del EXIF antes de alinear; no cambia los parametros de la receta)."""
+    return await asyncio.to_thread(workflow_ops.run_impl, workflow, project, chunk, desde_paso, target, solo_validar,
+                                   forzar, reporte, calibracion_fija)
+
+
+@mcp.tool(annotations=READ)
 async def get_job_status(job_id: str) -> dict[str, Any]:
-    """Estado de un job: state (running|done|error|cancelled|stalled), etapa, % y, al terminar,
-    las rutas de los productos generados (DEM, ortomosaico, nube LAS, reporte, proyecto .psx).
-    """
-    return await asyncio.to_thread(_status_impl, job_id)
+    """Estado de un job: state (running|done|error|cancelled|stalled), etapa, % y, al terminar, el resultado
+    (rutas de productos generados)."""
+    return await asyncio.to_thread(jobs.status, job_id)
 
 
-@mcp.tool()
+@mcp.tool(annotations=READ)
 async def list_jobs() -> list[dict[str, Any]]:
     """Lista los jobs de Metashape conocidos con su estado actual."""
-    return await asyncio.to_thread(lambda: [_status_impl(j) for j in _load_index()])
+    return await asyncio.to_thread(jobs.list_all)
 
 
 @mcp.tool()
 async def cancel_job(job_id: str) -> dict[str, Any]:
-    """Cancela un job en curso (termina el proceso de Metashape)."""
-    return await asyncio.to_thread(_cancel_impl, job_id)
+    """Cancela un job en curso (headless: termina su proceso; en tu ventana: se detiene en el siguiente avance)."""
+    return await asyncio.to_thread(jobs.cancel, job_id)
+
+
+# ---- GCP y calidad -----------------------------------------------------------------------------------------
+@mcp.tool()
+async def metashape_import_markers(path: str, project: str | None = None, chunk: str | int | None = None,
+                                   columns: str = "nxyz", delimiter: str = ",", skip_rows: int = 0,
+                                   crs_epsg: int | None = None, accuracy_m: float | None = None,
+                                   accuracy_z_m: float | None = None, check_points: list[str] | None = None,
+                                   target: str = "auto", timeout: float = 600.0) -> dict[str, Any]:
+    """Importa puntos de control (GCP) desde CSV/TXT como marcadores. `columns` en notacion de Metashape
+    (n=etiqueta, x/y/z=coordenadas). `check_points`: etiquetas que quedan como puntos de CHEQUEO (fuera del
+    ajuste, miden la exactitud real). Luego hay que ubicarlos en las fotos y optimizar (stage='optimize')."""
+    params = {"columns": columns, "delimiter": delimiter, "skip_rows": skip_rows, "crs_epsg": crs_epsg,
+              "accuracy_m": accuracy_m, "accuracy_z_m": accuracy_z_m, "check_points": check_points}
+    return await asyncio.to_thread(gcp.import_markers_impl, project, path, chunk, params, target, timeout)
+
+
+@mcp.tool()
+async def metashape_detect_markers(project: str | None = None, chunk: str | int | None = None,
+                                   target_type: str = "CircularTarget12bit", tolerance: int = 50,
+                                   options: dict[str, Any] | None = None, target: str = "auto") -> dict[str, Any]:
+    """Detecta dianas codificadas en las fotos y crea marcadores (job). target_type: CircularTarget12bit,
+    CircularTarget14bit, CircularTarget16bit, CircularTarget20bit, CrossTarget, AprilTag36h11..."""
+    return await asyncio.to_thread(gcp.detect_markers_impl, project, chunk, target_type, tolerance, options, target)
+
+
+@mcp.tool(annotations=READ)
+async def metashape_quality(project: str | None = None, chunk: str | int | None = None,
+                            target: str = "auto") -> dict[str, Any]:
+    """Metricas de calidad: % de camaras alineadas, puntos de enlace, error de reproyeccion (px), incertidumbre,
+    RMSE X/Y/Z de puntos de control y de CHEQUEO por marcador, error de posiciones de camara y resolucion de
+    DEM/ortomosaico. Para juzgar si el resultado cumple la exactitud pedida."""
+    return await asyncio.to_thread(gcp.quality_impl, project, chunk, target)
+
+
+# ---- multiespectral ----------------------------------------------------------------------------------------
+@mcp.tool()
+async def metashape_calibrate_reflectance(project: str | None = None, chunk: str | int | None = None,
+                                          use_panels: bool = True, use_sun_sensor: bool = False,
+                                          locate_panels: bool = True, target: str = "auto") -> dict[str, Any]:
+    """Calibra la reflectancia de un proyecto multiespectral (job): ubica los paneles por su QR y/o usa el sensor
+    de irradiancia (sol) y normaliza los valores a reflectancia (float). Antes de construir el ortomosaico."""
+    return await asyncio.to_thread(multispectral_ops.calibrate_impl, project, chunk, use_panels, use_sun_sensor,
+                                   locate_panels, target)
+
+
+@mcp.tool()
+async def metashape_export_index(formula: str | list[str], path: str, project: str | None = None,
+                                 chunk: str | int | None = None, overwrite: bool = False,
+                                 options: dict[str, Any] | None = None, target: str = "auto") -> dict[str, Any]:
+    """Exporta un indice de bandas del ortomosaico a GeoTIFF (job), p. ej. NDVI '(B5-B3)/(B5+B3)'. Las bandas se
+    llaman B1..Bn (ver metashape_project_info detail=true). No cambia lo que ves en tu ventana."""
+    return await asyncio.to_thread(multispectral_ops.export_index_impl, project, chunk, formula, path, overwrite,
+                                   options, target)
+
+
+@mcp.tool()
+async def metashape_export_bands(path: str, project: str | None = None, chunk: str | int | None = None,
+                                 overwrite: bool = False, save_alpha: bool = False,
+                                 options: dict[str, Any] | None = None, target: str = "auto") -> dict[str, Any]:
+    """Exporta el ortomosaico con todas sus bandas a GeoTIFF (job; reflectancia si se calibro)."""
+    return await asyncio.to_thread(multispectral_ops.export_bands_impl, project, chunk, path, overwrite, save_alpha,
+                                   options, target)
+
+
+# ---- toda la API -------------------------------------------------------------------------------------------
+@mcp.tool(annotations=READ)
+async def search_metashape_api(query: str, limit: int = 15, kind: str | None = None) -> dict[str, Any]:
+    """Busca en la API de Metashape instalada (clases, metodos, propiedades, enums) por nombre o descripcion
+    (en ingles funciona mejor: 'orthomosaic', 'reflectance', 'export point cloud', 'gradual selection').
+    La primera vez genera el catalogo (~10 s). Equivale a search_geoprocessing_tools de QGIS."""
+    return await asyncio.to_thread(api.search_impl, query, limit, kind)
+
+
+@mcp.tool(annotations=READ)
+async def get_metashape_api_details(name: str) -> dict[str, Any]:
+    """Firma, argumentos (tipo y descripcion) y retorno de un miembro de la API (p. ej. 'Chunk.buildDem',
+    'Chunk.raster_transform', 'DataSource'). Llamala antes de call_metashape_method."""
+    return await asyncio.to_thread(api.details_impl, name)
+
+
+@mcp.tool()
+async def call_metashape_method(method: str, object_path: str = "chunk", args: list[Any] | None = None,
+                                kwargs: dict[str, Any] | None = None, value: Any = None, set_property: bool = False,
+                                project: str | None = None, chunk: str | int | None = None, target: str = "auto",
+                                as_job: bool = False, timeout: float = 900.0) -> dict[str, Any]:
+    """Llama CUALQUIER metodo de la API sobre un objeto, o lee/escribe una propiedad (`set_property=true` +
+    `value`). `object_path`: chunk | document | app | chunk.sensors[0] | chunk.point_cloud | chunk.markers[2]...
+    Enums por nombre ("ElevationData", "Metashape.ReferenceFormatCSV"); CRS como {"epsg": 32718}.
+    Ej.: method='buildContours', kwargs={"interval": 1}. `as_job=true` para llamadas largas.
+    Antes busca si hay una tool especifica (metashape_run_stage, metashape_quality...)."""
+    return await asyncio.to_thread(api.call_impl, object_path, method, args, kwargs, value, set_property, project,
+                                   chunk, target, as_job, timeout)
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def run_metashape_code(code: str, project: str | None = None, chunk: str | int | None = None,
+                             target: str = "auto", timeout: float = 900.0) -> dict[str, Any]:
+    """ULTIMO RECURSO: antes usa las tools especificas y call_metashape_method. Ejecuta Python dentro de
+    Metashape con `Metashape`, `doc`, `chunk`, `progress(pct)` disponibles; `print` se captura y la variable
+    `result` se devuelve. Al terminar guarda el proyecto si tiene ruta. No sobrescribas datos originales (escribe en una carpeta de salida)."""
+    return await asyncio.to_thread(api.run_code_impl, code, project, chunk, target, timeout)
 
 
 if __name__ == "__main__":

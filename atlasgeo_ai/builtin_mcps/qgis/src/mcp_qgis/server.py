@@ -129,6 +129,34 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
     return response
 
 
+@mcp.tool()
+async def qgis_run_model(model_path: str, parameters: dict = {}, load_outputs: bool = True) -> dict:
+    """
+    Run a model from the QGIS Model Designer (.model3) AS IS with its inputs (adapter of AtlasGeo workflows:
+    prefer workflow_run with the registered alias). `parameters`: {input_name: value}; an unknown name is rejected
+    with the list of valid inputs. Output files must be inside a workspace. `load_outputs` loads the produced files.
+    """
+    if not os.path.isfile(model_path) or not model_path.lower().endswith(".model3"):
+        return {"error": f"No existe el modelo .model3: {model_path}"}
+    # Salidas = rutas con forma de archivo que aun no existen (las entradas existen): solo dentro de un workspace.
+    try:
+        expected = [outguard.confine(v) for v in (parameters or {}).values()
+                    if isinstance(v, str) and outguard.output_paths({"OUTPUT": v}) and not os.path.exists(v)]
+    except outguard.PathAccessError as exc:
+        return {"error": f"Ruta de salida rechazada: {exc}"}
+    code_policy.reset_code_calls()
+    response = await snippet_runner.run_snippet(snippet_runner.build_snippet(
+        "run_model", model_path=os.path.abspath(model_path), parameters=dict(parameters or {})))
+    if isinstance(response, dict) and not response.get("error"):
+        outguard.verify_outputs(expected, os.path.basename(model_path))
+        if load_outputs:
+            loaded = await processing_guards.load_outputs(response, "model:" + os.path.splitext(
+                os.path.basename(model_path))[0])
+            if loaded:
+                response["loaded_layers"] = loaded
+    return response
+
+
 # --- Herramientas curadas (sin que el LLM tenga que programar PyQGIS) -----------------------------------------
 
 
