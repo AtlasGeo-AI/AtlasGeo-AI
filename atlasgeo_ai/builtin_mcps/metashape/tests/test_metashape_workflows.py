@@ -257,7 +257,7 @@ def test_vigilante_despierta_ante_error_con_la_politica_del_workspace(ws, monkey
     jd = _job_dir(ws, state="error", error="sin memoria", paso_fallido=3, workflow="DEM y orto")
     ev = vigilante.watch(str(jd), interval=0.01)
     assert ev["tipo"] == "error" and ev["paso_fallido"] == 3 and ev["politica_errores"] == "confirmar"
-    assert "job_confirmation" in ev["accion"] and "desde_paso=3" in ev["accion"]
+    assert "job_confirmation" in ev["accion"] and "from_step=3" in ev["accion"]
     pend = vigilante.pending("Obra")
     assert len(pend) == 1 and pend[0]["tipo"] == "error" and vigilante.pending("Obra") == []
 
@@ -331,10 +331,10 @@ def test_confirmar_bloquea_el_reintento_hasta_que_el_usuario_aprueba(ws, tmp_pat
     assert confirmaciones.gate("Obra", "Receta")["permitido"]                 # sin fallos previos
     _fallo("Receta")
     gate = confirmaciones.gate("Obra", "Receta")
-    assert not gate["permitido"] and "proponer" in gate["error"]
+    assert not gate["permitido"] and "propose" in gate["error"]
     item = confirmaciones.proponer("Obra", "Receta", "Bajo la calidad de la nube a media.",
                                    {"desde_paso": 3, "otra": 1})
-    assert item["estado"] == "esperando_confirmacion" and item["reintento"] == {"desde_paso": 3}
+    assert item["estado"] == "esperando_confirmacion" and item["reintento"] == {"from_step": 3}
     assert item["job_id"] == "j1" and item["paso_fallido"] == 3
     assert "espera la decision" in confirmaciones.gate("Obra", "Receta")["error"]
     assert [i["id"] for i in confirmaciones.listing()] == [item["id"]]
@@ -342,9 +342,9 @@ def test_confirmar_bloquea_el_reintento_hasta_que_el_usuario_aprueba(ws, tmp_pat
     assert confirmaciones.decidir("Obra", item["id"], True, "webui")["estado"] == "aprobada"
     assert "ya esta aprobada" in confirmaciones.decidir("Obra", item["id"], False)["error"]
     gate = confirmaciones.gate("Obra", "Receta")
-    assert gate["permitido"] and gate["confirmacion"] == item["id"] and gate["reintento"] == {"desde_paso": 3}
+    assert gate["permitido"] and gate["confirmacion"] == item["id"] and gate["reintento"] == {"from_step": 3}
     ev = vigilante.wait_decision("Obra", item["id"], 0.01)
-    assert ev["estado"] == "aprobada" and "desde_paso" in ev["accion"]
+    assert ev["estado"] == "aprobada" and "from_step" in ev["accion"]
     confirmaciones.mark_executed("Obra", item["id"], "j2")
     assert confirmaciones.get("Obra", item["id"])["estado"] == "ejecutada"
     automatizacion.set_("Obra", "resolver", False)                         # resolver: nunca bloquea
@@ -386,7 +386,7 @@ def test_tool_job_confirmation_y_workflow_run_bloqueado(ws, tmp_path, monkeypatc
 
     router = Router()
     res = asyncio.run(local_tools._handle_workflow_run(router, {"nombre": "Receta"}))
-    assert res["isError"] and "proponer" in res["content"][0]["text"] and not router.calls
+    assert res["isError"] and "propose" in res["content"][0]["text"] and not router.calls
     out = json.loads(asyncio.run(local_tools._handle_job_confirmation(
         {"accion": "proponer", "workflow": "Receta", "propuesta": "Retomo en el DEM", "reintento": {"desde_paso": 3}}
     ))["content"][0]["text"])

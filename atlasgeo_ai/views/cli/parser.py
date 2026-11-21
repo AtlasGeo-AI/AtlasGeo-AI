@@ -297,11 +297,13 @@ def build_parser() -> argparse.ArgumentParser:
     bib_rs = bib_sub.add_parser("rescan", help="Vuelve a escanear una carpeta (tras agregar o quitar archivos)")
     bib_rs.add_argument("nombre")
 
-    wf = sub.add_parser("workflow", help="Workflows: recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI)")
+    wf = sub.add_parser("workflow", help="Workflows: recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI y "
+                                         "recetas de AtlasGeo)")
     wf_sub = wf.add_subparsers(dest="action", required=True)
     wf_add = wf_sub.add_parser("add", help="Registra el archivo de una receta (queda en su lugar; editala en su programa)")
     wf_add.add_argument("archivo", help="Batch Process de Metashape (.xml), modelo de QGIS (.model3), caja de ArcGIS "
-                                        "Pro (.atbx/.tbx) o modelo de ENVI Modeler (.model)")
+                                        "Pro (.atbx/.tbx), modelo de ENVI Modeler (.model) o receta de AtlasGeo "
+                                        "(.atlas.json)")
     wf_add.add_argument("--nombre", default="", help="Alias (por defecto, el nombre del archivo)")
     wf_sub.add_parser("list", help="Workflows registrados con su programa, version y pasos")
     wf_show = wf_sub.add_parser("show", help="Pasos de un workflow con sus parametros")
@@ -321,6 +323,11 @@ def build_parser() -> argparse.ArgumentParser:
     wf_run.add_argument("--param", action="append", default=[], metavar="NOMBRE=VALOR",
                         help="ENVI: valor de una entrada del modelo (repetible)")
     wf_run.add_argument("--output-dir", default=None, help="ENVI: carpeta de salidas")
+    wf_tpl = wf_sub.add_parser("template", help="Escribe una receta de AtlasGeo de ejemplo (.atlas.json) para editarla")
+    wf_tpl.add_argument("archivo", help="Ruta del archivo a crear (no sobrescribe uno existente)")
+    wf_job = wf_sub.add_parser("job", help="Avance de las recetas de AtlasGeo lanzadas (sin id: las ultimas)")
+    wf_job.add_argument("job_id", nargs="?", default=None)
+    wf_job.add_argument("--cancelar", action="store_true", help="Detiene la receta en el siguiente control")
 
     conf = sub.add_parser("confirmacion", help="Propuestas del LLM que esperan tu decision (workspaces con "
                                                "errores=confirmar)")

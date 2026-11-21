@@ -108,8 +108,8 @@ _WF_STATE = {"ok": ("st-ok", "al día"), "actualizado": ("st-ok", "actualizado (
 
 def _wf_rows(items: list[dict[str, Any]]) -> str:
     if not items:
-        return empty("Sin workflows. Registra un Batch Process de Metashape, un modelo de QGIS, una caja de ArcGIS Pro "
-                     "o un modelo de ENVI.")
+        return empty("Sin workflows. Registra un Batch Process de Metashape, un modelo de QGIS, una caja de ArcGIS Pro, "
+                     "un modelo de ENVI o una receta de AtlasGeo.")
     trs = []
     for it in items:
         cls, label = _WF_STATE.get(it.get("estado"), ("", it.get("estado") or ""))
@@ -137,19 +137,20 @@ def render_workflows(state: dict[str, Any]) -> str:
       <div class="upload-side">
         <p class="sub">Tus recetas, independientes de la Biblioteca y de los workspaces: el <b>Batch Process</b> de
           Metashape (<i>Workflow → Batch Process → Save</i>, <code>.xml</code>), un modelo de QGIS
-          (<code>.model3</code>), una caja de ArcGIS Pro (<code>.atbx</code>/<code>.tbx</code>) o un modelo de ENVI
-          Modeler (<code>.model</code>). El archivo se queda donde está: edítalo en su programa y AtlasGeo vuelve a
-          leer sus pasos solo.</p>
+          (<code>.model3</code>), una caja de ArcGIS Pro (<code>.atbx</code>/<code>.tbx</code>), un modelo de ENVI
+          Modeler (<code>.model</code>) o una <b>receta de AtlasGeo</b> (<code>.atlas.json</code>: encadena
+          herramientas de varios programas; pídele al LLM que guarde como receta algo que ya salió bien). El archivo
+          se queda donde está: edítalo en su programa y AtlasGeo vuelve a leer sus pasos solo.</p>
         <div><label class="field-label" for="wf-name">Alias</label>
           <input id="wf-name" name="name" placeholder="ej. Dron RGB estándar (por defecto, el nombre del archivo)"
                  maxlength="60"></div>
       </div>
       <div class="upload-main">
         <div class="dropzone drop-wide" data-pick-file="#wf-path" data-pick-label="Elegir archivo del workflow"
-             data-pick-filter="Workflows|*.xml;*.model3;*.atbx;*.tbx;*.model|Todos los archivos|*.*">
+             data-pick-filter="Workflows|*.xml;*.model3;*.atbx;*.tbx;*.model;*.atlas.json|Todos los archivos|*.*">
           <span class="material-symbols-outlined drop-ico">schema</span>
           <div class="big">Elegir archivo del workflow</div>
-          <small>.xml (Metashape) · .model3 (QGIS) · .atbx/.tbx (ArcGIS Pro) · .model (ENVI)</small>
+          <small>.xml (Metashape) · .model3 (QGIS) · .atbx/.tbx (ArcGIS Pro) · .model (ENVI) · .atlas.json (AtlasGeo)</small>
         </div>
         <input type="hidden" name="path" id="wf-path">
         <button class="primary">Registrar workflow</button>

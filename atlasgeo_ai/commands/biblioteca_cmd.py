@@ -1,8 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: commands_biblioteca_cmd
 # DESCRIPTION: Comandos CLI de la Biblioteca global (`atlasgeo biblioteca ...`: carpetas con alias y sistema de
-#   coordenadas), del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro y
-#   ENVI) y de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra:
+#   coordenadas), del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro,
+#   ENVI y AtlasGeo) y de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra:
 #   quitar algo solo lo saca del registro.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "resultado de la accion"}
@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 
 
 def _show(res: dict) -> None:
@@ -78,9 +80,17 @@ def workflow_show(args) -> None:
         _show(res)
         return
     print(f"  {res['nombre']} [{res['software']} v{res.get('version')}] {res['path']}")
+    if res.get("descripcion"):
+        print(f"  {res['descripcion']}")
     for i, step in enumerate(res.get("pasos", []), 1):
-        params = ", ".join(f"{k}={v}" for k, v in step["params"].items()) or "por defecto"
-        print(f"   {i}. {step['paso']} ({step['target']}): {params}")
+        if "params" in step and "target" in step:
+            params = ", ".join(f"{k}={v}" for k, v in step["params"].items()) or "por defecto"
+            print(f"   {i}. {step['paso']} ({step['target']}): {params}")
+        else:
+            label = step.get("id") or step.get("descripcion") or ""
+            print(f"   {i}. {step['paso']}" + (f" ({label})" if label else ""))
+    for e in res.get("entradas") or []:
+        print(f"   entrada {e['nombre']} ({e.get('tipo')}){' opcional' if e.get('opcional') else ''}")
 
 
 def _params(pairs: list[str]) -> dict:
@@ -127,6 +137,10 @@ def workflow_run(args) -> None:
                                            "done" if res.get("status") == "ok" else "error", "error": res.get("error")})
         _show(res)
         return
+    if data["software"] == "atlas":
+        _show({"error": "Las recetas de AtlasGeo las ejecuta el gateway con los programas conectados: pideselo al "
+                        "LLM (workflow_run). Sigue el avance con: atlasgeo workflow job"})
+        return
     if data["software"] != "metashape":
         _show({"error": f"Los modelos de {workflows.SOFTWARE_NAMES[data['software']]} se ejecutan con su programa "
                         "conectado al gateway: pideselo al LLM (workflow_run) o abrelo en el programa."})
@@ -165,6 +179,49 @@ def confirmacion_decidir(args) -> None:
     from atlasgeo_ai.tools import confirmaciones
 
     _show(confirmaciones.decidir(args.workspace, args.id, args.action == "aprobar", "cli"))
+
+
+def workflow_template(args) -> None:
+    from atlasgeo_ai.tools import recipes
+    from atlasgeo_ai.tools.config_store import atomic_write_text
+
+    path = Path(args.archivo).expanduser()
+    if not path.name.endswith(recipes.SUFFIX):
+        path = path.with_name(path.name.removesuffix(path.suffix) + recipes.SUFFIX)
+    if path.exists():
+        _show({"error": f"Ya existe {path}: elige otro nombre."})
+        return
+    atomic_write_text(path, json.dumps(recipes.template(), ensure_ascii=False, indent=2))
+    print(f"  Receta de ejemplo: {path}")
+    print("  Editala y registrala con: atlasgeo workflow add " + f'"{path}"')
+
+
+def workflow_job(args) -> None:
+    from atlasgeo_ai.tools import recipe_runner
+    from atlasgeo_ai.views.cli import ux
+
+    if not args.job_id:
+        items = recipe_runner.listing()
+        if not items:
+            print(ux.dim("  (sin corridas de recetas)"))
+        for it in items:
+            print(f"  [{it['job_id']}] {it['workflow']} · {it['workspace']} · {it['state']} · {it.get('stage') or ''}")
+        return
+    if args.cancelar:
+        _show(recipe_runner.request_cancel(args.job_id))
+        return
+    res = recipe_runner.status(args.job_id)
+    if res.get("error") and "state" not in res:
+        _show(res)
+        return
+    print(f"  {res.get('workflow')} [{res['state']}] {res.get('stage') or ''}")
+    for s in res.get("steps") or []:
+        extra = f": {s['error']}" if s.get("error") else ""
+        print(f"   {s['n']}. {s['id']} ({s['tool']}) {s['status']}{extra}")
+    if res.get("error"):
+        print(f"  error: {res['error']}")
+    for name, value in (res.get("products") or {}).items():
+        print(f"  {name}: {value}")
 
 
 def workflow_remove(args) -> None:

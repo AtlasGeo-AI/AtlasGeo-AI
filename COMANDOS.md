@@ -423,9 +423,11 @@ onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta 
 Recetas de procesamiento del usuario, **independientes** de la Biblioteca y de los workspaces: *Batch Process* de
 Metashape (`.xml`, *Workflow → Batch Process → Save*), modelos de QGIS (`.model3`, Diseñador de modelos), cajas de
 herramientas de ArcGIS Pro (`.atbx` con modelos de ModelBuilder o scripts; la `.tbx` antigua se ejecuta pero no se
-leen sus pasos) y modelos de ENVI Modeler (`.model`). Se registra el archivo con un alias; **el archivo sigue en su
-lugar** y se edita en su programa: si cambia, AtlasGeo vuelve a leer sus pasos y sube la versión. El LLM los ve con
-`workflow_list` / `workflow_info` y debe usarlos tal cual.
+leen sus pasos), modelos de ENVI Modeler (`.model`) y **recetas de AtlasGeo** (`.atlas.json`, ver más abajo). Se
+registra el archivo con un alias; **el archivo sigue en su lugar** y se edita en su programa: si cambia, AtlasGeo
+vuelve a leer sus pasos y sube la versión. El LLM los ve con `workflow_list` / `workflow_info` y debe usarlos tal cual.
+Las tools de workflows del LLM usan argumentos en inglés (`name`, `parameters`, `from_step`, `validate_only`, `force`,
+`fixed_calibration`, `action`...); los nombres anteriores en español se siguen aceptando.
 
 ```bash
 atlasgeo workflow add "D:\Recetas\dron_rgb.xml" --nombre "Dron RGB estandar"
@@ -439,6 +441,10 @@ atlasgeo workflow validate MiCaja --herramienta Inundacion           # ArcGIS: h
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx"            # job fase por fase (headless)
 atlasgeo workflow run "Dron RGB estandar" --project "D:\Obra\vuelo.psx" --desde-paso 3   # retomar tras un error
 atlasgeo workflow run clasificar --param INPUT_RASTER="D:\s2.dat" --output-dir "D:\salidas"   # modelo de ENVI
+atlasgeo workflow template "D:\Recetas\dem_pendiente.atlas.json"   # receta de AtlasGeo de ejemplo para editar
+atlasgeo workflow job                        # ultimas corridas de recetas de AtlasGeo (estado y paso en curso)
+atlasgeo workflow job 3f9a1c2e               # pasos de una corrida, error y productos
+atlasgeo workflow job 3f9a1c2e --cancelar    # la detiene en el siguiente control
 ```
 
 **QGIS y ArcGIS Pro** se ejecutan desde el LLM (`workflow_run`), que usa el programa conectado al gateway: QGIS con
@@ -454,6 +460,67 @@ proyecto tras cada fase y, si una falla, el job indica `paso_fallido` para retom
 al `.psx` el reporte PDF de Metashape (`<proyecto>_reporte_metashape.pdf`) y el resumen de AtlasGeo
 (`<proyecto>_reporte_atlasgeo.md/.json`: pasos, tiempos, calidad), y la corrida se registra en el cerebro enlazada a la
 ficha del workflow. El LLM usa `workflow_validate` y `workflow_run`.
+
+#### Recetas de AtlasGeo (`.atlas.json`)
+
+Una automatización propia de AtlasGeo: encadena tools del gateway de **uno o varios programas** (Metashape, QGIS,
+ArcGIS Pro, bases espaciales, ODM...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
+(cero tokens por paso), como un job en segundo plano. Hay dos formas de crearla:
+
+- **Que la arme el LLM**: tras un procesamiento que salió bien, pídele "guarda esto como receta". Usa `workflow_save`
+  con las tools y argumentos exactos que funcionaron y la deja en `~/.atlasgeo/workflows/recipes/`, ya registrada.
+- **Escribirla a mano**: `atlasgeo workflow template <archivo>` crea un ejemplo; edítalo y registralo con
+  `atlasgeo workflow add`.
+
+Todas las llaves van en inglés (qué es y un ejemplo completo: [README](README.md#workflows); los parámetros
+de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
+
+```json
+{
+  "atlasgeo_workflow": 1,
+  "name": "DEM clip and slope",
+  "description": "Recorta el DEM por el AOI y calcula la pendiente",
+  "inputs": {
+    "dem":  {"type": "path", "description": "DEM de entrada"},
+    "aoi":  {"type": "path"},
+    "epsg": {"type": "integer", "default": 32718}
+  },
+  "steps": [
+    {"id": "clip", "tool": "run_processing", "server": "qgis",
+     "arguments": {"algorithm": "gdal:cliprasterbymasklayer",
+                   "parameter": {"INPUT": "${inputs.dem}", "MASK": "${inputs.aoi}",
+                                 "OUTPUT": "${workspace.path}/outputs/dem_aoi.tif"}}},
+    {"id": "slope", "tool": "run_processing", "server": "qgis",
+     "arguments": {"algorithm": "native:slope",
+                   "parameter": {"INPUT": "${steps.clip.output.OUTPUT}", "OUTPUT": "${workspace.path}/outputs/slope.tif"}}}
+  ],
+  "outputs": {"slope": "${steps.slope.output.OUTPUT}"}
+}
+```
+
+- **`inputs`**: lo que cambia entre corridas. `type` = `string`, `path`, `number`, `integer`, `boolean`, `object` o
+  `array`; con `default` la entrada es opcional (o `"required": false`). Se pasan en `workflow_run(parameters=...)`.
+- **`steps`**: `id` (minúsculas y `_`), `tool` (nombre de la tool del gateway), `server` (opcional: comprueba que la
+  tool sea de ese programa), `arguments`, `wait` (por defecto `true`: si la tool lanza un job largo de Metashape o una
+  tarea de ODM, espera a que termine) y `timeout_min` (tope del paso). Un paso puede llamar a un workflow ya
+  registrado de un programa con `"tool": "workflow_run"` y `"arguments": {"name": "<alias>"}`.
+- **Referencias**: `${inputs.<nombre>}`, `${steps.<id>.<campo>}` (campo de la respuesta JSON de esa tool, ver
+  [HERRAMIENTAS.md](HERRAMIENTAS.md); una respuesta en lista queda en `items`; si el paso
+  esperó un job, su estado final queda en `${steps.<id>.job...}`) y `${workspace.path}` / `${workspace.name}`. Una
+  cadena que es solo una referencia conserva el tipo del valor (número, lista...). Si el campo no existe, el paso falla
+  y dice qué campos tenía la respuesta.
+- **`outputs`**: productos finales; aparecen en el estado del job al terminar.
+- **No se permite** en una receta: código libre (`execute_code`, `run_idl_code`, `run_metashape_code`...), borrar,
+  cambiar de workspace ni poner confirmaciones (`confirm_destructive`, `confirm_global_write`...). Si un paso
+  reemplazaría una salida que ya existe, el LLM te pregunta y relanza con `confirm_overwrite=true`.
+
+La validación (`workflow validate` y `workflow_validate`) revisa las llaves, las referencias entre pasos y las
+entradas; el gateway además comprueba que cada tool exista y que su programa esté conectado. La receta necesita un
+workspace en foco: su avance queda en `<workspace>/.atlasgeo/workflow_jobs/<job_id>/` (`progress.json` y
+`results.json`), el vigilante la sigue igual que un job de Metashape (`atlasgeo vigilante <job_id>`) y, si un paso
+falla, se retoma con `from_step` reutilizando los resultados de los pasos anteriores. La corrida queda en el cerebro
+enlazada a la ficha del workflow. Desde la CLI se consulta y se cancela (`workflow job`); se lanza desde el LLM
+(`workflow_run`), porque usa los programas conectados al gateway.
 
 ### Configuracion del workspace: automatizacion, fotogrametria y modo vigilante (`workspace config`, `vigilante`)
 

@@ -2,8 +2,9 @@
 # SCRIPT_ID: workflow_formats
 # DESCRIPTION: Lectura de los formatos NATIVOS de workflow de cada programa, sin abrirlo: Batch Process de
 #   Metashape (.xml), modelo de QGIS (.model3), caja de herramientas de ArcGIS Pro (.atbx; la .tbx antigua es
-#   binaria: se ejecuta pero no se leen sus pasos) y modelo de ENVI Modeler (.model). Devuelve los pasos en orden
-#   de ejecucion, las entradas que pide y las salidas, y valida lo que se puede comprobar antes de ejecutar.
+#   binaria: se ejecuta pero no se leen sus pasos), modelo de ENVI Modeler (.model) y la receta propia de AtlasGeo
+#   (.atlas.json, ver tools/recipes.py). Devuelve los pasos en orden de ejecucion, las entradas que pide y las
+#   salidas, y valida lo que se puede comprobar antes de ejecutar.
 # INPUTS: {"path": "str ruta del workflow", "parametros": "dict valores de entrada"}
 # OUTPUTS: {"dict": "software, pasos, entradas, salidas, problemas"}
 # DEPENDENCIES: [xml.etree, zipfile, json]
@@ -18,7 +19,10 @@ import zipfile
 from pathlib import Path
 from typing import Any, Iterator
 
-WORKFLOW_EXTS = {".xml": "metashape", ".model3": "qgis", ".atbx": "arcgis", ".tbx": "arcgis", ".model": "envi"}
+from atlasgeo_ai.tools import recipes
+
+WORKFLOW_EXTS = {".xml": "metashape", ".model3": "qgis", ".atbx": "arcgis", ".tbx": "arcgis", ".model": "envi",
+                 ".json": "atlas"}
 SOFTWARE = tuple(sorted(set(WORKFLOW_EXTS.values())))
 _SNIFF_BYTES = 4096
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0"            # .tbx antigua de ArcGIS (archivo compuesto OLE)
@@ -49,6 +53,8 @@ def software_of(path: str | Path) -> str | None:
         return soft if "<Option" in head else None
     if soft == "envi":
         return soft if "envimodel" in head else None
+    if soft == "atlas":
+        return soft if recipes.is_recipe(raw) else None
     if path.suffix.lower() == ".tbx":
         return soft if raw.startswith(_OLE_MAGIC) else None
     try:
@@ -207,14 +213,14 @@ def envi(path: Path) -> dict[str, Any]:
     return {"pasos": pasos, "entradas": entradas, "nodos_no_soportados": unsupported}
 
 
-READERS = {"metashape": metashape, "qgis": qgis, "arcgis": arcgis, "envi": envi}
+READERS = {"metashape": metashape, "qgis": qgis, "arcgis": arcgis, "envi": envi, "atlas": recipes.read}
 
 
 def read(path: str | Path, software: str) -> dict[str, Any]:
     """Pasos, entradas y salidas del workflow; con `error_lectura` si el archivo esta danado."""
     try:
         return READERS[software](Path(path))
-    except (ET.ParseError, OSError, zipfile.BadZipFile, FormatError, KeyError) as exc:
+    except (ET.ParseError, OSError, zipfile.BadZipFile, FormatError, recipes.RecipeError, KeyError) as exc:
         return {"pasos": [], "error_lectura": f"{type(exc).__name__}: {exc}"[:200]}
 
 

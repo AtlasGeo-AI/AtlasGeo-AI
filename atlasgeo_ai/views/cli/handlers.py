@@ -399,6 +399,8 @@ def _cmd_workflow(args) -> None:
         "remove": biblioteca_cmd.workflow_remove,
         "validate": biblioteca_cmd.workflow_validate,
         "run": biblioteca_cmd.workflow_run,
+        "template": biblioteca_cmd.workflow_template,
+        "job": biblioteca_cmd.workflow_job,
     }[args.action](args)
 
 

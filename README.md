@@ -31,6 +31,7 @@
   <a href="#por-qué-atlasgeo-ai">Por qué</a> ·
   <a href="#instalación">Instalación</a> ·
   <a href="#herramientas">Herramientas</a> ·
+  <a href="#workflows">Workflows</a> ·
   <a href="#arquitectura">Arquitectura</a> ·
   <a href="#comandos">Comandos</a> ·
   <a href="#licencia-y-créditos">Licencia</a>
@@ -312,7 +313,7 @@ AtlasGeo controla **Metashape Pro** completo y, para todo lo demás, **la API en
 | Cargar fotos en UTM y alinear | AtlasGeo |
 | Importar el CSV de GCP (precisión, puntos de **chequeo** fuera del ajuste) | AtlasGeo |
 | **Ubicar cada punto en las fotos** | **Dianas codificadas de Agisoft:** AtlasGeo las detecta (los nombres del CSV deben coincidir, p. ej. `target 1`). **Dianas comunes** (cruces, placas): **tú**, en tu ventana, en 4–6 fotos por punto: de ahí sale la precisión |
-| Optimizar, medir el RMSE de control y chequeo, seguir con nube, DEM y orto (o tu workflow `desde_paso=2`) | AtlasGeo |
+| Optimizar, medir el RMSE de control y chequeo, seguir con nube, DEM y orto (o tu workflow `from_step=2`) | AtlasGeo |
 
 - AtlasGeo se detiene y te pide ubicar los puntos que falten; `optimize` avisa si alguno quedó fuera del ajuste.
 - Un workflow usa GCP solo si su `.xml` trae esos pasos. Si los GCP tienen cotas sobre el nivel del mar, usa **UTM + EGM2008** en el chunk.
@@ -485,6 +486,130 @@ Pídele a tu LLM: *«migra mis distritos a Supabase»*, *«valida las geometría
 **QGIS y ArcGIS Pro**
 - **QGIS**: carga la tabla de PostGIS o Supabase directamente, sin exportar archivos, usando la conexión guardada en QGIS.
 - **ArcGIS Pro**: exporta a GeoPackage con `atlasgeo migrate` y ábrelo en Pro.
+
+## Workflows
+
+> **Lo que ya te salió bien, repetido siempre igual y sin gastar tokens.** Un workflow es una receta de procesamiento:
+> AtlasGeo la ejecuta paso a paso con los parámetros guardados, sin que el LLM vuelva a razonar cada paso.
+
+**Dos clases de workflow**
+
+| Clase | Qué es | Dónde se crea |
+|---|---|---|
+| **Del programa** | El *Batch Process* de Metashape (`.xml`), un modelo de QGIS (`.model3`), una caja de ArcGIS Pro (`.atbx`/`.tbx`) o un modelo de ENVI Modeler (`.model`) | En ese programa, como siempre |
+| **Receta de AtlasGeo** (`.atlas.json`) | Encadena herramientas de **uno o varios programas** (Earth Engine → RustGIS, Metashape → QGIS, una base PostGIS...) | La arma el LLM o la escribes tú |
+
+**Cómo se usa**
+
+1. **Créala**
+   - *Pidiéndosela al LLM*: tras un procesamiento que salió bien, dile *«guarda esto como receta»*. La arma con las herramientas y parámetros exactos que funcionaron, y lo que cambia entre corridas (área, fechas, umbrales) queda como entrada.
+   - *Escribiéndola tú*: con la estructura de abajo y los parámetros de cada herramienta de [HERRAMIENTAS.md](HERRAMIENTAS.md).
+   - Las del programa y las que escribes tú se registran en la pestaña **Workflows** de la WebUI o con la CLI ([COMANDOS.md](COMANDOS.md#workflows-workflow)).
+2. **Ejecútala**: *«ejecuta la receta NDVI agosto con el área aoi/rio.geojson»*. Antes de lanzarla se valida: que estén las entradas, que las referencias entre pasos sean correctas y que cada herramienta exista y su programa esté conectado.
+3. **Síguela**: corre en segundo plano dentro del gateway. El modo vigilante te avisa al terminar o ante un error, y al final ves los productos.
+4. **Si falla un paso**, se retoma desde ese paso (`from_step`) reutilizando los resultados de los anteriores. Lo que hace el LLM ante el error (corregir solo o pedirte confirmación) lo decide la configuración del workspace.
+
+**Qué necesita**
+
+- Un **workspace** elegido: ahí quedan el avance (`.atlasgeo/workflow_jobs/`) y los productos.
+- Los **programas de cada paso conectados** al gateway (p. ej. Earth Engine con tu cuenta, RustGIS instalado).
+
+**Qué hace por ti**
+
+- **Espera los procesos largos**: si un paso lanza un job de Metashape o una tarea de ODM, espera a que termine antes de seguir.
+- **Pasa los resultados de un paso al siguiente** (la ruta del GeoTIFF, la capa creada...).
+- **Respeta las mismas protecciones que el LLM**: nada fuera del workspace, y reemplazar una salida que ya existe solo si tú lo confirmas.
+- **Deja registro**: cada corrida queda en tu cerebro, enlazada al workflow.
+
+### Cómo se arma una receta
+
+Una receta tiene **dos capas de llaves**:
+
+1. **Las llaves fijas de AtlasGeo**: siempre las mismas y en inglés. Cualquier otra se rechaza.
+2. **Los parámetros de cada herramienta**: van **dentro de `arguments`** y los define esa herramienta, no AtlasGeo. Están en [HERRAMIENTAS.md](HERRAMIENTAS.md), por servidor, junto con **lo que devuelve cada una** para enlazarla con el paso siguiente.
+
+| Nivel | Llave | Obligatoria | Valor |
+|---|---|---|---|
+| Raíz | `atlasgeo_workflow` | sí | `1` (versión del formato) |
+| Raíz | `name` · `description` | | Nombre y qué hace |
+| Raíz | `inputs` | | `{nombre: definición}`: lo que cambia entre corridas |
+| Raíz | `steps` | sí | Pasos en orden (máx. 50) |
+| Raíz | `outputs` | | `{nombre: referencia}`: productos finales |
+| `inputs.<nombre>` | `type` | sí | `string`, `path`, `number`, `integer`, `boolean`, `object` o `array` |
+| `inputs.<nombre>` | `default` · `required` · `description` | | Con `default` la entrada es opcional |
+| `steps[]` | `id` | sí | Minúsculas, números y `_` (p. ej. `ndvi`), sin repetir |
+| `steps[]` | `tool` | sí | Nombre de la herramienta ([HERRAMIENTAS.md](HERRAMIENTAS.md)) |
+| `steps[]` | `server` | | Servidor de la herramienta (`gee`, `qgis`, `rustgis`...) |
+| `steps[]` | `arguments` | | Parámetros de la herramienta |
+| `steps[]` | `wait` · `timeout_min` · `description` | | Esperar jobs largos (`true` por defecto), tope en minutos y ayuda |
+
+Los nombres de las entradas, los `id` de los pasos y los de `outputs` los eliges tú.
+
+**Referencias** para pasar valores:
+
+| Referencia | Valor |
+|---|---|
+| `${inputs.<nombre>}` | Una entrada |
+| `${steps.<id>.<campo>}` | Un campo de la respuesta de un paso anterior (`output_path`, `output.OUTPUT`, `result.output_0`, `layersAdded.0`...). Qué campos devuelve cada herramienta: [HERRAMIENTAS.md](HERRAMIENTAS.md). Si la respuesta es una lista, queda en `items` (`items.0.id`). Si el paso esperó un job, su estado final está en `${steps.<id>.job...}` |
+| `${workspace.path}` · `${workspace.name}` | Carpeta y nombre del workspace |
+
+**No se permite** en una receta: código libre, borrar, cambiar de workspace, lanzar otra receta ni dejar confirmaciones puestas (`confirm_destructive`...); las herramientas prohibidas están marcadas en [HERRAMIENTAS.md](HERRAMIENTAS.md). Un paso **sí** puede usar un workflow del programa ya registrado: `"tool": "workflow_run"`, `"arguments": {"name": "<alias>"}`.
+
+> La validación revisa las llaves fijas, las referencias, las entradas y que cada herramienta exista, pero **no** compara las llaves de `arguments` con los parámetros de la herramienta: cópialas tal cual de [HERRAMIENTAS.md](HERRAMIENTAS.md). Un nombre mal escrito puede ignorarse y usar el valor por defecto.
+
+### Ejemplo: NDVI de agosto vectorizado
+
+Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % de nubes) recortado a tu área; RustGIS lo carga, lo clasifica en 5 zonas, lo vectoriza y guarda los polígonos en el workspace.
+
+```json
+{
+  "atlasgeo_workflow": 1,
+  "name": "NDVI agosto vectorizado",
+  "description": "NDVI de Sentinel-2 de agosto recortado al área, clasificado y vectorizado en RustGIS",
+  "inputs": {
+    "aoi":             {"type": "path",    "description": "Área de interés (polígono)"},
+    "date_start":      {"type": "string",  "default": "2026-08-01"},
+    "date_end":        {"type": "string",  "default": "2026-09-01", "description": "Excluido: agosto completo"},
+    "max_cloud_cover": {"type": "number",  "default": 22},
+    "zones":           {"type": "integer", "default": 5},
+    "vector_name":     {"type": "string",  "default": "ndvi_agosto_clases"}
+  },
+  "steps": [
+    {"id": "ndvi", "tool": "gee_composite", "server": "gee", "timeout_min": 30,
+     "arguments": {"sensor": "sentinel2", "index": "ndvi", "region": "${inputs.aoi}",
+                   "date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
+                   "max_cloud_cover": "${inputs.max_cloud_cover}", "mask_clouds": true,
+                   "reducer": "median", "scale": 10, "crs": "workspace"}},
+    {"id": "load", "tool": "rustgis_run_command", "server": "rustgis",
+     "arguments": {"command": "layer.addData",
+                   "params": {"path": "${steps.ndvi.output_path}", "name": "ndvi_agosto"}}},
+    {"id": "classes", "tool": "rustgis_run_tool", "server": "rustgis",
+     "arguments": {"tool": "geolibre:slice_raster",
+                   "params": {"input": "${steps.load.layersAdded.0}", "number_zones": "${inputs.zones}",
+                              "slice_type": "natural_breaks"}}},
+    {"id": "vectorize", "tool": "rustgis_run_tool", "server": "rustgis",
+     "arguments": {"tool": "geolibre:raster_to_vector_polygons",
+                   "params": {"input": "${steps.classes.layersAdded.0}"}}},
+    {"id": "export", "tool": "rustgis_run_command", "server": "rustgis",
+     "arguments": {"command": "share.exportLayer",
+                   "params": {"layer": "${steps.vectorize.layersAdded.0}",
+                              "path": "${workspace.path}/outputs/${inputs.vector_name}.gpkg"}}}
+  ],
+  "outputs": {
+    "ndvi_raster": "${steps.ndvi.output_path}",
+    "ndvi_vector": "${workspace.path}/outputs/${inputs.vector_name}.gpkg"
+  }
+}
+```
+
+Cómo se lee:
+
+- **`ndvi`**: los parámetros de `arguments` son los de `gee_composite` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)). Sin `output_path`, el GeoTIFF queda en `outputs/gee/` y la respuesta trae su ruta en `output_path`.
+- **`load`**: en RustGIS las herramientas reciben **capas por nombre**, así que primero se carga el archivo; la capa nueva viene en `layersAdded`.
+- **`classes`** y **`vectorize`**: cada paso usa la capa que creó el anterior (`${steps.<id>.layersAdded.0}`). Se clasifica antes porque vectorizar un NDVI continuo daría un polígono por píxel.
+- **`export`**: guarda los polígonos en el workspace; sin la ventana de RustGIS abierta, la capa solo vive en memoria.
+
+Para ejecutarla: *«ejecuta NDVI agosto vectorizado con el área aoi/rio.geojson»*, o cambia cualquier entrada: *«…con 30 % de nubes y 7 zonas»*.
 
 ## Lo que hace
 

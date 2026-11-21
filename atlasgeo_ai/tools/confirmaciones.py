@@ -18,13 +18,15 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.tools import workflow_args
+
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
 
 FILE = "confirmaciones.json"
 ESPERANDO = "esperando_confirmacion"
 APROBADA, RECHAZADA, EJECUTADA = "aprobada", "rechazada", "ejecutada"
 FAILED_STATES = ("error", "stalled")
-RETRY_KEYS = ("project", "desde_paso", "target", "forzar", "parametros", "herramienta", "output_dir")
+RETRY_KEYS = workflow_args.RETRY_ARGS
 
 
 def _now() -> str:
@@ -74,7 +76,7 @@ def proponer(workspace: str, workflow: str, propuesta: str, reintento: dict[str,
     if workflows.info(workflow).get("estado") == "no_registrado":
         return {"error": f"No hay un workflow llamado '{workflow}' (workflow_list)."}
     run = workflows.last_run(workflow) or {}
-    retry = {k: v for k, v in (reintento or {}).items() if k in RETRY_KEYS}
+    retry = {k: v for k, v in workflow_args.english(reintento).items() if k in RETRY_KEYS}
     try:
         path = _path(workspace)
     except KeyError as exc:
@@ -153,7 +155,7 @@ def gate(workspace: str | None, workflow: str) -> dict[str, Any]:
                          "Confirmaciones, o en el chat). No relances el workflow hasta que la apruebe."}
     return {"permitido": False, "confirmacion": None,
             "error": (f"El workflow '{workflow}' fallo ({run.get('error') or run.get('estado')}) y este workspace pide "
-                      "confirmacion: explica el error, deja tu arreglo con job_confirmation(accion='proponer', ...) y "
+                      "confirmacion: explica el error, deja tu arreglo con job_confirmation(action='propose', ...) y "
                       "espera a que el usuario lo apruebe.")}
 
 

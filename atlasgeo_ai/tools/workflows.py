@@ -2,7 +2,8 @@
 # SCRIPT_ID: workflows
 # DESCRIPTION: Registro de workflows (recetas de procesamiento) independiente de la Biblioteca y de los
 #   workspaces: el usuario registra el archivo de su receta (Batch Process de Metashape `.xml`, modelo de QGIS
-#   `.model3`) con un alias; el archivo SIGUE en su lugar y se edita en su programa. AtlasGeo guarda el software,
+#   `.model3`, receta propia de AtlasGeo `.atlas.json`...) con un alias; el archivo SIGUE en su lugar y se edita en
+#   su programa. Las recetas de AtlasGeo que arma el LLM se guardan en `workflows/recipes/`. AtlasGeo guarda el software,
 #   los pasos leidos y un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y
 #   dependencias antes de ejecutar, mantiene la ficha `workflow` en el cerebro y registra cada corrida.
 # INPUTS: {"archivo": "str ruta del workflow", "nombre": "str alias"}
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import workflows_dir
+from atlasgeo_ai.tools import recipes
 from atlasgeo_ai.tools import workflow_formats as formats
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 
@@ -29,11 +31,17 @@ SOFTWARE = formats.SOFTWARE
 workflow_software = formats.software_of
 read_steps = formats.read
 _NAME_RE = re.compile(r"^[\w .\-()áéíóúñÁÉÍÓÚÑ]{1,60}$")
-SOFTWARE_NAMES = {"metashape": "Metashape", "qgis": "QGIS", "arcgis": "ArcGIS Pro", "envi": "ENVI"}
+SOFTWARE_NAMES = {"metashape": "Metashape", "qgis": "QGIS", "arcgis": "ArcGIS Pro", "envi": "ENVI",
+                  "atlas": "AtlasGeo"}
 
 
 def registro_path() -> Path:
     return workflows_dir() / "registro.json"
+
+
+def recipes_dir() -> Path:
+    """Recetas de AtlasGeo que guarda el LLM (`workflow_save`); las que escribe el usuario quedan donde las puso."""
+    return workflows_dir() / "recipes"
 
 
 def _load() -> dict[str, Any]:
@@ -62,12 +70,13 @@ def add(archivo: str, nombre: str = "") -> dict[str, Any]:
     software = workflow_software(path)
     if software is None:
         return {"estado": "invalida", "error": f"{path.name} no es un workflow reconocido (Batch Process de Metashape "
-                                              ".xml, modelo de QGIS .model3, caja de ArcGIS Pro .atbx/.tbx o modelo "
-                                              "de ENVI .model)."}
-    nombre = (nombre or "").strip() or path.stem
+                                              ".xml, modelo de QGIS .model3, caja de ArcGIS Pro .atbx/.tbx, modelo "
+                                              "de ENVI .model o receta de AtlasGeo .atlas.json)."}
+    info = read_steps(path, software)
+    nombre = (nombre or "").strip() or info.get("titulo") or path.name.removesuffix(recipes.SUFFIX).removesuffix(
+        path.suffix)
     if not _NAME_RE.match(nombre):
         return {"estado": "invalida", "error": "Alias con caracteres no validos (max. 60)."}
-    info = read_steps(path, software)
     with file_lock(registro_path()):
         reg = _load()
         if nombre in reg["workflows"]:
@@ -153,9 +162,64 @@ def validate(nombre: str, estado: list[str] | None = None, parametros: dict[str,
         from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch
 
         res = batch.validate(data.get("pasos") or [], estado if estado is not None else ["fotos"])
+    elif data["software"] == "atlas":
+        res = validate_recipe(data, parametros)
     else:
         res = formats.validate(data, parametros, herramienta)
     return {"workflow": nombre, "software": data["software"], "version": data.get("version"), **res}
+
+
+def validate_recipe(data: dict[str, Any], parametros: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Receta de AtlasGeo: llaves, tools permitidas, referencias entre pasos y entradas. Que cada tool exista y su
+    programa este conectado lo comprueba el gateway (workflow_run)."""
+    pasos = [p["paso"] for p in data.get("pasos") or []]
+    required = [e["nombre"] for e in data.get("entradas") or [] if not e.get("opcional")]
+    if data.get("error_lectura"):
+        return {"valido": False, "problemas": [f"No se pudo leer el archivo: {data['error_lectura']}"], "avisos": [],
+                "pasos": pasos, "entradas_obligatorias": required}
+    try:
+        recipe = recipes.load(data["path"])
+    except (OSError, recipes.RecipeError) as exc:
+        return {"valido": False, "problemas": [f"No se pudo leer el archivo: {exc}"], "avisos": [], "pasos": pasos,
+                "entradas_obligatorias": required}
+    problemas = recipes.check(recipe)
+    if not problemas:
+        problemas = recipes.bind_inputs(recipe, parametros)[1]
+    return {"valido": not problemas, "problemas": problemas, "avisos": [], "pasos": pasos,
+            "entradas_obligatorias": required}
+
+
+def save_recipe(nombre: str, recipe: dict[str, Any], sobrescribir: bool = False) -> dict[str, Any]:
+    """Guarda (y registra) la receta que arma el LLM tras una corrida exitosa. Sobrescribir solo reemplaza una
+    receta guardada por AtlasGeo; nunca un archivo del usuario."""
+    nombre = (nombre or "").strip()
+    if not _NAME_RE.match(nombre):
+        return {"estado": "invalida", "error": "Alias con caracteres no validos (max. 60)."}
+    if not isinstance(recipe, dict):
+        return {"estado": "invalida", "error": "La receta debe ser un objeto JSON."}
+    recipe = {recipes.FORMAT_KEY: recipes.FORMAT_VERSION, **recipe, "name": nombre}
+    problemas = recipes.check(recipe)
+    if problemas:
+        return {"estado": "invalida", "error": "La receta tiene problemas.", "problemas": problemas}
+    from atlasgeo_ai.brain import slugify
+
+    path = (recipes_dir() / f"{slugify(nombre)}{recipes.SUFFIX}").resolve()
+    current = _load()["workflows"].get(nombre)
+    if current is not None:
+        if Path(current["path"]).resolve() != path:
+            return {"estado": "duplicado", "error": f"Ya hay un workflow '{nombre}' del usuario ({current['path']}): "
+                                                    "usa otro nombre."}
+        if not sobrescribir:
+            return {"estado": "duplicado", "error": f"Ya hay una receta '{nombre}'. Pregunta al usuario si la "
+                                                    "reemplazas y, solo si confirma, repite con sobrescribir=true."}
+    elif path.exists():
+        return {"estado": "duplicado", "error": f"Ya existe {path} sin registrar: registralo o usa otro nombre."}
+    atomic_write_text(path, json.dumps(recipe, ensure_ascii=False, indent=2))
+    if current is None:
+        return add(str(path), nombre)
+    estado = _refresh(nombre, current)
+    return {"estado": "ok", "nombre": nombre, "software": "atlas", "path": str(path), "version": current.get("version"),
+            "actualizado": estado == "actualizado", "pasos": [s["paso"] for s in current.get("pasos", [])]}
 
 
 def set_last_run(nombre: str, run: dict[str, Any]) -> None:

@@ -170,8 +170,8 @@ EXPERTS: tuple[Expert, ...] = (
              "multiespectral: metashape_calibrate_reflectance antes del ortomosaico y metashape_export_index para índices; "
              "4) lo que no cubra una tool: search_metashape_api → get_metashape_api_details → call_metashape_method; "
              "run_metashape_code solo como último recurso. PROCESOS LARGOS: job_watch(job_id) tras lanzarlos; ante un "
-             "error sigue workspace_settings: resolver → corrige y retoma con desde_paso; confirmar → deja tu arreglo "
-             "con job_confirmation(accion='proponer') y relanza solo cuando el usuario lo apruebe. Para fotos o DEM ya "
+             "error sigue workspace_settings: resolver → corrige y retoma con from_step; confirmar → deja tu arreglo "
+             "con job_confirmation(action='propose') y relanza solo cuando el usuario lo apruebe. Para fotos o DEM ya "
              "existentes busca antes en biblioteca_find."),
     ),
     Expert(

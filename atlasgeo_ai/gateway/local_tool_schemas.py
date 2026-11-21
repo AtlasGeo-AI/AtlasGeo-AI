@@ -744,76 +744,141 @@ BIBLIOTECA_FIND_SCHEMA = {
 WORKFLOW_LIST_SCHEMA = {
     "type": "object",
     "properties": {
-        "software": {"type": "string", "enum": ["arcgis", "envi", "metashape", "qgis"],
-                     "description": "Filtrar por programa."},
-        "texto": {"type": "string", "maxLength": 200, "description": "Palabras del alias, ruta o nombres de paso."},
+        "software": {"type": "string", "enum": ["arcgis", "atlas", "envi", "metashape", "qgis"],
+                     "description": "Filtrar por programa (atlas = recetas propias de AtlasGeo, multi-programa)."},
+        "text": {"type": "string", "maxLength": 200, "description": "Palabras del alias, ruta o nombres de paso."},
     },
     "additionalProperties": False,
 }
 
 WORKFLOW_INFO_SCHEMA = {
     "type": "object",
-    "properties": {"nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."}},
-    "required": ["nombre"],
+    "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."}},
+    "required": ["name"],
     "additionalProperties": False,
 }
 
 WORKFLOW_VALIDATE_SCHEMA = {
     "type": "object",
     "properties": {
-        "nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
-        "estado": {"type": "array", "items": {"type": "string", "enum": [
+        "name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
+        "state": {"type": "array", "items": {"type": "string", "enum": [
             "fotos", "alineado", "profundidad", "nube", "malla", "uv", "textura", "teselas", "dem", "orto"]},
             "description": "Metashape: productos que YA tiene el proyecto (default: solo fotos)."},
-        "parametros": {"type": "object", "description": "QGIS/ArcGIS/ENVI: valores de las entradas del modelo."},
-        "herramienta": {"type": "string", "maxLength": 120,
+        "parameters": {"type": "object", "description": "QGIS/ArcGIS/ENVI: valores de las entradas del modelo."},
+        "tool": {"type": "string", "maxLength": 120,
                         "description": "ArcGIS: herramienta de la caja (si tiene varias)."},
     },
-    "required": ["nombre"],
+    "required": ["name"],
     "additionalProperties": False,
 }
 
 WORKFLOW_RUN_SCHEMA = {
     "type": "object",
     "properties": {
-        "nombre": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
+        "name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias del workflow."},
         "project": {"type": "string", "description": "Metashape: proyecto (.psx). Sin el, el abierto en la ventana."},
-        "desde_paso": {"type": "integer", "minimum": 1, "default": 1,
-                       "description": "Metashape: retomar desde este paso (el que fallo), sin repetir los anteriores."},
+        "from_step": {"type": "integer", "minimum": 1, "default": 1,
+                       "description": ("Metashape y recetas de AtlasGeo: retomar desde este paso (el que fallo), sin "
+                                       "repetir los anteriores (la receta reutiliza sus resultados).")},
         "target": {"type": "string", "enum": ["auto", "live", "headless"], "default": "auto"},
-        "parametros": {"type": "object",
-                       "description": ("QGIS/ArcGIS/ENVI: valores de las entradas del modelo ({nombre: valor}; rutas "
-                                       "de entrada y de salida). workflow_info lista las entradas.")},
-        "herramienta": {"type": "string", "maxLength": 120,
+        "parameters": {"type": "object",
+                       "description": ("QGIS/ArcGIS/ENVI y recetas de AtlasGeo: valores de las entradas ({nombre: "
+                                       "valor}; rutas de entrada y de salida). workflow_info lista las entradas.")},
+        "confirm_overwrite": {"type": "boolean", "default": False,
+                                    "description": ("Recetas de AtlasGeo: permite que sus pasos reemplacen salidas que "
+                                                    "ya existen. SOLO si el usuario lo confirmo tras decirle cuales.")},
+        "tool": {"type": "string", "maxLength": 120,
                         "description": "ArcGIS: herramienta de la caja .atbx a ejecutar (si tiene varias)."},
         "output_dir": {"type": "string", "description": "ENVI: carpeta de salidas (default: junto a la entrada)."},
-        "solo_validar": {"type": "boolean", "default": False},
-        "forzar": {"type": "boolean", "default": False,
+        "validate_only": {"type": "boolean", "default": False},
+        "force": {"type": "boolean", "default": False,
                    "description": "Lanzar aunque la validacion encuentre problemas."},
-        "calibracion_fija": {"type": "boolean", "default": False,
+        "fixed_calibration": {"type": "boolean", "default": False,
                              "description": ("Metashape: fija la calibracion del EXIF antes de AlignPhotos (vuelos "
                                              "solo nadir sin GCP, donde la autocalibracion aplasta el DEM). Usala "
                                              "si AlignPhotos fallo por deriva de la focal.")},
     },
-    "required": ["nombre"],
+    "required": ["name"],
     "additionalProperties": False,
 }
 
 JOB_CONFIRMATION_SCHEMA = {
     "type": "object",
     "properties": {
-        "accion": {"type": "string", "enum": ["proponer", "estado", "aprobar", "rechazar"],
-                   "description": ("proponer: tras un fallo en un workspace con errores=confirmar, deja tu arreglo "
-                                   "para que el usuario decida. aprobar/rechazar: SOLO si el usuario lo dijo en el "
-                                   "chat. estado: propuestas pendientes o una concreta.")},
-        "workflow": {"type": "string", "maxLength": 60, "description": "Alias del workflow que fallo (proponer)."},
-        "propuesta": {"type": "string", "maxLength": 2000,
-                      "description": "Que fallo y que vas a cambiar, en palabras del usuario (proponer)."},
-        "reintento": {"type": "object", "description": ("Argumentos de workflow_run para el reintento (desde_paso, "
-                                                         "parametros, forzar...).")},
-        "id": {"type": "string", "maxLength": 16, "description": "Id de la propuesta (aprobar/rechazar/estado)."},
+        "action": {"type": "string", "enum": ["propose", "status", "approve", "reject"],
+                   "description": ("propose: tras un fallo en un workspace con errores=confirmar, deja tu arreglo "
+                                   "para que el usuario decida. approve/reject: SOLO si el usuario lo dijo en el "
+                                   "chat. status: propuestas pendientes o una concreta.")},
+        "workflow": {"type": "string", "maxLength": 60, "description": "Alias del workflow que fallo (propose)."},
+        "proposal": {"type": "string", "maxLength": 2000,
+                      "description": "Que fallo y que vas a cambiar, en palabras del usuario (propose)."},
+        "retry": {"type": "object", "description": ("Argumentos de workflow_run para el reintento (from_step, "
+                                                         "parameters, force...).")},
+        "id": {"type": "string", "maxLength": 16, "description": "Id de la propuesta (approve/reject/status)."},
     },
-    "required": ["accion"],
+    "required": ["action"],
+    "additionalProperties": False,
+}
+
+_RECIPE_INPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "enum": ["string", "path", "number", "integer", "boolean", "object", "array"]},
+        "description": {"type": "string", "maxLength": 300},
+        "required": {"type": "boolean"},
+        "default": {},
+    },
+    "required": ["type"],
+    "additionalProperties": False,
+}
+
+_RECIPE_STEP_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$",
+               "description": "Id del paso para referenciar su resultado: ${steps.<id>.<campo>}."},
+        "tool": {"type": "string", "minLength": 1, "maxLength": 120, "description": "Tool del gateway."},
+        "server": {"type": "string", "maxLength": 60, "description": "Servidor de la tool (qgis, metashape...)."},
+        "description": {"type": "string", "maxLength": 300},
+        "arguments": {"type": "object", "description": "Argumentos EXACTOS que funcionaron, con referencias ${...}."},
+        "wait": {"type": "boolean", "default": True,
+                 "description": "Esperar el job largo que lance la tool (Metashape, ODM) antes del siguiente paso."},
+        "timeout_min": {"type": "number", "exclusiveMinimum": 0},
+    },
+    "required": ["id", "tool"],
+    "additionalProperties": False,
+}
+
+WORKFLOW_SAVE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 60, "description": "Alias de la receta."},
+        "recipe": {
+            "type": "object",
+            "properties": {
+                "description": {"type": "string", "maxLength": 1000},
+                "inputs": {"type": "object", "additionalProperties": _RECIPE_INPUT_SCHEMA},
+                "steps": {"type": "array", "minItems": 1, "maxItems": 50, "items": _RECIPE_STEP_SCHEMA},
+                "outputs": {"type": "object", "additionalProperties": {"type": "string"},
+                            "description": "Productos finales: {nombre: '${steps.<id>.<campo>}'}."},
+            },
+            "required": ["steps"],
+            "additionalProperties": False,
+        },
+        "overwrite": {"type": "boolean", "default": False,
+                         "description": "Reemplazar una receta guardada con ese nombre: SOLO si el usuario lo confirmo."},
+    },
+    "required": ["name", "recipe"],
+    "additionalProperties": False,
+}
+
+WORKFLOW_JOB_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "job_id": {"type": "string", "maxLength": 64, "description": "job_id de workflow_run (vacio = ultimas corridas)."},
+        "action": {"type": "string", "enum": ["status", "cancel"], "default": "status"},
+    },
     "additionalProperties": False,
 }
 

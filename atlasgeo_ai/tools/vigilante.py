@@ -22,19 +22,22 @@ import time
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.tools import workflow_args
+
 WAKE = {"done": "fin", "error": "error", "cancelled": "cancelado", "stalled": "atascado"}
 DEFAULT_INTERVAL_S = 15
 DEFAULT_STALL_MIN = 30
 
 
 def resolve_job(job: str) -> tuple[str, Path] | None:
-    """(job_id, carpeta) desde un job_id del indice de Metashape o la ruta de la carpeta del job."""
+    """(job_id, carpeta) desde un job_id (de Metashape o de una receta de AtlasGeo) o la ruta de la carpeta."""
     path = Path(job)
     if (path / "progress.json").is_file():
         return path.name, path
     from atlasgeo_ai.builtin_mcps.metashape.session import jobs
+    from atlasgeo_ai.tools import recipe_runner
 
-    entry = jobs.load_index().get(job)
+    entry = jobs.load_index().get(job) or recipe_runner.load_index().get(job)
     return (job, Path(entry["dir"])) if entry else None
 
 
@@ -81,11 +84,11 @@ def _accion(tipo: str, politica: str, data: dict[str, Any]) -> str:
     if tipo == "cancelado":
         return "El usuario cancelo el job: no lo relances sin que lo pida."
     paso = data.get("paso_fallido")
-    retomar = f" y retoma con workflow_run(..., desde_paso={paso})" if paso else ""
+    retomar = f" y retoma con workflow_run(..., from_step={paso})" if paso else ""
     if politica == "resolver":
         return f"Analiza el error, corrige (max. 3 intentos){retomar}; luego relanza el vigilante."
-    return ("Explica el error al usuario y deja tu arreglo con job_confirmation(accion='proponer', workflow, "
-            f"propuesta, reintento); espera su decision con el comando que te devuelve{retomar} solo si la aprueba.")
+    return ("Explica el error al usuario y deja tu arreglo con job_confirmation(action='propose', workflow, "
+            f"proposal, retry); espera su decision con el comando que te devuelve{retomar} solo si la aprueba.")
 
 
 def _record_end(job_id: str) -> None:
@@ -193,8 +196,9 @@ def wait_decision(workspace: str, cid: str, interval: float = 5.0, max_s: float 
     if item.get("error") or item.get("sigue_esperando"):
         return item
     aprobada = item["estado"] == confirmaciones.APROBADA
-    accion = (f"El usuario APROBO: relanza con workflow_run(nombre='{item['workflow']}', "
-              f"**{json.dumps(item.get('reintento') or {}, ensure_ascii=False)})."
+    retry = workflow_args.english(item.get("reintento"))
+    accion = (f"El usuario APROBO: relanza con workflow_run(name='{item['workflow']}', "
+              f"**{json.dumps(retry, ensure_ascii=False)})."
               if aprobada else "El usuario RECHAZO la propuesta: no relances; preguntale como seguir.")
     return {"tipo": "decision", "confirmacion": cid, "workflow": item["workflow"], "estado": item["estado"],
             "accion": accion}

@@ -27,6 +27,7 @@ from atlasgeo_ai.gateway import workspace
 ALLOWED_TOOLS = frozenset({
     "workspace_list", "workspace_select", "workspace_create", "workspace_catalog", "workspace_refresh",
     "biblioteca_list", "biblioteca_find", "resolve_resource", "workflow_list", "workflow_info", "workflow_validate",
+    "workflow_save", "workflow_job",
     "gateway_health", "atlasgeo_get_paths",
     "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro", "listar_notas_cerebro",
     "atlas_servers", "atlas_describe",
