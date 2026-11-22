@@ -429,7 +429,23 @@ class Sandbox:
         workdir: Path | None = None,
         limits: ResourceLimits | None = None,
     ) -> SandboxResult:
-        """Ejecuta el código Python en un subproceso y captura su feedback.
+        """Ejecuta el código Python en un subproceso y captura su feedback (ver `run_code`)."""
+        return await self.run_code(code, language="py", script_id=script_id, args=args, timeout=timeout,
+                                   env_extra=env_extra, workdir=workdir, limits=limits)
+
+    async def run_code(
+        self,
+        code: str,
+        *,
+        language: str,
+        script_id: str,
+        args: list[str] | None = None,
+        timeout: float | None = None,
+        env_extra: dict[str, str] | None = None,
+        workdir: Path | None = None,
+        limits: ResourceLimits | None = None,
+    ) -> SandboxResult:
+        """Ejecuta código Python (`py`) o JavaScript con Node (`js`) en un subproceso y captura su feedback.
 
         NO es aislamiento de IO/red (ver cabecera del módulo). ``limits`` aplica
         topes de CPU/memoria: POSIX con ``resource.setrlimit`` en ``preexec_fn`` y
@@ -457,7 +473,16 @@ class Sandbox:
                 workdir=str(session_dir),
             )
 
-        script_path = session_dir / "main.py"
+        interpreter = self.python_cmd if language == "py" else shutil.which("node") if language == "js" else None
+        if interpreter is None:
+            return SandboxResult(
+                script_id=script_id,
+                success=False,
+                error=("lenguaje no soportado: usa 'py' o 'js'" if language not in ("py", "js")
+                       else "no se encontro Node.js en el PATH (necesario para scripts JavaScript)"),
+                workdir=str(session_dir),
+            )
+        script_path = session_dir / f"main.{language}"
         try:
             script_path.write_text(code, encoding="utf-8")
         except (UnicodeEncodeError, TypeError, ValueError, OSError) as exc:
@@ -471,7 +496,7 @@ class Sandbox:
 
         # args viene del LLM: todo se convierte a str (un entero rompia el spawn) y una no-lista se descarta.
         safe_args = [str(a) for a in args] if isinstance(args, (list, tuple)) else []
-        command = [self.python_cmd, str(script_path), *safe_args]
+        command = [interpreter, str(script_path), *safe_args]
         home_dir = Path(tempfile.mkdtemp(prefix="atlasgeo_sbx_home_"))
         env = self._isolated_env(extra_ok, home=home_dir)
 

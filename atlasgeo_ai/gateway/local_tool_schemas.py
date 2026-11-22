@@ -482,6 +482,55 @@ SPATIAL_DB_EXTENT_SCHEMA = {
     "required": ["db", "table"],
 }
 
+DB_CREATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "format": {"type": "string", "enum": ["gpkg", "spatialite", "gdb"],
+                   "description": "gpkg = GeoPackage, spatialite = SpatiaLite (.sqlite), gdb = Geodatabase de archivo."},
+        "name": {"type": "string", "description": "Nombre de la base (archivo en outputs/ del workspace)."},
+        "target_workspace": {"type": "string",
+                             "description": "Workspace donde se crea (por defecto, el de la sesion o de la receta)."},
+    },
+    "required": ["format", "name"],
+    "additionalProperties": False,
+}
+
+DB_SAVE_LAYERS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {"type": "string",
+               "description": "Base de destino del workspace: su nombre registrado o su ruta (p. ej. el path de db_create)."},
+        "layers": {"type": "array", "minItems": 1,
+                   "items": {"type": "object", "properties": {
+                       "path": {"type": "string", "description": "Capa vectorial a guardar (archivo)."},
+                       "name": {"type": "string", "description": "Nombre de la tabla en la base."}},
+                       "required": ["path"]},
+                   "description": "Capas a guardar como tablas."},
+        "confirm_destructive": {"type": "boolean", "default": False,
+                                "description": "Reemplazar tablas que ya existen. SOLO si el usuario lo confirmo."},
+    },
+    "required": ["db", "layers"],
+    "additionalProperties": False,
+}
+
+DB_EXTRACT_LAYER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "source": {"type": "string", "enum": ["spatial_db", "postgis"],
+                   "description": "spatial_db = base local registrada (SpatiaLite/GeoPackage); postgis = PostGIS/Supabase."},
+        "db": {"type": "string", "description": "Base local registrada (source=spatial_db)."},
+        "conn": {"type": "string", "description": "Conexion PostGIS/Supabase registrada (source=postgis)."},
+        "schema": {"type": "string", "default": "public", "description": "Esquema (solo PostGIS)."},
+        "table": {"type": "string", "description": "Tabla o capa con geometria."},
+        "where": {"type": "string", "description": "Filtro por atributo (lo que va despues de WHERE), p. ej. NOMBDIST = 'OXAPAMPA'."},
+        "intersects": {"type": "string",
+                       "description": "Filtro espacial: ruta de una capa (AOI); solo las entidades que la intersectan."},
+        "output_name": {"type": "string", "description": "Nombre del GeoPackage en outputs/ (por defecto el de la tabla)."},
+    },
+    "required": ["source", "table"],
+    "additionalProperties": False,
+}
+
 GEOMETRY_PREFLIGHT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -824,7 +873,10 @@ JOB_CONFIRMATION_SCHEMA = {
 _RECIPE_INPUT_SCHEMA = {
     "type": "object",
     "properties": {
-        "type": {"type": "string", "enum": ["string", "path", "number", "integer", "boolean", "object", "array"]},
+        "type": {"type": "string", "enum": ["string", "path", "layer", "number", "integer", "boolean", "object", "array"],
+                 "description": ("layer = capa de entrada: una ruta, o un subconjunto de una base {\"source\": "
+                                 "\"spatial_db\"|\"postgis\", \"db\"|\"conn\", \"table\", \"where\"} que se "
+                                 "extrae al workspace antes de empezar.")},
         "description": {"type": "string", "maxLength": 300},
         "required": {"type": "boolean"},
         "default": {},
@@ -845,6 +897,40 @@ _RECIPE_STEP_SCHEMA = {
         "wait": {"type": "boolean", "default": True,
                  "description": "Esperar el job largo que lance la tool (Metashape, ODM) antes del siguiente paso."},
         "timeout_min": {"type": "number", "exclusiveMinimum": 0},
+        "when": {"description": ("Condicion: texto como \"${steps.ndvi.scenes_used} >= 3 and ${inputs.x} == 'a'\" "
+                                 "(==, !=, >, >=, <, <=, and, or, not) o el objeto AND/OR/NOT/EQ/NE/GT/GTE/LT/LTE."),
+                 "oneOf": [{"type": "boolean"}, {"type": "object"}, {"type": "string"}]},
+        "repeat": {"type": "integer", "minimum": 1, "maximum": 100,
+                   "description": "Repite el mismo paso N veces (predeterminado 1)."},
+        "control": {"type": "string", "enum": ["if", "elif", "else", "for", "and", "or", "xor", "not", "notify", "stop", "script", "workspace"],
+                    "description": ("Bloque de control (tool='atlas_control'). Decisiones if (switch), and, or, xor "
+                                    "(lista de condiciones: todas / alguna / exactamente una) y not: salida 1 = se cumple, "
+                                    "salida 2 = no se cumple (sin salida 2 la receta se DETIENE y avisa). notify: aviso en la WebUI "
+                                    "y en Windows con 'message'. stop: termina la receta como 'detenida' con 'message'. "
+                                    "script ejecuta Python o JavaScript (language py|js) escrito en 'code' o leido de 'file' "
+                                    "(.py/.js) en el sandbox de AtlasGeo; recibe 'arguments' como ARGS y la ultima linea JSON "
+                                    "que imprime es su resultado. workspace copia un artifact al workspace indicado y devuelve path(s). "
+                                    "FOR EACH acepta items con rutas previas; su cuerpo recibe ${loop.item}, ${loop.index}, ${loop.count}. "
+                                    "Al salir resume valid_items, invalid_items, unvalidated_items, valid_count, invalid_count, all_valid y any_valid.")},
+        "expression": {"description": "Condicion del bloque (mismo formato que 'when').",
+                       "oneOf": [{"type": "object"}, {"type": "array"}, {"type": "boolean"}, {"type": "string"}]},
+        "count": {"type": "integer", "minimum": 1, "maximum": 100},
+        "items": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string"},
+                  "description": "FOR EACH: lista de referencias a resultados previos; el cuerpo recibe ${loop.item}, ${loop.index} (desde 0) y ${loop.count}."},
+        "message": {"type": "string", "maxLength": 500,
+                    "description": "Texto de notify/stop; admite referencias ${...}."},
+        "language": {"type": "string", "enum": ["py", "js"]},
+        "code": {"type": "string", "maxLength": 200000, "description": "Codigo del script (control=script); o usa 'file'."},
+        "file": {"type": "string", "description": "Ruta de un script .py/.js (control=script); se lee al ejecutar."},
+        "artifact": {"type": "string", "description": "Referencia a un archivo de salida anterior, p. ej. ${steps.gee.output_path}."},
+        "workspace": {"type": "string", "description": "Nombre del workspace registrado que recibirá el artefacto."},
+        "filename": {"type": "string", "description": "Nombre opcional para el archivo transferido."},
+        "crs": {"type": "object", "description": ("CRS del paso: {\"mode\": \"input\"|\"previous\"|\"workspace\"|"
+                                                  "\"manual\", \"epsg\": 32718}. Las entradas en otro CRS se "
+                                                  "reproyectan solas antes de ejecutar la tool. Sin crs: el del workspace."),
+                "properties": {"mode": {"type": "string", "enum": ["input", "previous", "workspace", "manual"]},
+                               "epsg": {"type": "integer"}},
+                "required": ["mode"], "additionalProperties": False},
     },
     "required": ["id", "tool"],
     "additionalProperties": False,
@@ -862,6 +948,7 @@ WORKFLOW_SAVE_SCHEMA = {
                 "steps": {"type": "array", "minItems": 1, "maxItems": 50, "items": _RECIPE_STEP_SCHEMA},
                 "outputs": {"type": "object", "additionalProperties": {"type": "string"},
                             "description": "Productos finales: {nombre: '${steps.<id>.<campo>}'}."},
+                "layout": {"type":"object", "properties":{"nodes":{"type":"object"},"links":{"type":"array","items":{"type":"array","items":{"type":["string","number"]}}}},"additionalProperties":False},
             },
             "required": ["steps"],
             "additionalProperties": False,
@@ -870,6 +957,20 @@ WORKFLOW_SAVE_SCHEMA = {
                          "description": "Reemplazar una receta guardada con ese nombre: SOLO si el usuario lo confirmo."},
     },
     "required": ["name", "recipe"],
+    "additionalProperties": False,
+}
+
+WORKFLOW_CANVAS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "action": {"type": "string", "enum": ["open", "begin", "update", "validate", "save", "finish"]},
+        "name": {"type": "string", "minLength": 1, "maxLength": 60,
+                 "description": "Receta a crear o editar (begin). Si es la abierta en el editor, se parte de lo que ve."},
+        "session_id": {"type": "string", "minLength": 1, "maxLength": 32},
+        "recipe": {"type": "object", "description": "Snapshot completo de la receta: inputs, steps, outputs y layout."},
+        "overwrite": {"type": "boolean", "default": False},
+    },
+    "required": ["action"],
     "additionalProperties": False,
 }
 

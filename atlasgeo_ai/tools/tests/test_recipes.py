@@ -97,10 +97,15 @@ def test_registro_validacion_y_guardado(perfil):
     assert workflows.add(str(perfil / "otro.json"))["estado"] == "invalida"
 
     receta = {k: v for k, v in RECIPE.items() if k not in ("atlasgeo_workflow", "name")}
+    sin = workflows.save_recipe("Mi receta", receta)                    # sin carpeta de workflows: no guarda
+    assert sin["estado"] == "sin_carpeta" and "carpeta de workflows" in sin["error"]
+    from atlasgeo_ai.tools import workflow_folder
+
+    workflow_folder.set_folder(str(perfil / "mis_workflows"))
     saved = workflows.save_recipe("Mi receta", receta)
-    assert saved["estado"] == "ok" and Path(saved["path"]).parent == workflows.recipes_dir().resolve()
+    assert saved["estado"] == "ok" and Path(saved["path"]).parent == (perfil / "mis_workflows" / "atlas").resolve()
     assert json.loads(Path(saved["path"]).read_text(encoding="utf-8"))["name"] == "Mi receta"
-    assert "sobrescribir=true" in workflows.save_recipe("Mi receta", receta)["error"]
+    assert "overwrite=true" in workflows.save_recipe("Mi receta", receta)["error"]
     cambiada = {**receta, "description": "otra"}
     assert workflows.save_recipe("Mi receta", cambiada, sobrescribir=True)["actualizado"]
     assert workflows.info("Mi receta")["version"] == 2
@@ -154,7 +159,9 @@ def _launch(local_tools, router, args):
         payload = json.loads(res["content"][0]["text"])
         if "job_id" not in payload:
             return res, payload
-        await recipe_runner._TASKS[payload["job_id"]]
+        task = recipe_runner._TASKS.get(payload["job_id"])   # pudo terminar mientras el gateway respondia
+        if task is not None:
+            await task
         return res, recipe_runner.status(payload["job_id"])
     return asyncio.run(go())
 
@@ -280,3 +287,12 @@ def test_respuestas_en_lista_quedan_en_items():
     assert local_tools._recipe_payload(res('{"id": "a"}', '{"id": "b"}'))["items"] == [{"id": "a"}, {"id": "b"}]
     assert local_tools._recipe_payload(res("Resultado de ejecucion: UPDATE 3")) == {"text": "Resultado de ejecucion: UPDATE 3"}
     assert local_tools._recipe_payload(res("AVISO de RustGIS.", '{"layersAdded": ["x"]}'))["layersAdded"] == ["x"]
+
+
+def test_rutas_pegadas_con_comillas_se_limpian():
+    receta = {"inputs": {"aoi": {"type": "path", "default": '"C:\datos\aoi.geojson"'},
+                         "dem": {"type": "path"}, "nombre": {"type": "string", "default": '"tal cual"'}}}
+    values, problems = recipes.bind_inputs(receta, {"dem": "  'D:/dem.tif' "})
+    assert not problems
+    assert values == {"aoi": "C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
+    assert recipes.clean_path('"a"') == "a" and recipes.clean_path('"a') == '"a' and recipes.clean_path(3) == 3

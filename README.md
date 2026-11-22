@@ -501,13 +501,52 @@ Pídele a tu LLM: *«migra mis distritos a Supabase»*, *«valida las geometría
 
 **Cómo se usa**
 
+0. **Elige tu carpeta de workflows** (una vez, en la pestaña **Workflows**: **Archivo → Carpeta de workflows**): una que ya tengas o una nueva, que puede estar en OneDrive, Drive o un repositorio git. AtlasGeo crea dentro una subcarpeta por programa:
+
+   ```text
+   D:\Mis workflows\
+   ├── atlas\       recetas de AtlasGeo (.atlas.json): aquí guarda el LLM las suyas
+   ├── qgis\        modelos de QGIS (.model3)
+   ├── arcgis\      cajas de ArcGIS Pro (.atbx / .tbx)
+   ├── metashape\   Batch Process de Metashape (.xml)
+   └── envi\        modelos de ENVI Modeler (.model)
+   ```
+
+   Lo que guardes ahí se registra solo. Si un archivo está en la subcarpeta equivocada, se registra igual (se reconoce por su contenido) y se avisa.
 1. **Créala**
-   - *Pidiéndosela al LLM*: tras un procesamiento que salió bien, dile *«guarda esto como receta»*. La arma con las herramientas y parámetros exactos que funcionaron, y lo que cambia entre corridas (área, fechas, umbrales) queda como entrada.
+   - *Pidiéndosela al LLM*: tras un procesamiento que salió bien, dile *«guarda esto como receta»*. La arma con las herramientas y parámetros exactos que funcionaron, y lo que cambia entre corridas (área, fechas, umbrales) queda como entrada. La guarda en `atlas\`.
+   - *Dibujándola* en la pestaña **Workflows**, que funciona como una aplicación de dibujo (al estilo de draw.io): menús **Archivo** (nueva, abrir, guardar, mis workflows, registrar, carpeta), **Editar**, **Ver** y **Receta** con una barra de iconos debajo; a la izquierda las **herramientas** por servidor, que arrastras al lienzo (o haces clic); el lienzo al centro; y a la derecha el panel de **propiedades** con las pestañas **Receta** (nombre, descripción, datos que se piden al ejecutar, salidas, problemas) y **Parámetros** (la caja seleccionada). Las cajas con problemas se marcan en rojo mientras dibujas. Una receta que armó el LLM o que escribiste a mano se abre igual como diagrama (**Archivo → abrir**), ordenada de izquierda a derecha y encuadrada en la vista.
+
+     Al hacer clic en una caja, **Parámetros** los pide en este orden:
+     1. **Algoritmo** (en `run_processing`, `run_envi_task`, `rustgis_run_tool` y `run_arcpy_tool`): un buscador con lista desplegable que solo muestra los algoritmos de ese programa (QGIS, ENVI, GeoLibre o arcpy). Al elegirlo aparecen sus parámetros. Con el programa cerrado se busca en los que ya se vieron.
+     2. **Datos de entrada**: cada capa, raster o archivo que recibe la herramienta se elige como **Archivo** (con explorador: GeoJSON, SHP, GPKG, TIF...), **Base de datos** (una base SpatiaLite/GeoPackage o PostGIS registrada, la tabla y un filtro: solo ese subconjunto se copia a `outputs/inputs/` del workspace, en su UTM, antes de empezar), **Resultado** de una caja conectada antes, o **Valor**. Los archivos y bases elegidos se pueden cambiar al ejecutar sin editar la receta.
+     3. **CRS**: por defecto **el del workspace (UTM)**; también del archivo de entrada, del resultado anterior o manual (EPSG o zona, p. ej. `18S`). Si la herramienta tiene su propio parámetro de CRS se le pasa; si no, las entradas que estén en otro CRS se **reproyectan solas** a `outputs/_crs/` antes de ejecutarla.
+     4. **Obligatorios**, luego **Opcionales** (plegados) y **Avanzado**.
+
+     **Nada se escribe en JSON:** las listas (p. ej. las capas de `load_layers` o `export_layers_to_gpkg`) se arman con **＋ Agregar** y los parámetros libres (los de un comando de RustGIS o de arcpy) con filas **nombre / valor**; cada valor puede ser el **resultado** de una caja conectada antes (↤) o un **archivo** (📁). El JSON queda solo en **Avanzado**. Los comandos de RustGIS traen su propio formulario (RustGIS describe sus parámetros).
+
+     **Cargar desde una base de datos** (`db_extract_layer`): eliges si es local (SpatiaLite/GeoPackage) o remota (PostGIS/Supabase), la base, la tabla y el filtro **campo = valor** de listas (y opcionalmente «que intersecte con» un AOI). Solo ese subconjunto se guarda en `outputs/` del workspace con el que ejecutas la receta, en su UTM; la base no se toca. También por CLI: `atlasgeo spatialite extract` / `atlasgeo postgis extract`.
+
+     Al **unir dos cajas**, la primera entrada de datos de la segunda reutiliza sola el resultado principal de la primera (la ruta del GeoTIFF, la capa creada...).
+
+     **Control de flujo** (arriba en la paleta). Las cajas de decisión (Switch, AND, OR, XOR y NOT) tienen dos salidas: **Sí** (se cumple) y **No** (no se cumple). Si no se cumple y la salida **No** está libre, la receta **se detiene y te avisa**. Para encadenar decisiones («si no, prueba otra») une otra caja de decisión a la salida **No**.
+
+     | Caja | Qué hace |
+     |---|---|
+     | **Switch** | Una condición escrita como texto, p. ej. `${steps.ndvi.scenes_used} >= 3` (`==  !=  >  >=  <  <=`; también `and`, `or`, `xor`, `not` y paréntesis; los textos entre comillas) |
+     | **AND** · **OR** · **XOR** | Varias condiciones, una por línea: se cumple con **todas** (AND), con **al menos una** (OR) o con **exactamente una** (XOR) |
+     | **NOT** | Se cumple cuando su condición **no** se cumple |
+     | **Repetir** | Repite las cajas del «cuerpo» N veces |
+     | **Notificar** | Te avisa en AtlasGeo y con una notificación de Windows con el mensaje que escribas (admite `${...}`) |
+     | **Detener** | Termina la receta como **Detenida** (no es un error) y te avisa con el motivo |
+     | **Script** | Tu propio **Python o JavaScript**, escrito en la caja o cargado de un `.py`/`.js` (se lee al ejecutar). No pide servidor: corre en el sandbox de AtlasGeo con tope de tiempo. Recibe sus datos como filas nombre/valor (`ARGS`, cada valor puede ser el resultado de otra caja), además de `WORKSPACE` y `OUTPUTS`; si la última línea que imprime es un JSON (`{"path": ...}`), sus campos son su resultado |
+   - *Con el LLM en el editor abierto*: pídele que cree o cambie la receta que tienes en pantalla; la edita en vivo (ves aparecer y unirse las cajas) partiendo de lo que ves, incluso con cambios sin guardar. Si una receta cambia fuera del editor, el editor la recarga sola cuando no tienes cambios, y si los tienes te pregunta antes de sobrescribir.
    - *Escribiéndola tú*: con la estructura de abajo y los parámetros de cada herramienta de [HERRAMIENTAS.md](HERRAMIENTAS.md).
-   - Las del programa y las que escribes tú se registran en la pestaña **Workflows** de la WebUI o con la CLI ([COMANDOS.md](COMANDOS.md#workflows-workflow)).
-2. **Ejecútala**: *«ejecuta la receta NDVI agosto con el área aoi/rio.geojson»*. Antes de lanzarla se valida: que estén las entradas, que las referencias entre pasos sean correctas y que cada herramienta exista y su programa esté conectado.
-3. **Síguela**: corre en segundo plano dentro del gateway. El modo vigilante te avisa al terminar o ante un error, y al final ves los productos.
-4. **Si falla un paso**, se retoma desde ese paso (`from_step`) reutilizando los resultados de los anteriores. Lo que hace el LLM ante el error (corregir solo o pedirte confirmación) lo decide la configuración del workspace.
+   - Un workflow que está fuera de tu carpeta se registra en **Workflows → Archivo → Registrar workflow** o con la CLI ([COMANDOS.md](COMANDOS.md#workflows-workflow)); puedes copiarlo a su subcarpeta o dejarlo donde está.
+   - **Para editarlo** fuera del editor, en **Archivo → Mis workflows** usa **Abrir** (o **Carpeta** para verlo en el explorador): se abre con la aplicación de tu sistema; para las recetas de AtlasGeo puedes fijar un editor (VS Code, Antigravity, Cursor...) con la CLI. Al guardar, AtlasGeo lo vuelve a leer solo y avisa si la receta quedó con algún problema.
+2. **Ejecútala**: con **▶ Ejecutar** en la pestaña **Workflows** (eliges el workspace y los valores de las entradas) o pidiéndosela al LLM (*«ejecuta la receta NDVI agosto con el área aoi/rio.geojson»*). Antes de lanzarla se valida: que estén las entradas, que las referencias entre pasos sean correctas y que cada herramienta exista y su programa esté conectado.
+3. **Síguela**: corre en segundo plano dentro del gateway. En el diagrama cada caja se pinta en curso, lista, detenida o con error, y el panel **Receta → Última corrida** muestra el paso actual, el error, los avisos o los productos (también **⏹ Cancelar**). Los avisos de **Notificar**, una receta **detenida** y un **error** salen en AtlasGeo aunque no tengas abierto el editor, y como notificación de Windows si las permitiste en el navegador. Con el LLM, el modo vigilante te avisa al terminar o ante un error.
+4. **Si falla un paso**, las ramas son independientes: solo se saltan las cajas que dependen de él (por una línea o porque usan su resultado) y las demás ramas terminan. Se retoma desde ese paso (**Retomar desde el paso N**, clic derecho → **Retomar desde aquí**, o `from_step`) reutilizando lo que ya salió bien, también lo de las otras ramas. Lo que hace el LLM ante el error (corregir solo o pedirte confirmación) lo decide la configuración del workspace.
 
 **Qué necesita**
 
@@ -535,13 +574,17 @@ Una receta tiene **dos capas de llaves**:
 | Raíz | `inputs` | | `{nombre: definición}`: lo que cambia entre corridas |
 | Raíz | `steps` | sí | Pasos en orden (máx. 50) |
 | Raíz | `outputs` | | `{nombre: referencia}`: productos finales |
-| `inputs.<nombre>` | `type` | sí | `string`, `path`, `number`, `integer`, `boolean`, `object` o `array` |
+| Raíz | `layout` | | Posiciones de las cajas en el editor visual (`nodes`, `links`); el ejecutor la ignora |
+| `inputs.<nombre>` | `type` | sí | `string`, `path`, `layer`, `number`, `integer`, `boolean`, `object` o `array`. `layer` = una ruta o un subconjunto de una base: `{"source": "spatial_db"\|"postgis", "db"\|"conn": "<nombre registrado>", "table": "...", "where": "..."}` |
 | `inputs.<nombre>` | `default` · `required` · `description` | | Con `default` la entrada es opcional |
 | `steps[]` | `id` | sí | Minúsculas, números y `_` (p. ej. `ndvi`), sin repetir |
 | `steps[]` | `tool` | sí | Nombre de la herramienta ([HERRAMIENTAS.md](HERRAMIENTAS.md)) |
 | `steps[]` | `server` | | Servidor de la herramienta (`gee`, `qgis`, `rustgis`...) |
 | `steps[]` | `arguments` | | Parámetros de la herramienta |
 | `steps[]` | `wait` · `timeout_min` · `description` | | Esperar jobs largos (`true` por defecto), tope en minutos y ayuda |
+| `steps[]` | `crs` | | `{"mode": "workspace"\|"input"\|"previous"\|"manual", "epsg": 32718}`. Sin `crs` se usa el del workspace (si la herramienta ya trae su propio CRS en `arguments`, se respeta) |
+| `steps[]` | `when` | | Condición para ejecutar el paso (texto, como en **Condición**) |
+| `steps[]` | `control` | | Bloque de control (`"tool": "atlas_control"`): decisiones `if` (Switch) y `not` (con `expression` en texto), `and`, `or` y `xor` (con `expression` = lista de condiciones), `for` (con `count`), `notify` y `stop` (con `message`). `elif`/`else` se siguen aceptando en recetas anteriores. Sus ramas son las líneas de `layout.links`: `[origen, destino, "output_1"\|"output_2"]` (1 = sí / cuerpo, 2 = no / salida) |
 
 Los nombres de las entradas, los `id` de los pasos y los de `outputs` los eliges tú.
 
@@ -551,7 +594,7 @@ Los nombres de las entradas, los `id` de los pasos y los de `outputs` los eliges
 |---|---|
 | `${inputs.<nombre>}` | Una entrada |
 | `${steps.<id>.<campo>}` | Un campo de la respuesta de un paso anterior (`output_path`, `output.OUTPUT`, `result.output_0`, `layersAdded.0`...). Qué campos devuelve cada herramienta: [HERRAMIENTAS.md](HERRAMIENTAS.md). Si la respuesta es una lista, queda en `items` (`items.0.id`). Si el paso esperó un job, su estado final está en `${steps.<id>.job...}` |
-| `${workspace.path}` · `${workspace.name}` | Carpeta y nombre del workspace |
+| `${workspace.path}` · `${workspace.name}` · `${workspace.epsg}` | Carpeta, nombre y EPSG UTM del workspace |
 
 **No se permite** en una receta: código libre, borrar, cambiar de workspace, lanzar otra receta ni dejar confirmaciones puestas (`confirm_destructive`...); las herramientas prohibidas están marcadas en [HERRAMIENTAS.md](HERRAMIENTAS.md). Un paso **sí** puede usar un workflow del programa ya registrado: `"tool": "workflow_run"`, `"arguments": {"name": "<alias>"}`.
 

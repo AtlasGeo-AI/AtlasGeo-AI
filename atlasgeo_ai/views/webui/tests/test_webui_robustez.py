@@ -55,7 +55,7 @@ def test_pickers_con_title_no_str_no_dan_500(client, monkeypatch):
     from atlasgeo_ai.views.webui.routes import pickers
 
     monkeypatch.setattr(pickers, "_folder_picker", lambda: (lambda t: None))
-    monkeypatch.setattr(pickers, "_files_picker", lambda: (lambda t, f, m: []))
+    monkeypatch.setattr(pickers, "_files_picker", lambda: (lambda t, f, m, initial_dir="": []))
     assert client.post("/api/pick-dir", json={"title": 5}).status_code < 500
     assert client.post("/api/pick-files", json={"title": ["x"], "filter": 7}).status_code < 500
 

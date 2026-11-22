@@ -271,7 +271,31 @@ async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
         prefijo = f"{aviso}\n" if aviso else ""
         raise RuntimeError(prefijo + (text or "rustgis-cli devolvio un error"))
     content = list(result.content)
+    lost = _geometry_lost(content)
+    if lost:
+        raise RuntimeError(lost)
     return ([TextContent(type="text", text=aviso)] + content) if aviso else content
+
+
+_LOST_GEOMETRY = "couldn't be converted to longitude/latitude"
+
+
+def _geometry_lost(content: list[Any]) -> str | None:
+    """GeoLibre responde 'exito' cuando no pudo pasar las geometrias a longitud/latitud (raster en un CRS proyectado):
+    devuelve una tabla sin geometria y ninguna capa. Se convierte en error con la causa y el arreglo."""
+    for block in content:
+        try:
+            data = json.loads(getattr(block, "text", "") or "")
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or data.get("layers"):
+            continue
+        notice = next((n for n in data.get("notices") or [] if _LOST_GEOMETRY in str(n)), None)
+        if notice:
+            return (f"RustGIS no creo ninguna capa: {notice.strip()}. Sus herramientas de vectorizacion necesitan el raster "
+                    "en longitud/latitud (EPSG:4326): carga el raster en ese CRS (en una receta, CRS manual 4326 en la "
+                    "caja que lo carga).")
+    return None
 
 
 async def _main() -> None:

@@ -336,12 +336,57 @@ async def h_add_workflow(job: "Job", p: dict[str, Any]) -> None:
     alias = str(p.get("name") or "").strip()
     if alias == Path(path).name:          # la WebUI rellena el alias con el nombre del archivo: sin la extension
         alias = ""
-    rep = await asyncio.to_thread(workflows.add, path, alias)
+    rep = await asyncio.to_thread(workflows.add, path, alias, str(p.get("copiar") or "") in ("1", "on", "true"))
     if rep.get("error"):
         raise SystemExit(rep["error"])
     job.emit("ok", f"Workflow '{rep['nombre']}' ({rep['software']}) registrado: {rep['path']}")
     if rep.get("pasos"):
         job.emit("out", "Pasos: " + " → ".join(rep["pasos"]))
+    if rep.get("mal_ubicado"):
+        job.emit("warn", f"El archivo {rep['mal_ubicado']} de tu carpeta de workflows.")
+
+
+async def h_set_workflows_folder(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import workflow_folder
+
+    path = str(p.get("path") or "").strip()
+    nombre = str(p.get("nombre") or "").strip()
+    if not path:
+        raise SystemExit("Elige la carpeta." if not nombre else "Elige dónde crear la carpeta.")
+    if nombre:                                   # crear una carpeta nueva dentro de la elegida
+        if any(c in nombre for c in '\\/:*?"<>|'):
+            raise SystemExit("El nombre de la carpeta no puede tener \\ / : * ? \" < > |")
+        target = Path(path) / nombre
+        if target.exists():
+            raise SystemExit(f"Ya existe {target}: elígela en 'Usar una carpeta que ya tengo'.")
+        path = str(target)
+    res = await asyncio.to_thread(workflow_folder.set_folder, path)
+    if res.get("error"):
+        raise SystemExit(res["error"])
+    job.emit("ok", f"Carpeta de workflows: {res['carpeta']} (subcarpetas: {', '.join(res['subcarpetas'])})")
+    for key, label in (("movidos", "Movidos desde tu perfil"), ("registrados", "Registrados solos"),
+                       ("omitidos", "Omitidos")):
+        if res[key]:
+            job.emit("warn" if key == "omitidos" else "out", f"{label}: {', '.join(res[key])}")
+
+
+async def h_open_workflow(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import workflow_folder
+
+    res = await asyncio.to_thread(workflow_folder.open_workflow, str(p.get("name") or ""), False)
+    if res.get("error"):
+        raise SystemExit(res["error"])
+    job.emit("ok", f"Abierto con {res['editor']}: {res['abierto']}")
+    job.emit("out", res["nota"])
+
+
+async def h_open_workflow_folder(job: "Job", p: dict[str, Any]) -> None:
+    from atlasgeo_ai.tools import workflow_folder
+
+    res = await asyncio.to_thread(workflow_folder.open_workflow, str(p.get("name") or ""), True)
+    if res.get("error"):
+        raise SystemExit(res["error"])
+    job.emit("ok", f"Carpeta abierta: {res['abierto']}")
 
 
 async def h_remove_workflow(job: "Job", p: dict[str, Any]) -> None:
@@ -433,6 +478,16 @@ def _workflows_listing() -> list[dict[str, Any]]:
         return workflows.listing()
     except (OSError, ConfigCorruptError):
         return []
+
+
+def _workflows_config() -> dict[str, Any]:
+    from atlasgeo_ai.tools import workflow_folder
+    from atlasgeo_ai.tools.config_store import ConfigCorruptError
+
+    try:
+        return workflow_folder.config()
+    except (OSError, ConfigCorruptError):
+        return {}
 
 
 def _biblioteca_listing() -> list[dict[str, Any]]:
@@ -1402,6 +1457,9 @@ HANDLERS: dict[str, Any] = {
     "add-workflow": h_add_workflow,
     "remove-workflow": h_remove_workflow,
     "validate-workflow": h_validate_workflow,
+    "set-workflows-folder": h_set_workflows_folder,
+    "open-workflow": h_open_workflow,
+    "open-workflow-folder": h_open_workflow_folder,
     "set-automation": h_set_automation,
     "decide-confirmation": h_decide_confirmation,
     "remove-workspace": h_remove_workspace,
@@ -1458,6 +1516,9 @@ TITLES: dict[str, str] = {
     "add-workflow": "Registrar workflow",
     "remove-workflow": "Quitar workflow",
     "validate-workflow": "Validar workflow",
+    "set-workflows-folder": "Carpeta de workflows",
+    "open-workflow": "Abrir workflow",
+    "open-workflow-folder": "Abrir carpeta del workflow",
     "set-automation": "Configuración del workspace",
     "decide-confirmation": "Decisión sobre una propuesta del LLM",
     "remove-workspace": "Eliminar workspace",
@@ -1736,6 +1797,7 @@ def state() -> dict[str, Any]:
         ],
         "biblioteca": _biblioteca_listing(),
         "workflows": _workflows_listing(),
+        "workflows_cfg": _workflows_config(),
         "confirmaciones": _confirmations(),
         "postgis_conns": [
             {"name": k, "host": v.get("host", ""), "port": v.get("port", 5432),

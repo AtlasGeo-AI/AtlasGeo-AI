@@ -56,7 +56,7 @@ def biblioteca_list(_args) -> None:
 def workflow_add(args) -> None:
     from atlasgeo_ai.tools import workflows
 
-    _show(workflows.add(args.archivo, args.nombre))
+    _show(workflows.add(args.archivo, args.nombre, copiar=args.copiar))
 
 
 def workflow_list(_args) -> None:
@@ -181,6 +181,47 @@ def confirmacion_decidir(args) -> None:
     _show(confirmaciones.decidir(args.workspace, args.id, args.action == "aprobar", "cli"))
 
 
+def workflow_folder_cmd(args) -> None:
+    from atlasgeo_ai.tools import workflow_folder
+
+    if args.ruta:
+        res = workflow_folder.set_folder(args.ruta, mover=args.mover)
+        if res.get("error"):
+            _show(res)
+            return
+        print(f"  Carpeta de workflows: {res['carpeta']}")
+        print(f"  Subcarpetas: {', '.join(res['subcarpetas'])}")
+        for key, label in (("movidos", "Movidos"), ("registrados", "Registrados solos"), ("omitidos", "Omitidos")):
+            if res[key]:
+                print(f"  {label}: {', '.join(res[key])}")
+        return
+    cfg = workflow_folder.config()
+    if not cfg["carpeta"]:
+        print("  Aun no hay carpeta de workflows: atlasgeo workflow carpeta <ruta>")
+        return
+    print(f"  Carpeta de workflows: {cfg['carpeta']}")
+    for software, path in cfg["subcarpetas"].items():
+        print(f"   {software}: {path}")
+
+
+def workflow_editor(args) -> None:
+    from atlasgeo_ai.tools import workflow_folder
+
+    if args.sistema or args.comando:
+        _show(workflow_folder.set_editor("" if args.sistema else args.comando))
+        return
+    cfg = workflow_folder.config()
+    print(f"  Editor: {cfg['editor'] or '(aplicacion del sistema)'}")
+    if cfg["editores_detectados"]:
+        print("  Instalados: " + ", ".join(f"{e['comando']} ({e['nombre']})" for e in cfg["editores_detectados"]))
+
+
+def workflow_open(args) -> None:
+    from atlasgeo_ai.tools import workflow_folder
+
+    _show(workflow_folder.open_workflow(args.nombre, carpeta=args.carpeta))
+
+
 def workflow_template(args) -> None:
     from atlasgeo_ai.tools import recipes
     from atlasgeo_ai.tools.config_store import atomic_write_text
@@ -192,8 +233,13 @@ def workflow_template(args) -> None:
         _show({"error": f"Ya existe {path}: elige otro nombre."})
         return
     atomic_write_text(path, json.dumps(recipes.template(), ensure_ascii=False, indent=2))
+    from atlasgeo_ai.tools import workflows
+
     print(f"  Receta de ejemplo: {path}")
-    print("  Editala y registrala con: atlasgeo workflow add " + f'"{path}"')
+    if workflows.placement(path, "atlas")["en_carpeta"]:
+        print("  Editala: esta en tu carpeta de workflows y se registra sola.")
+    else:
+        print("  Editala y registrala con: atlasgeo workflow add " + f'"{path}"')
 
 
 def workflow_job(args) -> None:

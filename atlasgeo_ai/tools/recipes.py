@@ -1,10 +1,9 @@
 # ==============================================================================
 # SCRIPT_ID: recipes
-# DESCRIPTION: Recetas propias de AtlasGeo (`*.atlas.json`): una automatizacion que encadena tools del gateway
+# DESCRIPTION: Recetas propias de AtlasGeo (`*.atlas.json`): una automatización que encadena tools del gateway
 #   de uno o varios programas (Metashape, QGIS, ArcGIS Pro, bases espaciales...) y se repite siempre igual, sin
 #   que el LLM vuelva a razonar cada paso. Lectura, validacion estatica (llaves, tools prohibidas, referencias
-#   entre pasos, entradas), resolucion de referencias `${inputs.x}` / `${steps.id.campo}` / `${workspace.path}`,
-#   plantilla para escribirla a mano y guardado de la receta que arma el LLM tras una corrida exitosa.
+#   entre pasos, entradas y control de flujo), resolución de referencias y guardado de recetas nuevas o editadas.
 #   Todas las llaves del archivo van en ingles.
 # INPUTS: {"path": "str ruta de la receta", "recipe": "dict receta", "params": "dict valores de las entradas"}
 # OUTPUTS: {"dict": "pasos, entradas, problemas; argumentos resueltos"}
@@ -23,13 +22,28 @@ FORMAT_KEY = "atlasgeo_workflow"
 FORMAT_VERSION = 1
 SUFFIX = ".atlas.json"
 
-TOP_KEYS = {FORMAT_KEY, "name", "description", "inputs", "steps", "outputs"}
+TOP_KEYS = {FORMAT_KEY, "name", "description", "inputs", "steps", "outputs", "layout"}
+LAYOUT_KEYS = {"nodes", "links"}  # posiciones y conexiones del editor visual
 INPUT_KEYS = {"type", "description", "required", "default"}
-STEP_KEYS = {"id", "tool", "server", "description", "arguments", "wait", "timeout_min"}
-INPUT_TYPES = {"string": str, "path": str, "number": (int, float), "integer": int, "boolean": bool,
-               "object": dict, "array": list}
-REF_ROOTS = ("inputs", "steps", "workspace")
-WORKSPACE_FIELDS = ("name", "path")
+STEP_KEYS = {"id", "tool", "server", "description", "arguments", "wait", "timeout_min", "when", "repeat", "control",
+             "expression", "count", "items", "message", "crs", "language", "code", "file", "artifact", "workspace", "filename"}
+CONTROL_TYPES = {"if", "elif", "else", "for", "and", "or", "xor", "not", "notify", "stop", "script", "workspace"}
+# Decisiones: dos salidas (1 = se cumple, 2 = no se cumple). Sin salida 2, si no se cumple la receta se detiene.
+DECISIONS = {"if", "elif", "and", "or", "xor", "not"}
+# Bloques de varias condiciones: `expression` es una lista (AND = todas, OR = alguna, XOR = exactamente una).
+MULTI = {"and": "AND", "or": "OR", "xor": "XOR"}
+# Bloques con dos salidas (decisiones y FOR: 1 = cuerpo del bucle, 2 = despues del bucle).
+TWO_WAY = DECISIONS | {"for"}
+# Entrada de tipo capa: una ruta, o un subconjunto de una base espacial que se extrae al workspace al empezar.
+INPUT_TYPES = {"string": str, "path": str, "layer": (str, dict), "number": (int, float), "integer": int,
+               "boolean": bool, "object": dict, "array": list}
+LAYER_SOURCES = {"spatial_db": "db", "postgis": "conn"}       # source -> llave con el nombre de la base
+LAYER_KEYS = {"source", "db", "conn", "schema", "table", "where"}
+CRS_MODES = ("input", "previous", "workspace", "manual")
+CRS_KEYS = {"mode", "epsg"}
+REF_ROOTS = ("inputs", "steps", "workspace", "loop")
+WORKSPACE_FIELDS = ("name", "path", "epsg")
+LOOP_FIELDS = ("item", "index", "count")
 MAX_STEPS = 50
 
 _STEP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -40,9 +54,13 @@ _REF_RE = re.compile(r"\$\{([^}]*)\}")
 FORBIDDEN_TOOLS = frozenset({
     "execute_code", "run_idl_code", "run_metashape_code", "gee_run_code", "validate_script",
     "atlas_call", "atlasgeo_reload", "workspace_select", "workspace_create", "workflow_save", "workflow_job",
+    "workflow_canvas",
     "delete_file", "delete_dataset", "remove_layer", "remove_task", "gee_delete_asset", "cancel_job", "cancel_task",
     "close_arcgis_pro", "metashape_close_session", "envi_close_session",
 })
+# Caja Script: Python o JavaScript en el sandbox de AtlasGeo (escrito en la caja o en un archivo .py/.js).
+SCRIPT_LANGUAGES = ("py", "js")
+SCRIPT_MAX_CHARS = 200_000
 # Confirmaciones que solo da el usuario en el momento: una receta no puede traerlas puestas.
 CONFIRM_KEYS = frozenset({"confirm_destructive", "confirm_global_write", "confirm", "confirm_replace",
                           "confirm_install", "allow_any_path"})
@@ -81,6 +99,223 @@ def refs(value: Any) -> list[str]:
     return []
 
 
+def layout_graph(recipe: dict[str, Any]) -> tuple[dict[str, set[str]], dict[str, dict[str, set[str]]]]:
+    """Build the directed graph and each control node's output-port roots."""
+    graph: dict[str, set[str]] = {}
+    roots: dict[str, dict[str, set[str]]] = {}
+    links = (recipe.get("layout") or {}).get("links") or []
+    for edge in links:
+        if not isinstance(edge, (list, tuple)) or len(edge) < 2:
+            continue
+        source, target = str(edge[0]), str(edge[1])
+        port = str(edge[2]) if len(edge) > 2 else "output_1"
+        graph.setdefault(source, set()).add(target)
+        graph.setdefault(target, set())
+        roots.setdefault(source, {}).setdefault(port, set()).add(target)
+    return graph, roots
+
+
+def reachable(graph: dict[str, set[str]], starts: set[str]) -> set[str]:
+    """Return all nodes reachable from `starts`, terminating safely even for cyclic input."""
+    seen: set[str] = set()
+    stack = list(starts)
+    while stack:
+        node = stack.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        stack.extend(graph.get(node, set()) - seen)
+    return seen
+
+
+_COND_TOKEN = re.compile(r"""\s*(?:(\$\{[^}]*\})|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(-?\d+(?:\.\d+)?)|"""
+                         r"""(==|!=|>=|<=|>|<|&&|\|\||!|\(|\)|\[|\]|,)|([A-Za-z_]+))""")
+_COMPARE = {"==": "EQ", "!=": "NE", ">": "GT", ">=": "GTE", "<": "LT", "<=": "LTE"}
+_WORD_OPS = {"and": "and", "y": "and", "&&": "and", "or": "or", "o": "or", "||": "or", "xor": "xor",
+             "not": "not", "no": "not", "!": "not"}
+_LITERALS = {"true": True, "verdadero": True, "false": False, "falso": False, "null": None, "none": None,
+             "nulo": None}
+_TEXT_OPS = {v: k for k, v in _COMPARE.items()}
+
+
+def _unquote(quoted: str) -> str:
+    body = quoted[1:-1]
+    out, i = [], 0
+    while i < len(body):
+        if body[i] == "\\" and i + 1 < len(body):
+            out.append(body[i + 1])
+            i += 2
+            continue
+        out.append(body[i])
+        i += 1
+    return "".join(out)
+
+
+def _tokens(text: str) -> list[tuple[str, Any]]:
+    tokens: list[tuple[str, Any]] = []
+    pos = 0
+    while pos < len(text) and text[pos:].strip():
+        m = _COND_TOKEN.match(text, pos)
+        if not m or m.end() == pos:
+            raise RecipeError(f"condicion: no se entiende '{text[pos:].strip()[:30]}'.")
+        ref, quoted, number, op, word = m.groups()
+        if ref:
+            tokens.append(("val", ref))
+        elif quoted:
+            tokens.append(("val", _unquote(quoted)))
+        elif number:
+            tokens.append(("val", float(number) if "." in number else int(number)))
+        elif op:
+            tokens.append(("op", _WORD_OPS.get(op, op)))
+        elif word.lower() in _WORD_OPS:
+            tokens.append(("op", _WORD_OPS[word.lower()]))
+        elif word.lower() in _LITERALS:
+            tokens.append(("val", _LITERALS[word.lower()]))
+        else:
+            raise RecipeError(f"condicion: '{word}' no es una referencia ${{...}}, un numero ni un texto entre comillas.")
+        pos = m.end()
+    return tokens
+
+
+def parse_condition(text: str) -> Any:
+    """Condicion escrita como texto -> expresion declarativa (AND/OR/NOT/EQ...). Sin eval: solo referencias ${...},
+    numeros, textos entre comillas, true/false/null, listas [..] y los operadores ==, !=, >, >=, <, <=,
+    and/or/not (tambien y/o/no, &&, ||, !) y parentesis. Un valor solo (`${steps.v.ok}`) se cumple si es verdadero."""
+    tokens = _tokens(str(text or ""))
+    if not tokens:
+        raise RecipeError("condicion vacia.")
+    pos = 0
+
+    def peek() -> tuple[str, Any] | None:
+        return tokens[pos] if pos < len(tokens) else None
+
+    def take() -> tuple[str, Any]:
+        nonlocal pos
+        if pos >= len(tokens):
+            raise RecipeError("condicion incompleta.")
+        pos += 1
+        return tokens[pos - 1]
+
+    def value() -> Any:
+        kind, tok = take()
+        if kind == "val":
+            return tok
+        if tok == "[":
+            items: list[Any] = []
+            while peek() != ("op", "]"):
+                items.append(value())
+                if peek() == ("op", ","):
+                    take()
+            take()
+            return items
+        raise RecipeError(f"condicion: se esperaba un valor y llego '{tok}'.")
+
+    def comparison() -> Any:
+        if peek() == ("op", "("):
+            take()
+            inner = disjunction()
+            if take() != ("op", ")"):
+                raise RecipeError("condicion: falta cerrar un parentesis.")
+            return inner
+        left = value()
+        nxt = peek()
+        if nxt and nxt[0] == "op" and nxt[1] in _COMPARE:
+            take()
+            return {_COMPARE[nxt[1]]: [left, value()]}
+        return {"TRUTHY": left}
+
+    def negation() -> Any:
+        if peek() == ("op", "not"):
+            take()
+            return {"NOT": negation()}
+        return comparison()
+
+    def conjunction() -> Any:
+        items = [negation()]
+        while peek() == ("op", "and"):
+            take()
+            items.append(negation())
+        return items[0] if len(items) == 1 else {"AND": items}
+
+    def exclusive() -> Any:
+        items = [conjunction()]
+        while peek() == ("op", "xor"):
+            take()
+            items.append(conjunction())
+        return items[0] if len(items) == 1 else {"XOR": items}
+
+    def disjunction() -> Any:
+        items = [exclusive()]
+        while peek() == ("op", "or"):
+            take()
+            items.append(exclusive())
+        return items[0] if len(items) == 1 else {"OR": items}
+
+    expr = disjunction()
+    if pos != len(tokens):
+        raise RecipeError(f"condicion: sobra '{tokens[pos][1]}'.")
+    return expr
+
+
+def _operand_text(value: Any) -> str:
+    return value if isinstance(value, str) and value.startswith("${") else json.dumps(value, ensure_ascii=False)
+
+
+def condition_text(expr: Any) -> str:
+    """La expresion declarativa como texto legible (mensajes al usuario y editor)."""
+    if isinstance(expr, str):
+        return expr
+    if isinstance(expr, bool):
+        return "true" if expr else "false"
+    if not isinstance(expr, dict) or len(expr) != 1:
+        return json.dumps(expr, ensure_ascii=False)
+    op, args = next(iter(expr.items()))
+    if op in ("AND", "OR", "XOR") and isinstance(args, list):
+        parts = [f"({condition_text(a)})" if isinstance(a, dict) and set(a) & {"AND", "OR", "XOR"} else condition_text(a)
+                 for a in args]
+        return f" {op.lower()} ".join(parts)
+    if op == "NOT":
+        inner = condition_text(args)
+        return f"not ({inner})" if isinstance(args, dict) and set(args) & {"AND", "OR", "XOR"} else "not " + inner
+    if op == "TRUTHY":
+        return _operand_text(args)
+    if op in _TEXT_OPS and isinstance(args, list) and len(args) == 2:
+        return f"{_operand_text(args[0])} {_TEXT_OPS[op]} {_operand_text(args[1])}"
+    return json.dumps(expr, ensure_ascii=False)
+
+
+def as_expression(expr: Any) -> Any:
+    """Una condicion en texto pasa a la expresion declarativa; las demas quedan igual."""
+    return parse_condition(expr) if isinstance(expr, str) else expr
+
+
+def _expression_problems(expr: Any, where: str) -> list[str]:
+    if isinstance(expr, str):
+        try:
+            expr = parse_condition(expr)
+        except RecipeError as exc:
+            return [f"{where}: {exc}"]
+    if isinstance(expr, bool):
+        return []
+    if not isinstance(expr, dict) or len(expr) != 1:
+        return [f"{where}: expresión lógica inválida; usa AND, OR, NOT, EQ, NE, GT, GTE, LT o LTE."]
+    operator, operands = next(iter(expr.items()))
+    if operator in {"AND", "OR", "XOR"}:
+        if not isinstance(operands, list) or not operands:
+            return [f"{where}: {operator} requiere una lista no vacía."]
+        return [problem for index, item in enumerate(operands, 1)
+                for problem in _expression_problems(item, f"{where}.{operator}[{index}]")]
+    if operator == "NOT":
+        return _expression_problems(operands, f"{where}.NOT")
+    if operator == "TRUTHY":
+        return []
+    if operator in {"EQ", "NE", "GT", "GTE", "LT", "LTE"}:
+        if not isinstance(operands, list) or len(operands) != 2:
+            return [f"{where}: {operator} requiere exactamente dos valores."]
+        return []
+    return [f"{where}: operador desconocido '{operator}'."]
+
+
 def _confirm_keys(value: Any) -> list[str]:
     if isinstance(value, dict):
         found = [k for k in value if str(k).lower() in CONFIRM_KEYS]
@@ -105,18 +340,24 @@ def _check_ref(ref: str, inputs: dict[str, Any], earlier: list[str], where: str)
         return f"{where}: '${{{ref}}}' debe indicar el campo del resultado (steps.<id>.<campo>)."
     if root == "workspace" and parts[1] not in WORKSPACE_FIELDS:
         return f"{where}: '${{{ref}}}' no valida (workspace.name o workspace.path)."
+    if root == "loop" and parts[1] not in LOOP_FIELDS:
+        return f"{where}: '${{{ref}}}' no valida (loop.item, loop.index o loop.count)."
     return None
 
 
 def check(recipe: dict[str, Any]) -> list[str]:
     """Problemas de la receta que se ven sin ejecutarla (vacio = se puede ejecutar)."""
+    if not isinstance(recipe, dict):
+        return ["La receta debe ser un objeto JSON."]
     problems = _unknown("receta", recipe, TOP_KEYS)
     if recipe.get(FORMAT_KEY) != FORMAT_VERSION:
         problems.append(f"'{FORMAT_KEY}' debe ser {FORMAT_VERSION}.")
     for key in ("name", "description"):
         if key in recipe and not isinstance(recipe[key], str):
             problems.append(f"'{key}' debe ser texto.")
-    inputs = recipe.get("inputs") or {}
+    inputs = recipe.get("inputs", {})
+    if inputs is None:
+        inputs = {}
     if not isinstance(inputs, dict):
         problems.append("'inputs' debe ser un objeto {nombre: definicion}.")
         inputs = {}
@@ -133,6 +374,8 @@ def check(recipe: dict[str, Any]) -> list[str]:
             problems.append(f"{where}: 'type' debe ser uno de {sorted(INPUT_TYPES)}.")
         elif "default" in spec and not _type_ok(spec["default"], kind):
             problems.append(f"{where}: 'default' no es de tipo {kind}.")
+        elif kind == "layer" and isinstance(spec.get("default"), dict):
+            problems += layer_problems(spec["default"], where)
     steps = recipe.get("steps")
     if not isinstance(steps, list) or not steps:
         return problems + ["'steps' debe ser una lista con al menos un paso."]
@@ -151,9 +394,12 @@ def check(recipe: dict[str, Any]) -> list[str]:
         elif sid in earlier:
             problems.append(f"{where}: 'id' repetido.")
         tool = step.get("tool")
-        if not isinstance(tool, str) or not tool.strip():
+        control = step.get("control")
+        if control is not None and control not in CONTROL_TYPES:
+            problems.append(f"{where}: bloque de control desconocido.")
+        if not control and (not isinstance(tool, str) or not tool.strip()):
             problems.append(f"{where}: 'tool' obligatorio (nombre de la tool del gateway).")
-        elif tool in FORBIDDEN_TOOLS:
+        elif not control and tool in FORBIDDEN_TOOLS:
             problems.append(f"{where}: la tool '{tool}' no se permite en una receta (codigo libre, borrado o "
                             "cambio de workspace).")
         if "server" in step and not isinstance(step["server"], str):
@@ -171,13 +417,199 @@ def check(recipe: dict[str, Any]) -> list[str]:
         if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
                                     or timeout <= 0):
             problems.append(f"{where}: 'timeout_min' debe ser un numero de minutos mayor que 0.")
-        for ref in refs(args):
+        if "when" in step:
+            problems += _expression_problems(step["when"], where + " when")
+        for ref in refs(step.get("when")):
+            msg = _check_ref(ref, inputs, earlier, where + " when")
+            if msg:
+                problems.append(msg)
+        if "repeat" in step and (isinstance(step["repeat"], bool) or not isinstance(step["repeat"], int)
+                                  or not 1 <= step["repeat"] <= 100):
+            problems.append(f"{where}: 'repeat' debe ser un entero entre 1 y 100.")
+        for ref in refs([args, step.get("items")]):
             msg = _check_ref(ref, inputs, earlier, where)
             if msg:
                 problems.append(msg)
+        if control in DECISIONS:
+            allowed_expr = (dict, bool, str, list) if control in MULTI else (dict, bool, str)
+            if not isinstance(step.get("expression"), allowed_expr) or step.get("expression") == "":
+                problems.append(f"{where}: escribe la condicion del bloque.")
+            elif control in MULTI and isinstance(step.get("expression"), list):
+                if len(step["expression"]) < 2:
+                    problems.append(f"{where}: {control.upper()} necesita al menos dos condiciones.")
+                else:
+                    problems += [problem for index, item in enumerate(step["expression"], 1)
+                                 for problem in _expression_problems(item, f"{where} {control.upper()}[{index}]")]
+            else:
+                problems += _expression_problems(step.get("expression"), where + " expression")
+            for ref in refs(step.get("expression")):
+                msg = _check_ref(ref, inputs, earlier, where + " expression")
+                if msg:
+                    problems.append(msg)
+        if control == "for":
+            items = step.get("items")
+            if items is None:
+                if (isinstance(step.get("count"), bool) or not isinstance(step.get("count"), int)
+                        or not 1 <= step["count"] <= 100):
+                    problems.append(f"{where}: FOR requiere count entre 1 y 100 o una lista items.")
+            elif not isinstance(items, list) or not 1 <= len(items) <= 100:
+                problems.append(f"{where}: FOR EACH requiere entre 1 y 100 elementos en items.")
+            else:
+                for index, item in enumerate(items, 1):
+                    item_refs = refs(item)
+                    if not isinstance(item, str) or len(item_refs) != 1 or not item.strip().startswith("${"):
+                        problems.append(f"{where}: items[{index}] debe ser una referencia a un resultado, p. ej. "
+                                        "'${steps.ndvi.output_path}'.")
+                    for ref in item_refs:
+                        if not ref.startswith("steps."):
+                            problems.append(f"{where}: items[{index}] debe apuntar a la salida de un paso anterior.")
+                        msg = _check_ref(ref, inputs, earlier, f"{where} items[{index}]")
+                        if msg:
+                            problems.append(msg)
+        if control == "script":
+            code, file = step.get("code"), step.get("file")
+            has_code = isinstance(code, str) and bool(code.strip())
+            has_file = isinstance(file, str) and bool(file.strip())
+            if has_code == has_file:
+                problems.append(f"{where}: escribe el script en la caja o carga un archivo .py/.js (uno de los dos).")
+            if has_code and len(code) > SCRIPT_MAX_CHARS:
+                problems.append(f"{where}: el script supera {SCRIPT_MAX_CHARS} caracteres.")
+            if has_file and not refs(file) and Path(file).suffix.lower() not in (".py", ".js"):
+                problems.append(f"{where}: el archivo de script debe ser .py o .js.")
+            if step.get("language", "py") not in SCRIPT_LANGUAGES:
+                problems.append(f"{where}: el lenguaje del script debe ser 'py' (Python) o 'js' (JavaScript).")
+            for ref in refs(file):
+                msg = _check_ref(ref, inputs, earlier, where + " file")
+                if msg:
+                    problems.append(msg)
+        if control == "workspace":
+            if not isinstance(step.get("workspace"), str) or not step["workspace"].strip():
+                problems.append(f"{where}: selecciona el workspace de destino.")
+            if not isinstance(step.get("artifact"), str) or not refs(step.get("artifact")):
+                problems.append(f"{where}: selecciona una salida de proceso como artefacto.")
+            for ref in refs(step.get("artifact")):
+                msg = _check_ref(ref, inputs, earlier, where + " artifact")
+                if msg:
+                    problems.append(msg)
+            filename = step.get("filename", "")
+            if not isinstance(filename, str) or (filename and (Path(filename).name != filename or filename in {".", ".."})):
+                problems.append(f"{where}: filename debe ser solo un nombre de archivo.")
+        if "message" in step and not isinstance(step["message"], str):
+            problems.append(f"{where}: 'message' debe ser texto.")
+        if control in {"notify", "stop"}:
+            if not str(step.get("message") or "").strip():
+                problems.append(f"{where}: escribe el mensaje del bloque {'Notificar' if control == 'notify' else 'Detener'}.")
+            for ref in refs(step.get("message")):
+                msg = _check_ref(ref, inputs, earlier, where + " message")
+                if msg:
+                    problems.append(msg)
+        if "crs" in step:
+            problems += crs_problems(step["crs"], where)
         if isinstance(sid, str):
             earlier.append(sid)
-    outputs = recipe.get("outputs") or {}
+    layout = recipe.get("layout")
+    control_steps = [s for s in steps if isinstance(s, dict) and s.get("control")]
+    if control_steps and layout is None:
+        problems.append("La receta usa bloques de control, pero no tiene layout.links para definir sus ramas.")
+    if layout is not None:
+        if not isinstance(layout, dict):
+            problems.append("'layout' debe ser un objeto (posiciones del editor visual).")
+        else:
+            problems += _unknown("layout", layout, LAYOUT_KEYS)
+            step_ids = [s.get("id") for s in steps if isinstance(s, dict) and isinstance(s.get("id"), str)]
+            step_by_id = {s.get("id"): s for s in steps if isinstance(s, dict) and isinstance(s.get("id"), str)}
+            nodes = layout.get("nodes", {})
+            if not isinstance(nodes, dict):
+                problems.append("layout.nodes debe ser un objeto de posiciones por id de paso.")
+            else:
+                for node_id in nodes:
+                    if node_id not in step_by_id:
+                        problems.append(f"layout.nodes: no existe el paso '{node_id}'.")
+            links = layout.get("links", [])
+            if not isinstance(links, list):
+                problems.append("layout.links debe ser una lista de conexiones.")
+            else:
+                valid_links: list[tuple[str, str, str]] = []
+                seen_links: set[tuple[str, str, str]] = set()
+                connected: set[tuple[str, str]] = set()
+                step_order = {sid: index for index, sid in enumerate(step_ids)}
+                for index, edge in enumerate(links, 1):
+                    where = f"layout.links[{index}]"
+                    if not isinstance(edge, (list, tuple)) or len(edge) not in {2, 3}:
+                        problems.append(f"{where} debe ser [origen, destino] o [origen, destino, puerto].")
+                        continue
+                    source, target = edge[0], edge[1]
+                    port = edge[2] if len(edge) == 3 else "output_1"
+                    if not isinstance(source, str) or source not in step_by_id:
+                        problems.append(f"{where}: paso de origen desconocido '{source}'.")
+                        continue
+                    if not isinstance(target, str) or target not in step_by_id:
+                        problems.append(f"{where}: paso de destino desconocido '{target}'.")
+                        continue
+                    if source == target:
+                        problems.append(f"{where}: un paso no puede conectarse consigo mismo.")
+                        continue
+                    source_control = step_by_id[source].get("control")
+                    allowed_ports = ({"output_1", "output_2"} if source_control in TWO_WAY
+                                     else set() if source_control == "stop" else {"output_1"})
+                    if port not in allowed_ports:
+                        problems.append(f"{where}: el paso '{source}' no tiene una salida '{port}'.")
+                        continue
+                    normalized = (source, target, port)
+                    if normalized in seen_links:
+                        problems.append(f"{where}: conexión duplicada '{source}' → '{target}'.")
+                        continue
+                    seen_links.add(normalized)
+                    connected.add((source, port))
+                    valid_links.append(normalized)
+                    if step_order[source] >= step_order[target]:
+                        problems.append(f"{where}: '{source}' debe aparecer antes de '{target}' en steps.")
+
+                graph, roots = layout_graph({"layout": {"links": valid_links}})
+                indegree = {sid: 0 for sid in step_ids}
+                for source, targets in graph.items():
+                    for target in targets:
+                        if target in indegree:
+                            indegree[target] += 1
+                queue = [sid for sid, degree in indegree.items() if degree == 0]
+                visited = 0
+                while queue:
+                    source = queue.pop()
+                    visited += 1
+                    for target in graph.get(source, set()):
+                        if target in indegree:
+                            indegree[target] -= 1
+                            if indegree[target] == 0:
+                                queue.append(target)
+                if visited != len(indegree):
+                    problems.append("layout.links contiene un ciclo; usa los puertos de salida de FOR para modelar repeticiones.")
+
+                for step in control_steps:
+                    sid, kind = step.get("id"), step.get("control")
+                    if kind in TWO_WAY:
+                        # Decision sin salida "no": si no se cumple, la receta se detiene y avisa.
+                        needed = ("output_1",) if kind in DECISIONS else ("output_1", "output_2")
+                        for port in needed:
+                            if (sid, port) not in connected:
+                                problems.append(f"Bloque {sid} necesita conectar la salida {port}.")
+                    if kind in {"elif", "else"}:
+                        parents = [(source, port) for source, target, port in valid_links
+                                   if target == sid and step_by_id[source].get("control") in {"if", "elif"}]
+                        if len(parents) != 1 or parents[0][1] != "output_2":
+                            problems.append(f"Bloque {sid} requiere una entrada No desde un IF o ELIF.")
+                    if kind == "for":
+                        body = reachable(graph, roots.get(sid, {}).get("output_1", set()))
+                        exits = reachable(graph, roots.get(sid, {}).get("output_2", set()))
+                        body -= exits
+                        if not body:
+                            problems.append(f"FOR {sid} requiere al menos un paso en el cuerpo antes de su salida.")
+                        nested = [body_id for body_id in body
+                                  if step_by_id.get(body_id, {}).get("control") == "for"]
+                        if nested:
+                            problems.append(f"FOR anidados no están soportados: {sid} contiene {nested}.")
+    outputs = recipe.get("outputs", {})
+    if outputs is None:
+        outputs = {}
     if not isinstance(outputs, dict):
         problems.append("'outputs' debe ser un objeto {nombre: '${steps.<id>.<campo>}'}.")
         outputs = {}
@@ -187,6 +619,92 @@ def check(recipe: dict[str, Any]) -> list[str]:
             if msg:
                 problems.append(msg)
     return problems
+
+
+def evaluate_when(expr: Any, context: dict[str, Any]) -> bool:
+    """Evalua condiciones declarativas (o escritas como texto); no ejecuta codigo arbitrario."""
+    expr = as_expression(expr)
+    if isinstance(expr, bool):
+        return expr
+    if not isinstance(expr, dict) or len(expr) != 1:
+        raise RecipeError("Expresion when invalida: usa AND, OR, NOT, EQ, NE, GT, GTE, LT o LTE.")
+    op, args = next(iter(expr.items()))
+    if op in ("AND", "OR", "XOR"):
+        if not isinstance(args, list) or not args:
+            raise RecipeError(f"{op} requiere una lista no vacia.")
+        values = [evaluate_when(item, context) for item in args]
+        if op == "XOR":
+            return sum(values) == 1                   # exactamente una se cumple
+        return all(values) if op == "AND" else any(values)
+    if op == "NOT":
+        return not evaluate_when(args, context)
+    if op == "TRUTHY":
+        return bool(resolve(args, context))
+    if op in ("EQ", "NE", "GT", "GTE", "LT", "LTE") and isinstance(args, list) and len(args) == 2:
+        left, right = (resolve(v, context) for v in args)
+        if op not in ("EQ", "NE"):
+            left, right = _sized(left, right), _sized(right, left)
+        try:
+            return {"EQ": lambda: left == right, "NE": lambda: left != right, "GT": lambda: left > right,
+                    "GTE": lambda: left >= right, "LT": lambda: left < right, "LTE": lambda: left <= right}[op]()
+        except TypeError as exc:
+            shown = [condition_text(a) for a in args]
+            raise RecipeError(f"No se puede comparar {shown[0]} ({_kind_of(left)}) {_TEXT_OPS[op]} {shown[1]} "
+                              f"({_kind_of(right)}): elige un campo numerico o de texto (p. ej. 'count').") from exc
+    raise RecipeError(f"Operador when no valido: {op}.")
+
+
+def layer_problems(spec: Any, where: str) -> list[str]:
+    """Subconjunto de una base como entrada: {"source": "spatial_db"|"postgis", "db"|"conn", "table", "where"}."""
+    if not isinstance(spec, dict):
+        return [f"{where}: la capa debe ser una ruta o un objeto con source y table."]
+    problems = _unknown(where, spec, LAYER_KEYS)
+    source = spec.get("source")
+    if source not in LAYER_SOURCES:
+        return problems + [f"{where}: 'source' debe ser {' o '.join(LAYER_SOURCES)}."]
+    if not str(spec.get(LAYER_SOURCES[source]) or "").strip():
+        problems.append(f"{where}: falta '{LAYER_SOURCES[source]}' (la base de datos).")
+    if not str(spec.get("table") or "").strip():
+        problems.append(f"{where}: falta 'table' (la tabla o capa).")
+    if "where" in spec and not isinstance(spec["where"], str):
+        problems.append(f"{where}: 'where' debe ser texto (filtro SQL).")
+    return problems
+
+
+def crs_problems(crs: Any, where: str) -> list[str]:
+    if not isinstance(crs, dict):
+        return [f"{where}: 'crs' debe ser un objeto {{mode, epsg}}."]
+    problems = _unknown(where + " crs", crs, CRS_KEYS)
+    mode = crs.get("mode")
+    if mode not in CRS_MODES:
+        problems.append(f"{where}: crs.mode debe ser uno de {list(CRS_MODES)}.")
+    epsg = crs.get("epsg")
+    if mode == "manual" and (isinstance(epsg, bool) or not isinstance(epsg, int) or epsg <= 0):
+        problems.append(f"{where}: CRS manual sin EPSG (p. ej. 32718).")
+    elif epsg is not None and (isinstance(epsg, bool) or not isinstance(epsg, int)):
+        problems.append(f"{where}: crs.epsg debe ser un numero entero.")
+    return problems
+
+
+def _sized(value: Any, other: Any) -> Any:
+    """Una lista u objeto comparado (>, >=, <, <=) con un numero cuenta por su cantidad de elementos:
+    `${steps.search.scenes} >= 1` = hay al menos una escena."""
+    is_number = isinstance(other, (int, float)) and not isinstance(other, bool)
+    return len(value) if is_number and isinstance(value, (list, dict)) else value
+
+
+def _kind_of(value: Any) -> str:
+    if isinstance(value, bool):
+        return "verdadero/falso"
+    if isinstance(value, (int, float)):
+        return "numero"
+    if isinstance(value, str):
+        return "texto"
+    if isinstance(value, list):
+        return "lista"
+    if isinstance(value, dict):
+        return "objeto"
+    return "vacio" if value is None else type(value).__name__
 
 
 def _type_ok(value: Any, kind: str) -> bool:
@@ -217,9 +735,29 @@ def is_required(spec: dict[str, Any] | None) -> bool:
     return bool(spec.get("required", "default" not in spec))
 
 
+def clean_path(value: Any) -> Any:
+    """Ruta pegada desde el explorador de Windows ("Copiar como ruta de acceso" agrega comillas): sin comillas que la
+    rodeen ni espacios sobrantes."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    return text
+
+
 def _coerce(value: Any, kind: str) -> Any:
     """Valores que llegan como texto (CLI, --param) al tipo declarado."""
-    if not isinstance(value, str) or kind in ("string", "path"):
+    if kind == "path":
+        return clean_path(value)
+    if kind == "layer":
+        if isinstance(value, str) and value.strip().startswith("{"):
+            try:
+                return json.loads(value)
+            except ValueError:
+                return value
+        return clean_path(value)
+    if not isinstance(value, str) or kind == "string":
         return value
     text = value.strip()
     if kind == "boolean" and text.lower() in ("true", "false", "1", "0", "si", "no"):
@@ -254,7 +792,7 @@ def bind_inputs(recipe: dict[str, Any], params: dict[str, Any] | None) -> tuple[
         if name in params:
             value = _coerce(params[name], kind)
         elif "default" in spec:
-            value = spec["default"]
+            value = clean_path(spec["default"]) if kind in ("path", "layer") else spec["default"]
         else:
             if is_required(spec):
                 problems.append(f"Falta la entrada obligatoria '{name}' ({kind}).")

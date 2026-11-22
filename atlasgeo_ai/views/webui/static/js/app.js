@@ -853,6 +853,8 @@ function bindView() {
   }
   if ($('#view').querySelector('#sb-plan')) initSupabase();
   else if ($('#view').querySelector('#sm-save')) { initMcpConnect($('#view')); initSupabaseMcp($('#view')); }   // Configuración: solo el token
+  const wfeRoot = $('#view').querySelector('#wfe-root');
+  if (wfeRoot) loadWorkflowEditor().then(() => window.AtlasWfe.init(wfeRoot)).catch(e => toast(e.message, true));
   if ($('#view').querySelector('#tools-root')) initTools();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-graph')) { bindBrainControls(); startBrainView(); }
@@ -936,6 +938,33 @@ function openTemplateModal(id, title, preselect) {
     sel.addEventListener('change', () => applyOptionFill(sel));
     applyOptionFill(sel);
   });
+  // [data-pick="#input"] dentro de la ventana: elige una carpeta y la deja en ese input de la ventana.
+  $('#modal').querySelectorAll('[data-pick]').forEach(el => el.addEventListener('click', async () => {
+    const path = await openDirPicker();
+    const target = path && $('#modal').querySelector(el.dataset.pick);
+    if (!target) return;
+    target.value = path;
+    setPickLabel(el, path);
+  }));
+  // [data-pick-file="#input"] dentro de la ventana: elige un archivo y deja su ruta en ese input de la ventana.
+  $('#modal').querySelectorAll('[data-pick-file]').forEach(el => el.addEventListener('click', async () => {
+    const target = $('#modal').querySelector(el.dataset.pickFile);
+    const paths = target && await openFilePicker({ title: el.dataset.pickLabel || 'Elegir archivo',
+      filter: el.dataset.pickFilter || 'Todos los archivos|*.*', multiselect: false });
+    if (!paths || !paths.length) return;
+    target.value = String(paths[0]).replace(/\\/g, '/');
+    setPickLabel(el, target.value);
+  }));
+  // Botones de accion dentro de la ventana (p. ej. Validar/Quitar de "Mis workflows")
+  $('#modal').querySelectorAll('button[data-job]').forEach(b => b.addEventListener('click', async () => {
+    closeModal();
+    await startJob(b.dataset.job, { name: b.dataset.name, workspace: b.dataset.workspace, path: b.dataset.path });
+  }));
+  // "Editar" de una receta: la abre en el editor de la pestaña Workflows
+  $('#modal').querySelectorAll('button[data-wfe-open]').forEach(b => b.addEventListener('click', () => {
+    closeModal();
+    if (window.AtlasWfe) window.AtlasWfe.open(b.dataset.wfeOpen);
+  }));
   $('#modal').querySelectorAll('form[data-kind]').forEach(f => f.addEventListener('submit', async e => {
     e.preventDefault();
     await startJob(f.dataset.kind, Object.fromEntries(new FormData(f)));
@@ -1099,6 +1128,17 @@ let _geeScriptsTimer = null;
 // Estado del editor GEE: vive fuera de la vista para que al ir a Inicio y volver no se recargue ni se pierda nada.
 const _geeEd = { tab: 'js', buf: { js: '', py: '' }, name: '', dirty: false, lastTop: '', started: false };
 let _geeExportsTimer = null;
+function loadWorkflowEditor() {                       // modulo autonomo; carga Drawflow al abrir el Editor
+  if (window.AtlasWfe) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = '/static/js/workflow_editor.js?v=compact-controls-1';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('No se pudo cargar el editor de workflows'));
+    document.head.appendChild(s);
+  });
+}
+
 function loadAoiPicker() {                            // modulo autonomo; carga Leaflet + leaflet-draw al abrir la vista GEE
   if (window.AtlasAoi) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -2238,6 +2278,7 @@ async function openFilePicker(opts = {}) {
         title: opts.title || 'Elegir archivos',
         filter: opts.filter || 'Todos los archivos|*.*',
         multiselect: opts.multiselect !== false,
+        initial_dir: opts.initialDir || '',
       }),
     });
   } catch (e) { r = { error: e.message }; }
@@ -2391,7 +2432,37 @@ document.addEventListener('DOMContentLoaded', async () => {
   // la consola de registro ya no se abre sola (tapaba el contenido): botón de terminal o al lanzar un job
   initGlobalSearch();
   startTelemetry();
+  startWorkflowEvents();
 });
+
+/* ------------------- Avisos de las recetas (WebUI + Windows) ------------------- */
+// Los bloques Notificar, las recetas detenidas y las que fallan avisan aunque el editor no este abierto: un toast
+// aqui y una notificacion del sistema (Windows) si el usuario la permitio.
+function askNotifications() {
+  try {
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+  } catch (e) { /* navegador sin notificaciones */ }
+}
+
+function startWorkflowEvents() {
+  const KIND = { notify: 'Aviso', stopped: 'Detenida', error: 'Con error' };
+  let since = Date.now() / 1000;
+  const tick = async () => {
+    let d;
+    try { d = await api('/api/wfe/events?since=' + since); } catch (e) { return; }
+    (d.events || []).forEach(ev => {
+      const title = `${ev.workflow} · ${KIND[ev.kind] || ev.kind}`;
+      toast(title + (ev.message ? ': ' + ev.message : ''), ev.kind === 'error');
+      try {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification('AtlasGeo · ' + title, { body: ev.message || '', tag: ev.job_id + ':' + ev.at });
+        }
+      } catch (e) { /* notificacion del sistema opcional */ }
+      since = Math.max(since, ev.at);
+    });
+  };
+  setInterval(tick, 4000);
+}
 
 /* ----------------------------- Telemetría -------------------------------- */
 async function startTelemetry() {

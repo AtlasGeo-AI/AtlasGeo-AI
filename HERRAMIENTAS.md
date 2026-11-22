@@ -2,7 +2,8 @@
 
 Las herramientas de **procesamiento** de cada servidor (101 en esta versión): qué parámetros recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
-sus llaves fijas y un ejemplo completo: [README](README.md#workflows).
+sus llaves fijas y un ejemplo completo: [README](README.md#workflows). En la WebUI, la pestaña **Workflows** usa
+esta misma lista para armar la receta arrastrando cajas.
 
 **Cómo se usa este documento**
 
@@ -1411,6 +1412,47 @@ Calcula el bounding box (extent) de una capa de una BD espacial: WKT y [minx, mi
 | `geom_column` | string |  | `"geom"` | Columna de geometria (default 'geom'). |
 
 **Devuelve:** `table`, `bbox`, `wkt`, `geometry_column`
+
+### `db_create`
+
+Crea una base de datos espacial **nueva** en `outputs/` del workspace (el de la ejecución o el que elijas), sin abrir ningún programa: GeoPackage, SpatiaLite o Geodatabase de archivo (`.gdb`). La registra para verla en las listas de bases (la `.gdb`, al guardarle su primera capa). Si ya existe, la reutiliza.
+
+| Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
+|---|---|---|---|---|
+| `format` | string | sí |  | `gpkg`, `spatialite` o `gdb`. |
+| `name` | string | sí |  | Nombre de la base (archivo en `outputs/`). |
+| `target_workspace` | string |  |  | Workspace donde se crea (por defecto, el de la ejecución o la sesión). |
+
+**Devuelve:** `path`, `db`, `format`
+
+### `db_save_layers`
+
+Guarda capas vectoriales (archivos o resultados de otras cajas) como **tablas** de una base del workspace (`.gpkg`, `.sqlite` o `.gdb`; la crea si no existe). Solo escribe en bases dentro del workspace: las globales son de solo lectura. Reemplazar una tabla que ya existe pide confirmación (en una receta, «reemplazar las salidas que ya existan» al ejecutar).
+
+| Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
+|---|---|---|---|---|
+| `db` | string | sí |  | Base de destino: nombre registrado o ruta (p. ej. `${steps.<db_create>.path}`). |
+| `layers` | array | sí |  | Capas: `[{"path": "capa.gpkg", "name": "tabla"}]`. |
+| `confirm_destructive` | boolean |  | `false` | Reemplazar tablas existentes (solo con confirmación del usuario). |
+
+**Devuelve:** `path`, `db`, `layers`
+
+### `db_extract_layer`
+
+Extrae un **subconjunto** de una tabla de una base registrada (local SpatiaLite/GeoPackage o PostGIS/Supabase) a un GeoPackage en `outputs/` del workspace, reproyectado a su UTM. Filtra por atributo y/o por un área (las entidades que intersectan un AOI). La base no se modifica. En el editor de workflows es la caja para **cargar datos de una base**.
+
+| Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
+|---|---|---|---|---|
+| `source` | string | sí |  | `spatial_db` (base local) o `postgis` (PostGIS/Supabase). |
+| `db` | string |  |  | Base local registrada (con `source=spatial_db`). |
+| `conn` | string |  |  | Conexión PostGIS/Supabase registrada (con `source=postgis`). |
+| `schema` | string |  | `"public"` | Esquema (solo PostGIS). |
+| `table` | string | sí |  | Tabla o capa con geometría. |
+| `where` | string |  |  | Filtro por atributo, p. ej. `NOMBDIST = 'OXAPAMPA'`. |
+| `intersects` | string |  |  | Ruta de una capa (AOI): solo las entidades que la intersectan. |
+| `output_name` | string |  |  | Nombre del GeoPackage (por defecto, el de la tabla). |
+
+**Devuelve:** `path`, `features`, `epsg`, `table`
 
 ### `spatial_db_create_index`
 

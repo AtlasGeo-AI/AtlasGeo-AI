@@ -113,3 +113,15 @@ def test_si_el_reintento_tambien_falla_el_error_no_es_vacio(monkeypatch):
     monkeypatch.setattr(rg._child, "stop", stop)
     with pytest.raises(RuntimeError, match="BrokenResourceError"):
         asyncio.run(rg._call_tool("rustgis_list_layers", {}))
+
+
+def test_vectorizar_sin_geometria_es_error():
+    from types import SimpleNamespace
+    import json
+
+    lost = {"layers": [], "tables": ["RasterToVectorPolygons"],
+            "notices": ["RasterToVectorPolygons: 12 features couldn't be converted to longitude/latitude and have no geometry"]}
+    msg = rg._geometry_lost([SimpleNamespace(text="AVISO sin json"), SimpleNamespace(text=json.dumps(lost))])
+    assert msg and "EPSG:4326" in msg and "12 features" in msg
+    ok = {"layersAdded": ["Poligonos"], "result": {"layers": [12], "tables": []}, "notices": []}
+    assert rg._geometry_lost([SimpleNamespace(text=json.dumps(ok))]) is None

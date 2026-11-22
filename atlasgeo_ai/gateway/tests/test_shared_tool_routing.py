@@ -21,8 +21,10 @@ def test_feature_class_de_arcgis_va_a_arcgispro():
     assert _pick_export_layers_to_gpkg({"items": [{"path": "C:/x/datos.gdb/fc", "name": "b"}]}) == "arcgispro"
 
 
-def test_ambiguo_deja_la_ruta_por_defecto():
-    assert _pick_export_layers_to_gpkg({"items": [{"path": "x.shp", "name": "b"}]}) is None
+def test_archivos_van_a_qgis_y_sin_items_queda_la_ruta_por_defecto():
+    # Un .gpkg/.shp enviado a ArcGIS fallaba (ERROR 000732): los archivos los lee QGIS.
+    assert _pick_export_layers_to_gpkg({"items": [{"path": "x.shp", "name": "b"}]}) == "qgis"
+    assert _pick_export_layers_to_gpkg({"items": [{"path": "C:/ws/outputs/a.gpkg", "name": "a"}]}) == "qgis"
     assert _pick_export_layers_to_gpkg({}) is None
 
 
@@ -38,3 +40,18 @@ def test_resolve_usa_el_servidor_elegido():
     assert router.resolve("export_layers_to_gpkg", {"items": [{"layer_id": "a"}]}) is qgis
     assert router.resolve("export_layers_to_gpkg", {"items": [{"path": "memory\\a"}]}) is arc
     assert router.resolve("export_layers_to_gpkg") is arc
+
+
+def test_error_anidado_en_la_respuesta_cuenta_como_fallo():
+    import json
+
+    from atlasgeo_ai.gateway.local_tools import _tool_failure
+
+    def res(payload):
+        return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload)}]}
+
+    anidado = {"status": "ok", "result": {"status": "error", "layers": [], "errors": [{"item": "a", "error": "000732"}]}}
+    assert "000732" in _tool_failure(res(anidado))
+    assert "000732" in _tool_failure(res({"gpkg": "x.gpkg", "layers": [], "errors": [{"error": "000732"}]}))
+    assert _tool_failure(res({"gpkg": "x.gpkg", "layers": ["a"], "errors": [{"error": "b"}]})) is None
+    assert _tool_failure(res({"status": "ok", "result": {"layers": [1]}})) is None

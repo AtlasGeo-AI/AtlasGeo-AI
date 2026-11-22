@@ -215,6 +215,11 @@ atlasgeo spatialite add "C:\datos\catastro.sqlite" --alias catastro
 atlasgeo spatialite add "C:\datos\catastro.gdb" --alias catastro_gdb   # Geodatabase de ESRI: la CARPETA .gdb
 atlasgeo spatialite list
 atlasgeo spatialite tables catastro                                   # qué tablas tiene (útil antes de migrar)
+atlasgeo spatialite create resultados --formato gdb --workspace prueba5     # base nueva: gpkg, spatialite o gdb (en outputs/)
+atlasgeo spatialite save resultados --capa outputs/ndvi.gpkg=ndvi_clases --capa outputs/nbr.gpkg --workspace prueba5
+  # guarda capas como tablas de una base del workspace (--reemplazar para tablas que ya existen)
+atlasgeo spatialite extract vectores --tabla distritos --where "NOMBDIST = 'OXAPAMPA'" --workspace prueba5 --nombre oxapampa
+  # subconjunto filtrado -> outputs/oxapampa.gpkg del workspace, en su UTM (--intersects aoi.geojson = filtro espacial)
 atlasgeo spatialite remove catastro
 ```
 
@@ -307,6 +312,8 @@ atlasgeo postgis list
 atlasgeo postgis remove prod
 atlasgeo postgis schemas supabase             # esquemas con tablas espaciales (origen de `migrate --origen-esquema`)
 atlasgeo postgis tables supabase --esquema atlasgeo_vectores   # tablas con geometría de ese esquema
+atlasgeo postgis extract supabase --esquema public --tabla predios --where "zona = 'A'" --intersects C:/ws/aoi.geojson --workspace prueba5
+  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base)
 atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
 atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 atlasgeo postgis extensions mi_conexion     # extensiones espaciales: lista el estado y deja MARCAR cuáles instalar (pide confirmación)
@@ -429,6 +436,27 @@ vuelve a leer sus pasos y sube la versión. El LLM los ve con `workflow_list` / 
 Las tools de workflows del LLM usan argumentos en inglés (`name`, `parameters`, `from_step`, `validate_only`, `force`,
 `fixed_calibration`, `action`...); los nombres anteriores en español se siguen aceptando.
 
+**Carpeta de workflows.** Eliges una carpeta tuya, que ya tengas o nueva (WebUI: *Workflows → Archivo → Carpeta de workflows*; puede estar
+en OneDrive, Drive o un repositorio git), y AtlasGeo crea una subcarpeta por programa: `atlas`, `qgis`, `arcgis`,
+`metashape` y `envi`. Las recetas que el LLM había guardado en tu perfil se mueven ahí solas. Lo que guardes ahí se registra solo, sin
+`workflow add`, y ahí guarda el LLM las recetas que arma (`atlas`). Si aún no elegiste carpeta, el LLM no puede guardar
+recetas. Si quitas del registro un workflow que está en la carpeta, no se vuelve a registrar solo. Para editar,
+`workflow abrir` abre las recetas de AtlasGeo con el editor que elijas (`workflow editor`) y los modelos de cada
+programa con su aplicación asociada; al guardar, AtlasGeo los vuelve a leer solo.
+
+```bash
+atlasgeo workflow carpeta "D:\Mis workflows"            # elige la carpeta y crea sus subcarpetas
+atlasgeo workflow carpeta "D:\Mis workflows" --mover    # y mueve ahi tambien lo de la carpeta anterior
+atlasgeo workflow carpeta                               # muestra la carpeta y sus subcarpetas
+atlasgeo workflow editor code                           # abrir las recetas con VS Code (o antigravity, cursor...)
+atlasgeo workflow editor --sistema                      # volver a la aplicacion asociada del sistema
+atlasgeo workflow editor                                # editor actual y editores instalados
+atlasgeo workflow abrir "NDVI agosto"                   # abre el workflow para editarlo
+atlasgeo workflow abrir "NDVI agosto" --carpeta         # lo muestra en su carpeta
+atlasgeo workflow abrir --carpeta                       # abre la carpeta de workflows
+atlasgeo workflow add "D:\Descargas\cuencas.model3" --copiar   # lo copia a qgis\ de tu carpeta y registra la copia
+```
+
 ```bash
 atlasgeo workflow add "D:\Recetas\dron_rgb.xml" --nombre "Dron RGB estandar"
 atlasgeo workflow add "D:\Recetas\clasificar.model"            # modelo de ENVI Modeler
@@ -468,9 +496,10 @@ ArcGIS Pro, bases espaciales, ODM...) y se repite siempre igual. La ejecuta el g
 (cero tokens por paso), como un job en segundo plano. Hay dos formas de crearla:
 
 - **Que la arme el LLM**: tras un procesamiento que salió bien, pídele "guarda esto como receta". Usa `workflow_save`
-  con las tools y argumentos exactos que funcionaron y la deja en `~/.atlasgeo/workflows/recipes/`, ya registrada.
-- **Escribirla a mano**: `atlasgeo workflow template <archivo>` crea un ejemplo; edítalo y registralo con
-  `atlasgeo workflow add`.
+  con las tools y argumentos exactos que funcionaron y la deja en la subcarpeta `atlas` de tu carpeta de workflows,
+  ya registrada.
+- **Escribirla a mano**: `atlasgeo workflow template <archivo>` crea un ejemplo; edítalo. Si lo creas en la
+  subcarpeta `atlas` de tu carpeta de workflows se registra solo; si no, regístralo con `atlasgeo workflow add`.
 
 Todas las llaves van en inglés (qué es y un ejemplo completo: [README](README.md#workflows); los parámetros
 de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):

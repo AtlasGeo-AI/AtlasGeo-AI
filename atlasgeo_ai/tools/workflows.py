@@ -3,7 +3,8 @@
 # DESCRIPTION: Registro de workflows (recetas de procesamiento) independiente de la Biblioteca y de los
 #   workspaces: el usuario registra el archivo de su receta (Batch Process de Metashape `.xml`, modelo de QGIS
 #   `.model3`, receta propia de AtlasGeo `.atlas.json`...) con un alias; el archivo SIGUE en su lugar y se edita en
-#   su programa. Las recetas de AtlasGeo que arma el LLM se guardan en `workflows/recipes/`. AtlasGeo guarda el software,
+#   su programa. Con una CARPETA DE WORKFLOWS (la elige el usuario, ver tools/workflow_folder.py) lo que se deja en
+#   sus subcarpetas por programa se registra solo y ahi guarda el LLM sus recetas. AtlasGeo guarda el software,
 #   los pasos leidos y un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y
 #   dependencias antes de ejecutar, mantiene la ficha `workflow` en el cerebro y registra cada corrida.
 # INPUTS: {"archivo": "str ruta del workflow", "nombre": "str alias"}
@@ -17,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -39,9 +41,48 @@ def registro_path() -> Path:
     return workflows_dir() / "registro.json"
 
 
-def recipes_dir() -> Path:
-    """Recetas de AtlasGeo que guarda el LLM (`workflow_save`); las que escribe el usuario quedan donde las puso."""
+# Subcarpeta de la carpeta de workflows para cada programa.
+SOFTWARE_DIRS = {"atlas": "atlas", "qgis": "qgis", "arcgis": "arcgis", "metashape": "metashape", "envi": "envi"}
+NO_FOLDER = ("Aun no hay carpeta de workflows: pidele al usuario que la elija (WebUI > Workflows > Carpeta de "
+             "workflows, o atlasgeo workflow carpeta <ruta>).")
+
+
+def legacy_recipes_dir() -> Path:
+    """Donde guardaba el LLM sus recetas antes de existir la carpeta de workflows (se mueven al elegirla)."""
     return workflows_dir() / "recipes"
+
+
+def folder() -> Path | None:
+    """Carpeta de workflows que eligio el usuario (None si aun no eligio)."""
+    value = _load().get("carpeta")
+    return Path(value) if value else None
+
+
+def recipes_dir() -> Path | None:
+    """Subcarpeta `atlas` de la carpeta de workflows: ahi guarda el LLM sus recetas (`workflow_save`)."""
+    base = folder()
+    return base / SOFTWARE_DIRS["atlas"] if base else None
+
+
+def placement(path: str | Path, software: str | None) -> dict[str, Any]:
+    """Si el archivo esta en la carpeta de workflows y en la subcarpeta de su programa."""
+    base = folder()
+    if base is None:
+        return {"en_carpeta": False}
+    try:
+        rel = Path(path).resolve().relative_to(base.resolve())
+    except ValueError:
+        return {"en_carpeta": False}
+    expected = SOFTWARE_DIRS.get(software or "")
+    actual = rel.parts[0] if len(rel.parts) > 1 else ""
+    out: dict[str, Any] = {"en_carpeta": True}
+    if expected and actual != expected:
+        out["mal_ubicado"] = f"esta en '{actual or '.'}', va en '{expected}'"
+    return out
+
+
+def _default_alias(path: Path, info: dict[str, Any]) -> str:
+    return info.get("titulo") or path.name.removesuffix(recipes.SUFFIX).removesuffix(path.suffix)
 
 
 def _load() -> dict[str, Any]:
@@ -62,7 +103,9 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def add(archivo: str, nombre: str = "") -> dict[str, Any]:
+def add(archivo: str, nombre: str = "", copiar: bool = False) -> dict[str, Any]:
+    """Registra un workflow. `copiar=true` lo copia antes a la subcarpeta de su programa en la carpeta de workflows
+    (sin sobrescribir) y registra la copia; sin copiar, el archivo se queda donde esta."""
     path = Path(archivo or "").expanduser()
     if not str(archivo or "").strip() or not path.is_file():
         return {"estado": "no_encontrado", "error": f"No existe el archivo: {archivo}"}
@@ -73,22 +116,46 @@ def add(archivo: str, nombre: str = "") -> dict[str, Any]:
                                               ".xml, modelo de QGIS .model3, caja de ArcGIS Pro .atbx/.tbx, modelo "
                                               "de ENVI .model o receta de AtlasGeo .atlas.json)."}
     info = read_steps(path, software)
-    nombre = (nombre or "").strip() or info.get("titulo") or path.name.removesuffix(recipes.SUFFIX).removesuffix(
-        path.suffix)
+    nombre = (nombre or "").strip() or _default_alias(path, info)
     if not _NAME_RE.match(nombre):
         return {"estado": "invalida", "error": "Alias con caracteres no validos (max. 60)."}
+    copy_destination = None
+    if copiar and not placement(path, software)["en_carpeta"]:
+        base = folder()
+        if base is None:
+            return {"estado": "invalida", "error": NO_FOLDER}
+        copy_destination = (base / SOFTWARE_DIRS[software] / path.name).resolve()
     with file_lock(registro_path()):
         reg = _load()
         if nombre in reg["workflows"]:
             return {"estado": "duplicado", "error": f"Ya hay un workflow llamado '{nombre}'."}
         if any(Path(w["path"]) == path for w in reg["workflows"].values()):
             return {"estado": "duplicado", "error": f"Ese archivo ya esta registrado ({path})."}
+        if copy_destination is not None:
+            if copy_destination.exists():
+                return {"estado": "duplicado", "error": f"Ya existe {copy_destination}: renombra el archivo o registralo sin copiar."}
+            copy_destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, copy_destination)
+            path = copy_destination
         reg["workflows"][nombre] = {"path": str(path), "software": software, "hash": _digest(path), "version": 1,
                                     "added_at": time.strftime("%Y-%m-%dT%H:%M:%S"), **info}
+        reg["ignorados"] = [i for i in reg.get("ignorados") or [] if i != str(path)]
         _save(reg)
     sync_brain(nombre)
     return {"estado": "ok", "nombre": nombre, "software": software, "pasos": [s["paso"] for s in info["pasos"]],
-            "path": str(path)}
+            "path": str(path), **{k: v for k, v in placement(path, software).items() if v}}
+
+
+def free_alias(base: str) -> str:
+    """`base`, o `base (2)`, `base (3)`... si ya hay un workflow con ese nombre."""
+    names = set(_load()["workflows"])
+    base = base[:54]
+    if base not in names:
+        return base
+    n = 2
+    while f"{base} ({n})" in names:
+        n += 1
+    return f"{base} ({n})"
 
 
 def _refresh(nombre: str, item: dict[str, Any]) -> str:
@@ -118,6 +185,9 @@ def registered_paths(software: str | None = None) -> list[str]:
 
 
 def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]]:
+    from atlasgeo_ai.tools import workflow_folder
+
+    workflow_folder.scan()                 # lo nuevo en la carpeta de workflows se registra solo
     words = [w for w in (texto or "").lower().split() if w]
     out = []
     for nombre, item in sorted(_load()["workflows"].items()):
@@ -127,8 +197,12 @@ def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]
         haystack = " ".join([nombre, item["path"], *(s["paso"] for s in item.get("pasos", []))]).lower()
         if words and not all(w in haystack for w in words):
             continue
-        out.append({"nombre": nombre, "software": item.get("software"), "path": item["path"], "estado": estado,
-                    "version": item.get("version", 1), "pasos": [s["paso"] for s in item.get("pasos", [])]})
+        row = {"nombre": nombre, "software": item.get("software"), "path": item["path"], "estado": estado,
+               "version": item.get("version", 1), "pasos": [s["paso"] for s in item.get("pasos", [])],
+               **placement(item["path"], item.get("software"))}
+        if item.get("software") == "atlas" and estado != "no_encontrado":
+            row["problemas"] = validate_recipe(item)["problemas"]
+        out.append(row)
     return out
 
 
@@ -195,6 +269,9 @@ def save_recipe(nombre: str, recipe: dict[str, Any], sobrescribir: bool = False)
     nombre = (nombre or "").strip()
     if not _NAME_RE.match(nombre):
         return {"estado": "invalida", "error": "Alias con caracteres no validos (max. 60)."}
+    target_dir = recipes_dir()
+    if target_dir is None:
+        return {"estado": "sin_carpeta", "error": NO_FOLDER}
     if not isinstance(recipe, dict):
         return {"estado": "invalida", "error": "La receta debe ser un objeto JSON."}
     recipe = {recipes.FORMAT_KEY: recipes.FORMAT_VERSION, **recipe, "name": nombre}
@@ -203,15 +280,15 @@ def save_recipe(nombre: str, recipe: dict[str, Any], sobrescribir: bool = False)
         return {"estado": "invalida", "error": "La receta tiene problemas.", "problemas": problemas}
     from atlasgeo_ai.brain import slugify
 
-    path = (recipes_dir() / f"{slugify(nombre)}{recipes.SUFFIX}").resolve()
+    path = (target_dir / f"{slugify(nombre)}{recipes.SUFFIX}").resolve()
     current = _load()["workflows"].get(nombre)
     if current is not None:
         if Path(current["path"]).resolve() != path:
-            return {"estado": "duplicado", "error": f"Ya hay un workflow '{nombre}' del usuario ({current['path']}): "
-                                                    "usa otro nombre."}
+            return {"estado": "duplicado", "error": f"Ya hay un workflow '{nombre}' en {current['path']}: usa otro "
+                                                    "nombre."}
         if not sobrescribir:
             return {"estado": "duplicado", "error": f"Ya hay una receta '{nombre}'. Pregunta al usuario si la "
-                                                    "reemplazas y, solo si confirma, repite con sobrescribir=true."}
+                                                    "reemplazas y, solo si confirma, repite con overwrite=true."}
     elif path.exists():
         return {"estado": "duplicado", "error": f"Ya existe {path} sin registrar: registralo o usa otro nombre."}
     atomic_write_text(path, json.dumps(recipe, ensure_ascii=False, indent=2))
@@ -220,6 +297,94 @@ def save_recipe(nombre: str, recipe: dict[str, Any], sobrescribir: bool = False)
     estado = _refresh(nombre, current)
     return {"estado": "ok", "nombre": nombre, "software": "atlas", "path": str(path), "version": current.get("version"),
             "actualizado": estado == "actualizado", "pasos": [s["paso"] for s in current.get("pasos", [])]}
+
+
+def open_recipe_file(archivo: str) -> dict[str, Any]:
+    """Receta de AtlasGeo elegida como archivo (Archivo -> Abrir del editor): la registrada con esa ruta, o se
+    registra donde esta (sin copiarla) para poder editarla y ejecutarla."""
+    path = Path(archivo or "").expanduser()
+    if not path.is_file():
+        return {"error": f"No existe el archivo: {archivo}"}
+    if workflow_software(path) != "atlas":
+        return {"error": f"{path.name} no es una receta de AtlasGeo (.atlas.json)."}
+    target = path.resolve()
+    item = next((i for i in listing("atlas") if Path(i["path"]).resolve() == target), None)
+    if item is None:
+        added = add(str(target))
+        if added.get("error"):
+            return {"error": added["error"]}
+        name = added["nombre"]
+    else:
+        name = item["nombre"]
+    return {"nombre": name, **read_recipe(name)}
+
+
+def file_stamp(path: str | Path) -> str:
+    """Huella del archivo (fecha de modificacion + tamano): si cambia, alguien mas lo escribio."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return ""
+    return f"{st.st_mtime_ns}-{st.st_size}"
+
+
+def recipe_stamp(nombre: str) -> str:
+    item = _load()["workflows"].get(nombre)
+    return file_stamp(item["path"]) if item else ""
+
+
+def read_recipe(nombre: str) -> dict[str, Any]:
+    """Receta de AtlasGeo registrada, tal como esta en su archivo (para el editor visual)."""
+    item = _load()["workflows"].get(nombre)
+    if item is None:
+        return {"error": f"No hay un workflow llamado '{nombre}'."}
+    if item.get("software") != "atlas":
+        return {"error": f"'{nombre}' es un workflow de {SOFTWARE_NAMES.get(item.get('software'), '?')}: se edita "
+                         "en su programa."}
+    try:
+        recipe = recipes.load(item["path"])
+    except (OSError, recipes.RecipeError) as exc:
+        return {"error": f"No se pudo leer {item['path']}: {exc}"}
+    return {"nombre": nombre, "path": item["path"], "recipe": recipe, "stamp": file_stamp(item["path"])}
+
+
+def write_recipe(nombre: str, recipe: dict[str, Any], expected_stamp: str | None = None) -> dict[str, Any]:
+    """Guarda la receta del editor visual: una registrada en su mismo archivo; una nueva en `<carpeta>/atlas`.
+    Se puede guardar un borrador con problemas (la lista de workflows lo marca). Con `expected_stamp` (la huella del
+    archivo cuando el editor lo abrio) no pisa un archivo que cambio fuera del editor: devuelve `conflict`."""
+    nombre = (nombre or "").strip()
+    if not _NAME_RE.match(nombre):
+        return {"error": "Nombre con caracteres no validos (max. 60)."}
+    if not isinstance(recipe, dict):
+        return {"error": "La receta debe ser un objeto JSON."}
+    recipe = {recipes.FORMAT_KEY: recipes.FORMAT_VERSION, **recipe, "name": nombre}
+    current = _load()["workflows"].get(nombre)
+    if current is not None and current.get("software") != "atlas":
+        return {"error": f"Ya hay un workflow '{nombre}' de {SOFTWARE_NAMES.get(current.get('software'), '?')}: "
+                         "usa otro nombre."}
+    if current is not None:
+        path = Path(current["path"])
+        if expected_stamp is not None and file_stamp(path) != expected_stamp:
+            return {"error": f"'{nombre}' cambio fuera del editor desde que lo abriste.", "conflict": True,
+                    "stamp": file_stamp(path)}
+    else:
+        target_dir = recipes_dir()
+        if target_dir is None:
+            return {"error": NO_FOLDER}
+        from atlasgeo_ai.brain import slugify
+
+        path = target_dir / f"{slugify(nombre)}{recipes.SUFFIX}"
+        if path.exists():
+            return {"error": f"Ya existe {path}: usa otro nombre."}
+    atomic_write_text(path, json.dumps(recipe, ensure_ascii=False, indent=2))
+    if current is None:
+        res = add(str(path), nombre)
+        if res.get("error"):
+            return res
+    else:
+        _refresh(nombre, current)
+    return {"estado": "ok", "nombre": nombre, "path": str(path), "problemas": recipes.check(recipe),
+            "stamp": file_stamp(path)}
 
 
 def set_last_run(nombre: str, run: dict[str, Any]) -> None:
@@ -297,7 +462,14 @@ def record_run(nombre: str, job: dict[str, Any]) -> str | None:
 def remove(nombre: str) -> dict[str, Any]:
     with file_lock(registro_path()):
         reg = _load()
-        if reg["workflows"].pop(nombre, None) is None:
+        item = reg["workflows"].pop(nombre, None)
+        if item is None:
             return {"estado": "no_registrado", "error": f"No hay un workflow llamado '{nombre}'."}
+        nota = "Solo se quito del registro; el archivo sigue intacto."
+        if placement(item["path"], item.get("software"))["en_carpeta"]:
+            # Sigue en la carpeta de workflows: sin esto el escaneo lo volveria a registrar.
+            reg["ignorados"] = sorted({*(reg.get("ignorados") or []), str(Path(item["path"]).resolve())})
+            nota += (" Sigue en tu carpeta de workflows y no se volvera a registrar solo: borralo o muevelo si ya no "
+                     "lo quieres, o registralo de nuevo con workflow add.")
         _save(reg)
-    return {"estado": "ok", "nombre": nombre, "nota": "Solo se quito del registro; el archivo sigue intacto."}
+    return {"estado": "ok", "nombre": nombre, "nota": nota}

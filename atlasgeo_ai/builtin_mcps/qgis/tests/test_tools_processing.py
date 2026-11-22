@@ -117,3 +117,13 @@ def test_prefer_native_ordena_por_proveedor_y_tolera_entradas_raras():
     ids = [a.get("id") if isinstance(a, dict) else a for a in Q.processing_guards.prefer_native(res)]
     assert ids[0] == "native:buffer" and ids.index("gdal:buffervectors") < ids.index("grass:v.buffer")
     assert Q.processing_guards.prefer_native({"error": "x"}) == {"error": "x"}
+
+
+def test_formula_de_gdal_calc_sin_redirecciones_en_windows(monkeypatch):
+    monkeypatch.setattr(Q.processing_guards.os, "name", "nt")
+    with pytest.raises(RuntimeError, match="greater_equal"):
+        Q.processing_guards.check_gdal_formula("gdal:rastercalculator", {"FORMULA": "(A<0)*1+(A>=0)*2"})
+    Q.processing_guards.check_gdal_formula("gdal:rastercalculator", {"FORMULA": "1+greater_equal(A,0)"})
+    Q.processing_guards.check_gdal_formula("native:rastercalc", {"FORMULA": "A<0"})       # otro algoritmo: no aplica
+    monkeypatch.setattr(Q.processing_guards.os, "name", "posix")
+    Q.processing_guards.check_gdal_formula("gdal:rastercalculator", {"FORMULA": "A<0"})  # fuera de Windows no aplica

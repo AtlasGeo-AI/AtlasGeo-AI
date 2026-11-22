@@ -70,6 +70,9 @@ from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos e
     SPATIAL_DB_WRITE_SCHEMA,
     SPATIAL_DB_CREATE_INDEX_SCHEMA,
     SPATIAL_DB_EXTENT_SCHEMA,
+    DB_CREATE_SCHEMA,
+    DB_EXTRACT_LAYER_SCHEMA,
+    DB_SAVE_LAYERS_SCHEMA,
     GEOMETRY_PREFLIGHT_SCHEMA,
     POSTGIS_LIST_SCHEMA,
     POSTGIS_SCHEMA_SCHEMA,
@@ -88,6 +91,7 @@ from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos e
     WORKFLOW_LIST_SCHEMA,
     WORKFLOW_RUN_SCHEMA,
     WORKFLOW_SAVE_SCHEMA,
+    WORKFLOW_CANVAS_SCHEMA,
     WORKFLOW_JOB_SCHEMA,
     WORKFLOW_VALIDATE_SCHEMA,
     WORKSPACE_LIST_SCHEMA,
@@ -1029,6 +1033,63 @@ async def _handle_spatial_db_extent(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
+async def _focus_workspace_info() -> dict[str, Any] | None:
+    """{name, path, epsg} del workspace en foco (None si la sesion no eligio uno)."""
+    return await asyncio.to_thread(workspace.workspace_info, workspace.focus_workspace())
+
+
+async def _handle_db_create(args: dict[str, Any]) -> dict[str, Any]:
+    """Crea (o reutiliza) una base GeoPackage/SpatiaLite/Geodatabase en outputs/ del workspace y la registra."""
+    from atlasgeo_ai.tools import db_store
+
+    target = str(args.get("target_workspace") or "").strip()
+    info = await asyncio.to_thread(workspace.workspace_info, target) if target else await _focus_workspace_info()
+    if info is None:
+        return _error(f"[gateway] db_create: no existe el workspace '{target}'." if target else
+                      "[gateway] db_create crea la base en un workspace: elige uno (workspace_select).")
+    try:
+        res = await asyncio.to_thread(db_store.create, str(args.get("format") or ""), str(args.get("name") or ""), info)
+    except (db_store.StoreError, OSError, ValueError) as exc:
+        return _error(f"[gateway] db_create: {exc}")
+    return _json(res)
+
+
+async def _handle_db_save_layers(args: dict[str, Any]) -> dict[str, Any]:
+    """Guarda capas como tablas de una base del workspace (nunca en una base global)."""
+    from atlasgeo_ai.tools import db_store
+
+    info = await _focus_workspace_info()
+    if info is None:
+        return _error("[gateway] db_save_layers escribe en una base del workspace: elige uno (workspace_select).")
+    try:
+        res = await asyncio.to_thread(db_store.save_layers, str(args.get("db") or ""), list(args.get("layers") or []),
+                                      info, confirm_destructive=bool(args.get("confirm_destructive")))
+    except (db_store.StoreError, OSError, ValueError) as exc:
+        return _error(f"[gateway] db_save_layers: {exc}")
+    return _json(res)
+
+
+async def _handle_db_extract_layer(args: dict[str, Any]) -> dict[str, Any]:
+    """Subconjunto de una base registrada (local o remota) -> GeoPackage en outputs/ del workspace en foco."""
+    from atlasgeo_ai.tools import layer_extract
+
+    info = await _focus_workspace_info()
+    if info is None:
+        return _error("[gateway] db_extract_layer guarda la capa en un workspace: elige uno (workspace_select).")
+    source = args.get("source") or ""
+    name = args.get("conn") if source == "postgis" else args.get("db")
+    output = ""
+    if args.get("output_name"):
+        output = Path(info["path"]) / layer_extract.OUTPUT_DIR / f"{layer_extract.safe_name(args['output_name'])}.gpkg"
+    try:
+        res = await layer_extract.extract(source, str(name or ""), str(args.get("table") or ""), info,
+                                          schema=str(args.get("schema") or "public"), where=str(args.get("where") or ""),
+                                          intersects=str(args.get("intersects") or ""), output=output)
+    except (layer_extract.ExtractError, ValueError, KeyError, RuntimeError) as exc:
+        return _error(f"[gateway] db_extract_layer: {exc}")
+    return _json(res)
+
+
 async def _handle_geometry_preflight(args: dict[str, Any]) -> dict[str, Any]:
     """Verificacion previa de solo lectura: geometrias invalidas del subconjunto + indice espacial."""
     from atlasgeo_ai.gateway import geom_preflight
@@ -1320,7 +1381,8 @@ async def _handle_workflow_list(args: dict[str, Any]) -> dict[str, Any]:
 
     args = workflow_args.english(args)
     items = await asyncio.to_thread(workflows.listing, args.get("software") or None, args.get("text") or "")
-    return _json({"workflows": items, "nota": "Recetas del usuario: no cambies sus parametros. workflow_info muestra "
+    carpeta = await asyncio.to_thread(workflows.folder)
+    return _json({"workflows": items, "carpeta_workflows": str(carpeta) if carpeta else None, "nota": "Recetas del usuario: no cambies sus parametros. workflow_info muestra "
                                               "los pasos y workflow_run los ejecuta."})
 
 
@@ -1359,10 +1421,19 @@ def _recipe_tool_problems(router: Any, nombre: str) -> list[str]:
         recipe = recipes.load(data["path"])
     except (OSError, recipes.RecipeError) as exc:
         return [f"No se pudo leer la receta: {exc}"]
+    return _recipe_tool_problems_for_recipe(router, recipe)
+
+
+def _recipe_tool_problems_for_recipe(router: Any, recipe: dict[str, Any]) -> list[str]:
+    from atlasgeo_ai.gateway import workflow_catalog
+    from atlasgeo_ai.tools import recipes, workflows
+
     routes = getattr(router, "routes", None)
     clients = getattr(router, "_clients", None) or {}
     problems: list[str] = []
     for n, step in enumerate(recipe.get("steps") or [], 1):
+        if isinstance(step, dict) and step.get("control"):
+            continue
         if not isinstance(step, dict) or not isinstance(step.get("tool"), str):
             continue
         tool, where = step["tool"], f"paso {n} ({step.get('id')})"
@@ -1381,7 +1452,79 @@ def _recipe_tool_problems(router: Any, nombre: str) -> list[str]:
                 problems.append(f"{where}: no hay un workflow registrado llamado '{target}'.")
             elif inner.get("software") == "atlas":
                 problems.append(f"{where}: una receta de AtlasGeo no puede lanzar otra receta ('{target}').")
-    return problems
+    return problems + workflow_catalog.algorithm_problems(recipe)
+
+
+def _canvas_base(name: str) -> tuple[dict[str, Any] | None, str]:
+    """Punto de partida de una edicion en vivo: lo que el usuario ve en el editor (con sus cambios sin guardar) si
+    tiene abierta esa receta; si no, la receta guardada; si no existe, una nueva."""
+    from atlasgeo_ai.tools import recipes, workflow_live, workflows
+
+    opened = workflow_live.editor_open()
+    if opened and opened.get("name") == name and isinstance(opened.get("recipe"), dict):
+        return opened["recipe"], "editor"
+    saved = workflows.read_recipe(name)
+    if not saved.get("error"):
+        recipe = {k: v for k, v in saved["recipe"].items() if k not in (recipes.FORMAT_KEY, "name")}
+        return recipe, "archivo"
+    return None, "nueva"
+
+
+async def _handle_workflow_canvas(router: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Publica borradores MCP en vivo en el lienzo AtlasGeo; guardar es una accion separada."""
+    from atlasgeo_ai.tools import recipes, workflow_live, workflows
+
+    action = args.get("action")
+    if action == "open":
+        opened = await asyncio.to_thread(workflow_live.editor_open)
+        if not opened:
+            return _json({"open": False, "nota": "El editor de workflows no esta abierto en la WebUI."})
+        return _json({"open": True, **{k: opened.get(k) for k in ("name", "recipe", "dirty")}})
+    if action == "begin":
+        name = (args.get("name") or "").strip()
+        base, origin = await asyncio.to_thread(_canvas_base, name)
+        res = await asyncio.to_thread(workflow_live.begin, name, base)
+        if res.get("error"):
+            return _error("[gateway] " + res["error"])
+        return _json({**res, "base": origin,
+                      "nota": ("Editas la receta que el usuario ve en el editor: envia snapshots COMPLETOS con "
+                               "action=update a partir de `recipe`." if origin != "nueva" else
+                               "Receta nueva: construyela con action=update.")})
+    session_id = args.get("session_id") or ""
+    state = await asyncio.to_thread(workflow_live.current)
+    if not state or state.get("session_id") != session_id:
+        return _error("[gateway] La sesión visual no existe o ya fue reemplazada; inicia con action=begin.")
+    if action == "finish":
+        res = await asyncio.to_thread(workflow_live.set_status, session_id, "finished")
+        return _json(res)
+    if action == "update":
+        recipe = args.get("recipe")
+        if not isinstance(recipe, dict):
+            return _error("[gateway] recipe debe ser un objeto.")
+        full = {recipes.FORMAT_KEY: recipes.FORMAT_VERSION, **recipe}
+        problems = await asyncio.to_thread(recipes.check, full)
+        problems += await asyncio.to_thread(_recipe_tool_problems_for_recipe, router, recipe)
+        res = await asyncio.to_thread(workflow_live.update, session_id, recipe, problems)
+        if res.get("error"):
+            return _error("[gateway] " + res["error"])
+        return _json({"session_id": session_id, "revision": res.get("revision"),
+                      "visible_in_atlas": True, "problemas": problems})
+    recipe = state.get("recipe") or {}
+    full = {recipes.FORMAT_KEY: recipes.FORMAT_VERSION, **recipe}
+    problems = await asyncio.to_thread(recipes.check, full)
+    problems += await asyncio.to_thread(_recipe_tool_problems_for_recipe, router, recipe)
+    if action == "validate":
+        return _json({"valido": not problems, "problemas": problems,
+                      "session_id": session_id, "revision": state.get("revision")})
+    if action == "save":
+        if problems:
+            return _error("[gateway] No se guardó: la receta tiene problemas de validación. " + " ".join(problems))
+        res = await asyncio.to_thread(workflows.save_recipe, state["name"], recipe, bool(args.get("overwrite")))
+        if res.get("error"):
+            return _error("[gateway] " + res["error"] + " " + " ".join(res.get("problemas") or []))
+        updated = await asyncio.to_thread(workflow_live.set_status, session_id, "saved", res)
+        return _json({**res, "session": updated, "visible_in_atlas": True})
+    return _error("[gateway] Acción desconocida para workflow_canvas.")
 
 
 # Adaptador (tool del MCP del programa) que ejecuta los workflows de cada software.
@@ -1430,8 +1573,23 @@ def _tool_failure(res: Any) -> str | None:
     if _result_is_error(res):
         return (_result_text(res) or "error")[:400]
     payload = _result_payload(res)
-    if payload and (payload.get("error") or payload.get("status") in ("error", "rejected")):
-        return str(payload.get("error") or payload.get("message") or payload.get("status"))[:400]
+    # Algunos MCP envuelven la respuesta: {"status": "ok", "result": {"status": "error", ...}}.
+    for data in (payload, (payload or {}).get("result")):
+        failure = _payload_failure(data)
+        if failure:
+            return failure
+    return None
+
+
+def _payload_failure(data: Any) -> str | None:
+    """Error dentro de una respuesta JSON: `error`, `status` error/rejected, o `errors` sin ninguna capa escrita."""
+    if not isinstance(data, dict):
+        return None
+    if data.get("error") or data.get("status") in ("error", "rejected"):
+        detail = data.get("error") or data.get("message") or data.get("errors") or data.get("status")
+        return (detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False))[:400]
+    if isinstance(data.get("errors"), list) and data["errors"] and "layers" in data and not data["layers"]:
+        return json.dumps(data["errors"], ensure_ascii=False)[:400]
     return None
 
 
@@ -1534,6 +1692,15 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
     val["valido"] = not val["problemas"]
     if args.get("validate_only"):
         return _json(val)
+    if not recipe_runner.USER_LAUNCH.get():
+        try:
+            candidate = await asyncio.to_thread(recipes.load, data["path"])
+        except (OSError, recipes.RecipeError):
+            candidate = {}
+        if any(isinstance(step, dict) and step.get("control") == "script"
+               for step in candidate.get("steps") or []):
+            return _error("[gateway] Los workflows con cajas Script solo se pueden ejecutar desde el botón "
+                          "Ejecutar de la WebUI, donde el usuario confirma cada corrida.")
     if not val["valido"]:
         return _error(f"[gateway] La receta '{nombre}' no se puede ejecutar asi: {' '.join(val['problemas'])}")
     ws = workspace.focus_workspace()
@@ -1541,7 +1708,9 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
     if root is None:
         return _error("[gateway] Una receta guarda su avance y sus productos en un workspace: elige uno "
                       "(workspace_select).")
-    gate = await asyncio.to_thread(confirmaciones.gate, ws, nombre)
+    gate = {"permitido": True, "confirmacion": None}
+    if not recipe_runner.USER_LAUNCH.get():               # el usuario desde la WebUI ya decidio relanzar
+        gate = await asyncio.to_thread(confirmaciones.gate, ws, nombre)
     if not gate["permitido"]:
         return _error(f"[gateway] {gate['error']}")
     recipe = await asyncio.to_thread(recipes.load, data["path"])
@@ -1557,7 +1726,8 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
                                       "error": progress.get("error"), "paso_fallido": progress.get("paso_fallido"),
                                       "products": progress.get("products")})
 
-    job = recipe_runner.start(nombre, recipe, values, {"name": ws, "path": str(root)}, call=_recipe_call(router),
+    ws_info = await asyncio.to_thread(workspace.workspace_info, ws)
+    job = recipe_runner.start(nombre, recipe, values, ws_info, call=_recipe_call(router),
                               route_of=_route_of(router), from_step=from_step, prior=prior,
                               overwrite=bool(args.get("confirm_overwrite")), on_done=on_done)
     await asyncio.to_thread(workflows.set_last_run, nombre, {"job_id": job["job_id"], "estado": "running"})
@@ -1570,9 +1740,13 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
 
 
 async def _handle_workflow_save(args: dict[str, Any]) -> dict[str, Any]:
-    from atlasgeo_ai.tools import workflows
+    from atlasgeo_ai.tools import workflow_live, workflows
 
     args = workflow_args.english(args)
+    opened = await asyncio.to_thread(workflow_live.editor_open)
+    if opened and opened.get("name") == args.get("name") and opened.get("dirty"):
+        return _error("[gateway] Esa receta esta abierta en el editor con cambios sin guardar: editala en vivo con "
+                      "workflow_canvas (action=begin con este nombre) para no pisar lo que el usuario ve.")
     res = await asyncio.to_thread(workflows.save_recipe, args.get("name") or "", args.get("recipe"),
                                   bool(args.get("overwrite")))
     if res.get("error"):
@@ -2126,6 +2300,45 @@ def build_local_tools(
         ),
         (
             Tool(
+                name="db_extract_layer",
+                description=(
+                    "Extrae un SUBCONJUNTO de una tabla de una base registrada (local SpatiaLite/GeoPackage con 'db', "
+                    "o PostGIS/Supabase con 'conn') a un GeoPackage en outputs/ del workspace, reproyectado a su UTM: "
+                    "filtro por atributo ('where') y/o espacial ('intersects' = ruta de un AOI). La base no se "
+                    "modifica. Devuelve path, features y epsg para usar la capa en otras tools o recetas."
+                ),
+                inputSchema=DB_EXTRACT_LAYER_SCHEMA,
+            ),
+            lambda args: _handle_db_extract_layer(args),
+        ),
+        (
+            Tool(
+                name="db_create",
+                description=(
+                    "Crea una base de datos espacial NUEVA en outputs/ del workspace, sin abrir ningun programa: "
+                    "GeoPackage (format=gpkg), SpatiaLite (spatialite) o Geodatabase de archivo (gdb). La registra para "
+                    "usarla luego (la .gdb, al guardarle su primera capa). Si ya existe, la reutiliza. Guarda capas en "
+                    "ella con db_save_layers."
+                ),
+                inputSchema=DB_CREATE_SCHEMA,
+            ),
+            lambda args: _handle_db_create(args),
+        ),
+        (
+            Tool(
+                name="db_save_layers",
+                description=(
+                    "Guarda capas vectoriales (archivos o resultados de otros pasos) como TABLAS de una base del "
+                    "workspace (.gpkg, .sqlite o .gdb; la crea si no existe). Solo bases dentro del workspace: las "
+                    "globales son de solo lectura. Reemplazar una tabla existente se rechaza hasta que el usuario "
+                    "confirme (confirm_destructive=true)."
+                ),
+                inputSchema=DB_SAVE_LAYERS_SCHEMA,
+            ),
+            lambda args: _handle_db_save_layers(args),
+        ),
+        (
+            Tool(
                 name="postgis_conn_list",
                 description=(
                     "Lista las conexiones PostGIS registradas (atlasgeo_config.json -> postgis_conns) "
@@ -2397,16 +2610,38 @@ def build_local_tools(
                 name="workflow_save",
                 description=(
                     "Guarda como receta de AtlasGeo (.atlas.json) un procesamiento que YA salio bien, para repetirlo "
-                    "con workflow_run sin volver a razonar cada paso (cero tokens). Solo si el usuario lo pidio. "
+                    "con workflow_run sin volver a razonar cada paso (cero tokens). Solo si el usuario lo pidio. Se "
+                    "guarda en la carpeta de workflows del usuario (subcarpeta atlas); si aun no la eligio, pidele "
+                    "que la elija. "
                     "Usa las tools y argumentos EXACTOS que funcionaron; lo que cambia entre corridas (rutas de "
                     "entrada, AOI, EPSG) va en inputs y se referencia con ${inputs.x}; el resultado de un paso con "
                     "${steps.<id>.<campo de su respuesta>} y la carpeta del workspace con ${workspace.path}. Llaves "
-                    "en ingles: inputs, steps (id, tool, server, arguments, wait, timeout_min), outputs. Sin codigo "
+                    "en ingles: inputs, steps (id, tool, server, arguments, wait, timeout_min, control, expression, count), outputs y layout. "
+                    "if/elif tienen dos salidas (layout.links [origen,destino,output_1=Sí/output_2=No]); else toma la rama restante. "
+                    "for usa count 1-100 y dos salidas (cuerpo/salida); expression admite AND/OR/NOT/EQ/NE/GT/GTE/LT/LTE. "
+                    "Puedes editar una receta AtlasGeo existente enviando la definicion completa con el mismo name y overwrite=true, "
+                    "solo cuando el usuario pidio editarla o confirmo reemplazarla. Sin codigo "
                     "libre, borrados ni confirmaciones."
                 ),
                 inputSchema=WORKFLOW_SAVE_SCHEMA,
             ),
             lambda args: _handle_workflow_save(args),
+        ),
+        (
+            Tool(
+                name="workflow_canvas",
+                description=(
+                    "Crea o EDITA un workflow en vivo en el lienzo del editor AtlasGeo que el usuario tiene abierto. "
+                    "action=open dice que receta tiene abierta (con sus cambios sin guardar). action=begin con name: "
+                    "si es la receta abierta o una guardada, devuelve su `recipe` actual como punto de partida; si no, "
+                    "una nueva. Luego envia snapshots COMPLETOS con action=update cada vez que agregues, cambies o "
+                    "conectes cajas (el usuario lo ve y la validacion se actualiza). action=validate revisa y "
+                    "action=save guarda cuando este valida y el usuario lo pidio (overwrite=true para una existente). "
+                    "action=finish cierra la sesion. No ejecuta los pasos."
+                ),
+                inputSchema=WORKFLOW_CANVAS_SCHEMA,
+            ),
+            lambda args: _handle_workflow_canvas(router, args),
         ),
         (
             Tool(

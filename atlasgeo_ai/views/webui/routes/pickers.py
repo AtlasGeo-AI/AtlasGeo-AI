@@ -430,12 +430,16 @@ async def api_pick_files(payload: dict[str, Any]) -> JSONResponse:
     title = str(payload.get("title") or "Elegir archivos").strip()
     filter_spec = str(payload.get("filter") or "Todos los archivos|*.*").strip()
     multiselect = bool(payload.get("multiselect", True))
+    # Carpeta donde abre el dialogo (p. ej. la carpeta de workflows); una que no existe se ignora.
+    initial_dir = str(payload.get("initial_dir") or "").strip()
+    if initial_dir and not Path(initial_dir).is_dir():
+        initial_dir = ""
     if _PICK_LOCK.locked():
         return _busy()
     try:
         async with _PICK_LOCK:
             paths = await asyncio.get_running_loop().run_in_executor(
-                None, picker, title, filter_spec, multiselect
+                None, picker, title, filter_spec, multiselect, initial_dir
             )
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"no se pudo abrir el diálogo: {exc}"},
@@ -459,7 +463,7 @@ def _files_picker():
     return None
 
 
-def _windows_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
+def _windows_files_pick(title: str, filter_spec: str, multiselect: bool, initial_dir: str = "") -> list[str]:
     """Abre el diálogo NATIVO OpenFileDialog de Windows con multiselección.
     `filter_spec` en formato OpenFileDialog: 'Bases de datos|*.sqlite;*.gpkg|Todos|*.*'."""
 
@@ -468,15 +472,15 @@ def _windows_files_pick(title: str, filter_spec: str, multiselect: bool) -> list
         ["powershell", "-NoProfile", "-STA", "-Command", script],
         capture_output=True,
         timeout=300,
-        env=_pick_env(title=title, filter=filter_spec),
+        env=_pick_env(title=title, filter=filter_spec, dir=initial_dir),
     )
     out = proc.stdout.decode("utf-8", errors="replace")
     return [p for p in out.splitlines() if p.strip()]
 
 
 def _windows_files_script(multiselect: bool) -> str:
-    """Script PowerShell constante: title/filter se leen de $env:ATLASGEO_PICK_TITLE/_FILTER (sin interpolar
-    texto del usuario, asi `$(calc)` o un backtick en el titulo no se ejecutan)."""
+    """Script PowerShell constante: title/filter/carpeta inicial se leen de $env:ATLASGEO_PICK_TITLE/_FILTER/_DIR
+    (sin interpolar texto del usuario, asi `$(calc)` o un backtick en el titulo no se ejecutan)."""
     ms = "$true" if multiselect else "$false"
     return (
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;"
@@ -487,6 +491,7 @@ def _windows_files_script(multiselect: bool) -> str:
         f"$d.Multiselect = {ms};"
         "$d.CheckFileExists = $true;"
         "$d.RestoreDirectory = $true;"
+        "if ($env:ATLASGEO_PICK_DIR) { $d.InitialDirectory = $env:ATLASGEO_PICK_DIR };"
         # Dueño TopMost invisible: sin él el diálogo nace detrás del navegador.
         "$o = New-Object System.Windows.Forms.Form;"
         "$o.TopMost = $true; $o.ShowInTaskbar = $false; $o.Opacity = 0;"
@@ -498,12 +503,14 @@ def _windows_files_script(multiselect: bool) -> str:
     )
 
 
-def _macos_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
+def _macos_files_pick(title: str, filter_spec: str, multiselect: bool, initial_dir: str = "") -> list[str]:
     """Abre el diálogo NATIVO de macOS ("choose file" de AppleScript) con
     multiselección, vía osascript. `filter_spec` se ignora (AppleScript filtra
     por UTType, no hay traducción directa del formato de filtro de Windows)."""
 
     prompt = _osascript_str(title)
+    if initial_dir:
+        prompt += f" default location (POSIX file {_osascript_str(initial_dir)})"
     if multiselect:
         lines = [
             f"set theFiles to (choose file with prompt {prompt} "
@@ -526,7 +533,7 @@ def _macos_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[s
     return [p for p in out.splitlines() if p.strip()]
 
 
-def _linux_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[str]:
+def _linux_files_pick(title: str, filter_spec: str, multiselect: bool, initial_dir: str = "") -> list[str]:
     """Abre el diálogo NATIVO de Linux con zenity o kdialog (el que esté
     instalado), con multiselección. `filter_spec` se ignora (los formatos de
     filtro de zenity/kdialog no son compatibles con el de Windows)."""
@@ -535,11 +542,13 @@ def _linux_files_pick(title: str, filter_spec: str, multiselect: bool) -> list[s
         cmd = ["zenity", "--file-selection", "--title", title, "--separator", "\n"]
         if multiselect:
             cmd.append("--multiple")
+        if initial_dir:
+            cmd += ["--filename", str(Path(initial_dir)) + os.sep]
     elif shutil.which("kdialog"):
         cmd = ["kdialog", "--title", title]
         if multiselect:
             cmd += ["--multiple", "--separate-output"]
-        cmd += ["--getopenfilename", str(Path.home())]
+        cmd += ["--getopenfilename", initial_dir or str(Path.home())]
     else:
         return []
     proc = subprocess.run(cmd, capture_output=True, timeout=300)

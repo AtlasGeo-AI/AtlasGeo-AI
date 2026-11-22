@@ -118,6 +118,7 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
         raise RuntimeError(f"Ruta de salida rechazada: {exc}") from exc
     await processing_guards.check_geographic_distance(algorithm, parameter, confirm_geographic)
     await processing_guards.check_clip_size(algorithm, parameter)
+    processing_guards.check_gdal_formula(algorithm, parameter)
     response = await qgis_conn.send(
         "run_processing", {"algorithm": algorithm, "parameter": parameter}
     )

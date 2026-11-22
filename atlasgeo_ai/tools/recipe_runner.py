@@ -6,7 +6,10 @@
 #   terminan. Sin LLM: cero tokens por paso. Deja `progress.json` y `results.json` en
 #   `<workspace>/.atlasgeo/workflow_jobs/<job_id>/` (el vigilante lo lee igual que un job de Metashape), se
 #   cancela con un archivo `cancel` (CLI) o desde el gateway, y retoma desde un paso (from_step) con los
-#   resultados de la corrida anterior.
+#   resultados de la corrida anterior. Antes de empezar extrae al workspace las entradas que son un subconjunto de
+#   una base; en cada paso aplica su CRS (tools/recipe_data.py). Los bloques Notificar dejan avisos en
+#   progress.json (`notifications`, la WebUI los muestra y los manda a Windows) y Detener (o una condicion que no se
+#   cumple sin rama "no") termina el job como `stopped`.
 # INPUTS: {"recipe": "dict receta", "values": "dict entradas", "call": "async (tool, args) -> (payload, error)"}
 # OUTPUTS: {"progress.json": "estado del job", "results.json": "resultado de cada paso"}
 # DEPENDENCIES: [asyncio, tools.recipes, tools.config_store]
@@ -19,13 +22,14 @@ import asyncio
 import contextvars
 import json
 import os
+import shutil
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from atlasgeo_ai.paths import workflows_dir
-from atlasgeo_ai.tools import recipes
+from atlasgeo_ai.tools import recipe_data, recipes, script_step
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 
 Call = Callable[[str, dict[str, Any]], Awaitable[tuple[dict[str, Any] | None, str | None]]]
@@ -33,7 +37,7 @@ RouteOf = Callable[[str], "str | None"]
 
 HEARTBEAT_S = 20.0          # el vigilante declara atascado un job que no se actualiza en 30 min
 WAIT_POLL_S = 15.0
-TERMINAL = ("done", "error", "cancelled")
+TERMINAL = ("done", "error", "cancelled", "stopped")
 
 # Procesos largos: la tool responde con un id y el avance se consulta con otra tool.
 WAITERS = (
@@ -45,10 +49,14 @@ WAITERS = (
 # Tools cuya sobrescritura se confirma con un flag: lo ponen solo si el usuario lo autorizo al ejecutar.
 OVERWRITE_FLAGS = {"run_processing": ("parameter", "CONFIRM_DESTRUCTIVE"),
                    "export_layers_to_gpkg": (None, "confirm_destructive"),
+                   "db_save_layers": (None, "confirm_destructive"),
                    "spatial_db_write": (None, "confirm_destructive")}
 
 # Receta en curso en esta tarea: una receta no lanza otra receta.
 RUNNING: contextvars.ContextVar[str | None] = contextvars.ContextVar("atlasgeo_recipe_running", default=None)
+# La lanzo el USUARIO (boton Ejecutar de la WebUI): eso ya es su aprobacion, asi que no aplica la compuerta de
+# confirmacion tras un fallo (que es para el LLM). No es un argumento de tool: el LLM no puede activarlo.
+USER_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("atlasgeo_recipe_user_launch", default=False)
 _TASKS: dict[str, asyncio.Task] = {}
 
 
@@ -109,6 +117,25 @@ def listing(limit: int = 20) -> list[dict[str, Any]]:
     return out
 
 
+def events_since(since: float, limit: int = 15) -> list[dict[str, Any]]:
+    """Avisos de las recetas recientes posteriores a `since` (epoch): bloques Notificar, recetas detenidas y con
+    error. La WebUI los consulta para mostrarlos y mandarlos a Windows."""
+    events: list[dict[str, Any]] = []
+    items = sorted(load_index().items(), key=lambda kv: kv[1].get("started_at", ""), reverse=True)[:limit]
+    for job_id, entry in items:
+        data = _read(Path(entry["dir"]) / "progress.json")
+        name = entry.get("workflow") or ""
+        for note in data.get("notifications") or []:
+            if note.get("kind") == "notify" and float(note.get("at") or 0) > since:
+                events.append({"job_id": job_id, "workflow": name, "kind": "notify", "message": note.get("message"),
+                               "at": note["at"]})
+        ended = float(data.get("ended_at") or 0)
+        if ended > since and data.get("state") in ("stopped", "error"):
+            events.append({"job_id": job_id, "workflow": name, "kind": data["state"], "at": ended,
+                           "message": data.get("message") if data["state"] == "stopped" else data.get("error")})
+    return sorted(events, key=lambda e: e["at"])
+
+
 def request_cancel(job_id: str) -> dict[str, Any]:
     """Pide cancelar: el job se detiene antes del siguiente paso y cancela el proceso largo que este esperando."""
     jd = job_dir(job_id)
@@ -162,9 +189,10 @@ class _Job:
         steps = recipe["steps"]
         self.progress: dict[str, Any] = {
             "job_id": job_id, "workflow": nombre, "software": "atlas", "state": "running", "stage": "En cola",
-            "percent": 0.0, "message": "", "error": None, "paso_fallido": None, "products": {},
+            "percent": 0.0, "message": "", "error": None, "paso_fallido": None, "products": {}, "notifications": [],
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"), "updated_at": time.time(),
-            "steps": [{"n": n, "id": s["id"], "tool": s["tool"], "status": "pending"} for n, s in enumerate(steps, 1)],
+            "steps": [{"n": n, "id": s["id"], "tool": s.get("tool") or f"control:{s.get('control')}", "status": "pending"}
+                      for n, s in enumerate(steps, 1)],
         }
         self.results: dict[str, Any] = {}
 
@@ -183,15 +211,157 @@ class _Job:
     def cancel_requested(self) -> bool:
         return (self.dir / "cancel").exists()
 
+    def notify(self, sid: str, message: str, kind: str = "notify") -> None:
+        self.progress["notifications"].append({"at": time.time(), "step": sid, "kind": kind, "message": message})
+        self.save()
+
 
 class _Cancelled(Exception):
     pass
+
+
+class _Stopped(Exception):
+    """Un bloque Detener o una condicion sin rama 'no' termino la receta (no es un error)."""
+
+    def __init__(self, n: int, sid: str, reason: str) -> None:
+        super().__init__(reason)
+        self.n, self.sid, self.reason = n, sid, reason
 
 
 class _StepFailed(Exception):
     def __init__(self, n: int, sid: str, error: str) -> None:
         super().__init__(error)
         self.n, self.sid, self.error = n, sid, error
+
+
+def _branch_region(recipe: dict[str, Any], control: str, chosen: bool) -> set[str]:
+    """Return nodes reachable only from the branch that was not selected."""
+    graph, roots = recipes.layout_graph(recipe)
+    ports = roots.get(control, {})
+    keep = "output_1" if chosen else "output_2"
+    drop = "output_2" if chosen else "output_1"
+    selected = recipes.reachable(graph, ports.get(keep, set()))
+    rejected = recipes.reachable(graph, ports.get(drop, set()))
+    return rejected - selected
+
+
+def _expand_for_steps(recipe: dict[str, Any]
+                      ) -> tuple[list[tuple[int, dict[str, Any], int, dict[str, Any] | None, bool]],
+                                 dict[str, list[dict[str, Any]]]]:
+    """Separa los cuerpos de FOR para expandirlos cuando el bucle ya tenga sus entradas ejecutadas."""
+    original = recipe.get("steps", [])
+    graph, roots = recipes.layout_graph(recipe)
+    bodies: dict[str, list[dict[str, Any]]] = {}
+    consumed: set[str] = set()
+    for step in original:
+        if step.get("control") != "for":
+            continue
+        step_id = step["id"]
+        ports = roots.get(step_id, {})
+        body = recipes.reachable(graph, ports.get("output_1", set()))
+        exits = recipes.reachable(graph, ports.get("output_2", set()))
+        body -= exits
+        if not body:
+            raise recipes.RecipeError(f"FOR {step_id} requiere conectar cuerpo y salida.")
+        bodies[step_id] = [item for item in original if item.get("id") in body]
+        consumed.update(body)
+    expanded = [(index, step, 0, None, False) for index, step in enumerate(original, 1)
+                if step.get("id") not in consumed]
+    return expanded, bodies
+
+
+def _aggregate_loop_values(values: list[Any]) -> dict[str, Any]:
+    """Conserva resultados por elemento y resume banderas booleanas de validación."""
+    records = [value for value in values if isinstance(value, dict)]
+    aggregate: dict[str, Any] = {"count": len(values), "items": values}
+    keys = {key for record in records for key in record}
+    for key in keys:
+        aggregate[key] = [record.get(key) if isinstance(record, dict) else None for record in values]
+    for flag in ("ok", "valid", "is_valid"):
+        flags = [record[flag] for record in records if isinstance(record.get(flag), bool)]
+        if flags:
+            valid_count = sum(flags)
+            aggregate.update(ok=all(flags), all_valid=all(flags), any_valid=any(flags),
+                             valid_count=valid_count, invalid_count=len(flags) - valid_count,
+                             validities=flags)
+            break
+    if "path" in aggregate and isinstance(aggregate["path"], list):
+        aggregate["paths"] = [path for path in aggregate["path"] if isinstance(path, str) and path]
+        aggregate["path"] = aggregate["paths"][-1] if aggregate["paths"] else None
+    return aggregate
+
+
+_GATE_FLAGS = ("ok", "valid", "is_valid")
+_GATE_PATHS = ("path", "output_path", "output.OUTPUT")
+
+
+def _gate_payload(recipe: dict[str, Any], sid: str, results: dict[str, Any]) -> dict[str, Any]:
+    """Lo que una decision pasa a las cajas siguientes: el resultado de cada caja que entra en ella.
+    `passed` = las que pasaron (su `ok` es verdadero, o no se validaron, como una RGB), `failed` = las que no, y
+    `paths.<caja>` = la ruta de cada una. Asi lo que sigue a la decision usa lo que paso por ella."""
+    passed, failed, paths = [], [], {}
+    for src in _sources_of(recipe, sid):
+        res = results.get(src)
+        if not isinstance(res, dict):
+            continue
+        path = next((v for v in (_get(res, k) for k in _GATE_PATHS) if isinstance(v, str) and v), None)
+        flag = next((res[f] for f in _GATE_FLAGS if isinstance(res.get(f), bool)), None)
+        if path is None:
+            continue
+        paths[src] = path
+        (failed if flag is False else passed).append({"name": src, "path": path})
+    return {"passed": passed, "failed": failed, "paths": paths}
+
+
+def _sources_of(recipe: dict[str, Any], sid: str) -> list[str]:
+    """Pasos conectados directamente ANTES de `sid` (lineas del editor)."""
+    return [str(e[0]) for e in (recipe.get("layout") or {}).get("links") or []
+            if isinstance(e, (list, tuple)) and len(e) >= 2 and str(e[1]) == sid]
+
+
+def _previous_files(recipe: dict[str, Any], sid: str, results: dict[str, Any]) -> list[str]:
+    files: list[str] = []
+    for src in _sources_of(recipe, sid):
+        files += recipe_data.result_files(results.get(src))
+    return files
+
+
+async def _prepare_inputs(job: _Job, recipe: dict[str, Any], values: dict[str, Any],
+                          workspace: dict[str, Any]) -> None:
+    """Entradas de tipo capa que son un subconjunto de una base -> GeoPackage del workspace."""
+    specs = recipe.get("inputs") or {}
+    pending = [(name, value) for name, value in values.items()
+               if (specs.get(name) or {}).get("type") == "layer" and isinstance(value, dict)]
+    if not pending:
+        return
+    prepared = {}
+    for name, spec in pending:
+        job.save(stage=f"Preparando la entrada {name}")
+        try:
+            res = await recipe_data.materialize(name, spec, workspace)
+        except (recipe_data.DataError, KeyError, ValueError, RuntimeError, OSError) as exc:
+            raise _StepFailed(0, f"entrada {name}", str(exc)) from exc
+        values[name] = res["path"]
+        prepared[name] = res
+    job.save(inputs_prepared=prepared)
+
+
+def _decision_expr(kind: str, expr: Any) -> Any:
+    """La condicion completa de un bloque de decision (para el mensaje cuando no se cumple)."""
+    if kind in recipes.MULTI:
+        return {recipes.MULTI[kind]: [recipes.as_expression(e) for e in (expr if isinstance(expr, list) else [expr])]}
+    if kind == "not":
+        return {"NOT": recipes.as_expression(expr)}
+    return expr
+
+
+def _control_parent(recipe: dict[str, Any], sid: str) -> str | None:
+    controls={s.get("id") for s in recipe.get("steps",[]) if s.get("control") in {"if","elif"}}
+    for edge in recipe.get("layout",{}).get("links",[]):
+        if isinstance(edge,list) and len(edge)>=2 and str(edge[1])==sid and str(edge[0]) in controls \
+                and (len(edge)<3 or str(edge[2])=="output_2"):
+            return str(edge[0])
+    return None
 
 
 async def _await_call(job: _Job, coro: Awaitable[Any], deadline: float | None) -> Any:
@@ -228,58 +398,403 @@ async def _wait_job(job: _Job, call: Call, waiter: dict[str, Any], ident: Any, d
         await asyncio.sleep(WAIT_POLL_S)
 
 
+def _dependents(recipe: dict[str, Any], sid: str) -> set[str]:
+    """Pasos que dependen de `sid`: los que van despues por una linea del editor o usan su resultado
+    (`${steps.<sid>...}`), directa o indirectamente. Si `sid` falla, solo esos se saltan."""
+    graph, _ = recipes.layout_graph(recipe)
+    for step in recipe.get("steps") or []:
+        used = {r.split(".")[1] for r in recipes.refs([step.get("arguments"), step.get("expression"),
+                                                        step.get("message"), step.get("when"), step.get("code"),
+                                                        step.get("artifact"), step.get("items")])
+                if r.startswith("steps.") and "." in r}
+        for src in used:
+            graph.setdefault(src, set()).add(step["id"])
+    return recipes.reachable(graph, set(graph.get(sid, set())))
+
+
+def _reused(recipe: dict[str, Any], from_step: int, prior: dict[str, Any]) -> set[str]:
+    """Pasos que se reutilizan al retomar: los anteriores a `from_step` y los posteriores que ya salieron bien en
+    la corrida anterior y no dependen del paso desde el que se retoma (otras ramas)."""
+    steps = recipe.get("steps") or []
+    if from_step <= 1 or from_step > len(steps):
+        return set()
+    start_index = from_step
+    start = steps[from_step - 1]["id"]
+    graph, roots = recipes.layout_graph(recipe)
+    for step in steps:
+        if step.get("control") != "for":
+            continue
+        sid = step["id"]
+        ports = roots.get(sid, {})
+        body = recipes.reachable(graph, ports.get("output_1", set()))
+        body -= recipes.reachable(graph, ports.get("output_2", set()))
+        if start in body:
+            start = sid
+            start_index = next(index for index, item in enumerate(steps, 1) if item.get("id") == sid)
+            break
+    rerun = {start} | _dependents(recipe, start)
+    return {s["id"] for n, s in enumerate(steps, 1)
+            if n < start_index or (s["id"] in prior and s["id"] not in rerun)}
+
+
+async def _run_control(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: int,
+                       context: dict[str, Any], skipped_by_branch: set[str], workspace: dict[str, Any],
+                       call: Call) -> None:
+    sid, kind = step["id"], step["control"]
+    if kind in {"notify", "stop"}:
+        try:
+            text = str(recipes.resolve(step.get("message") or "", context))
+        except recipes.ResolveError as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        job.keep_result(sid, {"message": text})
+        if kind == "stop":
+            raise _Stopped(n, sid, text or "Detenido por la receta.")
+        job.notify(sid, text)
+    elif kind in recipes.DECISIONS:
+        expr = step.get("expression")
+        parent = _control_parent(recipe, sid)
+        parent_value = (context["steps"].get(parent, {}) or {}).get("result") if parent else None
+        job.step(n, status="running")
+        try:
+            if kind == "elif":
+                decision = parent_value is False and recipes.evaluate_when(expr, context)
+            else:
+                decision = recipes.evaluate_when(_decision_expr(kind, expr), context)
+        except (recipes.RecipeError, recipes.ResolveError) as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        job.keep_result(sid, {"result": decision, **_gate_payload(recipe, sid, context["steps"])})
+        if decision is False and not recipes.layout_graph(recipe)[1].get(sid, {}).get("output_2"):
+            job.step(n, status="done", detail="no se cumplio")
+            raise _Stopped(n, sid, f"La condicion '{sid}' no se cumplio: "
+                                   f"{recipes.condition_text(_decision_expr(kind, expr))}")
+        skipped_by_branch.update(_branch_region(recipe, sid, decision))
+    elif kind == "else":
+        parent = _control_parent(recipe, sid)
+        parent_value = (context["steps"].get(parent, {}) or {}).get("result") if parent else None
+        decision = parent_value is False
+        skipped_by_branch.update(_branch_region(recipe, sid, decision))
+        job.keep_result(sid, {"result": decision})
+    elif kind == "for":
+        try:
+            loop_values = (recipes.resolve(step["items"], context) if step.get("items") is not None
+                           else list(range(1, int(step.get("count", 1)) + 1)))
+        except (recipes.RecipeError, recipes.ResolveError) as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        if not isinstance(loop_values, list) or not loop_values:
+            raise _StepFailed(n, sid, "FOR no produjo elementos para iterar.")
+        if len(loop_values) > 100:
+            raise _StepFailed(n, sid, "FOR excede el máximo de 100 iteraciones.")
+        if step.get("items") is not None and any(not isinstance(value, str) or not value.strip()
+                                                  for value in loop_values):
+            raise _StepFailed(n, sid, "FOR EACH requiere que cada elemento resuelva a una ruta de archivo.")
+        count = len(loop_values)
+        job.keep_result(sid, {"iterations": count, "count": count, "items": loop_values})
+    elif kind == "script":
+        try:
+            args = recipes.resolve(step.get("arguments") or {}, context)
+            file_path = recipes.resolve(step["file"], context) if step.get("file") else None
+            code = script_step.source_of(step, file_path)
+        except (recipes.RecipeError, recipes.ResolveError, script_step.ScriptError, OSError) as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        if not isinstance(args, dict):
+            raise _StepFailed(n, sid, "Los parametros de la caja Script deben ser pares nombre / valor.")
+        job.step(n, status="running")
+        timeout = float(step["timeout_min"]) * 60 if step.get("timeout_min") else None
+        try:
+            result = await script_step.run(step, code, args, workspace, job.dir / "scripts" / sid, timeout)
+        except script_step.ScriptError as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        job.keep_result(sid, result)
+    elif kind == "workspace":
+        from atlasgeo_ai.gateway.pathguard import workspace_roots
+        from atlasgeo_ai.gateway import workspace as workspace_api
+
+        try:
+            resolved_artifact = recipes.resolve(step["artifact"], context)
+        except (recipes.RecipeError, recipes.ResolveError, OSError, RuntimeError) as exc:
+            raise _StepFailed(n, sid, f"No se pudo localizar el artefacto: {exc}") from exc
+        source_values = resolved_artifact if isinstance(resolved_artifact, list) else [resolved_artifact]
+        if not source_values or any(not isinstance(value, str) or not value.strip() for value in source_values):
+            raise _StepFailed(n, sid, "El artefacto debe resolver a una ruta o lista de rutas de archivo.")
+        roots = workspace_roots()
+        target_name = step["workspace"]
+        target_root = roots.get(target_name)
+        if target_root is None:
+            raise _StepFailed(n, sid, f"El workspace '{target_name}' no está registrado.")
+        sources: list[Path] = []
+        for value in source_values:
+            try:
+                source = Path(value).expanduser().resolve(strict=True)
+            except (OSError, RuntimeError, ValueError) as exc:
+                raise _StepFailed(n, sid, f"No se pudo abrir el artefacto '{value}': {exc}") from exc
+            if not (source.is_file() or (source.is_dir() and source.suffix.lower() == ".gdb")):
+                raise _StepFailed(n, sid, f"El artefacto '{source}' no es un archivo ni una Geodatabase (.gdb).")
+            if not any(source.is_relative_to(Path(root).resolve()) for root in roots.values()):
+                raise _StepFailed(n, sid, "Solo se pueden transferir archivos que ya estén dentro de un workspace registrado.")
+            sources.append(source)
+        destinations: list[Path] = []
+        try:
+            for index, source in enumerate(sources, 1):
+                filename = step.get("filename") or source.name
+                if len(sources) > 1 and step.get("filename"):
+                    requested = Path(filename)
+                    filename = f"{requested.stem}_{index}{requested.suffix}"
+                elif len(sources) > 1:
+                    filename = f"{index}_{filename}"
+                destination = (Path(target_root) / "outputs" / "workflow_handoffs" / job.id / sid / filename).resolve()
+                destination.relative_to(Path(target_root).resolve())
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                if source.is_dir():                                    # Geodatabase: es una carpeta
+                    shutil.copytree(source, destination, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(source, destination)
+                destinations.append(destination)
+                if source.suffix.lower() == ".shp":
+                    for suffix in (".shx", ".dbf", ".prj", ".cpg", ".qix"):
+                        sidecar = source.with_suffix(suffix)
+                        if sidecar.is_file() and sidecar.resolve().parent == source.parent:
+                            shutil.copy2(sidecar, destination.with_suffix(suffix))
+            meta = workspace_api.read_workspace_meta(Path(target_root))
+            workspace.update(name=target_name, path=str(Path(target_root)),
+                             epsg=int(meta["epsg"]) if str(meta.get("epsg") or "").isdigit() else None)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise _StepFailed(n, sid, f"No se pudo publicar el artefacto en el workspace: {exc}") from exc
+        job.keep_result(sid, {"path": str(destinations[-1]), "paths": [str(path) for path in destinations],
+                              "source": [str(path) for path in sources], "workspace": target_name,
+                              "count": len(destinations)})
+    job.step(n, status="done")
+
+
+async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: int, label: str,
+                    context: dict[str, Any], workspace: dict[str, Any], call: Call, route_of: RouteOf,
+                    overwrite: bool) -> None:
+    sid = step["id"]
+    try:
+        if "when" in step and not recipes.evaluate_when(step["when"], context):
+            job.step(n, status="skipped", detail="condicion when no satisfecha")
+            return
+        args = recipes.resolve(step.get("arguments") or {}, context)
+    except (recipes.RecipeError, recipes.ResolveError) as exc:
+        raise _StepFailed(n, sid, str(exc)) from exc
+    job.save(stage=label)
+    job.step(n, status="running", started_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    if overwrite:
+        args = _with_overwrite(step["tool"], args)
+    # Sin `crs` en el paso: el del workspace, sin cambiar un CRS que la receta ya le puso a la tool.
+    crs = step["crs"] if isinstance(step.get("crs"), dict) else {"mode": "workspace", "implicit": True}
+    try:
+        args, crs_info = await asyncio.to_thread(recipe_data.harmonize, step["tool"], args, crs,
+                                                 _previous_files(recipe, sid, context["steps"]), workspace)
+    except (recipe_data.DataError, OSError, ValueError) as exc:
+        raise _StepFailed(n, sid, f"CRS: {exc}") from exc
+    job.step(n, crs=crs_info)
+    timeout = step.get("timeout_min")
+    deadline = time.time() + float(timeout) * 60 if timeout else None
+    result: dict[str, Any] = {}
+    repeat_count = int(step.get("repeat", 1))
+    for repeat_index in range(repeat_count):
+        from atlasgeo_ai.gateway import session
+        current = session.current()
+        info = session.SessionInfo(id=current.id, workspace=workspace["name"], client=current.client) if current else None
+        if info:
+            with session.bind(info):
+                payload, failure = await _await_call(job, call(step["tool"], args), deadline)
+        else:
+            payload, failure = await _await_call(job, call(step["tool"], args), deadline)
+        if failure:
+            raise _StepFailed(n, sid, failure)
+        result = dict(payload or {})
+        waiter = _waiter(step["tool"], result, route_of) if step.get("wait", True) else None
+        if waiter:
+            final, failure = await _wait_job(job, call, waiter, result[waiter["id_key"]], deadline, n)
+            result["job"] = final or {}
+            if failure:
+                job.step(n, job=result["job"])
+                raise _StepFailed(n, sid, failure)
+        if repeat_index + 1 < repeat_count:
+            context["steps"][sid] = result
+    job.keep_result(sid, result)
+    job.step(n, status="done", finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+
+
 async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], workspace: dict[str, str],
                from_step: int, prior: dict[str, Any], call: Call, route_of: RouteOf, overwrite: bool,
                on_done: Callable[[dict[str, Any]], Any] | None) -> None:
+    """Ejecuta la receta. Las ramas son independientes: si un paso falla se saltan solo los que dependen de el y
+    el resto sigue; al final el job queda con error y lista cada paso que fallo."""
     RUNNING.set(job.nombre)
-    steps = recipe["steps"]
     context = {"inputs": values, "workspace": workspace, "steps": job.results}
     current = 0
+    skipped_by_branch: set[str] = set()
+    blocked: dict[str, str] = {}                  # paso -> paso fallido del que depende
+    failures: list[_StepFailed] = []
+    reused = _reused(recipe, from_step, prior)
     try:
-        for n, step in enumerate(steps, 1):
+        await _prepare_inputs(job, recipe, values, workspace)
+        schedule, loop_bodies = _expand_for_steps(recipe)
+
+        def queue_loop_body(after_index: int, loop_step: dict[str, Any]) -> None:
+            sid = loop_step["id"]
+            values = (context["steps"].get(sid) or {}).get("items") or []
+            body_steps = loop_bodies.get(sid) or []
+            body_ids = [item["id"] for item in body_steps]
+            additions = []
+            for iteration, value in enumerate(values):
+                for body_pos, body_step in enumerate(body_steps):
+                    body_index = next(i for i, item in enumerate(recipe["steps"], 1)
+                                      if item.get("id") == body_step.get("id"))
+                    loop = {"id": sid, "item": value, "index": iteration, "count": len(values),
+                            "body_ids": body_ids}
+                    additions.append((body_index, body_step, iteration + 1, loop,
+                                      body_pos == len(body_steps) - 1))
+            schedule[after_index:after_index] = additions
+        loop_results: dict[str, dict[str, list[Any]]] = {}
+        iteration_results: dict[str, Any] = {}
+        loop_branch_skips: set[str] = set()
+        loop_blocked: set[str] = set()
+
+        def finish_loop_iteration(loop: dict[str, Any] | None) -> None:
+            if not loop:
+                return
+            loop_id = loop["id"]
+            collected = loop_results.setdefault(loop_id, {sid: [] for sid in loop["body_ids"]})
+            for body_id in loop["body_ids"]:
+                collected[body_id].append(iteration_results.get(body_id))
+            if loop["index"] + 1 == loop["count"]:
+                aggregates = {body_id: _aggregate_loop_values(items) for body_id, items in collected.items()}
+                loop_summary = dict(context["steps"].get(loop_id) or {})
+                loop_summary["results"] = aggregates
+                source_items = loop_summary.get("items") or []
+                valid_items, invalid_items, unvalidated_items = [], [], []
+                for item_index, item in enumerate(source_items):
+                    flags = [values[item_index].get(flag) for values in collected.values()
+                             if item_index < len(values) and isinstance(values[item_index], dict)
+                             for flag in ("ok", "valid", "is_valid")
+                             if isinstance(values[item_index].get(flag), bool)]
+                    if flags and all(flags):
+                        valid_items.append(item)
+                    elif flags:
+                        invalid_items.append(item)
+                    else:
+                        unvalidated_items.append(item)
+                loop_summary.update(valid_items=valid_items, invalid_items=invalid_items,
+                                    unvalidated_items=unvalidated_items, valid_count=len(valid_items),
+                                    invalid_count=len(invalid_items), all_valid=len(valid_items) == len(source_items),
+                                    any_valid=bool(valid_items), processed_count=len(valid_items) + len(invalid_items))
+                for aggregate in aggregates.values():
+                    if "valid_count" in aggregate:
+                        loop_summary.setdefault("valid_count", aggregate["valid_count"])
+                        loop_summary.setdefault("invalid_count", aggregate["invalid_count"])
+                        loop_summary.setdefault("all_valid", aggregate["all_valid"])
+                        loop_summary.setdefault("any_valid", aggregate["any_valid"])
+                        break
+                job.keep_result(loop_id, loop_summary)
+            for skipped_id in loop_branch_skips:
+                skipped_by_branch.discard(skipped_id)
+            loop_branch_skips.clear()
+            for blocked_id in loop_blocked:
+                blocked.pop(blocked_id, None)
+            loop_blocked.clear()
+            context.pop("loop", None)
+
+        active_iteration: tuple[str, int] | None = None
+        for schedule_index, (n, step, for_iteration, loop, loop_end) in enumerate(schedule, 1):
             current = n
             sid = step["id"]
-            if n < from_step:
+            iteration_key = (loop["id"], loop["index"]) if loop else None
+            if iteration_key != active_iteration:
+                for skipped_id in loop_branch_skips:
+                    skipped_by_branch.discard(skipped_id)
+                loop_branch_skips.clear()
+                for blocked_id in loop_blocked:
+                    blocked.pop(blocked_id, None)
+                loop_blocked.clear()
+                iteration_results = {}
+                active_iteration = iteration_key
+            if loop:
+                context["loop"] = {"item": loop["item"], "index": loop["index"], "count": loop["count"]}
+            if sid in skipped_by_branch:
+                job.step(n, status="skipped", detail="rama no seleccionada")
+                if loop:
+                    iteration_results[sid] = None
+                    if loop_end:
+                        finish_loop_iteration(loop)
+                continue
+            if sid in blocked:
+                job.step(n, status="skipped", detail=f"depende de '{blocked[sid]}', que fallo")
+                if loop:
+                    iteration_results[sid] = None
+                    if loop_end:
+                        finish_loop_iteration(loop)
+                continue
+            if sid in reused:
                 if sid in prior:
                     job.keep_result(sid, prior[sid])
+                if step.get("control") in recipes.DECISIONS | {"else"}:
+                    decision = (prior.get(sid) or {}).get("result")
+                    if isinstance(decision, bool):
+                        skipped_by_branch.update(_branch_region(recipe, sid, decision))
                 job.step(n, status="reused" if sid in prior else "skipped")
+                if loop:
+                    iteration_results[sid] = prior.get(sid)
+                    if loop_end:
+                        finish_loop_iteration(loop)
                 continue
             if job.cancel_requested():
                 raise _Cancelled("cancelado por el usuario")
-            label = f"{n}/{len(steps)} {sid} ({step['tool']})"
-            job.save(stage=label, percent=round(100.0 * (n - 1) / len(steps), 1))
-            job.step(n, status="running", started_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+            label = f"{schedule_index}/{len(schedule)} {sid}" + (
+                f" · iteración {for_iteration}" if for_iteration else f" ({step.get('tool', 'control')})")
+            job.save(percent=round(100.0 * (schedule_index - 1) / len(schedule), 1))
+            failed = False
+            skipped_before = set(skipped_by_branch)
             try:
-                args = recipes.resolve(step.get("arguments") or {}, context)
-            except recipes.ResolveError as exc:
-                raise _StepFailed(n, sid, str(exc)) from exc
-            if overwrite:
-                args = _with_overwrite(step["tool"], args)
-            timeout = step.get("timeout_min")
-            deadline = time.time() + float(timeout) * 60 if timeout else None
-            payload, failure = await _await_call(job, call(step["tool"], args), deadline)
-            if failure:
-                raise _StepFailed(n, sid, failure)
-            result = dict(payload or {})
-            waiter = _waiter(step["tool"], result, route_of) if step.get("wait", True) else None
-            if waiter:
-                final, failure = await _wait_job(job, call, waiter, result[waiter["id_key"]], deadline, n)
-                result["job"] = final or {}
-                if failure:
-                    job.keep_result(sid, result)
-                    raise _StepFailed(n, sid, failure)
-            job.keep_result(sid, result)
-            job.step(n, status="done", finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                if step.get("control"):
+                    await _run_control(job, recipe, step, n, context, skipped_by_branch, workspace, call)
+                else:
+                    await _run_tool(job, recipe, step, n, label, context, workspace, call, route_of, overwrite)
+            except _StepFailed as exc:
+                failed = True
+                failures.append(exc)
+                job.step(n, status="error", error=exc.error)
+                for dep in _dependents(recipe, sid):
+                    if dep not in blocked:
+                        blocked[dep] = sid
+                        if loop:
+                            loop_blocked.add(dep)
+            if loop:
+                loop_branch_skips.update(skipped_by_branch - skipped_before)
+            if loop:
+                iteration_results[sid] = None if failed else context["steps"].get(sid)
+                if loop_end:
+                    finish_loop_iteration(loop)
+            elif not failed and step.get("control") == "for":
+                queue_loop_body(schedule_index, step)
         products, avisos = {}, []
         for name, value in (recipe.get("outputs") or {}).items():
             try:
                 products[name] = recipes.resolve(value, context)
             except recipes.ResolveError as exc:
                 avisos.append(f"outputs.{name}: {exc}")
-        job.save(state="done", stage="Terminado", percent=100.0, products=products, message=" ".join(avisos))
-    except _StepFailed as exc:
-        job.step(exc.n, status="error", error=exc.error)
-        job.save(state="error", paso_fallido=exc.n, error=f"paso {exc.n} ({exc.sid}): {exc.error}")
+        if failures:
+            first = min(failures, key=lambda f: f.n)
+            detail = " | ".join(f"paso {f.n} ({f.sid}): {f.error}" for f in failures)
+            job.save(state="error", stage="Terminado con errores", percent=100.0, products=products,
+                     paso_fallido=first.n, error=detail)
+        elif avisos:
+            job.save(state="error", stage="Salidas incompletas", percent=100.0, products=products,
+                     error="No se pudieron resolver todas las salidas: " + " ".join(avisos), message=" ".join(avisos))
+        else:
+            job.save(state="done", stage="Terminado", percent=100.0, products=products)
+    except _Stopped as exc:
+        if exc.n:
+            job.step(exc.n, status="stopped")
+        for item in job.progress["steps"]:
+            if item["status"] == "pending":
+                item["status"] = "skipped"
+        job.notify(exc.sid, exc.reason, kind="stopped")
+        job.save(state="stopped", stage="Detenido", percent=100.0, message=exc.reason, error=None)
+    except _StepFailed as exc:                     # una entrada de la receta no se pudo preparar
+        job.save(state="error", paso_fallido=1, error=f"{exc.sid}: {exc.error}")
     except _Cancelled as exc:
         if current:
             job.step(current, status="cancelled")
@@ -290,6 +805,8 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
     except Exception as exc:  # noqa: BLE001 - un fallo inesperado deja el job cerrado, nunca "running" para siempre
         job.save(state="error", paso_fallido=current or None, error=f"{type(exc).__name__}: {exc}"[:400])
     finally:
+        if job.progress.get("state") in TERMINAL:
+            job.save(ended_at=time.time())
         _TASKS.pop(job.id, None)
         if on_done is not None:
             try:

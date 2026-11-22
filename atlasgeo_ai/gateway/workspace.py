@@ -199,6 +199,18 @@ def read_workspace_meta(root: Path | str) -> dict[str, Any]:
     return _read_json_dict(workspace_file(root)) or {}
 
 
+def workspace_info(name: str | None) -> dict[str, Any] | None:
+    """{name, path, epsg} de un workspace registrado (None si no existe): lo que usan las recetas y las tools que
+    guardan en un workspace."""
+    from atlasgeo_ai.gateway.pathguard import workspace_roots
+
+    root = workspace_roots().get(name) if name else None
+    if root is None:
+        return None
+    epsg = read_workspace_meta(root).get("epsg")
+    return {"name": name, "path": str(root), "epsg": int(epsg) if str(epsg or "").isdigit() else None}
+
+
 def write_workspace_meta(root: Path | str, **fields: Any) -> dict[str, Any]:
     """Mezcla `fields` en `.atlasgeo/workspace.json` del workspace (lo crea si falta)."""
     meta = read_workspace_meta(root)

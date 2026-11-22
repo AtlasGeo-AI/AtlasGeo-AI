@@ -7,12 +7,31 @@ import os
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, regions, transfer
-from atlasgeo_ai.builtin_mcps.gee.engine.imagery import _bands_for, _composite_image, _pin_best_scene, _spec, _with_scenes
-from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_dates, _check_orbit, _check_scene_ids, _preset, _safe_name, _scale_or, estimate_download
+from atlasgeo_ai.builtin_mcps.gee.engine.imagery import (
+    _bands_for,
+    _composite_image,
+    _pin_best_scene,
+    _spec,
+    _with_scenes,
+)
+from atlasgeo_ai.builtin_mcps.gee.engine.inputs import (
+    _check_dates,
+    _check_orbit,
+    _check_scene_ids,
+    _preset,
+    _safe_name,
+    _scale_or,
+    estimate_download,
+)
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import REDUCERS
-from atlasgeo_ai.builtin_mcps.gee.engine.transfer import _default_output, _finalize_tif, _finish_image, _resolve_crs
+from atlasgeo_ai.builtin_mcps.gee.engine.transfer import (
+    _default_output,
+    _finalize_tif,
+    _finish_image,
+    _resolve_crs,
+)
 from atlasgeo_ai.tools import gee_auth, gee_exports, gee_recipes
 
 
@@ -68,7 +87,9 @@ def _composite_impl(
         }
     session_ws = (workspace or "").strip()
     target = None
-    if not to_drive:  # el GeoTIFF se guarda SIEMPRE en un workspace (nunca en el perfil)
+    if (
+        not to_drive
+    ):  # el GeoTIFF se guarda SIEMPRE en un workspace (nunca en el perfil)
         target = regions._workspace_target(region, workspace)
         if output_path:
             from atlasgeo_ai.gateway.pathguard import within_workspace
@@ -83,7 +104,9 @@ def _composite_impl(
                 "error": "No hay workspace para guardar el resultado: elige uno (workspace_select) o indica "
                 "`workspace`. Los resultados no se guardan fuera de un workspace."
             }
-    crs_name, epsg, err = _resolve_crs(crs, r["bbox"], (target[0] if target else session_ws))
+    crs_name, epsg, err = _resolve_crs(
+        crs, r["bbox"], (target[0] if target else session_ws)
+    )
     if err:
         return {"error": err}
     scale = _scale_or(scale, p["res"])
@@ -119,8 +142,17 @@ def _composite_impl(
         geom = imagery._geom(ee, r["geometry"])
         coverage: dict[str, Any] = {}
         scene_ids, best_scene = _pin_best_scene(
-            ee, p, geom, date_start, date_end, max_cloud_cover, orbit_pass, scene_ids, best_scene,
-            r["geometry"], coverage,
+            ee,
+            p,
+            geom,
+            date_start,
+            date_end,
+            max_cloud_cover,
+            orbit_pass,
+            scene_ids,
+            best_scene,
+            r["geometry"],
+            coverage,
         )
         _with_scenes(spec, scene_ids, best_scene)
         comp, n = _composite_image(
@@ -145,10 +177,14 @@ def _composite_impl(
             }
         label = index or "-".join(out_bands) or "asset"
         tag = gee_recipes.scene_tag(scene_ids)
-        fill = p["kind"] != "custom"  # un asset propio puede ser entero: no se le fuerza un valor flotante
+        fill = (
+            p["kind"] != "custom"
+        )  # un asset propio puede ser entero: no se le fuerza un valor flotante
         final, nodata = _finish_image(comp, fill, as_uint8)
         if to_drive:
-            name = _safe_name(f"{sensor}_{label}_{tag or date_start[:10] + '_' + date_end[:10]}")
+            name = _safe_name(
+                f"{sensor}_{label}_{tag or date_start[:10] + '_' + date_end[:10]}"
+            )
             extra = {"formatOptions": {"noData": nodata}} if nodata is not None else {}
             task = ee.batch.Export.image.toDrive(
                 image=final,
@@ -162,8 +198,12 @@ def _composite_impl(
                 **extra,
             )
             task.start()
-            gee_exports.record(task.id, name, drive_folder or "AtlasGeo AI", sensor=sensor)
-            recipe = imagery._save_recipe(spec, r)  # solo tras iniciar la exportacion con exito
+            gee_exports.record(
+                task.id, name, drive_folder or "AtlasGeo AI", sensor=sensor
+            )
+            recipe = imagery._save_recipe(
+                spec, r
+            )  # solo tras iniciar la exportacion con exito
             return {
                 "status": "exportando",
                 "task_id": task.id,
@@ -186,10 +226,16 @@ def _composite_impl(
         )
         got = transfer._download(url, path)
         if nodata is not None:
-            tifs = [got["output_path"]] if got.get("output_path") else [
-                os.path.join(got["output_dir"], f) for f in got.get("files", [])
-            ]
-            got["nodata"] = nodata if tifs and all(_finalize_tif(t, nodata, epsg) for t in tifs) else None
+            tifs = (
+                [got["output_path"]]
+                if got.get("output_path")
+                else [os.path.join(got["output_dir"], f) for f in got.get("files", [])]
+            )
+            got["nodata"] = (
+                nodata
+                if tifs and all(_finalize_tif(t, nodata, epsg) for t in tifs)
+                else None
+            )
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_composite fallo: {exc}")
         msg = str(exc)

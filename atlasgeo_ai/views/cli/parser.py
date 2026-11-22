@@ -172,6 +172,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp_rm.add_argument("alias")
     sp_tb = sp_sub.add_parser("tables", help="Lista las tablas de una base espacial registrada")
     sp_tb.add_argument("alias")
+    sp_cr = sp_sub.add_parser("create", help="Crea una base nueva (GeoPackage, SpatiaLite o Geodatabase) en un workspace")
+    sp_cr.add_argument("nombre", help="Nombre de la base (archivo en outputs/ del workspace)")
+    sp_cr.add_argument("--formato", choices=["gpkg", "spatialite", "gdb"], default="gpkg", help="Tipo de base (default gpkg)")
+    sp_cr.add_argument("--workspace", required=True, help="Workspace donde se crea")
+    sp_sv = sp_sub.add_parser("save", help="Guarda capas vectoriales como tablas de una base del workspace")
+    sp_sv.add_argument("base", help="Base de destino: nombre registrado o ruta (.gpkg, .sqlite o .gdb)")
+    sp_sv.add_argument("--capa", action="append", required=True,
+                       help="Capa a guardar: ruta o ruta=nombre_tabla (repetible)")
+    sp_sv.add_argument("--workspace", required=True, help="Workspace al que pertenece la base")
+    sp_sv.add_argument("--reemplazar", action="store_true", help="Reemplaza las tablas que ya existen")
+    sp_ex = sp_sub.add_parser("extract", help="Extrae un subconjunto filtrado de una tabla a un GeoPackage del workspace")
+    sp_ex.add_argument("alias", help="Base registrada")
+    sp_ex.add_argument("--tabla", required=True, help="Tabla o capa con geometria")
+    sp_ex.add_argument("--where", default="", help="Filtro por atributo, p. ej. \"NOMBDIST = 'OXAPAMPA'\"")
+    sp_ex.add_argument("--intersects", default="", help="Ruta de una capa (AOI): solo las entidades que la intersectan")
+    sp_ex.add_argument("--workspace", required=True, help="Workspace donde se guarda el GeoPackage (en outputs/)")
+    sp_ex.add_argument("--nombre", default="", help="Nombre del GeoPackage (por defecto el de la tabla)")
 
     pg = sub.add_parser("postgis", help="Gestiona conexiones PostGIS: add/list/remove/enable/extensions/schemas/tables")
     pg_sub = pg.add_subparsers(dest="action", required=True)
@@ -190,6 +207,14 @@ def build_parser() -> argparse.ArgumentParser:
     pg_tb = pg_sub.add_parser("tables", help="Lista las tablas con geometría de un esquema")
     pg_tb.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
     pg_tb.add_argument("--esquema", default="public", help="Esquema a listar (default public)")
+    pg_xt = pg_sub.add_parser("extract", help="Extrae un subconjunto filtrado de una tabla a un GeoPackage del workspace")
+    pg_xt.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
+    pg_xt.add_argument("--esquema", default="public", help="Esquema de la tabla (default public)")
+    pg_xt.add_argument("--tabla", required=True, help="Tabla o capa con geometria")
+    pg_xt.add_argument("--where", default="", help="Filtro por atributo, p. ej. \"NOMBDIST = 'OXAPAMPA'\"")
+    pg_xt.add_argument("--intersects", default="", help="Ruta de una capa (AOI): solo las entidades que la intersectan")
+    pg_xt.add_argument("--workspace", required=True, help="Workspace donde se guarda el GeoPackage (en outputs/)")
+    pg_xt.add_argument("--nombre", default="", help="Nombre del GeoPackage (por defecto el de la tabla)")
     pg_en = pg_sub.add_parser(
         "enable", help="Instala la extensión PostGIS en el servidor de una conexión (requisito para migrar a Supabase)")
     pg_en.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
@@ -305,6 +330,8 @@ def build_parser() -> argparse.ArgumentParser:
                                         "Pro (.atbx/.tbx), modelo de ENVI Modeler (.model) o receta de AtlasGeo "
                                         "(.atlas.json)")
     wf_add.add_argument("--nombre", default="", help="Alias (por defecto, el nombre del archivo)")
+    wf_add.add_argument("--copiar", action="store_true",
+                        help="Copia el archivo a la subcarpeta de su programa en tu carpeta de workflows")
     wf_sub.add_parser("list", help="Workflows registrados con su programa, version y pasos")
     wf_show = wf_sub.add_parser("show", help="Pasos de un workflow con sus parametros")
     wf_show.add_argument("nombre")
@@ -323,6 +350,19 @@ def build_parser() -> argparse.ArgumentParser:
     wf_run.add_argument("--param", action="append", default=[], metavar="NOMBRE=VALOR",
                         help="ENVI: valor de una entrada del modelo (repetible)")
     wf_run.add_argument("--output-dir", default=None, help="ENVI: carpeta de salidas")
+    wf_dir = wf_sub.add_parser("carpeta", help="Carpeta de workflows (una subcarpeta por programa): sin ruta, la "
+                                                "muestra")
+    wf_dir.add_argument("ruta", nargs="?", default=None)
+    wf_dir.add_argument("--mover", action="store_true",
+                        help="Mueve tambien los workflows de la carpeta anterior (los del perfil se mueven siempre)")
+    wf_ed = wf_sub.add_parser("editor", help="Editor para abrir las recetas de AtlasGeo (code, antigravity...): sin "
+                                             "comando, lo muestra")
+    wf_ed.add_argument("comando", nargs="?", default=None)
+    wf_ed.add_argument("--sistema", action="store_true", help="Vuelve a la aplicacion asociada del sistema")
+    wf_open = wf_sub.add_parser("abrir", help="Abre un workflow para editarlo (o su carpeta con --carpeta)")
+    wf_open.add_argument("nombre", nargs="?", default="")
+    wf_open.add_argument("--carpeta", action="store_true",
+                         help="Muestra el archivo en su carpeta (sin nombre: la carpeta de workflows)")
     wf_tpl = wf_sub.add_parser("template", help="Escribe una receta de AtlasGeo de ejemplo (.atlas.json) para editarla")
     wf_tpl.add_argument("archivo", help="Ruta del archivo a crear (no sobrescribe uno existente)")
     wf_job = wf_sub.add_parser("job", help="Avance de las recetas de AtlasGeo lanzadas (sin id: las ultimas)")
