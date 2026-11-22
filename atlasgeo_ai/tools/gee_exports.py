@@ -71,7 +71,33 @@ def record(task_id: str, description: str = "", folder: str = "", **extra: Any) 
         pass
 
 
-KINDS = {"export": "Exportación a Drive", "asset": "Subida de asset", "script": "Script al Code Editor"}
+KINDS = {"export": "Exportación", "asset": "Subida de asset", "script": "Script al Code Editor"}
+
+# Archivos que deja una exportacion de GEE en Drive: GeoTIFF (partido en teselas `<nombre>-0000...` si es grande),
+# tablas y las piezas de un shapefile. Unica regla para bajar (gee_download_export) y para limpiar el registro.
+EXPORT_FILE_EXTS = (".tif", ".tiff", ".csv", ".geojson", ".json", ".kml", ".kmz", ".shp", ".shx", ".dbf", ".prj",
+                    ".cpg", ".tfrecord", ".gz")
+
+
+def export_stem(description: str) -> str:
+    """Descripcion de la tarea sin extension (`ndvi.tif` -> `ndvi`)."""
+    d = str(description or "")
+    low = d.lower()
+    ext = next((e for e in EXPORT_FILE_EXTS if low.endswith(e)), "")
+    return d[: len(d) - len(ext)] if ext else d
+
+
+def is_export_file(stem: str, filename: str) -> bool:
+    """True si `filename` es un archivo de la exportacion `stem` (`stem.ext` o `stem-<tesela>.ext`)."""
+    low = filename.lower()
+    if not stem or not low.endswith(EXPORT_FILE_EXTS):
+        return False
+    return filename.startswith(f"{stem}.") or filename.startswith(f"{stem}-")
+
+
+def is_drive_export(entry: dict[str, Any]) -> bool:
+    """Exportacion que vive en Drive (las anteriores a gee_export no guardaban `target`: eran todas a Drive)."""
+    return (entry.get("kind") or "export") == "export" and entry.get("target", "drive") == "drive"
 
 
 def note(kind: str, description: str, target: str = "", error: str | None = None) -> None:
@@ -132,15 +158,16 @@ def init_ee() -> tuple[Any, str | None]:
         return None, gee_auth._explain(str(exc))
 
 
-def _drive_tif_names(ee: Any) -> set[str]:
-    """Nombres de los .tif que siguen en Drive (sin papelera), con la misma sesion de Google que Earth Engine."""
+def _drive_export_names(ee: Any) -> set[str]:
+    """Nombres de los archivos de exportacion que siguen en Drive (sin papelera), con la sesion de Earth Engine."""
     from googleapiclient.discovery import build
 
     svc = build("drive", "v3", credentials=ee.data.get_persistent_credentials(), cache_discovery=False)
+    by_ext = " or ".join(f"name contains '{e}'" for e in EXPORT_FILE_EXTS)
     names: set[str] = set()
     token = None
     while True:
-        res = svc.files().list(q="trashed=false and name contains '.tif'", fields="nextPageToken,files(name)",
+        res = svc.files().list(q=f"trashed=false and ({by_ext})", fields="nextPageToken,files(name)",
                                pageSize=1000, pageToken=token).execute()
         names.update(f["name"] for f in res.get("files", []))
         token = res.get("nextPageToken")
@@ -153,7 +180,7 @@ def sync_drive(ee: Any, grace_s: float = 180.0) -> int:
 
     Devuelve cuantas quito. Si Drive no responde lanza la excepcion y no toca nada. Las terminadas hace menos de
     `grace_s` se respetan: Drive puede tardar en mostrar el archivo recien exportado."""
-    names = _drive_tif_names(ee)
+    names = _drive_export_names(ee)
     now = datetime.now(timezone.utc)
 
     def alive(e: dict[str, Any]) -> bool:
@@ -164,11 +191,10 @@ def sync_drive(ee: Any, grace_s: float = 180.0) -> int:
                 return True
         except (KeyError, ValueError):
             pass
-        if e.get("kind") not in (None, "export"):             # subidas de assets y scripts: no viven en Drive
+        if not is_drive_export(e):          # assets, Cloud Storage, subidas y scripts: no viven en Drive
             return True
-        d = e.get("description") or ""
-        d = d[:-4] if d.lower().endswith(".tif") else d
-        return not d or any(n == f"{d}.tif" or (n.startswith(f"{d}-") and n.lower().endswith(".tif")) for n in names)
+        stem = export_stem(e.get("description") or "")
+        return not stem or any(is_export_file(stem, n) for n in names)
 
     items = _load()
     kept = [e for e in items if alive(e)]

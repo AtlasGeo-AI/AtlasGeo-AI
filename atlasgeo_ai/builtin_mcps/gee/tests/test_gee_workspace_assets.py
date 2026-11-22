@@ -20,8 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_composite, op_search, op_timeseries, regions, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, imagery, inputs, op_composite, op_search, op_timeseries, regions, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_assets, gee_recipes  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
 
 
 class _Filter:
@@ -237,8 +238,8 @@ def _fake_search(monkeypatch, tile_feats, aoi_feats):
     seen = []
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (SimpleNamespace(), None))
     monkeypatch.setattr(imagery, "_geom", lambda ee, g: g)
-    monkeypatch.setattr(imagery, "_collection", lambda *a, **k: _SearchCol(tile_feats))
-    monkeypatch.setattr(imagery, "_with_aoi_cloud", lambda ee, p, col, geom, mc: (seen.append("aoi"), _SearchCol(aoi_feats))[1])
+    monkeypatch.setattr(dataset, "collection", lambda *a, **k: _SearchCol(tile_feats))
+    monkeypatch.setattr(dataset, "with_aoi_cloud", lambda ee, card, col, geom, mc: (seen.append("aoi"), _SearchCol(aoi_feats))[1])
     return seen
 
 
@@ -248,17 +249,17 @@ _BBOX = [-73.9, -12.5, -73.8, -12.4]
 
 def test_search_auto_reintenta_por_aoi_si_el_tile_no_deja_nada(monkeypatch):
     seen = _fake_search(monkeypatch, [], [_AOI_SCENE])
-    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10)
+    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", sf.S2_ID, 22, 10)
     assert seen == ["aoi"] and res["cloud_scope"] == "aoi" and res["count"] == 1 and "scene_ids" in res["note"]
 
 
 def test_search_tile_explicito_no_reintenta(monkeypatch):
     seen = _fake_search(monkeypatch, [], [_AOI_SCENE])
-    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10, cloud_scope="tile")
+    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", sf.S2_ID, 22, 10, cloud_scope="tile")
     assert seen == [] and res["count"] == 0 and res["cloud_scope"] == "tile"
 
 
 def test_search_auto_con_resultados_del_tile_no_reintenta(monkeypatch):
     seen = _fake_search(monkeypatch, [_AOI_SCENE], [])
-    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", "sentinel2", 22, 10)
+    res = op_search._search_impl(_BBOX, "2026-08-01", "2026-09-01", sf.S2_ID, 22, 10)
     assert seen == [] and res["cloud_scope"] == "tile" and res["count"] == 1

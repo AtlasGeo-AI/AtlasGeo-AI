@@ -130,9 +130,11 @@ def run_python(
     *,
     timeout: float,
     namespace: dict[str, Any] | None = None,
+    capture: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Ejecuta `code` con `ee` listo. `namespace` aporta AOI, OUTPUT_DIR y helpers. El script puede
-    dejar un valor en la variable `result` (se serializa). Devuelve stdout, result, task_ids o error."""
+    dejar un valor en la variable `result` (se serializa). Devuelve stdout, result, task_ids o error.
+    `capture`: variables que se devuelven tal cual (objetos de Earth Engine) en `captured`."""
     problems = check_python(code)
     if problems:
         return {"error": "El inspector AST bloqueo el codigo: " + "; ".join(problems)}
@@ -196,6 +198,8 @@ def run_python(
         res["error"] = box["error"]
         res["traceback"] = box.get("traceback", "")
         return res
+    if capture:
+        res["captured"] = {name: ns[name] for name in capture if name in ns}
     val = ns.get("result")
     if val is not None:
         try:
@@ -216,7 +220,127 @@ const token = process.env.GEE_ACCESS_TOKEN || '';
 const aoiJson = process.env.GEE_AOI_JSON || '';
 const outDir = process.env.GEE_OUTPUT_DIR || '';
 const PARAMS = JSON.parse(process.env.GEE_PARAMS_JSON || '{}');
-const logs = []; const pending = []; const taskIds = []; let failed = null;
+const CARDS = JSON.parse(process.env.GEE_CARDS_JSON || '{}');
+const INDEX_EXPR = JSON.parse(process.env.GEE_INDEX_EXPR_JSON || '{}');
+const EXPORT_CFG = JSON.parse(process.env.GEE_EXPORT_JSON || '{}');
+const logs = []; const pending = []; const taskIds = []; const warnings = []; let failed = null;
+
+// gee.*: mismas operaciones que el helper de Python, a partir de la ficha del catalogo que manda AtlasGeo.
+function card(id) {
+  const c = CARDS[id];
+  if (!c) throw new Error("No tengo la ficha de '" + id + "': escribe el id de la coleccion como texto en el codigo o pasalo en PARAMS.");
+  return c;
+}
+function cloudBad(img, rule) {
+  const qa = img.select(rule.band); let bad = ee.Image.constant(0);
+  if (rule.kind === 'classes') { rule.classes.forEach((c) => { bad = bad.or(qa.eq(c.value)); }); return bad; }
+  rule.parts.forEach((p) => {
+    const field = qa.rightShift(p.first_bit).bitwiseAnd((1 << p.bit_count) - 1);
+    p.bad.forEach((v) => { bad = bad.or(field.eq(v)); });
+  });
+  return bad;
+}
+function scaleBands(img, names, gains, offsets, renamed) {
+  if (!names.length) return img;
+  const scaled = img.select(names).multiply(ee.Image.constant(gains)).add(ee.Image.constant(offsets)).rename(renamed);
+  return img.addBands(scaled, null, true);
+}
+const CLOUD_METHODS = ['auto', 'qa', 'cloudscore'];
+function cloudMethod(c, method) {
+  const m = String(method || 'auto').toLowerCase();
+  if (!CLOUD_METHODS.includes(m)) throw new Error('method debe ser uno de ' + CLOUD_METHODS.join(', '));
+  if (m === 'auto') return c.cloud_method_default || null;
+  if (!c.cloud_methods.includes(m)) throw new Error("El metodo '" + m + "' no esta disponible para " + c.id + '; disponibles: ' + (c.cloud_methods.join(', ') || 'ninguno'));
+  return m;
+}
+function maskWith(img, c, method, threshold) {
+  const m = cloudMethod(c, method);
+  if (m === 'qa') return img.updateMask(cloudBad(img, c.cloud_mask).not());
+  if (m === 'cloudscore') {
+    const cs = c.cloud_score; const limit = threshold == null ? cs.clear_threshold : threshold;
+    return img.updateMask(img.linkCollection(ee.ImageCollection(cs.collection), [cs.band]).select(cs.band).gte(limit));
+  }
+  const msg = c.id + ' no tiene banda de calidad de nubes: la imagen se uso SIN enmascarar.';
+  if (c.optical && !warnings.includes(msg)) warnings.push(msg);
+  return img;
+}
+function exportTo(obj, name, o) {
+  o = o || {};
+  const dest = String(o.destination || 'drive').toLowerCase();
+  if (dest === 'auto' || dest === 'local') throw new Error('En JavaScript no hay descarga directa al workspace: usa destination drive, gcs o asset (o escribe el script en Python).');
+  if (!['drive', 'gcs', 'asset'].includes(dest)) throw new Error('destination debe ser drive, gcs o asset.');
+  if (!name) throw new Error('Indica el nombre de la exportacion.');
+  let kind = null;
+  if (obj instanceof ee.Image) kind = 'image';
+  else if (obj instanceof ee.FeatureCollection) kind = 'table';
+  else if (obj instanceof ee.Feature) { kind = 'table'; obj = ee.FeatureCollection([obj]); }
+  else if (obj instanceof ee.Geometry) { kind = 'table'; obj = ee.FeatureCollection([ee.Feature(obj)]); }
+  else throw new Error('Exporta un ee.Image, ee.FeatureCollection, ee.Feature o ee.Geometry (una coleccion de imagenes, reducela antes).');
+  const cfg = { description: name };
+  if (kind === 'image') {
+    const region = o.region || AOI_GEOM;
+    if (!region) throw new Error('Falta la region: pasa {region: ...} o define el AOI de la sesion.');
+    if (!(o.scale > 0)) throw new Error('Indica {scale: <metros>}.');
+    const crs = o.crs === 'workspace' ? EXPORT_CFG.workspace_crs : (o.crs || 'EPSG:4326');
+    if (!crs) throw new Error("crs 'workspace' necesita el AOI de la sesion.");
+    Object.assign(cfg, { region: region, scale: o.scale, crs: crs, maxPixels: EXPORT_CFG.max_pixels });
+  }
+  if (dest === 'asset') {
+    const raw = o.asset_id || name;
+    cfg.assetId = /^(projects|users)\//.test(raw) ? raw : 'projects/' + EXPORT_CFG.project + '/assets/' + raw;
+    if (kind === 'image') { cfg.image = obj; return ExportShim.image.toAsset(cfg); }
+    cfg.collection = obj; return ExportShim.table.toAsset(cfg);
+  }
+  const fmt = String(o.format || EXPORT_CFG.default_format[kind]).toLowerCase();
+  const table = EXPORT_CFG[kind][fmt];
+  if (!table || !table[dest]) throw new Error("Formato '" + fmt + "' no disponible hacia " + dest + ' para ' + kind + '. Validos: ' + Object.keys(EXPORT_CFG[kind]).join(', '));
+  cfg.fileNamePrefix = name; cfg.fileFormat = table[dest];
+  if (dest === 'drive') cfg.folder = o.drive_folder || EXPORT_CFG.folder;
+  else { if (!o.bucket) throw new Error('Indica {bucket: ...} para Cloud Storage.'); cfg.bucket = o.bucket; }
+  const group = kind === 'image' ? ExportShim.image : ExportShim.table;
+  if (kind === 'image') {
+    cfg.image = obj.toFloat().unmask(EXPORT_CFG.nodata, false);
+    if (fmt !== 'tfrecord') cfg.formatOptions = Object.assign({ noData: EXPORT_CFG.nodata }, fmt === 'cog' ? { cloudOptimized: true } : {});
+  } else cfg.collection = obj;
+  return dest === 'drive' ? group.toDrive(cfg) : group.toCloudStorage(cfg);
+}
+const geeHelpers = {
+  card: card,
+  export: exportTo,
+  mask_clouds: (img, id, method, threshold) => maskWith(img, card(id), method, threshold),
+  add_roles: (img, id) => {
+    const c = card(id); const roles = Object.keys(c.roles); const real = roles.map((r) => c.roles[r]);
+    return scaleBands(img, real, real.map((b) => c.role_scale[b][0]), real.map((b) => c.role_scale[b][1]), roles);
+  },
+  to_reflectance: (img, id) => {
+    const b = card(id).bands; const names = b.map((x) => x.name);
+    return scaleBands(img, names, b.map((x) => x.scale ?? 1), b.map((x) => x.offset ?? 0), names);
+  },
+  index: (img, name) => {
+    const expr = INDEX_EXPR[name];
+    if (!expr) throw new Error("Indice '" + name + "' no soportado. Disponibles: " + Object.keys(INDEX_EXPR).join(', '));
+    return (new Function('img', 'return ' + expr))(img);
+  },
+  collection: (id, o) => {
+    o = o || {}; const c = card(id); const region = o.region || AOI_GEOM;
+    let col = c.type === 'image' ? ee.ImageCollection([ee.Image(id)]) : ee.ImageCollection(id);
+    if (c.type !== 'image') {
+      if (region) col = col.filterBounds(region);
+      if (o.date_start && o.date_end) col = col.filterDate(o.date_start, o.date_end);
+      if (o.max_cloud != null && c.cloud_property && !o.scene_ids) col = col.filter(ee.Filter.lt(c.cloud_property, o.max_cloud));
+      if (o.scene_ids) col = col.filter(ee.Filter.inList('system:index', o.scene_ids));
+    }
+    const masked = o.mask_clouds !== false;
+    if (masked) cloudMethod(c, o.cloud_method);
+    return col.map((im) => geeHelpers.add_roles(masked ? maskWith(ee.Image(im), c, o.cloud_method, o.clear_threshold) : ee.Image(im), id));
+  },
+};
+// `gee` solo tiene los helpers: un nombre desconocido (p. ej. gee.Image, confusion con `ee`) explica cual usar.
+const gee = new Proxy(geeHelpers, { get: (t, p) => {
+  if (p in t || typeof p === 'symbol') return t[p];
+  throw new Error('gee.' + String(p) + ' no existe: `gee` solo tiene ' + Object.keys(t).join(', ') + '. Para la API de Earth Engine usa ee.' + String(p) + '.');
+} });
+let AOI_GEOM = null;
 
 function fmt(v) {
   if (v && typeof v.evaluate === 'function') {
@@ -248,13 +372,14 @@ const ExportShim = { image: wrapExport('image'), table: wrapExport('table'), map
 function run() {
   let AOI = null;
   if (aoiJson) { AOI = ee.Geometry(JSON.parse(aoiJson), null, false); }
-  const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', code);
-  fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS);
+  AOI_GEOM = AOI;
+  const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', 'gee', code);
+  fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS, gee);
 }
 
 function finish() {
   Promise.allSettled(pending).then(() => {
-    process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, error: failed }));
+    process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, warnings: warnings, error: failed }));
     process.exit(failed ? 1 : 0);
   });
 }
@@ -279,8 +404,12 @@ def run_js(
     aoi_geojson: dict[str, Any] | None = None,
     output_dir: str = "",
     params: dict[str, Any] | None = None,
+    cards: dict[str, Any] | None = None,
+    index_exprs: dict[str, str] | None = None,
+    export_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Ejecuta JS del Code Editor con Node + @google/earthengine (calculo en Google)."""
+    """Ejecuta JS del Code Editor con Node + @google/earthengine (calculo en Google). `cards` e `index_exprs`
+    alimentan el objeto `gee` (fichas de las colecciones del codigo y expresiones de los indices)."""
     ok, msg = node_ready()
     if not ok:
         return {"error": msg}
@@ -295,6 +424,9 @@ def run_js(
             "GEE_AOI_JSON": json.dumps(aoi_geojson) if aoi_geojson else "",
             "GEE_OUTPUT_DIR": output_dir,
             "GEE_PARAMS_JSON": json.dumps(params or {}),
+            "GEE_CARDS_JSON": json.dumps(cards or {}),
+            "GEE_INDEX_EXPR_JSON": json.dumps(index_exprs or {}),
+            "GEE_EXPORT_JSON": json.dumps(export_config or {}),
             "NODE_PATH": str(node_dir() / "node_modules"),
         }
     )
@@ -318,5 +450,7 @@ def run_js(
         data["error"] = (proc.stderr or "node fallo sin mensaje")[-2000:]
     if not data.get("error"):
         data.pop("error", None)
+    if not data.get("warnings"):
+        data.pop("warnings", None)
     data["stdout"] = str(data.get("stdout", ""))[-MAX_OUTPUT_CHARS:]
     return data

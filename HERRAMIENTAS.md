@@ -860,14 +860,14 @@ Descarga y descomprime todos los resultados de una tarea ODM completada.
 
 ### `gee_search`
 
-Cuenta y lista las escenas disponibles (fecha y % de nubes) en GEE para un area y un periodo.
+Cuenta y lista las escenas disponibles (fecha y % de nubes) de cualquier colección de GEE (`collection` = id del catálogo o asset propio) para un área y un período.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
 | `bbox` | array de number |  | `null` |
 | `date_start` | string |  | `""` |
 | `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
+| `collection` | string |  | `""` |
 | `max_cloud_cover` | number |  | `30.0` |
 | `limit` | integer |  | `50` |
 | `region` | string |  | `""` |
@@ -909,14 +909,14 @@ Compone en los servidores de Google un mosaico sin nubes del periodo (mediana po
 
 ### `gee_timeseries`
 
-Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena, calculada en Google. Devuelve una tabla pequeña (fecha, valor): ideal para tendencias de vegetación o agua sin descargar imágenes. Área: `bbox` o…
+Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena, calculada en Google, para cualquier colección de GEE (`collection` = id del catálogo o asset propio). Los índices eligen las bandas por longitud de onda.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
 | `bbox` | array de number |  | `null` |
 | `date_start` | string |  | `""` |
 | `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
+| `collection` | string |  | `""` |
 | `index` | string |  | `""` |
 | `band` | string |  | `""` |
 | `max_cloud_cover` | number |  | `30.0` |
@@ -953,9 +953,35 @@ Vista previa SIN descargar: el resultado se ve como capa de mapa (teselas de Goo
 
 **Devuelve:** `tile_url` (mapa para ver), `stats`, `bounds`, `scenes_used`
 
+### `gee_export`
+
+Exporta un resultado de Earth Engine (imagen o tabla) al workspace, a Google Drive, a Cloud Storage o como asset. Qué exportar: `source` (id de una imagen o tabla del catálogo o asset propio) o `script_id` (script Python guardado de `gee_run_code` que deja el resultado en `variable`; `params` cambia zona, fechas o umbrales sin reescribirlo). Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. `auto` descarga si cabe y si no exporta a Drive.
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `source` | string |  | `""` |
+| `script_id` | string |  | `""` |
+| `variable` | string |  | `"EXPORT"` |
+| `params` | object |  | `null` |
+| `name` | string |  | `""` |
+| `destination` | string |  | `"auto"` |
+| `format` | string |  | `""` |
+| `scale` | number |  | `0.0` |
+| `crs` | string |  | `""` |
+| `bbox` | array de number |  | `null` |
+| `region` | string |  | `""` |
+| `region_filter` | string |  | `""` |
+| `drive_folder` | string |  | `""` |
+| `bucket` | string |  | `""` |
+| `asset_id` | string |  | `""` |
+| `overwrite` | boolean |  | `false` |
+| `workspace` | string |  | `""` |
+
+**Devuelve:** `status` (`ok` en local, `exportando` si va a Google), `destination`, `format`, `output_path` (o `output_dir` y `files`), `task_id`, `asset_id`. Enlace: `${steps.<id>.output_path}` o `${steps.<id>.task_id}` hacia `gee_download_export`
+
 ### `gee_download_export`
 
-Baja a tu workspace (`<workspace>/outputs/gee/`) el GeoTIFF de una exportacion a Drive ya COMPLETED (la que lanzo `gee_composite(to_drive=true)`): pasa su `task_id` (o `name` = descripcion de la tarea). Usa la misma sesion de Google que Earth Engine. Sirve…
+Baja a tu workspace (`<workspace>/outputs/gee/`) los archivos de una exportación a Drive ya COMPLETED (de `gee_export` o `gee.export`, en cualquier formato: GeoTIFF y sus teselas, CSV, GeoJSON, KML/KMZ, las piezas de un shapefile, TFRecord): pasa su `task_id` (o `name` = descripción de la tarea).
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -968,7 +994,7 @@ Baja a tu workspace (`<workspace>/outputs/gee/`) el GeoTIFF de una exportacion a
 
 ### `gee_validate_output`
 
-Comprueba un GeoTIFF generado (el `output_path` de gee_composite o gee_download_export): CRS, tamano de pixel, tipo de dato, nodata, estadisticas por banda y, si pasas el AOI (`region`/`bbox`), el % de pixeles con dato dentro del AOI y fuera de el (debe ser…
+Comprueba un resultado descargado (el `output_path` de `gee_export` o `gee_download_export`). Vector (.geojson, .gpkg, .zip de shapefile, .kml, .csv de GEE): elementos, CRS, geometrías inválidas o vacías y, con AOI, el % fuera de él. GeoTIFF: CRS, tamaño de píxel, tipo de dato, nodata, estadísticas por banda y, con AOI, el % de píxeles con dato dentro y fuera.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -977,7 +1003,7 @@ Comprueba un GeoTIFF generado (el `output_path` de gee_composite o gee_download_
 | `region` | string |  | `""` |
 | `region_filter` | string |  | `""` |
 
-**Devuelve:** `ok`, `issues` (lista de problemas), `valid_pct`, `valid_pct_inside_aoi`, `stats`
+**Devuelve:** `ok`, `issues` (lista de problemas); raster: `valid_pct`, `valid_pct_inside_aoi`, `stats`; vector: `features`, `invalid_geometries`, `outside_aoi_pct`
 
 ## Remote sensing (STAC)
 

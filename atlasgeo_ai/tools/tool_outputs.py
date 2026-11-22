@@ -88,8 +88,10 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
                         "nodata", "region.area_km2"),
     "gee_timeseries": _t("gee", "series", "mean", "min", "max", "count"),
     "gee_preview": _t("gee", "tile_url", "stats", "bounds", "scenes_used"),
+    "gee_export": _t("gee", "output_path", "task_id", "asset_id", "output_dir", "files", "status", "destination"),
     "gee_download_export": _t("gee", "files.0.output_path", "files", "output_dir", "state"),
-    "gee_validate_output": _t("gee", "ok", "issues", "valid_pct", "valid_pct_inside_aoi", "stats"),
+    "gee_validate_output": _t("gee", "ok", "issues", "valid_pct", "valid_pct_inside_aoi", "stats", "features",
+                              "invalid_geometries", "outside_aoi_pct"),
     # Remote sensing (STAC)
     "search_stac": _t("remote_sensing", "items.0.id", "items.0.assets", "items"),
     "download_scene": _t("remote_sensing", "bands", "output_dir", "mtl_path", "downloaded", "total_mb", "item_id"),

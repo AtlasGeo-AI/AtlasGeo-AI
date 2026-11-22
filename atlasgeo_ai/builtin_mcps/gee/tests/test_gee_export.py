@@ -1,0 +1,276 @@
+# ==============================================================================
+# SCRIPT_ID: gee_export_tests
+# DESCRIPTION: Tests offline de la exportacion unica de GEE (engine/exporter.py y gee_export): destinos local,
+#   Drive, Cloud Storage y asset, formatos de imagen y tabla, paso automatico a Drive cuando no cabe, no
+#   sobrescribir, y el registro y la descarga de exportaciones de cualquier formato.
+# INPUTS: {}
+# OUTPUTS: {"asserts": "llamadas a Earth Engine simulado y archivos escritos"}
+# DEPENDENCIES: [pytest]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
+
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
+from atlasgeo_ai.tools import gee_exports  # noqa: E402
+
+
+class _Obj:
+    def __init__(self, *args):
+        self.args = args
+
+    def __getattr__(self, name):           # cualquier metodo encadenado devuelve un objeto de la misma clase
+        return lambda *a, **k: self
+
+
+class Image(_Obj):
+    def getDownloadURL(self, params):
+        FakeEE.last_download = params
+        return "https://ee.test/dl"
+
+
+class FeatureCollection(_Obj):
+    def getDownloadURL(self, filetype=""):
+        FakeEE.last_download = {"filetype": filetype}
+        return "https://ee.test/table"
+
+
+class Feature(_Obj):
+    pass
+
+
+class Geometry(_Obj):
+    pass
+
+
+class ImageCollection(_Obj):
+    pass
+
+
+class _Task:
+    def __init__(self, kind, kw):
+        self.id = f"TASK_{kind}"
+        self.kw = kw
+
+    def start(self):
+        FakeEE.started.append(self)
+
+
+class FakeEE:
+    Image, FeatureCollection, Feature, Geometry, ImageCollection = Image, FeatureCollection, Feature, Geometry, ImageCollection
+    started: list[_Task] = []
+    last_download: dict = {}
+    existing_assets: set[str] = set()
+
+    class data:
+        @staticmethod
+        def getAsset(asset_id):
+            if asset_id in FakeEE.existing_assets:
+                return {"type": "IMAGE"}
+            raise RuntimeError("Asset not found")
+
+    class batch:
+        class Export:
+            image = SimpleNamespace(**{k: (lambda kind: lambda **kw: _Task(f"image_{kind}", kw))(k)
+                                       for k in ("toDrive", "toCloudStorage", "toAsset")})
+            table = SimpleNamespace(**{k: (lambda kind: lambda **kw: _Task(f"table_{kind}", kw))(k)
+                                       for k in ("toDrive", "toCloudStorage", "toAsset")})
+
+
+@pytest.fixture()
+def ctx(tmp_path, monkeypatch):
+    FakeEE.started, FakeEE.last_download, FakeEE.existing_assets = [], {}, set()
+    monkeypatch.setattr(transfer, "_finalize_tif", lambda *a, **k: True)
+    return exporter.ExportContext(FakeEE, tmp_path / "outputs" / "gee", "tws", "mi-proyecto", Geometry(),
+                                  [-75.1, -10.1, -74.9, -9.9])
+
+
+def _fake_download(monkeypatch, fail: str = ""):
+    def download(url, path):
+        if fail:
+            raise RuntimeError(fail)
+        Path(path).write_bytes(b"II*\x00tif")
+        return {"output_path": path, "size_bytes": 6}
+
+    monkeypatch.setattr(transfer, "_download", download)
+
+
+def test_imagen_local_tif(ctx, monkeypatch):
+    _fake_download(monkeypatch)
+    out = exporter.export(ctx, Image(), "ndvi.tif", scale=10)
+    assert out["status"] == "ok" and out["destination"] == "local" and out["output_path"].endswith("ndvi.tif")
+    assert FakeEE.last_download["format"] == "GEO_TIFF" and FakeEE.last_download["crs"] == "EPSG:4326"
+    assert FakeEE.last_download["scale"] == 10 and out["nodata"] == -9999.0
+
+
+def test_auto_pasa_a_drive_si_no_cabe(ctx, monkeypatch):
+    _fake_download(monkeypatch, "HTTP 400: Total request size (90 MB) must be less than or equal to 48 MB")
+    out = exporter.export(ctx, Image(), "grande", scale=10)
+    task = FakeEE.started[-1]
+    assert out["status"] == "exportando" and "fallback" in out and task.id == "TASK_image_toDrive"
+    assert task.kw["fileFormat"] == "GeoTIFF" and task.kw["formatOptions"] == {"noData": -9999.0}
+    assert task.kw["folder"] == exporter.DEFAULT_DRIVE_FOLDER
+    with pytest.raises(RuntimeError):                                    # destino explicito: no se cambia solo
+        exporter.export(ctx, Image(), "grande2", destination="local", scale=10)
+
+
+def test_no_sobrescribe_sin_confirmacion(ctx, monkeypatch):
+    _fake_download(monkeypatch)
+    exporter.export(ctx, Image(), "ndvi", scale=10)
+    with pytest.raises(exporter.ExportError, match="overwrite=true"):
+        exporter.export(ctx, Image(), "ndvi", scale=10)
+    assert exporter.export(ctx, Image(), "ndvi", scale=10, overwrite=True)["status"] == "ok"
+
+
+def test_imagen_exige_escala_y_region(ctx):
+    with pytest.raises(exporter.ExportError, match="scale"):
+        exporter.export(ctx, Image(), "x")
+    ctx.aoi = None
+    with pytest.raises(exporter.ExportError, match="region"):
+        exporter.export(ctx, Image(), "x", scale=10)
+
+
+def test_formatos_y_destinos_validos(ctx):
+    with pytest.raises(exporter.ExportError, match="no se puede enviar a 'drive'"):
+        exporter.export(ctx, FeatureCollection(), "t", destination="drive", fmt="gpkg")
+    with pytest.raises(exporter.ExportError, match="no valido para una tabla"):
+        exporter.export(ctx, FeatureCollection(), "t", fmt="tif")
+    with pytest.raises(exporter.ExportError, match="bucket"):
+        exporter.export(ctx, Image(), "t", destination="gcs", scale=10)
+    with pytest.raises(exporter.ExportError, match="coleccion"):
+        exporter.export(ctx, ImageCollection(), "t", scale=10)
+    with pytest.raises(exporter.ExportError, match="destination"):
+        exporter.export(ctx, Image(), "t", destination="ftp", scale=10)
+
+
+def test_tabla_local_gpkg_y_drive_shp(ctx, monkeypatch):
+    monkeypatch.setattr(transfer, "_fetch", lambda url: b'{"type": "FeatureCollection", "features": []}')
+    monkeypatch.setattr(transfer, "_geojson_to_gpkg_bytes", lambda data, layer: b"GPKG")
+    out = exporter.export(ctx, FeatureCollection(), "lotes", fmt="gpkg")
+    assert Path(out["output_path"]).read_bytes() == b"GPKG" and FakeEE.last_download == {"filetype": "geojson"}
+    out = exporter.export(ctx, Geometry(), "contorno", destination="drive", fmt="shp")     # geometria -> tabla
+    assert FakeEE.started[-1].kw["fileFormat"] == "SHP" and out["drive_folder"] == exporter.DEFAULT_DRIVE_FOLDER
+
+
+def test_asset_nuevo_y_existente(ctx):
+    out = exporter.export(ctx, Image(), "mi ndvi", destination="asset", scale=10)
+    assert out["asset_id"] == "projects/mi-proyecto/assets/mi_ndvi" and FakeEE.started[-1].kw["scale"] == 10
+    FakeEE.existing_assets.add("projects/mi-proyecto/assets/mi_ndvi")
+    with pytest.raises(exporter.ExportError, match="ya existe"):
+        exporter.export(ctx, Image(), "mi ndvi", destination="asset", scale=10)
+
+
+def test_cog_y_cloud_storage(ctx):
+    exporter.export(ctx, Image(), "orto", destination="gcs", fmt="cog", scale=10, bucket="mi-bucket")
+    kw = FakeEE.started[-1].kw
+    assert kw["bucket"] == "mi-bucket" and kw["formatOptions"]["cloudOptimized"] is True
+
+
+def test_exportacion_queda_registrada(ctx):
+    exporter.export(ctx, FeatureCollection(), "tabla", destination="drive", fmt="csv")
+    entry = gee_exports.list_exports()[0]
+    assert entry["task_id"] == "TASK_table_toDrive" and entry["target"] == "drive" and entry["file_format"] == "csv"
+
+
+def test_archivos_de_una_exportacion_en_drive():
+    assert gee_exports.export_stem("ndvi.tif") == "ndvi" and gee_exports.export_stem("lotes") == "lotes"
+    assert all(gee_exports.is_export_file("lotes", n) for n in ("lotes.shp", "lotes.dbf", "lotes.csv"))
+    assert gee_exports.is_export_file("ndvi", "ndvi-0000000000-0000000000.tif")
+    assert not gee_exports.is_export_file("ndvi", "ndvi_otro.tif") and not gee_exports.is_export_file("x", "x.docx")
+    assert not gee_exports.is_drive_export({"kind": "export", "target": "asset"})
+    assert gee_exports.is_drive_export({"kind": "export"})                    # registros viejos: Drive
+
+
+# ----------------------------- tool gee_export -----------------------------
+
+
+@pytest.fixture()
+def tool(tmp_path, monkeypatch):
+    FakeEE.started, FakeEE.last_download, FakeEE.existing_assets = [], {}, set()
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (FakeEE, None))
+    monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
+    monkeypatch.setattr(op_export.imagery, "_geom", lambda ee, g: Geometry())
+    monkeypatch.setattr(transfer, "_finalize_tif", lambda *a, **k: True)
+    return tmp_path
+
+
+def _call(**kw):
+    base = dict(source="", script_id="", variable="EXPORT", params=None, name="", destination="auto", fmt="",
+                scale=0, crs="", bbox=None, region="", region_filter="", drive_folder="", bucket="", asset_id="",
+                overwrite=False, workspace="")
+    return op_export._export_impl(**{**base, **kw})
+
+
+def test_tool_exporta_una_imagen_del_catalogo(tool, monkeypatch):
+    _fake_download(monkeypatch)
+    out = _call(source=sf.SRTM_ID, scale=30, bbox=[-75.1, -10.1, -74.9, -9.9])
+    assert out["status"] == "ok" and Path(out["output_path"]).name == "SRTMGL1_003.tif" and "next_step" in out
+    assert "no encuentro" in _call(source="NO/EXISTE", scale=30)["error"].lower()
+    assert "coleccion" in _call(source=sf.S2_ID, scale=10)["error"]
+    assert "uno de los dos" in _call()["error"]
+
+
+def test_tool_exporta_la_variable_de_un_script(tool, monkeypatch):
+    monkeypatch.setattr(op_export.gee_recipes, "load_saved_code", lambda sid: {"lang": "py"})
+    seen = {}
+
+    def run(code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, capture=()):
+        seen.update(params=params, capture=capture)
+        return {"captured": {"EXPORT": FeatureCollection()}, "warnings": ["aviso"]}
+
+    monkeypatch.setattr(op_export, "_run_code_impl", run)
+    out = _call(script_id="gee_run_ndvi", params={"date_start": "2024-01-01"}, destination="drive", fmt="csv")
+    assert out["status"] == "exportando" and out["warnings"] == ["aviso"]
+    assert seen == {"params": {"date_start": "2024-01-01"}, "capture": ("EXPORT",)}
+    monkeypatch.setattr(op_export, "_run_code_impl", lambda *a, **k: {"captured": {}})
+    assert "no dejo la variable" in _call(script_id="gee_run_ndvi")["error"]
+    monkeypatch.setattr(op_export.gee_recipes, "load_saved_code", lambda sid: {"lang": "js"})
+    assert "JavaScript" in _call(script_id="gee_run_ndvi")["error"]
+
+
+# ----------------------------- validacion de vectores -----------------------------
+
+
+def _ws(tmp_path):
+    from atlasgeo_ai.gateway import workspace as gw
+
+    gw.add_workspace("tws", str(tmp_path))
+    return tmp_path
+
+
+def test_valida_vector_geojson(tmp_path):
+    import json
+
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_validate
+
+    ws = _ws(tmp_path)
+    feats = [
+        {"type": "Feature", "properties": {"id": 1},
+         "geometry": {"type": "Polygon", "coordinates": [[[-75.0, -10.0], [-74.99, -10.0], [-74.99, -9.99], [-75.0, -10.0]]]}},
+        {"type": "Feature", "properties": {"id": 2},                       # moño: geometria invalida y fuera del AOI
+         "geometry": {"type": "Polygon", "coordinates": [[[-70, -5], [-69, -4], [-69, -5], [-70, -4], [-70, -5]]]}},
+    ]
+    path = ws / "lotes.geojson"
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}), encoding="utf-8")
+    res = op_validate._validate_impl(str(path), bbox=[-75.1, -10.1, -74.9, -9.9])
+    assert res["kind"] == "vector" and res["features"] == 2 and res["invalid_geometries"] == 1
+    assert res["outside_aoi_pct"] == 50.0 and not res["ok"] and res["columns"] == ["id"]
+
+
+def test_valida_csv_de_gee_sin_geometria(tmp_path):
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_validate
+
+    path = _ws(tmp_path) / "tabla.csv"
+    path.write_text("system:index,area\n0,12.5\n", encoding="utf-8")
+    res = op_validate._validate_impl(str(path))
+    assert res["features"] == 1 and res["columns"] == ["system:index", "area"]
+    assert "no traen geometria" in " ".join(res["issues"]) and not res["ok"]

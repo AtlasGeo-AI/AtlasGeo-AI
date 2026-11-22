@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 gpd = pytest.importorskip("geopandas")
 shp = pytest.importorskip("shapely.geometry")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_assets, op_composite, op_preview, op_run_code, op_script, regions, settings, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_assets, op_composite, op_preview, op_run_code, op_script, regions, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_runner  # noqa: E402
 from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
 
@@ -555,7 +555,8 @@ def test_download_table_gpkg_se_convierte_y_formato_invalido_falla_antes():
         p = os.path.join(td, "o.gpkg")
         open(p, "wb").write(raw)
         assert len(gpd.read_file(p)) == 1
-    assert "gpkg" in settings._TABLE_FORMATS and "xlsx" not in settings._TABLE_FORMATS
+    from atlasgeo_ai.builtin_mcps.gee.engine import exporter
+    assert "gpkg" in exporter.TABLE_FORMATS and "xlsx" not in exporter.TABLE_FORMATS
 
 
 def test_region_acepta_asset_de_gee_y_sigue_aceptando_archivo_local(monkeypatch, tmp_path):

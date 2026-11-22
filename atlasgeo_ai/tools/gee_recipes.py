@@ -62,7 +62,7 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 # indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_expr` (generador de codigo) y
-# `_index_image` del servidor usan estos mismos pares y constantes; no repitas una formula en otro sitio.
+# `index_image` del servidor (engine/dataset.py) usan estos mismos pares y constantes; no repitas una formula en otro sitio.
 SAVI_L = 0.5                                                # factor de ajuste de suelo
 EVI_G, EVI_C1, EVI_C2, EVI_L = 2.5, 6, 7.5, 1               # coeficientes estandar de EVI
 INDICES: dict[str, tuple[str, ...]] = {

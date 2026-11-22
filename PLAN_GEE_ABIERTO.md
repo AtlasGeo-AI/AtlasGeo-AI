@@ -51,16 +51,34 @@ existente sin confirmación.
 
 ## Fases
 
-1. **Catálogo y helpers genéricos**
-   - `gee_catalog` y la ficha de colección en caché (`~/.atlasgeo/`).
-   - Helpers precargados en `gee_run_code` (Python y JS): `mask_clouds(img)` (SCL de Sentinel-2, QA_PIXEL de
-     Landsat 4-9, QA de MODIS y regla genérica por bits de calidad), `to_reflectance(img)`, `index(img, nombre)` y
-     `export(obj, ...)`.
-   - `gee_search` y `gee_timeseries` leen la ficha del catálogo en vez de `PRESETS`.
-   - Tests unitarios con el catálogo simulado.
-2. **Exportar**
-   - `gee_export` con la tabla de formatos de arriba.
-   - `gee_download_export` para cualquier formato y `gee_validate_output` para vectores.
+1. **Catálogo y helpers genéricos** — hecho
+   - `gee_catalog` (`tools/gee_catalog.py` + `engine/op_catalog.py`): índice de las 1184 colecciones del STAC
+     público y fichas en `~/.atlasgeo/gee_catalog/` (30 días). La primera búsqueda tarda cerca de un minuto.
+   - De la ficha se derivan, sin tablas por sensor: roles espectrales por longitud de onda (o por nombre corto de
+     banda si el catálogo no la trae, p. ej. HLS), escala/offset, la regla de máscara de nubes (bits o clases de
+     nube, sombra y cirro; la nieve no) y la propiedad de % de nubes. Con el catálogo real: 156 colecciones
+     ópticas admiten índices y 90 tienen máscara. Para Sentinel-2 y Landsat la regla coincide con la verificada.
+   - `engine/dataset.py`: colección filtrada, máscara, reflectancia, roles e índices para cualquier id (también
+     assets propios, con ficha mínima).
+   - Helpers `gee.*` en `gee_run_code` (Python y JS): `collection`, `mask_clouds`, `to_reflectance`,
+     `add_roles`, `index`, `card`. En JS las fichas viajan por entorno (ids escritos como texto o en PARAMS).
+     El helper `export` queda para la fase 2.
+   - `gee_search` y `gee_timeseries` reciben `collection` (id) en vez de `sensor`.
+   - Tests con el catálogo simulado (`tests/stac_fixtures.py`, `tests/conftest.py`).
+   - Mejoras de la máscara (helper, sin tool aparte): `method` = auto | qa | cloudscore. Cloud Score+ para
+     Sentinel-2, por defecto en L1C porque el catálogo declara QA60 vacía en 2022-2024. Aviso en `warnings`
+     cuando una colección óptica no tiene máscara. `cloud_mask_summary` en la ficha dice qué se enmascara.
+2. **Exportar** — hecho
+   - `engine/exporter.py`: una sola exportación para `gee_export` y `gee.export` (Python y JS). Imagen: tif,
+     cog, tif_zip, npy, tfrecord. Tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. Destinos
+     local, Drive, Cloud Storage y asset; `auto` pasa a Drive si GEE rechaza la descarga por tamaño. No
+     sobrescribe archivos (overwrite con confirmación) ni assets.
+   - `gee_export(source=<id> | script_id + variable EXPORT + params)`: la caja reutilizable de los workflows.
+   - `download_image`/`download_table` de los scripts guardados delegan en el exportador.
+   - `gee_download_export` baja cualquier formato de Drive y rechaza tareas de asset o Cloud Storage;
+     `gee_validate_output` valida también vectores (elementos, CRS, geometrías inválidas, % fuera del AOI).
+   - Tests: `test_gee_export.py` (ee simulado) y `test_gee_js_helpers.py` (el runner real en Node con un
+     módulo de Earth Engine simulado).
 3. **Quitar composite, script y PRESETS**
    - Borrar `op_composite.py`, `op_script.py` y lo que quede sin uso en `imagery.py`.
    - `gee_preview` sobre `script_id` + `params`.
@@ -75,5 +93,6 @@ existente sin confirmación.
 
 ## Pendientes por decidir
 
-- Si `gee_mask_clouds` como tool devuelve una imagen exportable o solo se usa dentro de los scripts.
+- Si `gee_mask_clouds` como tool devuelve una imagen exportable o solo se usa dentro de los scripts (por ahora
+  existe solo como helper `gee.mask_clouds`).
 - Si se mantiene el video MP4 en la primera versión.

@@ -165,6 +165,7 @@ def _caller() -> dict[str, str]:
 # .aprx por defecto): cada workspace maneja lo suyo.
 _WORKSPACE_TOOLS = {
     ("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export"), ("gee", "gee_run_code"),
+    ("gee", "gee_export"),
     ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
 }
 

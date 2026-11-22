@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import COVERAGE_TOL_PCT, MAX_SAME_DAY
 from atlasgeo_ai.tools import gee_auth, gee_recipes
@@ -151,27 +152,7 @@ def _with_scenes(spec: dict[str, Any], scene_ids: list[str], best_scene: bool) -
     return spec
 
 
-def _index_image(ee: Any, img: Any, name: str) -> Any:
-    b = lambda n: img.select(n)  # noqa: E731
-    if name in ("ndvi", "ndwi", "mndwi", "ndmi", "nbr"):
-        a, c = INDICES[name]
-        return img.normalizedDifference([a, c]).rename(name)
-    if name == "savi":
-        return (
-            b("nir")
-            .subtract(b("red"))
-            .divide(b("nir").add(b("red")).add(gee_recipes.SAVI_L))
-            .multiply(1 + gee_recipes.SAVI_L)
-            .rename("savi")
-        )
-    if name == "evi":
-        num = b("nir").subtract(b("red")).multiply(gee_recipes.EVI_G)
-        den = (
-            b("nir").add(b("red").multiply(gee_recipes.EVI_C1))
-            .subtract(b("blue").multiply(gee_recipes.EVI_C2)).add(gee_recipes.EVI_L)
-        )
-        return num.divide(den).rename("evi")
-    raise ValueError(f"indice no soportado: {name}")
+_index_image = dataset.index_image
 
 
 def _mask_clouds(ee: Any, kind: str, img: Any) -> Any:
@@ -398,28 +379,3 @@ def _save_recipe(
     ) as exc:  # noqa: BLE001 - guardar la receta no debe romper el analisis
         log.warning(f"[gee] no se pudo guardar la receta: {exc}")
         return None
-
-
-def _with_aoi_cloud(ee: Any, p: dict[str, Any], col: Any, geom: Any, max_cloud: float | None) -> Any:
-    """Anota en cada escena `aoi_cloud` = % de pixeles validos del AOI que son nube/sombra/cirro (misma mascara que
-    el composite) y descarta las que superan `max_cloud`. Las que no tocan el AOI (-1) se descartan."""
-
-    def one(im: Any) -> Any:
-        im = ee.Image(im)
-        if p["mask"] == "s2":
-            scl = im.select("SCL")
-            bad = scl.eq(SCL_MASK_CLASSES[0])
-            for c in SCL_MASK_CLASSES[1:]:
-                bad = bad.Or(scl.eq(c))
-        else:  # Landsat C2: bits 1-4 de QA_PIXEL
-            bad = im.select("QA_PIXEL").bitwiseAnd(0b11110).neq(0)
-        frac = bad.rename("bad").reduceRegion(
-            reducer=ee.Reducer.mean(), geometry=geom, scale=60, maxPixels=1e9, bestEffort=True
-        )
-        pct = ee.Number(ee.Algorithms.If(frac.get("bad"), ee.Number(frac.get("bad")).multiply(100), -1))
-        return im.set("aoi_cloud", pct)
-
-    out = col.map(one).filter(ee.Filter.gte("aoi_cloud", 0))
-    if max_cloud is not None:
-        out = out.filter(ee.Filter.lt("aoi_cloud", max_cloud))
-    return out

@@ -60,9 +60,6 @@ _EE_ASSET_RE = re.compile(r"^(projects/[A-Za-z0-9_\-]+/assets/|projects/eartheng
 MAX_ASSET_REGION_FEATURES = 2000
 
 
-_TABLE_FORMATS = frozenset({"geojson", "csv", "kml", "shp", "gpkg"})
-
-
 MAX_VALIDATE_PX = 25_000_000  # por encima se lee submuestreado (nearest): basta para porcentajes y estadisticas
 
 

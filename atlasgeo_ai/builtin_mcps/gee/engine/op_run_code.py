@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, regions, transfer
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, exporter, imagery, regions
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
-from atlasgeo_ai.builtin_mcps.gee.engine.settings import _TABLE_FORMATS
-from atlasgeo_ai.builtin_mcps.gee.engine.transfer import _geojson_to_gpkg_bytes, _saved, _write_atomic
 from atlasgeo_ai.tools import gee_auth, gee_recipes, gee_runner
 
 
@@ -24,7 +21,10 @@ def _run_code_impl(
     params: dict[str, Any] | None = None,
     edit: bool = False,
     save: bool = True,
+    capture: tuple[str, ...] = (),
 ) -> dict[str, Any]:
+    """Ejecuta codigo GEE. `capture`: variables del script (Python) que se devuelven como objetos en
+    `res['captured']` para que gee_export las exporte; no se serializan."""
     reused_id = ""
     edit_id = ""
     if params is not None and not isinstance(params, dict):
@@ -91,10 +91,6 @@ def _run_code_impl(
     else:
         saved_script = gee_recipes.save_run_code(code, lang, workspace=ws_name)
 
-    def _inside(name: str) -> str:
-        p = (out_dir / Path(str(name)).name).resolve()  # solo el nombre: nunca fuera de outputs/gee
-        return str(p)
-
     if lang == "js":
         try:
             token = ee_session._access_token(ee)
@@ -108,39 +104,47 @@ def _run_code_impl(
             aoi_geojson=(r or {}).get("geometry"),
             output_dir=str(out_dir),
             params=params or {},
+            cards=dataset.run_code_cards(ee, code, params),
+            index_exprs=dataset.index_expressions(),
+            export_config=exporter.js_config(gee_auth.project_id(), ws_name, (r or {}).get("bbox")),
         )
     else:
 
-        def download_image(image: Any, filename: str, scale: float = 30.0, region: Any = None, crs: str = "") -> dict[str, Any]:
-            geom = region if region is not None else (imagery._geom(ee, r["geometry"]) if r else None)
-            if geom is None:
-                raise ValueError("download_image necesita una region (AOI) o region=ee.Geometry")
-            params: dict[str, Any] = {"scale": float(scale), "region": geom, "format": "GEO_TIFF", "filePerBand": False}
-            if crs:
-                params["crs"] = crs
-            return transfer._download(image.getDownloadURL(params), _inside(filename if str(filename).lower().endswith((".tif", ".tiff")) else f"{filename}.tif"))
+        aoi = imagery._geom(ee, r["geometry"]) if r else None
+        ctx = exporter.ExportContext(ee, out_dir, ws_name, gee_auth.project_id(), aoi, (r or {}).get("bbox"))
+        exports: list[dict[str, Any]] = []
+
+        def atlas_export(obj: Any, name: str, destination: str = "auto", format: str = "", scale: Any = None,
+                         crs: str = "", region: Any = None, drive_folder: str = "", bucket: str = "",
+                         asset_id: str = "", overwrite: bool = False) -> dict[str, Any]:
+            out = exporter.export(ctx, obj, name, destination, format, scale, crs, region, drive_folder, bucket,
+                                  asset_id, overwrite)
+            exports.append(out)
+            return out
+
+        def download_image(image: Any, filename: str, scale: float = 30.0, region: Any = None,
+                           crs: str = "") -> dict[str, Any]:
+            """Compatibilidad con scripts guardados: GeoTIFF al workspace (equivale a gee.export local tif)."""
+            return atlas_export(image, filename, "local", "tif", scale, crs, region, overwrite=True)
 
         def download_table(fc: Any, filename: str, fmt: str = "GeoJSON") -> dict[str, Any]:
-            f = str(fmt).lower()
-            if f not in _TABLE_FORMATS:        # falla ANTES de descargar, no despues de todo el calculo
-                raise ValueError(f"fmt '{fmt}' no soportado. Validos: {', '.join(sorted(_TABLE_FORMATS))} (GPKG se convierte localmente).")
-            ext = {"geojson": ".geojson", "csv": ".csv", "kml": ".kml", "shp": ".zip", "gpkg": ".gpkg"}[f]
-            name = filename if "." in Path(str(filename)).name else f"{filename}{ext}"
-            path = _inside(name)
-            data = transfer._fetch(fc.getDownloadURL(filetype="geojson" if f == "gpkg" else f))
-            if f == "gpkg":
-                data = _geojson_to_gpkg_bytes(data, Path(name).stem)
-            return _saved(_write_atomic(path, data), path)
+            """Compatibilidad con scripts guardados: vector al workspace (equivale a gee.export local)."""
+            return atlas_export(fc, filename, "local", fmt, overwrite=True)
 
         ns: dict[str, Any] = {
-            "AOI": imagery._geom(ee, r["geometry"]) if r else None,
+            "AOI": aoi,
             "OUTPUT_DIR": str(out_dir),
             "WORKSPACE": ws_name,
             "PARAMS": dict(params or {}),
             "download_image": download_image,
             "download_table": download_table,
+            "gee": dataset.helpers(ee, aoi, export=atlas_export),
         }
-        res = gee_runner.run_python(ee, code, timeout=timeout, namespace=ns)
+        res = gee_runner.run_python(ee, code, timeout=timeout, namespace=ns, capture=capture)
+        if ns["gee"].warnings:
+            res["warnings"] = list(ns["gee"].warnings)
+        if exports:
+            res["exports"] = exports
 
     res["lang"] = lang
     if r and r.get("area_km2") is not None:

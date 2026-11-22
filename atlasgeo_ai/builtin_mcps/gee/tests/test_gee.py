@@ -24,11 +24,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee import server as gs  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_composite, op_script, op_search, op_timeseries, regions, settings, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, imagery, inputs, op_composite, op_script, op_search, op_timeseries, regions, settings, transfer  # noqa: E402
 import time  # noqa: E402
 import urllib.request  # noqa: E402
 from atlasgeo_ai.tools import gee_auth  # noqa: E402
+from atlasgeo_ai.tools.gee_recipes import PRESETS as gr_presets  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
 
 BBOX = [-76.30, -10.80, -76.20, -10.70]
 
@@ -134,7 +135,7 @@ def test_estimacion_de_descarga():
 
 
 def test_bandas_e_indices_por_sensor():
-    s2, l8, s1 = gs.PRESETS["sentinel2"], gs.PRESETS["landsat8"], gs.PRESETS["sentinel1"]
+    s2, l8, s1 = gr_presets["sentinel2"], gr_presets["landsat8"], gr_presets["sentinel1"]
     assert imagery._bands_for(s2, "ndvi", None) == (["ndvi"], None)
     assert imagery._bands_for(s2, "", None)[0] == ["blue", "green", "red", "nir"]
     assert "opticos" in imagery._bands_for(s1, "ndvi", None)[1]
@@ -173,6 +174,7 @@ def _patch_ee(monkeypatch, n=3):
     ee, col = _fake_ee(n)
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (ee, None))
     monkeypatch.setattr(imagery, "_collection", lambda *a, **k: col)
+    monkeypatch.setattr(dataset, "collection", lambda *a, **k: col)
     return ee, col
 
 
@@ -259,7 +261,7 @@ def test_timeseries_ordena_y_resume(monkeypatch):
     ee, col = _patch_ee(monkeypatch)
     feats = [{"properties": {"date": "2024-02-01", "value": 0.6}}, {"properties": {"date": "2024-01-01", "value": 0.4}}]
     ee.FeatureCollection.return_value.filter.return_value.limit.return_value.getInfo.return_value = {"features": feats}
-    res = op_timeseries._timeseries_impl(BBOX, "2024-01-01", "2024-03-01", "sentinel2", "ndvi", "", 30, True, 0, 100)
+    res = op_timeseries._timeseries_impl(BBOX, "2024-01-01", "2024-03-01", sf.S2_ID, "ndvi", "", 30, True, 0, 100)
     assert [r["date"] for r in res["series"]] == ["2024-01-01", "2024-02-01"]
     assert res["mean"] == 0.5 and res["min"] == 0.4 and res["max"] == 0.6 and res["scale_m"] == 100
 
@@ -269,7 +271,7 @@ def test_search_formatea_escenas(monkeypatch):
     lista = [{"system:index": "A", "system:time_start": 1704067200000, "CLOUDY_PIXEL_PERCENTAGE": 3.5},
              {"system:index": "B", "system:time_start": 1704844800000, "CLOUDY_PIXEL_PERCENTAGE": 11.0}]
     col.sort.return_value.limit.return_value.toList.return_value.map.return_value.getInfo.return_value = lista
-    res = op_search._search_impl(BBOX, "2024-01-01", "2024-01-31", "sentinel2", 30, 10)
+    res = op_search._search_impl(BBOX, "2024-01-01", "2024-01-31", sf.S2_ID, 30, 10)
     assert res["count"] == 2 and res["scenes"][0]["id"] == "A" and res["scenes"][1]["cloud"] == 11.0
 
 
@@ -338,7 +340,7 @@ def test_fetch_respeta_el_limite_total():
 
 def test_sentinel1_filtra_modo_iw_y_polarizacion():
     ee = MagicMock()
-    imagery._collection(ee, gs.PRESETS["sentinel1"], "geom", "2024-01-01", "2024-02-01", 30, "DESCENDING")
+    imagery._collection(ee, gr_presets["sentinel1"], "geom", "2024-01-01", "2024-02-01", 30, "DESCENDING")
     filtros = [c.args for c in ee.Filter.eq.call_args_list] + [c.args for c in ee.Filter.listContains.call_args_list]
     assert ("instrumentMode", "IW") in filtros
     assert ("transmitterReceiverPolarisation", "VV") in filtros and ("transmitterReceiverPolarisation", "VH") in filtros
@@ -360,10 +362,10 @@ def test_codigo_generado_de_sentinel1_lleva_los_mismos_filtros():
 
 
 def test_indice_por_defecto_solo_en_opticos():
-    assert imagery._default_index(gs.PRESETS["sentinel2"], "", None) == "ndvi"
-    assert imagery._default_index(gs.PRESETS["sentinel1"], "", None) == ""
-    assert imagery._default_index(gs.PRESETS["sentinel2"], "", ["red"]) == ""
-    p1 = gs.PRESETS["sentinel1"]
+    assert imagery._default_index(gr_presets["sentinel2"], "", None) == "ndvi"
+    assert imagery._default_index(gr_presets["sentinel1"], "", None) == ""
+    assert imagery._default_index(gr_presets["sentinel2"], "", ["red"]) == ""
+    p1 = gr_presets["sentinel1"]
     assert imagery._bands_for(p1, imagery._default_index(p1, "", None), None)[1] is None
 
 
@@ -380,7 +382,7 @@ def test_fecha_de_escena_en_utc_y_limit_saneado(monkeypatch):
     ee, col = _patch_ee(monkeypatch, n=1)
     lista = [{"system:index": "A", "system:time_start": 1704067200000, "CLOUDY_PIXEL_PERCENTAGE": 1.0}]
     col.sort.return_value.limit.return_value.toList.return_value.map.return_value.getInfo.return_value = lista
-    res = op_search._search_impl(BBOX, "2024-01-01", "2024-01-31", "sentinel2", 30, 0)     # limit 0 -> 50
+    res = op_search._search_impl(BBOX, "2024-01-01", "2024-01-31", sf.S2_ID, 30, 0)     # limit 0 -> 50
     assert res["scenes"][0]["date"] == "2024-01-01"
     col.sort.return_value.limit.assert_called_with(50)
     assert inputs._clamp_limit(-3, 500, 5000) == 500 and inputs._clamp_limit(99999, 500, 5000) == 5000

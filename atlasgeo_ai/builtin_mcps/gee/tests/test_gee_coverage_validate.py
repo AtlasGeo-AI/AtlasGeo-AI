@@ -22,6 +22,7 @@ pytest.importorskip("geopandas")
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_composite, op_exports, op_search, op_validate, regions, settings, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_exports  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
 import os  # noqa: E402
 
 T0 = 1_787_000_000_000  # una hora UTC cualquiera (ms)
@@ -170,15 +171,16 @@ def test_estimacion_en_8_bits_pesa_cuatro_veces_menos():
 # ----------------------------- nubes sobre el AOI -----------------------------
 
 def test_cloud_scope_invalido():
-    res = op_search._search_impl([-73.9, -12.5, -73.8, -12.4], "2026-08-01", "2026-09-01", "sentinel2", 22, 10,
+    res = op_search._search_impl([-73.9, -12.5, -73.8, -12.4], "2026-08-01", "2026-09-01", sf.S2_ID, 22, 10,
                           cloud_scope="otro")
     assert "cloud_scope" in res["error"]
 
 
-def test_cloud_scope_aoi_no_aplica_a_radar():
-    res = op_search._search_impl([-73.9, -12.5, -73.8, -12.4], "2026-08-01", "2026-09-01", "sentinel1", 22, 10,
+def test_cloud_scope_aoi_no_aplica_a_radar(monkeypatch):
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
+    res = op_search._search_impl([-73.9, -12.5, -73.8, -12.4], "2026-08-01", "2026-09-01", sf.S1_ID, 22, 10,
                           cloud_scope="aoi")
-    assert "sentinel1" in res["error"]
+    assert "calidad de nubes" in res["error"]
 
 
 # ----------------------------- validacion del GeoTIFF -----------------------------
