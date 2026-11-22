@@ -91,8 +91,16 @@ existente sin confirmación.
    - Se pierde la composición automática de tiles de la misma fecha cuando una escena no cubría el AOI (era parte de
      composite); en un script se hace con un `.mosaic()` de las escenas de ese día.
    - Skill v2.0 (sincronizada al cerebro BASE), `COMANDOS.md`, `HERRAMIENTAS.md`, `README.md` y tests.
-4. **Recetas de fábrica** de `gee_run_code`, parametrizadas por colección, fechas, AOI e índice: compuesto de índice,
-   compuesto RGB, máscara de agua y serie anual. Quedan en el catálogo de workflows como cajas de GEE.
+4. **Recetas de fábrica** — hecho
+   - `builtin_mcps/gee/recipes/` (Python, versionadas, solo lectura): `gee_index_composite`, `gee_rgb_composite`
+     (color verdadero o falso color), `gee_water_mask` (MNDWI, o NDWI sin SWIR; ráster o polígonos con `area_ha`) y
+     `gee_annual_series` (una banda por año, con temporada opcional). Cualquier colección óptica; dejan el resultado
+     en `EXPORT`. Sus parámetros van en la cabecera `PARAMS:` (JSON).
+   - `load_saved_code` las encuentra por `script_id` si el usuario no tiene un script propio con ese nombre; no se
+     editan y no las bloquea la preferencia de lenguaje. `gee_list_recipes(query, name)` las lista con sus `params`
+     (en scripts del usuario los deduce de las lecturas de `PARAMS`).
+   - Editor de workflows: en las cajas `gee_export` y `gee_preview`, `script_id` es una lista (recetas de fábrica y
+     mis scripts) y `params` un formulario, con el mismo mecanismo que los algoritmos de QGIS/ENVI/RustGIS.
 
 ## Pendientes por decidir
 

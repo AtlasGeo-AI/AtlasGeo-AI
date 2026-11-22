@@ -27,6 +27,7 @@ def _run_code_impl(
     `res['captured']` para que gee_export las exporte; no se serializan."""
     reused_id = ""
     edit_id = ""
+    factory = False
     if params is not None and not isinstance(params, dict):
         return {"error": "params debe ser un objeto {nombre: valor}."}
     if str(script_id or "").strip() and str(code or "").strip():
@@ -40,6 +41,9 @@ def _run_code_impl(
                              "reutiliza el script con `params` (el codigo lee PARAMS). Solo si el PROCESO tiene un "
                              "error, repite con edit=true para sobrescribirlo."}
         edit_id = str(script_id).strip()       # edit=true: corrige ese script (o lo crea con ese nombre)
+        if gee_recipes.is_factory(edit_id):
+            return {"error": f"'{edit_id}' es una receta de fabrica y no se edita: usala con `params` o guarda tu "
+                             "version con otro script_id."}
         if not str(lang or "").strip():
             try:
                 lang = gee_recipes.load_saved_code(edit_id)["lang"]    # conserva el lenguaje del script editado
@@ -51,6 +55,7 @@ def _run_code_impl(
         except ValueError as exc:
             return {"error": str(exc)}
         code, lang, reused_id = saved["code"], saved["lang"], saved["name"]
+        factory = bool(saved.get("factory"))
     if not str(code or "").strip():
         return {"error": "code vacio."}
     lang = (lang or "").strip().lower() or gee_recipes.script_lang()
@@ -58,7 +63,7 @@ def _run_code_impl(
     if lang not in ("py", "js"):
         return {"error": "lang debe ser py o js."}
     pref = gee_recipes.script_lang()
-    if pref in ("py", "js") and lang != pref:           # no se traduce: el LLM debe escribirlo en el lenguaje elegido
+    if pref in ("py", "js") and lang != pref and not factory:      # las recetas de fabrica no las escribe el LLM           # no se traduce: el LLM debe escribirlo en el lenguaje elegido
         names = {"py": "Python", "js": "JavaScript"}
         return {"error": f"El usuario eligio {names[pref]} en la WebUI (Google Earth Engine > Codigo) y es obligatorio "
                          f"respetarlo: escribe el codigo en {names[pref]} (lang='{pref}' o sin lang). No lo cambies a {names[lang]}.",

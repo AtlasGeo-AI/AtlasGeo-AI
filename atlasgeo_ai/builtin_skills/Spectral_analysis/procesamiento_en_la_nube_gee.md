@@ -35,8 +35,11 @@ areas: [teledeteccion, nube]
 2. **Escenas:** `gee_search(collection=<id>, ...)` cuenta y lista las escenas del periodo (no descarga). Con un área pequeña usa
    `cloud_scope='aoi'`: filtra por las nubes **sobre el área** y no por las de la escena entera. Si hay pocas, amplía el periodo antes de
    subir la tolerancia de nubes.
-3. **Reutiliza antes de programar:** `gee_list_recipes` / `list_generated_scripts(query=...)`. Si ya hay un script para el caso,
-   `gee_run_code(script_id=..., params={...})` lo vuelve a correr cambiando solo zona, fechas o umbrales.
+3. **Reutiliza antes de programar:** `gee_list_recipes(query=...)`. Hay recetas de fábrica para cualquier colección óptica:
+   `gee_index_composite` (compuesto de un índice), `gee_rgb_composite` (color verdadero o falso color), `gee_water_mask` (agua en
+   ráster o polígonos con su área) y `gee_annual_series` (una banda por año). `gee_list_recipes(name=...)` da sus `params`; se usan
+   directo con `gee_preview`/`gee_export(script_id=..., params={...})`. Un script propio ya guardado se vuelve a correr igual o con
+   `gee_run_code(script_id=..., params={...})`, cambiando solo zona, fechas o umbrales.
 4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`), usando los helpers `gee.*`:
    `gee.collection(id, date_start, date_end, max_cloud=...)` (filtra por el AOI, enmascara nubes y agrega las bandas de rol en
    reflectancia), `gee.index(img, 'ndvi')`, `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Deja el resultado final en la

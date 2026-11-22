@@ -779,7 +779,8 @@ GEE y da la ficha de cada colección), `gee_search`, `gee_run_code` (con los hel
 nubes, índices y exportación), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
 workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…), `gee_timeseries`, `gee_list_recipes`,
 `gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
-un GeoTIFF o un vector).
+un GeoTIFF o un vector). Recetas de fábrica (`gee_list_recipes`): `gee_index_composite`, `gee_rgb_composite`,
+`gee_water_mask` y `gee_annual_series`; se usan con `gee_preview`/`gee_export` pasando `script_id` y `params`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

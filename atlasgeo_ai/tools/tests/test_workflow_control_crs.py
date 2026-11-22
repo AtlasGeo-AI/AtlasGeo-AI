@@ -285,7 +285,7 @@ def test_buscador_de_algoritmos_por_herramienta():
 
     res = asyncio.run(workflow_catalog.algorithms(Router(), "rustgis_run_tool", "slice"))
     assert res["items"] == [{"id": "geolibre:slice_raster", "title": "Slice", "description": "", "group": "raster"}]
-    assert "no tiene una lista" in asyncio.run(workflow_catalog.algorithms(Router(), "gee_export", ""))["error"]
+    assert "no tiene una lista" in asyncio.run(workflow_catalog.algorithms(Router(), "gee_timeseries", ""))["error"]
 
 
 def test_webui_algoritmos_sin_programa_usa_la_copia(perfil, monkeypatch):

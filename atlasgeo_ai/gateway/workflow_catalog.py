@@ -29,19 +29,25 @@ from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
 
 # Herramientas que ejecutan un algoritmo/tarea/comando de su programa: argumento con su nombre (`id_arg`, en arcpy
 # junto con `group_arg`) y argumento-objeto con sus parametros. El nombre se elige de una lista y debe ser texto fijo.
-ALGORITHM_ARGS: dict[str, dict[str, str]] = {
+# `optional`: el nombre puede quedar vacio (gee_export/gee_preview tambien aceptan `source` en vez de una receta).
+ALGORITHM_ARGS: dict[str, dict[str, Any]] = {
     "run_processing": {"id_arg": "algorithm", "object_arg": "parameter"},
     "run_envi_task": {"id_arg": "task_name", "object_arg": "params"},
     "rustgis_run_tool": {"id_arg": "tool", "object_arg": "params"},
     "rustgis_run_command": {"id_arg": "command", "object_arg": "params"},
     "run_arcpy_tool": {"id_arg": "tool_name", "group_arg": "toolbox", "object_arg": "params"},
+    "gee_export": {"id_arg": "script_id", "object_arg": "params", "optional": True},
+    "gee_preview": {"id_arg": "script_id", "object_arg": "params", "optional": True},
 }
+# Recetas GEE (de fabrica y del usuario): se listan y se describen con la misma tool del servidor GEE.
+_GEE_RECIPE_TOOLS = ("gee_export", "gee_preview")
 # tool de la receta -> (tool que describe los parametros de su algoritmo, argumento con el nombre)
 DESCRIBERS = {
     "run_processing": ("get_algorithm_details", "alg_id"),
     "run_envi_task": ("get_envi_task_details", "task_name"),
     "rustgis_run_tool": ("rustgis_describe_tool", "tool"),
     "rustgis_run_command": ("rustgis_search_commands", "query"),
+    **{tool: ("gee_list_recipes", "name") for tool in _GEE_RECIPE_TOOLS},
 }
 # tool de la receta -> (tool que busca sus algoritmos, argumento de la busqueda)
 SEARCHERS = {
@@ -50,6 +56,7 @@ SEARCHERS = {
     "rustgis_run_tool": ("rustgis_search_tools", "query"),
     "rustgis_run_command": ("rustgis_search_commands", "query"),
     "run_arcpy_tool": ("search_arcpy_tools", "query"),
+    **{tool: ("gee_list_recipes", "query") for tool in _GEE_RECIPE_TOOLS},
 }
 # Listas de objetos cuyo esquema no dice sus campos (`list[dict]`): campos de cada elemento para el editor.
 LIST_ITEMS: dict[str, dict[str, list[str]]] = {
@@ -90,7 +97,8 @@ def catalog(router: Any) -> dict[str, Any]:
 
 
 def dynamic_of(name: str) -> dict[str, Any]:
-    return {**ALGORITHM_ARGS[name], "describe": name in DESCRIBERS, "search": name in SEARCHERS}
+    spec = {k: v for k, v in ALGORITHM_ARGS[name].items() if k != "optional"}
+    return {**spec, "describe": name in DESCRIBERS, "search": name in SEARCHERS}
 
 
 def algorithm_problems(recipe: dict[str, Any]) -> list[str]:
@@ -104,6 +112,8 @@ def algorithm_problems(recipe: dict[str, Any]) -> list[str]:
         args = step.get("arguments") if isinstance(step.get("arguments"), dict) else {}
         for key in (spec["id_arg"], spec.get("group_arg")):
             value = args.get(key) if key else None
+            if key and spec.get("optional") and value in (None, ""):
+                continue
             if key and (not isinstance(value, str) or not value.strip() or "${" in value):
                 problems.append(f"paso {n} ({step.get('id')}): '{key}' debe ser el nombre fijo del algoritmo o "
                                 "comando (eligelo de la lista), no un valor vacio ni el resultado de otro paso.")
@@ -207,6 +217,17 @@ def normalize_details(tool: str, payload: dict[str, Any], ident: str = "") -> li
     elif tool == "rustgis_run_command":
         command = next((c for c in payload.get("commands") or [] if c.get("id") == ident), None)
         out = _command_params(ident, (command or {}).get("params") or "")
+    elif tool in _GEE_RECIPE_TOOLS:
+        for p in payload.get("params") or []:
+            kind = str(p.get("type") or "string")
+            item = {"name": p.get("name"), "type": kind if kind in ("string", "number", "integer", "boolean") else "string",
+                    "required": bool(p.get("required")), "description": str(p.get("description") or ""),
+                    "output": False, "input": False, "crs": False}
+            if p.get("default") is not None:
+                item["default"] = p["default"]
+            if isinstance(p.get("choices"), list):
+                item["choices"] = p["choices"]
+            out.append(item)
     elif tool == "rustgis_run_tool":
         for p in payload.get("params") or []:
             kind = p.get("kind")
@@ -260,6 +281,8 @@ def normalize_search(tool: str, payload: Any) -> list[dict[str, Any]]:
                                         or item.get("description") or "")[:200]}
             if item.get("toolbox"):
                 entry["group"] = str(item["toolbox"])
+            elif tool in _GEE_RECIPE_TOOLS and item.get("origin"):
+                entry["group"] = "Recetas de fabrica" if item["origin"] == "factory" else "Mis scripts"
         out.append(entry)
     return out
 

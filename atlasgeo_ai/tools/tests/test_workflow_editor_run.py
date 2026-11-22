@@ -68,7 +68,7 @@ def test_describe_consulta_al_programa_conectado():
 
     res = asyncio.run(workflow_catalog.describe(Router(), "run_processing", "native:slope"))
     assert calls == [("get_algorithm_details", {"alg_id": "native:slope"})] and res["params"][0]["name"] == "INPUT"
-    assert "no tiene parametros dinamicos" in asyncio.run(workflow_catalog.describe(Router(), "gee_export", "x"))["error"]
+    assert "no tiene parametros dinamicos" in asyncio.run(workflow_catalog.describe(Router(), "gee_timeseries", "x"))["error"]
     assert "Indica primero" in asyncio.run(workflow_catalog.describe(Router(), "run_processing", ""))["error"]
     cat = workflow_catalog.catalog(SimpleNamespace(routes={"run_processing": "qgis"}, _schemas={}))
     assert cat["servers"][0]["tools"][0]["dynamic"] == {"id_arg": "algorithm", "object_arg": "parameter",

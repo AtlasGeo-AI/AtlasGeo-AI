@@ -206,6 +206,87 @@ def scripts_dir() -> Path:
     return generated_scripts_dir() / "gee"
 
 
+def factory_dir() -> Path:
+    """Recetas de fabrica (Python, versionadas con AtlasGeo, solo lectura): compuestos, agua, series anuales."""
+    return Path(__file__).resolve().parents[1] / "builtin_mcps" / "gee" / "recipes"
+
+
+def _factory_path(script_id: str) -> Path | None:
+    p = factory_dir() / f"{slug(str(script_id).strip())}.py"
+    return p if p.is_file() else None
+
+
+def is_factory(script_id: str) -> bool:
+    """Receta de fabrica que el usuario no reemplazo con un script propio del mismo nombre."""
+    sid = slug(str(script_id).strip())
+    own = any((scripts_dir() / f"{sid}.{ext}").is_file() for ext in ("py", "js"))
+    return not own and _factory_path(sid) is not None
+
+
+_PARAMS_HEAD = re.compile(r"^\s*(#|//)\s*PARAMS:\s?(.*)$")
+_PARAMS_MORE = re.compile(r"^\s*(#|//)\s{2,}(.*)$")
+# Lecturas de PARAMS en el codigo: PARAMS.get('x', 30) / PARAMS['x'] (Python) y PARAMS.x ?? 30 (JS).
+_PARAMS_GET = re.compile(r"PARAMS\.get\(\s*['\"]([A-Za-z_]\w*)['\"]\s*(?:,\s*([^),]+))?\)")
+_PARAMS_JS = re.compile(r"PARAMS\.([A-Za-z_]\w*)(?:\s*\?\?\s*([^;,)\n]+))?")
+_PARAMS_ITEM = re.compile(r"PARAMS\[\s*['\"]([A-Za-z_]\w*)['\"]\s*\]")
+
+
+def _literal(text: str | None) -> Any:
+    import ast
+
+    if text is None:
+        return None
+    raw = text.strip()
+    raw = {"true": "True", "false": "False", "null": "None"}.get(raw, raw)
+    try:
+        return ast.literal_eval(raw)
+    except (ValueError, SyntaxError):
+        return None
+
+
+def _kind(value: Any) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    return "string"
+
+
+def recipe_params(code: str) -> list[dict[str, Any]]:
+    """Parametros de un script GEE: la cabecera `PARAMS:` (JSON, recetas de fabrica) o, si no la trae, las lecturas
+    de PARAMS en el codigo con su valor por defecto y su tipo. [{name, type, default?, required, description}]."""
+    lines = (code or "").splitlines()
+    for i, line in enumerate(lines[:80]):
+        m = _PARAMS_HEAD.match(line)
+        if not m:
+            continue
+        text = [m.group(2)]
+        for more in lines[i + 1:]:
+            cont = _PARAMS_MORE.match(more)
+            if not cont:
+                break
+            text.append(cont.group(2))
+        try:
+            spec = json.loads(" ".join(text))
+        except ValueError:
+            break
+        return [{"required": False, "description": "", **item} for item in spec if isinstance(item, dict) and item.get("name")]
+    found: dict[str, dict[str, Any]] = {}
+    for rx in (_PARAMS_GET, _PARAMS_JS, _PARAMS_ITEM):
+        for m in rx.finditer(code or ""):
+            name = m.group(1)
+            if name == "get" or name in found:
+                continue
+            default = _literal(m.group(2)) if rx.groups >= 2 else None
+            item: dict[str, Any] = {"name": name, "type": _kind(default), "required": default is None, "description": ""}
+            if default is not None:
+                item["default"] = default
+            found[name] = item
+    return list(found.values())
+
+
 SCRIPT_LANGS = ("py", "js", "both")
 
 
@@ -226,11 +307,6 @@ def set_script_lang(lang: str) -> str:
         raise ValueError("lang debe ser py, js o both")
     gee_auth.update_config(script_lang=v)
     return v
-
-
-def recipes_dir() -> Path:
-    """Compatibilidad: las 'recetas' ahora son simplemente el codigo guardado."""
-    return scripts_dir()
 
 
 def _refresh_graph() -> None:
@@ -363,7 +439,10 @@ def load_saved_code(script_id: str, lang: str = "") -> dict[str, Any]:
         p = scripts_dir() / f"{sid}.{ext}"
         if p.is_file():
             return {"name": p.stem, "lang": ext, "code": p.read_text(encoding="utf-8")}
-    raise ValueError(f"no existe el script '{script_id}' (list_generated_scripts(query=...) para ver los guardados)")
+    factory = _factory_path(sid)
+    if factory is not None and want in ("", "py"):
+        return {"name": factory.stem, "lang": "py", "code": factory.read_text(encoding="utf-8"), "factory": True}
+    raise ValueError(f"no existe el script '{script_id}' (gee_list_recipes para ver los guardados y los de fabrica)")
 
 
 def touch_saved(name: str, lang: str) -> dict[str, Any]:
@@ -400,24 +479,50 @@ def delete_script(name: str, lang: str) -> bool:
     return False
 
 
-def list_recipes() -> list[dict[str, Any]]:
-    """Codigo guardado agrupado por nombre: [{name, langs, updated}] (mas reciente primero)."""
+def _description(code: str) -> str:
+    from atlasgeo_ai.executor.sandbox import parse_contract_header
+
+    return str(parse_contract_header(code).get("DESCRIPTION") or "")
+
+
+def list_recipes(query: str = "") -> list[dict[str, Any]]:
+    """Codigo guardado del usuario (agrupado por nombre, el mas reciente primero) y recetas de fabrica:
+    [{name, origin, langs, description, updated?}]. `query` filtra por nombre o descripcion."""
+    words = [w for w in str(query or "").lower().split() if w]
     by: dict[str, dict[str, Any]] = {}
     for r in list_scripts():
-        e = by.setdefault(r["name"], {"name": r["name"], "langs": [], "updated": r["updated"]})
+        e = by.setdefault(r["name"], {"name": r["name"], "origin": "user", "langs": [], "updated": r["updated"]})
         e["langs"].append(r["lang"])
-    return list(by.values())
+    for e in by.values():
+        e["description"] = _description(load_script(e["name"], e["langs"][0])["code"])[:200]
+    rows = list(by.values())
+    if factory_dir().is_dir():
+        for p in sorted(factory_dir().glob("*.py")):
+            if p.stem not in by:
+                rows.append({"name": p.stem, "origin": "factory", "langs": ["py"],
+                             "description": _description(p.read_text(encoding="utf-8"))[:200]})
+    if words:
+        rows = [r for r in rows if all(w in f"{r['name']} {r['description']}".lower() for w in words)]
+    return rows
 
 
 def load_recipe(name: str) -> dict[str, Any]:
-    out: dict[str, Any] = {"name": slug(name)}
+    """Codigo (js y/o py), descripcion y parametros de una receta guardada o de fabrica."""
+    sid = slug(name)
+    out: dict[str, Any] = {"name": sid, "origin": "user"}
     found = False
     for ext in ("js", "py"):
-        p = scripts_dir() / f"{slug(name)}.{ext}"
+        p = scripts_dir() / f"{sid}.{ext}"
         out[ext] = p.read_text(encoding="utf-8") if p.is_file() else ""
         found = found or p.is_file()
     if not found:
-        raise ValueError(f"no existe el codigo guardado '{name}'")
+        factory = _factory_path(sid)
+        if factory is None:
+            raise ValueError(f"no existe el codigo guardado '{name}'")
+        out.update(origin="factory", js="", py=factory.read_text(encoding="utf-8"))
+    code = out["py"] or out["js"]
+    out["description"] = _description(code)
+    out["params"] = recipe_params(code)
     return out
 
 

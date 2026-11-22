@@ -309,10 +309,13 @@ async def gee_delete_asset(asset_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def gee_list_recipes(name: str = "") -> dict[str, Any]:
-    """Lista el código GEE guardado (JS y Python; solo código, nunca resultados) para reutilizarlo sin
-    programar de nuevo. Con `name` devuelve el código. Para volver a ejecutarlo no lo reenvíes:
-    gee_run_code(script_id=<name>, params=...) o, si deja su resultado en EXPORT, gee_export/gee_preview(script_id).
+async def gee_list_recipes(name: str = "", query: str = "") -> dict[str, Any]:
+    """Recetas GEE para reutilizar sin programar: las de FABRICA (gee_index_composite, gee_rgb_composite,
+    gee_water_mask, gee_annual_series: compuestos de indice o RGB, agua y series anuales para cualquier coleccion
+    optica) y el codigo guardado del usuario (JS y Python; solo codigo, nunca resultados). `query` filtra por nombre
+    o descripcion. Con `name` devuelve su codigo y sus `params` (nombre, tipo, valor por defecto). Para usarla no
+    reenvies el codigo: gee_preview/gee_export(script_id=<name>, params={...}, region=...) o
+    gee_run_code(script_id=<name>, params=...). Las de fabrica no se editan.
     """
     if name:
         try:
@@ -320,8 +323,8 @@ async def gee_list_recipes(name: str = "") -> dict[str, Any]:
         except ValueError as exc:
             return {"error": str(exc)}
     return {
-        "recipes": gee_recipes.list_recipes(),
-        "folder": str(gee_recipes.recipes_dir()),
+        "recipes": gee_recipes.list_recipes(query),
+        "folder": str(gee_recipes.scripts_dir()),
     }
 
 

@@ -336,6 +336,7 @@ Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **
 - **Máscara de nubes de cualquier sensor** con la banda de calidad de la colección, o Cloud Score+ en Sentinel-2; si una colección no tiene máscara, el resultado lo avisa.
 - **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) en cualquier colección óptica: las bandas se eligen por longitud de onda.
 - **Código del LLM** (`gee_run_code`) con helpers `gee.*` para cualquier análisis: compuestos, umbrales, SAR, clasificación, vectorizado y áreas.
+- **Recetas de fábrica** listas para cualquier colección óptica, sin escribir código: compuesto de índice (`gee_index_composite`), compuesto RGB o falso color (`gee_rgb_composite`), superficie de agua en ráster o polígonos con su área (`gee_water_mask`) y serie anual de un índice, una banda por año (`gee_annual_series`). Se usan con `gee_preview`/`gee_export` (`script_id` + `params`) y como cajas en el editor de workflows.
 - **Exportar en cualquier formato** (`gee_export`): imagen (tif, COG, npy, TFRecord) o tabla (GeoJSON, CSV, KML/KMZ, shapefile, GeoPackage) al workspace, a Drive, a Cloud Storage o como asset; si no cabe en la descarga directa, sigue por Drive.
 - **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999`, nunca ceros falsos.
 - **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
@@ -621,8 +622,8 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
   },
   "steps": [
     {"id": "ndvi", "tool": "gee_export", "server": "gee", "timeout_min": 30,
-     "arguments": {"script_id": "gee_run_ndvi_mediana", "region": "${inputs.aoi}",
-                   "params": {"date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
+     "arguments": {"script_id": "gee_index_composite", "region": "${inputs.aoi}",
+                   "params": {"index": "ndvi", "date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
                               "max_cloud": "${inputs.max_cloud_cover}"},
                    "name": "ndvi_agosto", "destination": "local", "scale": 10, "crs": "workspace"}},
     {"id": "load", "tool": "rustgis_run_command", "server": "rustgis",
@@ -649,7 +650,7 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
 
 Cómo se lee:
 
-- **`ndvi`**: `gee_export` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)) vuelve a ejecutar el script guardado `gee_run_ndvi_mediana` (el compuesto de NDVI que escribió el LLM con `gee_run_code`, con el resultado en la variable `EXPORT`) cambiando solo sus `params`, y descarga el GeoTIFF a `outputs/gee/`; la respuesta trae su ruta en `output_path`.
+- **`ndvi`**: `gee_export` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)) ejecuta la receta de fábrica `gee_index_composite` (compuesto sin nubes de un índice, mediana del periodo) con estos `params` y descarga el GeoTIFF a `outputs/gee/`; la respuesta trae su ruta en `output_path`. En el editor de workflows la receta se elige de una lista en la caja `gee_export` y sus parámetros aparecen como formulario.
 - **`load`**: en RustGIS las herramientas reciben **capas por nombre**, así que primero se carga el archivo; la capa nueva viene en `layersAdded`.
 - **`classes`** y **`vectorize`**: cada paso usa la capa que creó el anterior (`${steps.<id>.layersAdded.0}`). Se clasifica antes porque vectorizar un NDVI continuo daría un polígono por píxel.
 - **`export`**: guarda los polígonos en el workspace; sin la ventana de RustGIS abierta, la capa solo vive en memoria.

@@ -901,7 +901,7 @@ Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena
 
 ### `gee_preview`
 
-Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del área de una imagen de GEE, para aprobar el resultado antes de exportarlo. Qué pintar: `source` (id de una imagen del catálogo o asset propio) o `script_id` (script Python guardado de `gee_run_code` que deja la imagen en `variable`). Sin `vis`, se pinta un RGB si la imagen tiene red/green/blue (o la primera banda, con paleta si es un índice) estirado entre los percentiles 2 y 98.
+Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del área de una imagen de GEE, para aprobar el resultado antes de exportarlo. Qué pintar: `source` (id de una imagen del catálogo o asset propio) o `script_id` (receta de fábrica o script Python guardado de `gee_run_code` que deja la imagen en `variable`). Sin `vis`, se pinta un RGB si la imagen tiene red/green/blue (o la primera banda, con paleta si es un índice) estirado entre los percentiles 2 y 98.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -921,7 +921,7 @@ Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del ár
 
 ### `gee_export`
 
-Exporta un resultado de Earth Engine (imagen o tabla) al workspace, a Google Drive, a Cloud Storage o como asset. Qué exportar: `source` (id de una imagen o tabla del catálogo o asset propio) o `script_id` (script Python guardado de `gee_run_code` que deja el resultado en `variable`; `params` cambia zona, fechas o umbrales sin reescribirlo). Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. `auto` descarga si cabe y si no exporta a Drive.
+Exporta un resultado de Earth Engine (imagen o tabla) al workspace, a Google Drive, a Cloud Storage o como asset. Qué exportar: `source` (id de una imagen o tabla del catálogo o asset propio) o `script_id` (una receta de fábrica —`gee_index_composite`, `gee_rgb_composite`, `gee_water_mask`, `gee_annual_series`— o un script Python guardado de `gee_run_code` que deja el resultado en `variable`; `params` cambia fechas, índices o umbrales sin reescribirlo; en el editor la receta se elige de una lista y sus parámetros salen como formulario). Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. `auto` descarga si cabe y si no exporta a Drive.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
