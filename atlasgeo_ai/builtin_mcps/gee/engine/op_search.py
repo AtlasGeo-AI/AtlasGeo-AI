@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, imagery
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_dates, _check_orbit, _clamp_limit
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
@@ -55,7 +55,7 @@ def _search_impl(
         return {"error": f"cloud_scope='aoi' necesita una banda de calidad de nubes y {card['id']} no la tiene."}
     cloud_prop = card.get("cloud_property")
     try:
-        geom = imagery._geom(ee, r["geometry"])
+        geom = dataset.geometry(ee, r["geometry"])
         by_aoi = scope == "aoi"
         # 'aoi': el filtro por nubes de la escena entera se omite y se filtra por las nubes sobre el AOI.
         col = dataset.collection(ee, card, geom, date_start, date_end, None if by_aoi else max_cloud_cover, orbit_pass)

@@ -308,8 +308,6 @@
     Object.keys(S.nodes).filter(k => k !== String(nid) && !descendants.has(k)).forEach(k => {
       const step = S.nodes[k];
       const fields = [...fieldsOf(step)];
-      // El catálogo puede estar desconectado o venir de una caché antigua.
-      if (step.tool === 'gee_composite') fields.push('output_path');
       fields.filter(field => /(path|gpkg|file|paths|valid_items|invalid_items)$/i.test(field.split('.').pop()))
         .forEach(field => {
           const ref = '${steps.' + step.id + '.' + field + '}';

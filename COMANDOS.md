@@ -771,12 +771,15 @@ Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasG
 | `atlasgeo gee logout` | Borra el token local (no toca tu cuenta de Google) |
 | `atlasgeo gee install-js` | Instala el cliente JavaScript (`@google/earthengine`) para las recetas en JS; requiere Node |
 
-En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, «Procesar en GEE»). Si pulsas procesar sin sesión,
-se abre la página de Google. La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con filtro
-por nombre); «Vista previa» muestra el resultado en un mapa **antes** de descargar, con estadísticas y el código (JavaScript del Code Editor
-y Python), y cada análisis queda como receta en `~/.atlasgeo/gee/recipes`. Herramientas del LLM: `gee_status`, `gee_search`,
-`gee_preview`, `gee_composite`, `gee_timeseries`, `gee_script`, `gee_list_recipes`, `gee_task_status`, `gee_download_export`
-(baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba recorte, nodata y CRS de un GeoTIFF).
+En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, área de interés, assets, editor de scripts y
+exportaciones). La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con
+filtro por nombre). El código que escribe el LLM queda guardado en `~/.atlasgeo/generated_scripts/gee/` y se vuelve a
+ejecutar cambiando solo sus parámetros. Herramientas del LLM: `gee_status`, `gee_catalog` (busca en todo el catálogo de
+GEE y da la ficha de cada colección), `gee_search`, `gee_run_code` (con los helpers `gee.*`: colección, máscara de
+nubes, índices y exportación), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
+workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…), `gee_timeseries`, `gee_list_recipes`,
+`gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
+un GeoTIFF o un vector).
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

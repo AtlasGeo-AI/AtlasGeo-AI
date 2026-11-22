@@ -544,9 +544,9 @@ async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
 
 
 _GEE_TEMPLATE_HINT = (
-    "Los analisis de Earth Engine se ejecutan con sus tools, no con el script: gee_composite (descarga el "
-    "indice o el RGB recortado al AOI), gee_timeseries (serie por fecha) o gee_preview (verlo en el mapa); "
-    "elige la escena con gee_search"
+    "Los analisis de Earth Engine se ejecutan con sus tools, no con run_generated_script: gee_run_code(script_id, "
+    "params) vuelve a correr el script guardado; si deja la imagen en EXPORT, gee_preview la muestra en el mapa y "
+    "gee_export la descarga; gee_timeseries da la serie por fecha"
 )
 
 
@@ -584,7 +584,7 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
             entry["run_with"] = f"gee_run_code(script_id='{e['script_id']}')  (JS o Python, sin reenviar el codigo)"
         elif _is_gee_template(e):  # plantilla para el Code Editor: la forma de ejecutarlo es la tool de GEE
             entry["reference_only"] = True
-            entry["run_with"] = "gee_composite | gee_timeseries | gee_preview (no run_generated_script)"
+            entry["run_with"] = "gee_run_code(script_id) | gee_preview | gee_export (no run_generated_script)"
         rows.setdefault(e["server"], []).append((score, entry))
     for srv in sorted(rows):
         items = sorted(rows[srv], key=lambda r: -r[0])

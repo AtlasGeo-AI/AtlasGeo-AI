@@ -329,13 +329,15 @@ Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **
 
 **Qué puede hacer**
 
-- **Filtrar imágenes** por zona, fechas y nubes, y elegir la mejor escena (o unir los tiles de una misma fecha si tu área cae entre dos).
-- **Recortar al área de interés (AOI) dentro de GEE**, antes de procesar: no hace falta volver a recortar en QGIS, ArcGIS Pro ni ENVI.
+- **Todo el catálogo de GEE** (más de mil colecciones) y tus assets: `gee_catalog` busca la colección y da su ficha (bandas, escala, banda de calidad), así el código no adivina ids ni bandas.
+- **Filtrar imágenes** de cualquier colección por zona, fechas y nubes (`gee_search`), midiendo las nubes de la escena o solo sobre tu área.
+- **Recortar al área de interés (AOI) dentro de GEE**, antes de procesar: no hace falta volver a recortar fuera.
 - **Reproyectar según tu workspace:** WGS84, el EPSG UTM de tu workspace (para medir áreas y distancias) o el EPSG que indiques.
-- **Varios sensores:** Sentinel-2, Landsat 8/9, Sentinel-1 (radar), MODIS, y **cualquier imagen o colección del catálogo de GEE** (o tuya) con `asset:<id>`.
-- **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) o bandas a elegir; RGB en 8 bits.
-- **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999` en índices y `0` en RGB, nunca ceros falsos.
-- **Código propio** (`gee_run_code`) para lo que no cubren las herramientas estándar: umbrales, SAR, clasificación, vectorizado y áreas.
+- **Máscara de nubes de cualquier sensor** con la banda de calidad de la colección, o Cloud Score+ en Sentinel-2; si una colección no tiene máscara, el resultado lo avisa.
+- **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) en cualquier colección óptica: las bandas se eligen por longitud de onda.
+- **Código del LLM** (`gee_run_code`) con helpers `gee.*` para cualquier análisis: compuestos, umbrales, SAR, clasificación, vectorizado y áreas.
+- **Exportar en cualquier formato** (`gee_export`): imagen (tif, COG, npy, TFRecord) o tabla (GeoJSON, CSV, KML/KMZ, shapefile, GeoPackage) al workspace, a Drive, a Cloud Storage o como asset; si no cabe en la descarga directa, sigue por Drive.
+- **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999`, nunca ceros falsos.
 - **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
 - **Solo resultados:** GEE no tiene capas temporales, así que se descarga únicamente el producto final (`.tif` y/o vector) a `<workspace>/outputs/gee/`.
 
@@ -365,7 +367,7 @@ La **API de Python** (`earthengine-api`) viene instalada por defecto y es la que
 
 Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesión de Earth Engine; AtlasGeo solo escribe en su carpeta `atlasgeo/` y no toca el resto del repo.
 
-**Herramientas:** `gee_status` · `gee_search` · `gee_preview` · `gee_composite` · `gee_timeseries` · `gee_run_code` · `gee_validate_output` · `gee_script` / `gee_list_recipes` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
+**Herramientas:** `gee_status` · `gee_catalog` · `gee_search` · `gee_run_code` · `gee_preview` · `gee_export` · `gee_timeseries` · `gee_validate_output` · `gee_list_recipes` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
 
 > **A tener en cuenta:** `gee_timeseries` promedia los tiles de un mismo día y usa una resolución más gruesa por defecto (10× la nativa); revisa los valores atípicos, pueden ser nubes que la máscara no atrapó.
 
@@ -618,11 +620,11 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
     "vector_name":     {"type": "string",  "default": "ndvi_agosto_clases"}
   },
   "steps": [
-    {"id": "ndvi", "tool": "gee_composite", "server": "gee", "timeout_min": 30,
-     "arguments": {"sensor": "sentinel2", "index": "ndvi", "region": "${inputs.aoi}",
-                   "date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
-                   "max_cloud_cover": "${inputs.max_cloud_cover}", "mask_clouds": true,
-                   "reducer": "median", "scale": 10, "crs": "workspace"}},
+    {"id": "ndvi", "tool": "gee_export", "server": "gee", "timeout_min": 30,
+     "arguments": {"script_id": "gee_run_ndvi_mediana", "region": "${inputs.aoi}",
+                   "params": {"date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
+                              "max_cloud": "${inputs.max_cloud_cover}"},
+                   "name": "ndvi_agosto", "destination": "local", "scale": 10, "crs": "workspace"}},
     {"id": "load", "tool": "rustgis_run_command", "server": "rustgis",
      "arguments": {"command": "layer.addData",
                    "params": {"path": "${steps.ndvi.output_path}", "name": "ndvi_agosto"}}},
@@ -647,7 +649,7 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
 
 Cómo se lee:
 
-- **`ndvi`**: los parámetros de `arguments` son los de `gee_composite` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)). Sin `output_path`, el GeoTIFF queda en `outputs/gee/` y la respuesta trae su ruta en `output_path`.
+- **`ndvi`**: `gee_export` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)) vuelve a ejecutar el script guardado `gee_run_ndvi_mediana` (el compuesto de NDVI que escribió el LLM con `gee_run_code`, con el resultado en la variable `EXPORT`) cambiando solo sus `params`, y descarga el GeoTIFF a `outputs/gee/`; la respuesta trae su ruta en `output_path`.
 - **`load`**: en RustGIS las herramientas reciben **capas por nombre**, así que primero se carga el archivo; la capa nueva viene en `layersAdded`.
 - **`classes`** y **`vectorize`**: cada paso usa la capa que creó el anterior (`${steps.<id>.layersAdded.0}`). Se clasifica antes porque vectorizar un NDVI continuo daría un polígono por píxel.
 - **`export`**: guarda los polígonos en el workspace; sin la ventana de RustGIS abierta, la capa solo vive en memoria.

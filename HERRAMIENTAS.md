@@ -875,37 +875,7 @@ Cuenta y lista las escenas disponibles (fecha y % de nubes) de cualquier colecci
 | `orbit_pass` | string |  | `""` |
 | `cloud_scope` | string |  | `"auto"` |
 
-**Devuelve:** `scenes` (lista; cada escena con su `id`), `count`. Enlace a `gee_composite(scene_ids)`: `${steps.<id>.scenes.0.id}`
-
-### `gee_composite`
-
-Compone en los servidores de Google un mosaico sin nubes del periodo (mediana por defecto) y descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
-
-| Parámetro | Tipo | Obligatorio | Por defecto |
-|---|---|---|---|
-| `bbox` | array de number |  | `null` |
-| `date_start` | string |  | `""` |
-| `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
-| `index` | string |  | `""` |
-| `bands` | array de string |  | `null` |
-| `reducer` | string |  | `"median"` |
-| `max_cloud_cover` | number |  | `30.0` |
-| `mask_clouds` | boolean |  | `true` |
-| `scale` | number |  | `0.0` |
-| `output_path` | string |  | `""` |
-| `to_drive` | boolean |  | `false` |
-| `drive_folder` | string |  | `""` |
-| `region` | string |  | `""` |
-| `region_filter` | string |  | `""` |
-| `orbit_pass` | string |  | `""` |
-| `scene_ids` | array de string |  | `null` |
-| `best_scene` | boolean |  | `false` |
-| `workspace` | string |  | `""` |
-| `crs` | string |  | `""` |
-| `as_uint8` | boolean |  | `false` |
-
-**Devuelve:** `status`, `output_path` (GeoTIFF en `<workspace>/outputs/gee/` si no pasaste `output_path`; si Google entrega varios archivos: `output_dir` y `files`), `scenes_used`, `crs`, `scale_m`, `nodata`, `region.area_km2`. Con `to_drive=true`: `task_id`. Enlace: `${steps.<id>.output_path}`
+**Devuelve:** `scenes` (lista; cada escena con su `id`), `count`. Enlace a `params` de un script (p. ej. `scene_id`): `${steps.<id>.scenes.0.id}`
 
 ### `gee_timeseries`
 
@@ -931,27 +901,23 @@ Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena
 
 ### `gee_preview`
 
-Vista previa SIN descargar: el resultado se ve como capa de mapa (teselas de Google) en la pestaña «Google Earth Engine» de la WebUI, con estadísticas del área y el código equivalente. Devuelve `tile_url`, `stats` (media/mín/máx), `js` (Code Editor) y…
+Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del área de una imagen de GEE, para aprobar el resultado antes de exportarlo. Qué pintar: `source` (id de una imagen del catálogo o asset propio) o `script_id` (script Python guardado de `gee_run_code` que deja la imagen en `variable`). Sin `vis`, se pinta un RGB si la imagen tiene red/green/blue (o la primera banda, con paleta si es un índice) estirado entre los percentiles 2 y 98.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
-| `bbox` | array de number |  | `null` |
-| `date_start` | string |  | `""` |
-| `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
-| `index` | string |  | `""` |
+| `source` | string |  | `""` |
+| `script_id` | string |  | `""` |
+| `variable` | string |  | `"EXPORT"` |
+| `params` | object |  | `null` |
 | `bands` | array de string |  | `null` |
-| `reducer` | string |  | `"median"` |
-| `max_cloud_cover` | number |  | `30.0` |
-| `mask_clouds` | boolean |  | `true` |
+| `vis` | object |  | `null` |
 | `scale` | number |  | `0.0` |
+| `bbox` | array de number |  | `null` |
 | `region` | string |  | `""` |
 | `region_filter` | string |  | `""` |
-| `orbit_pass` | string |  | `""` |
-| `scene_ids` | array de string |  | `null` |
-| `best_scene` | boolean |  | `false` |
+| `workspace` | string |  | `""` |
 
-**Devuelve:** `tile_url` (mapa para ver), `stats`, `bounds`, `scenes_used`
+**Devuelve:** `tile_url` (mapa para ver), `vis`, `stats` (media, mín, máx, p2, p98), `bounds`
 
 ### `gee_export`
 

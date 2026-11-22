@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, sources, transfer  # noqa: E402
 from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
 from atlasgeo_ai.tools import gee_exports  # noqa: E402
 
@@ -198,7 +198,7 @@ def tool(tmp_path, monkeypatch):
     FakeEE.started, FakeEE.last_download, FakeEE.existing_assets = [], {}, set()
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (FakeEE, None))
     monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
-    monkeypatch.setattr(op_export.imagery, "_geom", lambda ee, g: Geometry())
+    monkeypatch.setattr(op_export.dataset, "geometry", lambda ee, g: Geometry())
     monkeypatch.setattr(transfer, "_finalize_tif", lambda *a, **k: True)
     return tmp_path
 
@@ -220,20 +220,20 @@ def test_tool_exporta_una_imagen_del_catalogo(tool, monkeypatch):
 
 
 def test_tool_exporta_la_variable_de_un_script(tool, monkeypatch):
-    monkeypatch.setattr(op_export.gee_recipes, "load_saved_code", lambda sid: {"lang": "py"})
+    monkeypatch.setattr(sources.gee_recipes, "load_saved_code", lambda sid: {"lang": "py"})
     seen = {}
 
     def run(code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, capture=()):
         seen.update(params=params, capture=capture)
         return {"captured": {"EXPORT": FeatureCollection()}, "warnings": ["aviso"]}
 
-    monkeypatch.setattr(op_export, "_run_code_impl", run)
+    monkeypatch.setattr(sources, "_run_code_impl", run)
     out = _call(script_id="gee_run_ndvi", params={"date_start": "2024-01-01"}, destination="drive", fmt="csv")
     assert out["status"] == "exportando" and out["warnings"] == ["aviso"]
     assert seen == {"params": {"date_start": "2024-01-01"}, "capture": ("EXPORT",)}
-    monkeypatch.setattr(op_export, "_run_code_impl", lambda *a, **k: {"captured": {}})
+    monkeypatch.setattr(sources, "_run_code_impl", lambda *a, **k: {"captured": {}})
     assert "no dejo la variable" in _call(script_id="gee_run_ndvi")["error"]
-    monkeypatch.setattr(op_export.gee_recipes, "load_saved_code", lambda sid: {"lang": "js"})
+    monkeypatch.setattr(sources.gee_recipes, "load_saved_code", lambda sid: {"lang": "js"})
     assert "JavaScript" in _call(script_id="gee_run_ndvi")["error"]
 
 
@@ -274,3 +274,103 @@ def test_valida_csv_de_gee_sin_geometria(tmp_path):
     res = op_validate._validate_impl(str(path))
     assert res["features"] == 1 and res["columns"] == ["system:index", "area"]
     assert "no traen geometria" in " ".join(res["issues"]) and not res["ok"]
+
+
+def test_finish_image_float32_rellena_con_nodata():
+    from unittest.mock import MagicMock
+
+    comp = MagicMock()
+    img, nodata = transfer._finish_image(comp)
+    comp.toFloat.return_value.unmask.assert_called_once_with(-9999.0, False)    # tambien fuera del AOI recortado
+    assert nodata == -9999.0 and img is comp.toFloat.return_value.unmask.return_value
+
+
+def test_sin_workspace_no_se_exporta_nada(tool, monkeypatch):
+    monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: None)
+    assert "workspace" in _call(source=sf.SRTM_ID, scale=30)["error"]
+
+
+# ----------------------------- gee_preview -----------------------------
+
+
+class _PreviewImage(Image):
+    bands: list[str] = []
+    stats: dict = {}
+    styles: list[dict] = []
+
+    def clip(self, geom):
+        return self
+
+    def select(self, bands):
+        return self
+
+    def bandNames(self):
+        return SimpleNamespace(getInfo=lambda: list(_PreviewImage.bands))
+
+    def reduceRegion(self, **kw):
+        return SimpleNamespace(getInfo=lambda: dict(_PreviewImage.stats))
+
+    def getMapId(self, style):
+        _PreviewImage.styles.append(style)
+        return {"tile_fetcher": SimpleNamespace(url_format="https://tiles.test/{z}/{x}/{y}")}
+
+
+class _PreviewEE(FakeEE):
+    Image = _PreviewImage
+
+    class Reducer:
+        @staticmethod
+        def mean():
+            return SimpleNamespace(combine=lambda *a, **k: SimpleNamespace(combine=lambda *a, **k: "reducer"))
+
+        @staticmethod
+        def minMax():
+            return "minmax"
+
+        @staticmethod
+        def percentile(p):
+            return "pct"
+
+
+@pytest.fixture()
+def preview(tmp_path, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.gee.engine import dataset
+
+    _PreviewImage.styles = []
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (_PreviewEE, None))
+    monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
+    monkeypatch.setattr(dataset, "geometry", lambda ee, g: Geometry())
+
+
+def _preview(**kw):
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_preview
+
+    base = dict(source=sf.SRTM_ID, script_id="", variable="EXPORT", params=None, bands=None, vis=None, scale=0,
+                bbox=[-75.1, -10.1, -74.9, -9.9], region="", region_filter="", workspace="")
+    return op_preview._preview_impl(**{**base, **kw})
+
+
+def test_preview_indice_con_paleta_y_estiramiento(preview):
+    _PreviewImage.bands = ["ndvi"]
+    _PreviewImage.stats = {"ndvi_mean": 0.5, "ndvi_min": -0.1, "ndvi_max": 0.9, "ndvi_p2": 0.05, "ndvi_p98": 0.82}
+    out = _preview()
+    style = _PreviewImage.styles[-1]
+    assert out["status"] == "ok" and out["tile_url"].startswith("https://tiles.test")
+    assert (style["min"], style["max"], style["bands"]) == (0.05, 0.82, ["ndvi"]) and "palette" in style
+    assert out["stats"]["mean"] == 0.5 and out["scale_m"] >= 10
+
+
+def test_preview_rgb_automatico_y_vis_del_usuario(preview):
+    _PreviewImage.bands = ["blue", "green", "red", "nir"]
+    _PreviewImage.stats = {}
+    _preview(vis={"min": 0, "max": 0.3})
+    assert _PreviewImage.styles[-1] == {"bands": ["red", "green", "blue"], "min": 0, "max": 0.3}
+
+
+def test_preview_errores(preview):
+    _PreviewImage.bands = ["elevation"]
+    _PreviewImage.stats = {}
+    assert "no tiene datos" in _preview()["error"]
+    assert "no tiene las bandas" in _preview(bands=["nir"])["error"]
+    assert "1 banda" in _preview(bands=["elevation", "elevation"])["error"]
+    assert "region" in _preview(bbox=None)["error"].lower() or "bbox" in _preview(bbox=None)["error"].lower()

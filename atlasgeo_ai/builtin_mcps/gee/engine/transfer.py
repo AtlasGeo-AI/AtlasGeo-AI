@@ -12,25 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import settings
-from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _safe_name
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
-from atlasgeo_ai.builtin_mcps.gee.engine.settings import BYTE_REFLECTANCE_MAX, DOWNLOAD_ATTEMPTS, DOWNLOAD_DEADLINE_S, NODATA, NODATA_BYTE, RETRY_HTTP
-
-
-def _default_output(
-    sensor: str,
-    what: str,
-    date_start: str,
-    date_end: str,
-    folder: Path,
-    scene_tag: str = "",
-) -> str:
-    """Sin `output_path`: siempre `<workspace>/outputs/gee/`. Los resultados nunca van al perfil del usuario.
-    Una sola escena se nombra por su fecha (+ tile), no por el periodo en el que se buscó."""
-    when = scene_tag or f"{date_start[:10]}_{date_end[:10]}"
-    return str(
-        folder / "outputs" / "gee" / f"{_safe_name(sensor)}_{_safe_name(what)}_{_safe_name(when)}.tif"
-    )
+from atlasgeo_ai.builtin_mcps.gee.engine.settings import DOWNLOAD_ATTEMPTS, DOWNLOAD_DEADLINE_S, NODATA, RETRY_HTTP
 
 
 def _fetch(
@@ -165,16 +148,10 @@ def _resolve_crs(crs: str, bbox: list[float], workspace_name: str = "") -> tuple
     return "", None, "crs debe ser 'EPSG:<codigo>' (p. ej. EPSG:32718), 'workspace' (el EPSG del workspace) o vacio (WGS84)."
 
 
-def _finish_image(comp: Any, fill: bool, as_uint8: bool) -> tuple[Any, float | None]:
+def _finish_image(comp: Any) -> tuple[Any, float]:
     """Imagen lista para descargar/exportar y su nodata. Siempre float32 (con float64 un RGB pesaba el doble);
     los pixeles enmascarados -fuera del AOI y nubes- se rellenan con `sameFootprint=False`, porque con el valor por
-    defecto el exterior de una imagen recortada seguia enmascarado y GEE lo escribia como 0 sin etiqueta.
-    `as_uint8`: reflectancia 0-0.3 -> 1-255 (0 = nodata)."""
-    if not fill:
-        return comp, None
-    if as_uint8:
-        img = comp.unitScale(0, BYTE_REFLECTANCE_MAX).clamp(0, 1).multiply(254).add(1).round().toByte()
-        return img.unmask(NODATA_BYTE, False), float(NODATA_BYTE)
+    defecto el exterior de una imagen recortada seguia enmascarado y GEE lo escribia como 0 sin etiqueta."""
     return comp.toFloat().unmask(NODATA, False), NODATA
 
 

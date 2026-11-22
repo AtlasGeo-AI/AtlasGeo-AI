@@ -79,20 +79,23 @@ existente sin confirmación.
      `gee_validate_output` valida también vectores (elementos, CRS, geometrías inválidas, % fuera del AOI).
    - Tests: `test_gee_export.py` (ee simulado) y `test_gee_js_helpers.py` (el runner real en Node con un
      módulo de Earth Engine simulado).
-3. **Quitar composite, script y PRESETS**
-   - Borrar `op_composite.py`, `op_script.py` y lo que quede sin uso en `imagery.py`.
-   - `gee_preview` sobre `script_id` + `params`.
-   - Gateway: `router.py`, `local_tools.py`, `server.py`, `capabilities.py` (enrutar "componer / índice en GEE" a
-     `gee_run_code` + receta).
-   - Workflows: `recipe_data.py` (`CRS_ARGS`), `tool_outputs.py`, `workflow_editor.js`. Las recetas `.atlas.json`
-     que usen `gee_composite` se marcan como inválidas con un mensaje que indica la receta de reemplazo.
-   - Skill `procesamiento_en_la_nube_gee.md`, agente `atlas-teledeteccion`, `COMANDOS.md`, `HERRAMIENTAS.md`,
-     `README.md` y tests.
+3. **Quitar composite, script y PRESETS** — hecho
+   - Borrados `op_composite.py`, `op_script.py` e `imagery.py`; de `gee_recipes.py` salen `PRESETS`, el generador de
+     código JS/Python (`to_js`, `to_py`) y las recetas de composite. `dataset.geometry` reemplaza a `imagery._geom`.
+   - `engine/sources.py`: el origen común de `gee_export` y `gee_preview` (`source` = id, o `script_id` + `variable`).
+   - `gee_preview(source | script_id, params, bands, vis)`: RGB automático si hay bandas de rol, paleta en índices,
+     estiramiento p2-p98 y estadísticas del AOI.
+   - Gateway y workflows: `find_tool_for_task` enruta "componer / índice en GEE" a `gee_run_code`; `CRS_ARGS` pasa a
+     `gee_export`; una receta `.atlas.json` con `gee_composite` o `gee_script` se marca con su reemplazo
+     (`recipes.REMOVED_TOOLS`).
+   - Se pierde la composición automática de tiles de la misma fecha cuando una escena no cubría el AOI (era parte de
+     composite); en un script se hace con un `.mosaic()` de las escenas de ese día.
+   - Skill v2.0 (sincronizada al cerebro BASE), `COMANDOS.md`, `HERRAMIENTAS.md`, `README.md` y tests.
 4. **Recetas de fábrica** de `gee_run_code`, parametrizadas por colección, fechas, AOI e índice: compuesto de índice,
    compuesto RGB, máscara de agua y serie anual. Quedan en el catálogo de workflows como cajas de GEE.
 
 ## Pendientes por decidir
 
 - Si `gee_mask_clouds` como tool devuelve una imagen exportable o solo se usa dentro de los scripts (por ahora
-  existe solo como helper `gee.mask_clouds`).
+  existe solo como helper `gee.mask_clouds`). Decidido: queda como helper.
 - Si se mantiene el video MP4 en la primera versión.

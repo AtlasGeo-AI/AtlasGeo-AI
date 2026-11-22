@@ -58,6 +58,12 @@ FORBIDDEN_TOOLS = frozenset({
     "delete_file", "delete_dataset", "remove_layer", "remove_task", "gee_delete_asset", "cancel_job", "cancel_task",
     "close_arcgis_pro", "metashape_close_session", "envi_close_session",
 })
+# Tools que ya no existen -> que usar en su lugar (una receta vieja se marca con el reemplazo, no con "desconocida").
+REMOVED_TOOLS = {
+    "gee_composite": "gee_export con script_id de un script de gee_run_code que deje la imagen en EXPORT "
+                     "(o source=<id> para una imagen del catalogo)",
+    "gee_script": "gee_run_code (guarda el codigo) y gee_list_recipes (lo lista)",
+}
 # Caja Script: Python o JavaScript en el sandbox de AtlasGeo (escrito en la caja o en un archivo .py/.js).
 SCRIPT_LANGUAGES = ("py", "js")
 SCRIPT_MAX_CHARS = 200_000
@@ -399,6 +405,8 @@ def check(recipe: dict[str, Any]) -> list[str]:
             problems.append(f"{where}: bloque de control desconocido.")
         if not control and (not isinstance(tool, str) or not tool.strip()):
             problems.append(f"{where}: 'tool' obligatorio (nombre de la tool del gateway).")
+        elif not control and tool in REMOVED_TOOLS:
+            problems.append(f"{where}: la tool '{tool}' ya no existe; usa {REMOVED_TOOLS[tool]}.")
         elif not control and tool in FORBIDDEN_TOOLS:
             problems.append(f"{where}: la tool '{tool}' no se permite en una receta (codigo libre, borrado o "
                             "cambio de workspace).")

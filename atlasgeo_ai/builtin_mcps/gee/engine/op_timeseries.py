@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, imagery
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_dates, _check_orbit, _clamp_limit, _scale_or
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
@@ -82,7 +82,7 @@ def _timeseries_impl(
         return {"error": err}
     scale = _scale_or(scale, float(card.get("res_m") or DEFAULT_RES_M) * SCALE_FACTOR)
     try:
-        geom = imagery._geom(ee, r["geometry"])
+        geom = dataset.geometry(ee, r["geometry"])
         col = dataset.collection(
             ee, card, geom, date_start, date_end, max_cloud_cover, orbit_pass, require_bands=needed
         )

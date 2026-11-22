@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, exporter, imagery, regions
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, exporter, regions
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
 from atlasgeo_ai.tools import gee_auth, gee_recipes, gee_runner
 
@@ -110,7 +110,7 @@ def _run_code_impl(
         )
     else:
 
-        aoi = imagery._geom(ee, r["geometry"]) if r else None
+        aoi = dataset.geometry(ee, r["geometry"]) if r else None
         ctx = exporter.ExportContext(ee, out_dir, ws_name, gee_auth.project_id(), aoi, (r or {}).get("bbox"))
         exports: list[dict[str, Any]] = []
 

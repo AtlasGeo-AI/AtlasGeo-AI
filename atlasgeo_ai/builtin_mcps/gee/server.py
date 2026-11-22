@@ -1,12 +1,11 @@
 # ==============================================================================
 # SCRIPT_ID: gee_mcp_server
-# DESCRIPTION: Servidor MCP de Google Earth Engine (GEE). El calculo (composites sin nubes,
-#   indices, series de tiempo) ocurre en los servidores de Google; a la laptop solo llega
-#   el resultado (un GeoTIFF recortado o una tabla). Region por bbox o por poligono de un
-#   archivo del usuario; vista previa en mapa antes de descargar; cada analisis se guarda
-#   como receta reutilizable con su codigo (JavaScript del Code Editor y Python).
+# DESCRIPTION: Servidor MCP de Google Earth Engine (GEE) con acceso a todo el catalogo. El calculo
+#   ocurre en los servidores de Google con codigo del LLM (gee_run_code + helpers `gee.*`) que se
+#   guarda y se reutiliza con `params`; a la laptop solo llega el resultado exportado (gee_export).
+#   Region por bbox o por poligono de un archivo del usuario; vista previa en mapa antes de exportar.
 #   Requiere `earthengine-api`, sesion de Google y un ID de proyecto registrado.
-# INPUTS: {"bbox|region": "WGS84 o archivo de poligonos", "sensor": "str", "date_start/date_end": "ISO 8601"}
+# INPUTS: {"bbox|region": "WGS84 o archivo de poligonos", "collection": "id de GEE", "date_start/date_end": "ISO 8601"}
 # OUTPUTS: {"dict": "ruta del GeoTIFF, estadisticas, serie de tiempo, teselas de vista previa o codigo"}
 # DEPENDENCIES: [earthengine-api, shapely, geopandas]
 # EPSG_TARGET: EPSG:4326 (region de entrada y salida salvo `scale`)
@@ -25,11 +24,9 @@ from mcp.server.fastmcp import FastMCP
 
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.op_assets import _delete_asset_impl, _list_assets_impl, _scripts_remote_impl, _task_status_impl, _upload_asset_impl
-from atlasgeo_ai.builtin_mcps.gee.engine.op_composite import _composite_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_exports import _download_export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_preview import _preview_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import _run_code_impl
-from atlasgeo_ai.builtin_mcps.gee.engine.op_script import _script_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_search import _search_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_timeseries import _timeseries_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_catalog import _catalog_impl
@@ -56,7 +53,7 @@ async def gee_status(workspace: str = "") -> dict[str, Any]:
         "recipes": len(gee_recipes.list_recipes()),
         "script_lang": gee_recipes.script_lang(),  # py | js | both: lo que el usuario quiere conservar
         # lo que el usuario eligio en la WebUI: area dibujada/cargada (`aoi.path` va como `region`,
-        # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `sensor=asset:<id>`)
+        # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `collection` o `source`)
         "ui_context": gee_recipes.load_context(workspace),
     }
 
@@ -112,119 +109,28 @@ async def gee_search(
 
 
 @mcp.tool()
-async def gee_composite(
-    bbox: list[float] | None = None,
-    date_start: str = "",
-    date_end: str = "",
-    sensor: str = "sentinel2",
-    index: str = "",
-    bands: list[str] | None = None,
-    reducer: str = "median",
-    max_cloud_cover: float | None = 30.0,
-    mask_clouds: bool = True,
-    scale: float = 0.0,
-    output_path: str = "",
-    to_drive: bool = False,
-    drive_folder: str = "",
-    region: str = "",
-    region_filter: str = "",
-    orbit_pass: str = "",
-    scene_ids: list[str] | None = None,
-    best_scene: bool = False,
-    workspace: str = "",
-    crs: str = "",
-    as_uint8: bool = False,
-) -> dict[str, Any]:
-    """Compone en los servidores de Google un mosaico sin nubes del periodo (mediana por defecto) y
-    descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
-
-    Para UNA sola imagen: `scene_ids` = los `id` de gee_search (p. ej. un tile concreto) o `best_scene=true`
-    (la de menos nubes del periodo). Si esa escena no cubre todo el AOI, se suman AUTOMATICAMENTE los tiles de la
-    misma fecha que lo completan (la respuesta trae `coverage`: cubierto, tiles agregados y, si falta area,
-    `warning`). Sin `output_path`, el GeoTIFF se guarda en `<workspace>/outputs/gee/` (el de tu sesion; el gateway
-    pasa `workspace` solo); la respuesta trae `workspace` y `output_path`.
-
-    Area: `bbox` (lon/lat WGS84) o `region` = archivo de poligonos (.geojson/.shp/.gpkg/.kml/.zip) y
-    `region_filter` = texto para quedarte con un poligono (p. ej. el nombre del distrito). Si el usuario tiene un
-    AOI, pasa SIEMPRE `region` (no `bbox`): GEE recorta cada escena al AOI antes de procesar y el GeoTIFF ya sale
-    recortado (fuera del poligono y bajo nubes es nodata, no 0), asi que NO lo recortes de nuevo en QGIS/ENVI.
-    `sensor`: sentinel2 | landsat8 | landsat9 | modis-vi | sentinel1 | asset:<id de tu asset>. `index`: ndvi, ndwi,
-    mndwi, ndmi, nbr, savi, evi (opticos); vacío = `bands`. `scale` en metros (0 = nativa). `crs`: vacio = WGS84;
-    'workspace' = el EPSG UTM del workspace (para medir areas/distancias); o 'EPSG:32718'. `as_uint8=true`: RGB
-    de reflectancia en 8 bits (1-255, 0 = nodata; 4 veces menos peso que float32, listo para ver). Descarga
-    directa: limite de Google 48 MiB; si no cabe, te dice que `scale` usar, o `to_drive=true` exporta a tu Google
-    Drive sin ese limite (gee_task_status y luego gee_download_export la baja al workspace). De cada ejecucion se
-    guarda solo su codigo (gee_list_recipes). Para ver el resultado en un mapa ANTES de descargar usa
-    `gee_preview`; para comprobar el GeoTIFF generado, `gee_validate_output`. `orbit_pass` (solo sentinel1):
-    ASCENDING | DESCENDING.
-    """
-    return await asyncio.to_thread(
-        _composite_impl,
-        bbox,
-        date_start,
-        date_end,
-        sensor,
-        index,
-        bands,
-        reducer,
-        max_cloud_cover,
-        mask_clouds,
-        scale,
-        output_path,
-        to_drive,
-        drive_folder,
-        region,
-        region_filter,
-        orbit_pass,
-        scene_ids,
-        best_scene,
-        workspace,
-        crs,
-        as_uint8,
-    )
-
-
-@mcp.tool()
 async def gee_preview(
-    bbox: list[float] | None = None,
-    date_start: str = "",
-    date_end: str = "",
-    sensor: str = "sentinel2",
-    index: str = "",
+    source: str = "",
+    script_id: str = "",
+    variable: str = "EXPORT",
+    params: dict[str, Any] | None = None,
     bands: list[str] | None = None,
-    reducer: str = "median",
-    max_cloud_cover: float | None = 30.0,
-    mask_clouds: bool = True,
+    vis: dict[str, Any] | None = None,
     scale: float = 0.0,
+    bbox: list[float] | None = None,
     region: str = "",
     region_filter: str = "",
-    orbit_pass: str = "",
-    scene_ids: list[str] | None = None,
-    best_scene: bool = False,
+    workspace: str = "",
 ) -> dict[str, Any]:
-    """Vista previa SIN descargar: el resultado se ve como capa de mapa (teselas de Google) en la
-    pestaña «Google Earth Engine» de la WebUI, con estadísticas del área y el código equivalente.
-    Devuelve `tile_url`, `stats` (media/mín/máx), `js` (Code Editor) y `python`, y guarda la receta.
-    Úsala antes de `gee_composite`: el usuario aprueba el resultado y luego se descarga. `index` vacío = NDVI
-    en sensores ópticos (y la primera banda en radar/MODIS). `orbit_pass` (solo sentinel1): ASCENDING | DESCENDING.
-    """
+    """Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadisticas del area (media, min, max, p2, p98)
+    de una imagen de GEE, para que el usuario apruebe el resultado antes de exportarlo con gee_export. Que pintar:
+    `source` = id de una imagen (catalogo o asset propio) o `script_id` = script Python guardado de gee_run_code que
+    deja la imagen en `variable` (por defecto EXPORT; `params` va al script). Area obligatoria (`region`/`bbox`).
+    `bands`: 1 banda (con paleta si es un indice) o 3 (RGB); sin `bands`, RGB si la imagen tiene red/green/blue y
+    si no la primera banda. `vis` (opcional) = {bands, min, max, palette}; sin min/max se estira entre p2 y p98.
+    `scale` en metros para las estadisticas (0 = automatico segun el area)."""
     return await asyncio.to_thread(
-        _preview_impl,
-        bbox,
-        date_start,
-        date_end,
-        sensor,
-        index,
-        bands,
-        reducer,
-        max_cloud_cover,
-        mask_clouds,
-        scale,
-        region,
-        region_filter,
-        orbit_pass,
-        scene_ids,
-        best_scene,
+        _preview_impl, source, script_id, variable, params, bands, vis, scale, bbox, region, region_filter, workspace,
     )
 
 
@@ -272,50 +178,6 @@ async def gee_timeseries(
 
 
 @mcp.tool()
-async def gee_script(
-    bbox: list[float] | None = None,
-    date_start: str = "",
-    date_end: str = "",
-    sensor: str = "sentinel2",
-    index: str = "",
-    bands: list[str] | None = None,
-    reducer: str = "median",
-    max_cloud_cover: float | None = 30.0,
-    mask_clouds: bool = True,
-    scale: float = 0.0,
-    region: str = "",
-    region_filter: str = "",
-    lang: str = "",
-    orbit_pass: str = "",
-    scene_ids: list[str] | None = None,
-    best_scene: bool = False,
-) -> dict[str, Any]:
-    """Devuelve el código equivalente del análisis y lo guarda (una sola vez, indexado). `lang`: 'py'
-    (Python con earthengine-api), 'js' (Code Editor de GEE) o 'both'; vacío = la preferencia del usuario
-    (WebUI → GEE → Código). `scene_ids` / `best_scene`: el código usa solo esas escenas (igual que en
-    gee_composite) en vez del periodo completo. No ejecuta nada en Google."""
-    return await asyncio.to_thread(
-        _script_impl,
-        bbox,
-        date_start,
-        date_end,
-        sensor,
-        index,
-        bands,
-        reducer,
-        max_cloud_cover,
-        mask_clouds,
-        scale,
-        region,
-        region_filter,
-        lang,
-        orbit_pass,
-        scene_ids,
-        best_scene,
-    )
-
-
-@mcp.tool()
 async def gee_run_code(
     code: str = "",
     lang: str = "",
@@ -355,12 +217,12 @@ async def gee_run_code(
     destination='auto', format='', scale=..., crs='', region=AOI, drive_folder='', bucket='', asset_id='')` (los
     mismos destinos y formatos que gee_export; en JS sin descarga local). Usalos en vez de escribir a
     mano mascaras, escalas o nombres de banda. JS: `Map`, `print`,
-    `Export.*` (inicia la tarea y devuelve su task_id) y `ui` son adaptados (Map/ui no hacen nada). Usalo
-    solo cuando gee_composite/gee_timeseries no puedan expresar la logica (umbrales, SAR, clases, vectorizado).
-    SOLO RESULTADOS: GEE no tiene capas temporales locales, asi que TODO el proceso (indices, umbral, mascara,
-    reduceToVectors, areas) va dentro de GEE y descargas UNICAMENTE el producto final (download_image del .tif
-    final y/o download_table del vector final). No descargues pasos intermedios ni vectorices en QGIS lo que
-    puedes vectorizar aqui. Vector grande (>5000 elementos): Export.table a Drive en vez de download_table."""
+    `Export.*` (inicia la tarea y devuelve su task_id) y `ui` son adaptados (Map/ui no hacen nada). Es la forma
+    de hacer cualquier analisis (compuestos, indices, umbrales, SAR, clases, vectorizado); para una serie de un
+    indice o banda basta gee_timeseries. Para reutilizarlo desde gee_preview/gee_export (y en workflows), deja el
+    resultado en la variable EXPORT. SOLO RESULTADOS: GEE no tiene capas temporales locales, asi que TODO el
+    proceso (indices, umbral, mascara, reduceToVectors, areas) va dentro de GEE y exportas UNICAMENTE el producto
+    final (gee.export). No descargues pasos intermedios ni vectorices en QGIS lo que puedes vectorizar aqui."""
     return await asyncio.to_thread(
         _run_code_impl, code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, edit, save
     )
@@ -406,8 +268,8 @@ async def gee_export(
 async def gee_list_assets(parent: str = "", limit: int = 200) -> dict[str, Any]:
     """Lista los assets que el usuario tiene en su proyecto/cuenta de Earth Engine (imagenes, colecciones,
     tablas, carpetas). Sin `parent` recorre sus raices (2 niveles); con `parent` (id de una carpeta o
-    coleccion) lista solo ese nivel. Los marcados `usable` se pasan tal cual como `sensor='asset:<id>'`
-    a gee_search/gee_composite/gee_preview. Solo lee metadatos."""
+    coleccion) lista solo ese nivel. Los marcados `usable` se pasan tal cual: `collection=<id>` en gee_search y
+    gee_timeseries, `source=<id>` en gee_preview y gee_export, o dentro de un script. Solo lee metadatos."""
     return await asyncio.to_thread(_list_assets_impl, parent, limit)
 
 
@@ -434,9 +296,8 @@ async def gee_list_code_editor_scripts(repo: str = "", path: str = "") -> dict[s
 async def gee_push_script(path: str = "", code: str = "", repo: str = "", overwrite: bool = False, script_id: str = "") -> dict[str, Any]:
     """Sube UN script JS al Code Editor de Earth Engine del usuario (commit + push a su repositorio git).
     `path` = nombre o `carpeta/nombre.js`; sin carpeta va a `atlasgeo/`. No sobrescribe un script existente
-    salvo `overwrite=true` (pide confirmacion al usuario antes) y nunca toca otros archivos. Para subir el JS
-    que genero gee_script, pasa ese codigo en `code`. Si el script YA esta guardado en AtlasGeo (gee_sentinel1_vv,
-    gee_run_*, ...), pasa solo `script_id` (sin `code`): se lee de disco y `path` queda por defecto igual al id."""
+    salvo `overwrite=true` (pide confirmacion al usuario antes) y nunca toca otros archivos. Si el script YA esta
+    guardado en AtlasGeo (gee_run_*, ...), pasa solo `script_id` (sin `code`): se lee de disco y `path` queda por defecto igual al id."""
     return await asyncio.to_thread(_scripts_remote_impl, "push", path, code, repo, overwrite, script_id)
 
 
@@ -450,8 +311,8 @@ async def gee_delete_asset(asset_id: str) -> dict[str, Any]:
 @mcp.tool()
 async def gee_list_recipes(name: str = "") -> dict[str, Any]:
     """Lista el código GEE guardado (JS y Python; solo código, nunca resultados) para reutilizarlo sin
-    programar de nuevo. Con `name` devuelve el código. Úsalo como base y vuelve a lanzar el cálculo con
-    gee_composite/gee_timeseries pasando los parámetros que contiene.
+    programar de nuevo. Con `name` devuelve el código. Para volver a ejecutarlo no lo reenvíes:
+    gee_run_code(script_id=<name>, params=...) o, si deja su resultado en EXPORT, gee_export/gee_preview(script_id).
     """
     if name:
         try:
@@ -504,8 +365,8 @@ def _preload_native() -> None:
     """Importa en el hilo principal las librerias con extensiones C (numpy/shapely/geopandas/ee).
 
     Con transporte stdio, importarlas por primera vez desde el hilo de `asyncio.to_thread` (lo que hacia
-    `load_region` al recibir un `region=`) dejaba la carga de la DLL colgada para siempre: gee_composite
-    no respondia nunca aunque `gee_status` si. Importadas aqui, las herramientas solo reutilizan el modulo.
+    `load_region` al recibir un `region=`) dejaba la carga de la DLL colgada para siempre: las tools con
+    `region` no respondian nunca aunque `gee_status` si. Importadas aqui, las herramientas solo reutilizan el modulo.
     """
     for mod in (
         "numpy",

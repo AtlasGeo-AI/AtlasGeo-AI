@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_composite, op_exports, op_search, op_validate, regions, settings, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_exports  # noqa: E402
 from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
 import os  # noqa: E402
@@ -28,92 +28,7 @@ import os  # noqa: E402
 T0 = 1_787_000_000_000  # una hora UTC cualquiera (ms)
 
 
-def _box(x0, y0, x1, y1):
-    return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
-
-
-def _fp(sid, geom, cloud=5.0):
-    return {"geometry": geom, "properties": {"id": sid, "t": T0, "cloud": cloud}}
-
-
-REGION = _box(0, 0, 10, 10)
-S2 = {"id": "COPERNICUS/S2_SR_HARMONIZED", "kind": "optical", "cloud_prop": "CLOUDY_PIXEL_PERCENTAGE", "mask": "s2"}
-
-
 # ----------------------------- cobertura -----------------------------
-
-def test_uncovered_pct():
-    assert imagery._uncovered_pct(REGION, [{"geometry": _box(-1, -1, 11, 11)}]) == 0.0
-    assert imagery._uncovered_pct(REGION, [{"geometry": _box(0, 0, 6, 10)}]) == 40.0
-    assert imagery._uncovered_pct(REGION, [{"geometry": _box(0, 0, 6, 10)}, {"geometry": _box(5, 0, 10, 10)}]) == 0.0
-    assert imagery._uncovered_pct(REGION, []) == 100.0
-
-
-def _patch_footprints(monkeypatch, by_call):
-    """_footprints devuelve, en orden: escena base, mismo dia con filtro de nubes, mismo dia sin filtro."""
-    calls = iter(by_call)
-    monkeypatch.setattr(imagery, "_collection", lambda *a, **k: MagicMock())
-    monkeypatch.setattr(imagery, "_footprints", lambda ee, col, prop: next(calls))
-
-
-def test_completa_con_el_tile_de_la_misma_fecha(monkeypatch):
-    base = [_fp("A", _box(0, 0, 6, 10), 6.8)]
-    neighbor = _fp("B", _box(5, 0, 11, 10), 16.9)
-    _patch_footprints(monkeypatch, [base, [base[0], neighbor], [base[0], neighbor]])
-    info: dict = {}
-    ids = imagery._complete_coverage(MagicMock(), S2, MagicMock(), REGION, "2026-08-01", "2026-09-01", 22, "", ["A"], info)
-    assert ids == ["A", "B"]
-    assert info["added_same_day"] == [{"id": "B", "cloud": 16.9}]
-    assert info["covered_pct"] == 100.0 and "warning" not in info
-
-
-def test_tile_de_la_misma_fecha_sobre_el_limite_de_nubes_se_informa(monkeypatch):
-    base = [_fp("A", _box(0, 0, 6, 10), 6.8)]
-    cloudy = _fp("B", _box(5, 0, 11, 10), 40.0)
-    _patch_footprints(monkeypatch, [base, [base[0]], [base[0], cloudy]])  # con filtro de nubes B no entra
-    info: dict = {}
-    ids = imagery._complete_coverage(MagicMock(), S2, MagicMock(), REGION, "2026-08-01", "2026-09-01", 22, "", ["A"], info)
-    assert ids == ["A"]
-    assert info["uncovered_pct"] == 40.0 and info["skipped_cloud"] == [{"id": "B", "cloud": 40.0}]
-    assert "max_cloud_cover" in info["warning"]
-
-
-def test_sin_otro_tile_avisa_que_falta_area(monkeypatch):
-    base = [_fp("A", _box(0, 0, 6, 10))]
-    _patch_footprints(monkeypatch, [base, [base[0]], [base[0]]])
-    info: dict = {}
-    imagery._complete_coverage(MagicMock(), S2, MagicMock(), REGION, "2026-08-01", "2026-09-01", 22, "", ["A"], info)
-    assert info["uncovered_pct"] == 40.0 and "no hay otro tile" in info["warning"]
-
-
-def test_escena_que_ya_cubre_no_agrega_nada(monkeypatch):
-    base = [_fp("A", _box(-1, -1, 11, 11))]
-    _patch_footprints(monkeypatch, [base])
-    info: dict = {}
-    ids = imagery._complete_coverage(MagicMock(), S2, MagicMock(), REGION, "2026-08-01", "2026-09-01", 22, "", ["A"], info)
-    assert ids == ["A"] and info["covered_pct"] == 100.0 and info["added_same_day"] == []
-
-
-def test_varias_escenas_explicitas_solo_informan(monkeypatch):
-    base = [_fp("A", _box(0, 0, 6, 10)), _fp("B", _box(0, 0, 6, 10))]
-    _patch_footprints(monkeypatch, [base])
-    info: dict = {}
-    ids = imagery._complete_coverage(MagicMock(), S2, MagicMock(), REGION, "2026-08-01", "2026-09-01", 22, "", ["A", "B"], info)
-    assert ids == ["A", "B"] and info["uncovered_pct"] == 40.0
-
-
-def test_pin_best_scene_expande_la_mejor(monkeypatch):
-    col = MagicMock()
-    col.aggregate_array.return_value.getInfo.return_value = ["A"]
-    monkeypatch.setattr(imagery, "_collection", lambda *a, **k: col)
-    monkeypatch.setattr(imagery, "_complete_coverage", lambda *a, **k: ["A", "B"])
-    ids, best = imagery._pin_best_scene(MagicMock(), S2, MagicMock(), "2026-08-01", "2026-09-01", 22, "", [], True, REGION, {})
-    assert ids == ["A", "B"] and best is False
-
-
-def test_periodo_completo_no_toca_la_cobertura(monkeypatch):
-    monkeypatch.setattr(imagery, "_complete_coverage", lambda *a, **k: pytest.fail("no debe llamarse"))
-    assert imagery._pin_best_scene(MagicMock(), S2, MagicMock(), "a", "b", 22, "", [], False, REGION, {}) == ([], False)
 
 
 # ----------------------------- CRS, 8 bits y tamano -----------------------------
@@ -134,38 +49,6 @@ def test_resolve_crs_del_workspace(monkeypatch):
     cfg.list_workspaces.return_value = {"w": {"epsg": 32717}}
     monkeypatch.setattr(config_store, "AtlasConfig", lambda: cfg)
     assert transfer._resolve_crs("workspace", [-73.9, -12.5, -73.8, -12.4], "w")[1] == 32717
-
-
-def test_finish_image_float32_rellena_fuera_del_aoi():
-    comp = MagicMock()
-    img, nodata = transfer._finish_image(comp, True, False)
-    comp.toFloat.return_value.unmask.assert_called_once_with(settings.NODATA, False)
-    assert nodata == settings.NODATA and img is comp.toFloat.return_value.unmask.return_value
-
-
-def test_finish_image_8_bits():
-    comp = MagicMock()
-    _, nodata = transfer._finish_image(comp, True, True)
-    assert nodata == 0.0
-    comp.unitScale.assert_called_once_with(0, settings.BYTE_REFLECTANCE_MAX)
-
-
-def test_finish_image_asset_propio_no_se_toca():
-    comp = MagicMock()
-    assert transfer._finish_image(comp, False, False) == (comp, None)
-
-
-def test_as_uint8_rechaza_indices():
-    res = op_composite._composite_impl([-73.9, -12.5, -73.8, -12.4], "2026-08-01", "2026-09-01", "sentinel2", "ndwi", None,
-                             "median", 22, True, 0, "", True, "", as_uint8=True)
-    assert "as_uint8" in res["error"]
-
-
-def test_estimacion_en_8_bits_pesa_cuatro_veces_menos():
-    bbox = [-75.6, -9.25, -75.4, -9.02]
-    f32 = inputs.estimate_download(bbox, 10, 3)
-    u8 = inputs.estimate_download(bbox, 10, 3, 1)
-    assert u8["bytes"] * 4 == f32["bytes"]
 
 
 # ----------------------------- nubes sobre el AOI -----------------------------

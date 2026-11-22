@@ -175,7 +175,7 @@ def _check_new_asset(ctx: ExportContext, full_id: str) -> None:
 
 
 def export_image_local(image: Any, path: str, fmt: str, grid: Grid) -> dict[str, Any]:
-    final, nodata = transfer._finish_image(image, True, False)
+    final, nodata = transfer._finish_image(image)
     params: dict[str, Any] = {"scale": grid.scale, "region": grid.region, "crs": grid.crs,
                               "format": IMAGE_FORMATS[fmt]["local"]}
     if fmt in ("tif", "cog"):
@@ -263,7 +263,7 @@ def _remote(ctx: ExportContext, obj: Any, kind: str, name: str, dest: str, fmt: 
     target = {"drive": {"folder": folder}, "gcs": {"bucket": str(bucket).strip()}}[dest]
     table = IMAGE_FORMATS if kind == "image" else TABLE_FORMATS
     if grid:
-        final, nodata = transfer._finish_image(obj, True, False)
+        final, nodata = transfer._finish_image(obj)
         if fmt != "tfrecord":
             target["formatOptions"] = {"noData": nodata, **({"cloudOptimized": True} if fmt == "cog" else {})}
         group = ee.batch.Export.image

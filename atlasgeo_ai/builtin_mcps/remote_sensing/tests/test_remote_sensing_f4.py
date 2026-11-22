@@ -129,8 +129,5 @@ def test_download_assets_no_deja_part_ni_tif_a_medias(tmp_path, monkeypatch):
 
 
 def test_mascara_scl_por_defecto_es_la_misma_que_gee():
-    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES, to_py
-    assert tuple(raster._SCL_MASK_DEFAULT) == SCL_MASK_CLASSES == (3, 8, 9, 10)
-    code = to_py({"sensor": "sentinel2", "date_start": "2024-01-01", "date_end": "2024-02-01", "index": "ndvi"},
-                 {"type": "Point", "coordinates": [0, 0]})
-    assert "scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10))" in code
+    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES
+    assert tuple(raster._SCL_MASK_DEFAULT) == SCL_MASK_CLASSES == (3, 8, 9, 10)   # GEE lo deriva igual del catalogo

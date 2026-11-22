@@ -20,111 +20,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, imagery, inputs, op_composite, op_search, op_timeseries, regions, transfer  # noqa: E402
-from atlasgeo_ai.tools import gee_assets, gee_recipes  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_search, op_timeseries, regions  # noqa: E402
+from atlasgeo_ai.tools import gee_assets  # noqa: E402
 from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-
-
-class _Filter:
-    @staticmethod
-    def inList(prop, ids):  # noqa: N802 - API de ee
-        return ("inList", prop, ids)
-
-
-class _Col:
-    def __init__(self):
-        self.calls: list = []
-
-    def filter(self, f):
-        self.calls.append(("filter", f))
-        return self
-
-    def sort(self, prop, asc=True):
-        self.calls.append(("sort", prop, asc))
-        return self
-
-    def limit(self, n):
-        self.calls.append(("limit", n))
-        return self
-
-
-def _p(cloud="CLOUDY_PIXEL_PERCENTAGE"):
-    return {"kind": "optical", "id": "X", "cloud_prop": cloud}
-
-
-def test_scene_ids_filtra_por_system_index():
-    ee = SimpleNamespace(Filter=_Filter)
-    col = _Col()
-    ee.ImageCollection = lambda _id: SimpleNamespace(
-        filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col)
-    )
-    imagery._collection(ee, _p(cloud=None), None, "2026-08-01", "2026-09-01", None, "", ["A", "B"])
-    assert ("filter", ("inList", "system:index", ["A", "B"])) in col.calls
-
-
-def test_best_scene_ordena_por_nubes_y_toma_una():
-    ee = SimpleNamespace(Filter=SimpleNamespace(lt=lambda *a: a, inList=_Filter.inList))
-    col = _Col()
-    ee.ImageCollection = lambda _id: SimpleNamespace(
-        filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col)
-    )
-    imagery._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", None, True)
-    assert ("sort", "CLOUDY_PIXEL_PERCENTAGE", True) in col.calls and ("limit", 1) in col.calls
-
-
-def test_check_scene_ids():
-    assert inputs._check_scene_ids(None) == ([], None)
-    assert inputs._check_scene_ids("A") == (["A"], None)
-    assert inputs._check_scene_ids([" A ", "", "B"]) == (["A", "B"], None)
-    assert inputs._check_scene_ids(5)[1]
 
 
 def test_serie_una_fila_por_fecha():
     rows = op_timeseries._per_date([("2026-08-14", 0.8), ("2026-08-07", 0.7), ("2026-08-14", 0.6)])
     assert [r["date"] for r in rows] == ["2026-08-07", "2026-08-14"]
     assert rows[1] == {"date": "2026-08-14", "value": 0.7, "scenes": 2}
-
-
-def test_salida_por_defecto_en_el_workspace(tmp_path):
-    ws = tmp_path / "Prueba2"
-    out = transfer._default_output("sentinel2", "ndvi", "2026-08-14", "2026-08-15", ws)
-    assert Path(out) == ws / "outputs" / "gee" / "sentinel2_ndvi_2026-08-14_2026-08-15.tif"
-
-
-def test_salida_de_una_escena_lleva_su_fecha_y_tile(tmp_path):
-    tag = gee_recipes.scene_tag(["20260814T151931_20260814T152144_T18LVR"])
-    assert tag == "2026-08-14_T18LVR"
-    out = transfer._default_output("sentinel2", "ndvi", "2026-08-01", "2026-08-31", tmp_path, tag)
-    assert Path(out).name == "sentinel2_ndvi_2026-08-14_T18LVR.tif"
-
-
-def test_receta_de_escena_no_pisa_la_del_periodo():
-    base = {"sensor": "sentinel2", "index": "ndvi"}
-    assert gee_recipes.recipe_name({**base, "scene_ids": ["x"]}) == "gee_sentinel2_ndvi_escena"
-    assert gee_recipes.recipe_name(base) == "gee_sentinel2_ndvi"
-
-
-def test_codigo_generado_filtra_la_escena():
-    geo = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
-    spec = {"sensor": "sentinel2", "date_start": "2026-08-01", "date_end": "2026-08-31", "index": "ndvi",
-            "scene_ids": ["20260814T151931_20260814T152144_T18LVR"]}
-    assert "SCENE_IDS" in gee_recipes.to_js(spec, geo) and "inList('system:index', SCENE_IDS)" in gee_recipes.to_py(spec, geo)
-    best = gee_recipes.to_py({**spec, "scene_ids": [], "best_scene": True}, geo)
-    assert "limit(1)" in best and "SCENE_IDS" not in best
-
-
-def test_sin_workspace_no_se_descarga_nada_al_perfil(tmp_path, monkeypatch):
-    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: None)
-    bbox = [-75.5, -10.7, -75.3, -10.5]
-    r = op_composite._composite_impl(bbox, "2026-08-01", "2026-09-01", "sentinel2", "ndvi", None, "median", 22, True, 10,
-                           "", False, "")
-    assert "workspace" in r["error"]
-    fuera = str(tmp_path / "suelto" / "x.tif")                        # ruta explicita fuera de todo workspace
-    r = op_composite._composite_impl(bbox, "2026-08-01", "2026-09-01", "sentinel2", "ndvi", None, "median", 22, True, 10,
-                           fuera, False, "")
-    assert "dentro de un workspace" in r["error"]
-    assert not (tmp_path / "home" / "gee").exists()
 
 
 def test_workspace_target_usa_el_de_la_sesion_y_nunca_uno_global(tmp_path, monkeypatch):
@@ -181,31 +85,6 @@ def test_list_assets_error_de_permisos_y_sin_proyecto():
     assert "error" in gee_assets.list_assets(ee, "")
 
 
-def test_scene_ids_explicitas_ignoran_el_limite_de_nubes_del_tile():
-    ee = SimpleNamespace(Filter=SimpleNamespace(lt=lambda *a: ("lt", *a), inList=_Filter.inList))
-    col = _Col()
-    ee.ImageCollection = lambda _id: SimpleNamespace(
-        filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col)
-    )
-    imagery._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", ["A"])
-    assert not any(c[0] == "filter" and c[1][0] == "lt" for c in col.calls)
-    col2 = _Col()
-    ee.ImageCollection = lambda _id: SimpleNamespace(
-        filterBounds=lambda g: SimpleNamespace(filterDate=lambda a, b: col2)
-    )
-    imagery._collection(ee, _p(), None, "2026-08-01", "2026-09-01", 22, "", None)  # sin scene_ids si filtra
-    assert ("filter", ("lt", "CLOUDY_PIXEL_PERCENTAGE", 22)) in col2.calls
-
-
-def test_receta_con_scene_ids_no_filtra_por_nubes():
-    spec = {"sensor": "sentinel2", "date_start": "2026-08-01", "date_end": "2026-09-01", "index": "ndwi",
-            "bands": [], "reducer": "median", "max_cloud_cover": 22, "mask_clouds": True, "scale": 10}
-    geom = {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]}
-    assert "MAX_CLOUD" in gee_recipes.to_py(spec, geom) and "MAX_CLOUD" in gee_recipes.to_js(spec, geom)
-    spec["scene_ids"] = ["A"]
-    assert "MAX_CLOUD" not in gee_recipes.to_py(spec, geom) and "MAX_CLOUD" not in gee_recipes.to_js(spec, geom)
-
-
 class _Res:
     def __init__(self, v):
         self.v = v
@@ -237,7 +116,7 @@ class _SearchCol:
 def _fake_search(monkeypatch, tile_feats, aoi_feats):
     seen = []
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (SimpleNamespace(), None))
-    monkeypatch.setattr(imagery, "_geom", lambda ee, g: g)
+    monkeypatch.setattr(dataset, "geometry", lambda ee, g: g)
     monkeypatch.setattr(dataset, "collection", lambda *a, **k: _SearchCol(tile_feats))
     monkeypatch.setattr(dataset, "with_aoi_cloud", lambda ee, card, col, geom, mc: (seen.append("aoi"), _SearchCol(aoi_feats))[1])
     return seen

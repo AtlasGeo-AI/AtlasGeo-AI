@@ -1,12 +1,12 @@
 # ==============================================================================
 # SCRIPT_ID: tools_gee_recipes
-# DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: sensores e indices,
+# DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: formulas de los indices,
 #   carga de una region poligonal desde un archivo del usuario (GeoJSON/SHP/GPKG/KML, con filtro
-#   por atributo), generacion del codigo equivalente (JavaScript del Code Editor y Python) y
-#   "recetas": del analisis solo se guarda el CODIGO (JS/Python) en ~/.atlasgeo/generated_scripts/gee
-#   (lo indexa graphify); nunca resultados. Tambien guarda el area activa y el asset de la WebUI.
-# INPUTS: {"spec": "dict del analisis", "source": "ruta o GeoJSON de la region"}
-# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "js/py": "codigo", "recipe": "ruta"}
+#   por atributo) y el CODIGO GEE guardado (JS/Python de gee_run_code y de la WebUI) en
+#   ~/.atlasgeo/generated_scripts/gee (lo indexa graphify); nunca resultados. Tambien guarda el area
+#   activa y el asset de la WebUI.
+# INPUTS: {"source": "ruta o GeoJSON de la region", "code": "str (script GEE)"}
+# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "script": "ruta del codigo guardado"}
 # DEPENDENCIES: [shapely, geopandas (lectura de vectores)]
 # EPSG_TARGET: EPSG:4326
 # ==============================================================================
@@ -24,42 +24,8 @@ from typing import Any
 from atlasgeo_ai.paths import user_home
 
 # ------------------------------------------------------------------------------
-# Sensores e indices
+# Indices espectrales y mascara SCL
 # ------------------------------------------------------------------------------
-
-# `bands`: nombre semantico -> banda real. `scale`/`offset`: DN -> reflectancia.
-PRESETS: dict[str, dict[str, Any]] = {
-    "sentinel2": {
-        "id": "COPERNICUS/S2_SR_HARMONIZED", "kind": "optical", "cloud_prop": "CLOUDY_PIXEL_PERCENTAGE",
-        "mask": "s2", "scale": 0.0001, "offset": 0.0, "res": 10,
-        "bands": {"blue": "B2", "green": "B3", "red": "B4", "rededge": "B5", "nir": "B8", "swir": "B11", "swir2": "B12"},
-        "note": "Reflectancia de superficie 2A (armonizada: el offset 2022 ya esta corregido).",
-    },
-    "landsat9": {
-        "id": "LANDSAT/LC09/C02/T1_L2", "kind": "optical", "cloud_prop": "CLOUD_COVER", "mask": "landsat",
-        "scale": 0.0000275, "offset": -0.2, "res": 30,
-        "bands": {"blue": "SR_B2", "green": "SR_B3", "red": "SR_B4", "nir": "SR_B5", "swir": "SR_B6", "swir2": "SR_B7"},
-        "note": "Landsat 9 Coleccion 2 nivel 2 (reflectancia de superficie).",
-    },
-    "landsat8": {
-        "id": "LANDSAT/LC08/C02/T1_L2", "kind": "optical", "cloud_prop": "CLOUD_COVER", "mask": "landsat",
-        "scale": 0.0000275, "offset": -0.2, "res": 30,
-        "bands": {"blue": "SR_B2", "green": "SR_B3", "red": "SR_B4", "nir": "SR_B5", "swir": "SR_B6", "swir2": "SR_B7"},
-        "note": "Landsat 8 Coleccion 2 nivel 2 (reflectancia de superficie).",
-    },
-    "modis-vi": {
-        "id": "MODIS/061/MOD13Q1", "kind": "vi", "cloud_prop": None, "mask": None,
-        "scale": 0.0001, "offset": 0.0, "res": 250,
-        "bands": {"ndvi": "NDVI", "evi": "EVI"},
-        "note": "MODIS Terra indices de vegetacion cada 16 dias a 250 m.",
-    },
-    "sentinel1": {
-        "id": "COPERNICUS/S1_GRD", "kind": "radar", "cloud_prop": None, "mask": None,
-        "scale": 1.0, "offset": 0.0, "res": 10,
-        "bands": {"vv": "VV", "vh": "VH"},
-        "note": "Radar Sentinel-1 GRD en dB; no depende de nubes.",
-    },
-}
 
 # indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_expr` (generador de codigo) y
 # `index_image` del servidor (engine/dataset.py) usan estos mismos pares y constantes; no repitas una formula en otro sitio.
@@ -70,65 +36,12 @@ INDICES: dict[str, tuple[str, ...]] = {
     "nbr": ("nir", "swir2"), "savi": ("nir", "red"), "evi": ("nir", "red", "blue"),
 }
 
-_GREEN = ["#d73027", "#fc8d59", "#fee08b", "#d9ef8b", "#91cf60", "#1a9850"]
-_WATER = ["#8c510a", "#d8b365", "#f6e8c3", "#c7eae5", "#5ab4ac", "#01665e"]
 
-ASSET_PREFIX = "asset:"
 
 # Clases de la capa SCL (Sentinel-2 L2A) que se enmascaran: sombra, nube media/alta y cirro. UNICA fuente de
 # verdad: la usan el servidor GEE, el codigo generado (JS/Python) y apply_cloud_mask de remote_sensing.
 # La nieve/hielo (11) NO se enmascara por defecto (en los Andes es senal real); pasala en `mask_classes`.
 SCL_MASK_CLASSES: tuple[int, ...] = (3, 8, 9, 10)
-
-
-def custom_preset(asset_id: str) -> dict[str, Any]:
-    """Imagen o coleccion propia del usuario en GEE (sensor=`asset:<id>`)."""
-    return {"id": asset_id, "kind": "custom", "cloud_prop": None, "mask": None, "scale": 1.0, "offset": 0.0,
-            "res": 30, "bands": {}, "note": "Asset propio de Earth Engine."}
-
-
-def normalize_sensor(sensor: str) -> str:
-    """Sensor canonico: sin espacios y en minusculas; `asset:<id>` conserva el id tal cual (distingue
-    mayusculas) y solo normaliza el prefijo. No valida (ver `sensor_preset`)."""
-    s = str(sensor or "").strip()
-    if s.lower().startswith(ASSET_PREFIX):
-        return ASSET_PREFIX + s[len(ASSET_PREFIX):].strip()
-    return s.lower()
-
-
-def sensor_preset(sensor: str) -> dict[str, Any]:
-    """Preset del sensor (ya normalizado o no). ValueError con los sensores validos si no existe."""
-    s = normalize_sensor(sensor)
-    if s.startswith(ASSET_PREFIX):
-        asset = s[len(ASSET_PREFIX):]
-        if not asset:
-            raise ValueError("indica el id del asset: sensor='asset:users/tu_usuario/mi_imagen'")
-        return custom_preset(asset)
-    p = PRESETS.get(s)
-    if p is None:
-        raise ValueError(f"sensor '{sensor}' no soportado. Disponibles: {', '.join(sorted(PRESETS))} "
-                         "o 'asset:<id de tu asset en GEE>'")
-    return p
-
-
-def default_vis(sensor: str, index: str, bands: list[str]) -> dict[str, Any]:
-    """Parametros de visualizacion razonables segun el producto."""
-    sensor = normalize_sensor(sensor)
-    index = (index or "").strip().lower()
-    if index in ("ndvi", "savi", "evi"):
-        return {"bands": [index], "min": -0.2, "max": 0.9, "palette": _GREEN}
-    if index in ("ndwi", "mndwi", "ndmi"):
-        return {"bands": [index], "min": -0.5, "max": 0.8, "palette": _WATER}
-    if index == "nbr":
-        return {"bands": [index], "min": -0.5, "max": 1.0, "palette": _GREEN}
-    p = PRESETS.get(sensor, {})
-    if p.get("kind") == "radar":
-        return {"bands": bands[:1] or ["vv"], "min": -25, "max": 0}
-    if p.get("kind") == "vi":
-        return {"bands": bands[:1] or ["ndvi"], "min": 0, "max": 0.9, "palette": _GREEN}
-    if {"red", "green", "blue"} <= set(bands):
-        return {"bands": ["red", "green", "blue"], "min": 0, "max": 0.3}
-    return {"bands": bands[:1], "min": 0, "max": 0.5}
 
 
 # ------------------------------------------------------------------------------
@@ -246,7 +159,7 @@ def load_region(source: str, name_filter: str = "", *, max_vertices: int = 3000)
 
 
 # ------------------------------------------------------------------------------
-# Generacion de codigo
+# Nombres de archivo y expresiones de los indices
 # ------------------------------------------------------------------------------
 
 _WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -258,10 +171,6 @@ def slug(text: str) -> str:
     if s.split(".")[0].upper() in _WIN_RESERVED:       # CON.py / NUL.js son dispositivos en Windows: no se pueden crear
         s = "_" + s
     return s
-
-
-def _js(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
 
 
 def index_expr(name: str) -> str:
@@ -280,176 +189,11 @@ def index_expr(name: str) -> str:
     return f"img.normalizedDifference(['{a}', '{c}']).rename('{name}')"
 
 
-PARAMS_START_JS = "// ---- PARAMETROS: cambia solo esto para otra zona, fechas o escala ----"
-PARAMS_END_JS = "// ---- FIN PARAMETROS ----"
-PARAMS_START_PY = "# ---- PARAMETROS: cambia solo esto para otra zona, fechas o escala ----"
-PARAMS_END_PY = "# ---- FIN PARAMETROS ----"
-
-
-def _spec_view(spec: dict[str, Any]) -> dict[str, Any]:
-    sensor = normalize_sensor(spec.get("sensor") or "sentinel2")
-    p = sensor_preset(sensor)
-    index = (spec.get("index") or "").strip().lower()
-    reducer = str(spec.get("reducer") or "median").strip()
-    if not re.fullmatch(r"[A-Za-z_]\w*", reducer):   # se inserta como nombre de metodo en el codigo generado
-        raise ValueError(f"reductor no valido: {reducer!r}")
-    if index and index not in INDICES:
-        raise ValueError(f"indice no soportado: {index!r}")
-    cloud = spec.get("max_cloud_cover")
-    if cloud is not None:
-        cloud = float(cloud)                            # numero: nunca texto suelto dentro del script generado
-        if cloud != cloud or cloud in (float("inf"), float("-inf")):
-            cloud = None
-    try:
-        scale = float(spec.get("scale") or p["res"])
-    except (TypeError, ValueError):
-        scale = float(p["res"])
-    if not (scale > 0 and scale != float("inf")):
-        scale = float(p["res"])
-    if index:
-        out_bands = [index]
-    else:
-        out_bands = spec.get("bands") or (["blue", "green", "red", "nir"] if p["kind"] == "optical"
-                                          else list(p["bands"])[:2])
-    return {"p": p, "sensor": sensor, "index": index, "out_bands": out_bands,
-            "reducer": reducer, "start": spec["date_start"], "end": spec["date_end"],
-            "cloud": cloud, "mask": bool(spec.get("mask_clouds", True)),
-            "scale": scale,
-            "orbit": str(spec.get("orbit_pass") or "").strip().upper(),
-            "scene_ids": [str(s).strip() for s in (spec.get("scene_ids") or []) if str(s).strip()],
-            "best": bool(spec.get("best_scene"))}
-
-
-def to_js(spec: dict[str, Any], geometry: dict[str, Any], name: str = "") -> str:
-    """Script equivalente para el Code Editor de GEE (code.earthengine.google.com)."""
-    v = _spec_view(spec)
-    p = v["p"]
-    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop")) and not v["scene_ids"]
-    name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
-    L = [f"// AtlasGeo AI - plantilla GEE: {name}".rstrip(),
-         f"// Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
-         "// Pega este codigo en https://code.earthengine.google.com/ y pulsa Run.", "",
-         PARAMS_START_JS,
-         "// (en el archivo guardado son los valores de la primera vez; cambialos para tu zona)",
-         f"var REGION = ee.Geometry({_js(geometry)}, null, false);   // area de interes",
-         f"var START = {_js(v['start'])};",
-         f"var END = {_js(v['end'])};"]
-    if use_cloud:
-        L.append(f"var MAX_CLOUD = {v['cloud']};                    // % maximo de nubes")
-    if v["scene_ids"]:
-        L.append(f"var SCENE_IDS = {_js(v['scene_ids'])};   // escenas concretas (ids de gee_search)")
-    L += [f"var SCALE = {v['scale']:g};                          // metros por pixel", PARAMS_END_JS, "",
-          "var region = REGION;", ""]
-    L.append(f"var col = ee.ImageCollection({_js(p['id'])})")
-    L.append("  .filterBounds(region).filterDate(START, END)")
-    if use_cloud:
-        L[-1] += f"\n  .filter(ee.Filter.lt({_js(p['cloud_prop'])}, MAX_CLOUD))"
-    if p["kind"] == "radar":                        # GRD mezcla modos y polarizaciones
-        L[-1] += ("\n  .filter(ee.Filter.eq('instrumentMode', 'IW'))"
-                  "\n  .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))"
-                  "\n  .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))")
-        if v["orbit"]:
-            L[-1] += f"\n  .filter(ee.Filter.eq('orbitProperties_pass', {_js(v['orbit'])}))"
-    if v["scene_ids"]:
-        L[-1] += "\n  .filter(ee.Filter.inList('system:index', SCENE_IDS))"
-    L[-1] += ";"
-    if v["best"]:                                   # la de menos nubes (o la mas reciente si el sensor no las reporta)
-        L.append(f"col = col.sort({_js(p['cloud_prop'])}).limit(1);" if p.get("cloud_prop")
-                 else "col = col.sort('system:time_start', false).limit(1);")
-    L.append("")
-    L.append("function prep(img) {")
-    if v["mask"] and p.get("mask") == "s2":
-        cond = f"scl.neq({SCL_MASK_CLASSES[0]})" + "".join(
-            f".and(scl.neq({c}))" for c in SCL_MASK_CLASSES[1:])
-        L += ["  var scl = img.select('SCL');",
-              f"  img = img.updateMask({cond});"]
-    elif v["mask"] and p.get("mask") == "landsat":
-        L += ["  img = img.updateMask(img.select('QA_PIXEL').bitwiseAnd(30).eq(0));"]
-    if p["bands"]:
-        L.append(f"  img = img.select({_js(list(p['bands'].values()))}, {_js(list(p['bands'].keys()))});")
-        if p["scale"] != 1.0 or p["offset"] != 0.0:
-            L.append(f"  img = img.multiply({p['scale']}).add({p['offset']});")
-    L += ["  return img;", "}", ""]
-    L.append("var prepared = col.map(prep);")
-    if v["index"]:
-        L += ["prepared = prepared.map(function (img) {", f"  return {index_expr(v['index'])};", "});"]
-    L.append(f"var result = prepared.{v['reducer']}().select({_js(v['out_bands'])}).clip(region);")
-    vis = default_vis(v["sensor"], v["index"], v["out_bands"])
-    L += ["", "Map.centerObject(region, 11);",
-          f"Map.addLayer(result, {_js(vis)}, {_js('-'.join(v['out_bands']))});",
-          "Map.addLayer(region, {color: 'white'}, 'region', true, 0.4);", "",
-          "// Para exportar a tu Google Drive (quita las // para activarlo):",
-          "// Export.image.toDrive({image: result, description: 'atlasgeo_gee', folder: 'AtlasGeo AI',",
-          "//   region: region, scale: SCALE, maxPixels: 1e10});"]
-    return "\n".join(L) + "\n"
-
-
-def to_py(spec: dict[str, Any], geometry: dict[str, Any], project: str = "", name: str = "") -> str:
-    """Equivalente en Python (earthengine-api) para ejecutarlo fuera de AtlasGeo."""
-    v = _spec_view(spec)
-    p = v["p"]
-    use_cloud = v["cloud"] is not None and bool(p.get("cloud_prop")) and not v["scene_ids"]
-    name = " ".join(str(name or spec.get("name", "")).split())        # una sola linea: nada se cuela como codigo
-    L = [f"# AtlasGeo AI - plantilla GEE: {name}".rstrip(),
-         f"# Sensor: {v['sensor']} | reductor: {v['reducer']} | el area, las fechas y la escala se cambian en PARAMETROS.",
-         "import ee", "", f"ee.Initialize(project={project or 'TU-PROYECTO'!r})", "",
-         PARAMS_START_PY,
-         "# (en el archivo guardado son los valores de la primera vez; cambialos para tu zona)",
-         f"REGION = {json.dumps(geometry, ensure_ascii=False)}   # area de interes (GeoJSON)",
-         f"START = {v['start']!r}",
-         f"END = {v['end']!r}"]
-    if use_cloud:
-        L.append(f"MAX_CLOUD = {v['cloud']}                    # % maximo de nubes")
-    if v["scene_ids"]:
-        L.append(f"SCENE_IDS = {v['scene_ids']!r}   # escenas concretas (ids de gee_search)")
-    L += [f"SCALE = {v['scale']:g}                          # metros por pixel", PARAMS_END_PY, "",
-          "region = ee.Geometry(REGION, None, False)", "",
-          f"col = (ee.ImageCollection({p['id']!r})",
-          "       .filterBounds(region).filterDate(START, END)"]
-    if use_cloud:
-        L.append(f"       .filter(ee.Filter.lt({p['cloud_prop']!r}, MAX_CLOUD))")
-    if p["kind"] == "radar":                        # GRD mezcla modos y polarizaciones
-        L += ["       .filter(ee.Filter.eq('instrumentMode', 'IW'))",
-              "       .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VV'))",
-              "       .filter(ee.Filter.listContains('transmitterReceiverPolarisation', 'VH'))"]
-        if v["orbit"]:
-            L.append(f"       .filter(ee.Filter.eq('orbitProperties_pass', {v['orbit']!r}))")
-    if v["scene_ids"]:
-        L.append("       .filter(ee.Filter.inList('system:index', SCENE_IDS))")
-    L[-1] += ")"
-    if v["best"]:                                   # la de menos nubes (o la mas reciente si el sensor no las reporta)
-        L.append(f"col = col.sort({p['cloud_prop']!r}).limit(1)" if p.get("cloud_prop")
-                 else "col = col.sort('system:time_start', False).limit(1)")
-    L += ["", "", "def prep(img):"]
-    if v["mask"] and p.get("mask") == "s2":
-        cond = f"scl.neq({SCL_MASK_CLASSES[0]})" + "".join(f".And(scl.neq({c}))" for c in SCL_MASK_CLASSES[1:])
-        L += ["    scl = img.select('SCL')",
-              f"    img = img.updateMask({cond})"]
-    elif v["mask"] and p.get("mask") == "landsat":
-        L += ["    img = img.updateMask(img.select('QA_PIXEL').bitwiseAnd(30).eq(0))"]
-    if p["bands"]:
-        L.append(f"    img = img.select({list(p['bands'].values())!r}, {list(p['bands'].keys())!r})")
-        if p["scale"] != 1.0 or p["offset"] != 0.0:
-            L.append(f"    img = img.multiply({p['scale']}).add({p['offset']})")
-    L += ["    return img", "", "", "prepared = col.map(prep)"]
-    if v["index"]:
-        expr = index_expr(v["index"])
-        L += ["", "", "def add_index(img):", f"    return {expr}", "", "", "prepared = prepared.map(add_index)"]
-    L += [f"result = prepared.{v['reducer']}().select({v['out_bands']!r}).clip(region)", "",
-          "# Descarga directa (hasta ~32 MB) o exportacion a Drive:",
-          "url = result.getDownloadURL({'region': region, 'scale': SCALE, 'crs': 'EPSG:4326', 'format': 'GEO_TIFF'})",
-          "print(url)", "",
-          "# task = ee.batch.Export.image.toDrive(image=result, description='atlasgeo_gee', folder='AtlasGeo AI',",
-          "#                                     region=region, scale=SCALE, maxPixels=1e10)",
-          "# task.start()"]
-    return "\n".join(L) + "\n"
-
-
 # ------------------------------------------------------------------------------
 # Codigo GEE guardado (JS del Code Editor y Python). Es lo UNICO que AtlasGeo persiste de un
 # analisis: nunca se guardan resultados (rasters, tablas, estadisticas). Vive en
 # ~/.atlasgeo/generated_scripts/gee/ para que el grafo de graphify del perfil lo indexe.
-# AtlasGeo no lo ejecuta: el calculo lo pide el LLM con las herramientas gee_*.
+# Se vuelve a ejecutar con gee_run_code(script_id) cambiando solo `params`, sin reenviar el codigo.
 # ------------------------------------------------------------------------------
 
 SCRIPT_EXTS = (".js", ".py")
@@ -482,12 +226,6 @@ def set_script_lang(lang: str) -> str:
         raise ValueError("lang debe ser py, js o both")
     gee_auth.update_config(script_lang=v)
     return v
-
-
-def _langs(lang: str | None) -> tuple[str, ...]:
-    v = (lang or script_lang()).strip().lower()
-    v = {"python": "py", "javascript": "js", "ambos": "both"}.get(v, v)
-    return ("js", "py") if v == "both" else (("js",) if v == "js" else ("py",))
 
 
 def recipes_dir() -> Path:
@@ -660,67 +398,6 @@ def delete_script(name: str, lang: str) -> bool:
         _refresh_graph()
         return True
     return False
-
-
-def save_recipe(spec: dict[str, Any], geometry: dict[str, Any], *, region_name: str = "", project: str = "",
-                name: str = "", lang: str | None = None) -> dict[str, Any]:
-    """Guarda SOLO el codigo del analisis, en el lenguaje que eligio el usuario (`lang` o su preferencia:
-    py | js | both). Mismo nombre = se actualiza (versiona el anterior); codigo ya guardado = no se repite.
-    Cada script queda indexado en el cerebro y en el grafo para que AtlasGeo sepa que existe y lo reutilice."""
-    from atlasgeo_ai.tools import script_registry
-
-    name = slug(name) if name else recipe_name(spec, region_name)
-    d = scripts_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    desc = (f"Plantilla GEE {spec.get('sensor', '')} {spec.get('index') or '-'.join(spec.get('bands') or []) or 'bandas'}: "
-            "cambia REGION, START, END y SCALE en PARAMETROS para otra zona o periodo")
-    out: dict[str, Any] = {"name": name}
-    for lg in _langs(lang):
-        raw = to_js(spec, geometry, name) if lg == "js" else to_py(spec, geometry, project, name)
-        res = script_registry.persist_reusable(
-            _with_header(name, lg, raw, desc), name, "gee", desc, lang=lg,
-            runtime_root=d.parent, register=False,
-        )
-        path = res.get("path") or str(d / f"{res.get('duplicate_of', name)}.{lg}")
-        out[lg] = path
-        if res.get("duplicate_of"):
-            out.setdefault("duplicate_of", res["duplicate_of"])
-        elif res.get("saved"):                      # solo lo nuevo o modificado se indexa
-            _index_in_brain(Path(path), desc)
-    _refresh_graph()
-    return out
-
-
-def recipe_name(spec: dict[str, Any], region_name: str = "") -> str:
-    """Nombre de la PLANTILLA: sensor + indice/bandas (+ reductor si no es la mediana, + sin mascara).
-    No incluye el area ni las fechas: son parametros, asi que otro AOI reutiliza el mismo script."""
-    what = spec.get("index") or "-".join(spec.get("bands") or []) or "bandas"
-    parts = ["gee", str(spec.get("sensor", "sentinel2")).replace(":", "_").replace("/", "_"), what]
-    if (spec.get("reducer") or "median") != "median":
-        parts.append(spec["reducer"])
-    if spec.get("mask_clouds") is False:
-        parts.append("sin_mascara")
-    if spec.get("scene_ids") or spec.get("best_scene"):
-        parts.append("escena")                       # una sola imagen: no pisa la plantilla del periodo completo
-    return slug("_".join(parts))
-
-
-_SCENE_DATE = re.compile(r"(?<!\d)(20\d{2})(\d{2})(\d{2})(?!\d)")
-_SCENE_TILE = re.compile(r"_(T\d{2}[A-Z]{3})$")
-
-
-def scene_tag(scene_ids: list[str]) -> str:
-    """Etiqueta para nombrar archivos de una escena: fecha (+ tile Sentinel-2), p. ej. '2026-08-14_T18LVR'.
-    Varias escenas: la primera + '_plusN'. Sin fecha reconocible: el id saneado."""
-    ids = [str(s).strip() for s in (scene_ids or []) if str(s).strip()]
-    if not ids:
-        return ""
-    m = _SCENE_DATE.search(ids[0])
-    tag = f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else slug(ids[0])[:40]
-    t = _SCENE_TILE.search(ids[0])
-    if t:
-        tag += f"_{t.group(1)}"
-    return tag + (f"_plus{len(ids) - 1}" if len(ids) > 1 else "")
 
 
 def list_recipes() -> list[dict[str, Any]]:

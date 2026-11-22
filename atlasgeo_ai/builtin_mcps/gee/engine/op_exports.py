@@ -17,7 +17,7 @@ def _download_export_impl(
 ) -> dict[str, Any]:
     task_id, name = (task_id or "").strip(), (name or "").strip()
     if not task_id and not name:
-        return {"error": "Indica `task_id` (el de gee_composite con to_drive) o `name` (la descripcion de la exportacion)."}
+        return {"error": "Indica `task_id` (el de gee_export o gee.export hacia Drive) o `name` (la descripcion de la exportacion)."}
     target = regions._workspace_target("", workspace)
     out_dir = Path(output_dir) if output_dir else (target[1] / "outputs" / "gee" if target else None)
     if out_dir is None:

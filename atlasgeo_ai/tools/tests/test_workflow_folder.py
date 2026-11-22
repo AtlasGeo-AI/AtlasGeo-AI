@@ -155,7 +155,7 @@ def test_el_llm_edita_la_receta_abierta_sin_pisar_cambios(tmp_path, monkeypatch)
     guardada = {"steps": [{"id": "a", "tool": "gee_search", "arguments": {}}]}
     stamp = workflows.write_recipe("NDVI", guardada)["stamp"]
     # El editor tiene abierta NDVI con un cambio sin guardar (otra caja): el LLM parte de eso, no del archivo.
-    en_pantalla = {"steps": guardada["steps"] + [{"id": "b", "tool": "gee_composite", "arguments": {}}]}
+    en_pantalla = {"steps": guardada["steps"] + [{"id": "b", "tool": "gee_export", "arguments": {}}]}
     workflow_live.publish_editor("NDVI", en_pantalla, True, stamp)
 
     def call(args):

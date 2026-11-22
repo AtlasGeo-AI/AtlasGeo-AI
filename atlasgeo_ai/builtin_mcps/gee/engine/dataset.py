@@ -16,6 +16,11 @@ IMAGE_TYPES = ("image", "image_collection")
 _ID_LITERAL = re.compile(r"['\"]([A-Za-z0-9_\-]+(?:/[A-Za-z0-9_.\-]+)+)['\"]")  # 'COPERNICUS/S2_SR_HARMONIZED'
 
 
+def geometry(ee: Any, geojson: dict[str, Any]) -> Any:
+    """ee.Geometry del AOI (WGS84) con aristas planas, como el rectangulo clasico."""
+    return ee.Geometry(geojson, None, False)
+
+
 def resolve_card(ee: Any, collection_id: str) -> tuple[dict[str, Any] | None, str | None]:
     """Ficha de `collection_id`: catalogo publico o, si no esta, asset propio del usuario (requiere `ee`)."""
     cid = str(collection_id or "").strip()

@@ -97,7 +97,7 @@ INSTRUCTIONS = (
     "cada etapa se guarda en el workspace SOLO su resultado final, que es lo que recibe la siguiente. Los pasos "
     "intermedios de una etapa (reproyectar, recortar, índices parciales) no se escriben en el workspace: quedan "
     "temporales dentro del software y el usuario decide si los guarda. GEE: recorta al AOI dentro de GEE, "
-    "ANTES de procesar y descargar (gee_composite con region=archivo del AOI, no bbox): no vuelvas a recortar en "
+    "ANTES de procesar y exportar (gee_run_code/gee_export con region=archivo del AOI, no bbox): no vuelvas a recortar en "
     "QGIS/ENVI. QGIS: deja OUTPUT vacío o 'TEMPORARY_OUTPUT' (la salida es el id de una capa temporal que pasas "
     "como INPUT al siguiente paso) y al final escribe los vectores finales con export_layers_to_gpkg, en UN solo "
     "GeoPackage. ArcGIS Pro: workspace 'memory' y al final export_layers_to_gpkg (mismo nombre y parámetros que en "

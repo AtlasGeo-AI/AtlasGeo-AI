@@ -46,7 +46,8 @@ def test_roles_por_nombre_corto_si_falta_la_longitud_de_onda():
 
 def test_mascara_de_nubes_igual_a_la_verificada():
     s2 = _card(sf.S2_ID)["cloud_mask"]
-    assert s2["band"] == "SCL" and [c["value"] for c in s2["classes"]] == [3, 8, 9, 10]   # sin nieve ni prob. baja
+    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES       # la misma que apply_cloud_mask en local
+    assert s2["band"] == "SCL" and [c["value"] for c in s2["classes"]] == list(SCL_MASK_CLASSES)  # sin nieve
     l9 = _card(sf.L9_ID)["cloud_mask"]
     assert l9["band"] == "QA_PIXEL" and [p["first_bit"] for p in l9["parts"]] == [1, 2, 3, 4]  # bits 1-4
     assert _card(sf.S1_ID)["cloud_mask"] is None
@@ -194,3 +195,37 @@ def test_nombre_desconocido_en_gee_orienta_hacia_ee():
     gee = dataset.helpers(MagicMock(), None)
     with pytest.raises(AttributeError, match="usa ee.Image"):
         gee.Image("x")
+
+
+def test_formula_de_indices_es_unica_entre_python_y_js():
+    """La expresion que usa el JavaScript (index_expr) y el calculo en Python (index_image) dan el mismo numero."""
+    import numpy as np
+
+    from atlasgeo_ai.tools import gee_recipes
+
+    class Img:
+        def __init__(self, bands, cur=None):
+            self.bands, self.cur = bands, cur
+
+        def select(self, n):
+            return Img(self.bands, self.bands[n])
+
+        def _o(self, o):
+            return o.cur if isinstance(o, Img) else o
+
+        def subtract(self, o): return Img(self.bands, self.cur - self._o(o))
+        def add(self, o): return Img(self.bands, self.cur + self._o(o))
+        def multiply(self, o): return Img(self.bands, self.cur * self._o(o))
+        def divide(self, o): return Img(self.bands, self.cur / self._o(o))
+        def rename(self, n): return self
+
+        def normalizedDifference(self, pair):
+            a, b = self.bands[pair[0]], self.bands[pair[1]]
+            return Img(self.bands, (a - b) / (a + b))
+
+    bands = {k: np.array([0.31, 0.12, 0.45]) + i / 20 for i, k in enumerate(("nir", "red", "green", "blue", "swir", "swir2"))}
+    for name in gee_recipes.INDICES:
+        js = eval(gee_recipes.index_expr(name), {"img": Img(bands)})          # noqa: S307 - expresion propia del modulo
+        assert np.allclose(js.cur, dataset.index_image(None, Img(bands), name).cur), name
+    with pytest.raises(ValueError):
+        gee_recipes.index_expr("nada")

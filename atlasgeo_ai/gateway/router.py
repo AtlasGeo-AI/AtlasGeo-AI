@@ -164,8 +164,8 @@ def _caller() -> dict[str, str]:
 # Tools que dependen del workspace en foco: GEE (area/asset activos y carpeta de salida) y ArcGIS Pro (donde se guarda el
 # .aprx por defecto): cada workspace maneja lo suyo.
 _WORKSPACE_TOOLS = {
-    ("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export"), ("gee", "gee_run_code"),
-    ("gee", "gee_export"),
+    ("gee", "gee_status"), ("gee", "gee_download_export"), ("gee", "gee_run_code"), ("gee", "gee_export"),
+    ("gee", "gee_preview"),
     ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
 }
 

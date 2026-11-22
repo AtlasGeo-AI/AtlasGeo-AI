@@ -10,10 +10,8 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -25,12 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 gpd = pytest.importorskip("geopandas")
 shp = pytest.importorskip("shapely.geometry")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, imagery, inputs, op_assets, op_composite, op_preview, op_run_code, op_script, regions, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_assets, op_run_code, regions, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_runner  # noqa: E402
 from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
-
-SPEC = {"sensor": "sentinel2", "date_start": "2024-06-01", "date_end": "2024-09-01", "index": "ndvi",
-        "bands": [], "reducer": "median", "max_cloud_cover": 20, "mask_clouds": True, "scale": 10}
 
 
 @pytest.fixture(autouse=True)
@@ -101,51 +96,8 @@ def test_region_muy_detallada_se_simplifica(tmp_path):
 
 # ----------------------------- codigo generado -----------------------------
 
-def test_codigo_python_es_valido_y_js_tiene_lo_esencial():
-    geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
-    py = gee_recipes.to_py(SPEC, geom, "mi-proyecto-gee", "demo")
-    ast.parse(py)                                                                 # sintaxis correcta
-    assert "ee.Initialize(project='mi-proyecto-gee')" in py and "COPERNICUS/S2_SR_HARMONIZED" in py
-    assert "normalizedDifference(['nir', 'red'])" in py and "CLOUDY_PIXEL_PERCENTAGE" in py
-    js = gee_recipes.to_js(SPEC, geom, "demo")
-    assert "var REGION = ee.Geometry(" in js and "Map.addLayer(result" in js and "SCL" in js
-    assert "Export.image.toDrive" in js and "'sentinel2'" not in js
-
-
-def test_codigo_landsat_y_bandas():
-    geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
-    spec = {**SPEC, "sensor": "landsat9", "index": "", "bands": ["red", "green", "blue"]}
-    js = gee_recipes.to_js(spec, geom)
-    assert "LANDSAT/LC09/C02/T1_L2" in js and "QA_PIXEL" in js and "multiply(2.75e-05)" in js
-    ast.parse(gee_recipes.to_py(spec, geom))
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node no disponible")
-def test_js_generado_tiene_sintaxis_valida(tmp_path):
-    js = tmp_path / "r.js"
-    js.write_text(gee_recipes.to_js(SPEC, gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])), encoding="utf-8")
-    res = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-
 
 # ----------------------------- recetas -----------------------------
-
-def test_recetas_guardan_solo_codigo_en_generated_scripts():
-    geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
-    saved = gee_recipes.save_recipe(SPEC, geom, region_name="Chontabamba", project="mi-proyecto-gee", lang="both")
-    assert saved["name"] == "gee_sentinel2_ndvi"          # plantilla: sin AOI ni fechas
-    assert Path(saved["js"]).is_file() and Path(saved["py"]).is_file()
-    assert Path(saved["py"]).parent == gee_recipes.scripts_dir() and Path(saved["py"]).parent.name == "gee"
-    assert Path(saved["py"]).parent.parent.name == "generated_scripts"
-    assert not list(gee_recipes.scripts_dir().glob("*.json"))                    # nada de resultados ni JSON
-    assert "SCRIPT_ID:" in Path(saved["py"]).read_text(encoding="utf-8")[:400]    # contrato (Regla 2.2)
-    assert [r["name"] for r in gee_recipes.list_recipes()] == [saved["name"]]
-    got = gee_recipes.load_recipe(saved["name"])
-    assert "ee.Geometry" in got["js"] and "ee.Initialize" in got["py"]
-    assert gee_recipes.delete_script(saved["name"], "js") and gee_recipes.delete_script(saved["name"], "py")
-    assert gee_recipes.list_recipes() == []
-    with pytest.raises(ValueError):
-        gee_recipes.load_recipe("nada")
 
 
 def test_contexto_area_dibujada_y_asset(tmp_path):
@@ -174,90 +126,6 @@ def test_contexto_area_dibujada_y_asset(tmp_path):
 
 
 # ----------------------------- servidor -----------------------------
-
-def _ee_con_escenas(monkeypatch, n=4):
-    ee = MagicMock()
-    col = MagicMock()
-    col.size.return_value.getInfo.return_value = n
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (ee, None))
-    monkeypatch.setattr(imagery, "_collection", lambda *a, **k: col)
-    return ee, col
-
-
-def test_preview_devuelve_teselas_stats_codigo_y_guarda_receta(tmp_path, monkeypatch):
-    ee, col = _ee_con_escenas(monkeypatch)
-    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
-    comp.getMapId.return_value = {"tile_fetcher": MagicMock(url_format="https://earthengine.googleapis.com/v1/x/{z}/{x}/{y}")}
-    comp.select.return_value.reduceRegion.return_value.getInfo.return_value = {
-        "ndvi_mean": 0.61234, "ndvi_min": -0.02, "ndvi_max": 0.93}
-    res = op_preview._preview_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
-                           region=str(_distritos(tmp_path)), region_filter="Chontabamba")
-    assert res["status"] == "ok" and res["tile_url"].endswith("{z}/{x}/{y}")
-    assert res["stats"] == {"mean": 0.6123, "min": -0.02, "max": 0.93} and res["scenes_used"] == 4
-    assert res["region"]["features"] == 1 and res["bounds"][0][0] < res["bounds"][1][0]
-    assert res["recipe"] == "gee_sentinel2_ndvi" and "js" not in res
-    ast.parse(res["python"])
-    assert gee_recipes.list_recipes()[0]["name"] == res["recipe"]
-
-
-def test_composite_con_region_poligonal_usa_su_bbox_y_guarda_receta(tmp_path, monkeypatch):
-    ee, col = _ee_con_escenas(monkeypatch)
-    comp = col.map.return_value.map.return_value.map.return_value.median.return_value.select.return_value.clip.return_value
-    comp.getDownloadURL.return_value = "https://ee.test/x"
-    from atlasgeo_ai.gateway import workspace as gw
-
-    gw.add_workspace("tws", str(tmp_path))      # la salida debe estar dentro de un workspace
-    monkeypatch.setattr(transfer, "_download", lambda url, path: {"output_path": path, "size_bytes": 10})
-    res = op_composite._composite_impl([], "2024-06-01", "2024-09-01", "sentinel2", "ndvi", None, "median", 20, True, 0,
-                             str(tmp_path / "o.tif"), False, "", region=str(_distritos(tmp_path)),
-                             region_filter="Chontabamba")
-    assert res["status"] == "ok" and res["region"]["area_km2"] and res["recipe"]
-    geom_arg = ee.Geometry.call_args[0][0]
-    assert geom_arg["type"] == "Polygon"                                          # se envio el poligono, no un rectangulo
-
-
-def test_asset_propio_sin_indices_y_con_bandas(tmp_path, monkeypatch):
-    p, err = inputs._preset("asset:projects/mi-proyecto-gee/assets/mi_imagen")
-    assert err is None and p["kind"] == "custom"
-    assert "no aplican" in imagery._bands_for(p, "ndvi", None)[1]
-    assert imagery._bands_for(p, "", ["b1", "b2"]) == (["b1", "b2"], None)
-    assert "asset" in inputs._preset("asset:")[1]
-
-
-def test_script_no_necesita_sesion(monkeypatch):
-    res = op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
-                          None, "median", 20, True, 0)
-    assert "python" in res and "js" not in res and res["recipe"] and "error" not in res
-    res = op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
-                          None, "median", 20, True, 0, lang="js")
-    assert "js" not in res                                    # la eleccion del usuario (py) manda sobre lang='js'
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
-    res = op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-06-01", "2024-09-01", "sentinel2", "ndvi",
-                          None, "median", 20, True, 0)
-    assert "var region" in res["js"] and "python" not in res
-    assert gee_recipes.load_recipe(res["recipe"])["js"] and gee_recipes.list_recipes()[0]["langs"] == ["py", "js"]         or gee_recipes.list_recipes()[0]["langs"] == ["js", "py"]
-
-
-def test_el_usuario_elige_el_lenguaje_y_se_indexa_sin_repetir(monkeypatch):
-    indexed = []
-    monkeypatch.setattr(gee_recipes, "_index_in_brain", lambda p, d="": indexed.append(p.name))
-    geom = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
-    assert gee_recipes.script_lang() == "py"                       # por defecto
-    one = gee_recipes.save_recipe(SPEC, geom, region_name="x")
-    assert "py" in one and "js" not in one and not list(gee_recipes.scripts_dir().glob("*.js"))
-    assert gee_recipes.set_script_lang("javascript") == "js" and gee_recipes.script_lang() == "js"
-    two = gee_recipes.save_recipe({**SPEC, "index": "ndwi"}, geom, region_name="x")
-    assert "js" in two and "py" not in two
-    assert indexed == [Path(one["py"]).name, Path(two["js"]).name]  # cada script quedo indexado en el cerebro
-    again = gee_recipes.save_recipe({**SPEC, "index": "ndwi"}, geom, region_name="x")   # mismo analisis
-    assert again["js"] == two["js"] and len(indexed) == 2            # no se repite ni se re-indexa
-    with pytest.raises(ValueError):
-        gee_recipes.set_script_lang("ruby")
-
-
-def test_script_con_fechas_invalidas():
-    assert "error" in op_script._script_impl([-75.55, -10.62, -75.5, -10.57], "2024-09-01", "2024-06-01", "sentinel2",
-                                      "ndvi", None, "median", 20, True, 0)
 
 
 # ----------------------------- WebUI -----------------------------
@@ -412,26 +280,6 @@ def test_region_kmz_se_lee(tmp_path):
     assert info["features"] == 1 and info["bbox"][0] == -75.5
 
 
-def test_otro_aoi_y_otras_fechas_reutilizan_la_misma_plantilla(monkeypatch):
-    """La pregunta del usuario: ¿reutilizar = solo cambiar el AOI? Si: mismo archivo, sin versiones nuevas."""
-    monkeypatch.setattr(gee_recipes, "_index_in_brain", lambda p, d="": None)
-    g1 = gee_recipes.bbox_geometry([-75.55, -10.62, -75.5, -10.57])
-    g2 = gee_recipes.bbox_geometry([-76.40, -10.97, -76.32, -10.90])
-    a = gee_recipes.save_recipe(SPEC, g1, region_name="uno", lang="both")
-    b = gee_recipes.save_recipe({**SPEC, "date_start": "2025-01-01", "date_end": "2025-03-01", "scale": 30}, g2,
-                                region_name="dos", lang="both")
-    assert a["name"] == b["name"] and a["py"] == b["py"] and a["js"] == b["js"]
-    files = sorted(p.name for p in gee_recipes.scripts_dir().iterdir() if p.is_file())
-    assert files == ["gee_sentinel2_ndvi.js", "gee_sentinel2_ndvi.py"]            # no se crea nada nuevo
-    assert not (gee_recipes.scripts_dir() / "_versions").exists()                  # ni versiones
-    # El codigo que recibe el usuario para SU zona si lleva sus parametros
-    js = gee_recipes.to_js({**SPEC, "date_start": "2025-01-01"}, g2, "x")
-    assert "-76.4" in js and '"2025-01-01"' in js and "var START" in js
-    # Y otra formula (otro indice) si es otra plantilla
-    c = gee_recipes.save_recipe({**SPEC, "index": "nbr"}, g1, lang="py")
-    assert c["name"] == "gee_sentinel2_nbr"
-
-
 def test_script_path_no_corta_versiones_con_punto():
     assert gee_recipes._script_path("ndvi_v1.2", "py").name == "ndvi_v1.2.py"
     assert gee_recipes._script_path("ndvi_v1.2.py", "py").name == "ndvi_v1.2.py"
@@ -581,38 +429,3 @@ def test_region_acepta_asset_de_gee_y_sigue_aceptando_archivo_local(monkeypatch,
     assert err is None and r["bbox"][0] == -75.5
 
 
-def test_formula_de_indices_es_unica_entre_servidor_y_generador():
-    """El codigo generado (index_expr) y el calculo del servidor (_index_image) dan el mismo numero."""
-    import numpy as np
-
-    class Img:
-        def __init__(self, bands, cur=None):
-            self.bands, self.cur = bands, cur
-
-        def _v(self):
-            return self.cur
-
-        def select(self, n):
-            return Img(self.bands, self.bands[n])
-
-        def _o(self, o):
-            return o.cur if isinstance(o, Img) else o
-
-        def subtract(self, o): return Img(self.bands, self.cur - self._o(o))
-        def add(self, o): return Img(self.bands, self.cur + self._o(o))
-        def multiply(self, o): return Img(self.bands, self.cur * self._o(o))
-        def divide(self, o): return Img(self.bands, self.cur / self._o(o))
-        def rename(self, n): return self
-
-        def normalizedDifference(self, pair):
-            a, b = self.bands[pair[0]], self.bands[pair[1]]
-            return Img(self.bands, (a - b) / (a + b))
-
-    bands = {k: np.array([0.31, 0.12, 0.45]) + i / 20 for i, k in enumerate(("nir", "red", "green", "blue", "swir", "swir2"))}
-    for name in gee_recipes.INDICES:
-        img = Img(bands)
-        generado = eval(gee_recipes.index_expr(name), {"img": img})          # noqa: S307 - expresion propia del modulo
-        servidor = imagery._index_image(None, img, name)
-        assert np.allclose(generado.cur, servidor.cur), name
-    with pytest.raises(ValueError):
-        gee_recipes.index_expr("nada")

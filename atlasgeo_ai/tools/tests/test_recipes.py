@@ -69,6 +69,8 @@ def test_formato_valido_y_problemas(perfil):
                      "no valida"):
         assert esperado in texto, esperado
     assert "va despues" in " ".join(recipes.check({**RECIPE, "steps": list(reversed(RECIPE["steps"]))}))
+    vieja = {**RECIPE, "steps": [{"id": "ndvi", "tool": "gee_composite", "arguments": {"sensor": "sentinel2"}}]}
+    assert "ya no existe; usa gee_export" in " ".join(recipes.check(vieja))      # receta anterior a la fase 3 de GEE
 
 
 def test_referencias_y_entradas():

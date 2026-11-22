@@ -72,7 +72,7 @@ def test_condicion_en_texto():
 
 
 def test_validacion_de_bloques_crs_y_capas():
-    steps = [{"id": "a", "tool": "gee_composite", "arguments": {}, "crs": {"mode": "manual"}},
+    steps = [{"id": "a", "tool": "gee_export", "arguments": {}, "crs": {"mode": "manual"}},
              {"id": "cond", "tool": "atlas_control", "control": "if", "expression": "${steps.a.scenes_used} >"},
              {"id": "fin", "tool": "atlas_control", "control": "stop"}]
     problems = " ".join(recipes.check(_recipe(steps, [["a", "cond"], ["cond", "fin"], ["fin", "a"]],
@@ -80,7 +80,7 @@ def test_validacion_de_bloques_crs_y_capas():
     for esperado in ("CRS manual sin EPSG", "condicion incompleta", "mensaje del bloque Detener",
                      "no tiene una salida 'output_1'", "falta 'conn'"):
         assert esperado in problems, esperado
-    ok = [{"id": "a", "tool": "gee_composite", "arguments": {}, "crs": {"mode": "workspace"}},
+    ok = [{"id": "a", "tool": "gee_export", "arguments": {}, "crs": {"mode": "workspace"}},
           {"id": "cond", "tool": "atlas_control", "control": "if", "expression": "${steps.a.scenes_used} >= 3"},
           {"id": "aviso", "tool": "atlas_control", "control": "notify", "message": "Listo ${steps.a.output_path}"}]
     # IF sin salida "no" es valido: si no se cumple, la receta se detiene.
@@ -88,20 +88,20 @@ def test_validacion_de_bloques_crs_y_capas():
 
 
 def test_condicion_sin_rama_no_detiene_y_avisa(perfil):
-    steps = [{"id": "ndvi", "tool": "gee_composite", "arguments": {}},
+    steps = [{"id": "ndvi", "tool": "gee_export", "arguments": {}},
              {"id": "cond", "tool": "atlas_control", "control": "if", "expression": "${steps.ndvi.scenes_used} >= 3"},
              {"id": "vector", "tool": "run_processing", "arguments": {"algorithm": "gdal:polygonize"}},
              {"id": "aviso", "tool": "atlas_control", "control": "notify", "message": "Termino con ${steps.ndvi.scenes_used}"}]
     recipe = _recipe(steps, [["ndvi", "cond"], ["cond", "vector", "output_1"], ["vector", "aviso"]])
-    st, calls = _run(recipe, perfil, {"gee_composite": {"scenes_used": 1}})
+    st, calls = _run(recipe, perfil, {"gee_export": {"scenes_used": 1}})
     assert st["state"] == "stopped" and "no se cumplio" in st["message"] and not st["error"]
-    assert [c[0] for c in calls] == ["gee_composite"]
+    assert [c[0] for c in calls] == ["gee_export"]
     assert [s["status"] for s in st["steps"]] == ["done", "stopped", "skipped", "skipped"]
     events = recipe_runner.events_since(0)
     assert events[-1]["kind"] == "stopped" and "no se cumplio" in events[-1]["message"]
 
-    st, calls = _run(recipe, perfil, {"gee_composite": {"scenes_used": 5}})
-    assert st["state"] == "done" and [c[0] for c in calls] == ["gee_composite", "run_processing"]
+    st, calls = _run(recipe, perfil, {"gee_export": {"scenes_used": 5}})
+    assert st["state"] == "done" and [c[0] for c in calls] == ["gee_export", "run_processing"]
     assert st["notifications"][0]["message"] == "Termino con 5"
     assert any(e["kind"] == "notify" and e["message"] == "Termino con 5" for e in recipe_runner.events_since(0))
 
@@ -131,7 +131,7 @@ def test_and_or_xor_not_como_switch(perfil):
 
 
 def test_ramas_independientes_y_retomar_solo_la_que_fallo(perfil):
-    steps = [{"id": "ndvi", "tool": "gee_composite", "arguments": {}},
+    steps = [{"id": "ndvi", "tool": "gee_export", "arguments": {}},
              {"id": "qgis", "tool": "run_processing", "arguments": {"INPUT": "${steps.ndvi.output_path}"}},
              {"id": "qgis_carga", "tool": "load_layers", "arguments": {}},
              {"id": "rust", "tool": "rustgis_run_tool", "arguments": {}},
@@ -140,7 +140,7 @@ def test_ramas_independientes_y_retomar_solo_la_que_fallo(perfil):
     links = [["ndvi", "qgis"], ["qgis", "qgis_carga"], ["ndvi", "rust"], ["rust", "rust_export"],
              ["qgis_carga", "aviso"], ["rust_export", "aviso"]]
     recipe = _recipe(steps, links)
-    failing = {"gee_composite": {"output_path": "x.tif"}}
+    failing = {"gee_export": {"output_path": "x.tif"}}
     calls: list[str] = []
 
     async def call(tool, args):
@@ -194,7 +194,7 @@ def test_crs_por_defecto_es_el_del_workspace(perfil):
     out, info = recipe_data.harmonize("run_processing", {"INPUT": str(aoi)}, implicit, [], perfil)
     assert recipe_data.epsg_of(out["INPUT"]) == 32718 and "por defecto" in info["origin"]
     # Un CRS que la receta ya le puso a la herramienta se respeta; sin UTM en el workspace no se cambia nada.
-    out, _ = recipe_data.harmonize("gee_composite", {"crs": "EPSG:4326"}, implicit, [], perfil)
+    out, _ = recipe_data.harmonize("gee_export", {"crs": "EPSG:4326"}, implicit, [], perfil)
     assert out == {"crs": "EPSG:4326"}
     out, info = recipe_data.harmonize("run_processing", {"INPUT": str(aoi)}, implicit, [], {**perfil, "epsg": None})
     assert out == {"INPUT": str(aoi)} and info["epsg"] is None
@@ -228,7 +228,7 @@ def test_crs_reproyecta_las_entradas_que_difieren(perfil):
     assert Path(out["parameter"]["OVERLAY"]).parent == ws / "outputs" / "_crs"
     assert recipe_data.epsg_of(out["parameter"]["OVERLAY"]) == 32718
     # Workspace y herramienta con su propio CRS: se le pasa en vez de reproyectar.
-    out, info = recipe_data.harmonize("gee_composite", {"region": str(aoi)}, {"mode": "workspace"}, [], perfil)
+    out, info = recipe_data.harmonize("gee_export", {"region": str(aoi)}, {"mode": "workspace"}, [], perfil)
     assert out == {"region": str(aoi), "crs": "EPSG:32718"} and info["origin"] == "workspace"
     with pytest.raises(recipe_data.DataError, match="zona UTM"):
         recipe_data.harmonize("run_processing", args, {"mode": "workspace"}, [], {**perfil, "epsg": None})
@@ -285,7 +285,7 @@ def test_buscador_de_algoritmos_por_herramienta():
 
     res = asyncio.run(workflow_catalog.algorithms(Router(), "rustgis_run_tool", "slice"))
     assert res["items"] == [{"id": "geolibre:slice_raster", "title": "Slice", "description": "", "group": "raster"}]
-    assert "no tiene una lista" in asyncio.run(workflow_catalog.algorithms(Router(), "gee_composite", ""))["error"]
+    assert "no tiene una lista" in asyncio.run(workflow_catalog.algorithms(Router(), "gee_export", ""))["error"]
 
 
 def test_webui_algoritmos_sin_programa_usa_la_copia(perfil, monkeypatch):
@@ -385,8 +385,8 @@ def test_catalogo_con_todas_las_tools_y_sesion_en_vivo_se_cierra_al_guardar(perf
 
 
 def test_la_decision_pasa_lo_que_entra_en_ella(perfil):
-    steps = [{"id": "ndvi", "tool": "gee_composite", "arguments": {}},
-             {"id": "rgb", "tool": "gee_composite", "arguments": {}},
+    steps = [{"id": "ndvi", "tool": "gee_export", "arguments": {}},
+             {"id": "rgb", "tool": "gee_export", "arguments": {}},
              {"id": "validar_ndvi", "tool": "gee_validate_output", "arguments": {"path": "${steps.ndvi.output_path}"}},
              {"id": "calidad", "tool": "atlas_control", "control": "and", "arguments": {},
               "expression": ["${steps.validar_ndvi.ok}", "${steps.validar_ndvi.ok}"]},
@@ -394,7 +394,7 @@ def test_la_decision_pasa_lo_que_entra_en_ella(perfil):
              {"id": "clasificar", "tool": "run_processing", "arguments": {"INPUT": "${steps.calidad.paths.validar_ndvi}"}}]
     links = [["ndvi", "validar_ndvi"], ["validar_ndvi", "calidad"], ["rgb", "calidad"], ["calidad", "cargar", "output_1"],
              ["cargar", "clasificar"]]
-    replies = {"gee_composite": lambda a: {"output_path": "x.tif"},
+    replies = {"gee_export": lambda a: {"output_path": "x.tif"},
                "gee_validate_output": lambda a: {"path": "ndvi.tif", "ok": True}}
     st, calls = _run(_recipe(steps, links), perfil, replies)
     assert st["state"] == "done", st

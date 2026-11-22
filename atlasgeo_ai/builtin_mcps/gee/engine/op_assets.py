@@ -51,7 +51,7 @@ def _scripts_remote_impl(op: str, path: str, code: str, repo: str, overwrite: bo
         except ValueError as exc:
             return {"error": str(exc)}
         if saved["lang"] != "js":
-            return {"error": f"'{saved['name']}' es Python: el Code Editor solo admite JavaScript. Guardalo en JS (gee_script lang='js')."}
+            return {"error": f"'{saved['name']}' es Python: el Code Editor solo admite JavaScript. Escribelo en JavaScript con gee_run_code(lang='js')."}
         code, path = saved["code"], path or saved["name"]
 
     ee, err = ee_session._get_ee()

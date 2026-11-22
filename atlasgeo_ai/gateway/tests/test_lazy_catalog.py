@@ -13,7 +13,7 @@ def _tool(name):
 
 class _Router:
     def __init__(self):
-        self.routes = {"run_processing": "qgis", "execute_code": "qgis", "gee_composite": "gee", "ping": "qgis"}
+        self.routes = {"run_processing": "qgis", "execute_code": "qgis", "gee_export": "gee", "ping": "qgis"}
         self._schemas = {n: _tool(n) for n in self.routes}
         self.called = []
 
@@ -38,13 +38,13 @@ def test_lazy_es_el_defecto(monkeypatch):
 @pytest.mark.parametrize("value", ["full", "ALL", "0", "off"])
 def test_full_devuelve_todo(monkeypatch, value):
     monkeypatch.setenv("ATLASGEO_TOOL_EXPOSURE", value)
-    tools = [_tool("run_processing"), _tool("gee_composite")]
+    tools = [_tool("run_processing"), _tool("gee_export")]
     assert lc.filter_visible(tools) == tools
 
 
 def test_lazy_filtra_pero_deja_peligrosas_y_meta(monkeypatch):
     monkeypatch.setenv("ATLASGEO_TOOL_EXPOSURE", "lazy")
-    names = ["run_processing", "gee_composite", "execute_code", "delete_file", "atlas_call", "find_tool_for_task"]
+    names = ["run_processing", "gee_export", "execute_code", "delete_file", "atlas_call", "find_tool_for_task"]
     visibles = {t.name for t in lc.filter_visible([_tool(n) for n in names])}
     assert visibles == {"execute_code", "delete_file", "atlas_call", "find_tool_for_task"}
 
@@ -83,7 +83,7 @@ def test_describe_por_nombre_servidor_y_faltante():
     one = _payload(_run(lc.handle_describe(r, {"name": "ping"})))
     assert [t["name"] for t in one["tools"]] == ["ping"]
     srv = _payload(_run(lc.handle_describe(r, {"server": "gee"})))
-    assert [t["name"] for t in srv["tools"]] == ["gee_composite"]
+    assert [t["name"] for t in srv["tools"]] == ["gee_export"]
     miss = _run(lc.handle_describe(r, {"name": "nada"}))
     assert miss["isError"] and _payload(miss)["no_encontradas"] == ["nada"]
 
