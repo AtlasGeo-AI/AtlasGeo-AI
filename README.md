@@ -336,7 +336,7 @@ Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **
 - **Máscara de nubes de cualquier sensor** con la banda de calidad de la colección, o Cloud Score+ en Sentinel-2; si una colección no tiene máscara, el resultado lo avisa.
 - **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) en cualquier colección óptica: las bandas se eligen por longitud de onda.
 - **Código del LLM** (`gee_run_code`) con helpers `gee.*` para cualquier análisis: compuestos, umbrales, SAR, clasificación, vectorizado y áreas.
-- **Recetas de fábrica** listas para cualquier colección óptica, sin escribir código: compuesto de índice (`gee_index_composite`), compuesto RGB o falso color (`gee_rgb_composite`), superficie de agua en ráster o polígonos con su área (`gee_water_mask`) y serie anual de un índice, una banda por año (`gee_annual_series`). Se usan con `gee_preview`/`gee_export` (`script_id` + `params`) y como cajas en el editor de workflows.
+- **Recetas de fábrica** listas para cualquier colección óptica, sin escribir código: compuesto de índice (`gee_index_composite`), compuesto RGB o falso color (`gee_rgb_composite`), superficie de agua en ráster o polígonos con su área (`gee_water_mask`) y serie anual de un índice, una banda por año (`gee_annual_series`). Se ejecutan con `gee_run_code` (`script_id` + `params`, y su sección Exportar para bajar el resultado), se previsualizan con `gee_preview` y se eligen como "Script guardado" en el editor de workflows.
 - **Exportar en cualquier formato** (`gee_export`): imagen (tif, COG, npy, TFRecord) o tabla (GeoJSON, CSV, KML/KMZ, shapefile, GeoPackage) al workspace, a Drive, a Cloud Storage o como asset; si no cabe en la descarga directa, sigue por Drive.
 - **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999`, nunca ceros falsos.
 - **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
@@ -539,16 +539,16 @@ Pídele a tu LLM: *«migra mis distritos a Supabase»*, *«valida las geometría
      | **Switch** | Una condición escrita como texto, p. ej. `${steps.ndvi.scenes_used} >= 3` (`==  !=  >  >=  <  <=`; también `and`, `or`, `xor`, `not` y paréntesis; los textos entre comillas) |
      | **AND** · **OR** · **XOR** | Varias condiciones, una por línea: se cumple con **todas** (AND), con **al menos una** (OR) o con **exactamente una** (XOR) |
      | **NOT** | Se cumple cuando su condición **no** se cumple |
-     | **Repetir** | Repite las cajas del «cuerpo» N veces |
-     | **Notificar** | Te avisa en AtlasGeo y con una notificación de Windows con el mensaje que escribas (admite `${...}`) |
-     | **Detener** | Termina la receta como **Detenida** (no es un error) y te avisa con el motivo |
+     | **For** | Repite las cajas del «cuerpo» N veces o una vez por archivo; dentro del cuerpo, `${loop.item}` es el archivo de esa vuelta y `${loop.index}` su número (desde 0) |
+     | **Notify** | Te avisa en AtlasGeo y con una notificación de Windows con el mensaje que escribas (admite `${...}`) |
+     | **Stop** | Termina la receta como **Detenida** (no es un error) y te avisa con el motivo |
      | **Script** | Tu propio **Python o JavaScript**, escrito en la caja o cargado de un `.py`/`.js` (se lee al ejecutar). No pide servidor: corre en el sandbox de AtlasGeo con tope de tiempo. Recibe sus datos como filas nombre/valor (`ARGS`, cada valor puede ser el resultado de otra caja), además de `WORKSPACE` y `OUTPUTS`; si la última línea que imprime es un JSON (`{"path": ...}`), sus campos son su resultado |
    - *Con el LLM en el editor abierto*: pídele que cree o cambie la receta que tienes en pantalla; la edita en vivo (ves aparecer y unirse las cajas) partiendo de lo que ves, incluso con cambios sin guardar. Si una receta cambia fuera del editor, el editor la recarga sola cuando no tienes cambios, y si los tienes te pregunta antes de sobrescribir.
    - *Escribiéndola tú*: con la estructura de abajo y los parámetros de cada herramienta de [HERRAMIENTAS.md](HERRAMIENTAS.md).
    - Un workflow que está fuera de tu carpeta se registra en **Workflows → Archivo → Registrar workflow** o con la CLI ([COMANDOS.md](COMANDOS.md#workflows-workflow)); puedes copiarlo a su subcarpeta o dejarlo donde está.
    - **Para editarlo** fuera del editor, en **Archivo → Mis workflows** usa **Abrir** (o **Carpeta** para verlo en el explorador): se abre con la aplicación de tu sistema; para las recetas de AtlasGeo puedes fijar un editor (VS Code, Antigravity, Cursor...) con la CLI. Al guardar, AtlasGeo lo vuelve a leer solo y avisa si la receta quedó con algún problema.
 2. **Ejecútala**: con **▶ Ejecutar** en la pestaña **Workflows** (eliges el workspace y los valores de las entradas) o pidiéndosela al LLM (*«ejecuta la receta NDVI agosto con el área aoi/rio.geojson»*). Antes de lanzarla se valida: que estén las entradas, que las referencias entre pasos sean correctas y que cada herramienta exista y su programa esté conectado.
-3. **Síguela**: corre en segundo plano dentro del gateway. En el diagrama cada caja se pinta en curso, lista, detenida o con error, y el panel **Receta → Última corrida** muestra el paso actual, el error, los avisos o los productos (también **⏹ Cancelar**). Los avisos de **Notificar**, una receta **detenida** y un **error** salen en AtlasGeo aunque no tengas abierto el editor, y como notificación de Windows si las permitiste en el navegador. Con el LLM, el modo vigilante te avisa al terminar o ante un error.
+3. **Síguela**: corre en segundo plano dentro del gateway. En el diagrama cada caja se pinta en curso, lista, detenida o con error, y el panel **Receta → Última corrida** muestra el paso actual, el error, los avisos o los productos (también **⏹ Cancelar**). Los avisos de **Notify**, una receta **detenida** y un **error** salen en AtlasGeo aunque no tengas abierto el editor, y como notificación de Windows si las permitiste en el navegador. Con el LLM, el modo vigilante te avisa al terminar o ante un error.
 4. **Si falla un paso**, las ramas son independientes: solo se saltan las cajas que dependen de él (por una línea o porque usan su resultado) y las demás ramas terminan. Se retoma desde ese paso (**Retomar desde el paso N**, clic derecho → **Retomar desde aquí**, o `from_step`) reutilizando lo que ya salió bien, también lo de las otras ramas. Lo que hace el LLM ante el error (corregir solo o pedirte confirmación) lo decide la configuración del workspace.
 
 **Qué necesita**
@@ -599,9 +599,65 @@ Los nombres de las entradas, los `id` de los pasos y los de `outputs` los eliges
 | `${steps.<id>.<campo>}` | Un campo de la respuesta de un paso anterior (`output_path`, `output.OUTPUT`, `result.output_0`, `layersAdded.0`...). Qué campos devuelve cada herramienta: [HERRAMIENTAS.md](HERRAMIENTAS.md). Si la respuesta es una lista, queda en `items` (`items.0.id`). Si el paso esperó un job, su estado final está en `${steps.<id>.job...}` |
 | `${workspace.path}` · `${workspace.name}` · `${workspace.epsg}` | Carpeta, nombre y EPSG UTM del workspace |
 
-**No se permite** en una receta: código libre, borrar, cambiar de workspace, lanzar otra receta ni dejar confirmaciones puestas (`confirm_destructive`...); las herramientas prohibidas están marcadas en [HERRAMIENTAS.md](HERRAMIENTAS.md). Un paso **sí** puede usar un workflow del programa ya registrado: `"tool": "workflow_run"`, `"arguments": {"name": "<alias>"}`.
+Un paso **puede** ejecutar código (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`) escrito en el paso, desde un archivo (`code_file`, que se lee al ejecutar: sirve para el script de un colega) o, en GEE, un script guardado (`script_id`). **No se permite** en una receta: borrar, cambiar de workspace, lanzar otra receta ni dejar confirmaciones puestas (`confirm_destructive`...); las herramientas prohibidas están marcadas en [HERRAMIENTAS.md](HERRAMIENTAS.md). Un paso **sí** puede usar un workflow del programa ya registrado: `"tool": "workflow_run"`, `"arguments": {"name": "<alias>"}`.
 
 > La validación revisa las llaves fijas, las referencias, las entradas y que cada herramienta exista, pero **no** compara las llaves de `arguments` con los parámetros de la herramienta: cópialas tal cual de [HERRAMIENTAS.md](HERRAMIENTAS.md). Un nombre mal escrito puede ignorarse y usar el valor por defecto.
+
+### Plantilla para el código de un paso
+
+Para que un mismo script sirva en cualquier zona, no escribas en él la ruta del área de interés: usa la variable `AOI`, que trae el polígono que configuras en la caja que ejecuta el código. Si dejas ese campo vacío, `AOI` llega vacío y el script decide qué hacer (avisar, o usar una ruta fija si así lo prefieres).
+
+```python
+if AOI is None:
+    raise ValueError("Elige el AOI en la caja del workflow")
+zona = AOI                    # o una ruta fija, si prefieres: zona = r"C:\datos\mi_poligono.gpkg"
+# ... tu proceso usando zona ...
+result = {"salida": ruta_de_salida}
+```
+
+Lo único que define la plantilla son las entradas (`AOI` y los valores que pongas en `params`, que el script lee de `PARAMS`) y la salida (lo que dejes en `result`, que las cajas siguientes leen como `${steps.<id>.result.<campo>}`). El proceso del medio es tuyo.
+
+#### En Earth Engine: entrada `AOI`, salida `EXPORT`
+
+En la caja `gee_run_code`, `AOI` ya llega como geometría de Earth Engine: úsala directo en `filterBounds`, `clip` o `reduceRegion`. No pongas la ruta de un archivo de tu PC, porque Earth Engine corre en Google y no puede leerla.
+
+Para exportar, deja el resultado en `EXPORT` y llena la sección **Exportar resultado** de la caja (destino, formato, escala). No hace falta escribir la exportación en el código.
+
+**Un solo resultado:**
+
+```js
+var ndvi = gee.collection('COPERNICUS/S2_SR_HARMONIZED',        // ya filtrada por AOI y sin nubes
+    {date_start: PARAMS.date_start, date_end: PARAMS.date_end, max_cloud: 20})
+  .median().clip(AOI).normalizedDifference(['B8', 'B4']).rename('NDVI');
+var EXPORT = ndvi;                    // sale ndvi.tif (o <nombre>.tif si lo escribes en la sección)
+```
+
+**Varios resultados, ráster y vector juntos:** usa un diccionario. Cada clave es el nombre de su archivo.
+
+```js
+var EXPORT = {
+  ndvi: ndvi,                         // ráster
+  ndwi: ndwi,                         // ráster
+  agua: poligonos_agua                // vector (FeatureCollection)
+};
+```
+
+En Python es igual: `EXPORT = {"ndvi": ndvi, "agua": poligonos_agua}`.
+
+El formato de la sección se aplica a lo que le sirve y el resto sale en su formato por defecto (ráster en `tif`, vector en `geojson`):
+
+| Formato elegido | Ráster | Vector |
+|---|---|---|
+| `tif` | tif | geojson |
+| `gpkg` | tif | gpkg |
+| vacío | tif | geojson |
+
+- **Conviene elegir el formato del vector**, porque el ráster ya sale en `tif`. Con `gpkg` del ejemplo salen `ndvi.tif`, `ndwi.tif` y `agua.gpkg`.
+- **La escala solo afecta a los rásters.** `gpkg` solo sirve con destino `local`; para Drive usa `shp`, `geojson` o `kml`.
+- **Prefijo opcional:** si escribes un nombre en la sección, se antepone a cada archivo (`agosto_ndvi.tif`).
+- **Si una entrada falla,** las demás igual se guardan, y el paso indica cuál falló.
+
+Las cajas siguientes toman cada archivo con `${steps.<id>.export.files.<clave>.output_path}`, por ejemplo `${steps.run_code.export.files.agua.output_path}`. Con un solo resultado es `${steps.<id>.export.output_path}`.
 
 ### Ejemplo: NDVI de agosto vectorizado
 
@@ -621,14 +677,15 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
     "vector_name":     {"type": "string",  "default": "ndvi_agosto_clases"}
   },
   "steps": [
-    {"id": "ndvi", "tool": "gee_export", "server": "gee", "timeout_min": 30,
+    {"id": "ndvi", "tool": "gee_run_code", "server": "gee", "timeout_min": 30,
      "arguments": {"script_id": "gee_index_composite", "region": "${inputs.aoi}",
                    "params": {"index": "ndvi", "date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
                               "max_cloud": "${inputs.max_cloud_cover}"},
-                   "name": "ndvi_agosto", "destination": "local", "scale": 10, "crs": "workspace"}},
+                   "export_name": "ndvi_agosto", "export_destination": "local", "export_scale": 10,
+                   "export_crs": "workspace"}},
     {"id": "load", "tool": "rustgis_run_command", "server": "rustgis",
      "arguments": {"command": "layer.addData",
-                   "params": {"path": "${steps.ndvi.output_path}", "name": "ndvi_agosto"}}},
+                   "params": {"path": "${steps.ndvi.export.output_path}", "name": "ndvi_agosto"}}},
     {"id": "classes", "tool": "rustgis_run_tool", "server": "rustgis",
      "arguments": {"tool": "geolibre:slice_raster",
                    "params": {"input": "${steps.load.layersAdded.0}", "number_zones": "${inputs.zones}",
@@ -642,7 +699,7 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
                               "path": "${workspace.path}/outputs/${inputs.vector_name}.gpkg"}}}
   ],
   "outputs": {
-    "ndvi_raster": "${steps.ndvi.output_path}",
+    "ndvi_raster": "${steps.ndvi.export.output_path}",
     "ndvi_vector": "${workspace.path}/outputs/${inputs.vector_name}.gpkg"
   }
 }
@@ -650,7 +707,7 @@ Earth Engine calcula el NDVI de Sentinel-2 de agosto (escenas con menos de 22 % 
 
 Cómo se lee:
 
-- **`ndvi`**: `gee_export` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)) ejecuta la receta de fábrica `gee_index_composite` (compuesto sin nubes de un índice, mediana del periodo) con estos `params` y descarga el GeoTIFF a `outputs/gee/`; la respuesta trae su ruta en `output_path`. En el editor de workflows la receta se elige de una lista en la caja `gee_export` y sus parámetros aparecen como formulario.
+- **`ndvi`**: `gee_run_code` ([HERRAMIENTAS.md](HERRAMIENTAS.md#google-earth-engine)) ejecuta la receta de fábrica `gee_index_composite` (compuesto sin nubes de un índice, mediana del periodo) con estos `params` y, con su sección Exportar (`export_*`), descarga el GeoTIFF a `outputs/gee/`; la ruta viene en `export.output_path`. En el editor de workflows la receta se elige en "Script guardado" y sus parámetros aparecen como formulario.
 - **`load`**: en RustGIS las herramientas reciben **capas por nombre**, así que primero se carga el archivo; la capa nueva viene en `layersAdded`.
 - **`classes`** y **`vectorize`**: cada paso usa la capa que creó el anterior (`${steps.<id>.layersAdded.0}`). Se clasifica antes porque vectorizar un NDVI continuo daría un polígono por píxel.
 - **`export`**: guarda los polígonos en el workspace; sin la ventana de RustGIS abierta, la capa solo vive en memoria.

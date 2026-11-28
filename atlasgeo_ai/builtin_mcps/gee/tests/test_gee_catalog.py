@@ -188,7 +188,7 @@ def test_helpers_python_y_fichas_para_js():
 
 
 def test_runner_js_expone_gee():
-    assert "'PARAMS', 'gee', code" in gee_runner._JS_RUNNER and "GEE_CARDS_JSON" in gee_runner._JS_RUNNER
+    assert "'PARAMS', 'gee', body" in gee_runner._JS_RUNNER and "GEE_CARDS_JSON" in gee_runner._JS_RUNNER
 
 
 def test_nombre_desconocido_en_gee_orienta_hacia_ee():

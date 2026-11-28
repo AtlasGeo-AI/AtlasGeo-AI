@@ -539,8 +539,12 @@ de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
   cadena que es solo una referencia conserva el tipo del valor (número, lista...). Si el campo no existe, el paso falla
   y dice qué campos tenía la respuesta.
 - **`outputs`**: productos finales; aparecen en el estado del job al terminar.
-- **No se permite** en una receta: código libre (`execute_code`, `run_idl_code`, `run_metashape_code`...), borrar,
-  cambiar de workspace ni poner confirmaciones (`confirm_destructive`, `confirm_global_write`...). Si un paso
+- **Pasos de código** (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`): el código va escrito en
+  `code`, en un archivo (`code_file`, p. ej. el script que te pasó un colega; se lee al ejecutar, así siempre se usa su
+  versión actual) o, en `gee_run_code`, como script guardado (`script_id`); una sola de las tres. Cada programa lo
+  sigue inspeccionando al ejecutarlo.
+- **No se permite** en una receta: borrar, cambiar de workspace, validar scripts (`validate_script`) ni poner
+  confirmaciones (`confirm_destructive`, `confirm_global_write`...). Si un paso
   reemplazaría una salida que ya existe, el LLM te pregunta y relanza con `confirm_overwrite=true`.
 
 La validación (`workflow validate` y `workflow_validate`) revisa las llaves, las referencias entre pasos y las
@@ -780,7 +784,7 @@ nubes, índices y exportación), `gee_preview` (mapa y estadísticas antes de ex
 workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…), `gee_timeseries`, `gee_list_recipes`,
 `gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
 un GeoTIFF o un vector). Recetas de fábrica (`gee_list_recipes`): `gee_index_composite`, `gee_rgb_composite`,
-`gee_water_mask` y `gee_annual_series`; se usan con `gee_preview`/`gee_export` pasando `script_id` y `params`.
+`gee_water_mask` y `gee_annual_series`; se ejecutan con `gee_run_code` (`script_id` y `params`; su sección `export_*` baja el resultado) y se previsualizan con `gee_preview`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, sources, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, exporter, op_export, regions, transfer  # noqa: E402
 from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
 from atlasgeo_ai.tools import gee_exports  # noqa: E402
 
@@ -204,9 +204,8 @@ def tool(tmp_path, monkeypatch):
 
 
 def _call(**kw):
-    base = dict(source="", script_id="", variable="EXPORT", params=None, name="", destination="auto", fmt="",
-                scale=0, crs="", bbox=None, region="", region_filter="", drive_folder="", bucket="", asset_id="",
-                overwrite=False, workspace="")
+    base = dict(source="", name="", destination="auto", fmt="", scale=0, crs="", bbox=None, region="",
+                region_filter="", drive_folder="", bucket="", asset_id="", overwrite=False, workspace="")
     return op_export._export_impl(**{**base, **kw})
 
 
@@ -216,25 +215,91 @@ def test_tool_exporta_una_imagen_del_catalogo(tool, monkeypatch):
     assert out["status"] == "ok" and Path(out["output_path"]).name == "SRTMGL1_003.tif" and "next_step" in out
     assert "no encuentro" in _call(source="NO/EXISTE", scale=30)["error"].lower()
     assert "coleccion" in _call(source=sf.S2_ID, scale=10)["error"]
-    assert "uno de los dos" in _call()["error"]
+    assert "gee_run_code" in _call()["error"]               # sin id: lo procesado por un script se exporta alli
 
 
-def test_tool_exporta_la_variable_de_un_script(tool, monkeypatch):
-    monkeypatch.setattr(sources.gee_recipes, "load_saved_code", lambda sid: {"lang": "py"})
+def _run(code="EXPORT = ee.FeatureCollection([])", lang="py", export=None):
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_run_code
+
+    return op_run_code._run_code_impl(code, lang, [-75.1, -10.1, -74.9, -9.9], "", "", 60, "tws", "", None,
+                                      export=export)
+
+
+def test_run_code_exporta_su_resultado_en_la_misma_corrida(tool, monkeypatch):
+    from atlasgeo_ai.tools import gee_runner
+
     seen = {}
 
-    def run(code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, capture=()):
-        seen.update(params=params, capture=capture)
-        return {"captured": {"EXPORT": FeatureCollection()}, "warnings": ["aviso"]}
+    def run_python(ee, code, timeout, namespace, capture=()):
+        seen["capture"] = capture
+        return {"stdout": "", "captured": {"EXPORT": FeatureCollection()}}
 
-    monkeypatch.setattr(sources, "_run_code_impl", run)
-    out = _call(script_id="gee_run_ndvi", params={"date_start": "2024-01-01"}, destination="drive", fmt="csv")
-    assert out["status"] == "exportando" and out["warnings"] == ["aviso"]
-    assert seen == {"params": {"date_start": "2024-01-01"}, "capture": ("EXPORT",)}
-    monkeypatch.setattr(sources, "_run_code_impl", lambda *a, **k: {"captured": {}})
-    assert "no dejo la variable" in _call(script_id="gee_run_ndvi")["error"]
-    monkeypatch.setattr(sources.gee_recipes, "load_saved_code", lambda sid: {"lang": "js"})
-    assert "JavaScript" in _call(script_id="gee_run_ndvi")["error"]
+    monkeypatch.setattr(gee_runner, "run_python", run_python)
+    out = _run(export={"destination": "drive", "format": "csv", "name": "lotes"})
+    assert seen["capture"] == ("EXPORT",) and out["export"]["status"] == "exportando"
+    assert FakeEE.started[-1].kw["fileFormat"] == "CSV" and "captured" not in out      # el objeto no sale en la respuesta
+    monkeypatch.setattr(gee_runner, "run_python", lambda *a, **k: {"stdout": ""})
+    assert "no dejo nada en la variable EXPORT" in _run(export={"destination": "local"})["error"]
+    assert "export" not in _run()                                                   # sin destino: no exporta
+
+
+def test_run_code_exporta_varios_resultados_con_su_nombre(tool, monkeypatch):
+    from atlasgeo_ai.tools import gee_runner
+
+    result = {"ndvi": Image(), "ndwi": Image(), "agua": FeatureCollection()}
+    monkeypatch.setattr(gee_runner, "run_python", lambda *a, **k: {"stdout": "", "captured": {"EXPORT": result}})
+    _fake_download(monkeypatch)
+    monkeypatch.setattr(transfer, "_fetch", lambda url: b'{"type": "FeatureCollection", "features": []}')
+    out = _run(export={"destination": "local", "format": "tif", "scale": 10, "name": "agosto"})
+    files = out["export"]["files"]
+    assert not out.get("error") and out["export"]["count"] == 3
+    assert Path(files["ndvi"]["output_path"]).name == "agosto_ndvi.tif"
+    assert files["agua"]["format"] == "geojson"                      # una tabla no puede ir en tif: su formato propio
+    result["malo"] = "texto"
+    out = _run(export={"destination": "local", "scale": 10})
+    assert "malo" in out["error"] and files["ndvi"]["status"] == "ok" and "error" in out["export"]["files"]["malo"]
+    monkeypatch.setattr(gee_runner, "run_python", lambda *a, **k: {"stdout": "", "captured": {"EXPORT": {}}})
+    assert "diccionario" in _run(export={"destination": "local"})["error"]
+
+
+def test_preview_elige_una_entrada_del_diccionario(monkeypatch):
+    from atlasgeo_ai.builtin_mcps.gee.engine import sources
+
+    ndvi, ndwi = Image(), Image()
+    monkeypatch.setattr(sources.gee_recipes, "load_saved_code", lambda sid: {"lang": "py"})
+    monkeypatch.setattr(sources, "_run_code_impl", lambda *a, **k: {"captured": {"EXPORT": {"ndvi": ndvi, "ndwi": ndwi}}})
+    obj, run, err = sources.script_object("s", "EXPORT.ndwi", None, None, "", "", 60, "tws")
+    assert obj is ndwi and err is None
+    obj, run, _ = sources.script_object("s", "EXPORT", None, None, "", "", 60, "tws")
+    assert obj is ndvi and "ndwi" in run["warnings"][0]
+    assert "Tiene: ndvi, ndwi" in sources.script_object("s", "EXPORT.rgb", None, None, "", "", 60, "tws")[2]
+
+
+def test_run_code_js_exporta_un_diccionario(tool, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_run_code
+
+    packed = {"kind": "dict", "items": {"ndvi": {"kind": "image", "json": "1"}, "lotes": {"kind": "table", "json": "2"}}}
+    monkeypatch.setattr(FakeEE, "deserializer", SimpleNamespace(fromJSON=lambda text: text), raising=False)
+    got = op_run_code._from_js_export(FakeEE, packed)
+    assert isinstance(got["ndvi"], Image) and isinstance(got["lotes"], FeatureCollection)
+
+
+def test_run_code_js_exporta_el_grafo_serializado(tool, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.gee.engine import ee_session as session
+    from atlasgeo_ai.tools import gee_runner
+
+    from atlasgeo_ai.tools import gee_recipes
+
+    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
+    monkeypatch.setattr(session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(FakeEE, "deserializer", SimpleNamespace(fromJSON=lambda text: {"grafo": text}), raising=False)
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {
+        "stdout": "", "export_object": {"kind": "image", "json": '{"img": 1}'} if kw["capture_export"] else None})
+    _fake_download(monkeypatch)
+    out = _run("var EXPORT = ee.Image(1);", "js", {"destination": "local", "format": "tif", "scale": 10, "name": "js"})
+    assert out.get("export", {}).get("status") == "ok", out
+    assert Path(out["export"]["output_path"]).name == "js.tif"
+    assert "export_object" not in out
 
 
 # ----------------------------- validacion de vectores -----------------------------

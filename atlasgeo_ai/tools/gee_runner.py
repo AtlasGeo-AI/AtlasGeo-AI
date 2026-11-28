@@ -369,17 +369,43 @@ function wrapExport(group) {
 }
 const ExportShim = { image: wrapExport('image'), table: wrapExport('table'), map: wrapExport('map'), video: wrapExport('video') };
 
+// EXPORT del script (si AtlasGeo debe exportarlo): viaja como el grafo serializado de Earth Engine, no como pixeles.
+// Un objeto plano {nombre: resultado} exporta cada entrada como su propio archivo.
+let exportObject = null;
+function packExport(value) {
+  if (value === undefined || value === null) return null;
+  if (Object.getPrototypeOf(value) === Object.prototype) {
+    const items = {};
+    Object.keys(value).forEach((key) => { items[key] = packOne(value[key], key); });
+    return { kind: 'dict', items: items };
+  }
+  return packOne(value, '');
+}
+function packOne(value, key) {
+  const where = key ? 'EXPORT.' + key : 'EXPORT';
+  let kind = null;
+  if (value instanceof ee.Image) kind = 'image';
+  else if (value instanceof ee.FeatureCollection) kind = 'table';
+  else if (value instanceof ee.Feature) { kind = 'table'; value = ee.FeatureCollection([value]); }
+  else if (value instanceof ee.Geometry) { kind = 'table'; value = ee.FeatureCollection([ee.Feature(value)]); }
+  else throw new Error(where + ' debe ser un ee.Image, ee.FeatureCollection, ee.Feature o ee.Geometry.');
+  return { kind: kind, json: ee.Serializer.toJSON(value) };
+}
+
 function run() {
   let AOI = null;
   if (aoiJson) { AOI = ee.Geometry(JSON.parse(aoiJson), null, false); }
   AOI_GEOM = AOI;
-  const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', 'gee', code);
-  fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS, gee);
+  const body = code + "\n;return (typeof EXPORT !== 'undefined') ? EXPORT : undefined;";
+  const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', 'gee', body);
+  const value = fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS, gee);
+  if (process.env.GEE_CAPTURE_EXPORT === '1') exportObject = packExport(value);
 }
 
 function finish() {
   Promise.allSettled(pending).then(() => {
-    process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, warnings: warnings, error: failed }));
+    process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, warnings: warnings, error: failed,
+                                          export_object: exportObject }));
     process.exit(failed ? 1 : 0);
   });
 }
@@ -407,9 +433,11 @@ def run_js(
     cards: dict[str, Any] | None = None,
     index_exprs: dict[str, str] | None = None,
     export_config: dict[str, Any] | None = None,
+    capture_export: bool = False,
 ) -> dict[str, Any]:
     """Ejecuta JS del Code Editor con Node + @google/earthengine (calculo en Google). `cards` e `index_exprs`
-    alimentan el objeto `gee` (fichas de las colecciones del codigo y expresiones de los indices)."""
+    alimentan el objeto `gee` (fichas de las colecciones del codigo y expresiones de los indices).
+    `capture_export`: devuelve en `export_object` lo que el script dejo en EXPORT, serializado ({kind, json})."""
     ok, msg = node_ready()
     if not ok:
         return {"error": msg}
@@ -427,6 +455,7 @@ def run_js(
             "GEE_CARDS_JSON": json.dumps(cards or {}),
             "GEE_INDEX_EXPR_JSON": json.dumps(index_exprs or {}),
             "GEE_EXPORT_JSON": json.dumps(export_config or {}),
+            "GEE_CAPTURE_EXPORT": "1" if capture_export else "",
             "NODE_PATH": str(node_dir() / "node_modules"),
         }
     )
@@ -452,5 +481,7 @@ def run_js(
         data.pop("error", None)
     if not data.get("warnings"):
         data.pop("warnings", None)
+    if not data.get("export_object"):
+        data.pop("export_object", None)
     data["stdout"] = str(data.get("stdout", ""))[-MAX_OUTPUT_CHARS:]
     return data

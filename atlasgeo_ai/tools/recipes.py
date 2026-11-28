@@ -50,9 +50,9 @@ _STEP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _INPUT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,59}$")
 _REF_RE = re.compile(r"\$\{([^}]*)\}")
 
-# Una receta se repite sin el LLM: nada de codigo libre, de cambiar el workspace ni de borrar.
+# Una receta se repite sin el LLM: nada de cambiar el workspace, borrar ni validar scripts (paso de desarrollo).
 FORBIDDEN_TOOLS = frozenset({
-    "execute_code", "run_idl_code", "run_metashape_code", "gee_run_code", "validate_script",
+    "validate_script",
     "atlas_call", "atlasgeo_reload", "workspace_select", "workspace_create", "workflow_save", "workflow_job",
     "workflow_canvas",
     "delete_file", "delete_dataset", "remove_layer", "remove_task", "gee_delete_asset", "cancel_job", "cancel_task",
@@ -64,12 +64,52 @@ REMOVED_TOOLS = {
                      "(o source=<id> para una imagen del catalogo)",
     "gee_script": "gee_run_code (guarda el codigo) y gee_list_recipes (lo lista)",
 }
+# Tools que ejecutan codigo en su programa. En una receta el codigo va escrito en el paso (`code`), en un archivo que
+# se lee al ejecutar (`code_file`: el script de un colega se usa en su version actual) o, en gee_run_code, como script
+# guardado (`script_id`). Cada programa lo sigue inspeccionando al ejecutarlo. Valor = extensiones de `code_file`.
+CODE_TOOLS: dict[str, tuple[str, ...]] = {
+    "execute_code": (".py",), "run_metashape_code": (".py",), "run_idl_code": (".pro",), "gee_run_code": (".py", ".js"),
+}
+CODE_FILE_KEY = "code_file"
+# gee_export solo exporta un id del catalogo o un asset: lo que procesa un script se exporta desde gee_run_code.
+RETIRED_GEE_EXPORT_ARGS = ("script_id", "variable", "params")
+_CODE_SOURCES = {"gee_run_code": ("code", CODE_FILE_KEY, "script_id")}
 # Caja Script: Python o JavaScript en el sandbox de AtlasGeo (escrito en la caja o en un archivo .py/.js).
 SCRIPT_LANGUAGES = ("py", "js")
 SCRIPT_MAX_CHARS = 200_000
 # Confirmaciones que solo da el usuario en el momento: una receta no puede traerlas puestas.
 CONFIRM_KEYS = frozenset({"confirm_destructive", "confirm_global_write", "confirm", "confirm_replace",
                           "confirm_install", "allow_any_path"})
+
+
+def _code_source_problems(where: str, tool: str, args: dict[str, Any]) -> list[str]:
+    """Un paso de codigo lleva su codigo de UNA sola fuente; un `code_file` fijo debe tener la extension del programa."""
+    sources = _CODE_SOURCES.get(tool, ("code", CODE_FILE_KEY))
+    given = [k for k in sources if args.get(k) not in (None, "")]
+    if len(given) != 1:
+        names = ", ".join(f"'{k}'" for k in sources)
+        return [f"{where}: '{tool}' necesita su codigo en una sola de {names}."]
+    path = args.get(CODE_FILE_KEY)
+    if isinstance(path, str) and not refs(path) and not path.lower().endswith(CODE_TOOLS[tool]):
+        return [f"{where}: '{CODE_FILE_KEY}' debe ser un archivo {' o '.join(CODE_TOOLS[tool])}."]
+    return []
+
+
+def inline_code_file(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Lee el `code_file` de un paso de codigo (ya con sus referencias resueltas) y lo pasa como `code`."""
+    if tool not in CODE_TOOLS or CODE_FILE_KEY not in args:
+        return args
+    path = Path(str(args[CODE_FILE_KEY]))
+    if path.suffix.lower() not in CODE_TOOLS[tool] or not path.is_file():
+        raise RecipeError(f"El archivo de codigo no existe o no es {' o '.join(CODE_TOOLS[tool])}: {path}")
+    code = path.read_text(encoding="utf-8")
+    if not code.strip() or len(code) > SCRIPT_MAX_CHARS:
+        raise RecipeError(f"El archivo de codigo esta vacio o supera {SCRIPT_MAX_CHARS} caracteres: {path}")
+    out = {k: v for k, v in args.items() if k != CODE_FILE_KEY}
+    out["code"] = code
+    if tool == "gee_run_code" and not out.get("lang"):
+        out["lang"] = path.suffix.lower().lstrip(".")
+    return out
 
 
 class RecipeError(ValueError):
@@ -408,14 +448,19 @@ def check(recipe: dict[str, Any]) -> list[str]:
         elif not control and tool in REMOVED_TOOLS:
             problems.append(f"{where}: la tool '{tool}' ya no existe; usa {REMOVED_TOOLS[tool]}.")
         elif not control and tool in FORBIDDEN_TOOLS:
-            problems.append(f"{where}: la tool '{tool}' no se permite en una receta (codigo libre, borrado o "
-                            "cambio de workspace).")
+            problems.append(f"{where}: la tool '{tool}' no se permite en una receta (borrado, cambio de workspace "
+                            "o validacion de scripts).")
         if "server" in step and not isinstance(step["server"], str):
             problems.append(f"{where}: 'server' debe ser texto.")
         args = step.get("arguments", {})
         if not isinstance(args, dict):
             problems.append(f"{where}: 'arguments' debe ser un objeto.")
             args = {}
+        if not control and tool in CODE_TOOLS:
+            problems += _code_source_problems(where, tool, args)
+        if not control and tool == "gee_export" and any(k in args for k in RETIRED_GEE_EXPORT_ARGS):
+            problems.append(f"{where}: gee_export ya no ejecuta scripts (solo exporta un dato del catalogo o un asset); "
+                            "usa gee_run_code con el script y su seccion Exportar (export_destination...).")
         for key in _confirm_keys(args):
             problems.append(f"{where}: '{key}' no puede ir en la receta: esa confirmacion la da el usuario al "
                             "ejecutar.")
@@ -506,7 +551,7 @@ def check(recipe: dict[str, Any]) -> list[str]:
             problems.append(f"{where}: 'message' debe ser texto.")
         if control in {"notify", "stop"}:
             if not str(step.get("message") or "").strip():
-                problems.append(f"{where}: escribe el mensaje del bloque {'Notificar' if control == 'notify' else 'Detener'}.")
+                problems.append(f"{where}: escribe el mensaje del bloque {'Notify' if control == 'notify' else 'Stop'}.")
             for ref in refs(step.get("message")):
                 msg = _check_ref(ref, inputs, earlier, where + " message")
                 if msg:

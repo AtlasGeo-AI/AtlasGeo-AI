@@ -2436,7 +2436,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 /* ------------------- Avisos de las recetas (WebUI + Windows) ------------------- */
-// Los bloques Notificar, las recetas detenidas y las que fallan avisan aunque el editor no este abierto: un toast
+// Los bloques Notify, las recetas detenidas y las que fallan avisan aunque el editor no este abierto: un toast
 // aqui y una notificacion del sistema (Windows) si el usuario la permitio.
 function askNotifications() {
   try {

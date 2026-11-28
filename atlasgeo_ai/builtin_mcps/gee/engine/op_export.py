@@ -1,4 +1,4 @@
-"""Logica de gee_export: exporta un asset/imagen por su id o una variable de un script guardado de gee_run_code."""
+"""Logica de gee_export: exporta una imagen o tabla del catalogo de GEE o un asset propio, por su id."""
 
 from __future__ import annotations
 
@@ -11,9 +11,6 @@ from atlasgeo_ai.tools import gee_auth
 
 def _export_impl(
     source: str,
-    script_id: str,
-    variable: str,
-    params: dict[str, Any] | None,
     name: str,
     destination: str,
     fmt: str,
@@ -27,8 +24,13 @@ def _export_impl(
     asset_id: str,
     overwrite: bool,
     workspace: str,
-    timeout: float = 600.0,
 ) -> dict[str, Any]:
+    """Exporta una imagen o tabla del catalogo de GEE o un asset propio (`source`). Lo que procesa un script se
+    exporta desde gee_run_code (seccion Exportar)."""
+    source = (source or "").strip()
+    if not source:
+        return {"error": "Indica `source`: el id de una imagen o tabla del catalogo de GEE o de un asset tuyo. "
+                         "Para exportar lo que procesa un script usa gee_run_code con export_destination."}
     ee, err = ee_session._get_ee()
     if err:
         return {"error": err}
@@ -40,25 +42,21 @@ def _export_impl(
     target = regions._workspace_target(region, workspace)
     if target is None:
         return {"error": "Hace falta un workspace activo para guardar resultados (workspace_select o workspace_create)."}
-    obj, run, err = sources.resolve(ee, source, script_id, variable, params, bbox, region, region_filter, timeout,
-                                    target[0])
+    obj, err = sources.source_object(ee, source)
     if err:
-        return {"error": err, **({"script_output": run} if run else {})}
+        return {"error": err}
     ctx = exporter.ExportContext(ee, target[1] / "outputs" / "gee", target[0], gee_auth.project_id(),
                                  dataset.geometry(ee, r["geometry"]) if r else None, (r or {}).get("bbox"))
     try:
-        out = exporter.export(ctx, obj, name or (script_id.strip() or source.strip().split("/")[-1]), destination, fmt, scale, crs,
-                              None, drive_folder, bucket, asset_id, overwrite)
+        out = exporter.export(ctx, obj, name or source.split("/")[-1], destination, fmt, scale, crs, None,
+                              drive_folder, bucket, asset_id, overwrite)
     except exporter.ExportError as exc:
         return {"error": str(exc)}
     except Exception as exc:  # noqa: BLE001
         log.error(f"[gee] gee_export fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
-    if run and run.get("warnings"):
-        out["warnings"] = run["warnings"]
     if out.get("destination") == "local":
         out["next_step"] = "Comprueba el resultado con gee_validate_output (pasa region=<AOI> para verificar el recorte)."
     elif out.get("destination") == "drive":
         out["next_step"] = "Cuando gee_task_status diga COMPLETED, bajalo con gee_download_export(task_id)."
     return out
-

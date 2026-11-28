@@ -28,7 +28,7 @@ CRS_DIR = ("outputs", "_crs")           # entradas reproyectadas al CRS del paso
 # Argumentos de salida: nunca se reproyectan aunque el archivo ya exista.
 _OUTPUT_KEY = re.compile(r"^(out|output|dest|destination|target|save|export)", re.IGNORECASE)
 # Tools con su propio parametro de CRS de salida: AtlasGeo se lo pasa en vez de reproyectar sus entradas.
-CRS_ARGS: dict[str, tuple[str, str]] = {"gee_export": ("crs", "EPSG:{epsg}")}
+CRS_ARGS: dict[str, tuple[str, str]] = {"gee_export": ("crs", "EPSG:{epsg}"), "gee_run_code": ("export_crs", "EPSG:{epsg}")}
 
 
 class DataError(RuntimeError):

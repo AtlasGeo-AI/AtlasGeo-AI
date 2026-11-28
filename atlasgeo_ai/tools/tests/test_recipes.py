@@ -58,19 +58,38 @@ def test_formato_valido_y_problemas(perfil):
     assert recipes.check(RECIPE) == []
     assert recipes.check(recipes.template()) == []
     malo = {**RECIPE, "pasos": [], "steps": [
-        {"id": "a", "tool": "execute_code", "arguments": {"code": "x"}},
+        {"id": "a", "tool": "validate_script", "arguments": {"code": "x"}},
         {"id": "a", "tool": "run_processing", "arguments": {"parameter": {"CONFIRM_DESTRUCTIVE": True}}},
         {"id": "Mal", "tool": "x", "arguments": {"v": "${steps.zzz.OUTPUT}", "w": "${inputs.nada}",
                                                 "u": "${steps.a}", "t": "${otra.cosa}"}},
     ]}
     texto = " ".join(recipes.check(malo))
-    for esperado in ("llave desconocida 'pasos'", "'execute_code' no se permite", "CONFIRM_DESTRUCTIVE",
+    for esperado in ("llave desconocida 'pasos'", "'validate_script' no se permite", "CONFIRM_DESTRUCTIVE",
                      "'id' repetido", "'id' obligatorio", "paso 'zzz'", "entrada 'nada'", "debe indicar el campo",
                      "no valida"):
         assert esperado in texto, esperado
     assert "va despues" in " ".join(recipes.check({**RECIPE, "steps": list(reversed(RECIPE["steps"]))}))
     vieja = {**RECIPE, "steps": [{"id": "ndvi", "tool": "gee_composite", "arguments": {"sensor": "sentinel2"}}]}
     assert "ya no existe; usa gee_export" in " ".join(recipes.check(vieja))      # receta anterior a la fase 3 de GEE
+
+
+def test_pasos_de_codigo_con_una_sola_fuente(tmp_path):
+    def problems(tool, args):
+        return " ".join(recipes.check({**RECIPE, "steps": [{"id": "s", "tool": tool, "arguments": args}]}))
+
+    assert "una sola de" not in problems("gee_run_code", {"script_id": "gee_water_mask"})
+    assert "una sola de" not in problems("execute_code", {"code": "print(1)"})
+    assert "una sola de" not in problems("run_idl_code", {"code_file": "${inputs.script}"})
+    assert "una sola de" in problems("gee_run_code", {})
+    assert "una sola de" in problems("execute_code", {"code": "x", "code_file": "a.py"})
+    assert "una sola de" in problems("execute_code", {"script_id": "x"})            # script_id solo en gee_run_code
+    assert "archivo .pro" in problems("run_idl_code", {"code_file": "C:/scripts/x.py"})
+    colega = tmp_path / "ndvi_colega.js"
+    colega.write_text("print(1);", encoding="utf-8")
+    args = recipes.inline_code_file("gee_run_code", {"code_file": str(colega), "params": {"a": 1}})
+    assert args == {"params": {"a": 1}, "code": "print(1);", "lang": "js"}
+    with pytest.raises(recipes.RecipeError, match="no existe"):
+        recipes.inline_code_file("execute_code", {"code_file": str(tmp_path / "falta.py")})
 
 
 def test_referencias_y_entradas():

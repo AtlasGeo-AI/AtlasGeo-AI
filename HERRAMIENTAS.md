@@ -35,7 +35,7 @@ esta misma lista para armar la receta arrastrando cajas.
   queda en `job`: `${steps.<id>.job.products...}`.
 - Si un campo no existe al ejecutar, el paso falla y dice qué campos traía la respuesta.
 - No están aquí las herramientas de consulta y administración (buscar algoritmos, estado de un servidor, cerebro,
-  workspaces): esas las usa el LLM en el chat. Tampoco las que no se permiten en una receta (código libre, borrar).
+  workspaces): esas las usa el LLM en el chat. Tampoco las que no se permiten en una receta (borrar, validar scripts); las de código (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`) sí se permiten y aceptan `code_file`.
 - `export_layers_to_gpkg` existe en QGIS y en ArcGIS Pro: indica `server` en el paso.
 
 ## Servidores
@@ -919,16 +919,42 @@ Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del ár
 
 **Devuelve:** `tile_url` (mapa para ver), `vis`, `stats` (media, mín, máx, p2, p98), `bounds`
 
-### `gee_export`
+### `gee_run_code`
 
-Exporta un resultado de Earth Engine (imagen o tabla) al workspace, a Google Drive, a Cloud Storage o como asset. Qué exportar: `source` (id de una imagen o tabla del catálogo o asset propio) o `script_id` (una receta de fábrica —`gee_index_composite`, `gee_rgb_composite`, `gee_water_mask`, `gee_annual_series`— o un script Python guardado de `gee_run_code` que deja el resultado en `variable`; `params` cambia fechas, índices o umbrales sin reescribirlo; en el editor la receta se elige de una lista y sus parámetros salen como formulario). Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. `auto` descarga si cabe y si no exporta a Drive.
+Ejecuta tu propio proceso de Earth Engine, en Python o JavaScript. El código sale de una sola fuente: escrito en la caja (`code`), un archivo de tu PC (`code_file`, `.py` o `.js`, se lee al ejecutar) o un script guardado o receta de fábrica (`script_id`: `gee_index_composite`, `gee_rgb_composite`, `gee_water_mask`, `gee_annual_series`; `params` cambia fechas, índices o umbrales sin reescribirlo). El script recibe `AOI` (la geometría de `region`) y `PARAMS`.
+
+**Exportar el resultado (opcional):** deja el producto final en la variable `EXPORT` (o varios en un diccionario: `EXPORT = {"ndvi": ndvi, "ndwi": ndwi, "rgb": rgb}`, un archivo por entrada llamado como su clave, con `export_name` como prefijo; si una entrada es una tabla y el formato elegido es de imagen, sale en geojson) y llena `export_destination` (`auto`, `local`, `drive`, `gcs`, `asset`). Al terminar se exporta en la misma corrida, sin escribir la exportación en el código y sin calcular dos veces; vale también para JavaScript con destino local. Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. En imágenes `export_scale` (m) es obligatorio. Vacío = el script exporta por su cuenta (`gee.export`) o no exporta.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
-| `source` | string |  | `""` |
+| `code` | string |  | `""` |
+| `code_file` | string |  | `""` |
 | `script_id` | string |  | `""` |
-| `variable` | string |  | `"EXPORT"` |
+| `lang` | string |  | `""` |
 | `params` | object |  | `null` |
+| `bbox` | array de number |  | `null` |
+| `region` | string |  | `""` |
+| `region_filter` | string |  | `""` |
+| `export_destination` | string |  | `""` |
+| `export_format` | string |  | `""` |
+| `export_scale` | number |  | `0.0` |
+| `export_crs` | string |  | `""` |
+| `export_name` | string |  | `""` |
+| `export_drive_folder` | string |  | `""` |
+| `export_bucket` | string |  | `""` |
+| `export_asset_id` | string |  | `""` |
+| `timeout` | number |  | `600.0` |
+| `workspace` | string |  | `""` |
+
+**Devuelve:** `result` (lo que el script deja en `result`), `stdout`, `task_ids` y, si se exportó, `export` (`status`, `destination`, `output_path`, `task_id`, `asset_id`; con un diccionario, `export.files.<clave>` con esos mismos datos por archivo). Enlace: `${steps.<id>.export.output_path}` (o `${steps.<id>.export.files.ndvi.output_path}`) o `${steps.<id>.export.task_id}` hacia `gee_download_export`
+
+### `gee_export`
+
+Exporta un dato de Earth Engine tal cual, sin escribir código: `source` es el id de una imagen o tabla del catálogo o de un asset propio (por ejemplo `USGS/SRTMGL1_003`), recortado al área, al workspace, a Google Drive, a Cloud Storage o como asset. Lo que procesa un script se exporta desde `gee_run_code` (su sección Exportar). Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. `auto` descarga si cabe y si no exporta a Drive.
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `source` | string | sí | `""` |
 | `name` | string |  | `""` |
 | `destination` | string |  | `"auto"` |
 | `format` | string |  | `""` |
@@ -947,7 +973,7 @@ Exporta un resultado de Earth Engine (imagen o tabla) al workspace, a Google Dri
 
 ### `gee_download_export`
 
-Baja a tu workspace (`<workspace>/outputs/gee/`) los archivos de una exportación a Drive ya COMPLETED (de `gee_export` o `gee.export`, en cualquier formato: GeoTIFF y sus teselas, CSV, GeoJSON, KML/KMZ, las piezas de un shapefile, TFRecord): pasa su `task_id` (o `name` = descripción de la tarea).
+Baja a tu workspace (`<workspace>/outputs/gee/`) los archivos de una exportación a Drive ya COMPLETED (de `gee_export`, de la sección Exportar de `gee_run_code` o de `gee.export`, en cualquier formato: GeoTIFF y sus teselas, CSV, GeoJSON, KML/KMZ, las piezas de un shapefile, TFRecord): pasa su `task_id` (o `name` = descripción de la tarea).
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -960,7 +986,7 @@ Baja a tu workspace (`<workspace>/outputs/gee/`) los archivos de una exportació
 
 ### `gee_validate_output`
 
-Comprueba un resultado descargado (el `output_path` de `gee_export` o `gee_download_export`). Vector (.geojson, .gpkg, .zip de shapefile, .kml, .csv de GEE): elementos, CRS, geometrías inválidas o vacías y, con AOI, el % fuera de él. GeoTIFF: CRS, tamaño de píxel, tipo de dato, nodata, estadísticas por banda y, con AOI, el % de píxeles con dato dentro y fuera.
+Comprueba un resultado descargado (el `output_path` de `gee_export`, de `gee_run_code` o de `gee_download_export`). Vector (.geojson, .gpkg, .zip de shapefile, .kml, .csv de GEE): elementos, CRS, geometrías inválidas o vacías y, con AOI, el % fuera de él. GeoTIFF: CRS, tamaño de píxel, tipo de dato, nodata, estadísticas por banda y, con AOI, el % de píxeles con dato dentro y fuera.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|

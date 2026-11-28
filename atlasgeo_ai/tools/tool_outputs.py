@@ -87,6 +87,8 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "gee_timeseries": _t("gee", "series", "mean", "min", "max", "count"),
     "gee_preview": _t("gee", "tile_url", "stats", "bounds", "vis"),
     "gee_export": _t("gee", "output_path", "task_id", "asset_id", "output_dir", "files", "status", "destination"),
+    "gee_run_code": _t("gee", "export.output_path", "export.task_id", "export.asset_id", "export.files", "result", "stdout",
+                       "task_ids", "warnings"),
     "gee_download_export": _t("gee", "files.0.output_path", "files", "output_dir", "state"),
     "gee_validate_output": _t("gee", "ok", "issues", "valid_pct", "valid_pct_inside_aoi", "stats", "features",
                               "invalid_geometries", "outside_aoi_pct"),

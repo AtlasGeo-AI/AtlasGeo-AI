@@ -7,8 +7,8 @@
 #   `<workspace>/.atlasgeo/workflow_jobs/<job_id>/` (el vigilante lo lee igual que un job de Metashape), se
 #   cancela con un archivo `cancel` (CLI) o desde el gateway, y retoma desde un paso (from_step) con los
 #   resultados de la corrida anterior. Antes de empezar extrae al workspace las entradas que son un subconjunto de
-#   una base; en cada paso aplica su CRS (tools/recipe_data.py). Los bloques Notificar dejan avisos en
-#   progress.json (`notifications`, la WebUI los muestra y los manda a Windows) y Detener (o una condicion que no se
+#   una base; en cada paso aplica su CRS (tools/recipe_data.py). Los bloques Notify dejan avisos en
+#   progress.json (`notifications`, la WebUI los muestra y los manda a Windows) y Stop (o una condicion que no se
 #   cumple sin rama "no") termina el job como `stopped`.
 # INPUTS: {"recipe": "dict receta", "values": "dict entradas", "call": "async (tool, args) -> (payload, error)"}
 # OUTPUTS: {"progress.json": "estado del job", "results.json": "resultado de cada paso"}
@@ -47,10 +47,14 @@ WAITERS = (
      "done": {40}, "failed": {30, 50}},
 )
 # Tools cuya sobrescritura se confirma con un flag: lo ponen solo si el usuario lo autorizo al ejecutar.
+# Como recibe cada tool el permiso de reemplazar su salida cuando el usuario lanza la receta con confirm_overwrite.
 OVERWRITE_FLAGS = {"run_processing": ("parameter", "CONFIRM_DESTRUCTIVE"),
-                   "export_layers_to_gpkg": (None, "confirm_destructive"),
                    "db_save_layers": (None, "confirm_destructive"),
-                   "spatial_db_write": (None, "confirm_destructive")}
+                   "spatial_db_write": (None, "confirm_destructive"),
+                   **{tool: (None, "overwrite") for tool in (
+                       "export_layers_to_gpkg", "gee_export", "gee_run_code", "envi_run_model", "run_envi_task", "download_assets",
+                       "download_scene", "metashape_create_project", "metashape_export_bands", "metashape_export_index",
+                       "metashape_run_stage", "process_photos")}}
 
 # Receta en curso en esta tarea: una receta no lanza otra receta.
 RUNNING: contextvars.ContextVar[str | None] = contextvars.ContextVar("atlasgeo_recipe_running", default=None)
@@ -118,7 +122,7 @@ def listing(limit: int = 20) -> list[dict[str, Any]]:
 
 
 def events_since(since: float, limit: int = 15) -> list[dict[str, Any]]:
-    """Avisos de las recetas recientes posteriores a `since` (epoch): bloques Notificar, recetas detenidas y con
+    """Avisos de las recetas recientes posteriores a `since` (epoch): bloques Notify, recetas detenidas y con
     error. La WebUI los consulta para mostrarlos y mandarlos a Windows."""
     events: list[dict[str, Any]] = []
     items = sorted(load_index().items(), key=lambda kv: kv[1].get("started_at", ""), reverse=True)[:limit]
@@ -221,11 +225,36 @@ class _Cancelled(Exception):
 
 
 class _Stopped(Exception):
-    """Un bloque Detener o una condicion sin rama 'no' termino la receta (no es un error)."""
+    """Un bloque Stop o una condicion sin rama 'no' termino la receta (no es un error)."""
 
     def __init__(self, n: int, sid: str, reason: str) -> None:
         super().__init__(reason)
         self.n, self.sid, self.reason = n, sid, reason
+
+
+# Tools que procesan una lista de elementos y responden {<hechos>: [...], "errors": [...]} sin marcar error:
+# si nada salio bien el paso falla; si salio una parte, queda hecho con el aviso.
+DONE_ITEM_KEYS = ("loaded", "added", "layers", "resolved")
+MAX_ERRORS_SHOWN = 2
+
+
+def _errors_of(result: dict[str, Any]) -> list[Any]:
+    errors = result.get("errors")
+    return errors if isinstance(errors, list) else []
+
+
+def _first_errors(errors: list[Any]) -> str:
+    return " | ".join(str(e.get("error") if isinstance(e, dict) else e)[:200] for e in errors[:MAX_ERRORS_SHOWN])
+
+
+def item_errors(result: dict[str, Any]) -> str | None:
+    """Mensaje de error si la tool no hizo ningun elemento y reporto errores; None si hizo al menos uno."""
+    errors = _errors_of(result)
+    if not errors or not any(k in result for k in DONE_ITEM_KEYS):
+        return None
+    if any(result.get(k) for k in DONE_ITEM_KEYS):
+        return None
+    return f"ningun elemento salio bien ({len(errors)} con error): " + _first_errors(errors)
 
 
 class _StepFailed(Exception):
@@ -574,7 +603,8 @@ async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: 
             job.step(n, status="skipped", detail="condicion when no satisfecha")
             return
         args = recipes.resolve(step.get("arguments") or {}, context)
-    except (recipes.RecipeError, recipes.ResolveError) as exc:
+        args = recipes.inline_code_file(step["tool"], args)    # el script del archivo, en su version actual
+    except (recipes.RecipeError, recipes.ResolveError, OSError) as exc:
         raise _StepFailed(n, sid, str(exc)) from exc
     job.save(stage=label)
     job.step(n, status="running", started_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
@@ -604,6 +634,9 @@ async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: 
         if failure:
             raise _StepFailed(n, sid, failure)
         result = dict(payload or {})
+        failure = item_errors(result)
+        if failure:
+            raise _StepFailed(n, sid, failure)
         waiter = _waiter(step["tool"], result, route_of) if step.get("wait", True) else None
         if waiter:
             final, failure = await _wait_job(job, call, waiter, result[waiter["id_key"]], deadline, n)
@@ -614,7 +647,9 @@ async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: 
         if repeat_index + 1 < repeat_count:
             context["steps"][sid] = result
     job.keep_result(sid, result)
-    job.step(n, status="done", finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    partial = _errors_of(result)
+    job.step(n, status="done", finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
+             **({"detail": f"{len(partial)} elemento(s) con error: " + _first_errors(partial)} if partial else {}))
 
 
 async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], workspace: dict[str, str],

@@ -76,6 +76,14 @@ def _kind(ctx: ExportContext, obj: Any) -> tuple[str, Any]:
                       "ee.Feature o ee.Geometry (castea con ee.Image(...) si viene de ee.Algorithms.If).")
 
 
+def fitting_format(ctx: ExportContext, obj: Any, fmt: str) -> str:
+    """`fmt` si sirve para el tipo de `obj` (imagen o tabla); si no, vacio = el formato por defecto de su tipo.
+    Permite exportar varios resultados mezclados (imagenes y tablas) con un solo formato elegido."""
+    kind, _ = _kind(ctx, obj)
+    f = _FORMAT_ALIASES.get(str(fmt or "").strip().lower().lstrip("."), str(fmt or "").strip().lower().lstrip("."))
+    return f if f in (IMAGE_FORMATS if kind == "image" else TABLE_FORMATS) else ""
+
+
 def _normalize(kind: str, destination: str, fmt: str) -> tuple[str, str]:
     dest = str(destination or "auto").strip().lower()
     dest = _DESTINATION_ALIASES.get(dest, dest)

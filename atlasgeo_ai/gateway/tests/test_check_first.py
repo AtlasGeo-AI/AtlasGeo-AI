@@ -75,3 +75,14 @@ def test_bloqueo_de_gee_run_code_dice_que_vuelva_a_llamar_y_no_cambie_de_softwar
     msg = cf.CheckFirst().block_message("gee_run_code")
     assert msg and "VUELVE A LLAMAR" in msg and "NO cambies a QGIS" in msg
     assert "ÚLTIMO RECURSO" not in cf.CheckFirst.describe("gee_run_code", "EJECUTA codigo")
+
+
+def test_paso_de_codigo_de_una_receta_no_pasa_por_check_first():
+    from atlasgeo_ai.tools.recipe_runner import RUNNING
+
+    async def paso():
+        RUNNING.set("Mi receta")                 # el runner lo fija al lanzar la receta que aprobo el usuario
+        return await _router().call_tool("execute_code", {"code": "print(1)"})
+
+    assert not asyncio.run(paso())["isError"]
+    assert asyncio.run(_router().call_tool("execute_code", {"code": "print(1)"}))["isError"]   # fuera de una receta

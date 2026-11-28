@@ -239,6 +239,29 @@ async def api_algorithms(tool: str = "", q: str = "") -> JSONResponse:
                          "message": f"{reason} Se muestran los algoritmos guardados ({len(cached)})."})
 
 
+@router.post("/api/wfe/export_keys")
+async def api_export_keys(payload: dict[str, Any]) -> JSONResponse:
+    """Nombres de los archivos que exportara una caja de codigo (claves de su EXPORT), leidos del codigo escrito, del
+    archivo elegido o del script guardado; el editor ofrece enlazar cada uno."""
+    from atlasgeo_ai.gateway import workflow_catalog
+
+    return JSONResponse(await asyncio.to_thread(
+        workflow_catalog.export_keys, str(payload.get("code") or ""), str(payload.get("code_file") or ""),
+        str(payload.get("script_id") or "")))
+
+
+@router.get("/api/wfe/lookup")
+async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONResponse:
+    """Opciones de un campo con buscador (colecciones de GEE, imagenes/tablas, bandas). Usa el catalogo publico
+    local: no necesita el gateway ni la sesion de Google. La primera busqueda arma el indice (cerca de un minuto)."""
+    from atlasgeo_ai.gateway import workflow_catalog
+
+    try:
+        return JSONResponse(await asyncio.to_thread(workflow_catalog.lookup, kind, q, collection))
+    except OSError as exc:
+        return JSONResponse({"items": [], "message": f"No pude leer el catalogo de GEE ({exc}): revisa internet."})
+
+
 @router.get("/api/wfe/sources")
 async def api_sources() -> JSONResponse:
     """Bases espaciales que se pueden usar como entrada de una receta (registradas por el usuario)."""
@@ -295,7 +318,7 @@ async def api_fields(source: str = "", name: str = "", table: str = "", schema: 
 
 @router.get("/api/wfe/events")
 async def api_events(since: float = 0.0) -> JSONResponse:
-    """Avisos de las recetas (bloques Notificar, recetas detenidas o con error) posteriores a `since` (epoch)."""
+    """Avisos de las recetas (bloques Notify, recetas detenidas o con error) posteriores a `since` (epoch)."""
     import time
 
     from atlasgeo_ai.tools import recipe_runner

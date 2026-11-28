@@ -1,5 +1,5 @@
 """De donde sale lo que se exporta o se previsualiza: un id de imagen/tabla (catalogo o asset propio) o una
-variable de un script Python guardado de gee_run_code. Lo comparten gee_export y gee_preview."""
+variable de un script Python guardado de gee_run_code. gee_export usa solo el id; gee_preview, los dos."""
 
 from __future__ import annotations
 
@@ -33,14 +33,16 @@ def script_object(
     script_id: str, variable: str, params: dict[str, Any] | None, bbox: Any, region: str, region_filter: str,
     timeout: float, workspace: str,
 ) -> tuple[Any, dict[str, Any] | None, str | None]:
-    """(objeto, salida del script, error): ejecuta el script guardado y toma su variable `variable`."""
+    """(objeto, salida del script, error): ejecuta el script guardado y toma su variable `variable`. Si la variable es
+    un diccionario {nombre: resultado}, `variable='EXPORT.<nombre>'` elige la entrada (sin nombre, la primera)."""
+    variable, _, key = variable.partition(".")
     try:
         lang = gee_recipes.load_saved_code(script_id)["lang"]
     except ValueError as exc:
         return None, None, str(exc)
     if lang != "py":
-        return None, None, ("gee_export toma variables de scripts en Python. En JavaScript exporta dentro del "
-                            "script con gee.export(...) o Export.*.")
+        return None, None, ("gee_preview toma variables de scripts en Python. Un script en JavaScript se ejecuta con "
+                            "gee_run_code (su seccion Exportar baja el resultado).")
     run = _run_code_impl("", "py", bbox, region, region_filter, timeout, workspace, script_id, params,
                          capture=(variable,))
     if run.get("error"):
@@ -48,6 +50,18 @@ def script_object(
     obj = run.pop("captured", {}).get(variable)
     if obj is None:
         return None, run, f"El script '{script_id}' no dejo la variable {variable}: asigna ahi lo que quieres exportar."
+    if isinstance(obj, dict):
+        if not obj:
+            return None, run, f"La variable {variable} del script '{script_id}' es un diccionario vacio."
+        names = [str(k) for k in obj]
+        if key and key not in obj:
+            return None, run, f"{variable} no tiene la entrada '{key}'. Tiene: {', '.join(names)}."
+        if not key:
+            key = names[0]
+            run.setdefault("warnings", []).append(
+                f"{variable} trae varios resultados ({', '.join(names)}): se usa '{key}'. Elige otro con "
+                f"variable='{variable}.<nombre>'.")
+        obj = obj[key]
     return obj, run, None
 
 

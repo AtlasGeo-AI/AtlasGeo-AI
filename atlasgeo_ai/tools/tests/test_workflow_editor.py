@@ -60,7 +60,8 @@ def test_catalogo_del_gateway():
                   "run_processing": tool("run_processing", {"algorithm": {"type": "string"}})})
     cat = workflow_catalog.catalog(router)
     names = {t["name"]: t for s in cat["servers"] for t in s["tools"]}
-    assert set(names) == {"generate_dem", "run_processing"} and cat["total"] == 2     # sin internas ni prohibidas
+    assert set(names) == {"generate_dem", "run_processing", "execute_code"} and cat["total"] == 3   # sin internas
+    assert "code_file" in names["execute_code"]["schema"]["properties"]                # el script de un archivo
     assert names["generate_dem"]["fields"][0] == "output_path"
     assert names["run_processing"]["schema"]["required"] == ["algorithm"]
     assert names["generate_dem"]["description"] == "generate_dem hace algo"
@@ -112,7 +113,7 @@ def test_api_de_la_webui(perfil, monkeypatch):
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({"servers": [{"server": "lidar", "tools": []}], "total": 0}), encoding="utf-8")
     assert client.get("/api/wfe/catalog").json()["servers"][0]["server"] == "lidar"     # ultima copia guardada
-    probs = client.post("/api/wfe/validate", json={"recipe": {"steps": [{"id": "a", "tool": "execute_code"}]}}).json()
+    probs = client.post("/api/wfe/validate", json={"recipe": {"steps": [{"id": "a", "tool": "validate_script"}]}}).json()
     assert any("no se permite" in p for p in probs["problemas"])
     workflow_folder.set_folder(str(perfil / "wf"))
     r = client.post("/api/wfe/save", json={"name": "Pendiente", "recipe": RECIPE})

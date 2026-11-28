@@ -190,6 +190,15 @@ async def gee_run_code(
     params: dict[str, Any] | None = None,
     edit: bool = False,
     save: bool = True,
+    export_destination: str = "",
+    export_format: str = "",
+    export_scale: float = 0.0,
+    export_crs: str = "",
+    export_name: str = "",
+    export_drive_folder: str = "",
+    export_bucket: str = "",
+    export_asset_id: str = "",
+    overwrite: bool = False,
 ) -> dict[str, Any]:
     """EJECUTA tu propio codigo de Earth Engine (el calculo corre en los servidores de Google; no hace
     falta QGIS). `lang`: 'py' (earthengine-api) o 'js' (JavaScript del Code Editor, via Node); vacio = la
@@ -215,25 +224,35 @@ async def gee_run_code(
     coleccion, 'cloudscore' = Cloud Score+ en Sentinel-2; si la coleccion no tiene mascara, `warnings` lo avisa),
     `gee.to_reflectance(img, id)`, `gee.add_roles(img, id)`, `gee.card(id)` y `gee.export(obj, name,
     destination='auto', format='', scale=..., crs='', region=AOI, drive_folder='', bucket='', asset_id='')` (los
-    mismos destinos y formatos que gee_export; en JS sin descarga local). Usalos en vez de escribir a
+    mismos destinos y formatos que la seccion Exportar; en JS sin descarga local). Usalos en vez de escribir a
     mano mascaras, escalas o nombres de banda. JS: `Map`, `print`,
     `Export.*` (inicia la tarea y devuelve su task_id) y `ui` son adaptados (Map/ui no hacen nada). Es la forma
     de hacer cualquier analisis (compuestos, indices, umbrales, SAR, clases, vectorizado); para una serie de un
-    indice o banda basta gee_timeseries. Para reutilizarlo desde gee_preview/gee_export (y en workflows), deja el
-    resultado en la variable EXPORT. SOLO RESULTADOS: GEE no tiene capas temporales locales, asi que TODO el
-    proceso (indices, umbral, mascara, reduceToVectors, areas) va dentro de GEE y exportas UNICAMENTE el producto
-    final (gee.export). No descargues pasos intermedios ni vectorices en QGIS lo que puedes vectorizar aqui."""
+    indice o banda basta gee_timeseries. EXPORTAR SIN ESCRIBIRLO: deja el resultado final en la variable EXPORT (o
+    varios en un diccionario, EXPORT = {'ndvi': ndvi, 'agua': agua}: un archivo por entrada, `<export_name>_<clave>`;
+    una tabla cuyo formato elegido no le sirve sale en geojson; la respuesta trae export.files.<clave>) y
+    llena `export_destination` (auto | local | drive | gcs | asset) con `export_format` (imagen: tif, cog, tif_zip,
+    npy, tfrecord; tabla: geojson, csv, kml, kmz, shp, gpkg, tfrecord), `export_scale` (m, obligatorio en imagenes),
+    `export_crs` ('workspace' = su EPSG), `export_name` y, segun el destino, `export_drive_folder`, `export_bucket`
+    o `export_asset_id`: se exporta al terminar, en Python y en JavaScript (tambien local), sin calcular dos veces;
+    un archivo existente solo se reemplaza con overwrite=true y confirmacion del usuario. gee_preview(script_id)
+    pinta ese mismo EXPORT. SOLO RESULTADOS: GEE no tiene capas temporales locales, asi que TODO el proceso
+    (indices, umbral, mascara, reduceToVectors, areas) va dentro de GEE y exportas UNICAMENTE el producto final.
+    No descargues pasos intermedios ni vectorices en QGIS lo que puedes vectorizar aqui."""
+    export = {
+        "destination": export_destination, "format": export_format, "scale": export_scale, "crs": export_crs,
+        "name": export_name, "drive_folder": export_drive_folder, "bucket": export_bucket, "asset_id": export_asset_id,
+        "overwrite": overwrite,
+    } if str(export_destination or "").strip() else None
     return await asyncio.to_thread(
-        _run_code_impl, code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, edit, save
+        _run_code_impl, code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, edit, save,
+        (), export,
     )
 
 
 @mcp.tool()
 async def gee_export(
     source: str = "",
-    script_id: str = "",
-    variable: str = "EXPORT",
-    params: dict[str, Any] | None = None,
     name: str = "",
     destination: str = "auto",
     format: str = "",
@@ -248,19 +267,18 @@ async def gee_export(
     overwrite: bool = False,
     workspace: str = "",
 ) -> dict[str, Any]:
-    """EXPORTA un resultado de Earth Engine: imagen o tabla. Que exportar: `source` = id de una imagen o tabla
-    (catalogo de GEE o asset propio, p. ej. USGS/SRTMGL1_003) o `script_id` = script Python guardado de
-    gee_run_code que deja el resultado en la variable `variable` (por defecto EXPORT); `params` va al script
-    (PARAMS), asi el mismo script sirve para otra zona o fecha sin reescribirlo. `destination`: auto (descarga al
-    workspace si cabe; si no, Drive) | local | drive | gcs (requiere `bucket`) | asset (`asset_id` o el nombre, en
-    tu proyecto; nunca sobrescribe). `format` imagen: tif (por defecto), cog, tif_zip (un tif por banda), npy,
-    tfrecord. Tabla: geojson (por defecto), csv, kml, kmz, shp, gpkg (solo local), tfrecord. Imagen: `scale` en
+    """EXPORTA un dato de Earth Engine tal cual, sin escribir codigo: `source` = id de una imagen o tabla del
+    catalogo de GEE o de un asset propio (p. ej. USGS/SRTMGL1_003), recortado al area. Lo que procesa un script NO
+    va aqui: se exporta desde gee_run_code con su seccion Exportar (export_destination...). `destination`: auto
+    (descarga al workspace si cabe; si no, Drive) | local | drive | gcs (requiere `bucket`) | asset (`asset_id` o el
+    nombre, en tu proyecto; nunca sobrescribe). `format` imagen: tif (por defecto), cog, tif_zip (un tif por banda),
+    npy, tfrecord. Tabla: geojson (por defecto), csv, kml, kmz, shp, gpkg (solo local), tfrecord. Imagen: `scale` en
     metros y area (`region`/`bbox` o el AOI de la sesion) son obligatorios; `crs` vacio = WGS84, 'workspace' = el
     EPSG del workspace. Local va a <workspace>/outputs/gee/; un archivo existente solo se reemplaza con
-    overwrite=true y confirmacion del usuario. Dentro de un script usa gee.export(...) con los mismos argumentos."""
+    overwrite=true y confirmacion del usuario."""
     return await asyncio.to_thread(
-        _export_impl, source, script_id, variable, params, name, destination, format, scale, crs, bbox, region,
-        region_filter, drive_folder, bucket, asset_id, overwrite, workspace,
+        _export_impl, source, name, destination, format, scale, crs, bbox, region, region_filter, drive_folder,
+        bucket, asset_id, overwrite, workspace,
     )
 
 

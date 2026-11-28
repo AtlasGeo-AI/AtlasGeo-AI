@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: workflow_control_crs_tests
 # DESCRIPTION: Control de flujo y datos de las recetas de AtlasGeo: condiciones escritas como texto, bloques
-#   Notificar y Detener, condicion sin rama "no" que detiene la receta, avisos para la WebUI (events_since),
+#   Notify y Stop, condicion sin rama "no" que detiene la receta, avisos para la WebUI (events_since),
 #   entradas de tipo capa (subconjunto de una base extraido al workspace), CRS por paso con reproyeccion automatica
 #   y buscador de algoritmos por herramienta (normalizacion y copia guardada de la WebUI).
 # INPUTS: {}
@@ -77,7 +77,7 @@ def test_validacion_de_bloques_crs_y_capas():
              {"id": "fin", "tool": "atlas_control", "control": "stop"}]
     problems = " ".join(recipes.check(_recipe(steps, [["a", "cond"], ["cond", "fin"], ["fin", "a"]],
                                               {"zona": {"type": "layer", "default": {"source": "postgis", "table": "t"}}})))
-    for esperado in ("CRS manual sin EPSG", "condicion incompleta", "mensaje del bloque Detener",
+    for esperado in ("CRS manual sin EPSG", "condicion incompleta", "mensaje del bloque Stop",
                      "no tiene una salida 'output_1'", "falta 'conn'"):
         assert esperado in problems, esperado
     ok = [{"id": "a", "tool": "gee_export", "arguments": {}, "crs": {"mode": "workspace"}},
@@ -376,7 +376,7 @@ def test_catalogo_con_todas_las_tools_y_sesion_en_vivo_se_cierra_al_guardar(perf
     routes = {"run_processing": "qgis", "get_project_context": "qgis", "execute_code": "qgis", "workflow_canvas": "__local__"}
     names = [t["name"] for s in workflow_catalog.catalog(SimpleNamespace(routes=routes, _schemas={}))["servers"]
              for t in s["tools"]]
-    assert sorted(names) == ["get_project_context", "run_processing"]          # todas menos las prohibidas
+    assert sorted(names) == ["execute_code", "get_project_context", "run_processing"]   # todas menos las prohibidas
     workflow_folder.set_folder(str(Path(perfil["path"]).parent / "wf"))
     session = workflow_live.begin("Mi receta")["session_id"]
     assert workflow_live.finish_for("Otra") is None

@@ -38,16 +38,19 @@ areas: [teledeteccion, nube]
 3. **Reutiliza antes de programar:** `gee_list_recipes(query=...)`. Hay recetas de fábrica para cualquier colección óptica:
    `gee_index_composite` (compuesto de un índice), `gee_rgb_composite` (color verdadero o falso color), `gee_water_mask` (agua en
    ráster o polígonos con su área) y `gee_annual_series` (una banda por año). `gee_list_recipes(name=...)` da sus `params`; se usan
-   directo con `gee_preview`/`gee_export(script_id=..., params={...})`. Un script propio ya guardado se vuelve a correr igual o con
-   `gee_run_code(script_id=..., params={...})`, cambiando solo zona, fechas o umbrales.
+   con `gee_run_code(script_id=..., params={...})` y se previsualizan con `gee_preview(script_id=...)`. Un script propio ya guardado
+   se vuelve a correr igual, cambiando solo zona, fechas o umbrales.
 4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`), usando los helpers `gee.*`:
    `gee.collection(id, date_start, date_end, max_cloud=...)` (filtra por el AOI, enmascara nubes y agrega las bandas de rol en
    reflectancia), `gee.index(img, 'ndvi')`, `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Deja el resultado final en la
    variable `EXPORT`.
 5. **Antes de exportar**, `gee_preview(script_id=...)` (o `source=<id>` para una imagen del catálogo): el usuario ve el resultado sobre un
    mapa con sus estadísticas. Si no le convence, ajustar periodo, nubes o índice y repetir; no exportar a ciegas.
-6. **Exporta** con `gee_export(script_id=..., params=..., scale=..., crs='workspace')`: imagen (tif, cog...) o tabla (geojson, shp, csv,
-   gpkg...) al workspace, a Drive, a Cloud Storage o como asset. Con `destination='auto'`, si no cabe en la descarga directa sigue por Drive;
+6. **Exporta** en la misma corrida de `gee_run_code`, con su sección Exportar: `export_destination`, `export_format`, `export_scale` y
+   `export_crs='workspace'` exportan lo que quedó en `EXPORT` (Python o JavaScript; varios resultados en un diccionario
+   `EXPORT = {'ndvi': ndvi, 'agua': agua}`, un archivo por clave): imagen (tif, cog...) o tabla (geojson, shp, csv,
+   gpkg...) al workspace, a Drive, a Cloud Storage o como asset. `gee_export(source=<id>)` es solo para bajar un dato del catálogo o un
+   asset tal cual (sin script). Con destino `auto`, si no cabe en la descarga directa sigue por Drive;
    luego `gee_task_status` y `gee_download_export(task_id)` para bajarlo al workspace. El exterior del área y las nubes salen como
    **nodata** (-9999), no como 0.
 7. Para una **tendencia o estacionalidad** basta `gee_timeseries(collection=<id>, index=...)` (tabla fecha-valor, sin imágenes).
@@ -91,9 +94,9 @@ Colección, periodo, número de escenas combinadas, reductor, máscara usada, es
 
 ## Herramientas
 AtlasGeo: `gee_status`, `gee_catalog(query | collection)`, `gee_search(collection, bbox|region, date_start, date_end,
-max_cloud_cover, cloud_scope)`, `gee_run_code(code | script_id, params, region)` con los helpers `gee.*`,
-`gee_preview(source | script_id, params, region, bands, vis)`, `gee_export(source | script_id, params, destination, format, scale,
-crs)`, `gee_timeseries(collection, index | band, ...)`, `gee_list_recipes(name)`, `gee_task_status(task_id)`,
+max_cloud_cover, cloud_scope)`, `gee_run_code(code | script_id, params, region, export_destination, export_format, export_scale,
+export_crs)` con los helpers `gee.*`, `gee_preview(source | script_id, params, region, bands, vis)`, `gee_export(source, destination,
+format, scale, crs)`, `gee_timeseries(collection, index | band, ...)`, `gee_list_recipes(name)`, `gee_task_status(task_id)`,
 `gee_download_export(task_id)` y `gee_validate_output(path, region)`. Casi todas aceptan `bbox` o `region` (ruta de un archivo de
 polígonos) con `region_filter` (texto del polígono, p. ej. el distrito). Un asset propio del usuario se usa igual que una colección
 del catálogo, por su id. Un ráster local no se puede subir a GEE sin un bucket de Cloud Storage; un polígono local sí sirve como región.

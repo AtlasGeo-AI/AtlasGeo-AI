@@ -152,10 +152,10 @@ def test_receta_de_fabrica_no_se_edita(sesion):
 # ----------------------------- editor de workflows -----------------------------
 
 
-def test_gee_export_y_preview_listan_recetas_en_el_editor():
-    dyn = workflow_catalog.dynamic_of("gee_export")
+def test_preview_lista_recetas_en_el_editor():
+    dyn = workflow_catalog.dynamic_of("gee_preview")
     assert dyn == {"id_arg": "script_id", "object_arg": "params", "describe": True, "search": True}
-    items = workflow_catalog.normalize_search("gee_export", {"recipes": gee_recipes.list_recipes(), "folder": "x"})
+    items = workflow_catalog.normalize_search("gee_preview", {"recipes": gee_recipes.list_recipes(), "folder": "x"})
     assert {i["group"] for i in items if i["id"] in FACTORY} == {"Recetas de fabrica"}
     params = workflow_catalog.normalize_details("gee_preview", gee_recipes.load_recipe("gee_rgb_composite"))
     combo = next(p for p in params if p["name"] == "combination")
@@ -163,7 +163,7 @@ def test_gee_export_y_preview_listan_recetas_en_el_editor():
 
 
 def test_script_id_vacio_vale_pero_no_una_referencia():
-    ok = {"steps": [{"id": "dem", "tool": "gee_export", "arguments": {"source": "USGS/SRTMGL1_003"}}]}
+    ok = {"steps": [{"id": "dem", "tool": "gee_preview", "arguments": {"source": "USGS/SRTMGL1_003"}}]}
     assert workflow_catalog.algorithm_problems(ok) == []
-    bad = {"steps": [{"id": "x", "tool": "gee_export", "arguments": {"script_id": "${steps.a.name}"}}]}
+    bad = {"steps": [{"id": "x", "tool": "gee_preview", "arguments": {"script_id": "${steps.a.name}"}}]}
     assert "script_id" in workflow_catalog.algorithm_problems(bad)[0]

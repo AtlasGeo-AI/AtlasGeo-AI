@@ -133,6 +133,7 @@ _CSS = """
 .wfe-sec-box>.wfe-group-title{display:flex;align-items:center;gap:5px}
 .wfe-sec-box>.wfe-group-title .material-symbols-outlined{font-size:15px;color:var(--brand)}
 .wfe-combo{position:relative}
+.wfe-code{width:100%;font:12px/1.5 ui-monospace,Consolas,monospace;tab-size:4;white-space:pre;resize:vertical}
 .wfe-combo-list{position:absolute;left:0;right:0;top:100%;z-index:40;max-height:300px;overflow:auto;background:var(--card);
   border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);margin-top:2px}
 .wfe-combo-list button{display:grid;width:100%;text-align:left;border:0;background:transparent;padding:6px 9px;cursor:pointer;

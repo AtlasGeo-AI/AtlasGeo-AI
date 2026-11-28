@@ -45,7 +45,8 @@
     srcMode: {}, sources: null, dbLayers: {}, dbFields: {}, dbPick: {}, pendingLink: {}, algoSeq: 0, algoTimer: null,
     seenEvents: 0, notifiedJob: {}, folder: '', stamp: '', syncTimer: null, published: '', externalWarned: '' };
   // Parametros tecnicos: van en "Avanzado", no en la lista principal.
-  const HIDDEN = new Set(['workspace', 'load_outputs', 'confirm_geographic', 'timeout']);
+  // Como mostrar cada campo lo decide el catalogo del gateway (gateway/workflow_fields.py): ui y link por campo.
+  const isLinkable = spec => !(spec && spec.ui) && ((spec && spec.link) || 'all') === 'all';
   const TERMINAL = ['done', 'error', 'cancelled', 'stopped'];
   const LIVE_STALE_S = 600;            // una edicion en vivo sin cambios en 10 min se considera abandonada
   const SYNC_MS = 3000;                // publicar lo abierto al LLM y vigilar cambios del archivo
@@ -58,15 +59,16 @@
     ['or', 'join_full', 'OR', 'Sí cuando se cumple AL MENOS UNA de sus condiciones.' + STOP_HELP],
     ['xor', 'join', 'XOR', 'Sí cuando se cumple EXACTAMENTE UNA de sus condiciones.' + STOP_HELP],
     ['not', 'do_not_disturb_on', 'NOT', 'Sí cuando su condición NO se cumple.' + STOP_HELP],
-    ['for', 'repeat', 'Repetir', 'Repite el cuerpo N veces o una vez por cada ruta seleccionada; resume validaciones al salir.'],
-    ['notify', 'notifications', 'Notificar', 'Te avisa en AtlasGeo y en Windows con el mensaje que escribas.'],
+    ['for', 'repeat', 'For', 'Repite el cuerpo N veces o una vez por cada ruta seleccionada; resume validaciones al salir.'],
+    ['notify', 'notifications', 'Notify', 'Te avisa en AtlasGeo y en Windows con el mensaje que escribas.'],
     ['workspace', 'folder', 'Workspace', 'Copia un artefacto al workspace elegido para entregarlo a otro MCP.'],
     ['script', 'code', 'Script', 'Ejecuta un fragmento corto de Python o JavaScript en un MCP compatible.'],
-    ['stop', 'block', 'Detener', 'Termina la receta como «Detenida» y te avisa con el motivo.'],
+    ['stop', 'block', 'Stop', 'Termina la receta como «Detenida» y te avisa con el motivo.'],
   ];
   // elif/else ya no estan en la paleta (el «No» de un Switch los reemplaza); las recetas que los usan siguen abriendo.
-  const CONTROL_LABEL = { if: 'Switch', elif: 'Si no, condición', else: 'Si no', for: 'Repetir', workspace: 'Workspace', script: 'Script', and: 'AND', or: 'OR',
-    xor: 'XOR', not: 'NOT', notify: 'Notificar', stop: 'Detener' };
+  // Nombres de las cajas de control: en ingles, como en el codigo (for, stop...).
+  const CONTROL_LABEL = { if: 'Switch', elif: 'Elif', else: 'Else', for: 'For', workspace: 'Workspace', script: 'Script', and: 'AND', or: 'OR',
+    xor: 'XOR', not: 'NOT', notify: 'Notify', stop: 'Stop' };
   const CONTROL_ICON = { ...Object.fromEntries(CONTROLS.map(c => [c[0], c[1]])), elif: 'alt_route', else: 'subdirectory_arrow_right' };
   const CONTROL_OUTPUTS = { else: 1, notify: 1, stop: 0, workspace: 1, script: 1 }; // las demas son bifurcaciones
   const MULTI = ['and', 'or', 'xor'];                                 // varias condiciones, una por linea
@@ -101,7 +103,8 @@
         `<button class="wfe-tool wfe-control-tool" data-control="${kind}" title="${esc(label + ': ' + help)}" style="grid-column:auto;position:static;min-width:0;width:100%;height:40px;min-height:40px;padding:2px;gap:1px;font-size:9px;line-height:1.1"><span class="material-symbols-outlined" style="font-size:15px">${icon}</span>${esc(label)}</button>`).join('')}
       </div></details>`;
     const html = controls + S.servers.map((s, i) => {
-      const items = s.tools.filter(t => !q || t.name.includes(q) || (t.description || '').toLowerCase().includes(q));
+      // palette=false: herramienta del asistente (consultas, cerebro, estado); no se ofrece para nuevas cajas.
+      const items = s.tools.filter(t => t.palette !== false && (!q || t.name.includes(q) || (t.description || '').toLowerCase().includes(q)));
       if (!items.length) return '';
       return `<details ${q || i === 0 ? 'open' : ''}><summary><span class="material-symbols-outlined">${iconOf(s.server)}</span>
         ${esc(srvLabel(s.server))} <small>(${items.length})</small></summary><div class="wfa-tiles">${items.map(t =>
@@ -266,6 +269,38 @@
     return order;
   }
 
+  // Cajas alcanzables desde una salida de `nid` (output_1 = cuerpo de un For, output_2 = al terminar); desde
+  // ahi se siguen todas las salidas.
+  function reachFrom(nid, port) {
+    const outputsOf = id => {
+      try { return S.ed.getNodeFromId(id).outputs || {}; } catch (e) { return {}; }
+    };
+    const seen = new Set(), queue = [];
+    const visit = conns => (conns || []).forEach(c => {
+      const dst = String(c.node);
+      if (!seen.has(dst)) { seen.add(dst); queue.push(dst); }
+    });
+    visit((outputsOf(String(nid))[port] || {}).connections);
+    while (queue.length) Object.values(outputsOf(queue.shift())).forEach(o => visit(o.connections));
+    return seen;
+  }
+
+  // For cuyo cuerpo contiene a `nid` (o null): dentro del cuerpo valen ${loop.item}, ${loop.index} y ${loop.count}.
+  function loopOf(nid) {
+    nid = String(nid);
+    return ancestors(nid).find(k => {
+      if (S.nodes[k]?.control !== 'for') return false;
+      const exit = reachFrom(k, 'output_2');
+      return reachFrom(k, 'output_1').has(nid) && !exit.has(nid);
+    }) || null;
+  }
+
+  const LOOP_REFS = [['${loop.item}', 'Archivo de esta vuelta'], ['${loop.index}', 'Número de vuelta (desde 0)'],
+    ['${loop.count}', 'Total de vueltas']];
+  const loopRefsOf = nid => (nid && loopOf(nid) ? LOOP_REFS : []);
+  // Resultados de las cajas anteriores; el resumen del For que contiene a `nid` aun no existe dentro de su cuerpo.
+  const upstreamOf = nid => { const loop = nid ? loopOf(nid) : null; return ancestors(nid).filter(k => k !== loop); };
+
   // Lo que devuelve una caja (campos de su herramienta; el resultado de un bloque de control).
   function fieldsOf(step) {
     if (step.control === 'for') return ['iterations', 'count', 'items', 'valid_items', 'invalid_items', 'unvalidated_items', 'valid_count', 'invalid_count', 'processed_count', 'all_valid', 'any_valid', 'results'];
@@ -276,7 +311,7 @@
       return [...directSources(nidOf(step.id)).map(id => 'paths.' + id), 'passed', 'failed', 'result'];
     }
     if (step.control) return step.control === 'else' ? ['result'] : [];
-    return (S.tools[step.tool] || {}).fields || [];
+    return exportFieldsOf(step, (S.tools[step.tool] || {}).fields || []);
   }
 
   // Cajas unidas directamente a la entrada de `nid` (sus ids de paso).
@@ -321,12 +356,9 @@
   function refOptions(nid) {
     const opts = [['${workspace.path}', 'carpeta del workspace'], ['${workspace.name}', 'nombre del workspace'],
       ['${workspace.epsg}', 'EPSG del workspace']];
-    if (nid && ancestors(nid).some(k => S.nodes[k]?.control === 'for')) {
-      opts.push(['${loop.item}', 'elemento actual del Repetir'], ['${loop.index}', 'índice de la vuelta (desde 0)'],
-        ['${loop.count}', 'total de elementos del Repetir']);
-    }
+    opts.push(...loopRefsOf(nid));
     Object.keys(S.inputs).forEach(n => opts.push(['${inputs.' + n + '}', 'dato ' + n]));
-    (nid ? ancestors(nid) : Object.keys(S.nodes)).forEach(k => {
+    (nid ? upstreamOf(nid) : Object.keys(S.nodes)).forEach(k => {
       const s = S.nodes[k];
       fieldsOf(s).forEach(f => opts.push(['${steps.' + s.id + '.' + f + '}', s.id + ' → ' + f]));
     });
@@ -345,6 +377,19 @@
   }
 
   /* ------------------------------ formularios ----------------------------- */
+  const LOOKUP_DELAY_MS = 300;
+  const EXPORT_PREFIX = 'export_';              // campos de la seccion Exportar de una caja de codigo
+  // Cajas que ejecutan codigo: de donde sale el codigo (una sola fuente) y que archivos acepta cada programa.
+  const CODE_SOURCES = [['code', 'edit', 'Escribir'], ['code_file', 'folder_open', 'Cargar archivo'],
+    ['script_id', 'inventory_2', 'Script guardado']];
+  const CODE_FILE_FILTERS = { gee_run_code: 'Scripts|*.py;*.js', execute_code: 'Python|*.py',
+    run_metashape_code: 'Python|*.py', run_idl_code: 'IDL|*.pro' };
+  const LOOKUP_HINTS = {
+    gee_collection: 'Escribe: sentinel, landsat, modis… (colección de GEE)',
+    gee_source: 'Escribe: srtm, dem, landcover… (imagen o tabla de GEE)',
+    gee_band: 'Escribe o elige una banda de la colección',
+  };
+
   function kindOf(spec) {
     if (!spec) return 'string';
     if (Array.isArray(spec.enum)) return 'enum';
@@ -365,6 +410,8 @@
     if (m) return 'Entrada: ' + m[1];
     m = REF_STEP.exec(v);
     if (m) return m[1] + ' → ' + m[2];
+    const loop = LOOP_REFS.find(([ref]) => ref === v);
+    if (loop) return 'For: ' + loop[1].toLowerCase();
     return v === '${workspace.path}' ? 'Carpeta del workspace' : v;
   }
 
@@ -377,9 +424,21 @@
       return `<select data-val id="${id}"><option value="">El de la ejecución</option>${wss.map(w =>
         `<option value="${esc(JSON.stringify(w.name))}" ${w.name === v ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>`;
     }
+    if (spec && spec.lookup && kind === 'string') {            // lista larga (p. ej. colecciones de GEE): buscador
+      const txt = v === undefined ? '' : String(v);
+      return `<div class="wfe-combo"><input data-val data-lookup="${esc(spec.lookup)}" id="${id}" value="${esc(txt)}"
+        placeholder="${esc(LOOKUP_HINTS[spec.lookup] || def || 'Escribe para buscar…')}" autocomplete="off">
+        <div class="wfe-combo-list" hidden></div></div>`;
+    }
+    if (spec && spec.ui === 'code') {                          // codigo: area de texto (o un archivo en code_file)
+      const txt = v === undefined ? '' : String(v);
+      return `<textarea data-val id="${id}" class="wfe-code" rows="10" spellcheck="false"
+        placeholder="Escribe el código o deja esto vacío y usa un archivo en «code_file»">${esc(txt)}</textarea>`;
+    }
     if (kind === 'enum') {
+      const labels = (spec && spec.labels) || {};
       return `<select data-val id="${id}"><option value="">${esc(def || '—')}</option>${spec.enum.map(o =>
-        `<option value="${esc(JSON.stringify(o))}" ${JSON.stringify(o) === JSON.stringify(v) ? 'selected' : ''}>${esc(String(o))}</option>`).join('')}</select>`;
+        `<option value="${esc(JSON.stringify(o))}" ${JSON.stringify(o) === JSON.stringify(v) ? 'selected' : ''}>${esc(String(labels[o] ?? o))}</option>`).join('')}</select>`;
     }
     if (kind === 'boolean') {
       return `<select data-val id="${id}"><option value="">${esc(def || '—')}</option>
@@ -403,8 +462,7 @@
     const body = linked
       ? `<div class="wfe-chip"><span class="material-symbols-outlined">link</span><span>${esc(refLabel(v.trim()))}</span>
           <button data-unlink title="Quitar el enlace">✕</button></div>`
-      : `<div class="wfe-f-row">${editorHtml(kind, spec, v, key)}<button class="wfe-link" data-linkpick
-          title="Usar una entrada de la receta o el resultado de otro paso"><span class="material-symbols-outlined">link</span></button></div>`;
+      : `<div class="wfe-f-row">${editorHtml(kind, spec, v, key)}${linkButtonHtml(spec)}</div>`;
     const desc = spec && spec.description && String(spec.description).trim() !== label ? spec.description : '';
     return `<div class="wfe-f" data-p="${esc(key)}" data-kind="${kind}">
       <div class="wfe-f-label"><span>${esc(label)}${required ? '<span class="wfe-req"> *</span>' : ''}${
@@ -412,10 +470,90 @@
       ${body}${desc ? `<div class="wfe-help">${esc(desc)}</div>` : ''}<div class="wfe-pop" hidden></div></div>`;
   }
 
-  function linkPopHtml(nid, key) {
+  // Clip de un campo: datos -> resultado de otra caja o entrada de la receta; opcion cerrada -> solo entrada; codigo -> nada.
+  function linkButtonHtml(spec) {
+    const mode = (spec && spec.link) || 'all';
+    if (mode === 'none') return '';
+    const title = mode === 'inputs' ? 'Preguntarlo al ejecutar (entrada de la receta)'
+      : 'Usar una entrada de la receta o el resultado de otro paso';
+    return `<button class="wfe-link" data-linkpick data-linkmode="${esc(mode)}" title="${esc(title)}">
+      <span class="material-symbols-outlined">link</span></button>`;
+  }
+
+  // De donde sale el codigo de la caja: escrito aqui, un archivo (se lee al ejecutar) o un script guardado.
+  function codeModeOf(nid, step, props) {
+    const chosen = S.codeMode && S.codeMode[nid];
+    if (chosen && props[chosen]) return chosen;
+    return CODE_SOURCES.map(([k]) => k).find(k => props[k] && getArg(step, k)) || 'code';
+  }
+
+  function codeSourceHtml(nid, step, props) {
+    const mode = codeModeOf(nid, step, props);
+    const tabs = CODE_SOURCES.filter(([k]) => props[k]).map(([k, icon, label]) =>
+      `<button data-code-src="${k}" class="${k === mode ? 'on' : ''}"><span class="material-symbols-outlined">${icon}</span>${label}</button>`).join('');
+    let body = fieldHtml(nid, step, mode, props[mode], true);
+    if (mode === 'code_file') {
+      body += `<button class="ghost sm" data-code-browse><span class="material-symbols-outlined">folder_open</span> Buscar el archivo</button>
+        <div class="wfe-note">Se lee al ejecutar: si editas el archivo, la receta usa su versión actual.</div>`;
+    }
+    return `<div class="wfe-sec-box"><div class="wfe-group-title"><span class="material-symbols-outlined">code</span>Código<span class="wfe-req"> *</span></div>
+      <div class="wfe-src">${tabs}</div>${body}</div>`;
+  }
+
+  function setCodeMode(mode) {
+    const nid = S.selected, step = S.nodes[nid];
+    if (!step) return;
+    S.codeMode = S.codeMode || {};
+    S.codeMode[nid] = mode;
+    CODE_SOURCES.forEach(([k]) => { if (k !== mode) setArg(step, k, undefined); });   // una sola fuente de codigo
+    changed(); renderProps();
+  }
+
+  // Caja de codigo que exporta un diccionario: un enlace por archivo (export.files.<clave>.output_path) en vez del
+  // objeto entero, que no es una ruta. Las claves se leen del codigo del paso (loadExportKeys).
+  const EXPORT_TOOLS = new Set(['gee_run_code']);
+  const EXPORT_FILES = 'export.files';
+  const EXPORT_SINGLE = ['export.output_path', 'export.task_id', 'export.asset_id'];
+
+  function exportFieldsOf(step, fields) {
+    if (!EXPORT_TOOLS.has(step.tool)) return fields;
+    const keys = (S.exportKeys || {})[step.id] || [];
+    const rest = fields.filter(f => f !== EXPORT_FILES && !(keys.length && EXPORT_SINGLE.includes(f)));
+    return [...keys.map(k => `${EXPORT_FILES}.${k}.output_path`), ...rest];
+  }
+
+  async function loadExportKeys(nid) {
+    S.exportKeys = S.exportKeys || {};
+    S.exportSrc = S.exportSrc || {};
+    let changed = false;
+    for (const k of ancestors(nid)) {
+      const st = S.nodes[k];
+      if (!st || !EXPORT_TOOLS.has(st.tool)) continue;
+      const body = { code: getArg(st, 'code') || '', code_file: getArg(st, 'code_file') || '', script_id: getArg(st, 'script_id') || '' };
+      const sig = JSON.stringify(body);
+      if (S.exportSrc[st.id] === sig) continue;
+      let keys = [];
+      try {
+        keys = (await api('/api/wfe/export_keys', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: sig })).keys || [];
+      } catch (e) { keys = []; }
+      S.exportSrc[st.id] = sig;
+      if (JSON.stringify(keys) !== JSON.stringify(S.exportKeys[st.id] || [])) { S.exportKeys[st.id] = keys; changed = true; }
+    }
+    return changed;
+  }
+
+  function linkPopHtml(nid, key, mode) {
     const name = key.includes('/') ? key.split('/')[1] : key;
+    if (mode === 'inputs') {
+      return `<div class="wfe-pop-title">Pedirlo al ejecutar</div>
+        <button data-newinput="${esc(name)}">＋ Preguntar «${esc(name)}» al ejecutar</button>`;
+    }
     const opt = (v, label) => `<button data-linkopt="${esc(v)}">${esc(label)}</button>`;
-    const steps = ancestors(nid).map(k => {
+    const loopRefs = loopRefsOf(nid);
+    const loopHtml = loopRefs.length ? `<div class="wfe-pop-title">For (esta vuelta)</div>${
+      loopRefs.map(([v, label]) => opt(v, label)).join('')}` : '';
+    const steps = upstreamOf(nid).map(k => {
       const st = S.nodes[k], fields = fieldsOf(st);
       if (st.control && !fields.length) return '';
       // Herramienta sin campos conocidos: se escribe el campo de su resultado (p. ej. path).
@@ -423,7 +561,7 @@
         ? fields.map(f => opt('${steps.' + st.id + '.' + f + '}', f)).join('')
         : `<input data-customfield="${esc(st.id)}" placeholder="campo del resultado, p. ej. path">`);
     }).join('');
-    return `<div class="wfe-pop-title">Resultado de una caja conectada antes</div>${steps ||
+    return `${loopHtml}<div class="wfe-pop-title">Resultado de una caja conectada antes</div>${steps ||
         '<div class="wfe-help">Une una caja anterior con esta para usar su resultado.</div>'}
       <div class="wfe-pop-title">Pedirlo al ejecutar</div>
       <button data-newinput="${esc(name)}">＋ Preguntar «${esc(name)}» al ejecutar</button>
@@ -464,7 +602,7 @@
     const v = getArg(step, key);
     const name = key.includes('/') ? key.split('/')[1] : key;
     const label = labelOf(name, spec);
-    const ups = ancestors(nid);
+    const ups = upstreamOf(nid);
     const mode = S.srcMode[nid + '|' + key] || sourceOf(v) || (ups.length ? 'result' : 'file');
     const tabs = [['file', 'description', 'Archivo'], ['db', 'database', 'Base de datos'],
       ['result', 'link', 'Resultado'], ['value', 'edit', 'Valor']].map(([m, icon, t]) =>
@@ -494,7 +632,7 @@
         <input data-db="where" value="${esc(d.where || '')}" placeholder="Filtro (opcional), p. ej. distrito = 'Yanacancha'">
         <div class="wfe-note">Solo ese subconjunto se copia a <code>outputs/inputs/</code> del workspace (reproyectado a su UTM) antes de empezar; la base no se toca.</div>`;
     } else if (mode === 'result') {
-      const opts = [];
+      const opts = loopRefsOf(nid).map(([v]) => v);
       ups.forEach(k => fieldsOf(S.nodes[k]).forEach(f => opts.push('${steps.' + S.nodes[k].id + '.' + f + '}')));
       const cur = typeof v === 'string' && REF_STEP.test(v.trim()) ? v.trim() : '';
       body = opts.length ? `<select data-result><option value="">Elige el resultado…</option>${opts.map(o =>
@@ -518,8 +656,8 @@
   // Una celda: texto + «usar resultado» (cajas conectadas antes) + explorador si es una ruta.
   function cellHtml(nid, field, value, pathy) {
     const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
-    const refs = [];
-    ancestors(nid).forEach(k => fieldsOf(S.nodes[k]).forEach(f => refs.push('${steps.' + S.nodes[k].id + '.' + f + '}')));
+    const refs = loopRefsOf(nid).map(([v]) => v);
+    upstreamOf(nid).forEach(k => fieldsOf(S.nodes[k]).forEach(f => refs.push('${steps.' + S.nodes[k].id + '.' + f + '}')));
     return `<div class="wfe-f-row wfe-cell"><input data-cell="${esc(field)}" value="${esc(v)}" placeholder="${esc(field)}">
       ${refs.length ? `<select data-cell-ref title="Usar el resultado de una caja conectada antes"><option value="">↤</option>${
         refs.map(r => `<option value="${esc(r)}">${esc(refLabel(r))}</option>`).join('')}</select>` : ''}
@@ -732,6 +870,27 @@
         || (d.online === false ? '' : '<div class="wfe-combo-empty">Sin coincidencias: prueba otra palabra (en inglés suele ir mejor).</div>'));
   }
 
+  // Opciones de un campo con buscador. Las bandas dependen de la coleccion elegida en la misma caja.
+  async function searchLookup(input) {
+    const combo = input.closest('.wfe-combo'), list = combo && combo.querySelector('.wfe-combo-list');
+    if (!list) return;
+    const step = S.nodes[S.selected];
+    const seq = (S.lookupSeq = (S.lookupSeq || 0) + 1);
+    const collection = step ? String(getArg(step, 'collection') || '') : '';
+    list.hidden = false;
+    list.innerHTML = '<div class="wfe-combo-empty">Buscando… (la primera vez arma el catálogo de GEE, cerca de un minuto)</div>';
+    let d;
+    try {
+      d = await api('/api/wfe/lookup?kind=' + encodeURIComponent(input.dataset.lookup) + '&q=' +
+        encodeURIComponent(input.value.trim()) + '&collection=' + encodeURIComponent(collection));
+    } catch (e) { d = { items: [], message: e.message }; }
+    if (seq !== S.lookupSeq || !input.isConnected) return;
+    const items = d.items || [];
+    list.innerHTML = items.map(i => `<button data-lookup-pick="${esc(i.id)}"><b>${esc(i.title || i.id)}</b><code>${esc(i.id)}</code>${
+      i.description || i.group ? `<small>${esc([i.group, i.description].filter(Boolean).join(' · '))}</small>` : ''}</button>`).join('')
+      || `<div class="wfe-combo-empty">${esc(d.message || 'Sin coincidencias: prueba otra palabra (en inglés suele ir mejor).')}</div>`;
+  }
+
   function pickAlgorithm(nid, ident, group) {
     const step = S.nodes[nid], dyn = (S.tools[step.tool] || {}).dynamic;
     if (!step || !dyn) return;
@@ -818,7 +977,7 @@
         <option value="each" ${each ? 'selected' : ''}>Por cada ruta de salida</option></select>
         ${each ? `<label>Rutas a validar (una vuelta por ruta)</label>${items || '<div class="wfe-note warn">Añade las salidas de NDVI, NBR, NDWI u otros pasos.</div>'}
           <button class="ghost sm" data-for-item-add>+ Añadir ruta</button>
-          <div class="wfe-help">Dentro del cuerpo usa <code>\${loop.item}</code> como ruta y <code>\${loop.index}</code> como índice. El Repetir resume <code>valid_count</code>, <code>invalid_count</code>, <code>all_valid</code> y <code>any_valid</code>.</div>`
+          <div class="wfe-help">Dentro del cuerpo usa <code>\${loop.item}</code> como ruta y <code>\${loop.index}</code> como índice. El For resume <code>valid_count</code>, <code>invalid_count</code>, <code>all_valid</code> y <code>any_valid</code>.</div>`
           : `<label>Veces</label><input data-control-field="count" type="number" min="1" max="100" value="${esc(step.count || 1)}">
             <div class="wfe-help">Las cajas unidas a «cuerpo» se repiten; luego sigue por «salida».</div>`}</div>`;
     } else {
@@ -842,17 +1001,23 @@
     const dyn = meta && meta.dynamic;
     const skip = new Set(dyn ? [dyn.id_arg, dyn.object_arg, dyn.group_arg].filter(Boolean) : []);
     if (meta && meta.crs_arg) skip.add(meta.crs_arg);                 // lo maneja la seccion CRS
-    const data = [], main = [], opt = [], tech = [];
+    const data = [], main = [], opt = [], tech = [], exp = [];
     if (step.tool === DBX_TOOL) {                                    // base, tabla y filtro con listas
       DBX_KEYS.forEach(k => skip.add(k));
       data.push(dbxHtml(step));
       tech.push(`<div><label>Filtro SQL propio (WHERE)</label><input data-dbx="where" value="${esc(step.arguments.where || '')}"
         placeholder="NOMBDIST = 'OXAPAMPA' AND ..."></div>`);
     }
+    if (props.code && props.code.ui === 'code') {                    // caja de codigo: su codigo va primero
+      main.push(codeSourceHtml(nid, step, props));
+      CODE_SOURCES.forEach(([k]) => skip.add(k));
+    }
     Object.entries(props).forEach(([n, sp]) => {
       if (skip.has(n)) return;
       const required = req.has(n);
-      if (HIDDEN.has(n)) { tech.push(fieldHtml(nid, step, n, sp, required)); return; }
+      if (sp.ui === 'hidden') return;                           // lo maneja la receta (workspace, confirmaciones...)
+      if (sp.ui === 'advanced') { tech.push(fieldHtml(nid, step, n, sp, required)); return; }
+      if (n.startsWith(EXPORT_PREFIX)) { exp.push(fieldHtml(nid, step, n, sp, required)); return; }
       if (isDataInput(n, sp)) { data.push(dataFieldHtml(nid, step, n, sp, required)); return; }
       const kind = kindOf(sp);
       if (kind === 'object' || kind === 'array') {              // listas y objetos: filas; su JSON, en Avanzado
@@ -863,6 +1028,11 @@
       }
       (required ? main : opt).push(fieldHtml(nid, step, n, sp, required));
     });
+    if (exp.length) {                                                   // caja de codigo: exportar su resultado
+      main.push(`<div class="wfe-sec-box"><div class="wfe-group-title"><span class="material-symbols-outlined">download</span>Exportar resultado (opcional)</div>
+        <div class="wfe-help">Llena el destino para exportar lo que el script deja en <code>EXPORT</code>; vacío = el script exporta por su cuenta o no exporta.</div>
+        ${exp.join('')}</div>`);
+    }
     let dynNote = '';
     if (dyn) {
       const id = step.arguments[dyn.id_arg];
@@ -916,7 +1086,8 @@
 
   function specOf(p) {
     return { type: p.type, default: p.default, description: p.description,
-      ...(Array.isArray(p.choices) && p.choices.length ? { enum: p.choices } : {}) };
+      ...(Array.isArray(p.choices) && p.choices.length ? { enum: p.choices } : {}), ...(p.lookup ? { lookup: p.lookup } : {}),
+      ...(p.link ? { link: p.link } : {}) };
   }
 
   async function describe(nid, quiet) {
@@ -991,6 +1162,8 @@
     $('#wfe-inputs').innerHTML = renderInputs();
     $('#wfe-outputs').innerHTML = renderOutputs();
     $('#wfe-problems').innerHTML = renderProblems();
+    const nid = S.selected;                          // nombres de EXPORT de las cajas de codigo anteriores
+    if (nid) loadExportKeys(nid).then(changed => { if (changed && S.selected === nid) renderProps(); });
   }
 
   function showPane(pane) {
@@ -1142,7 +1315,7 @@
     const props = (meta.schema && meta.schema.properties) || {};
     const dyn = meta.dynamic;
     const skip = new Set(dyn ? [dyn.id_arg, dyn.object_arg, dyn.group_arg].filter(Boolean) : []);
-    const statics = Object.entries(props).filter(([n]) => !skip.has(n) && !HIDDEN.has(n));
+    const statics = Object.entries(props).filter(([n, sp]) => !skip.has(n) && isLinkable(sp));
     const det = dyn && dyn.describe && S.details[b.tool + ':' + b.arguments[dyn.id_arg]];
     if (dyn && dyn.describe && !(det && det.params)) {                // parametros aun desconocidos
       S.pendingLink[dst] = src;
@@ -1265,6 +1438,13 @@
     box.addEventListener('focusin', e => {
       const t = e.target;
       if (t.matches('[data-algo]')) searchAlgorithms(t.closest('.wfe-combo'), S.nodes[S.selected].tool, '');
+      if (t.matches('[data-lookup]')) searchLookup(t);
+    });
+    box.addEventListener('input', e => {
+      const t = e.target;
+      if (!t.matches('[data-lookup]')) return;
+      clearTimeout(S.lookupTimer);
+      S.lookupTimer = setTimeout(() => searchLookup(t), LOOKUP_DELAY_MS);
     });
     box.addEventListener('keydown', e => {
       const t = e.target;
@@ -1272,6 +1452,15 @@
     });
     // mousedown: elegir de la lista antes de que el buscador pierda el foco.
     box.addEventListener('mousedown', e => {
+      const option = e.target.closest('[data-lookup-pick]');
+      if (option) {
+        e.preventDefault();
+        const input = option.closest('.wfe-combo').querySelector('[data-lookup]');
+        input.value = option.dataset.lookupPick;
+        option.closest('.wfe-combo-list').hidden = true;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
       const pick = e.target.closest('[data-algo-pick]');
       if (!pick) return;
       e.preventDefault();
@@ -1292,6 +1481,20 @@
           if (spec) loadLayers(spec.source, spec.db || spec.conn);
         }
         renderProps();
+        return;
+      }
+      const codeSrc = t.closest('[data-code-src]');
+      if (codeSrc) { setCodeMode(codeSrc.dataset.codeSrc); return; }
+      if (t.closest('[data-code-browse]')) {
+        const step = S.nodes[S.selected];
+        openFilePicker({ title: 'Elegir el script', filter: CODE_FILE_FILTERS[step.tool] || 'Scripts|*.*', multiselect: false })
+          .then(paths => {
+            if (!paths || !paths.length) return;
+            const file = String(paths[0]).replace(/\\/g, '/');
+            setArg(step, 'code_file', file);
+            if (step.tool === 'gee_run_code') setArg(step, 'lang', /\.js$/i.test(file) ? 'js' : 'py');
+            changed(); renderProps();
+          });
         return;
       }
       const scriptSrc = t.closest('[data-script-src]');
@@ -1330,7 +1533,14 @@
         const pop = block.querySelector('.wfe-pop');
         const show = pop.hidden;
         $('#wfe-props').querySelectorAll('.wfe-pop').forEach(x => { x.hidden = true; });
-        if (show) { pop.innerHTML = linkPopHtml(S.selected, block.dataset.p); pop.hidden = false; }
+        if (show) {
+          const nid = S.selected, p = block.dataset.p, mode = t.closest('[data-linkpick]').dataset.linkmode;
+          pop.innerHTML = linkPopHtml(nid, p, mode);
+          pop.hidden = false;
+          loadExportKeys(nid).then(changed => {        // por si el codigo cambio desde que se abrio la caja
+            if (changed && !pop.hidden && S.selected === nid) pop.innerHTML = linkPopHtml(nid, p, mode);
+          });
+        }
         return;
       }
       if (t.closest('[data-linkopt]') && block) { applyLink(block, t.closest('[data-linkopt]').dataset.linkopt); return; }
@@ -1986,6 +2196,147 @@
     }, SYNC_MS);
   }
 
+  /* ---------------- lineas: rodean las cajas y salen por el lado mas directo ---------------- */
+  // Drawflow pide la forma de cada linea a createCurvature(x1, y1, x2, y2); se reemplaza por un camino en angulo
+  // recto que evita las demas cajas (A* sobre una rejilla de carriles alrededor de ellas, penalizando los quiebres).
+  const ROUTE = { margin: 14, stub: 18, bend: 40, radius: 8, gap: 30, portTol: 22 };
+  const SIDES = { R: [1, 0], L: [-1, 0], T: [0, -1], B: [0, 1] };
+
+  function nodeRects(ed) {
+    const pre = ed.precanvas.getBoundingClientRect(), z = ed.zoom || 1;
+    return [...ed.precanvas.querySelectorAll('.drawflow-node')].map(el => {
+      const r = el.getBoundingClientRect();
+      const x = (r.x - pre.x) / z, y = (r.y - pre.y) / z;
+      return { id: el.id, x, y, w: el.offsetWidth, h: el.offsetHeight, r: x + el.offsetWidth, b: y + el.offsetHeight,
+        outputs: el.querySelectorAll('.output').length };
+    });
+  }
+
+  // Caja a la que pertenece un punto de conexion: salida = borde derecho, entrada = borde izquierdo.
+  function rectAtPort(rects, px, py, edge) {
+    return rects.find(n => Math.abs((edge === 'R' ? n.r : n.x) - px) <= ROUTE.portTol && py >= n.y - 4 && py <= n.b + 4);
+  }
+
+  function anchor(n, side, py) {
+    if (side === 'R') return [n.r, py];
+    if (side === 'L') return [n.x, py];
+    return [n.x + n.w / 2, side === 'T' ? n.y : n.b];
+  }
+
+  // Lado por el que sale y entra la linea segun donde esta una caja respecto de la otra.
+  function pickSides(src, dst) {
+    const exitFixed = src.outputs > 1;                 // si/no: cada rama sale de su propio punto
+    if (dst.x >= src.r + ROUTE.gap) return ['R', 'L'];
+    if (dst.y >= src.b + ROUTE.gap) return [exitFixed ? 'R' : 'B', 'T'];
+    if (dst.b <= src.y - ROUTE.gap) return [exitFixed ? 'R' : 'T', 'B'];
+    return ['R', 'L'];
+  }
+
+  const inside = (o, x, y) => x > o.x && x < o.r && y > o.y && y < o.b;
+  function crosses(o, x1, y1, x2, y2) {             // segmento horizontal o vertical que entra en el rectangulo
+    if (y1 === y2) return y1 > o.y && y1 < o.b && Math.max(x1, x2) > o.x && Math.min(x1, x2) < o.r;
+    return x1 > o.x && x1 < o.r && Math.max(y1, y2) > o.y && Math.min(y1, y2) < o.b;
+  }
+
+  function astar(start, goal, obstacles) {
+    const m = ROUTE.margin;
+    const xs = [...new Set([start[0], goal[0], ...obstacles.flatMap(o => [o.x - m, o.r + m])])].sort((a, b) => a - b);
+    const ys = [...new Set([start[1], goal[1], ...obstacles.flatMap(o => [o.y - m, o.b + m])])].sort((a, b) => a - b);
+    const blocked = (x, y) => obstacles.some(o => inside(o, x, y));
+    const NO_DIR = 4;
+    const key = (i, j, d) => (i * ys.length + j) * 5 + d;
+    const si = xs.indexOf(start[0]), sj = ys.indexOf(start[1]), gi = xs.indexOf(goal[0]), gj = ys.indexOf(goal[1]);
+    const h = (i, j) => Math.abs(xs[i] - xs[gi]) + Math.abs(ys[j] - ys[gj]);
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const open = [[h(si, sj), 0, si, sj, NO_DIR]], best = new Map([[key(si, sj, NO_DIR), 0]]), prev = new Map();
+    while (open.length) {
+      let k = 0;
+      for (let q = 1; q < open.length; q++) if (open[q][0] < open[k][0]) k = q;
+      const [, g, i, j, d] = open.splice(k, 1)[0];
+      if (i === gi && j === gj) {
+        const pts = [[xs[i], ys[j]]];
+        let cur = key(i, j, d);
+        while (prev.has(cur)) { const p = prev.get(cur); pts.push([xs[p[0]], ys[p[1]]]); cur = key(p[0], p[1], p[2]); }
+        return pts.reverse();
+      }
+      if (g > (best.get(key(i, j, d)) ?? Infinity)) continue;
+      dirs.forEach(([di, dj], nd) => {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= xs.length || nj >= ys.length) return;
+        const x1 = xs[i], y1 = ys[j], x2 = xs[ni], y2 = ys[nj];
+        if (blocked(x2, y2) || obstacles.some(o => crosses(o, x1, y1, x2, y2))) return;
+        const ng = g + Math.abs(x2 - x1) + Math.abs(y2 - y1) + (d !== NO_DIR && d !== nd ? ROUTE.bend : 0);
+        const nk = key(ni, nj, nd);
+        if (ng >= (best.get(nk) ?? Infinity)) return;
+        best.set(nk, ng); prev.set(nk, [i, j, d]);
+        open.push([ng + h(ni, nj), ng, ni, nj, nd]);
+      });
+    }
+    return null;
+  }
+
+  // Quita puntos repetidos o alineados y redondea las esquinas.
+  function pathOf(points) {
+    const pts = points.filter((p, k) => k === 0 || p[0] !== points[k - 1][0] || p[1] !== points[k - 1][1])
+      .filter((p, k, a) => k === 0 || k === a.length - 1 ||
+        !((a[k - 1][0] === p[0] && p[0] === a[k + 1][0]) || (a[k - 1][1] === p[1] && p[1] === a[k + 1][1])));
+    let d = `M ${pts[0][0]} ${pts[0][1]}`;
+    for (let k = 1; k < pts.length; k++) {
+      const [x, y] = pts[k];
+      if (k === pts.length - 1) { d += ` L ${x} ${y}`; break; }
+      const [px, py] = pts[k - 1], [nx, ny] = pts[k + 1];
+      const r = Math.min(ROUTE.radius, Math.hypot(x - px, y - py) / 2, Math.hypot(nx - x, ny - y) / 2);
+      const ax = x - Math.sign(x - px) * r, ay = y - Math.sign(y - py) * r;
+      const bx = x + Math.sign(nx - x) * r, by = y + Math.sign(ny - y) * r;
+      d += ` L ${ax} ${ay} Q ${x} ${y} ${bx} ${by}`;
+    }
+    return d;
+  }
+
+  const stubOf = ([x, y], side) => [x + SIDES[side][0] * ROUTE.stub, y + SIDES[side][1] * ROUTE.stub];
+
+  function routeLine(ed, x1, y1, x2, y2) {
+    const rects = nodeRects(ed);
+    const src = rectAtPort(rects, x1, y1, 'R');
+    const dst = rectAtPort(rects, x2, y2, 'L');
+    if (!src || !dst || src === dst) {                         // linea que se esta arrastrando: codo simple
+      const mx = Math.max(x1 + ROUTE.stub, (x1 + x2) / 2);
+      return pathOf([[x1, y1], [mx, y1], [mx, y2], [x2, y2]]);
+    }
+    const [sOut, sIn] = pickSides(src, dst);
+    const a = anchor(src, sOut, y1), b = anchor(dst, sIn, y2);
+    const sa = stubOf(a, sOut), sb = stubOf(b, sIn);
+    const pts = astar(sa, sb, rects.map(n => ({ x: n.x, y: n.y, r: n.r, b: n.b })));
+    return pathOf([a, ...(pts || [sa, [sb[0], sa[1]], sb]), b]);
+  }
+
+  // Soltar la linea en cualquier parte de una caja la conecta a su entrada (no solo en el punto izquierdo).
+  function connectAnywhere(ed, canvas) {
+    canvas.addEventListener('mouseup', e => {
+      if (!ed.connection || !ed.ele_selected || e.target.closest('.input')) return;
+      const dst = e.target.closest('.drawflow-node'), src = ed.ele_selected.closest('.drawflow-node');
+      const output = [...ed.ele_selected.classList].find(c => /^output_\d+$/.test(c));
+      if (!dst || !src || dst === src || !output || !dst.querySelector('.input_1')) return;
+      setTimeout(() => ed.addConnection(src.id.slice(5), dst.id.slice(5), output, 'input_1'), 0);
+    }, true);
+  }
+
+  function refreshLines(ed) {
+    ed.precanvas.querySelectorAll('.drawflow-node').forEach(el => ed.updateConnectionNodes(el.id));
+  }
+
+  function installRouting(ed, canvas) {
+    ed.createCurvature = (x1, y1, x2, y2) => routeLine(ed, x1, y1, x2, y2);
+    connectAnywhere(ed, canvas);
+    let frame = 0;
+    const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; refreshLines(ed); }); };
+    ed.on('mouseMove', () => { if (ed.drag) later(); });          // al mover una caja, se recalculan todas
+    ed.on('nodeMoved', later);
+    ed.on('nodeRemoved', later);
+    ed.on('connectionCreated', later);
+    return later;
+  }
+
   /* -------------------------------- inicio ------------------------------- */
   async function init(root) {
     // La vista se vuelve a pintar tras cada job: se guarda lo que habia en el lienzo anterior para recuperarlo.
@@ -1996,6 +2347,7 @@
     S.ed = new window.Drawflow(root.querySelector('#wfe-drawflow'));
     S.ed.reroute = false;
     S.ed.start();
+    S.refreshLines = installRouting(S.ed, root.querySelector('#wfe-drawflow'));
     S.nodes = {};
     S.ed.on('nodeRemoved', id => {
       id = String(id);
