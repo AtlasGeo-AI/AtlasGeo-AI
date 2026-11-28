@@ -168,9 +168,13 @@ def test_el_llm_edita_la_receta_abierta_sin_pisar_cambios(tmp_path, monkeypatch)
     assert begun["base"] == "editor" and [s["id"] for s in begun["recipe"]["steps"]] == ["a", "b"]
     _, otra = call({"action": "begin", "name": "Otra"})
     assert otra["base"] == "nueva"
-    # workflow_save no pisa una receta abierta con cambios sin guardar
-    res = asyncio.run(local_tools._handle_workflow_save({"name": "NDVI", "recipe": guardada, "overwrite": True}))
-    assert res["isError"] and "abierta en el editor" in res["content"][0]["text"]
+    # Con el editor abierto, workflow_save se niega: crear o editar se hace en vivo, a la vista del usuario
+    for nombre in ("NDVI", "Otra"):
+        res = asyncio.run(local_tools._handle_workflow_save({"name": nombre, "recipe": guardada, "overwrite": True}))
+        assert res["isError"] and "EN VIVO con workflow_canvas" in res["content"][0]["text"]
+    monkeypatch.setattr(workflow_live, "editor_open", lambda: None)                 # editor cerrado: si guarda
+    res = asyncio.run(local_tools._handle_workflow_save({"name": "Otra", "recipe": guardada}))
+    assert not res.get("isError"), res
     # Si el archivo cambia fuera del editor, guardar con la huella vieja da conflicto (y sin huella se sobrescribe).
     workflows.write_recipe("NDVI", {"steps": [{"id": "z", "tool": "gee_search", "arguments": {}}]})
     conflict = workflows.write_recipe("NDVI", en_pantalla, expected_stamp=stamp)

@@ -48,7 +48,7 @@ _STDLIB_FALLBACK = frozenset({
 _STDLIB = frozenset(getattr(sys, "stdlib_module_names", ())) | _STDLIB_FALLBACK
 
 # Extension de licencia que exige cada toolbox (se pide antes y se devuelve en `finally`).
-_TOOLBOX_EXTENSIONS = {"sa": "Spatial", "3d": "3D", "ia": "ImageAnalyst", "na": "Network"}
+_TOOLBOX_EXTENSIONS = {"sa": "Spatial", "ddd": "3D", "ia": "ImageAnalyst", "na": "Network"}
 
 
 class ArcpyDispatchError(RuntimeError):
@@ -178,12 +178,30 @@ def _persist_lazy_raster(result: Any, out_raster: Any, toolbox: str, tool_name: 
     return {"out_raster": str(out_raster)}
 
 
+# Contenedores donde arcpy escribe "dentro" (la capa no es un archivo): su carpeta no se crea.
+_CONTAINER_RE = re.compile(r"\.(gdb|gpkg|sde|sqlite)([\\/]|$)", re.IGNORECASE)
+
+
+def _ensure_output_folders(tool_params: dict) -> None:
+    """Crea la carpeta de cada salida (`out_*`) que aun no existe: arcpy no la crea y falla con ERROR 000210. Las
+    rutas ya pasaron por PathGuard en el servidor; no se toca nada dentro de una .gdb o un .gpkg."""
+    for key, value in tool_params.items():
+        if not key.lower().startswith("out") or not isinstance(value, str) or not value.strip():
+            continue
+        if _CONTAINER_RE.search(value) or not (os.path.isabs(value) or value.startswith("\\\\")):
+            continue
+        folder = os.path.dirname(value)
+        if folder and not os.path.isdir(folder):
+            os.makedirs(folder, exist_ok=True)
+
+
 def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
     """Despacha ``arcpy.<toolbox>.<tool_name>(**tool_params)``.
 
     ``params`` debe contener ``toolbox`` (str), ``tool_name`` (str) y
     opcionalmente ``params`` (dict) con los argumentos de la funcion y ``extensions`` (list[str]) con
-    licencias a reservar (se deducen tambien del toolbox: sa->Spatial, 3d->3D, ia->ImageAnalyst). Los
+    licencias a reservar (se deducen tambien del toolbox: sa->Spatial, ddd->3D, ia->ImageAnalyst). Las carpetas de
+    las salidas que faltan se crean. Los
     nombres se validan con :func:`validate_identifier` antes de usarse en
     ``getattr`` (nunca se pasa un valor crudo del usuario a ``getattr``).
     """
@@ -210,6 +228,7 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
         # diferido: ``out_raster`` (opcional, no es argumento de la funcion) indica donde guardarlo.
         tool_params = dict(tool_params)
         out_raster = tool_params.pop("out_raster", None) if toolbox == "sa" else None
+        _ensure_output_folders({**tool_params, **({"out_raster": out_raster} if out_raster else {})})
         try:
             result = fn(**tool_params)
             if _is_lazy_raster(result):

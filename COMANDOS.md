@@ -495,13 +495,14 @@ Una automatización propia de AtlasGeo: encadena tools del gateway de **uno o va
 ArcGIS Pro, bases espaciales, ODM...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
 (cero tokens por paso), como un job en segundo plano. Hay dos formas de crearla:
 
-- **Que la arme el LLM**: tras un procesamiento que salió bien, pídele "guarda esto como receta". Usa `workflow_save`
-  con las tools y argumentos exactos que funcionaron y la deja en la subcarpeta `atlas` de tu carpeta de workflows,
-  ya registrada.
+- **Que la arme el LLM**: con el editor de workflows abierto, la crea o edita **en vivo** (`workflow_canvas`): ves
+  cada caja que agrega y solo guarda cuando lo apruebas; si el editor está cerrado, te pide abrirlo. Tras un
+  procesamiento que salió bien en el chat, sin el editor abierto, "guarda esto como receta" usa `workflow_save` con
+  las tools y argumentos exactos que funcionaron y la deja en la subcarpeta `atlas`, ya registrada.
 - **Escribirla a mano**: `atlasgeo workflow template <archivo>` crea un ejemplo; edítalo. Si lo creas en la
   subcarpeta `atlas` de tu carpeta de workflows se registra solo; si no, regístralo con `atlasgeo workflow add`.
 
-Todas las llaves van en inglés (qué es y un ejemplo completo: [README](README.md#workflows); los parámetros
+Todas las llaves van en inglés (la guía completa y ejemplos: [WORKFLOWS.md](WORKFLOWS.md); los parámetros
 de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
 
 ```json

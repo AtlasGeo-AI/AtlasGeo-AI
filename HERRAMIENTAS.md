@@ -2,7 +2,7 @@
 
 Las herramientas de **procesamiento** de cada servidor (101 en esta versión): qué parámetros recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
-sus llaves fijas y un ejemplo completo: [README](README.md#workflows). En la WebUI, la pestaña **Workflows** usa
+sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
 esta misma lista para armar la receta arrastrando cajas.
 
 **Cómo se usa este documento**

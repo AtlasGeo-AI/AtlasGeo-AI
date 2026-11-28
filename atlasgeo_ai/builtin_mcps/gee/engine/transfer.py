@@ -148,10 +148,40 @@ def _resolve_crs(crs: str, bbox: list[float], workspace_name: str = "") -> tuple
     return "", None, "crs debe ser 'EPSG:<codigo>' (p. ej. EPSG:32718), 'workspace' (el EPSG del workspace) o vacio (WGS84)."
 
 
+# Imagenes enteras: conservan su tipo (un RGB de 8 bits pesa 4 veces menos que en float32 y cabe en la descarga
+# directa). Sin signo -> nodata 0; con signo -> el NODATA de siempre si cabe en el tipo.
+_INT_TYPES = (("toUint8", 0, 255), ("toUint16", 0, 65535), ("toInt16", -32768, 32767), ("toInt32", -2**31, 2**31 - 1))
+UNSIGNED_NODATA = 0
+
+
+def _integer_target(comp: Any) -> tuple[str, float] | None:
+    """(conversion, nodata) para una imagen cuyas bandas son todas enteras; None si alguna es decimal o no se sabe."""
+    try:
+        types = comp.bandTypes().getInfo()
+    except Exception:  # noqa: BLE001 - sin el tipo se descarga en float32, como antes
+        return None
+    if not isinstance(types, dict) or not types:
+        return None
+    if any(not isinstance(t, dict) or t.get("precision") != "int" for t in types.values()):
+        return None
+    low = min(float(t.get("min", 0)) for t in types.values())
+    high = max(float(t.get("max", 0)) for t in types.values())
+    for cast, tmin, tmax in _INT_TYPES:
+        if low >= tmin and high <= tmax:
+            nodata = UNSIGNED_NODATA if tmin == 0 else NODATA
+            return cast, nodata
+    return None
+
+
 def _finish_image(comp: Any) -> tuple[Any, float]:
-    """Imagen lista para descargar/exportar y su nodata. Siempre float32 (con float64 un RGB pesaba el doble);
-    los pixeles enmascarados -fuera del AOI y nubes- se rellenan con `sameFootprint=False`, porque con el valor por
-    defecto el exterior de una imagen recortada seguia enmascarado y GEE lo escribia como 0 sin etiqueta."""
+    """Imagen lista para descargar/exportar y su nodata. Una imagen entera (p. ej. un RGB de 8 bits de
+    `visualize`) conserva su tipo; las decimales van en float32 (con float64 un RGB pesaba el doble). Los pixeles
+    enmascarados -fuera del AOI y nubes- se rellenan con `sameFootprint=False`, porque con el valor por defecto el
+    exterior de una imagen recortada seguia enmascarado y GEE lo escribia como 0 sin etiqueta."""
+    target = _integer_target(comp)
+    if target:
+        cast, nodata = target
+        return getattr(comp, cast)().unmask(nodata, False), nodata
     return comp.toFloat().unmask(NODATA, False), NODATA
 
 

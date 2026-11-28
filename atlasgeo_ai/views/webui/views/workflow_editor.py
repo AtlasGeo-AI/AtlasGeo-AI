@@ -192,6 +192,22 @@ _CSS = """
 #wfe-drawflow .drawflow-node.wfe-st-error:not(.wfe-control){background:color-mix(in srgb,var(--err) 12%,var(--card))}
 #wfe-drawflow .drawflow-node.wfe-st-error .wfe-node-head{background:color-mix(in srgb,var(--err) 22%,var(--card))}
 .wfe-st-badge{margin-left:auto;font-size:9px;font-weight:700;letter-spacing:.04em}
+/* menu de enlaces: las cajas mas atras van plegadas */
+.wfe-pop-far summary{cursor:pointer;font-size:11px;color:var(--muted);padding:4px 0}
+/* color del servidor MCP de cada caja y luz de estado durante la corrida */
+.wfe-srv{border-left:5px solid var(--srv);border-radius:8px}
+.wfe-srv .wfe-node-head .material-symbols-outlined{color:var(--srv)}
+.wfe-led{width:9px;height:9px;border-radius:50%;margin-left:auto;flex:none;background:var(--outline)}
+.wfe-flow-shape{position:relative}
+.wfe-flow-shape .wfe-led{position:absolute;top:7px;right:7px}
+#wfe-drawflow .wfe-st-running .wfe-led{background:var(--warn);box-shadow:0 0 6px 2px var(--warn);animation:wfe-blink .8s infinite}
+#wfe-drawflow .wfe-st-done .wfe-led,#wfe-drawflow .wfe-st-reused .wfe-led{background:var(--ok);box-shadow:0 0 5px 1px var(--ok)}
+#wfe-drawflow .wfe-st-error .wfe-led,#wfe-drawflow .wfe-st-stopped .wfe-led{background:var(--err);box-shadow:0 0 5px 1px var(--err)}
+#wfe-drawflow .connection.wfe-flow-live .main-path{stroke:var(--warn);stroke-dasharray:8 6;animation:wfe-dash .7s linear infinite}
+#wfe-drawflow .connection.wfe-flow-done .main-path{stroke:var(--ok)}
+@keyframes wfe-blink{50%{opacity:.25}}
+@keyframes wfe-dash{to{stroke-dashoffset:-14}}
+@media (prefers-reduced-motion:reduce){#wfe-drawflow .wfe-st-running .wfe-led,#wfe-drawflow .connection.wfe-flow-live .main-path{animation:none}}
 /* cajas del lienzo (Drawflow) */
 #wfe-drawflow .drawflow-node{background:var(--card);border:1px solid var(--outline);border-radius:8px;color:var(--ink);
   width:210px;padding:0;box-shadow:var(--shadow-sm)}

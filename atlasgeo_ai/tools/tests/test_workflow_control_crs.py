@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import json
 from pathlib import Path
 
@@ -403,3 +404,99 @@ def test_la_decision_pasa_lo_que_entra_en_ella(perfil):
     assert next(a for t, a in calls if t == "run_processing")["INPUT"] == "ndvi.tif"
     gate = recipe_runner.previous_results(st["job_id"])["calidad"]
     assert gate["result"] is True and gate["failed"] == [] and set(gate["paths"]) == {"validar_ndvi", "rgb"}
+
+
+def _run_timed(recipe, workspace, servers, delay=0.15):
+    """Ejecuta con llamadas que tardan `delay` y anota el intervalo de cada una, para ver que corre a la vez."""
+    spans: dict[str, tuple[float, float]] = {}
+
+    async def call(tool, args):
+        start = time.perf_counter()
+        await asyncio.sleep(delay)
+        spans[args.get("tag", tool)] = (start, time.perf_counter())
+        return {"status": "ok"}, None
+
+    async def go():
+        job = recipe_runner.start("paralelo", recipe, {}, workspace, call=call, route_of=lambda t: servers.get(t))
+        await recipe_runner._TASKS[job["job_id"]]
+        return recipe_runner.status(job["job_id"])
+
+    return asyncio.run(go()), spans
+
+
+def _overlap(a, b):
+    return a[0] < b[1] and b[0] < a[1]
+
+
+def test_ramas_de_programas_distintos_corren_a_la_vez(perfil):
+    steps = [{"id": "gee", "tool": "gee_search", "arguments": {"tag": "gee"}},
+             {"id": "q", "tool": "run_processing", "arguments": {"tag": "q"}},
+             {"id": "r", "tool": "rustgis_run_tool", "arguments": {"tag": "r"}}]
+    st, spans = _run_timed(_recipe(steps, [["gee", "q"], ["gee", "r"]]), perfil,
+                           {"gee_search": "gee", "run_processing": "qgis", "rustgis_run_tool": "rustgis"})
+    assert st["state"] == "done" and _overlap(spans["q"], spans["r"])
+    assert spans["gee"][1] <= min(spans["q"][0], spans["r"][0])            # cada rama espera a la caja anterior
+
+
+def test_el_mismo_programa_atiende_una_llamada_a_la_vez(perfil):
+    steps = [{"id": "a", "tool": "gee_search", "arguments": {"tag": "a"}},
+             {"id": "q1", "tool": "run_processing", "arguments": {"tag": "q1"}},
+             {"id": "q2", "tool": "run_processing", "arguments": {"tag": "q2"}}]
+    st, spans = _run_timed(_recipe(steps, [["a", "q1"], ["a", "q2"]]), perfil,
+                           {"gee_search": "gee", "run_processing": "qgis"})
+    assert st["state"] == "done" and not _overlap(spans["q1"], spans["q2"])
+
+
+def test_receta_sin_lineas_conserva_el_orden(perfil):
+    steps = [{"id": "q", "tool": "run_processing", "arguments": {"tag": "q"}},
+             {"id": "r", "tool": "rustgis_run_tool", "arguments": {"tag": "r"}}]
+    st, spans = _run_timed(_recipe(steps, []), perfil, {"run_processing": "qgis", "rustgis_run_tool": "rustgis"})
+    assert st["state"] == "done" and spans["q"][1] <= spans["r"][0]
+
+
+def test_stop_corta_la_rama_que_sigue_corriendo(perfil):
+    steps = [{"id": "a", "tool": "gee_search", "arguments": {"tag": "a"}},
+             {"id": "lento", "tool": "run_processing", "arguments": {"tag": "lento"}},
+             {"id": "alto", "tool": "atlas_control", "control": "stop", "message": "basta"}]
+    st, spans = _run_timed(_recipe(steps, [["a", "lento"], ["a", "alto"]]), perfil,
+                           {"gee_search": "gee", "run_processing": "qgis"}, delay=0.3)
+    assert st["state"] == "stopped" and "lento" not in spans
+    assert next(x for x in st["steps"] if x["id"] == "lento")["status"] == "cancelled"
+
+
+def _run_gee(perfil, monkeypatch, states):
+    monkeypatch.setattr(recipe_runner, "WAIT_POLL_S", 0.01)
+    polls = iter(states)
+    steps = [{"id": "indices", "tool": "gee_run_code", "arguments": {}},
+             {"id": "bajar", "tool": "gee_download_export", "arguments": {"task_id": "${steps.indices.export.files.rgb.task_id}"}}]
+    replies = {"gee_run_code": {"export": {"count": 2, "files": {"rgb": {"task_id": "T1"}, "ndvi": {"task_id": "T2"}}}},
+               "gee_task_status": lambda args: {"task_id": args["task_id"], "state": next(polls)},
+               "gee_download_export": {"files": [{"output_path": "rgb.tif"}]}}
+    calls: list[tuple[str, dict]] = []
+
+    async def call(tool, args):
+        calls.append((tool, args))
+        reply = replies.get(tool, {"status": "ok"})
+        return (reply(args) if callable(reply) else reply), None
+
+    async def go():
+        job = recipe_runner.start("gee", _recipe(steps, [["indices", "bajar"]]), {}, perfil, call=call,
+                                  route_of=lambda t: "gee")
+        await recipe_runner._TASKS[job["job_id"]]
+        return recipe_runner.status(job["job_id"])
+
+    return asyncio.run(go()), calls
+
+
+def test_la_receta_espera_las_exportaciones_de_gee(perfil, monkeypatch):
+    st, calls = _run_gee(perfil, monkeypatch, ["RUNNING", "READY", "COMPLETED", "COMPLETED"])
+    assert st["state"] == "done"
+    tools = [t for t, _ in calls]
+    assert tools.index("gee_download_export") > max(i for i, t in enumerate(tools) if t == "gee_task_status")
+    assert calls[-1][1] == {"task_id": "T1"}                                    # baja el rgb ya terminado
+
+
+def test_una_exportacion_fallida_en_google_marca_el_paso(perfil, monkeypatch):
+    st, calls = _run_gee(perfil, monkeypatch, ["FAILED"])
+    assert st["state"] == "error" and "termino en FAILED" in st["error"]
+    assert "gee_download_export" not in [t for t, _ in calls]

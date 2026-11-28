@@ -76,10 +76,13 @@ _DESTRUCTIVE_HINTS = (
 )
 # Toolboxes de arcpy que run_arcpy_tool puede invocar (el resto, p. ej. `os` reexportado, se rechaza).
 _ALLOWED_TOOLBOXES = frozenset({
-    "management", "analysis", "conversion", "sa", "3d", "cartography", "mp", "da", "ia", "lr", "na", "stats",
+    "management", "analysis", "conversion", "sa", "ddd", "cartography", "mp", "da", "ia", "lr", "na", "stats",
     "topographic", "geocoding", "edit", "geometry", "intelligence", "defense", "parcel", "reports", "ga", "gapro",
     "server", "agolservices", "nax", "sfa", "geoprocessing", "aviation", "maritime",
 })
+# Nombres con que se conoce un toolbox y su modulo real en arcpy: 3D Analyst es `arcpy.ddd` (un identificador no
+# puede empezar con un digito).
+TOOLBOX_ALIASES = {"3d": "ddd"}
 _MERGE_OUTPUT_KEYS = ("out", "output")
 
 _path_guard_singleton: PathGuard | None = None
@@ -248,17 +251,18 @@ async def run_arcpy_tool(
     * Si ``tool_name`` contiene una palabra que sugiere una operacion
       destructiva (delete/overwrite/truncate/drop/remove/erase/purge/rename/append, o Merge sobre una salida
       que ya existe), se exige ``confirm=true``; de lo contrario la llamada se rechaza.
-    * ``toolbox`` debe ser uno de los toolboxes de arcpy permitidos (management, analysis, conversion, sa, 3d,
+    * ``toolbox`` debe ser uno de los toolboxes de arcpy permitidos (management, analysis, conversion, sa, ddd (3D Analyst; '3d' tambien vale),
       cartography, mp, da, ia, lr, na, stats, topographic, geocoding, ...).
     * TODO valor de ``params`` que parezca una ruta (con ``\\``, ``/``, ``.gdb``, ``.shp``, ``C:``...) se valida
       contra PathGuard, este o no en ``path_params``.
-    * ``extensions``: licencias a reservar (ej. ["Spatial"]); se deducen del toolbox (sa->Spatial, 3d->3D,
+    * ``extensions``: licencias a reservar (ej. ["Spatial"]); se deducen del toolbox (sa->Spatial, ddd->3D,
       ia->ImageAnalyst) y se devuelven al terminar. El resultado incluye ``messages`` (arcpy.GetMessages()).
     * Toolbox ``sa`` (algebra de mapas: Slope, Int, Con...): devuelven un raster temporal; pasa ``out_raster`` (ruta
       de salida) en ``params`` para guardarlo (no es argumento de la funcion; se valida con PathGuard).
     * Usa ``list_arcpy_toolboxes`` primero para descubrir el ``toolbox`` y
       ``tool_name`` exactos antes de invocar esto a ciegas.
     """
+    toolbox = TOOLBOX_ALIASES.get(str(toolbox).strip().lower(), toolbox)
     if str(toolbox).strip().lower() not in _allowed_toolboxes():
         return {
             "status": "error",

@@ -1744,9 +1744,10 @@ async def _handle_workflow_save(args: dict[str, Any]) -> dict[str, Any]:
 
     args = workflow_args.english(args)
     opened = await asyncio.to_thread(workflow_live.editor_open)
-    if opened and opened.get("name") == args.get("name") and opened.get("dirty"):
-        return _error("[gateway] Esa receta esta abierta en el editor con cambios sin guardar: editala en vivo con "
-                      "workflow_canvas (action=begin con este nombre) para no pisar lo que el usuario ve.")
+    if opened:                                     # con el editor abierto, el usuario debe ver lo que se arma
+        return _error("[gateway] El usuario tiene abierto el editor de workflows: crea o edita la receta EN VIVO con "
+                      "workflow_canvas (action=begin con su nombre, un update por cada caja, save cuando la apruebe) "
+                      "para que vea lo que haces.")
     res = await asyncio.to_thread(workflows.save_recipe, args.get("name") or "", args.get("recipe"),
                                   bool(args.get("overwrite")))
     if res.get("error"):
@@ -2610,7 +2611,8 @@ def build_local_tools(
                 name="workflow_save",
                 description=(
                     "Guarda como receta de AtlasGeo (.atlas.json) un procesamiento que YA salio bien, para repetirlo "
-                    "con workflow_run sin volver a razonar cada paso (cero tokens). Solo si el usuario lo pidio. Se "
+                    "con workflow_run sin volver a razonar cada paso (cero tokens). Solo si el usuario lo pidio y NO "
+                    "tiene el editor de workflows abierto: para crear o editar una receta usa workflow_canvas (en vivo). Se "
                     "guarda en la carpeta de workflows del usuario (subcarpeta atlas); si aun no la eligio, pidele "
                     "que la elija. "
                     "Usa las tools y argumentos EXACTOS que funcionaron; lo que cambia entre corridas (rutas de "
@@ -2631,7 +2633,9 @@ def build_local_tools(
             Tool(
                 name="workflow_canvas",
                 description=(
-                    "Crea o EDITA un workflow en vivo en el lienzo del editor AtlasGeo que el usuario tiene abierto. "
+                    "LA forma de crear o EDITAR un workflow: en vivo, en el lienzo del editor AtlasGeo que el usuario "
+                    "tiene abierto, para que vea cada caja que agregas. Si el editor no esta abierto (action=open), pidele "
+                    "que lo abra en la WebUI (Workflows) antes de seguir. "
                     "action=open dice que receta tiene abierta (con sus cambios sin guardar). action=begin con name: "
                     "si es la receta abierta o una guardada, devuelve su `recipe` actual como punto de partida; si no, "
                     "una nueva. Luego envia snapshots COMPLETOS con action=update cada vez que agregues, cambies o "

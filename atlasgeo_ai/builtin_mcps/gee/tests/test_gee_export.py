@@ -439,3 +439,21 @@ def test_preview_errores(preview):
     assert "no tiene las bandas" in _preview(bands=["nir"])["error"]
     assert "1 banda" in _preview(bands=["elevation", "elevation"])["error"]
     assert "region" in _preview(bbox=None)["error"].lower() or "bbox" in _preview(bbox=None)["error"].lower()
+
+
+def test_imagen_entera_conserva_su_tipo():
+    from unittest.mock import MagicMock
+
+    def comp_with(types):
+        comp = MagicMock()
+        comp.bandTypes.return_value.getInfo.return_value = types
+        return comp
+
+    rgb = comp_with({b: {"type": "PixelType", "precision": "int", "min": 0, "max": 255} for b in ("vis-red", "vis-green")})
+    img, nodata = transfer._finish_image(rgb)
+    rgb.toUint8.return_value.unmask.assert_called_once_with(0, False)               # 8 bits: 4 veces menos que float
+    assert nodata == 0 and img is rgb.toUint8.return_value.unmask.return_value
+    dem = comp_with({"elevation": {"type": "PixelType", "precision": "int", "min": -32768, "max": 32767}})
+    assert transfer._finish_image(dem)[1] == -9999.0 and dem.toInt16.called
+    ndvi = comp_with({"NDVI": {"type": "PixelType", "precision": "float"}})
+    assert transfer._finish_image(ndvi)[1] == -9999.0 and ndvi.toFloat.called

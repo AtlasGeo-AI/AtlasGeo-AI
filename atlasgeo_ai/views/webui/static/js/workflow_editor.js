@@ -82,6 +82,18 @@
     __local__: 'hub' };
   const srvLabel = srv => (srv === '__local__' ? 'AtlasGeo' : srv);
   const iconOf = srv => ICONS[srv] || 'extension';
+  // Color de cada servidor MCP en las cajas; uno sin color fijo recibe un tono estable derivado de su nombre.
+  const SERVER_COLORS = { qgis: '#589632', arcgispro: '#2c7ac9', rustgis: '#e0752d', gee: '#1a9e8f', envi: '#7b4fc4',
+    metashape: '#c43c4f', odm: '#3d6fb5', lidar: '#8a6d3b', postgis: '#336791', remote_sensing: '#c49a1a',
+    spatialite: '#5f7d8c', __local__: '#6b7280' };
+  const HUE_SPAN = 360;
+  function colorOf(srv) {
+    if (!srv) return SERVER_COLORS.__local__;
+    if (SERVER_COLORS[srv]) return SERVER_COLORS[srv];
+    let h = 0;
+    for (const ch of srv) h = (h * 31 + ch.charCodeAt(0)) % HUE_SPAN;
+    return `hsl(${h} 55% 45%)`;
+  }
   const $ = sel => S.root.querySelector(sel);
 
   /* ------------------------------- catalogo ------------------------------ */
@@ -106,7 +118,7 @@
       // palette=false: herramienta del asistente (consultas, cerebro, estado); no se ofrece para nuevas cajas.
       const items = s.tools.filter(t => t.palette !== false && (!q || t.name.includes(q) || (t.description || '').toLowerCase().includes(q)));
       if (!items.length) return '';
-      return `<details ${q || i === 0 ? 'open' : ''}><summary><span class="material-symbols-outlined">${iconOf(s.server)}</span>
+      return `<details ${q || i === 0 ? 'open' : ''}><summary><span class="material-symbols-outlined" style="color:${colorOf(s.server)}">${iconOf(s.server)}</span>
         ${esc(srvLabel(s.server))} <small>(${items.length})</small></summary><div class="wfa-tiles">${items.map(t =>
         `<div class="wfe-tool" draggable="true" data-tool="${esc(t.name)}" title="${esc(t.name + ' — ' + (t.description || ''))}">
           <span class="material-symbols-outlined">${iconOf(s.server)}</span>${esc(t.name.replace(/^(rustgis|gee|metashape)_/, ''))}</div>`
@@ -142,12 +154,12 @@
         : ['notify', 'stop'].includes(k) ? (step.message || '')
           : Array.isArray(step.expression) ? step.expression.map(exprText).join(` ${k} `)
             : step.expression !== undefined && step.expression !== null ? exprText(step.expression) : '';
-      return `<div class="wfe-flow-shape wfe-flow-${esc(k)}"><span class="material-symbols-outlined">${CONTROL_ICON[k] || 'account_tree'}</span>
+      return `<div class="wfe-flow-shape wfe-flow-${esc(k)}"><span class="wfe-led"></span><span class="material-symbols-outlined">${CONTROL_ICON[k] || 'account_tree'}</span>
         <b>${esc(CONTROL_LABEL[k] || k)}</b>${detail ? `<span class="wfe-flow-txt" title="${esc(detail)}">${esc(detail)}</span>` : ''}<small>${esc(step.id)}</small></div>`;
     }
     const srv = step.server || (S.tools[step.tool] || {}).server || '';
-    return `<div class="wfe-node-head"><span class="material-symbols-outlined">${iconOf(srv)}</span>${esc(srvLabel(srv) || 'herramienta')}</div>
-      <div class="wfe-node"><div class="wfe-node-id">${esc(step.id)}</div><div class="wfe-node-tool">${esc(step.tool)}</div></div>`;
+    return `<div class="wfe-srv" style="--srv:${colorOf(srv)}"><div class="wfe-node-head"><span class="material-symbols-outlined">${iconOf(srv)}</span>${esc(srvLabel(srv) || 'herramienta')}<span class="wfe-led"></span></div>
+      <div class="wfe-node"><div class="wfe-node-id">${esc(step.id)}</div><div class="wfe-node-tool">${esc(step.tool)}</div></div></div>`;
   }
 
   function addStep(tool, x, y, step) {
@@ -353,21 +365,67 @@
   }
 
   // Referencias que puede usar una caja: entradas, workspace y SOLO los resultados de las cajas conectadas antes.
+  // Cajas que entregan datos justo antes de `nid`: se atraviesan las de control que solo dejan pasar el flujo
+  // (Switch, AND, Notify...); un For cuenta como caja anterior solo para lo que va despues de el, no para su cuerpo.
+  const DATA_CONTROLS = new Set(['script', 'workspace', 'for']);
+  function nearestSources(nid) {
+    const loop = loopOf(nid), seen = new Set([String(nid)]), found = [];
+    const walk = cur => directSources(cur).forEach(sid => {
+      const k = nidOf(sid);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      const st = S.nodes[k];
+      const passThrough = st.control && (!DATA_CONTROLS.has(st.control) || k === loop);
+      if (passThrough) walk(k); else found.push(k);
+    });
+    walk(String(nid));
+    return found;
+  }
+
+  const refsOfStep = k => fieldsOf(S.nodes[k]).map(f => ['${steps.' + S.nodes[k].id + '.' + f + '}', S.nodes[k].id + ' → ' + f]);
+
+  // Lo que puede usar una caja, en grupos: su vuelta del For, la caja anterior y, aparte, las cajas mas atras.
+  function refGroups(nid) {
+    const groups = [];
+    const loopRefs = loopRefsOf(nid);
+    if (loopRefs.length) groups.push({ title: 'For (esta vuelta)', refs: loopRefs });
+    const near = nid ? nearestSources(nid) : [];
+    near.forEach(k => groups.push({ title: 'Caja anterior: ' + S.nodes[k].id, step: k, refs: refsOfStep(k) }));
+    const far = (nid ? upstreamOf(nid) : Object.keys(S.nodes)).filter(k => !near.includes(k));
+    const farRefs = far.flatMap(refsOfStep);
+    if (farRefs.length) groups.push({ title: 'Cajas más atrás', far: true, refs: farRefs });
+    return groups;
+  }
+
+  const optionsHtml = (groups, cur) => groups.filter(g => g.refs.length).map(g => `<optgroup label="${esc(g.title)}">${
+    g.refs.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`).join('');
+
+  // Condiciones listas para un Switch segun lo que devuelve la caja anterior (cantidad, lista, ruta o verdadero/falso).
+  const COND_RULES = [
+    [/(^|\.)(count|iterations|valid_count|processed_count|scenes_used|shown|size|total)$/, ref => `${ref} >= 1`, 'hay al menos 1'],
+    [/(^|\.)(loaded|layersAdded|items|paths|files|scenes|added|layers|valid_items|passed|task_ids)$/, ref => ref, 'no está vacío'],
+    [/(^|\.)(path|output_path|OUTPUT|gpkg)$/, ref => `${ref} != ""`, 'generó el archivo'],
+    [/(^|\.)(ok|valid|is_valid|all_valid|any_valid|result)$/, ref => ref, 'es verdadero'],
+  ];
+  function conditionSuggestions(nid) {
+    return nearestSources(nid).flatMap(k => fieldsOf(S.nodes[k]).flatMap(f => {
+      const rule = COND_RULES.find(([re]) => re.test(f));
+      if (!rule) return [];
+      const ref = '${steps.' + S.nodes[k].id + '.' + f + '}';
+      return [[rule[1](ref), `${S.nodes[k].id}: ${f} ${rule[2]}`]];
+    }));
+  }
+
   function refOptions(nid) {
     const opts = [['${workspace.path}', 'carpeta del workspace'], ['${workspace.name}', 'nombre del workspace'],
       ['${workspace.epsg}', 'EPSG del workspace']];
-    opts.push(...loopRefsOf(nid));
     Object.keys(S.inputs).forEach(n => opts.push(['${inputs.' + n + '}', 'dato ' + n]));
-    (nid ? upstreamOf(nid) : Object.keys(S.nodes)).forEach(k => {
-      const s = S.nodes[k];
-      fieldsOf(s).forEach(f => opts.push(['${steps.' + s.id + '.' + f + '}', s.id + ' → ' + f]));
-    });
-    return opts;
+    return [{ title: 'Entradas y workspace', refs: opts }, ...refGroups(nid)];
   }
 
   function refSelect(exceptNid, target) {
     return `<select data-ref-insert="${esc(target)}"><option value="">Insertar referencia…</option>${
-      refOptions(exceptNid).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select>`;
+      optionsHtml(refOptions(exceptNid))}</select>`;
   }
 
   function insertAtCursor(el, text) {
@@ -519,7 +577,7 @@
     if (!EXPORT_TOOLS.has(step.tool)) return fields;
     const keys = (S.exportKeys || {})[step.id] || [];
     const rest = fields.filter(f => f !== EXPORT_FILES && !(keys.length && EXPORT_SINGLE.includes(f)));
-    return [...keys.map(k => `${EXPORT_FILES}.${k}.output_path`), ...rest];
+    return [...(keys.length ? ['export.count'] : []), ...keys.map(k => `${EXPORT_FILES}.${k}.output_path`), ...rest];
   }
 
   async function loadExportKeys(nid) {
@@ -550,19 +608,19 @@
         <button data-newinput="${esc(name)}">＋ Preguntar «${esc(name)}» al ejecutar</button>`;
     }
     const opt = (v, label) => `<button data-linkopt="${esc(v)}">${esc(label)}</button>`;
-    const loopRefs = loopRefsOf(nid);
-    const loopHtml = loopRefs.length ? `<div class="wfe-pop-title">For (esta vuelta)</div>${
-      loopRefs.map(([v, label]) => opt(v, label)).join('')}` : '';
-    const steps = upstreamOf(nid).map(k => {
-      const st = S.nodes[k], fields = fieldsOf(st);
-      if (st.control && !fields.length) return '';
+    const field = ref => ref.split('.').slice(2).join('.').replace(/\}$/, '');
+    const groupHtml = g => {
       // Herramienta sin campos conocidos: se escribe el campo de su resultado (p. ej. path).
-      return `<div class="wfe-pop-sub">${esc(st.id)}</div>` + (fields.length
-        ? fields.map(f => opt('${steps.' + st.id + '.' + f + '}', f)).join('')
-        : `<input data-customfield="${esc(st.id)}" placeholder="campo del resultado, p. ej. path">`);
-    }).join('');
-    return `${loopHtml}<div class="wfe-pop-title">Resultado de una caja conectada antes</div>${steps ||
-        '<div class="wfe-help">Une una caja anterior con esta para usar su resultado.</div>'}
+      if (g.step && !g.refs.length) {
+        return S.nodes[g.step].control ? '' : `<div class="wfe-pop-title">${esc(g.title)}</div>
+          <input data-customfield="${esc(S.nodes[g.step].id)}" placeholder="campo del resultado, p. ej. path">`;
+      }
+      const buttons = g.refs.map(([v, label]) => opt(v, g.step ? field(v) : label)).join('');
+      return g.far ? `<details class="wfe-pop-far"><summary>${esc(g.title)}</summary>${buttons}</details>`
+        : `<div class="wfe-pop-title">${esc(g.title)}</div>${buttons}`;
+    };
+    const steps = refGroups(nid).map(groupHtml).join('');
+    return `${steps || '<div class="wfe-help">Une una caja anterior con esta para usar su resultado.</div>'}
       <div class="wfe-pop-title">Pedirlo al ejecutar</div>
       <button data-newinput="${esc(name)}">＋ Preguntar «${esc(name)}» al ejecutar</button>
       ${/path|dir|folder|output|file|destin/i.test(name) && !/^workspace$/i.test(name)
@@ -632,11 +690,9 @@
         <input data-db="where" value="${esc(d.where || '')}" placeholder="Filtro (opcional), p. ej. distrito = 'Yanacancha'">
         <div class="wfe-note">Solo ese subconjunto se copia a <code>outputs/inputs/</code> del workspace (reproyectado a su UTM) antes de empezar; la base no se toca.</div>`;
     } else if (mode === 'result') {
-      const opts = loopRefsOf(nid).map(([v]) => v);
-      ups.forEach(k => fieldsOf(S.nodes[k]).forEach(f => opts.push('${steps.' + S.nodes[k].id + '.' + f + '}')));
+      const groups = refGroups(nid), opts = groups.flatMap(g => g.refs.map(([o]) => o));
       const cur = typeof v === 'string' && REF_STEP.test(v.trim()) ? v.trim() : '';
-      body = opts.length ? `<select data-result><option value="">Elige el resultado…</option>${opts.map(o =>
-        `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(refLabel(o))}</option>`).join('')}
+      body = opts.length ? `<select data-result><option value="">Elige el resultado…</option>${optionsHtml(groups, cur)}
         ${cur && !opts.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(refLabel(cur))} (no conectado)</option>` : ''}</select>`
         : '<div class="wfe-note warn">Une una caja anterior con esta para usar su resultado.</div>';
     } else {
@@ -656,11 +712,10 @@
   // Una celda: texto + «usar resultado» (cajas conectadas antes) + explorador si es una ruta.
   function cellHtml(nid, field, value, pathy) {
     const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
-    const refs = loopRefsOf(nid).map(([v]) => v);
-    upstreamOf(nid).forEach(k => fieldsOf(S.nodes[k]).forEach(f => refs.push('${steps.' + S.nodes[k].id + '.' + f + '}')));
+    const groups = refGroups(nid);
     return `<div class="wfe-f-row wfe-cell"><input data-cell="${esc(field)}" value="${esc(v)}" placeholder="${esc(field)}">
-      ${refs.length ? `<select data-cell-ref title="Usar el resultado de una caja conectada antes"><option value="">↤</option>${
-        refs.map(r => `<option value="${esc(r)}">${esc(refLabel(r))}</option>`).join('')}</select>` : ''}
+      ${groups.some(g => g.refs.length) ? `<select data-cell-ref title="Usar el resultado de una caja conectada antes"><option value="">↤</option>${
+        optionsHtml(groups)}</select>` : ''}
       ${pathy ? '<button class="ghost sm" data-cell-browse title="Elegir archivo"><span class="material-symbols-outlined">folder_open</span></button>' : ''}</div>`;
   }
 
@@ -909,7 +964,14 @@
 
   function insertSelect(nid, target) {
     return `<div class="wfe-ins-row"><select data-ref-insert="${esc(target)}"><option value="">Insertar un dato…</option>${
-      refOptions(nid).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>`;
+      optionsHtml(refOptions(nid))}</select></div>`;
+  }
+
+  function suggestSelect(nid, target) {
+    const items = conditionSuggestions(nid);
+    if (!items.length) return '';
+    return `<div class="wfe-ins-row"><select data-ref-insert="${esc(target)}"><option value="">Condición sugerida…</option>${
+      items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>`;
   }
 
   function renderControl(nid, step) {
@@ -926,6 +988,7 @@
       body = `<div><label>${multi ? 'Condiciones (una por línea)' : 'Condición'}</label>
         <textarea id="wfe-cond" data-control-field="expression" rows="${multi ? 4 : 3}" placeholder="${multi
           ? '\${steps.ndvi.scenes_used} >= 3\n\${steps.check.issues} == []' : '\${steps.ndvi.scenes_used} >= 3'}">${esc(text)}</textarea>
+        ${suggestSelect(nid, 'wfe-cond')}
         ${insertSelect(nid, 'wfe-cond')}
         ${rule ? `<div class="wfe-note"><b>${esc(rule)}</b></div>` : ''}
         <div class="wfe-help">Compara con <code>==  !=  &gt;  &gt;=  &lt;  &lt;=</code>${multi ? '' : '; también puedes unir con <code>and</code>, <code>or</code>, <code>xor</code>, <code>not</code> y paréntesis'}.
@@ -954,7 +1017,7 @@
     } else if (k === 'workspace') {
       const wss = (typeof state !== 'undefined' && state.workspaces) || [];
       // Salidas de cajas conectadas antes cuyo campo es una ruta (`${steps.x.path}` -> «path»).
-      const picks = refOptions(nid).filter(([v]) => v.startsWith('${steps.') &&
+      const picks = refOptions(nid).flatMap(g => g.refs).filter(([v]) => v.startsWith('${steps.') &&
         /(path|output|gpkg|file|paths|valid_items)$/i.test(v.slice(v.lastIndexOf('.') + 1, -1)));
       body = `<div><label>Workspace de destino</label><select data-control-field="workspace"><option value="">Seleccionar…</option>${wss.map(w => `<option value="${esc(w.name)}" ${w.name === step.workspace ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
         <label>Archivo que se transfiere</label><select data-control-field="artifact"><option value="">Seleccionar salida de un paso conectado…</option>${picks.map(([v, l]) => `<option value="${esc(v)}" ${v === step.artifact ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
@@ -1999,6 +2062,14 @@
       const el = S.root.querySelector('#node-' + n);
       if (el) el.className = el.className.replace(/\bwfe-st-\w+/g, '').trim();
     });
+    S.root.querySelectorAll('#wfe-drawflow .connection').forEach(c => c.classList.remove(...Object.values(FLOW_CLASS)));
+  }
+
+  // Lineas de la corrida: fluyen hacia la caja que esta trabajando y quedan verdes por donde ya paso el flujo.
+  const FLOW_CLASS = { running: 'wfe-flow-live', done: 'wfe-flow-done', reused: 'wfe-flow-done' };
+  function markFlow(nid, status) {
+    const cls = FLOW_CLASS[status];
+    if (cls) S.root.querySelectorAll(`#wfe-drawflow .connection.node_in_node-${nid}`).forEach(c => c.classList.add(cls));
   }
 
   const STATE_TXT = { running: 'En ejecución', done: 'Terminada', error: 'Con error', cancelled: 'Cancelada',
@@ -2009,7 +2080,10 @@
     clearRunMarks();
     (job.steps || []).forEach(st => {
       const el = S.root.querySelector('#node-' + nidOf(st.id));
-      if (el && st.status && st.status !== 'pending') el.classList.add('wfe-st-' + st.status);
+      if (el && st.status && st.status !== 'pending') {
+        el.classList.add('wfe-st-' + st.status);
+        markFlow(nidOf(st.id), st.status);
+      }
     });
     const jobState = job.state || 'unknown';
     if (jobState === 'running') status(`Ejecutando ${job.stage || ''} · ${Math.round(job.percent || 0)} %`);
