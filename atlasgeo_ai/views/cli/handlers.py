@@ -339,6 +339,9 @@ def _cmd_spatialite(args) -> None:
         "list": db_cmd.spatialite_list,
         "remove": db_cmd.spatialite_remove,
         "tables": db_cmd.spatialite_tables,
+        "extract": db_cmd.spatialite_extract,
+        "create": db_cmd.spatialite_create,
+        "save": db_cmd.spatialite_save,
     }[args.action]
     handler(args)
 
@@ -354,6 +357,7 @@ def _cmd_postgis(args) -> None:
         "extensions": db_cmd.postgis_extensions,
         "schemas": db_cmd.postgis_schemas,
         "tables": db_cmd.postgis_tables,
+        "extract": db_cmd.postgis_extract,
     }[args.action]
     handler(args)
 
@@ -400,6 +404,9 @@ def _cmd_workflow(args) -> None:
         "validate": biblioteca_cmd.workflow_validate,
         "run": biblioteca_cmd.workflow_run,
         "template": biblioteca_cmd.workflow_template,
+        "carpeta": biblioteca_cmd.workflow_folder_cmd,
+        "editor": biblioteca_cmd.workflow_editor,
+        "abrir": biblioteca_cmd.workflow_open,
         "job": biblioteca_cmd.workflow_job,
     }[args.action](args)
 

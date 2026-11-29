@@ -410,6 +410,29 @@ async def _handle_control(
         from atlasgeo_ai.gateway import lazy_catalog
 
         response = {"ok": True, "auth": True, **lazy_catalog.tools_overview(gw.router)}
+    elif cmd == "catalog":
+        # Herramientas de procesamiento con su esquema completo: el editor visual de workflows de la WebUI.
+        from atlasgeo_ai.gateway import workflow_catalog
+
+        response = {"ok": True, "auth": True, **workflow_catalog.catalog(gw.router)}
+    elif cmd == "describe":
+        # Parametros de un algoritmo/tarea/herramienta (solo lectura) para el formulario del editor de workflows.
+        from atlasgeo_ai.gateway import workflow_catalog
+
+        res = await workflow_catalog.describe(gw.router, str(obj.get("tool") or ""), str(obj.get("id") or ""))
+        response = {"ok": "error" not in res, "auth": True, **res}
+    elif cmd == "algorithms":
+        # Algoritmos de una herramienta (QGIS, ENVI, GeoLibre, arcpy) para la lista desplegable del editor.
+        from atlasgeo_ai.gateway import workflow_catalog
+
+        res = await workflow_catalog.algorithms(gw.router, str(obj.get("tool") or ""), str(obj.get("query") or ""))
+        response = {"ok": "error" not in res, "auth": True, **res}
+    elif cmd == "run_recipe":
+        # El editor de workflows lanza una receta en un workspace (corre en el daemon, como si la lanzara el LLM).
+        from atlasgeo_ai.gateway import workflow_catalog
+
+        res = await workflow_catalog.run_recipe(gw.router, obj.get("args") or {})
+        response = {"ok": "error" not in res, "auth": True, **res}
     elif cmd == "reload":
         # Recarga en caliente (mismo efecto que la tool atlasgeo_reload): arranca MCPs nuevos, detiene los quitados y
         # reconecta los que cambiaron, sin cortar a los clientes conectados.

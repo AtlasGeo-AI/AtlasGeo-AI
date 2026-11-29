@@ -197,7 +197,7 @@ def test_plantilla_gee_se_marca_como_referencia_y_apunta_a_la_tool(env, tmp_path
     res = asyncio.run(local_tools._handle_list_scripts({}))
     listing = json.loads(res["content"][0]["text"])
     gee = listing["gee"][0]
-    assert gee["reference_only"] is True and "gee_composite" in gee["run_with"]
+    assert gee["reference_only"] is True and "gee_run_code" in gee["run_with"]
     assert "reference_only" not in listing["executor"][0]
 
 
@@ -208,4 +208,4 @@ def test_ejecutar_plantilla_gee_indica_la_tool_a_usar(env, tmp_path):
     )
     res, _ = _run(_sandbox(tmp_path), {"script_id": "gee_sentinel2_nbr"})
     msg = res["content"][0]["text"]
-    assert res["isError"] and "gee_composite" in msg and "gee_timeseries" in msg
+    assert res["isError"] and "gee_run_code" in msg and "gee_timeseries" in msg

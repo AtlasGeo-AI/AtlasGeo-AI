@@ -15,17 +15,17 @@ from atlasgeo_ai.gateway import router, workspace
 
 def test_inyecta_el_workspace_de_la_sesion(monkeypatch):
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "Prueba2")
-    out = router._with_session_workspace("gee", "gee_composite", {"sensor": "sentinel2"})
-    assert out == {"sensor": "sentinel2", "workspace": "Prueba2"}
+    out = router._with_session_workspace("gee", "gee_export", {"source": "USGS/SRTMGL1_003"})
+    assert out == {"source": "USGS/SRTMGL1_003", "workspace": "Prueba2"}
     assert router._with_session_workspace("gee", "gee_status", None) == {"workspace": "Prueba2"}
 
 
 def test_no_pisa_el_indicado_ni_toca_otras_tools(monkeypatch):
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "Prueba2")
     dado = {"workspace": "Prueba1"}
-    assert router._with_session_workspace("gee", "gee_composite", dado)["workspace"] == "Prueba1"
+    assert router._with_session_workspace("gee", "gee_export", dado)["workspace"] == "Prueba1"
     assert router._with_session_workspace("gee", "gee_search", {"a": 1}) == {"a": 1}
-    assert router._with_session_workspace("qgis", "gee_composite", {"a": 1}) == {"a": 1}
+    assert router._with_session_workspace("qgis", "gee_export", {"a": 1}) == {"a": 1}
 
 
 def test_sin_foco_no_inventa_workspace(monkeypatch):

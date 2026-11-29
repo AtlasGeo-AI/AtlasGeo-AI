@@ -17,7 +17,7 @@ def _download_export_impl(
 ) -> dict[str, Any]:
     task_id, name = (task_id or "").strip(), (name or "").strip()
     if not task_id and not name:
-        return {"error": "Indica `task_id` (el de gee_composite con to_drive) o `name` (la descripcion de la exportacion)."}
+        return {"error": "Indica `task_id` (el de gee_export o gee.export hacia Drive) o `name` (la descripcion de la exportacion)."}
     target = regions._workspace_target("", workspace)
     out_dir = Path(output_dir) if output_dir else (target[1] / "outputs" / "gee" if target else None)
     if out_dir is None:
@@ -45,8 +45,12 @@ def _download_export_impl(
                     "task_id": task_id,
                 }
             desc = st.get("description") or ""
-            folder = next((e.get("folder", "") for e in gee_exports.list_exports() if e.get("task_id") == task_id), "")
-        desc = desc[:-4] if desc.lower().endswith(".tif") else desc
+            entry = next((e for e in gee_exports.list_exports() if e.get("task_id") == task_id), {})
+            if entry and not gee_exports.is_drive_export(entry):
+                return {"error": f"La tarea {task_id} no fue a Drive (destino: {entry.get('target')}): no hay nada "
+                                 "que bajar de Drive. Un asset se usa desde GEE; Cloud Storage, desde tu bucket."}
+            folder = entry.get("folder", "")
+        desc = gee_exports.export_stem(desc)
         if not desc:
             return {"error": "La exportacion no tiene descripcion: pasa `name`."}
         svc = transfer._drive_service(ee)
@@ -62,12 +66,12 @@ def _download_export_impl(
         newest: dict[str, dict[str, Any]] = {}
         for f in found:  # varias exportaciones con el mismo nombre: la mas reciente
             n = f["name"]
-            if (n == f"{desc}.tif" or (n.startswith(f"{desc}-") and n.lower().endswith(".tif"))) and n not in newest:
+            if gee_exports.is_export_file(desc, n) and n not in newest:
                 newest[n] = f
         if not newest:
             where = f" (carpeta {folder})" if folder else ""
             return {
-                "error": f"No hay '{desc}.tif' en tu Google Drive{where}. "
+                "error": f"No hay archivos de '{desc}' en tu Google Drive{where}. "
                 "Si la exportacion acaba de terminar, reintenta en un minuto."
             }
         if sum(int(f.get("size") or 0) for f in newest.values()) > MAX_DRIVE_BYTES:

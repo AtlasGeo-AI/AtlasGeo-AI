@@ -106,17 +106,38 @@ _WF_STATE = {"ok": ("st-ok", "al día"), "actualizado": ("st-ok", "actualizado (
              "no_encontrado": ("st-warn", "archivo no encontrado")}
 
 
+def _wf_state(it: dict[str, Any]) -> str:
+    cls, label = _WF_STATE.get(it.get("estado"), ("", it.get("estado") or ""))
+    out = f'<span class="{cls}">{esc(label)}</span>'
+    if it.get("problemas"):
+        out += (f'<br><span class="st-warn" title="{esc(" · ".join(it["problemas"]))}">'
+                f'⚠ {len(it["problemas"])} problema(s) en la receta</span>')
+    if it.get("mal_ubicado"):
+        out += f'<br><span class="st-warn">{esc(it["mal_ubicado"])}</span>'
+    return out
+
+
+def _wf_edit_button(it: dict[str, Any]) -> str:
+    if it.get("software") != "atlas":
+        return ""
+    return (f'<button class="ghost sm" data-wfe-open="{esc(it["nombre"])}" '
+            'title="Editar la receta en el editor visual">Editar</button>')
+
+
 def _wf_rows(items: list[dict[str, Any]]) -> str:
     if not items:
         return empty("Sin workflows. Registra un Batch Process de Metashape, un modelo de QGIS, una caja de ArcGIS Pro, "
                      "un modelo de ENVI o una receta de AtlasGeo.")
     trs = []
     for it in items:
-        cls, label = _WF_STATE.get(it.get("estado"), ("", it.get("estado") or ""))
         pasos = " → ".join(it.get("pasos") or []) or "(pasos no legibles: se ejecuta igual)"
         trs.append(f"""<tr><td><b>{esc(it['nombre'])}</b></td><td>{esc(it.get('software'))} · v{it.get('version', 1)}</td>
-        <td><span class="{cls}">{esc(label)}</span></td><td><small>{esc(pasos)}</small></td><td>{code(it.get('path'))}</td>
+        <td>{_wf_state(it)}</td><td><small>{esc(pasos)}</small></td><td>{code(it.get('path'))}</td>
         <td><div class="row-actions">
+          {_wf_edit_button(it)}<button class="ghost sm" data-job="open-workflow" data-name="{esc(it['nombre'])}"
+            title="Abrir el archivo para editarlo">Abrir</button>
+          <button class="ghost sm" data-job="open-workflow-folder" data-name="{esc(it['nombre'])}"
+            title="Mostrar el archivo en su carpeta">Carpeta</button>
           <button class="ghost sm" data-job="validate-workflow" data-name="{esc(it['nombre'])}"
             title="Revisa los pasos (orden, dependencias) antes de ejecutar">Validar</button>
           <button class="danger sm" data-job="remove-workflow" data-name="{esc(it['nombre'])}"
@@ -125,43 +146,71 @@ def _wf_rows(items: list[dict[str, Any]]) -> str:
             f'<th>Archivo</th><th></th></tr>{"".join(trs)}</table>')
 
 
-@view("workflows", "Workflows", "workflows", "Workflows",
-      "Tus recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI) para que AtlasGeo las ejecute tal cual", order=56)
-def render_workflows(state: dict[str, Any]) -> str:
-    items = state.get("workflows") or []
-    return f"""
-<div class="card">
-  <div class="card-head"><h3>Registrar workflow</h3></div>
-  <form data-kind="add-workflow">
-    <div class="upload-layout">
-      <div class="upload-side">
-        <p class="sub">Tus recetas, independientes de la Biblioteca y de los workspaces: el <b>Batch Process</b> de
-          Metashape (<i>Workflow → Batch Process → Save</i>, <code>.xml</code>), un modelo de QGIS
-          (<code>.model3</code>), una caja de ArcGIS Pro (<code>.atbx</code>/<code>.tbx</code>), un modelo de ENVI
-          Modeler (<code>.model</code>) o una <b>receta de AtlasGeo</b> (<code>.atlas.json</code>: encadena
-          herramientas de varios programas; pídele al LLM que guarde como receta algo que ya salió bien). El archivo
-          se queda donde está: edítalo en su programa y AtlasGeo vuelve a leer sus pasos solo.</p>
-        <div><label class="field-label" for="wf-name">Alias</label>
-          <input id="wf-name" name="name" placeholder="ej. Dron RGB estándar (por defecto, el nombre del archivo)"
-                 maxlength="60"></div>
-      </div>
-      <div class="upload-main">
-        <div class="dropzone drop-wide" data-pick-file="#wf-path" data-pick-label="Elegir archivo del workflow"
-             data-pick-filter="Workflows|*.xml;*.model3;*.atbx;*.tbx;*.model;*.atlas.json|Todos los archivos|*.*">
-          <span class="material-symbols-outlined drop-ico">schema</span>
-          <div class="big">Elegir archivo del workflow</div>
-          <small>.xml (Metashape) · .model3 (QGIS) · .atbx/.tbx (ArcGIS Pro) · .model (ENVI) · .atlas.json (AtlasGeo)</small>
-        </div>
-        <input type="hidden" name="path" id="wf-path">
-        <button class="primary">Registrar workflow</button>
-      </div>
-    </div>
-  </form>
-</div>
+_WF_INTRO = """<p class="sub">Tus recetas, independientes de la Biblioteca y de los workspaces: el <b>Batch Process</b> de
+  Metashape (<code>.xml</code>), un modelo de QGIS (<code>.model3</code>), una caja de ArcGIS Pro
+  (<code>.atbx</code>/<code>.tbx</code>), un modelo de ENVI Modeler (<code>.model</code>) o una <b>receta de AtlasGeo</b>
+  (<code>.atlas.json</code>: encadena herramientas de varios programas). Lo que guardes en tu carpeta de workflows se
+  registra solo; al editarlo, AtlasGeo vuelve a leer sus pasos. El LLM los ve con <code>workflow_list</code> y los usa
+  tal cual.</p>"""
 
-<div class="card"><h3>Mis workflows</h3>
-  <p class="sub" style="margin-top:6px">El LLM los ve con <code>workflow_list</code> y debe usarlos tal cual, sin cambiar
-    tus parámetros.</p>
-  <div style="margin:14px 0 10px">{filter_input('#tbl-workflows', 'Filtrar por nombre, programa o paso…')}</div>
-  <div class="wrap-gap">{_wf_rows(items)}</div></div>
-"""
+
+def _wf_templates(items: list[dict[str, Any]], cfg: dict[str, Any]) -> str:
+    """Ventanas que abre la cinta de la pestaña Workflows: mis workflows, registrar uno y la carpeta."""
+    base = cfg.get("carpeta")
+    folder = (f"Carpeta de workflows: {code(base)}" if base else
+              '<span class="st-warn">Aún no hay carpeta de workflows</span>: configúrala (Inicio → Carpeta) para que '
+              "el LLM pueda guardar sus recetas.")
+    return f"""
+<template id="tpl-wf-list">
+  {_WF_INTRO}
+  <p class="sub">{folder}</p>
+  <div class="wrap-gap" style="max-height:60vh;overflow:auto">{_wf_rows(items)}</div>
+</template>
+<template id="tpl-wf-register">
+  <p class="sub">Elige el archivo: <code>.xml</code> (Metashape), <code>.model3</code> (QGIS), <code>.atbx</code>/<code>.tbx</code>
+    (ArcGIS Pro), <code>.model</code> (ENVI) o <code>.atlas.json</code> (AtlasGeo).</p>
+  <form data-kind="add-workflow" style="display:grid;gap:10px;margin-top:10px">
+    <div class="dropzone drop-wide" data-pick-file="#wf-path" data-pick-label="Elegir archivo del workflow"
+         data-pick-filter="Workflows|*.xml;*.model3;*.atbx;*.tbx;*.model;*.atlas.json|Todos los archivos|*.*">
+      <span class="material-symbols-outlined drop-ico">schema</span>
+      <div class="big">Elegir archivo del workflow</div><small>haz clic para buscar en tu computador</small>
+    </div>
+    <input type="hidden" name="path" id="wf-path">
+    <div><label class="field-label" for="wf-name">Alias</label>
+      <input id="wf-name" name="name" maxlength="60" placeholder="por defecto, el nombre del archivo"></div>
+    <label><input type="checkbox" name="copiar" value="1"> copiar a mi carpeta de workflows</label>
+    <button class="primary">Registrar workflow</button>
+  </form>
+</template>
+<template id="tpl-wf-folder">
+  <p class="sub">La carpeta principal de tus workflows. AtlasGeo crea dentro una subcarpeta por programa
+    (<code>atlas</code>, <code>qgis</code>, <code>arcgis</code>, <code>metashape</code>, <code>envi</code>): lo que
+    guardes ahí se registra solo y ahí guarda el LLM sus recetas.{f" Actual: {code(base)}" if base else ""}</p>
+  <form data-kind="set-workflows-folder" style="margin-top:12px">
+    <label class="field-label">Usar una carpeta que ya tengo</label>
+    <div class="dropzone drop-wide" data-pick="#wf-dir-use" data-pick-label="Elegir carpeta">
+      <span class="material-symbols-outlined drop-ico">folder_open</span>
+      <div class="big">Elegir carpeta</div><small>haz clic para buscar en tu computador</small>
+    </div>
+    <input type="hidden" name="path" id="wf-dir-use">
+    <button class="primary">Usar esta carpeta</button>
+  </form>
+  <form data-kind="set-workflows-folder" style="margin-top:18px">
+    <label class="field-label">Crear una carpeta nueva</label>
+    <div class="dropzone drop-wide" data-pick="#wf-dir-parent" data-pick-label="Elegir dónde crearla">
+      <span class="material-symbols-outlined drop-ico">create_new_folder</span>
+      <div class="big">Elegir dónde crearla</div><small>haz clic para buscar en tu computador</small>
+    </div>
+    <input type="hidden" name="path" id="wf-dir-parent">
+    <input name="nombre" required maxlength="80" placeholder="Nombre de la carpeta, p. ej. Mis workflows">
+    <button class="primary">Crear carpeta</button>
+  </form>
+</template>"""
+
+
+@view("workflows", "Workflows", "workflows", "Workflows",
+      "Arma, guarda y ejecuta tus recetas de procesamiento (AtlasGeo, Metashape, QGIS, ArcGIS Pro, ENVI)", order=56)
+def render_workflows(state: dict[str, Any]) -> str:
+    from atlasgeo_ai.views.webui.views.workflow_editor import editor_html
+
+    return editor_html(_wf_templates(state.get("workflows") or [], state.get("workflows_cfg") or {}))

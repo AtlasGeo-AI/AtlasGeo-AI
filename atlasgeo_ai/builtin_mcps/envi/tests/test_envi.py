@@ -28,8 +28,8 @@ HAS_ENVI = install.find_exe() is not None
 
 
 def test_idl_input_conversion():
-    assert codegen.idl_input("ENVIRaster", r"C:\a\b.dat") == "e.OpenRaster('C:/a/b.dat')"
-    assert codegen.idl_input("ENVIRasterArray", ["a.dat", "b.dat"]) == "[e.OpenRaster('a.dat'),e.OpenRaster('b.dat')]"
+    assert codegen.idl_input("ENVIRaster", r"C:\a\b.dat") == "(e.OpenRaster('C:/a/b.dat'))[0]"
+    assert codegen.idl_input("ENVIRasterArray", ["a.dat", "b.dat"]) == "[(e.OpenRaster('a.dat'))[0],(e.OpenRaster('b.dat'))[0]]"
     assert codegen.idl_input("UInt", 4) == "4L"
     assert codegen.idl_input("Double", 2.5) == "2.5d"
     assert codegen.idl_input("Boolean", True) == "1b"

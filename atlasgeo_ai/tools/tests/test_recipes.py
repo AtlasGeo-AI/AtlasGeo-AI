@@ -58,17 +58,38 @@ def test_formato_valido_y_problemas(perfil):
     assert recipes.check(RECIPE) == []
     assert recipes.check(recipes.template()) == []
     malo = {**RECIPE, "pasos": [], "steps": [
-        {"id": "a", "tool": "execute_code", "arguments": {"code": "x"}},
+        {"id": "a", "tool": "validate_script", "arguments": {"code": "x"}},
         {"id": "a", "tool": "run_processing", "arguments": {"parameter": {"CONFIRM_DESTRUCTIVE": True}}},
         {"id": "Mal", "tool": "x", "arguments": {"v": "${steps.zzz.OUTPUT}", "w": "${inputs.nada}",
                                                 "u": "${steps.a}", "t": "${otra.cosa}"}},
     ]}
     texto = " ".join(recipes.check(malo))
-    for esperado in ("llave desconocida 'pasos'", "'execute_code' no se permite", "CONFIRM_DESTRUCTIVE",
+    for esperado in ("llave desconocida 'pasos'", "'validate_script' no se permite", "CONFIRM_DESTRUCTIVE",
                      "'id' repetido", "'id' obligatorio", "paso 'zzz'", "entrada 'nada'", "debe indicar el campo",
                      "no valida"):
         assert esperado in texto, esperado
     assert "va despues" in " ".join(recipes.check({**RECIPE, "steps": list(reversed(RECIPE["steps"]))}))
+    vieja = {**RECIPE, "steps": [{"id": "ndvi", "tool": "gee_composite", "arguments": {"sensor": "sentinel2"}}]}
+    assert "ya no existe; usa gee_export" in " ".join(recipes.check(vieja))      # receta anterior a la fase 3 de GEE
+
+
+def test_pasos_de_codigo_con_una_sola_fuente(tmp_path):
+    def problems(tool, args):
+        return " ".join(recipes.check({**RECIPE, "steps": [{"id": "s", "tool": tool, "arguments": args}]}))
+
+    assert "una sola de" not in problems("gee_run_code", {"script_id": "gee_water_mask"})
+    assert "una sola de" not in problems("execute_code", {"code": "print(1)"})
+    assert "una sola de" not in problems("run_idl_code", {"code_file": "${inputs.script}"})
+    assert "una sola de" in problems("gee_run_code", {})
+    assert "una sola de" in problems("execute_code", {"code": "x", "code_file": "a.py"})
+    assert "una sola de" in problems("execute_code", {"script_id": "x"})            # script_id solo en gee_run_code
+    assert "archivo .pro" in problems("run_idl_code", {"code_file": "C:/scripts/x.py"})
+    colega = tmp_path / "ndvi_colega.js"
+    colega.write_text("print(1);", encoding="utf-8")
+    args = recipes.inline_code_file("gee_run_code", {"code_file": str(colega), "params": {"a": 1}})
+    assert args == {"params": {"a": 1}, "code": "print(1);", "lang": "js"}
+    with pytest.raises(recipes.RecipeError, match="no existe"):
+        recipes.inline_code_file("execute_code", {"code_file": str(tmp_path / "falta.py")})
 
 
 def test_referencias_y_entradas():
@@ -97,10 +118,15 @@ def test_registro_validacion_y_guardado(perfil):
     assert workflows.add(str(perfil / "otro.json"))["estado"] == "invalida"
 
     receta = {k: v for k, v in RECIPE.items() if k not in ("atlasgeo_workflow", "name")}
+    sin = workflows.save_recipe("Mi receta", receta)                    # sin carpeta de workflows: no guarda
+    assert sin["estado"] == "sin_carpeta" and "carpeta de workflows" in sin["error"]
+    from atlasgeo_ai.tools import workflow_folder
+
+    workflow_folder.set_folder(str(perfil / "mis_workflows"))
     saved = workflows.save_recipe("Mi receta", receta)
-    assert saved["estado"] == "ok" and Path(saved["path"]).parent == workflows.recipes_dir().resolve()
+    assert saved["estado"] == "ok" and Path(saved["path"]).parent == (perfil / "mis_workflows" / "atlas").resolve()
     assert json.loads(Path(saved["path"]).read_text(encoding="utf-8"))["name"] == "Mi receta"
-    assert "sobrescribir=true" in workflows.save_recipe("Mi receta", receta)["error"]
+    assert "overwrite=true" in workflows.save_recipe("Mi receta", receta)["error"]
     cambiada = {**receta, "description": "otra"}
     assert workflows.save_recipe("Mi receta", cambiada, sobrescribir=True)["actualizado"]
     assert workflows.info("Mi receta")["version"] == 2
@@ -154,7 +180,9 @@ def _launch(local_tools, router, args):
         payload = json.loads(res["content"][0]["text"])
         if "job_id" not in payload:
             return res, payload
-        await recipe_runner._TASKS[payload["job_id"]]
+        task = recipe_runner._TASKS.get(payload["job_id"])   # pudo terminar mientras el gateway respondia
+        if task is not None:
+            await task
         return res, recipe_runner.status(payload["job_id"])
     return asyncio.run(go())
 
@@ -280,3 +308,24 @@ def test_respuestas_en_lista_quedan_en_items():
     assert local_tools._recipe_payload(res('{"id": "a"}', '{"id": "b"}'))["items"] == [{"id": "a"}, {"id": "b"}]
     assert local_tools._recipe_payload(res("Resultado de ejecucion: UPDATE 3")) == {"text": "Resultado de ejecucion: UPDATE 3"}
     assert local_tools._recipe_payload(res("AVISO de RustGIS.", '{"layersAdded": ["x"]}'))["layersAdded"] == ["x"]
+
+
+def test_rutas_pegadas_con_comillas_se_limpian():
+    receta = {"inputs": {"aoi": {"type": "path", "default": '"C:\datos\aoi.geojson"'},
+                         "dem": {"type": "path"}, "nombre": {"type": "string", "default": '"tal cual"'}}}
+    values, problems = recipes.bind_inputs(receta, {"dem": "  'D:/dem.tif' "})
+    assert not problems
+    assert values == {"aoi": "C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
+    assert recipes.clean_path('"a"') == "a" and recipes.clean_path('"a') == '"a' and recipes.clean_path(3) == 3
+
+
+def test_download_assets_baja_solo_las_bandas_elegidas():
+    import pytest
+
+    todas = {"red": "u1", "nir08": "u2", "qa_pixel": "u3", "blue": "u4"}
+    out = recipes.filter_bands("download_assets", {"assets": todas, "bands": ["red", "qa_pixel"], "output_dir": "x"})
+    assert out == {"assets": {"red": "u1", "qa_pixel": "u3"}, "output_dir": "x"}            # `bands` no va a la tool
+    assert recipes.filter_bands("download_assets", {"assets": todas, "bands": []})["assets"] == todas   # vacio = todas
+    assert recipes.filter_bands("clip_raster", {"bands": ["red"]}) == {"bands": ["red"]}   # otras tools: sin cambios
+    with pytest.raises(recipes.RecipeError, match="no tiene las bandas swir"):
+        recipes.filter_bands("download_assets", {"assets": todas, "bands": ["swir"]})

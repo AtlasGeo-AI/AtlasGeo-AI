@@ -166,7 +166,7 @@ async def apply_cloud_mask(
 
     `scl_path` es esa capa (descárgala con download_assets junto a las bandas, mismo bbox):
     - Sentinel-2 L2A: asset `scl` (clases). Por defecto sombra (3), nube media/alta (8, 9) y
-      cirro (10), igual que gee_composite; añade 11 para nieve/hielo.
+      cirro (10), igual que la mascara de GEE; añade 11 para nieve/hielo.
     - Landsat C2: asset `qa_pixel` (bits). Por defecto nube dilatada (1), cirro (2), nube (3)
       y sombra (4); añade 5 para nieve.
     - HLS: asset `Fmask` (bits). Por defecto nube (1), adyacente a nube/sombra (2) y sombra (3);

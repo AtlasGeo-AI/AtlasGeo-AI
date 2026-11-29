@@ -35,6 +35,22 @@ async def load_outputs(response: Any, algorithm: str, limit: int = 6) -> list[di
 
 
 _MAX_OUTPUT_GB = float(os.getenv("QGIS_MCP_MAX_OUTPUT_GB", "2") or 2)
+# Algoritmos de GDAL que pasan FORMULA a gdal_calc por la linea de comandos.
+_GDAL_CALC = {"gdal:rastercalculator"}
+_SHELL_REDIRECTS = ("<", ">")
+
+
+def check_gdal_formula(algorithm: str, parameter: dict) -> None:
+    """En Windows, QGIS lanza gdal_calc por la consola: un `<` o `>` en FORMULA se toma como redireccion, gdal_calc no
+    escribe nada y QGIS responde exito sin salida. Se rechaza antes con la alternativa en funciones de numpy."""
+    formula = str(parameter.get("FORMULA") or "")
+    if os.name != "nt" or algorithm not in _GDAL_CALC or not any(c in formula for c in _SHELL_REDIRECTS):
+        return
+    raise RuntimeError(
+        f"{algorithm}: en Windows FORMULA no puede llevar '<' ni '>' (la consola los toma como redireccion y no se "
+        "crea la salida). Usa funciones de numpy: less(A,x), less_equal(A,x), greater(A,x), greater_equal(A,x), "
+        "logical_and(...). Ejemplo de 5 clases: 1+greater_equal(A,0)+greater_equal(A,0.2)+greater_equal(A,0.4)"
+        "+greater_equal(A,0.6).")
 
 
 async def check_clip_size(algorithm: str, parameter: dict) -> None:

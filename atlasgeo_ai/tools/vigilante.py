@@ -24,7 +24,7 @@ from typing import Any
 
 from atlasgeo_ai.tools import workflow_args
 
-WAKE = {"done": "fin", "error": "error", "cancelled": "cancelado", "stalled": "atascado"}
+WAKE = {"done": "fin", "error": "error", "cancelled": "cancelado", "stopped": "detenido", "stalled": "atascado"}
 DEFAULT_INTERVAL_S = 15
 DEFAULT_STALL_MIN = 30
 

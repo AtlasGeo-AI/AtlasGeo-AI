@@ -23,7 +23,7 @@ def display_impl(paths: list[str]) -> dict[str, Any]:
     try:
         for p in paths:
             body += [
-                f"r = e.OpenRaster({codegen.path_lit(p)})",
+                f"r = {codegen.open_raster(p)}",
                 "l = v.CreateLayer(r)",
                 "printf, u, 'OUT'+tab+'shown'+tab+r.URI+tab+strtrim(string(r.NCOLUMNS),2)+'x'"
                 "+strtrim(string(r.NROWS),2)+'x'+strtrim(string(r.NBANDS),2)",

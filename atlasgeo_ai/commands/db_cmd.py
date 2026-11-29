@@ -248,6 +248,73 @@ def spatialite_tables(args) -> None:
     _print_tables(f"Tablas de '{args.alias}'", args.alias, "public")
 
 
+def _workspace_info(name: str) -> dict:
+    """{name, path, epsg} de un workspace registrado (o termina con el error)."""
+    from atlasgeo_ai.gateway import workspace
+
+    info = workspace.workspace_info(name)
+    if info is None:
+        raise SystemExit(f"Error: no existe el workspace '{name}' (atlasgeo workspace list).")
+    return info
+
+
+def spatialite_create(args) -> None:
+    """`atlasgeo spatialite create <nombre> --formato gpkg|spatialite|gdb --workspace W`."""
+    from atlasgeo_ai.tools import db_store
+
+    try:
+        res = db_store.create(args.formato, args.nombre, _workspace_info(args.workspace))
+    except (db_store.StoreError, OSError, ValueError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    estado = "ya existia" if res["existed"] else "creada"
+    print(f"Base {estado}: {res['path']}" + (f" (registrada como '{res['db']}')" if res.get("db") else f". {res.get('note', '')}"))
+
+
+def spatialite_save(args) -> None:
+    """`atlasgeo spatialite save <base> --capa ruta[=tabla] ... --workspace W [--reemplazar]`."""
+    from atlasgeo_ai.tools import db_store
+
+    layers = []
+    for item in args.capa:
+        path, _, table = item.partition("=")
+        layers.append({"path": path.strip(), **({"name": table.strip()} if table.strip() else {})})
+    try:
+        res = db_store.save_layers(args.base, layers, _workspace_info(args.workspace),
+                                   confirm_destructive=args.reemplazar)
+    except (db_store.StoreError, OSError, ValueError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    for layer in res["layers"]:
+        print(f"{layer['name']}: {layer['features']} entidades")
+    print(f"-> {res['path']}" + (f" (base '{res['db']}')" if res.get("db") else ""))
+
+
+def _extract(args, source: str) -> None:
+    """Subconjunto de una tabla -> GeoPackage en outputs/ del workspace (misma logica que la tool db_extract_layer)."""
+    import asyncio
+
+    from atlasgeo_ai.tools import layer_extract
+
+    info = _workspace_info(args.workspace)
+    output = Path(info["path"]) / layer_extract.OUTPUT_DIR / f"{layer_extract.safe_name(args.nombre)}.gpkg" if args.nombre else ""
+    try:
+        res = asyncio.run(layer_extract.extract(
+            source, args.alias, args.tabla, info,
+            schema=getattr(args, "esquema", "public"), where=args.where, intersects=args.intersects, output=output))
+    except (layer_extract.ExtractError, ValueError, KeyError, RuntimeError) as exc:
+        raise SystemExit(f"Error: {exc}") from exc
+    print(f"{res['features']} entidades -> {res['path']} (EPSG:{res['epsg']})")
+
+
+def spatialite_extract(args) -> None:
+    """`atlasgeo spatialite extract <alias> --tabla T --workspace W [--where ...] [--intersects AOI] [--nombre N]`."""
+    _extract(args, "spatial_db")
+
+
+def postgis_extract(args) -> None:
+    """`atlasgeo postgis extract <alias> --tabla T --workspace W [--esquema S] [--where ...] [--intersects AOI]`."""
+    _extract(args, "postgis")
+
+
 def postgis_schemas(args) -> None:
     """`atlasgeo postgis schemas <alias>`: esquemas con tablas espaciales (el origen de `migrate --origen-esquema`)."""
     import asyncio

@@ -80,6 +80,10 @@ class CheckFirst:
         """Texto de rechazo si `tool` es una salida de programacion y no hubo consulta reciente; si no, None."""
         if tool not in GATED_TOOLS or not _enabled():
             return None
+        from atlasgeo_ai.tools.recipe_runner import RUNNING
+
+        if RUNNING.get():          # paso de una receta validada que lanzo el usuario: no es el LLM programando
+            return None
         if self._last_discovery and (time.monotonic() - self._last_discovery) <= _ttl():
             return None
         if tool == "gee_run_code":

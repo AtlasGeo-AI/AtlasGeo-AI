@@ -34,7 +34,8 @@ BASE_TOOLS = (
 )
 SPATIAL_DB_TOOLS = (
     "spatial_db_list", "spatial_db_schema", "spatial_db_query", "spatial_db_create_index", "spatial_db_extent",
-    "geometry_preflight", "postgis_conn_list", "postgis_conn_schema", "postgis_conn_query", "db_migrate", "enable_extension",
+    "geometry_preflight", "db_extract_layer", "db_create", "db_save_layers", "postgis_conn_list", "postgis_conn_schema", "postgis_conn_query",
+    "db_migrate", "enable_extension",
 )
 
 # Tools del puente Supabase (se exponen con prefijo `supabase_`; solo existen si el usuario lo configuro).

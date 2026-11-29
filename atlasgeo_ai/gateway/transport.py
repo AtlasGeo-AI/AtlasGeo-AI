@@ -179,8 +179,10 @@ async def send_control_command(
     token de la instalacion) y devuelve la respuesta JSON, o None si el daemon no
     responde/no existe."""
     try:
+        # Mismo limite de linea que las sesiones: una respuesta grande (p. ej. el catalogo con todos los esquemas)
+        # supera los 64 KiB por defecto de asyncio y se perderia como "sin daemon".
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, port), timeout=timeout
+            asyncio.open_connection(host, port, limit=STREAM_LIMIT), timeout=timeout
         )
     except (OSError, asyncio.TimeoutError):
         return None

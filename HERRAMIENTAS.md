@@ -2,7 +2,8 @@
 
 Las herramientas de **procesamiento** de cada servidor (101 en esta versión): qué parámetros recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
-sus llaves fijas y un ejemplo completo: [README](README.md#workflows).
+sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
+esta misma lista para armar la receta arrastrando cajas.
 
 **Cómo se usa este documento**
 
@@ -34,7 +35,7 @@ sus llaves fijas y un ejemplo completo: [README](README.md#workflows).
   queda en `job`: `${steps.<id>.job.products...}`.
 - Si un campo no existe al ejecutar, el paso falla y dice qué campos traía la respuesta.
 - No están aquí las herramientas de consulta y administración (buscar algoritmos, estado de un servidor, cerebro,
-  workspaces): esas las usa el LLM en el chat. Tampoco las que no se permiten en una receta (código libre, borrar).
+  workspaces): esas las usa el LLM en el chat. Tampoco las que no se permiten en una receta (borrar, validar scripts); las de código (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`) sí se permiten y aceptan `code_file`.
 - `export_layers_to_gpkg` existe en QGIS y en ArcGIS Pro: indica `server` en el paso.
 
 ## Servidores
@@ -859,14 +860,14 @@ Descarga y descomprime todos los resultados de una tarea ODM completada.
 
 ### `gee_search`
 
-Cuenta y lista las escenas disponibles (fecha y % de nubes) en GEE para un area y un periodo.
+Cuenta y lista las escenas disponibles (fecha y % de nubes) de cualquier colección de GEE (`collection` = id del catálogo o asset propio) para un área y un período.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
 | `bbox` | array de number |  | `null` |
 | `date_start` | string |  | `""` |
 | `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
+| `collection` | string |  | `""` |
 | `max_cloud_cover` | number |  | `30.0` |
 | `limit` | integer |  | `50` |
 | `region` | string |  | `""` |
@@ -874,48 +875,18 @@ Cuenta y lista las escenas disponibles (fecha y % de nubes) en GEE para un area 
 | `orbit_pass` | string |  | `""` |
 | `cloud_scope` | string |  | `"auto"` |
 
-**Devuelve:** `scenes` (lista; cada escena con su `id`), `count`. Enlace a `gee_composite(scene_ids)`: `${steps.<id>.scenes.0.id}`
-
-### `gee_composite`
-
-Compone en los servidores de Google un mosaico sin nubes del periodo (mediana por defecto) y descarga solo el recorte como GeoTIFF. La laptop no procesa escenas.
-
-| Parámetro | Tipo | Obligatorio | Por defecto |
-|---|---|---|---|
-| `bbox` | array de number |  | `null` |
-| `date_start` | string |  | `""` |
-| `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
-| `index` | string |  | `""` |
-| `bands` | array de string |  | `null` |
-| `reducer` | string |  | `"median"` |
-| `max_cloud_cover` | number |  | `30.0` |
-| `mask_clouds` | boolean |  | `true` |
-| `scale` | number |  | `0.0` |
-| `output_path` | string |  | `""` |
-| `to_drive` | boolean |  | `false` |
-| `drive_folder` | string |  | `""` |
-| `region` | string |  | `""` |
-| `region_filter` | string |  | `""` |
-| `orbit_pass` | string |  | `""` |
-| `scene_ids` | array de string |  | `null` |
-| `best_scene` | boolean |  | `false` |
-| `workspace` | string |  | `""` |
-| `crs` | string |  | `""` |
-| `as_uint8` | boolean |  | `false` |
-
-**Devuelve:** `status`, `output_path` (GeoTIFF en `<workspace>/outputs/gee/` si no pasaste `output_path`; si Google entrega varios archivos: `output_dir` y `files`), `scenes_used`, `crs`, `scale_m`, `nodata`, `region.area_km2`. Con `to_drive=true`: `task_id`. Enlace: `${steps.<id>.output_path}`
+**Devuelve:** `scenes` (lista; cada escena con su `id`), `count`. Enlace a `params` de un script (p. ej. `scene_id`): `${steps.<id>.scenes.0.id}`
 
 ### `gee_timeseries`
 
-Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena, calculada en Google. Devuelve una tabla pequeña (fecha, valor): ideal para tendencias de vegetación o agua sin descargar imágenes. Área: `bbox` o…
+Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena, calculada en Google, para cualquier colección de GEE (`collection` = id del catálogo o asset propio). Los índices eligen las bandas por longitud de onda.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
 | `bbox` | array de number |  | `null` |
 | `date_start` | string |  | `""` |
 | `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
+| `collection` | string |  | `""` |
 | `index` | string |  | `""` |
 | `band` | string |  | `""` |
 | `max_cloud_cover` | number |  | `30.0` |
@@ -930,31 +901,79 @@ Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena
 
 ### `gee_preview`
 
-Vista previa SIN descargar: el resultado se ve como capa de mapa (teselas de Google) en la pestaña «Google Earth Engine» de la WebUI, con estadísticas del área y el código equivalente. Devuelve `tile_url`, `stats` (media/mín/máx), `js` (Code Editor) y…
+Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del área de una imagen de GEE, para aprobar el resultado antes de exportarlo. Qué pintar: `source` (id de una imagen del catálogo o asset propio) o `script_id` (receta de fábrica o script Python guardado de `gee_run_code` que deja la imagen en `variable`). Sin `vis`, se pinta un RGB si la imagen tiene red/green/blue (o la primera banda, con paleta si es un índice) estirado entre los percentiles 2 y 98.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
-| `bbox` | array de number |  | `null` |
-| `date_start` | string |  | `""` |
-| `date_end` | string |  | `""` |
-| `sensor` | string |  | `"sentinel2"` |
-| `index` | string |  | `""` |
+| `source` | string |  | `""` |
+| `script_id` | string |  | `""` |
+| `variable` | string |  | `"EXPORT"` |
+| `params` | object |  | `null` |
 | `bands` | array de string |  | `null` |
-| `reducer` | string |  | `"median"` |
-| `max_cloud_cover` | number |  | `30.0` |
-| `mask_clouds` | boolean |  | `true` |
+| `vis` | object |  | `null` |
 | `scale` | number |  | `0.0` |
+| `bbox` | array de number |  | `null` |
 | `region` | string |  | `""` |
 | `region_filter` | string |  | `""` |
-| `orbit_pass` | string |  | `""` |
-| `scene_ids` | array de string |  | `null` |
-| `best_scene` | boolean |  | `false` |
+| `workspace` | string |  | `""` |
 
-**Devuelve:** `tile_url` (mapa para ver), `stats`, `bounds`, `scenes_used`
+**Devuelve:** `tile_url` (mapa para ver), `vis`, `stats` (media, mín, máx, p2, p98), `bounds`
+
+### `gee_run_code`
+
+Ejecuta tu propio proceso de Earth Engine, en Python o JavaScript. El código sale de una sola fuente: escrito en la caja (`code`), un archivo de tu PC (`code_file`, `.py` o `.js`, se lee al ejecutar) o un script guardado o receta de fábrica (`script_id`: `gee_index_composite`, `gee_rgb_composite`, `gee_water_mask`, `gee_annual_series`; `params` cambia fechas, índices o umbrales sin reescribirlo). El script recibe `AOI` (la geometría de `region`) y `PARAMS`.
+
+**Exportar el resultado (opcional):** deja el producto final en la variable `EXPORT` (o varios en un diccionario: `EXPORT = {"ndvi": ndvi, "ndwi": ndwi, "rgb": rgb}`, un archivo por entrada llamado como su clave, con `export_name` como prefijo; si una entrada es una tabla y el formato elegido es de imagen, sale en geojson) y llena `export_destination` (`auto`, `local`, `drive`, `gcs`, `asset`). Al terminar se exporta en la misma corrida, sin escribir la exportación en el código y sin calcular dos veces; vale también para JavaScript con destino local. Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. En imágenes `export_scale` (m) es obligatorio. Vacío = el script exporta por su cuenta (`gee.export`) o no exporta.
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `code` | string |  | `""` |
+| `code_file` | string |  | `""` |
+| `script_id` | string |  | `""` |
+| `lang` | string |  | `""` |
+| `params` | object |  | `null` |
+| `bbox` | array de number |  | `null` |
+| `region` | string |  | `""` |
+| `region_filter` | string |  | `""` |
+| `export_destination` | string |  | `""` |
+| `export_format` | string |  | `""` |
+| `export_scale` | number |  | `0.0` |
+| `export_crs` | string |  | `""` |
+| `export_name` | string |  | `""` |
+| `export_drive_folder` | string |  | `""` |
+| `export_bucket` | string |  | `""` |
+| `export_asset_id` | string |  | `""` |
+| `timeout` | number |  | `600.0` |
+| `workspace` | string |  | `""` |
+
+**Devuelve:** `result` (lo que el script deja en `result`), `stdout`, `task_ids` y, si se exportó, `export` (`status`, `destination`, `output_path`, `task_id`, `asset_id`; con un diccionario, `export.files.<clave>` con esos mismos datos por archivo). Enlace: `${steps.<id>.export.output_path}` (o `${steps.<id>.export.files.ndvi.output_path}`) o `${steps.<id>.export.task_id}` hacia `gee_download_export`
+
+### `gee_export`
+
+Exporta un dato de Earth Engine tal cual, sin escribir código: `source` es el id de una imagen o tabla del catálogo o de un asset propio (por ejemplo `USGS/SRTMGL1_003`), recortado al área, al workspace, a Google Drive, a Cloud Storage o como asset. Lo que procesa un script se exporta desde `gee_run_code` (su sección Exportar). Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. `auto` descarga si cabe y si no exporta a Drive.
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `source` | string | sí | `""` |
+| `name` | string |  | `""` |
+| `destination` | string |  | `"auto"` |
+| `format` | string |  | `""` |
+| `scale` | number |  | `0.0` |
+| `crs` | string |  | `""` |
+| `bbox` | array de number |  | `null` |
+| `region` | string |  | `""` |
+| `region_filter` | string |  | `""` |
+| `drive_folder` | string |  | `""` |
+| `bucket` | string |  | `""` |
+| `asset_id` | string |  | `""` |
+| `overwrite` | boolean |  | `false` |
+| `workspace` | string |  | `""` |
+
+**Devuelve:** `status` (`ok` en local, `exportando` si va a Google), `destination`, `format`, `output_path` (o `output_dir` y `files`), `task_id`, `asset_id`. Enlace: `${steps.<id>.output_path}` o `${steps.<id>.task_id}` hacia `gee_download_export`
 
 ### `gee_download_export`
 
-Baja a tu workspace (`<workspace>/outputs/gee/`) el GeoTIFF de una exportacion a Drive ya COMPLETED (la que lanzo `gee_composite(to_drive=true)`): pasa su `task_id` (o `name` = descripcion de la tarea). Usa la misma sesion de Google que Earth Engine. Sirve…
+Baja a tu workspace (`<workspace>/outputs/gee/`) los archivos de una exportación a Drive ya COMPLETED (de `gee_export`, de la sección Exportar de `gee_run_code` o de `gee.export`, en cualquier formato: GeoTIFF y sus teselas, CSV, GeoJSON, KML/KMZ, las piezas de un shapefile, TFRecord): pasa su `task_id` (o `name` = descripción de la tarea).
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -967,7 +986,7 @@ Baja a tu workspace (`<workspace>/outputs/gee/`) el GeoTIFF de una exportacion a
 
 ### `gee_validate_output`
 
-Comprueba un GeoTIFF generado (el `output_path` de gee_composite o gee_download_export): CRS, tamano de pixel, tipo de dato, nodata, estadisticas por banda y, si pasas el AOI (`region`/`bbox`), el % de pixeles con dato dentro del AOI y fuera de el (debe ser…
+Comprueba un resultado descargado (el `output_path` de `gee_export`, de `gee_run_code` o de `gee_download_export`). Vector (.geojson, .gpkg, .zip de shapefile, .kml, .csv de GEE): elementos, CRS, geometrías inválidas o vacías y, con AOI, el % fuera de él. GeoTIFF: CRS, tamaño de píxel, tipo de dato, nodata, estadísticas por banda y, con AOI, el % de píxeles con dato dentro y fuera.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -976,7 +995,7 @@ Comprueba un GeoTIFF generado (el `output_path` de gee_composite o gee_download_
 | `region` | string |  | `""` |
 | `region_filter` | string |  | `""` |
 
-**Devuelve:** `ok`, `issues` (lista de problemas), `valid_pct`, `valid_pct_inside_aoi`, `stats`
+**Devuelve:** `ok`, `issues` (lista de problemas); raster: `valid_pct`, `valid_pct_inside_aoi`, `stats`; vector: `features`, `invalid_geometries`, `outside_aoi_pct`
 
 ## Remote sensing (STAC)
 
@@ -1411,6 +1430,47 @@ Calcula el bounding box (extent) de una capa de una BD espacial: WKT y [minx, mi
 | `geom_column` | string |  | `"geom"` | Columna de geometria (default 'geom'). |
 
 **Devuelve:** `table`, `bbox`, `wkt`, `geometry_column`
+
+### `db_create`
+
+Crea una base de datos espacial **nueva** en `outputs/` del workspace (el de la ejecución o el que elijas), sin abrir ningún programa: GeoPackage, SpatiaLite o Geodatabase de archivo (`.gdb`). La registra para verla en las listas de bases (la `.gdb`, al guardarle su primera capa). Si ya existe, la reutiliza.
+
+| Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
+|---|---|---|---|---|
+| `format` | string | sí |  | `gpkg`, `spatialite` o `gdb`. |
+| `name` | string | sí |  | Nombre de la base (archivo en `outputs/`). |
+| `target_workspace` | string |  |  | Workspace donde se crea (por defecto, el de la ejecución o la sesión). |
+
+**Devuelve:** `path`, `db`, `format`
+
+### `db_save_layers`
+
+Guarda capas vectoriales (archivos o resultados de otras cajas) como **tablas** de una base del workspace (`.gpkg`, `.sqlite` o `.gdb`; la crea si no existe). Solo escribe en bases dentro del workspace: las globales son de solo lectura. Reemplazar una tabla que ya existe pide confirmación (en una receta, «reemplazar las salidas que ya existan» al ejecutar).
+
+| Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
+|---|---|---|---|---|
+| `db` | string | sí |  | Base de destino: nombre registrado o ruta (p. ej. `${steps.<db_create>.path}`). |
+| `layers` | array | sí |  | Capas: `[{"path": "capa.gpkg", "name": "tabla"}]`. |
+| `confirm_destructive` | boolean |  | `false` | Reemplazar tablas existentes (solo con confirmación del usuario). |
+
+**Devuelve:** `path`, `db`, `layers`
+
+### `db_extract_layer`
+
+Extrae un **subconjunto** de una tabla de una base registrada (local SpatiaLite/GeoPackage o PostGIS/Supabase) a un GeoPackage en `outputs/` del workspace, reproyectado a su UTM. Filtra por atributo y/o por un área (las entidades que intersectan un AOI). La base no se modifica. En el editor de workflows es la caja para **cargar datos de una base**.
+
+| Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
+|---|---|---|---|---|
+| `source` | string | sí |  | `spatial_db` (base local) o `postgis` (PostGIS/Supabase). |
+| `db` | string |  |  | Base local registrada (con `source=spatial_db`). |
+| `conn` | string |  |  | Conexión PostGIS/Supabase registrada (con `source=postgis`). |
+| `schema` | string |  | `"public"` | Esquema (solo PostGIS). |
+| `table` | string | sí |  | Tabla o capa con geometría. |
+| `where` | string |  |  | Filtro por atributo, p. ej. `NOMBDIST = 'OXAPAMPA'`. |
+| `intersects` | string |  |  | Ruta de una capa (AOI): solo las entidades que la intersectan. |
+| `output_name` | string |  |  | Nombre del GeoPackage (por defecto, el de la tabla). |
+
+**Devuelve:** `path`, `features`, `epsg`, `table`
 
 ### `spatial_db_create_index`
 

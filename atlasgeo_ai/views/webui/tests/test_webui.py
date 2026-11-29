@@ -699,8 +699,9 @@ def test_picker_no_interpola_title_ni_filter(monkeypatch):
     monkeypatch.setattr(pickers.subprocess, "run", fake_run)
     pickers._windows_folder_pick(evil)
     assert evil not in captured["cmd"][-1] and captured["env"]["ATLASGEO_PICK_TITLE"] == evil
-    pickers._windows_files_pick(evil, evil, False)
+    pickers._windows_files_pick(evil, evil, False, evil)
     assert evil not in captured["cmd"][-1] and captured["env"]["ATLASGEO_PICK_FILTER"] == evil
+    assert captured["env"]["ATLASGEO_PICK_DIR"] == evil and "$env:ATLASGEO_PICK_DIR" in captured["cmd"][-1]
 
 
 def test_picker_un_dialogo_a_la_vez(monkeypatch):

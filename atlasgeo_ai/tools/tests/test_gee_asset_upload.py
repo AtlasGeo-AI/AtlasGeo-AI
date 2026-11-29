@@ -132,7 +132,7 @@ def test_scripts_y_assets_no_se_pierden_al_sincronizar_con_drive(tmp_path, monke
     monkeypatch.setattr(gee_exports, "store_path", lambda: tmp_path / "exports.json")
     gee_exports.note("script", "atlasgeo/x.js", "users/u/r")
     gee_exports.note("script", "atlasgeo/y.js", "users/u/r", error="sin permisos")
-    monkeypatch.setattr(gee_exports, "_drive_tif_names", lambda ee: set())
+    monkeypatch.setattr(gee_exports, "_drive_export_names", lambda ee: set())
     assert gee_exports.sync_drive(None, grace_s=0) == 0
     rows = {e["description"]: e["state"] for e in gee_exports.list_exports()}
     assert rows == {"atlasgeo/x.js": "COMPLETED", "atlasgeo/y.js": "FAILED"}

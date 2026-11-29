@@ -1,0 +1,147 @@
+# ==============================================================================
+# SCRIPT_ID: layer_extract
+# DESCRIPTION: Extrae un SUBCONJUNTO de una tabla de una base espacial registrada (SpatiaLite/GeoPackage local o
+#   PostGIS/Supabase remota) a un GeoPackage del workspace: filtro por atributo (WHERE) y/o espacial (las entidades
+#   que intersectan otra capa, p. ej. un AOI), reproyectado al UTM del workspace. La base es de solo lectura.
+#   Lo usan la tool del gateway `db_extract_layer`, la CLI (`spatialite extract` / `postgis extract`) y las entradas
+#   de receta de tipo capa.
+# INPUTS: {"source": "spatial_db|postgis", "name": "str base registrada", "table": "str", "where": "str",
+#          "intersects": "str ruta de una capa", "workspace": "dict {name, path, epsg}"}
+# OUTPUTS: {"path": "str GeoPackage en el workspace", "features": "int", "epsg": "int"}
+# DEPENDENCIES: [pyogrio, geopandas, shapely, gateway.spatial, gateway.postgis]
+# EPSG_TARGET: UTM del workspace (si lo tiene)
+# ==============================================================================
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+SOURCES = ("spatial_db", "postgis")
+OUTPUT_DIR = "outputs"
+
+
+class ExtractError(RuntimeError):
+    """No se pudo extraer el subconjunto (el mensaje va al usuario)."""
+
+
+def safe_name(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", str(name)).strip("_") or "capa"
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _mask(intersects: str) -> Any:
+    """Capa con la que deben intersectar las entidades (None si no hay filtro espacial)."""
+    if not str(intersects or "").strip():
+        return None
+    import geopandas as gpd
+
+    path = Path(intersects)
+    if not path.exists():
+        raise ExtractError(f"La capa del filtro espacial no existe: {intersects}")
+    mask = gpd.read_file(path)
+    if mask.empty or mask.crs is None:
+        raise ExtractError(f"La capa del filtro espacial esta vacia o no tiene CRS: {intersects}")
+    return mask
+
+
+def _apply_mask(gdf: Any, mask: Any) -> Any:
+    if mask is None or gdf.empty:
+        return gdf
+    area = mask.to_crs(gdf.crs).union_all() if gdf.crs is not None else mask.union_all()
+    return gdf[gdf.intersects(area)]
+
+
+def _read_spatial_db(name: str, table: str, where: str | None, mask: Any) -> Any:
+    import pyogrio
+
+    from atlasgeo_ai.gateway import spatial
+
+    try:
+        db_path = spatial.resolve_db_path(name)
+    except (KeyError, ValueError, OSError) as exc:
+        raise ExtractError(f"base '{name}': {exc}") from exc
+    bbox = None
+    if mask is not None:
+        info = pyogrio.read_info(db_path, layer=table)
+        bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
+    try:
+        return pyogrio.read_dataframe(db_path, layer=table, where=where, bbox=bbox)
+    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido
+        raise ExtractError(f"no se pudo leer '{table}' de '{name}': {exc}") from exc
+
+
+async def _read_postgis(conn: str, schema: str, table: str, where: str | None, mask: Any) -> Any:
+    import geopandas as gpd
+    import pandas as pd
+    from shapely import wkb
+
+    from atlasgeo_ai.executor.sql_guard import validate_read
+    from atlasgeo_ai.gateway import postgis
+
+    layers = await postgis.list_layers(conn, schema)
+    layer = next((r for r in layers if r["table"] == table), None)
+    if layer is None:
+        raise ExtractError(f"'{schema}.{table}' no es una capa con geometria en la conexion '{conn}'.")
+    geom, srid = layer["geometry_column"], layer.get("srid")
+    conds = [f"({where})"] if where else []
+    if mask is not None and srid:
+        minx, miny, maxx, maxy = mask.to_crs(epsg=int(srid)).total_bounds
+        conds.append(f"t.{_quote_ident(geom)} && ST_MakeEnvelope({minx}, {miny}, {maxx}, {maxy}, {int(srid)})")
+    src = f"{_quote_ident(schema)}.{_quote_ident(table)} AS t" + (" WHERE " + " AND ".join(conds) if conds else "")
+    total = await postgis.execute(conn, validate_read(f"SELECT count(*) FROM {src}", "postgres"), fetch_mode="val")
+    geom_lit = "'" + geom.replace("'", "''") + "'"
+    sql = validate_read(f"SELECT ST_AsBinary(t.{_quote_ident(geom)}) AS __atlas_wkb, "
+                        f"(to_jsonb(t) - {geom_lit}) AS __atlas_attrs FROM {src}", "postgres")
+    rows = await postgis.execute(conn, sql, fetch_mode="all")
+    if len(rows) < int(total or 0):
+        raise ExtractError(f"El subconjunto de '{table}' es demasiado grande ({total} filas): afina el filtro.")
+    attrs = [json.loads(r["__atlas_attrs"]) if isinstance(r["__atlas_attrs"], str) else dict(r["__atlas_attrs"] or {})
+             for r in rows]
+    geoms = [wkb.loads(bytes(r["__atlas_wkb"])) if r["__atlas_wkb"] is not None else None for r in rows]
+    return gpd.GeoDataFrame(pd.DataFrame(attrs), geometry=geoms, crs=f"EPSG:{srid}" if srid else None)
+
+
+def _write(gdf: Any, dst: Path, epsg: int | None, origin: str, where: str | None) -> dict[str, Any]:
+    if gdf.empty:
+        raise ExtractError(f"El filtro no devolvio ninguna entidad en {origin}" + (f" ({where})." if where else "."))
+    if epsg and gdf.crs is not None and gdf.crs.to_epsg() != epsg:
+        gdf = gdf.to_crs(epsg=epsg)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        dst.unlink()
+    gdf.to_file(dst, driver="GPKG")
+    return {"path": str(dst), "features": int(len(gdf)), "source": origin, "where": where,
+            "epsg": gdf.crs.to_epsg() if gdf.crs is not None else None}
+
+
+async def extract(source: str, name: str, table: str, workspace: dict[str, Any], *, schema: str = "public",
+                  where: str = "", intersects: str = "", output: str | Path = "") -> dict[str, Any]:
+    """Subconjunto de `table` -> GeoPackage. `output` vacio = `<workspace>/outputs/<tabla>.gpkg`."""
+    if source not in SOURCES:
+        raise ExtractError(f"origen desconocido '{source}' (usa {' o '.join(SOURCES)}).")
+    if not str(name or "").strip() or not str(table or "").strip():
+        raise ExtractError("Indica la base de datos y la tabla.")
+    clause = str(where or "").strip() or None
+    dst = Path(output) if output else Path(workspace["path"]) / OUTPUT_DIR / f"{safe_name(table)}.gpkg"
+    if dst.suffix.lower() != ".gpkg":
+        dst = dst.with_suffix(".gpkg")
+    epsg = int(workspace["epsg"]) if workspace.get("epsg") else None
+    mask = await asyncio.to_thread(_mask, intersects)
+    if source == "spatial_db":
+        gdf = await asyncio.to_thread(_read_spatial_db, name, table, clause, mask)
+        origin = f"{name}.{table}"
+    else:
+        gdf = await _read_postgis(name, schema or "public", table, clause, mask)
+        origin = f"{name}:{schema or 'public'}.{table}"
+    gdf = await asyncio.to_thread(_apply_mask, gdf, mask)
+    res = await asyncio.to_thread(_write, gdf, dst, epsg, origin, clause)
+    if intersects:
+        res["intersects"] = str(intersects)
+    return {**res, "table": table, "workspace": workspace.get("name")}

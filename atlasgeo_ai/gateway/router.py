@@ -31,12 +31,14 @@ LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
 
 
 def _pick_export_layers_to_gpkg(arguments: dict[str, Any]) -> str | None:
-    """QGIS referencia capas del proyecto por `layer_id`; ArcGIS Pro, por feature class (`memory\\x`, .gdb)."""
+    """QGIS referencia capas del proyecto por `layer_id` y lee archivos (.gpkg, .shp, .geojson...) directamente;
+    ArcGIS Pro, feature classes (`memory\\x`, .gdb). Sin este criterio la ruta dependeria del orden de registro."""
     items = [i for i in (arguments.get("items") or []) if isinstance(i, dict)]
-    if any(i.get("layer_id") for i in items):
-        return "qgis"
-    if any(str(i.get("path", "")).lower().startswith("memory") or ".gdb" in str(i.get("path", "")).lower() for i in items):
+    paths = [str(i.get("path", "")).lower() for i in items]
+    if any(p.startswith("memory") or ".gdb" in p for p in paths):
         return "arcgispro"
+    if any(i.get("layer_id") for i in items) or any(paths):
+        return "qgis"
     return None
 
 
@@ -162,7 +164,8 @@ def _caller() -> dict[str, str]:
 # Tools que dependen del workspace en foco: GEE (area/asset activos y carpeta de salida) y ArcGIS Pro (donde se guarda el
 # .aprx por defecto): cada workspace maneja lo suyo.
 _WORKSPACE_TOOLS = {
-    ("gee", "gee_status"), ("gee", "gee_composite"), ("gee", "gee_download_export"), ("gee", "gee_run_code"),
+    ("gee", "gee_status"), ("gee", "gee_download_export"), ("gee", "gee_run_code"), ("gee", "gee_export"),
+    ("gee", "gee_preview"),
     ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
 }
 

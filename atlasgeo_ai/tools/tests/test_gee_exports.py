@@ -37,7 +37,7 @@ def test_sync_drive_quita_las_borradas_y_respeta_las_recientes(tmp_path, monkeyp
         if e["task_id"] != "D":
             e["updated_at"] = "2020-01-01T00:00:00+00:00"
     gee_exports._save(items)
-    monkeypatch.setattr(gee_exports, "_drive_tif_names", lambda ee: {"ndwi_a.tif", "ndwi_c-0000.tif"})
+    monkeypatch.setattr(gee_exports, "_drive_export_names", lambda ee: {"ndwi_a.tif", "ndwi_c-0000.tif"})
     assert gee_exports.sync_drive(None) == 1          # solo B: no esta en Drive y ya paso la gracia
     assert {e["task_id"] for e in gee_exports.list_exports()} == {"A", "C", "D"}
 
@@ -49,7 +49,7 @@ def test_sync_drive_sin_acceso_no_toca_nada(tmp_path, monkeypatch):
     def boom(ee):
         raise RuntimeError("403")
 
-    monkeypatch.setattr(gee_exports, "_drive_tif_names", boom)
+    monkeypatch.setattr(gee_exports, "_drive_export_names", boom)
     try:
         gee_exports.sync_drive(None)
     except RuntimeError:

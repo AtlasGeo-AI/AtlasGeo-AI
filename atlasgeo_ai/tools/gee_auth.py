@@ -103,7 +103,7 @@ def status() -> dict[str, Any]:
     elif not verified:
         step = "Verifica la conexion: `atlasgeo gee verify` (o el boton «Verificar»)."
     else:
-        step = "Listo: usa gee_search / gee_composite / gee_timeseries."
+        step = "Listo: usa gee_catalog / gee_search / gee_run_code / gee_export."
     return {
         "installed": has_pkg, "logged_in": logged, "project": project, "verified": verified,
         "verified_at": cfg.get("verified_at") if verified else None,

@@ -30,7 +30,7 @@ _HINT_RULES = (
     (r"setLabeling|QgsPalLayerSettings|setLabelsEnabled", "Para etiquetas de una capa vectorial usa set_vector_labels."),
     (r"QgsPrintLayout|QgsLayoutExporter", "Para un mapa impreso (PDF/PNG con titulo, leyenda y escala) usa export_qgis_layout."),
     (r"QgsVectorFileWriter", "Para exportar un vector usa run_processing('native:savefeatures') o ('native:reprojectlayer' si cambia el CRS), con OUTPUT=archivo.gpkg/.shp/.geojson."),
-    (r"urllib|requests\.(get|post)|urlopen", "Descargar datos no es tarea de QGIS: para imagenes usa search_stac/download_assets o gee_composite; "
+    (r"urllib|requests\.(get|post)|urlopen", "Descargar datos no es tarea de QGIS: para imagenes usa search_stac/download_assets o gee_export; "
                                              "para archivos del usuario, el workspace (workspace_catalog)."),
     (r"\.hdr\b|ENVI", "Preparar datos para ENVI no es tarea de QGIS: usa prepare_landsat_for_envi (servidor envi)."),
 )

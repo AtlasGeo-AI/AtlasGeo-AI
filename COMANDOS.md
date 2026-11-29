@@ -215,6 +215,11 @@ atlasgeo spatialite add "C:\datos\catastro.sqlite" --alias catastro
 atlasgeo spatialite add "C:\datos\catastro.gdb" --alias catastro_gdb   # Geodatabase de ESRI: la CARPETA .gdb
 atlasgeo spatialite list
 atlasgeo spatialite tables catastro                                   # qué tablas tiene (útil antes de migrar)
+atlasgeo spatialite create resultados --formato gdb --workspace prueba5     # base nueva: gpkg, spatialite o gdb (en outputs/)
+atlasgeo spatialite save resultados --capa outputs/ndvi.gpkg=ndvi_clases --capa outputs/nbr.gpkg --workspace prueba5
+  # guarda capas como tablas de una base del workspace (--reemplazar para tablas que ya existen)
+atlasgeo spatialite extract vectores --tabla distritos --where "NOMBDIST = 'OXAPAMPA'" --workspace prueba5 --nombre oxapampa
+  # subconjunto filtrado -> outputs/oxapampa.gpkg del workspace, en su UTM (--intersects aoi.geojson = filtro espacial)
 atlasgeo spatialite remove catastro
 ```
 
@@ -307,6 +312,8 @@ atlasgeo postgis list
 atlasgeo postgis remove prod
 atlasgeo postgis schemas supabase             # esquemas con tablas espaciales (origen de `migrate --origen-esquema`)
 atlasgeo postgis tables supabase --esquema atlasgeo_vectores   # tablas con geometría de ese esquema
+atlasgeo postgis extract supabase --esquema public --tabla predios --where "zona = 'A'" --intersects C:/ws/aoi.geojson --workspace prueba5
+  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base)
 atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
 atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 atlasgeo postgis extensions mi_conexion     # extensiones espaciales: lista el estado y deja MARCAR cuáles instalar (pide confirmación)
@@ -429,6 +436,27 @@ vuelve a leer sus pasos y sube la versión. El LLM los ve con `workflow_list` / 
 Las tools de workflows del LLM usan argumentos en inglés (`name`, `parameters`, `from_step`, `validate_only`, `force`,
 `fixed_calibration`, `action`...); los nombres anteriores en español se siguen aceptando.
 
+**Carpeta de workflows.** Eliges una carpeta tuya, que ya tengas o nueva (WebUI: *Workflows → Archivo → Carpeta de workflows*; puede estar
+en OneDrive, Drive o un repositorio git), y AtlasGeo crea una subcarpeta por programa: `atlas`, `qgis`, `arcgis`,
+`metashape` y `envi`. Las recetas que el LLM había guardado en tu perfil se mueven ahí solas. Lo que guardes ahí se registra solo, sin
+`workflow add`, y ahí guarda el LLM las recetas que arma (`atlas`). Si aún no elegiste carpeta, el LLM no puede guardar
+recetas. Si quitas del registro un workflow que está en la carpeta, no se vuelve a registrar solo. Para editar,
+`workflow abrir` abre las recetas de AtlasGeo con el editor que elijas (`workflow editor`) y los modelos de cada
+programa con su aplicación asociada; al guardar, AtlasGeo los vuelve a leer solo.
+
+```bash
+atlasgeo workflow carpeta "D:\Mis workflows"            # elige la carpeta y crea sus subcarpetas
+atlasgeo workflow carpeta "D:\Mis workflows" --mover    # y mueve ahi tambien lo de la carpeta anterior
+atlasgeo workflow carpeta                               # muestra la carpeta y sus subcarpetas
+atlasgeo workflow editor code                           # abrir las recetas con VS Code (o antigravity, cursor...)
+atlasgeo workflow editor --sistema                      # volver a la aplicacion asociada del sistema
+atlasgeo workflow editor                                # editor actual y editores instalados
+atlasgeo workflow abrir "NDVI agosto"                   # abre el workflow para editarlo
+atlasgeo workflow abrir "NDVI agosto" --carpeta         # lo muestra en su carpeta
+atlasgeo workflow abrir --carpeta                       # abre la carpeta de workflows
+atlasgeo workflow add "D:\Descargas\cuencas.model3" --copiar   # lo copia a qgis\ de tu carpeta y registra la copia
+```
+
 ```bash
 atlasgeo workflow add "D:\Recetas\dron_rgb.xml" --nombre "Dron RGB estandar"
 atlasgeo workflow add "D:\Recetas\clasificar.model"            # modelo de ENVI Modeler
@@ -467,12 +495,14 @@ Una automatización propia de AtlasGeo: encadena tools del gateway de **uno o va
 ArcGIS Pro, bases espaciales, ODM...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
 (cero tokens por paso), como un job en segundo plano. Hay dos formas de crearla:
 
-- **Que la arme el LLM**: tras un procesamiento que salió bien, pídele "guarda esto como receta". Usa `workflow_save`
-  con las tools y argumentos exactos que funcionaron y la deja en `~/.atlasgeo/workflows/recipes/`, ya registrada.
-- **Escribirla a mano**: `atlasgeo workflow template <archivo>` crea un ejemplo; edítalo y registralo con
-  `atlasgeo workflow add`.
+- **Que la arme el LLM**: con el editor de workflows abierto, la crea o edita **en vivo** (`workflow_canvas`): ves
+  cada caja que agrega y solo guarda cuando lo apruebas; si el editor está cerrado, te pide abrirlo. Tras un
+  procesamiento que salió bien en el chat, sin el editor abierto, "guarda esto como receta" usa `workflow_save` con
+  las tools y argumentos exactos que funcionaron y la deja en la subcarpeta `atlas`, ya registrada.
+- **Escribirla a mano**: `atlasgeo workflow template <archivo>` crea un ejemplo; edítalo. Si lo creas en la
+  subcarpeta `atlas` de tu carpeta de workflows se registra solo; si no, regístralo con `atlasgeo workflow add`.
 
-Todas las llaves van en inglés (qué es y un ejemplo completo: [README](README.md#workflows); los parámetros
+Todas las llaves van en inglés (la guía completa y ejemplos: [WORKFLOWS.md](WORKFLOWS.md); los parámetros
 de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
 
 ```json
@@ -510,8 +540,12 @@ de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
   cadena que es solo una referencia conserva el tipo del valor (número, lista...). Si el campo no existe, el paso falla
   y dice qué campos tenía la respuesta.
 - **`outputs`**: productos finales; aparecen en el estado del job al terminar.
-- **No se permite** en una receta: código libre (`execute_code`, `run_idl_code`, `run_metashape_code`...), borrar,
-  cambiar de workspace ni poner confirmaciones (`confirm_destructive`, `confirm_global_write`...). Si un paso
+- **Pasos de código** (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`): el código va escrito en
+  `code`, en un archivo (`code_file`, p. ej. el script que te pasó un colega; se lee al ejecutar, así siempre se usa su
+  versión actual) o, en `gee_run_code`, como script guardado (`script_id`); una sola de las tres. Cada programa lo
+  sigue inspeccionando al ejecutarlo.
+- **No se permite** en una receta: borrar, cambiar de workspace, validar scripts (`validate_script`) ni poner
+  confirmaciones (`confirm_destructive`, `confirm_global_write`...). Si un paso
   reemplazaría una salida que ya existe, el LLM te pregunta y relanza con `confirm_overwrite=true`.
 
 La validación (`workflow validate` y `workflow_validate`) revisa las llaves, las referencias entre pasos y las
@@ -742,12 +776,16 @@ Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasG
 | `atlasgeo gee logout` | Borra el token local (no toca tu cuenta de Google) |
 | `atlasgeo gee install-js` | Instala el cliente JavaScript (`@google/earthengine`) para las recetas en JS; requiere Node |
 
-En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, «Procesar en GEE»). Si pulsas procesar sin sesión,
-se abre la página de Google. La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con filtro
-por nombre); «Vista previa» muestra el resultado en un mapa **antes** de descargar, con estadísticas y el código (JavaScript del Code Editor
-y Python), y cada análisis queda como receta en `~/.atlasgeo/gee/recipes`. Herramientas del LLM: `gee_status`, `gee_search`,
-`gee_preview`, `gee_composite`, `gee_timeseries`, `gee_script`, `gee_list_recipes`, `gee_task_status`, `gee_download_export`
-(baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba recorte, nodata y CRS de un GeoTIFF).
+En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, área de interés, assets, editor de scripts y
+exportaciones). La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con
+filtro por nombre). El código que escribe el LLM queda guardado en `~/.atlasgeo/generated_scripts/gee/` y se vuelve a
+ejecutar cambiando solo sus parámetros. Herramientas del LLM: `gee_status`, `gee_catalog` (busca en todo el catálogo de
+GEE y da la ficha de cada colección), `gee_search`, `gee_run_code` (con los helpers `gee.*`: colección, máscara de
+nubes, índices y exportación), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
+workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…), `gee_timeseries`, `gee_list_recipes`,
+`gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
+un GeoTIFF o un vector). Recetas de fábrica (`gee_list_recipes`): `gee_index_composite`, `gee_rgb_composite`,
+`gee_water_mask` y `gee_annual_series`; se ejecutan con `gee_run_code` (`script_id` y `params`; su sección `export_*` baja el resultado) y se previsualizan con `gee_preview`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

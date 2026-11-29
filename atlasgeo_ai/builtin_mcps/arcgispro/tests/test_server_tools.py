@@ -733,3 +733,25 @@ def test_workspace_en_foco_decide_la_carpeta_del_proyecto_por_defecto(monkeypatc
     assert server._active_workspace_root(roots) == str(a)
     assert server._active_workspace_root(roots, "B") == str(b)
     assert server._active_workspace_root(roots, "NoExiste") == str(a)
+
+
+def test_3d_analyst_se_llama_ddd_y_3d_es_su_alias(monkeypatch, allowed_root):
+    from atlasgeo_ai.builtin_mcps.arcgispro.arcgis_mcp import worker
+
+    calls: list = []
+    _install_fake_run_job(monkeypatch, calls, result="x")
+    for name in ("3d", "ddd"):
+        out = asyncio.run(server.run_arcpy_tool(toolbox=name, tool_name="Reclassify", params={}))
+        assert out["status"] == "ok", out
+    assert [c[1]["toolbox"] for c in calls] == ["ddd", "ddd"]        # el modulo real de arcpy
+    assert worker.validate_identifier("ddd", "toolbox") == "ddd"
+    assert worker._extensions_for("ddd", None) == ["3D"]             # reserva la licencia de 3D Analyst
+
+
+def test_las_carpetas_de_salida_se_crean_salvo_dentro_de_una_gdb(tmp_path):
+    from atlasgeo_ai.builtin_mcps.arcgispro.arcgis_mcp import worker
+
+    nueva = tmp_path / "outputs" / "arcgis"
+    worker._ensure_output_folders({"out_raster": str(nueva / "clases_0.tif"), "in_raster": str(tmp_path / "x" / "a.tif"),
+                                   "out_polygon_features": str(tmp_path / "b.gdb" / "clases_0")})
+    assert nueva.is_dir() and not (tmp_path / "x").exists() and not (tmp_path / "b.gdb").exists()

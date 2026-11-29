@@ -25,6 +25,74 @@ def _grow(mask: Any, n: int = 1) -> Any:
     return out
 
 
+VECTOR_SUFFIXES = (".geojson", ".json", ".gpkg", ".shp", ".zip", ".kml", ".csv")
+
+
+def _read_vector(pth: Path) -> Any:
+    """GeoDataFrame del vector exportado. GEE entrega el shapefile como .zip y el CSV con la geometria en `.geo`."""
+    import geopandas as gpd
+
+    if pth.suffix.lower() == ".zip":
+        return gpd.read_file(f"zip://{pth}")
+    if pth.suffix.lower() == ".csv":
+        import json
+
+        import pandas as pd
+        from shapely.geometry import shape
+
+        df = pd.read_csv(pth)
+        if ".geo" not in df.columns:              # exportado sin geometria: solo atributos
+            return gpd.GeoDataFrame(df)
+        geoms = [shape(json.loads(g)) if isinstance(g, str) and g.strip() else None for g in df[".geo"]]
+        return gpd.GeoDataFrame(df.drop(columns=[".geo"]), geometry=geoms, crs="EPSG:4326")
+    return gpd.read_file(pth)
+
+
+def _validate_vector(pth: Path, aoi: dict[str, Any] | None) -> dict[str, Any]:
+    """Recuento, CRS, geometrias invalidas/vacias y, con AOI, cuantos elementos caen fuera."""
+    from shapely.geometry import shape
+
+    gdf = _read_vector(pth)
+    issues: list[str] = []
+    try:
+        geom_col = gdf.geometry.name
+    except AttributeError:  # tabla sin geometria (CSV de GEE sin columna .geo)
+        geom_col = None
+    info: dict[str, Any] = {"path": str(pth), "size_bytes": pth.stat().st_size, "kind": "vector",
+                            "features": int(len(gdf)), "columns": [c for c in gdf.columns if c != geom_col]}
+    if not len(gdf):
+        issues.append("El vector no tiene elementos.")
+    has_geom = geom_col is not None and gdf[geom_col].notna().any()
+    if not has_geom:
+        issues.append("Los elementos no traen geometria (tabla de atributos sola).")
+    else:
+        epsg = gdf.crs.to_epsg() if gdf.crs else None
+        info["crs"] = f"EPSG:{epsg}" if epsg else (gdf.crs.to_string() if gdf.crs else None)
+        if gdf.crs is None:
+            issues.append("El vector no declara CRS.")
+        geoms = gdf.geometry
+        info["geometry_types"] = sorted({str(t) for t in geoms.geom_type.dropna().unique()})
+        empty = int((geoms.isna() | geoms.is_empty).sum())
+        invalid = int((~geoms.dropna().is_valid).sum())
+        info["empty_geometries"], info["invalid_geometries"] = empty, invalid
+        info["bounds"] = [round(float(v), 6) for v in geoms.total_bounds]
+        if empty:
+            issues.append(f"{empty} elementos sin geometria o con geometria vacia.")
+        if invalid:
+            issues.append(f"{invalid} geometrias invalidas: repara con make_valid antes de cruzarlas con otras capas.")
+        if aoi is not None and len(gdf):
+            area = shape(aoi["geometry"])
+            wgs = gdf.to_crs(4326) if gdf.crs and epsg != 4326 else gdf
+            outside = int((~wgs.geometry.dropna().intersects(area)).sum())
+            info["aoi"] = aoi["name"] or "bbox"
+            info["outside_aoi_pct"] = round(100 * outside / max(len(wgs), 1), 2)
+            if info["outside_aoi_pct"] > OUTSIDE_PCT_MAX:
+                issues.append(f"{info['outside_aoi_pct']}% de los elementos caen fuera del AOI.")
+    info["ok"] = not issues
+    info["issues"] = issues
+    return info
+
+
 def _validate_impl(
     path: str,
     bbox: list[float] | None = None,
@@ -35,7 +103,7 @@ def _validate_impl(
 
     raw = str(path or "").strip()
     if not raw:
-        return {"error": "Indica `path`: el GeoTIFF a validar (p. ej. el output_path de gee_composite)."}
+        return {"error": "Indica `path`: el GeoTIFF o vector a validar (el output_path de gee_export)."}
     pth = Path(raw)
     if not pth.is_file():
         return {"error": f"No existe el archivo: {raw}"}
@@ -46,6 +114,12 @@ def _validate_impl(
         aoi, err = _resolve_region(bbox, region, region_filter)
         if err:
             return {"error": err}
+    if pth.suffix.lower() in VECTOR_SUFFIXES:
+        try:
+            return _validate_vector(pth, aoi)
+        except Exception as exc:  # noqa: BLE001
+            log.error(f"[gee] gee_validate_output (vector) fallo: {exc}")
+            return {"error": f"No pude leer el vector: {exc}"}
     try:
         import numpy as np
         import rasterio
