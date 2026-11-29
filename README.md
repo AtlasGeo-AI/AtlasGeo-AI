@@ -216,6 +216,7 @@ Si hay un ENVI abierto **sin** la extensión, AtlasGeo no abre otro (la licencia
 - **Ver el resultado:** lo que produce una tarea o un código se **carga solo en la vista de ENVI**; `envi_display` abre cualquier raster.
 - **Saber qué hay antes de empezar:** `envi_check` informa versión, tareas clave disponibles (por ejemplo, **FLAASH no existe como tarea en ENVI 5.6**: propone QUAC o DOS), estado de la sesión y de la extensión.
 - **Landsat 9 en ENVI que no lo reconoce:** `prepare_landsat_for_envi` crea una copia del `_MTL.txt` declarada como Landsat 8 (mismos sensores), sin tocar el original.
+- **Landsat Collection 2 en ENVI anterior a 2020** (*"Unable to recognize this file as a standard format"*): en una copia del `_MTL.txt`, junto a las bandas, cambia `GROUP = LANDSAT_METADATA_FILE` por `GROUP = L1_METADATA_FILE` (primera línea) y `END_GROUP = LANDSAT_METADATA_FILE` por `END_GROUP = L1_METADATA_FILE` (última). ENVI abre esa copia como varios rasters: el primero es el multiespectral.
 - **Código IDL como último recurso:** `run_idl_code`, para lo que no cubre ninguna tarea. Avisa si lo que programas ya existe como tarea.
 
 **La extensión AtlasGeo Bridge**

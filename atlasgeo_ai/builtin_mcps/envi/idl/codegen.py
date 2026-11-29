@@ -61,14 +61,20 @@ def _is_array(t: str) -> bool:
     return t.endswith("array")
 
 
+def open_raster(path: Any) -> str:
+    """Un MTL de Landsat se abre como varios rasters (multiespectral, pancromatica, termica...): se toma el
+    primero, el multiespectral. Con un archivo de un solo raster el indice no cambia nada."""
+    return f"(e.OpenRaster({path_lit(path)}))[0]"
+
+
 def idl_input(ptype: str, value: Any) -> str | None:
     """Expresion IDL para un parametro de entrada, o None si el tipo no esta soportado."""
     t = norm_type(ptype)
     items = list(value) if isinstance(value, (list, tuple)) else [value]
     if t == "envirasterarray":
-        return "[" + ",".join(f"e.OpenRaster({path_lit(v)})" for v in items) + "]"
+        return "[" + ",".join(open_raster(v) for v in items) + "]"
     if t == "enviraster":
-        return f"e.OpenRaster({path_lit(value)})"
+        return open_raster(value)
     if t == "envivector":
         return f"e.OpenVector({path_lit(value)})"
     if t == "enviuriarray":

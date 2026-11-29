@@ -193,6 +193,83 @@ def harmonize(tool: str, args: dict[str, Any], crs: dict[str, Any], previous: li
     return args, info
 
 
+# ----------------------------------------------------------------- un poligono como rectangulo (bbox)
+BBOX_KEY = "bbox"
+BBOX_CRS_KEY = "bbox_crs"
+WGS84 = "EPSG:4326"
+# Capa dentro de un contenedor: `<base>.gdb/<capa>` o `<base>.gpkg/<capa>`.
+_LAYER_IN_CONTAINER = re.compile(r"^(?P<db>.+?\.(?:gdb|gpkg))[\\/](?P<layer>[^\\/]+)$", re.IGNORECASE)
+
+
+def _read_polygon(path: str) -> Any:
+    import geopandas as gpd
+
+    match = _LAYER_IN_CONTAINER.match(path)
+    if match:
+        return gpd.read_file(match.group("db"), layer=match.group("layer"))
+    if path.lower().endswith(".kmz"):                         # un KMZ es un zip con el .kml adentro
+        import zipfile
+
+        with zipfile.ZipFile(path) as zf:
+            inner = next((n for n in zf.namelist() if n.lower().endswith(".kml")), None)
+        if inner is None:
+            raise DataError(f"El KMZ {Path(path).name} no tiene ningun .kml adentro.")
+        return gpd.read_file(f"/vsizip/{Path(path).as_posix()}/{inner}")
+    return gpd.read_file(path)
+
+
+# Tools cuyo bbox va en el CRS de una de sus entradas (no en WGS84): clip_points recorta en el CRS de la nube.
+BBOX_IN_INPUT_CRS = {"clip_points": "input_path"}
+LAS_EXT = (".las", ".laz")
+
+
+def _las_epsg(path: str) -> int | None:
+    """EPSG de una nube LAS/LAZ (None si no lo declara)."""
+    import laspy
+
+    try:
+        with laspy.open(path) as fh:
+            crs = fh.header.parse_crs()
+        return crs.to_epsg() if crs else None
+    except Exception:  # noqa: BLE001 - cabecera ilegible: se explica en el error de quien la use
+        return None
+
+
+def polygon_bbox(path: str, epsg: int | None = 4326) -> list[float]:
+    """[minx, miny, maxx, maxy] del poligono de un archivo (shp, kml, kmz, gpkg, gdb, geojson...) en `epsg` (por
+    defecto WGS84: lon/lat). El usuario carga su area; el rectangulo que piden las herramientas se calcula aqui."""
+    try:
+        gdf = _read_polygon(path)
+    except DataError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - archivo ilegible: el mensaje va al usuario
+        raise DataError(f"No se pudo leer el poligono {Path(path).name}: {exc}") from exc
+    if gdf.empty:
+        raise DataError(f"{Path(path).name} no tiene ninguna geometria.")
+    if gdf.crs is not None and epsg and gdf.crs.to_epsg() != epsg:
+        gdf = gdf.to_crs(epsg=epsg)
+    return [round(float(v), 6) for v in gdf.total_bounds]
+
+
+def polygon_bboxes(args: dict[str, Any], tool: str = "") -> dict[str, Any]:
+    """Si `bbox` llego como la ruta de un poligono (archivo, resultado de otra caja o entrada), lo cambia por su
+    rectangulo en WGS84 (y `bbox_crs`, si la tool lo tiene, a WGS84), o en el CRS de la entrada que la tool usa
+    (clip_points: el de la nube). Una lista de 4 numeros se deja como esta."""
+    value = args.get(BBOX_KEY)
+    if not isinstance(value, str) or not value.strip():
+        return args
+    source = args.get(BBOX_IN_INPUT_CRS.get(tool, ""))
+    if isinstance(source, str) and source.strip():
+        epsg = _las_epsg(source) if source.lower().endswith(LAS_EXT) else epsg_of(source)
+        if not epsg:
+            raise DataError(f"{Path(source).name} no declara su CRS: escribe el rectangulo en sus coordenadas.")
+        return {**args, BBOX_KEY: polygon_bbox(value.strip(), epsg)}
+    out = {**args, BBOX_KEY: polygon_bbox(value.strip())}
+    if BBOX_CRS_KEY in args:
+        out[BBOX_CRS_KEY] = WGS84
+    return out
+
+
 def result_files(result: Any) -> list[str]:
     """Archivos geoespaciales que devolvio un paso (para el modo 'resultado anterior')."""
     found: list[str] = []

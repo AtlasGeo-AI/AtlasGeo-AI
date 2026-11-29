@@ -317,3 +317,15 @@ def test_rutas_pegadas_con_comillas_se_limpian():
     assert not problems
     assert values == {"aoi": "C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
     assert recipes.clean_path('"a"') == "a" and recipes.clean_path('"a') == '"a' and recipes.clean_path(3) == 3
+
+
+def test_download_assets_baja_solo_las_bandas_elegidas():
+    import pytest
+
+    todas = {"red": "u1", "nir08": "u2", "qa_pixel": "u3", "blue": "u4"}
+    out = recipes.filter_bands("download_assets", {"assets": todas, "bands": ["red", "qa_pixel"], "output_dir": "x"})
+    assert out == {"assets": {"red": "u1", "qa_pixel": "u3"}, "output_dir": "x"}            # `bands` no va a la tool
+    assert recipes.filter_bands("download_assets", {"assets": todas, "bands": []})["assets"] == todas   # vacio = todas
+    assert recipes.filter_bands("clip_raster", {"bands": ["red"]}) == {"bands": ["red"]}   # otras tools: sin cambios
+    with pytest.raises(recipes.RecipeError, match="no tiene las bandas swir"):
+        recipes.filter_bands("download_assets", {"assets": todas, "bands": ["swir"]})

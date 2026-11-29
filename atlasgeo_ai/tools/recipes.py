@@ -71,6 +71,10 @@ CODE_TOOLS: dict[str, tuple[str, ...]] = {
     "execute_code": (".py",), "run_metashape_code": (".py",), "run_idl_code": (".pro",), "gee_run_code": (".py", ".js"),
 }
 CODE_FILE_KEY = "code_file"
+# Bandas a descargar de una escena STAC: el editor las ofrece en `download_assets` y la receta filtra con ellas las
+# que llegan de la busqueda (`assets` = {banda: url}) antes de llamar a la tool.
+BAND_FILTER_KEY = "bands"
+BAND_FILTER_TOOLS = {"download_assets": "assets"}
 # gee_export solo exporta un id del catalogo o un asset: lo que procesa un script se exporta desde gee_run_code.
 RETIRED_GEE_EXPORT_ARGS = ("script_id", "variable", "params")
 _CODE_SOURCES = {"gee_run_code": ("code", CODE_FILE_KEY, "script_id")}
@@ -93,6 +97,23 @@ def _code_source_problems(where: str, tool: str, args: dict[str, Any]) -> list[s
     if isinstance(path, str) and not refs(path) and not path.lower().endswith(CODE_TOOLS[tool]):
         return [f"{where}: '{CODE_FILE_KEY}' debe ser un archivo {' o '.join(CODE_TOOLS[tool])}."]
     return []
+
+
+def filter_bands(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Deja en `assets` solo las bandas de `bands` (y quita `bands`, que no es de la tool). Vacio = todas."""
+    target = BAND_FILTER_TOOLS.get(tool)
+    if not target or BAND_FILTER_KEY not in args:
+        return args
+    out = dict(args)
+    wanted = [str(b).strip() for b in out.pop(BAND_FILTER_KEY) or [] if str(b).strip()]
+    assets = out.get(target)
+    if not wanted or not isinstance(assets, dict):
+        return out
+    missing = [b for b in wanted if b not in assets]
+    if missing:
+        raise RecipeError(f"La escena no tiene las bandas {', '.join(missing)}. Tiene: {', '.join(sorted(assets))}.")
+    out[target] = {b: assets[b] for b in wanted}
+    return out
 
 
 def inline_code_file(tool: str, args: dict[str, Any]) -> dict[str, Any]:

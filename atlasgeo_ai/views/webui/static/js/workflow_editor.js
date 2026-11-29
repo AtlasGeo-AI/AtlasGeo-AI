@@ -74,7 +74,7 @@
   const MULTI = ['and', 'or', 'xor'];                                 // varias condiciones, una por linea
   // Parametros que reciben datos (capa, raster, archivo de entrada): se eligen como Archivo/Base/Resultado/Valor.
   const DATA_INPUT = /^(input|inputs|input_path|input_file|in_path|in_file|path|region|aoi|raster|layer|dem|las_path|vector|mask|source|src|in_features|in_raster|in_dataset|image|overlay|clip|boundary|intersects)$/i;
-  const GEO_FILTER = 'Datos geoespaciales|*.geojson;*.json;*.shp;*.gpkg;*.kml;*.tif;*.tiff;*.img;*.vrt;*.las;*.laz;*.sqlite|Todos los archivos|*.*';
+  const GEO_FILTER = 'Datos geoespaciales|*.geojson;*.json;*.shp;*.gpkg;*.kml;*.kmz;*.tif;*.tiff;*.img;*.vrt;*.las;*.laz;*.sqlite|Todos los archivos|*.*';
   const CRS_MODES = [['workspace', 'Del workspace (UTM)'], ['input', 'Del archivo de entrada'],
     ['previous', 'Del resultado anterior'], ['manual', 'Manual (EPSG o zona UTM)']];
   const ICONS = { qgis: 'map', arcgispro: 'public', envi: 'satellite_alt', metashape: 'photo_camera', odm: 'flight',
@@ -167,10 +167,21 @@
     // Caja nueva: el CRS empieza siendo el del workspace (el mismo que usa el ejecutor si la caja no define uno).
     const s = step || { id: uniqueId(tool), tool, server: meta.server && meta.server !== '__local__' ? meta.server : '',
       arguments: tool === DBX_TOOL ? { source: 'spatial_db' } : {}, wait: true, crs: { mode: 'workspace' } };
+    if (!step) suggestOutputs(s, meta);
     const nid = S.ed.addNode('step', 1, 1, Math.round(x), Math.round(y), 'wfe-step', {}, nodeHtml(s));
     S.nodes[nid] = s;
     emptyHint();
     return nid;
+  }
+
+  // Salidas que la caja propone al crearse (`suggest` del catalogo): dentro del workspace, con el id de la caja.
+  function suggestOutputs(step, meta) {
+    const props = (meta.schema && meta.schema.properties) || {};
+    Object.entries(props).forEach(([n, sp]) => {
+      if (sp.suggest && (step.arguments[n] === undefined || step.arguments[n] === '')) {
+        step.arguments[n] = sp.suggest.replace('{id}', step.id);
+      }
+    });
   }
 
   function addControl(kind, x, y, source) {
@@ -323,7 +334,68 @@
       return [...directSources(nidOf(step.id)).map(id => 'paths.' + id), 'passed', 'failed', 'result'];
     }
     if (step.control) return step.control === 'else' ? ['result'] : [];
-    return exportFieldsOf(step, (S.tools[step.tool] || {}).fields || []);
+    return algorithmFieldsOf(step, bandFieldsOf(step, exportFieldsOf(step, (S.tools[step.tool] || {}).fields || [])));
+  }
+
+  // Cajas cuyo algoritmo decide sus salidas: una por cada salida del algoritmo elegido (OUTPUT, OUTPUT_RASTER...).
+  function algorithmFieldsOf(step, fields) {
+    const meta = S.tools[step.tool] || {}, dyn = meta.dynamic, template = meta.algorithm_outputs;
+    if (!template || !dyn) return fields;
+    const det = S.details[step.tool + ':' + step.arguments[dyn.id_arg]];
+    const outs = det && det.params ? det.params.filter(p => p.output).map(p => p.ref || template.replace('{name}', p.name)) : [];
+    if (!outs.length) return fields;
+    const generic = template.replace('{name}', 'OUTPUT');
+    return [...outs, ...fields.filter(f => f !== generic && !outs.includes(f))];
+  }
+
+  // Descargas de un catalogo STAC: una ruta por banda (assets.red.output_path...), con las bandas de la busqueda de
+  // la que toma los datos: las elegidas en ella o, si no eligio, las que publica su coleccion (loadStacBands).
+  // La busqueda STAC de la que toma los datos una caja: por su referencia o, si aun no la tiene, por la linea.
+  function stacSearchOf(step) {
+    const sid = [...stepRefs(step.arguments)].find(id => (S.nodes[nidOf(id)] || {}).tool === 'search_stac');
+    if (sid) return S.nodes[nidOf(sid)];
+    const k = ancestors(nidOf(step.id) || '').find(n => (S.nodes[n] || {}).tool === 'search_stac');
+    return k ? S.nodes[k] : null;
+  }
+
+  // Campo de la propia caja con las bandas elegidas para bajar.
+  const OWN_BANDS = { download_assets: 'bands', download_scene: 'assets' };
+
+  function bandsOf(step) {
+    const own = getArg(step, OWN_BANDS[step.tool] || '');
+    if (Array.isArray(own) && own.filter(Boolean).length) return own.filter(Boolean);
+    const search = stacSearchOf(step);
+    if (!search) return [];
+    const chosen = getArg(search, 'assets');
+    if (Array.isArray(chosen) && chosen.filter(Boolean).length) return chosen.filter(Boolean);
+    return (S.stacBands || {})[String(getArg(search, 'collection') || '')] || [];
+  }
+
+  function bandFieldsOf(step, fields) {
+    const template = (S.tools[step.tool] || {}).band_outputs;
+    if (!template) return fields;
+    const bands = bandsOf(step);
+    if (!bands.length) return fields;
+    const parent = template.split('.')[0];
+    return [...bands.map(b => template.replace('{band}', b)), ...fields.filter(f => f !== parent)];
+  }
+
+  async function loadStacBands(nid) {
+    S.stacBands = S.stacBands || {};
+    let changed = false;
+    for (const k of [String(nid), ...ancestors(nid)]) {
+      const st = S.nodes[k];
+      if (!st || !(S.tools[st.tool] || {}).band_outputs) continue;
+      const search = stacSearchOf(st);
+      const col = search ? String(getArg(search, 'collection') || '') : '';
+      if (!col || S.stacBands[col]) continue;
+      try {
+        const d = await api('/api/wfe/lookup?kind=stac_asset&q=&collection=' + encodeURIComponent(col));
+        S.stacBands[col] = (d.items || []).map(i => i.id);
+        changed = S.stacBands[col].length > 0 || changed;
+      } catch (e) { S.stacBands[col] = []; }
+    }
+    return changed;
   }
 
   // Cajas unidas directamente a la entrada de `nid` (sus ids de paso).
@@ -446,6 +518,17 @@
     gee_collection: 'Escribe: sentinel, landsat, modis… (colección de GEE)',
     gee_source: 'Escribe: srtm, dem, landcover… (imagen o tabla de GEE)',
     gee_band: 'Escribe o elige una banda de la colección',
+    stac_collection: 'Escribe: sentinel, landsat, hls, modis, dem… (sensor del catálogo STAC)',
+    stac_asset: 'Escribe o elige una banda: red, nir, scl…',
+    asprs_class: 'Elige una clase: 2 suelo, 6 edificio, 7 ruido…',
+    lidar_model: 'Elige uno de tus modelos entrenados',
+    postgis_conn: 'Elige una conexión registrada',
+    postgis_table: 'Escribe o elige una tabla de la conexión',
+    spatial_db: 'Elige una base registrada',
+    spatial_table: 'Escribe o elige una tabla de la base',
+    any_db: 'Elige una base o una conexión',
+    generated_script: 'Escribe para buscar tus scripts validados',
+    workflow_name: 'Escribe para buscar tus workflows',
   };
 
   function kindOf(spec) {
@@ -458,6 +541,7 @@
   }
 
   function labelOf(name, spec) {
+    if (spec && spec.title && spec.title !== name) return spec.title;          // nombre claro dado por el catalogo
     const d = String((spec && spec.description) || '').split(/[.(\n]/)[0].trim();
     if (d && d.length <= 48) return d.charAt(0).toUpperCase() + d.slice(1);
     return name.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
@@ -473,8 +557,17 @@
     return v === '${workspace.path}' ? 'Carpeta del workspace' : v;
   }
 
+  const toHex = rgb => '#' + rgb.slice(0, 3).map(n => Math.max(0, Math.min(255, Number(n) || 0)).toString(16).padStart(2, '0')).join('');
+  const fromHex = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+
   function editorHtml(kind, spec, v, key) {
     const id = 'wfe-v-' + key.replace(/\W/g, '_');
+    if (spec && spec.color) {                                  // [r, g, b]: selector de color, vacio = el por defecto
+      const set = Array.isArray(v) && v.length >= 3;
+      return `<div class="wfe-f-row"><input type="color" data-color id="${id}" value="${set ? toHex(v) : '#000000'}">
+        <span class="wfe-help">${set ? esc(v.join(', ')) : 'por defecto'}</span>
+        ${set ? '<button class="ghost sm" data-color-clear title="Volver al color por defecto">✕</button>' : ''}</div>`;
+    }
     const d = spec ? spec.default : undefined;
     const def = d !== undefined && d !== null && d !== '' ? 'por defecto: ' + (typeof d === 'string' ? d : JSON.stringify(d)) : '';
     if (key === 'target_workspace') {                          // workspace de destino: lista de los registrados
@@ -484,7 +577,7 @@
     }
     if (spec && spec.lookup && kind === 'string') {            // lista larga (p. ej. colecciones de GEE): buscador
       const txt = v === undefined ? '' : String(v);
-      return `<div class="wfe-combo"><input data-val data-lookup="${esc(spec.lookup)}" id="${id}" value="${esc(txt)}"
+      return `<div class="wfe-combo"><input data-val data-lookup="${esc(spec.lookup)}" data-lookup-from="${esc(spec.lookup_from || '')}" id="${id}" value="${esc(txt)}"
         placeholder="${esc(LOOKUP_HINTS[spec.lookup] || def || 'Escribe para buscar…')}" autocomplete="off">
         <div class="wfe-combo-list" hidden></div></div>`;
     }
@@ -520,7 +613,8 @@
     const body = linked
       ? `<div class="wfe-chip"><span class="material-symbols-outlined">link</span><span>${esc(refLabel(v.trim()))}</span>
           <button data-unlink title="Quitar el enlace">✕</button></div>`
-      : `<div class="wfe-f-row">${editorHtml(kind, spec, v, key)}${linkButtonHtml(spec)}</div>`;
+      : `<div class="wfe-f-row">${editorHtml(kind, spec, v, key)}${spec && spec.file
+          ? `<button class="ghost sm" data-pick-file="${esc(spec.file)}" title="Elegir archivo"><span class="material-symbols-outlined">folder_open</span></button>` : ''}${linkButtonHtml(spec)}</div>`;
     const desc = spec && spec.description && String(spec.description).trim() !== label ? spec.description : '';
     return `<div class="wfe-f" data-p="${esc(key)}" data-kind="${kind}">
       <div class="wfe-f-label"><span>${esc(label)}${required ? '<span class="wfe-req"> *</span>' : ''}${
@@ -630,6 +724,8 @@
   /* ----------------------- entradas de datos de una caja ----------------------- */
   function isDataInput(key, spec, detail) {
     if (detail) return !!detail.input;
+    if (spec && (spec.file || spec.output)) return false;    // salida o archivo puntual: un campo de ruta
+    if (spec && (spec.polygon || spec.input)) return true;   // poligono (bbox) o dato marcado por el catalogo
     const name = key.includes('/') ? key.split('/')[1] : key;
     return DATA_INPUT.test(name) && !['object', 'array', 'boolean', 'integer', 'number'].includes(kindOf(spec));
   }
@@ -663,7 +759,7 @@
     const ups = upstreamOf(nid);
     const mode = S.srcMode[nid + '|' + key] || sourceOf(v) || (ups.length ? 'result' : 'file');
     const tabs = [['file', 'description', 'Archivo'], ['db', 'database', 'Base de datos'],
-      ['result', 'link', 'Resultado'], ['value', 'edit', 'Valor']].map(([m, icon, t]) =>
+      ['result', 'link', 'Resultado'], ['value', 'edit', 'Valor']].filter(([m]) => !spec || !spec.sources || spec.sources.includes(m)).map(([m, icon, t]) =>
       `<button data-src="${m}" class="${m === mode ? 'on' : ''}" title="${esc(t)}"><span class="material-symbols-outlined">${icon}</span>${t}</button>`).join('');
     let body = '';
     const inRef = typeof v === 'string' ? REF_INPUT.exec(v.trim()) : null;
@@ -672,7 +768,7 @@
       const path = inRef ? (inSpec.type !== 'layer' || typeof inSpec.default === 'string' ? (inSpec.default || '') : '')
         : isPathText(v) ? v : '';
       body = `<div class="wfe-f-row"><input data-file value="${esc(path)}" placeholder="Ruta del GeoJSON, SHP, GPKG, TIF…">
-        <button class="ghost sm" data-browse title="Elegir archivo"><span class="material-symbols-outlined">folder_open</span></button></div>
+        <button class="ghost sm" data-browse data-filter="${esc((spec && spec.filter) || '')}" title="Elegir archivo"><span class="material-symbols-outlined">folder_open</span></button></div>
         <div class="wfe-note">Se puede cambiar al ejecutar${inRef ? ` (dato «${esc(inRef[1])}»)` : ''}.</div>`;
     } else if (mode === 'db') {
       const d = inSpec.type === 'layer' && inSpec.default && typeof inSpec.default === 'object' ? inSpec.default : {};
@@ -710,10 +806,14 @@
   const PATHY = /path|file|folder|dir|raster|layer|input|output|gpkg|tif/i;
 
   // Una celda: texto + «usar resultado» (cajas conectadas antes) + explorador si es una ruta.
-  function cellHtml(nid, field, value, pathy) {
+  function cellHtml(nid, field, value, pathy, lookup) {
     const v = value === undefined || value === null ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
     const groups = refGroups(nid);
-    return `<div class="wfe-f-row wfe-cell"><input data-cell="${esc(field)}" value="${esc(v)}" placeholder="${esc(field)}">
+    const input = lookup                              // lista larga (bandas de la coleccion): buscador en la fila
+      ? `<div class="wfe-combo"><input data-cell="${esc(field)}" data-lookup="${esc(lookup)}" value="${esc(v)}"
+          placeholder="${esc(LOOKUP_HINTS[lookup] || 'Escribe para buscar…')}" autocomplete="off"><div class="wfe-combo-list" hidden></div></div>`
+      : `<input data-cell="${esc(field)}" value="${esc(v)}" placeholder="${esc(field)}">`;
+    return `<div class="wfe-f-row wfe-cell">${input}
       ${groups.some(g => g.refs.length) ? `<select data-cell-ref title="Usar el resultado de una caja conectada antes"><option value="">↤</option>${
         optionsHtml(groups)}</select>` : ''}
       ${pathy ? '<button class="ghost sm" data-cell-browse title="Elegir archivo"><span class="material-symbols-outlined">folder_open</span></button>' : ''}</div>`;
@@ -740,7 +840,7 @@
         cellHtml(nid, f, (it || {})[f], PATHY.test(f))).join('')}<button class="ghost sm" data-coll-del title="Quitar">✕</button></div>`).join('');
     } else if (coll.kind === 'plist') {
       rows = (Array.isArray(v) ? v : []).map((it, i) => `<div class="wfe-coll-row" data-i="${i}">${
-        cellHtml(nid, '__value', it, PATHY.test(name))}<button class="ghost sm" data-coll-del title="Quitar">✕</button></div>`).join('');
+        cellHtml(nid, '__value', it, PATHY.test(name), spec && spec.lookup)}<button class="ghost sm" data-coll-del title="Quitar">✕</button></div>`).join('');
     } else {
       const obj = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
       rows = Object.entries(obj).map(([k, val], i) => `<div class="wfe-coll-row" data-i="${i}">
@@ -931,9 +1031,12 @@
     if (!list) return;
     const step = S.nodes[S.selected];
     const seq = (S.lookupSeq = (S.lookupSeq || 0) + 1);
-    const collection = step ? String(getArg(step, 'collection') || '') : '';
+    const from = input.dataset.lookupFrom;               // p. ej. la tabla se busca en la conexion elegida
+    const search = step && !from && !getArg(step, 'collection') ? stacSearchOf(step) : null;   // descargas: su busqueda
+    const collection = !step ? '' : from ? String(getArg(step, from) || '')
+      : String(getArg(step, 'collection') || (search && getArg(search, 'collection')) || '');
     list.hidden = false;
-    list.innerHTML = '<div class="wfe-combo-empty">Buscando… (la primera vez arma el catálogo de GEE, cerca de un minuto)</div>';
+    list.innerHTML = '<div class="wfe-combo-empty">Buscando… (la primera vez arma el catálogo, puede tardar cerca de un minuto)</div>';
     let d;
     try {
       d = await api('/api/wfe/lookup?kind=' + encodeURIComponent(input.dataset.lookup) + '&q=' +
@@ -941,7 +1044,7 @@
     } catch (e) { d = { items: [], message: e.message }; }
     if (seq !== S.lookupSeq || !input.isConnected) return;
     const items = d.items || [];
-    list.innerHTML = items.map(i => `<button data-lookup-pick="${esc(i.id)}"><b>${esc(i.title || i.id)}</b><code>${esc(i.id)}</code>${
+    list.innerHTML = items.map(i => `<button data-lookup-pick="${esc(i.id)}"${i.set ? ` data-lookup-set="${esc(JSON.stringify(i.set))}"` : ''}><b>${esc(i.title || i.id)}</b><code>${esc(i.id)}</code>${
       i.description || i.group ? `<small>${esc([i.group, i.description].filter(Boolean).join(' · '))}</small>` : ''}</button>`).join('')
       || `<div class="wfe-combo-empty">${esc(d.message || 'Sin coincidencias: prueba otra palabra (en inglés suele ir mejor).')}</div>`;
   }
@@ -1083,10 +1186,11 @@
       if (n.startsWith(EXPORT_PREFIX)) { exp.push(fieldHtml(nid, step, n, sp, required)); return; }
       if (isDataInput(n, sp)) { data.push(dataFieldHtml(nid, step, n, sp, required)); return; }
       const kind = kindOf(sp);
+      if (sp.color) { (required ? main : opt).push(fieldHtml(nid, step, n, sp, required)); return; }
       if (kind === 'object' || kind === 'array') {              // listas y objetos: filas; su JSON, en Avanzado
-        const coll = collectionKind(step, n, sp);
+        const coll = collectionKind(step, n, sp);           // con filas no se repite su JSON en Avanzado
         if (coll) (required ? main : opt).push(collectionHtml(nid, step, n, sp, required, coll));
-        tech.push(fieldHtml(nid, step, n, sp, required));
+        else tech.push(fieldHtml(nid, step, n, sp, required));
         return;
       }
       (required ? main : opt).push(fieldHtml(nid, step, n, sp, required));
@@ -1173,6 +1277,18 @@
     if (S.selected === nid) renderProps();
   }
 
+  // Salidas del algoritmo de las cajas anteriores (run_processing...): se piden sus parametros aunque no se hayan
+  // abierto, para nombrar cada salida en los menus de esta caja.
+  async function loadAlgorithmOutputs(nid) {
+    const pending = ancestors(nid).filter(k => {
+      const st = S.nodes[k], meta = st && S.tools[st.tool], dyn = meta && meta.dynamic;
+      return meta && meta.algorithm_outputs && dyn && dyn.describe && st.arguments[dyn.id_arg]
+        && !S.details[st.tool + ':' + st.arguments[dyn.id_arg]];
+    });
+    await Promise.all(pending.map(k => describe(k, true)));
+    return pending.length > 0;
+  }
+
   function layerSummary(d) {
     if (!d || typeof d !== 'object') return String(d ?? '');
     return `${d.source === 'postgis' ? 'PostGIS ' + (d.conn || '') : 'Base ' + (d.db || '')} · ${d.table || '?'}${d.where ? ' · ' + d.where : ''}`;
@@ -1226,7 +1342,11 @@
     $('#wfe-outputs').innerHTML = renderOutputs();
     $('#wfe-problems').innerHTML = renderProblems();
     const nid = S.selected;                          // nombres de EXPORT de las cajas de codigo anteriores
-    if (nid) loadExportKeys(nid).then(changed => { if (changed && S.selected === nid) renderProps(); });
+    if (nid) {
+      Promise.all([loadExportKeys(nid), loadStacBands(nid), loadAlgorithmOutputs(nid)]).then(results => {
+        if (results.some(Boolean) && S.selected === nid) renderProps();
+      });
+    }
   }
 
   function showPane(pane) {
@@ -1375,6 +1495,21 @@
     const field = a && fieldsOf(a)[0];
     const meta = b && S.tools[b.tool];
     if (!field || !meta || b.control || stepRefs(b.arguments).has(a.id)) return;
+    const rule = (meta.link_from || {})[a.tool];
+    if (rule) {                                       // la caja sabe que tomar de esta otra
+      const filled = Object.entries(rule).filter(([k]) => getArg(b, k) === undefined || getArg(b, k) === '');
+      const props = (meta.schema && meta.schema.properties) || {};
+      filled.forEach(([k, f]) => {
+        const copied = f.startsWith('=') ? getArg(a, f.slice(1)) : undefined;     // valor de la caja anterior
+        if (f.startsWith('=') && (copied === undefined || copied === '')) return;
+        const ref = f.startsWith('=') ? copied : '${steps.' + a.id + '.' + f + '}';
+        setArg(b, k, kindOf(props[k]) === 'array' && !Array.isArray(ref) ? [ref] : ref);
+        delete S.srcMode[dst + '|' + k];
+      });
+      if (filled.length) toast(`«${b.id}» toma de ${a.id}: ${filled.map(([k]) => k).join(', ')}`);
+      if (S.selected === dst) renderProps();
+      return;
+    }
     const props = (meta.schema && meta.schema.properties) || {};
     const dyn = meta.dynamic;
     const skip = new Set(dyn ? [dyn.id_arg, dyn.object_arg, dyn.group_arg].filter(Boolean) : []);
@@ -1522,6 +1657,12 @@
         input.value = option.dataset.lookupPick;
         option.closest('.wfe-combo-list').hidden = true;
         input.dispatchEvent(new Event('change', { bubbles: true }));
+        const extra = option.dataset.lookupSet ? JSON.parse(option.dataset.lookupSet) : null;
+        const step = S.nodes[S.selected];
+        if (extra && step) {                            // p. ej. el catalogo STAC donde esta esa coleccion
+          Object.entries(extra).forEach(([k, v]) => setArg(step, k, v));
+          changed(); renderProps();
+        }
         return;
       }
       const pick = e.target.closest('[data-algo-pick]');
@@ -1572,6 +1713,12 @@
         });
         return;
       }
+      const colorBlock = t.closest('[data-color-clear]') && t.closest('[data-p]');
+      if (colorBlock) {                                          // color por defecto: se quita el valor
+        setArg(S.nodes[S.selected], colorBlock.dataset.p, undefined);
+        changed(); renderProps();
+        return;
+      }
       const coll = t.closest('.wfe-coll');
       if (coll && t.closest('[data-coll-add]')) { addCollectionRow(coll); return; }
       if (coll && t.closest('[data-coll-del]')) { t.closest('.wfe-coll-row').remove(); saveCollection(coll, true); return; }
@@ -1584,8 +1731,18 @@
         });
         return;
       }
+      if (t.closest('[data-pick-file]') && block) {           // archivo puntual (modelo, proyecto, CSV...)
+        openFilePicker({ title: 'Elegir archivo', filter: t.closest('[data-pick-file]').dataset.pickFile, multiselect: false })
+          .then(paths => {
+            if (!paths || !paths.length) return;
+            setArg(S.nodes[S.selected], block.dataset.p, String(paths[0]).replace(/\\/g, '/'));
+            changed(); renderProps();
+          });
+        return;
+      }
       if (t.closest('[data-browse]') && block) {
-        openFilePicker({ title: 'Elegir el archivo de entrada', filter: GEO_FILTER, multiselect: false }).then(paths => {
+        const filter = t.closest('[data-browse]').dataset.filter || GEO_FILTER;
+        openFilePicker({ title: 'Elegir el archivo de entrada', filter, multiselect: false }).then(paths => {
           if (!paths || !paths.length) return;
           setDataInput(block, 'path', String(paths[0]).replace(/\\/g, '/'));
           renderProps();
@@ -1681,6 +1838,12 @@
       if (!isChange) return;
       setArg(S.nodes[S.selected], block.dataset.p, t.value || undefined);
       delete S.srcMode[S.selected + '|' + block.dataset.p];
+      changed(); renderProps();
+      return;
+    }
+    if (block && block.dataset.p && t.matches('[data-color]')) {
+      if (!isChange) return;
+      setArg(S.nodes[S.selected], block.dataset.p, fromHex(t.value));
       changed(); renderProps();
       return;
     }
@@ -2234,8 +2397,9 @@
   /* -------- el editor y el LLM comparten la receta abierta; el archivo se vigila -------- */
   // Publica lo abierto (con cambios sin guardar) para que el LLM lo edite en vivo (workflow_canvas).
   async function publishEditor(force) {
+    if (!S.ed) return;
+    // Un lienzo nuevo, aun sin nombre, tambien esta abierto: el LLM puede armar ahi una receta en vivo.
     const name = S.current || $('#wfe-name').value.trim();
-    if (!name || !S.ed) return;
     const recipe = buildRecipe();
     const key = JSON.stringify([name, S.dirty, recipe]);
     if (!force && key === S.published && Date.now() - (S.publishedAt || 0) < 10000) return;

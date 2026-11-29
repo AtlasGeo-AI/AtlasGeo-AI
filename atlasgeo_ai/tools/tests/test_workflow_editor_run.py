@@ -50,6 +50,23 @@ def test_parametros_dinamicos_normalizados():
         {"name": "OUTPUT_RASTER", "type": "ENVIRASTER", "direction": "OUTPUT", "required": True}]})
     assert envi[0]["required"] and envi[1]["type"] == "integer" and envi[1]["default"] == 5
     assert envi[2]["choices"] == ["a", "b"] and envi[3]["output"] and not envi[3]["required"]
+    assert envi[3]["ref"] == "outputs.output_raster.path" and "ref" not in envi[0]
+
+
+def test_la_salida_de_envi_se_encuentra_en_el_resultado_del_servidor():
+    from atlasgeo_ai.builtin_mcps.envi.idl import results
+
+    outputs, _, _ = results.parse_lines(["OUT\tOUTPUT_RASTER\tC:/o/toa.dat\t10x10x7", "OUT\tN_CLASSES\t5", "DONE"])
+    res = {"outputs": outputs}
+
+    def walk(ref):
+        value = res
+        for part in ref.split("."):
+            value = value[int(part)] if isinstance(value, list) else value[part]
+        return value
+
+    assert walk(workflow_catalog.envi_output_ref("OUTPUT_RASTER", "ENVIRaster")) == "C:/o/toa.dat"
+    assert walk(workflow_catalog.envi_output_ref("N_CLASSES", "UInt")) == 5
     rust = workflow_catalog.normalize_details("rustgis_run_tool", {"params": [
         {"name": "input", "kind": "RasterLayer", "required": True, "default": "", "help": "Raster"},
         {"name": "number_zones", "kind": "Number", "required": False, "default": ""},

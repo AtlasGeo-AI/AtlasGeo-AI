@@ -213,7 +213,7 @@ def test_idl_del_modelo_de_envi(tmp_path):
                                      False)
     text = "\n".join(body)
     assert body[0] == "t1 = ENVITask('ISODATAClassification')"
-    assert "t1.NUMBER_OF_CLASSES = 5L" in text and "t1.INPUT_RASTER = e.OpenRaster(" in text
+    assert "t1.NUMBER_OF_CLASSES = 5L" in text and "t1.INPUT_RASTER = (e.OpenRaster(" in text
     assert "t2.INPUT_RASTER = t1.OUTPUT_RASTER" in text                     # la salida pasa a la siguiente tarea
     assert text.index("t1.Execute") < text.index("t2.INPUT_RASTER")
     assert finals == [str(tmp_path / "out" / "clasif_task_2_raster.dat")]   # solo la tarea final guarda en disco

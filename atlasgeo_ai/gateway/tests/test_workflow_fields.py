@@ -89,3 +89,166 @@ def test_paso_sin_ningun_elemento_hecho_falla():
     assert rr.item_errors({"loaded": ["a"], "errors": [{"error": "b"}]}) is None      # parcial: queda hecho con aviso
     assert rr.item_errors({"errors": ["x"]}) is None                                  # tool sin lista de hechos
     assert rr.item_errors({"loaded": []}) is None
+
+
+def test_bbox_acepta_el_poligono_del_usuario(tmp_path):
+    import zipfile
+
+    import geopandas as gpd
+    import pytest
+    from shapely.geometry import box
+
+    from atlasgeo_ai.tools import recipe_data
+
+    gdf = gpd.GeoDataFrame({"n": ["a"]}, geometry=[box(370000, 8820000, 380000, 8830000)], crs="EPSG:32718")
+    gpkg = tmp_path / "aoi.gpkg"
+    gdf.to_file(gpkg, layer="distrito")
+    bb = recipe_data.polygon_bbox(str(gpkg))
+    assert -77 < bb[0] < bb[2] < -76 and -11 < bb[1] < bb[3] < -10                   # reproyectado a lon/lat
+    assert recipe_data.polygon_bbox(f"{gpkg}/distrito") == bb                          # capa dentro de la base
+    kml = tmp_path / "doc.kml"
+    gdf.to_crs(4326).to_file(kml, driver="KML")
+    kmz = tmp_path / "aoi.kmz"
+    with zipfile.ZipFile(kmz, "w") as zf:
+        zf.write(kml, "doc.kml")
+    assert recipe_data.polygon_bbox(str(kmz)) == pytest.approx(bb, abs=1e-5)
+    out = recipe_data.polygon_bboxes({"bbox": str(gpkg), "bbox_crs": "EPSG:32718", "date_start": "x"})
+    assert out["bbox"] == bb and out["bbox_crs"] == "EPSG:4326" and out["date_start"] == "x"
+    assert recipe_data.polygon_bboxes({"bbox": [1, 2, 3, 4]}) == {"bbox": [1, 2, 3, 4]}     # escrito a mano: igual
+    with pytest.raises(recipe_data.DataError):
+        recipe_data.polygon_bbox(str(tmp_path / "no_existe.shp"))
+
+
+def test_campos_de_stac_en_el_editor(monkeypatch):
+    from atlasgeo_ai.gateway import workflow_fields as wf
+    from atlasgeo_ai.tools import stac_collections
+
+    assert wf.field_ui("search_stac", "bbox", {"type": "array"})["polygon"]
+    assert wf.field_ui("search_stac", "assets", {"type": "array"})["title"] == "Bandas que vas a usar"
+    assert wf.field_ui("search_stac", "stac_url", {"type": "string"})["ui"] == "hidden"     # lo fija la coleccion
+    cols = [{"id": "sentinel-2-l2a", "title": "Sentinel-2 Level-2A", "catalog": "earth-search",
+             "catalog_label": "earth-search (AWS)", "description": ""},
+            {"id": "hls2-s30", "title": "HLS Sentinel-2", "catalog": "planetary-computer",
+             "catalog_label": "Planetary Computer", "description": ""},
+            {"id": "sentinel-5p-l2", "title": "Sentinel-5P NO2", "catalog": "planetary-computer",
+             "catalog_label": "Planetary Computer", "description": ""}]
+    monkeypatch.setattr(stac_collections, "collections", lambda: (cols, ""))
+    items = workflow_catalog.lookup(workflow_catalog.LOOKUP_STAC, "sentinel 2")["items"]
+    assert items[0]["id"] == "sentinel-2-l2a" and items[0]["set"] == {"stac_url": "earth-search"}
+    assert next(i for i in items if i["id"] == "hls2-s30")["set"] == {"stac_url": "planetary-computer"}
+    assert "Escribe" in workflow_catalog.lookup(workflow_catalog.LOOKUP_STAC, "")["message"]
+    cols += [{"id": "landsat-c2-l2", "title": "Landsat Collection 2 Level-2", "catalog": c, "catalog_label": c,
+              "description": ""} for c in ("earth-search", "planetary-computer")]
+    landsat = workflow_catalog.lookup(workflow_catalog.LOOKUP_STAC, "landsat")["items"]
+    assert [i["set"]["stac_url"] for i in landsat] == ["planetary-computer", "earth-search"]   # la gratuita primero
+    assert "pago" in landsat[1]["description"]
+
+
+def test_cajas_de_remote_sensing_faciles_de_llenar(monkeypatch):
+    from types import SimpleNamespace
+
+    from atlasgeo_ai.tools import stac_collections
+
+    assert wf.field_ui("download_assets", "bbox_crs", {"type": "string"})["ui"] == "hidden"
+    assert wf.field_ui("clip_raster", "output_path", {"type": "string"})["suggest"].endswith("/outputs/{id}.tif")
+    scl = wf.field_ui("apply_cloud_mask", "scl_path", {"type": "string"})
+    assert scl["input"] and scl["title"] == "Capa de calidad"
+    assert wf.field_ui("download_scene", "max_gb", {"type": "number"})["ui"] == "advanced"
+    props = {"assets": {"type": "object"}, "output_dir": {"type": "string"}}
+    router = SimpleNamespace(routes={"download_assets": "remote_sensing"},
+                             _schemas={"download_assets": SimpleNamespace(name="download_assets", description="",
+                                                                          inputSchema={"type": "object", "properties": props})})
+    entry = workflow_catalog.catalog(router)["servers"][0]["tools"][0]
+    assert entry["link_from"] == {"search_stac": {"assets": "items.0.assets"}}        # al unir, toma las bandas
+    assert entry["band_outputs"] == "assets.{band}.output_path"                     # una ruta por banda en los menus
+    assert stac_collections._is_band("red", {"roles": ["data"]})
+    assert not stac_collections._is_band("thumbnail", {"roles": ["thumbnail"]})
+    assert not stac_collections._is_band("red-jp2", {"roles": ["data"]})                  # copia en otro formato
+    monkeypatch.setattr(stac_collections, "assets", lambda c: [{"name": "red", "title": "Red"}, {"name": "scl", "title": "SCL"}])
+    got = workflow_catalog.lookup(workflow_catalog.LOOKUP_STAC_ASSET, "sc", "sentinel-2-l2a")["items"]
+    assert [i["id"] for i in got] == ["scl"]
+    assert "colección" in workflow_catalog.lookup(workflow_catalog.LOOKUP_STAC_ASSET, "", "")["message"]
+
+
+def test_cajas_de_qgis_faciles_de_llenar(monkeypatch):
+    from atlasgeo_ai.gateway import postgis
+
+    capa = wf.field_ui("set_raster_style", "layer_id", {"type": "string"})
+    assert capa["title"] == "Capa"
+    assert wf.LINK_FROM["set_raster_style"]["run_processing"] == {"layer_id": "loaded_layers.0.layer_id"}
+    assert wf.LINK_FROM["zoom_to_layer"]["load_layers"] == {"layer_id": "loaded.0.layer_id"}
+    assert "Viridis" in wf.field_ui("set_raster_style", "color_ramp", {"type": "string"})["enum"]
+    assert "A3" in wf.field_ui("export_qgis_layout", "paper", {"type": "string"})["enum"]
+    assert wf.field_ui("export_map_image", "path", {"type": "string"})["suggest"].endswith(".png")
+    assert wf.field_ui("load_layer_from_path", "path", {"type": "string"})["input"]
+    tabla = wf.field_ui("load_postgis_layer", "table", {"type": "string"})
+    assert tabla["lookup"] == "postgis_table" and tabla["lookup_from"] == "connection"
+    assert wf.ALGORITHM_OUTPUTS["run_processing"] == "output.{name}"
+    monkeypatch.setattr(postgis, "registered_conns", lambda: {"prueba12": {}, "atlasgeo_test": {}})
+    got = workflow_catalog.lookup(workflow_catalog.LOOKUP_POSTGIS_CONN, "prueba")["items"]
+    assert [i["id"] for i in got] == ["prueba12"]
+
+
+def test_cajas_de_arcgis_faciles_de_llenar():
+    assert wf.field_ui("clip_features", "clip_path", {"type": "string"})["input"]
+    assert wf.field_ui("buffer_features", "out_path", {"type": "string"})["suggest"] == "${workspace.path}/outputs/arcgis.gpkg/{id}"
+    assert wf.field_ui("project_features", "out_coor_system", {"type": "string"})["suggest"] == "${workspace.epsg}"
+    assert wf.field_ui("set_layer_symbology", "fill_color", {"type": "array"})["color"]
+    assert "POINT" in wf.field_ui("create_feature_class", "geometry_type", {"type": "string"})["enum"]
+    assert wf.LINK_FROM["load_layers_in_arcgis"]["buffer_features"] == {"data_paths": "result.output_0"}
+    assert wf.LINK_FROM["add_map_surround"]["create_arcgis_layout"] == {"layout_name": "=layout_name"}   # se copia
+    assert wf.LINK_FROM["export_layout"]["save_arcgis_project"] == {"project_path": "=project_path"}
+    assert wf.field_ui("run_arcpy_tool", "path_params", {"type": "array"})["ui"] == "advanced"
+
+
+def test_cajas_de_lidar_faciles_de_llenar(tmp_path, monkeypatch):
+    import laspy
+    import numpy as np
+    import geopandas as gpd
+    from pyproj import CRS
+    from shapely.geometry import box
+
+    from atlasgeo_ai.tools import recipe_data
+
+    assert wf.field_ui("classify_ground", "output_path", {"type": "string"})["suggest"].endswith(".laz")
+    assert wf.field_ui("generate_dem", "output_path", {"type": "string"})["suggest"].endswith(".tif")
+    assert wf.field_ui("classify_ground", "pdal_slope", {"type": "number"})["ui"] == "advanced"
+    assert wf.field_ui("filter_points", "keep_classifications", {"type": "array"})["lookup"] == "asprs_class"
+    suelo = workflow_catalog.lookup(workflow_catalog.LOOKUP_ASPRS, "suelo")["items"]
+    assert [i["id"] for i in suelo] == ["2"]
+    # clip_points: el rectangulo va en el CRS de la nube (UTM), no en lon/lat
+    header = laspy.LasHeader(point_format=3, version="1.4")
+    header.add_crs(CRS.from_epsg(32718))
+    las = laspy.LasData(header)
+    las.x, las.y, las.z = np.array([375000.0]), np.array([8825000.0]), np.array([10.0])
+    cloud = tmp_path / "nube.las"
+    las.write(cloud)
+    aoi = tmp_path / "aoi.gpkg"
+    gpd.GeoDataFrame(geometry=[box(-76.2, -10.7, -76.1, -10.6)], crs="EPSG:4326").to_file(aoi)
+    out = recipe_data.polygon_bboxes({"input_path": str(cloud), "bbox": str(aoi)}, "clip_points")
+    assert 300000 < out["bbox"][0] < 500000 and 8_700_000 < out["bbox"][1] < 9_000_000     # metros UTM
+    assert -77 < recipe_data.polygon_bboxes({"bbox": str(aoi)}, "search_stac")["bbox"][0] < -76    # el resto: lon/lat
+
+
+def test_resto_de_servidores_faciles_de_llenar():
+    assert wf.field_ui("gee_search", "bbox", {"type": "array"})["ui"] == "hidden"          # region ya es el poligono
+    assert wf.LINK_FROM["gee_download_export"]["gee_run_code"] == {"task_id": "export.task_id"}
+    assert wf.field_ui("spatial_db_query", "db", {"type": "string"})["lookup"] == "spatial_db"
+    assert wf.field_ui("spatial_db_extent", "table", {"type": "string"})["lookup_from"] == "db"
+    assert wf.LINK_FROM["db_migrate"]["db_create"] == {"source": "db"}
+    assert wf.field_ui("db_migrate", "install_postgis", {"type": "boolean"})["ui"] == "advanced"
+    assert wf.field_ui("run_generated_script", "script_id", {"type": "string"})["lookup"] == "generated_script"
+    assert wf.LINK_FROM["metashape_run_stage"]["metashape_create_project"] == {"project": "=path"}
+    assert wf.LINK_FROM["download_outputs"]["start_reconstruction"] == {"task_id": "task_id"}
+    assert wf.ALGORITHM_OUTPUTS["run_envi_task"] == "outputs.{name}"
+    assert wf.LINK_FROM["rustgis_read_features"]["rustgis_run_tool"] == {"layer": "layersAdded.0"}
+
+
+def test_salidas_y_archivos_puntuales_no_son_datos_de_capa():
+    assert wf.field_ui("save_project", "path", {"type": "string"})["output"]                 # se escribe, no se elige
+    assert wf.field_ui("export_map_image", "path", {"type": "string"})["output"]             # toda salida propuesta
+    modelo = wf.field_ui("qgis_run_model", "model_path", {"type": "string"})
+    assert modelo["file"].startswith("Modelo de QGIS|*.model3") and "input" not in modelo
+    assert "*.aprx" in wf.field_ui("export_layout", "project_path", {"type": "string"})["file"]
+    nube = wf.field_ui("classify_ground", "input_path", {"type": "string"})
+    assert "db" not in nube["sources"] and "*.laz" in nube["filter"]                        # sin "Base de datos"

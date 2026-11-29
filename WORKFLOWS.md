@@ -108,10 +108,34 @@ entrada de datos de la segunda caja toma sola el resultado principal de la prime
    se reproyectan solas a `outputs/_crs/` antes de ejecutarla.
 5. **Obligatorios**, luego **Opcionales** (plegados) y **Avanzado**.
 
+**Área como rectángulo (`bbox`):** en las cajas que piden un rectángulo (`search_stac`, `download_assets`,
+`clip_raster`...) cargas tu **polígono** como cualquier dato de entrada: un archivo (shp, kml, kmz, gpkg, geojson), una
+base (una `.gdb` o un `.gpkg` registrados) o el resultado de otra caja. Al ejecutar, la receta calcula su rectángulo en
+longitud/latitud; también puedes escribir los 4 números. En `search_stac` la **colección** tiene buscador (sentinel,
+landsat, hls, modis, dem...) y, al elegirla, la caja fija sola el catálogo donde está (earth-search o Planetary
+Computer).
+
 **Nada se escribe en JSON:** las listas (las capas de `load_layers`, `export_layers_to_gpkg`) se arman con
 **＋ Agregar**, y los parámetros libres (los de un comando de RustGIS o de arcpy) con filas **nombre / valor**. Los
 campos con opciones fijas son listas, y los de Earth Engine (colección, imagen, banda) tienen buscador. Lo que maneja la
 receta sola (workspace, confirmaciones) no se muestra.
+
+### Lo que cada caja hace sola
+
+- **Listas en vez de escribir:** colecciones y bandas de los catálogos STAC y de Earth Engine, bases y tablas
+  registradas, conexiones PostGIS, clases ASPRS, modelos LiDAR entrenados, scripts validados, workflows, rampas de color,
+  formatos y tipos de geometría.
+- **Salidas propuestas:** al crear la caja, su salida ya apunta al workspace (`outputs/<caja>.tif`, `.laz`, `.pdf`...;
+  en ArcGIS, `outputs/arcgis.gpkg/<caja>`) y el CRS al del workspace. Puedes cambiarlas.
+- **Enlace al unir:** cada caja sabe qué tomar de la anterior. Por ejemplo, `download_assets` toma las bandas de
+  `search_stac`; las cajas de capa de QGIS, la capa que cargó o creó la anterior; las de Metashape, su proyecto `.psx`;
+  las del layout de ArcGIS, el nombre del layout; `gee_download_export`, la tarea exportada a Drive.
+- **Resultados con nombre propio:** el menú ofrece cada salida por su nombre: las bandas de una descarga
+  (`assets.qa_pixel.output_path`), las salidas del algoritmo elegido en `run_processing` o `run_envi_task`
+  (`output.OUTPUT_RASTER`) y los archivos de `EXPORT`.
+- **Colores** con selector, en vez de `[r, g, b]`.
+- **Lo que no aporta**, como el catálogo STAC (`stac_url`), que lo fija la colección, o el `bbox` repetido de Earth
+  Engine, no se muestra; las opciones poco usadas van a **Avanzado**.
 
 ### Elegir el resultado de otra caja
 

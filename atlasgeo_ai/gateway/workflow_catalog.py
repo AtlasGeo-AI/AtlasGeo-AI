@@ -26,7 +26,7 @@ from typing import Any
 
 from atlasgeo_ai.gateway import workflow_fields
 from atlasgeo_ai.tools.recipe_data import CRS_ARGS
-from atlasgeo_ai.tools.recipes import CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
+from atlasgeo_ai.tools.recipes import BAND_FILTER_KEY, BAND_FILTER_TOOLS, CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
 
 # Herramientas que ejecutan un algoritmo/tarea/comando de su programa: argumento con su nombre (`id_arg`, en arcpy
@@ -74,6 +74,20 @@ _QGIS_OUTPUTS = {"sink", "vectordestination", "rasterdestination", "filedestinat
 
 # Campos de GEE que se eligen de una lista: fija (`enum`) o buscada en el catalogo publico (`lookup`, ver lookup()).
 LOOKUP_COLLECTION, LOOKUP_SOURCE, LOOKUP_BAND, LOOKUP_RECIPE = "gee_collection", "gee_source", "gee_band", "gee_recipe"
+LOOKUP_STAC, LOOKUP_STAC_ASSET = "stac_collection", "stac_asset"
+LOOKUP_POSTGIS_CONN, LOOKUP_POSTGIS_TABLE = "postgis_conn", "postgis_table"
+LOOKUP_ASPRS, LOOKUP_LIDAR_MODEL = "asprs_class", "lidar_model"
+LOOKUP_SPATIAL_DB, LOOKUP_SPATIAL_TABLE, LOOKUP_ANY_DB = "spatial_db", "spatial_table", "any_db"
+LOOKUP_SCRIPT, LOOKUP_WORKFLOW = "generated_script", "workflow_name"
+# Clases ASPRS de una nube LAS (estandar LAS 1.4).
+ASPRS_CLASSES = {1: "Sin clasificar", 2: "Suelo", 3: "Vegetación baja", 4: "Vegetación media", 5: "Vegetación alta",
+                 6: "Edificio", 7: "Ruido bajo", 9: "Agua", 10: "Ferrocarril", 11: "Carretera", 13: "Cable (guarda)",
+                 14: "Cable (conductor)", 15: "Torre", 17: "Puente", 18: "Ruido alto"}
+LIDAR_MODEL_EXT = (".joblib", ".pkl", ".onnx")       # el .meta.json acompana al modelo, no es otro
+# Cajas de catalogos STAC: la coleccion se busca por nombre y fija sola el catalogo (`stac_url`); sus bandas, de la
+# lista que publica esa coleccion.
+_STAC_HINTS = {tool: {"collection": {"lookup": LOOKUP_STAC}, "assets": {"lookup": LOOKUP_STAC_ASSET}}
+               for tool in ("search_stac", "download_scene")}
 LOOKUP_LIMIT = 30
 
 
@@ -177,8 +191,59 @@ def export_keys(code: str = "", code_file: str = "", script_id: str = "") -> dic
 def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
     """Opciones de un campo con buscador: colecciones o imagenes/tablas del catalogo de GEE, o las bandas de una
     coleccion. Usa el catalogo publico local (sin sesion de Google). {items: [{id, title, description, group}]}."""
-    from atlasgeo_ai.tools import gee_catalog, gee_recipes
+    from atlasgeo_ai.tools import gee_catalog, gee_recipes, stac_collections
 
+    if kind == LOOKUP_STAC:
+        return stac_collections.lookup(query)
+    if kind == LOOKUP_STAC_ASSET:
+        return stac_collections.asset_lookup(collection, query)
+    if kind == LOOKUP_ASPRS:
+        words = str(query or "").lower().split()
+        return {"items": [{"id": str(code), "title": f"{code} · {name}", "description": "", "group": ""}
+                          for code, name in ASPRS_CLASSES.items()
+                          if all(w in f"{code} {name}".lower() for w in words)]}
+    if kind == LOOKUP_LIDAR_MODEL:                    # modelos que el usuario entreno (train_lidar_model)
+        from atlasgeo_ai.paths import lidar_models_dir
+
+        folder = lidar_models_dir()
+        names = sorted({p.stem for p in folder.iterdir() if p.suffix.lower() in LIDAR_MODEL_EXT}) if folder.is_dir() else []
+        names = [n for n in names if all(w in n.lower() for w in str(query or "").lower().split())]
+        return {"items": [{"id": n, "title": n, "description": "", "group": ""} for n in names[:LOOKUP_LIMIT]],
+                **({} if names else {"message": "Aún no tienes modelos entrenados (train_lidar_model)."})}
+    words = str(query or "").lower().split()
+
+    def match(*texts: Any) -> bool:
+        return all(w in " ".join(str(t) for t in texts).lower() for w in words)
+
+    if kind in (LOOKUP_SPATIAL_DB, LOOKUP_ANY_DB):    # bases registradas (y, en any_db, las conexiones PostGIS)
+        from atlasgeo_ai.gateway import postgis, spatial
+
+        rows = [{"id": n, "title": n, "description": str(e.get("path") or ""), "group": "Base local"}
+                for n, e in sorted(spatial.registered_dbs().items()) if match(n, e.get("path"))]
+        if kind == LOOKUP_ANY_DB:
+            rows += [{"id": n, "title": n, "description": "", "group": "PostGIS / Supabase"}
+                     for n in sorted(postgis.registered_conns()) if match(n)]
+        return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay bases registradas."})}
+    if kind == LOOKUP_SCRIPT:                         # scripts validados del cerebro (run_generated_script)
+        from atlasgeo_ai.tools import knowledge
+
+        rows = [{"id": sid, "title": sid, "description": str(meta.get("descripcion") or "")[:120],
+                 "group": str(meta.get("server") or "")}
+                for sid, meta in sorted(knowledge.list_scripts().items()) if match(sid, meta.get("descripcion"))]
+        return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay scripts validados."})}
+    if kind == LOOKUP_WORKFLOW:                       # workflows registrados (workflow_run)
+        from atlasgeo_ai.tools import workflows
+
+        rows = [{"id": w["nombre"], "title": w["nombre"], "description": str(w.get("path") or ""),
+                 "group": str(w.get("software") or "")} for w in workflows.listing(texto=query)]
+        return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay workflows registrados."})}
+    if kind == LOOKUP_POSTGIS_CONN:                   # conexiones registradas por el usuario (sin credenciales)
+        from atlasgeo_ai.gateway import postgis
+
+        words = str(query or "").lower().split()
+        names = [n for n in sorted(postgis.registered_conns()) if all(w in n.lower() for w in words)]
+        return {"items": [{"id": n, "title": n, "description": "", "group": ""} for n in names[:LOOKUP_LIMIT]],
+                **({} if names else {"message": "No hay conexiones PostGIS registradas (WebUI > Bases de datos)."})}
     if kind == LOOKUP_RECIPE:                    # scripts guardados en AtlasGeo y recetas de fabrica
         return {"items": [{"id": r["name"], "title": r["name"], "description": r.get("description") or "",
                            "group": "Receta de fabrica" if r["origin"] == "factory" else "Mi script"}
@@ -207,6 +272,17 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
                        "group": c.get("type") or ""} for c in found[:LOOKUP_LIMIT]]}
 
 
+def _with_band_filter(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """`download_assets` recibe todas las bandas de la escena: el editor ofrece elegir cuales bajar (`bands`)."""
+    if name not in BAND_FILTER_TOOLS:
+        return schema
+    props = {**(schema.get("properties") or {}), BAND_FILTER_KEY: {
+        "type": "array", "items": {"type": "string"}, "lookup": LOOKUP_STAC_ASSET, "title": "Bandas a descargar",
+        "description": "Las bandas de la escena que bajas (red, nir, scl...). Vacío = todas las que llegan de la búsqueda.",
+    }}
+    return {**schema, "properties": props}
+
+
 def _with_code_file(name: str, schema: dict[str, Any]) -> dict[str, Any]:
     """Las cajas de codigo aceptan tambien el script de un archivo (`code_file`), que se lee al ejecutar."""
     if name not in CODE_TOOLS:
@@ -223,7 +299,7 @@ def catalog(router: Any) -> dict[str, Any]:
     schemas = getattr(router, "_schemas", {})
     routes = getattr(router, "routes", {})
     servers: dict[str, list[dict[str, Any]]] = {}
-    hints = _gee_field_hints()
+    hints = {**_gee_field_hints(), **_STAC_HINTS}
     # TODAS las tools del gateway, salvo las que una receta no admite (codigo libre, borrado, cambio de workspace).
     for name in sorted(routes):
         if name in FORBIDDEN_TOOLS:
@@ -235,13 +311,18 @@ def catalog(router: Any) -> dict[str, Any]:
             "name": name,
             "description": " ".join(((tool.description if tool is not None else "") or "").split())[:600],
             "schema": workflow_fields.with_field_ui(
-                name, _with_code_file(name, (tool.inputSchema if tool is not None else None)
-                                      or {"type": "object", "properties": {}}), hints.get(name)),
+                name, _with_band_filter(name, _with_code_file(name, (tool.inputSchema if tool is not None else None)
+                                                              or {"type": "object", "properties": {}})),
+                hints.get(name)),
             "fields": meta["fields"],
             "job": meta["job"],
             **({"dynamic": dynamic_of(name)} if name in ALGORITHM_ARGS else {}),
             **({"crs_arg": CRS_ARGS[name][0]} if name in CRS_ARGS else {}),
             **({"list_items": LIST_ITEMS[name]} if name in LIST_ITEMS else {}),
+            **({"link_from": workflow_fields.LINK_FROM[name]} if name in workflow_fields.LINK_FROM else {}),
+            **({"band_outputs": workflow_fields.BAND_OUTPUTS[name]} if name in workflow_fields.BAND_OUTPUTS else {}),
+            **({"algorithm_outputs": workflow_fields.ALGORITHM_OUTPUTS[name]}
+               if name in workflow_fields.ALGORITHM_OUTPUTS else {}),
             "palette": in_palette(name),
         })
     return {"servers": [{"server": s, "tools": servers[s]} for s in sorted(servers)],
@@ -276,6 +357,16 @@ def algorithm_problems(recipe: dict[str, Any]) -> list[str]:
                 problems.append(f"paso {n} ({step.get('id')}): '{key}' debe ser el nombre fijo del algoritmo o "
                                 "comando (eligelo de la lista), no un valor vacio ni el resultado de otro paso.")
     return problems
+
+
+def envi_output_ref(name: str, envi_type: str) -> str:
+    """Campo del resultado de run_envi_task con una salida: el servidor la publica en minusculas y cada raster como
+    {path, size_cols_rows_bands} (un arreglo de rasters, como lista); vectores, textos y numeros van tal cual."""
+    t = envi_type.lower()
+    ref = f"outputs.{name.lower()}"
+    if t == "envirasterarray":
+        return f"{ref}.0.path"
+    return f"{ref}.path" if t == "enviraster" else ref
 
 
 def _type_from(text: str) -> str:
@@ -367,6 +458,8 @@ def normalize_details(tool: str, payload: dict[str, Any], ident: str = "") -> li
                     "output": not is_input,
                     "input": is_input and any(k in ptype.lower() for k in ("raster", "vector", "roi", "pointcloud", "uri")),
                     "crs": "coordsys" in ptype.lower() or "spatialref" in ptype.lower()}
+            if not is_input:
+                item["ref"] = envi_output_ref(str(p.get("name") or ""), ptype)
             if "default" in p:
                 item["default"] = p["default"]
             if isinstance(p.get("choice_list"), list):

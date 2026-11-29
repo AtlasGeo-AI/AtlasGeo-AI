@@ -655,7 +655,9 @@ async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: 
             return
         args = recipes.resolve(step.get("arguments") or {}, context)
         args = recipes.inline_code_file(step["tool"], args)    # el script del archivo, en su version actual
-    except (recipes.RecipeError, recipes.ResolveError, OSError) as exc:
+        args = recipes.filter_bands(step["tool"], args)        # solo las bandas elegidas en la caja
+        args = await asyncio.to_thread(recipe_data.polygon_bboxes, args, step["tool"])   # poligono -> bbox
+    except (recipes.RecipeError, recipes.ResolveError, recipe_data.DataError, OSError) as exc:
         raise _StepFailed(n, sid, str(exc)) from exc
     job.save(stage=label)
     job.step(n, status="running", started_at=time.strftime("%Y-%m-%dT%H:%M:%S"))

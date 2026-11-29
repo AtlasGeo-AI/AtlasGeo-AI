@@ -256,6 +256,36 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
     local: no necesita el gateway ni la sesion de Google. La primera busqueda arma el indice (cerca de un minuto)."""
     from atlasgeo_ai.gateway import workflow_catalog
 
+    if kind == workflow_catalog.LOOKUP_SPATIAL_TABLE:     # capas de la base local elegida en la caja
+        if not collection.strip():
+            return JSONResponse({"items": [], "message": "Elige primero la base."})
+        from atlasgeo_ai.gateway import spatial
+
+        try:
+            import pyogrio
+
+            path = await asyncio.to_thread(spatial.resolve_db_path, collection.strip())
+            names = [str(row[0]) for row in await asyncio.to_thread(pyogrio.list_layers, path)]
+        except Exception as exc:  # noqa: BLE001 - base ilegible: se explica en la lista
+            return JSONResponse({"items": [], "message": f"No pude leer la base: {exc}"})
+        words = q.lower().split()
+        names = [n for n in names if all(w in n.lower() for w in words)]
+        return JSONResponse({"items": [{"id": n, "title": n, "description": "", "group": ""}
+                                       for n in names[:workflow_catalog.LOOKUP_LIMIT]]})
+    if kind == workflow_catalog.LOOKUP_POSTGIS_TABLE:     # tablas con geometria de la conexion elegida en la caja
+        from atlasgeo_ai.gateway import postgis
+
+        if not collection.strip():
+            return JSONResponse({"items": [], "message": "Elige primero la conexión."})
+        try:
+            rows = await postgis.list_layers(collection.strip())
+        except Exception as exc:  # noqa: BLE001 - conexion caida: se explica en la lista
+            return JSONResponse({"items": [], "message": f"No pude leer las tablas: {exc}"})
+        words = q.lower().split()
+        rows = [r for r in rows if all(w in str(r["table"]).lower() for w in words)]
+        return JSONResponse({"items": [{"id": r["table"], "title": r["table"], "group": "",
+                                        "description": f"{r.get('type') or ''} {r.get('srid') or ''}".strip()}
+                                       for r in rows[:workflow_catalog.LOOKUP_LIMIT]]})
     try:
         return JSONResponse(await asyncio.to_thread(workflow_catalog.lookup, kind, q, collection))
     except OSError as exc:

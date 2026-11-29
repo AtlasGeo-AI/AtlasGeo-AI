@@ -23,10 +23,10 @@ def _t(server: str, *fields: str, job: bool = False) -> dict[str, Any]:
 
 PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     # QGIS
-    "run_processing": _t("qgis", "output.OUTPUT", "algorithm", "loaded_layers"),
+    "run_processing": _t("qgis", "output.OUTPUT", "loaded_layers.0.layer_id", "algorithm", "loaded_layers"),
     "qgis_run_model": _t("qgis", "output", "modelo", "loaded_layers"),
     "load_layer_from_path": _t("qgis", "layer_id", "name", "status"),
-    "load_layers": _t("qgis", "loaded", "errors"),
+    "load_layers": _t("qgis", "loaded.0.layer_id", "loaded", "errors"),
     "load_postgis_layer": _t("qgis", "layer_id", "name", "features", "crs"),
     "get_raster_info": _t("qgis", "name", "width", "height", "bands", "crs", "pixel", "extent", "band_stats"),
     "get_layer_features": _t("qgis", "features", "fields", "total_features", "returned", "layer_id"),
@@ -60,7 +60,7 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "add_map_grid": _t("arcgispro", *_STATUS),
     "save_arcgis_project": _t("arcgispro", *_STATUS),
     # ENVI
-    "run_envi_task": _t("envi", "outputs.OUTPUT_RASTER", "outputs", "status", "task_name", "elapsed_s"),
+    "run_envi_task": _t("envi", "outputs.output_raster.path", "outputs", "status", "task_name", "elapsed_s"),
     "envi_run_model": _t("envi", "outputs", "salidas", "status", "elapsed_s"),
     "prepare_landsat_for_envi": _t("envi", "mtl_path", "changed", "status"),
     "envi_display": _t("envi", "shown", "status"),
@@ -93,7 +93,7 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "gee_validate_output": _t("gee", "ok", "issues", "valid_pct", "valid_pct_inside_aoi", "stats", "features",
                               "invalid_geometries", "outside_aoi_pct"),
     # Remote sensing (STAC)
-    "search_stac": _t("remote_sensing", "items.0.id", "items.0.assets", "items"),
+    "search_stac": _t("remote_sensing", "items.0.id", "items.0.assets", "items.0.collection", "items"),
     "download_scene": _t("remote_sensing", "bands", "output_dir", "mtl_path", "downloaded", "total_mb", "item_id"),
     "download_assets": _t("remote_sensing", "assets", "output_dir", "downloaded"),
     "clip_raster": _t("remote_sensing", "output_path", "shape", "input_path"),
