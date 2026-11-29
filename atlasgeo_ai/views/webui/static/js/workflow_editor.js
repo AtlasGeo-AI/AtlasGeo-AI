@@ -82,7 +82,11 @@
   const MULTI = ['and', 'or', 'xor'];                                 // varias condiciones, una por linea
   // Parametros que reciben datos (capa, raster, archivo de entrada): se eligen como Archivo/Base/Resultado/Valor.
   const DATA_INPUT = /^(input|inputs|input_path|input_file|in_path|in_file|path|region|aoi|raster|layer|dem|las_path|vector|mask|source|src|in_features|in_raster|in_dataset|image|overlay|clip|boundary|intersects)$/i;
-  const GEO_FILTER = 'Datos geoespaciales|*.geojson;*.json;*.shp;*.gpkg;*.kml;*.kmz;*.tif;*.tiff;*.img;*.vrt;*.las;*.laz;*.sqlite|Todos los archivos|*.*';
+  // Filtro del explorador de archivos: el tipo pedido y, como alternativa, todos los archivos.
+  const fileFilter = (label, patterns) => `${label}|${patterns}|Todos los archivos|*.*`;
+  const GEO_FILTER = fileFilter('Datos geoespaciales', '*.geojson;*.json;*.shp;*.gpkg;*.kml;*.kmz;*.tif;*.tiff;*.img;*.vrt;*.las;*.laz;*.sqlite');
+  const SCRIPT_FILTER = fileFilter('Python', '*.py');            // caja Script (solo Python)
+  const RECIPE_FILTER = fileFilter('Recetas de AtlasGeo', '*.atlas.json');
   const CRS_MODES = [['workspace', 'Del workspace (UTM)'], ['input', 'Del archivo de entrada'],
     ['previous', 'Del resultado anterior'], ['manual', 'Manual (EPSG o zona UTM)']];
   const ICONS = { qgis: 'map', arcgispro: 'public', envi: 'satellite_alt', metashape: 'photo_camera', odm: 'flight',
@@ -538,8 +542,6 @@
   // Cajas que ejecutan codigo: de donde sale el codigo (una sola fuente) y que archivos acepta cada programa.
   const CODE_SOURCES = [['code', 'edit', 'Escribir'], ['code_file', 'folder_open', 'Cargar archivo'],
     ['script_id', 'inventory_2', 'Script guardado']];
-  const CODE_FILE_FILTERS = { gee_run_code: 'Scripts|*.py;*.js', run_qgis_code: 'Python|*.py', run_arcpy_code: 'Python|*.py',
-    run_metashape_code: 'Python|*.py', run_idl_code: 'IDL|*.pro' };
   const LOOKUP_HINTS = {
     gee_collection: 'Escribe: sentinel, landsat, modis… (colección de GEE)',
     gee_source: 'Escribe: srtm, dem, landcover… (imagen o tabla de GEE)',
@@ -669,7 +671,8 @@
     const mode = codeModeOf(nid, step, props);
     const tabs = CODE_SOURCES.filter(([k]) => props[k]).map(([k, icon, label]) =>
       `<button data-code-src="${k}" class="${k === mode ? 'on' : ''}"><span class="material-symbols-outlined">${icon}</span>${label}</button>`).join('');
-    let body = fieldHtml(nid, step, mode, props[mode], true);
+    // code_file usa su propio boton (Buscar el archivo), que ademas ajusta el lenguaje: sin el boton generico.
+    let body = fieldHtml(nid, step, mode, mode === 'code_file' ? { ...props[mode], file: '' } : props[mode], true);
     if (mode === 'code_file') {
       body += `<button class="ghost sm" data-code-browse><span class="material-symbols-outlined">folder_open</span> Buscar el archivo</button>
         <div class="wfe-note">Se lee al ejecutar: si editas el archivo, la receta usa su versión actual.</div>`;
@@ -1782,7 +1785,8 @@
       if (codeSrc) { setCodeMode(codeSrc.dataset.codeSrc); return; }
       if (t.closest('[data-code-browse]')) {
         const step = S.nodes[S.selected];
-        openFilePicker({ title: 'Elegir el script', filter: CODE_FILE_FILTERS[step.tool] || 'Scripts|*.*', multiselect: false })
+        const codeFile = (((S.tools[step.tool] || {}).schema || {}).properties || {}).code_file || {};
+        openFilePicker({ title: 'Elegir el script', filter: codeFile.file || fileFilter('Scripts', '*.*'), multiselect: false })
           .then(paths => {
             if (!paths || !paths.length) return;
             const file = String(paths[0]).replace(/\\/g, '/');
@@ -1795,7 +1799,7 @@
       const scriptSrc = t.closest('[data-script-src]');
       if (scriptSrc) { setScriptMode(scriptSrc.dataset.scriptSrc); return; }
       if (t.closest('[data-script-browse]')) {
-        openFilePicker({ title: 'Elegir script', filter: 'Python|*.py', multiselect: false }).then(paths => {
+        openFilePicker({ title: 'Elegir script', filter: SCRIPT_FILTER, multiselect: false }).then(paths => {
           if (!paths || !paths.length) return;
           const c = S.nodes[S.selected];
           c.file = String(paths[0]).replace(/\\/g, '/');
@@ -2857,7 +2861,7 @@
   async function openFromFile() {
     if (S.dirty && !window.confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
     const paths = await openFilePicker({ title: 'Abrir receta de AtlasGeo', multiselect: false,
-      filter: 'Recetas de AtlasGeo|*.atlas.json|Todos los archivos|*.*', initialDir: S.folder ? S.folder + '/atlas' : '' });
+      filter: RECIPE_FILTER, initialDir: S.folder ? S.folder + '/atlas' : '' });
     if (!paths || !paths.length) return;
     try {
       const d = await api('/api/wfe/open?path=' + encodeURIComponent(paths[0]));

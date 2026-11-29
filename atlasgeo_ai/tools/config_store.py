@@ -238,6 +238,21 @@ def quarantine_corrupt(path: Path) -> Path:
     return dest
 
 
+def write_json(path: Path | str, data: Any, indent: int | None = 2, default: Any = None) -> None:
+    """Guarda `data` como JSON con escritura atomica (UTF-8 sin escapar). `default` convierte lo que no es JSON."""
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=indent, default=default))
+
+
+def read_json_dict(path: Path | str) -> dict[str, Any]:
+    """Objeto JSON de un archivo de estado; {} si no existe, no se puede leer o no es un objeto. Para estado que
+    se reconstruye solo (jobs, cache, sesiones): un archivo de configuracion usa read_json_or_quarantine."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def read_json_or_quarantine(path: Path) -> Any:
     """Lee JSON. Si esta corrupto lo aparta (.corrupt-<ts>) y lanza ConfigCorruptError."""
     text = path.read_text(encoding="utf-8")  # OSError se propaga: no es corrupcion

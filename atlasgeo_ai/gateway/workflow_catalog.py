@@ -321,14 +321,16 @@ def _with_band_filter(name: str, schema: dict[str, Any]) -> dict[str, Any]:
     return {**schema, "properties": props}
 
 
-def _with_code_file(name: str, schema: dict[str, Any]) -> dict[str, Any]:
-    """Las cajas de codigo aceptan tambien el script de un archivo (`code_file`), que se lee al ejecutar."""
+def with_code_file(name: str, schema: dict[str, Any]) -> dict[str, Any]:
+    """Las cajas de codigo aceptan tambien el script de un archivo (`code_file`), que se lee al ejecutar; el campo
+    lleva el filtro del explorador con las extensiones de su programa (CODE_TOOLS)."""
     if name not in CODE_TOOLS:
         return schema
     props = {**(schema.get("properties") or {}), CODE_FILE_KEY: {
         "type": "string",
         "description": f"Ruta de un archivo {' o '.join(CODE_TOOLS[name])} con el script (en vez de escribirlo en "
                        "`code`); se lee al ejecutar, asi se usa su version actual.",
+        "file": workflow_fields.file_filter("Scripts", ";".join(f"*{ext}" for ext in CODE_TOOLS[name])),
     }}
     return {**schema, "properties": props, "required": [r for r in schema.get("required") or [] if r != "code"]}
 
@@ -349,7 +351,7 @@ def catalog(router: Any) -> dict[str, Any]:
             "name": name,
             "description": " ".join(((tool.description if tool is not None else "") or "").split())[:600],
             "schema": workflow_fields.with_field_ui(
-                name, _with_band_filter(name, _with_code_file(name, (tool.inputSchema if tool is not None else None)
+                name, _with_band_filter(name, with_code_file(name, (tool.inputSchema if tool is not None else None)
                                                               or {"type": "object", "properties": {}})),
                 hints.get(name)),
             "fields": meta["fields"],

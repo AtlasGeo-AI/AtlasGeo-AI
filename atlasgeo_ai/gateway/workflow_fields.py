@@ -17,8 +17,8 @@ from typing import Any
 from atlasgeo_ai.gateway.workflow_field_titles import title_of
 from atlasgeo_ai.tools.biblioteca import CATEGORIES as BIBLIOTECA_CATEGORIES
 from atlasgeo_ai.tools.projects import CATEGORY_LABELS
-from atlasgeo_ai.tools.recipes import CODE_TOOLS, CONFIRM_KEYS
-from atlasgeo_ai.tools.workflow_formats import WORKFLOW_EXTS
+from atlasgeo_ai.tools.recipes import CODE_TOOLS, CONFIRM_KEYS, SCRIPT_SUFFIX
+from atlasgeo_ai.tools.workflow_formats import FILE_PATTERNS as WORKFLOW_FILE_PATTERNS
 
 UI_HIDDEN, UI_ADVANCED, UI_CODE = "hidden", "advanced", "code"
 LINK_ALL, LINK_INPUTS, LINK_NONE = "all", "inputs", "none"
@@ -91,8 +91,13 @@ POLYGON_BBOX = {"polygon": True, "description": "Área de interés: carga tu pol
 # Pistas por caja (ademas de las listas fijas): `input` = dato de entrada (archivo, base o resultado de otra caja),
 # `suggest` = ruta de salida que la caja propone al crearse ({id} = el id de la caja), ui y ayuda.
 # Archivos que no son capas: el campo es una ruta con el explorador filtrado por su tipo (`file` = filtro).
+def file_filter(label: str, patterns: str) -> str:
+    """Filtro del explorador de archivos: el tipo pedido y, como alternativa, todos los archivos."""
+    return f"{label}|{patterns}|Todos los archivos|*.*"
+
+
 def _file(title: str, label: str, patterns: str) -> dict[str, Any]:
-    return {"file": f"{label}|{patterns}|Todos los archivos|*.*", "title": title}
+    return {"file": file_filter(label, patterns), "title": title}
 
 
 OUT_DIR = "${workspace.path}/outputs/{id}"
@@ -114,12 +119,12 @@ BIBLIOTECA_FIND_HINTS = {
                 "description": "Vacío = buscar en todas las carpetas."},
 }
 # Archivos de workflow que se pueden elegir en la caja workflow_run (se traducen a su nombre registrado).
-_WORKFLOW_FILES = "Workflows|" + ";".join(f"*{ext}" for ext in WORKFLOW_EXTS) + "|Todos los archivos|*.*"
+WORKFLOW_FILE_FILTER = file_filter("Workflows", WORKFLOW_FILE_PATTERNS)
 # workflow_run: `software` = programas del workflow elegido para los que se muestra el campo (el editor lo detecta
 # del workflow; sin workflow elegido no se muestra). Retomar (from_step) es de la corrida, no de la caja.
 _WF_RECIPE_SOFTWARE = ["qgis", "arcgis", "envi", "atlas"]
 WORKFLOW_RUN_HINTS = {
-    "name": {"lookup": "workflow_name", "title": "Workflow", "file": _WORKFLOW_FILES},
+    "name": {"lookup": "workflow_name", "title": "Workflow", "file": WORKFLOW_FILE_FILTER},
     "from_step": {"ui": UI_HIDDEN},
     "parameters": {"software": _WF_RECIPE_SOFTWARE, "title": "Valores de las entradas"},
     "project": {"software": ["metashape"], "title": "Proyecto (.psx)"},
@@ -160,7 +165,7 @@ ARC_PAGE_UNITS = {"enum": ["Centimeters", "Millimeters", "Inches", "Points"],
 # LiDAR: la nube entra como dato y la salida se propone (nube .laz o raster .tif).
 OUT_LAZ = "${workspace.path}/outputs/{id}.laz"
 LAS_CLOUD = {"input": True, "title": "Nube de puntos (.las / .laz)", "sources": ["file", "result", "value"],
-             "filter": "Nubes de puntos|*.las;*.laz|Todos los archivos|*.*"}
+             "filter": file_filter("Nubes de puntos", "*.las;*.laz")}
 _LAS_TO_LAS = ("classify_noise", "classify_ground", "classify_vegetation", "classify_ml", "filter_points", "clip_points")
 _LAS_TO_TIF = ("generate_dem", "canopy_height_model")
 ASPRS = {"lookup": "asprs_class"}
@@ -242,7 +247,7 @@ FIELD_HINTS: dict[str, dict[str, dict[str, Any]]] = {
                                    "ui": UI_ADVANCED},
                        "args": {"title": "Datos para el código (ARGS)"}},
     "run_generated_script": {"script_id": {"lookup": "generated_script", "title": "Script validado",
-                                           "file": "Script de Python|*.py|Todos los archivos|*.*"}, "env": _ADV,
+                                           "file": file_filter("Script de Python", f"*{SCRIPT_SUFFIX}")}, "env": _ADV,
                              "server": _ADV},
     "workflow_run": WORKFLOW_RUN_HINTS,
     "rustgis_read_features": {"layer": {"title": "Capa de RustGIS"}, "selected": _ADV},

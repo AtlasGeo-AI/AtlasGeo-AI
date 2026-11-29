@@ -11,16 +11,21 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from atlasgeo_ai.tools.config_store import read_json_dict, write_json
+from atlasgeo_ai.tools.recipes import LAYER_SOURCES
+
 router = APIRouter()
 OFFLINE_MESSAGE = ("El gateway no esta en ejecucion: se muestra la ultima lista de herramientas conocida. Abre tu "
                    "cliente LLM para tenerla al dia.")
+DAEMON_QUERY_TIMEOUT_S = 30.0      # preguntas al gateway que consultan un programa (algoritmos, detalle de uno)
+DAEMON_RUN_TIMEOUT_S = 60.0
+BAD_LAYER_SOURCE = "source debe ser " + " o ".join(LAYER_SOURCES)        # lanzar una receta (extrae entradas de bases antes de responder)
 
 
 def _cache_path() -> Path:
@@ -53,10 +58,21 @@ def _gateway_down() -> JSONResponse:
                                   "(atlasgeo gateway restart)."}, status_code=503)
 
 
+def _reply(res: dict[str, Any], error_status: int = 400) -> JSONResponse:
+    """La respuesta tal cual: 200, o `error_status` si trae `error`."""
+    return JSONResponse(res, status_code=error_status if res.get("error") else 200)
+
+
+def _daemon_reply(resp: dict[str, Any] | None) -> JSONResponse:
+    """Respuesta de un comando del gateway; 503 si no esta en ejecucion o es anterior y no conoce el comando."""
+    if resp is None or "error" in resp and "comando desconocido" in str(resp.get("error")):
+        return _gateway_down()
+    resp.pop("ok", None)
+    return _reply(resp)
+
+
 @router.get("/api/wfe/catalog")
 async def api_catalog() -> JSONResponse:
-    from atlasgeo_ai.tools.config_store import atomic_write_text
-
     resp = await _daemon_catalog()
     if resp is not None:
         payload = {"servers": resp.get("servers") or [], "total": resp.get("total", 0)}
@@ -64,14 +80,11 @@ async def api_catalog() -> JSONResponse:
         try:
             cache_path = _cache_path()
             if cache_path.parent.is_dir():
-                await asyncio.to_thread(atomic_write_text, cache_path, json.dumps(payload, ensure_ascii=False))
+                await asyncio.to_thread(write_json, cache_path, payload, None)
         except OSError:
             pass
         return JSONResponse({"online": True, **payload})
-    try:
-        cached = json.loads(_cache_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        cached = {"servers": [], "total": 0}
+    cached = read_json_dict(_cache_path()) or {"servers": [], "total": 0}
     _editor_flags(cached)
     return JSONResponse({"online": False, **cached, "message": OFFLINE_MESSAGE})
 
@@ -87,7 +100,7 @@ def _editor_flags(catalog: dict[str, Any]) -> None:
         for tool in server.get("tools") or []:
             name = tool.get("name")
             if isinstance(tool.get("schema"), dict):
-                tool["schema"] = workflow_fields.with_field_ui(name, tool["schema"])
+                tool["schema"] = workflow_fields.with_field_ui(name, workflow_catalog.with_code_file(name, tool["schema"]))
             if name in workflow_catalog.ALGORITHM_ARGS:
                 tool["dynamic"] = workflow_catalog.dynamic_of(name)
             if name in CRS_ARGS:
@@ -120,7 +133,7 @@ async def api_recipe(name: str = "") -> JSONResponse:
     from atlasgeo_ai.tools import workflows
 
     res = await asyncio.to_thread(workflows.read_recipe, name)
-    return JSONResponse(res, status_code=400 if res.get("error") else 200)
+    return _reply(res)
 
 
 @router.get("/api/wfe/open")
@@ -129,7 +142,7 @@ async def api_open(path: str = "") -> JSONResponse:
     from atlasgeo_ai.tools import workflows
 
     res = await asyncio.to_thread(workflows.open_recipe_file, path)
-    return JSONResponse(res, status_code=400 if res.get("error") else 200)
+    return _reply(res)
 
 
 @router.post("/api/wfe/validate")
@@ -158,7 +171,7 @@ async def api_save(payload: dict[str, Any]) -> JSONResponse:
     if not res.get("error"):
         # Lo que guarda el usuario manda: la edicion en vivo de esa receta (LLM) se cierra para no pisarlo despues.
         await asyncio.to_thread(workflow_live.finish_for, name)
-    return JSONResponse(res, status_code=400 if res.get("error") else 200)
+    return _reply(res)
 
 
 @router.post("/api/wfe/editor-state")
@@ -182,12 +195,8 @@ async def api_stamp(name: str = "") -> JSONResponse:
 
 @router.post("/api/wfe/describe")
 async def api_describe(payload: dict[str, Any]) -> JSONResponse:
-    resp = await _daemon({"cmd": "describe", "tool": str(payload.get("tool") or ""),
-                          "id": str(payload.get("id") or "")}, timeout=30.0)
-    if resp is None or "error" in resp and "comando desconocido" in str(resp.get("error")):
-        return _gateway_down()
-    resp.pop("ok", None)
-    return JSONResponse(resp, status_code=400 if resp.get("error") else 200)
+    return _daemon_reply(await _daemon({"cmd": "describe", "tool": str(payload.get("tool") or ""),
+                                        "id": str(payload.get("id") or "")}, timeout=DAEMON_QUERY_TIMEOUT_S))
 
 
 def _algorithms_cache() -> Path:
@@ -196,29 +205,19 @@ def _algorithms_cache() -> Path:
     return workflows_dir() / "algorithms_cache.json"
 
 
-def _read_algorithms_cache() -> dict[str, dict[str, Any]]:
-    try:
-        data = json.loads(_algorithms_cache().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def _remember_algorithms(tool: str, items: list[dict[str, Any]]) -> None:
     """Junta los algoritmos vistos de cada herramienta: con el programa cerrado se busca en esta copia."""
-    from atlasgeo_ai.tools.config_store import atomic_write_text
-
-    cache = _read_algorithms_cache()
+    cache = read_json_dict(_algorithms_cache())
     known = cache.setdefault(tool, {})
     known.update({i["id"]: i for i in items if i.get("id")})
     path = _algorithms_cache()
     if path.parent.is_dir():
-        atomic_write_text(path, json.dumps(cache, ensure_ascii=False))
+        write_json(path, cache, indent=None)
 
 
 def _cached_algorithms(tool: str, query: str, limit: int = 40) -> list[dict[str, Any]]:
     words = [w for w in query.lower().split() if w]
-    items = list(_read_algorithms_cache().get(tool, {}).values())
+    items = list(read_json_dict(_algorithms_cache()).get(tool, {}).values())
     hits = [i for i in items if all(w in (i["id"] + " " + i.get("title", "") + " " + i.get("description", "")).lower()
                                     for w in words)]
     return sorted(hits, key=lambda i: i["id"])[:limit]
@@ -228,7 +227,7 @@ def _cached_algorithms(tool: str, query: str, limit: int = 40) -> list[dict[str,
 async def api_algorithms(tool: str = "", q: str = "") -> JSONResponse:
     """Algoritmos de UNA herramienta (run_processing -> QGIS, run_envi_task -> ENVI, rustgis_run_tool -> GeoLibre,
     run_arcpy_tool -> arcpy). Sin el programa abierto, los de la ultima vez que se buscaron."""
-    resp = await _daemon({"cmd": "algorithms", "tool": tool, "query": q}, timeout=30.0)
+    resp = await _daemon({"cmd": "algorithms", "tool": tool, "query": q}, timeout=DAEMON_QUERY_TIMEOUT_S)
     if resp and resp.get("ok"):
         items = resp.get("items") or []
         try:
@@ -321,7 +320,7 @@ async def api_layers(source: str = "", name: str = "", schema: str = "public") -
             listed = await asyncio.to_thread(pyogrio.list_layers, path)
             layers = [{"table": str(row[0]), "type": str(row[1] or "")} for row in listed if row[1]]
         else:
-            return JSONResponse({"error": "source debe ser spatial_db o postgis"}, status_code=400)
+            return JSONResponse({"error": BAD_LAYER_SOURCE}, status_code=400)
     except Exception as exc:  # noqa: BLE001 - base caida o mal registrada: el formulario muestra el motivo
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"layers": layers})
@@ -343,7 +342,7 @@ async def api_fields(source: str = "", name: str = "", table: str = "", schema: 
             info = await asyncio.to_thread(pyogrio.read_info, path, table)
             fields = [str(f) for f in info["fields"]]
         else:
-            return JSONResponse({"error": "source debe ser spatial_db o postgis"}, status_code=400)
+            return JSONResponse({"error": BAD_LAYER_SOURCE}, status_code=400)
     except Exception as exc:  # noqa: BLE001 - tabla o base no disponible: el formulario muestra el motivo
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"fields": [f for f in fields if f and f != "None"]})
@@ -363,11 +362,7 @@ async def api_events(since: float = 0.0) -> JSONResponse:
 @router.post("/api/wfe/run")
 async def api_run(payload: dict[str, Any]) -> JSONResponse:
     args = {k: payload.get(k) for k in ("name", "workspace", "parameters", "from_step", "confirm_overwrite")}
-    resp = await _daemon({"cmd": "run_recipe", "args": args}, timeout=60.0)
-    if resp is None or "error" in resp and "comando desconocido" in str(resp.get("error")):
-        return _gateway_down()
-    resp.pop("ok", None)
-    return JSONResponse(resp, status_code=400 if resp.get("error") else 200)
+    return _daemon_reply(await _daemon({"cmd": "run_recipe", "args": args}, timeout=DAEMON_RUN_TIMEOUT_S))
 
 
 @router.get("/api/wfe/job")
@@ -375,7 +370,7 @@ async def api_job(id: str = "") -> JSONResponse:
     from atlasgeo_ai.tools import recipe_runner
 
     res = await asyncio.to_thread(recipe_runner.status, id)
-    return JSONResponse(res, status_code=404 if res.get("error") and "state" not in res else 200)
+    return _reply(res, 404) if "state" not in res else JSONResponse(res)
 
 
 @router.post("/api/wfe/cancel")
@@ -383,7 +378,7 @@ async def api_cancel(payload: dict[str, Any]) -> JSONResponse:
     from atlasgeo_ai.tools import recipe_runner
 
     res = await asyncio.to_thread(recipe_runner.request_cancel, str(payload.get("id") or ""))
-    return JSONResponse(res, status_code=404 if res.get("error") else 200)
+    return _reply(res, 404)
 
 
 @router.get("/api/wfe/last")

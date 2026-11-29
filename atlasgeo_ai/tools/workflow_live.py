@@ -9,27 +9,21 @@
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import workflows_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, write_json
 from atlasgeo_ai.tools import workflows
+
+
+NO_RUNTIME = "No existe la carpeta runtime de workflows."
 
 
 def _path() -> Path:
     return workflows_dir() / "editor_live.json"
-
-
-def _read_unlocked(path: Path) -> dict[str, Any] | None:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
 
 
 def current() -> dict[str, Any] | None:
@@ -37,7 +31,7 @@ def current() -> dict[str, Any] | None:
     if not path.parent.is_dir():
         return None
     with file_lock(path):
-        return _read_unlocked(path)
+        return read_json_dict(path)
 
 
 def begin(name: str, recipe: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -52,41 +46,41 @@ def begin(name: str, recipe: dict[str, Any] | None = None) -> dict[str, Any]:
     state = {"session_id": uuid.uuid4().hex[:16], "name": name, "recipe": recipe or {"steps": []},
              "revision": 1, "status": "editing", "updated_at": time.time()}
     with file_lock(path):
-        atomic_write_text(path, json.dumps(state, ensure_ascii=False))
+        write_json(path, state, indent=None)
     return state
 
 
 def update(session_id: str, recipe: dict[str, Any], problems: list[str] | None = None) -> dict[str, Any]:
     path = _path()
     if not path.parent.is_dir():
-        return {"error": "No existe la carpeta runtime de workflows."}
+        return {"error": NO_RUNTIME}
     if not isinstance(recipe, dict):
         return {"error": "recipe debe ser un objeto."}
     with file_lock(path):
-        state = _read_unlocked(path)
+        state = read_json_dict(path)
         if not state or state.get("session_id") != session_id:
             return {"error": "La sesión visual no existe o ya fue reemplazada; inicia otra con action=begin."}
         if state.get("status") != "editing":
             return {"error": "La sesión visual ya terminó; inicia otra con action=begin."}
         state = {**state, "recipe": recipe, "problems": problems or [], "revision": int(state.get("revision", 0)) + 1,
                  "updated_at": time.time()}
-        atomic_write_text(path, json.dumps(state, ensure_ascii=False))
+        write_json(path, state, indent=None)
     return state
 
 
 def set_status(session_id: str, status: str, result: dict[str, Any] | None = None) -> dict[str, Any]:
     path = _path()
     if not path.parent.is_dir():
-        return {"error": "No existe la carpeta runtime de workflows."}
+        return {"error": NO_RUNTIME}
     with file_lock(path):
-        state = _read_unlocked(path)
+        state = read_json_dict(path)
         if not state or state.get("session_id") != session_id:
             return {"error": "La sesión visual no existe o ya fue reemplazada."}
         state = {**state, "status": status, "revision": int(state.get("revision", 0)) + 1,
                  "updated_at": time.time()}
         if result is not None:
             state["result"] = result
-        atomic_write_text(path, json.dumps(state, ensure_ascii=False))
+        write_json(path, state, indent=None)
     return state
 
 
@@ -111,11 +105,11 @@ def publish_editor(name: str, recipe: dict[str, Any], dirty: bool, stamp: str = 
     """El editor publica la receta abierta (con sus cambios sin guardar) para que el LLM la edite en vivo."""
     path = _editor_path()
     if not path.parent.is_dir():
-        return {"error": "No existe la carpeta runtime de workflows."}
+        return {"error": NO_RUNTIME}
     state = {"name": name, "recipe": recipe if isinstance(recipe, dict) else {}, "dirty": bool(dirty),
              "stamp": stamp, "updated_at": time.time()}
     with file_lock(path):
-        atomic_write_text(path, json.dumps(state, ensure_ascii=False))
+        write_json(path, state, indent=None)
     return state
 
 
@@ -125,7 +119,7 @@ def editor_open() -> dict[str, Any] | None:
     if not path.parent.is_dir():
         return None
     with file_lock(path):
-        state = _read_unlocked(path)
+        state = read_json_dict(path)
     if not state or time.time() - float(state.get("updated_at") or 0) > EDITOR_STALE_S:
         return None
     return state

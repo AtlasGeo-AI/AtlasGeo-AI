@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import json
 import os
 import shutil
 import time
@@ -33,7 +32,7 @@ from typing import Any, Awaitable, Callable
 
 from atlasgeo_ai.paths import workflows_dir
 from atlasgeo_ai.tools import recipe_data, recipes, script_step, timer_step
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
+from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, read_json_or_quarantine, write_json
 
 Call = Callable[[str, dict[str, Any]], Awaitable[tuple[dict[str, Any] | None, str | None]]]
 RouteOf = Callable[[str], "str | None"]
@@ -83,7 +82,7 @@ def _register(job_id: str, entry: dict[str, Any]) -> None:
     with file_lock(index_path()):
         idx = load_index()
         idx[job_id] = entry
-        atomic_write_text(index_path(), json.dumps(idx, ensure_ascii=False, indent=2))
+        write_json(index_path(), idx)
 
 
 def job_dir(job_id: str) -> Path | None:
@@ -91,23 +90,11 @@ def job_dir(job_id: str) -> Path | None:
     return Path(entry["dir"]) if entry else None
 
 
-def _write(path: Path, data: Any) -> None:
-    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2, default=str))
-
-
-def _read(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def status(job_id: str) -> dict[str, Any]:
     jd = job_dir(job_id)
     if jd is None:
         return {"error": f"job '{job_id}' desconocido"}
-    data = _read(jd / "progress.json")
+    data = read_json_dict(jd / "progress.json")
     if not data:
         return {"job_id": job_id, "state": "unknown", "error": "sin progress.json", "job_dir": str(jd)}
     return {**data, "job_id": job_id, "job_dir": str(jd)}
@@ -117,7 +104,7 @@ def listing(limit: int = 20) -> list[dict[str, Any]]:
     items = sorted(load_index().items(), key=lambda kv: kv[1].get("started_at", ""), reverse=True)[:limit]
     out = []
     for job_id, entry in items:
-        data = _read(Path(entry["dir"]) / "progress.json")
+        data = read_json_dict(Path(entry["dir"]) / "progress.json")
         out.append({"job_id": job_id, "workflow": entry.get("workflow"), "workspace": entry.get("workspace"),
                     "state": data.get("state", "unknown"), "stage": data.get("stage"),
                     "started_at": entry.get("started_at")})
@@ -130,7 +117,7 @@ def events_since(since: float, limit: int = 15) -> list[dict[str, Any]]:
     events: list[dict[str, Any]] = []
     items = sorted(load_index().items(), key=lambda kv: kv[1].get("started_at", ""), reverse=True)[:limit]
     for job_id, entry in items:
-        data = _read(Path(entry["dir"]) / "progress.json")
+        data = read_json_dict(Path(entry["dir"]) / "progress.json")
         name = entry.get("workflow") or ""
         for note in data.get("notifications") or []:
             if note.get("kind") == "notify" and float(note.get("at") or 0) > since:
@@ -148,7 +135,7 @@ def request_cancel(job_id: str) -> dict[str, Any]:
     jd = job_dir(job_id)
     if jd is None:
         return {"error": f"job '{job_id}' desconocido"}
-    state = _read(jd / "progress.json").get("state")
+    state = read_json_dict(jd / "progress.json").get("state")
     if state in TERMINAL:
         return {"job_id": job_id, "state": state, "nota": "El job ya habia terminado."}
     (jd / "cancel").write_text(time.strftime("%Y-%m-%dT%H:%M:%S"), encoding="utf-8")
@@ -159,7 +146,7 @@ def request_cancel(job_id: str) -> dict[str, Any]:
 def previous_results(job_id: str | None) -> dict[str, Any]:
     """Resultados por paso de una corrida anterior (para retomar sin repetir los pasos que salieron bien)."""
     jd = job_dir(job_id) if job_id else None
-    return _read(jd / "results.json") if jd else {}
+    return read_json_dict(jd / "results.json") if jd else {}
 
 
 def _get(data: Any, dotted: str) -> Any:
@@ -205,7 +192,7 @@ class _Job:
 
     def save(self, **changes: Any) -> None:
         self.progress.update(changes, updated_at=time.time())
-        _write(self.dir / "progress.json", self.progress)
+        write_json(self.dir / "progress.json", self.progress, default=str)
 
     def step(self, n: int, **changes: Any) -> None:
         self.progress["steps"][n - 1].update(changes)
@@ -213,7 +200,7 @@ class _Job:
 
     def keep_result(self, sid: str, value: Any) -> None:
         self.results[sid] = value
-        _write(self.dir / "results.json", self.results)
+        write_json(self.dir / "results.json", self.results, default=str)
 
     def cancel_requested(self) -> bool:
         return (self.dir / "cancel").exists()
@@ -239,6 +226,8 @@ class _Stopped(Exception):
 # si nada salio bien el paso falla; si salio una parte, queda hecho con el aviso.
 DONE_ITEM_KEYS = ("loaded", "added", "layers", "resolved")
 MAX_ERRORS_SHOWN = 2
+ERROR_CHARS = 400             # largo maximo del error de un paso (progress.json y avisos)
+ERROR_ITEM_CHARS = 200        # largo de cada error cuando se resumen varios
 
 
 def _errors_of(result: dict[str, Any]) -> list[Any]:
@@ -247,7 +236,7 @@ def _errors_of(result: dict[str, Any]) -> list[Any]:
 
 
 def _first_errors(errors: list[Any]) -> str:
-    return " | ".join(str(e.get("error") if isinstance(e, dict) else e)[:200] for e in errors[:MAX_ERRORS_SHOWN])
+    return " | ".join(str(e.get("error") if isinstance(e, dict) else e)[:ERROR_ITEM_CHARS] for e in errors[:MAX_ERRORS_SHOWN])
 
 
 def item_errors(result: dict[str, Any]) -> str | None:
@@ -425,7 +414,7 @@ async def _wait_job(job: _Job, call: Call, waiter: dict[str, Any], ident: Any, d
             return payload, None
         if state in waiter["failed"]:
             err = (payload or {}).get("error") or (payload or {}).get("message") or f"estado {state}"
-            return payload, str(err)[:400]
+            return payload, str(err)[:ERROR_CHARS]
         job.step(n, detail=str((payload or {}).get("stage") or state or ""))
         await asyncio.sleep(WAIT_POLL_S)
 
@@ -474,7 +463,7 @@ async def _wait_gee_tasks(job: _Job, call: Call, task_ids: list[str], deadline: 
             states[task_id] = state
             if state in GEE_FAILED or (failure and not state):
                 why = (payload or {}).get("error") or failure or ""
-                return states, f"la exportacion {task_id} de Earth Engine termino en {state or 'error'}: {why}"[:400]
+                return states, f"la exportacion {task_id} de Earth Engine termino en {state or 'error'}: {why}"[:ERROR_CHARS]
         pending = [t for t, state in states.items() if state not in GEE_DONE]
         if not pending:
             return states, None
@@ -946,7 +935,7 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
         job.save(state="error", paso_fallido=last[0] or None, error="el gateway se detuvo durante el job")
         raise
     except Exception as exc:  # noqa: BLE001 - un fallo inesperado deja el job cerrado, nunca "running" para siempre
-        job.save(state="error", paso_fallido=last[0] or None, error=f"{type(exc).__name__}: {exc}"[:400])
+        job.save(state="error", paso_fallido=last[0] or None, error=f"{type(exc).__name__}: {exc}"[:ERROR_CHARS])
     finally:
         if job.progress.get("state") in TERMINAL:
             job.save(ended_at=time.time())

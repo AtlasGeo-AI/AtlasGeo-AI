@@ -24,6 +24,8 @@ from atlasgeo_ai.tools import recipes
 WORKFLOW_EXTS = {".xml": "metashape", ".model3": "qgis", ".atbx": "arcgis", ".tbx": "arcgis", ".model": "envi",
                  ".json": "atlas"}
 SOFTWARE = tuple(sorted(set(WORKFLOW_EXTS.values())))
+# Patrones del explorador de archivos para elegir un workflow (*.xml;*.model3;...;*.atlas.json).
+FILE_PATTERNS = ";".join(f"*{recipes.SUFFIX if software == 'atlas' else ext}" for ext, software in WORKFLOW_EXTS.items())
 _SNIFF_BYTES = 4096
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0"            # .tbx antigua de ArcGIS (archivo compuesto OLE)
 _QGIS_OPTIONAL_FLAG = 8                      # QgsProcessingParameterDefinition.FlagOptional

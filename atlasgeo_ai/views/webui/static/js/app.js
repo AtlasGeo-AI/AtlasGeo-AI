@@ -1132,7 +1132,7 @@ function loadWorkflowEditor() {                       // modulo autonomo; carga 
   if (window.AtlasWfe) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/static/js/workflow_editor.js?v=readable-fields-2';
+    s.src = '/static/js/workflow_editor.js?v=clean-code-3';
     s.onload = () => resolve();
     s.onerror = () => reject(new Error('No se pudo cargar el editor de workflows'));
     document.head.appendChild(s);

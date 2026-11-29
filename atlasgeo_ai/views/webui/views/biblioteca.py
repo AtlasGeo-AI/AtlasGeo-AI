@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.gateway.workflow_fields import WORKFLOW_FILE_FILTER
 from atlasgeo_ai.tools.workflows import SOFTWARE_NAMES
 from atlasgeo_ai.views.webui.helpers import code, counts_str, empty, esc, filter_input
 from atlasgeo_ai.views.webui.registry import view
@@ -171,7 +172,7 @@ def _wf_templates(items: list[dict[str, Any]], cfg: dict[str, Any]) -> str:
     (ArcGIS Pro), <code>.model</code> (ENVI) o <code>.atlas.json</code> (AtlasGeo).</p>
   <form data-kind="add-workflow" style="display:grid;gap:10px;margin-top:10px">
     <div class="dropzone drop-wide" data-pick-file="#wf-path" data-pick-label="Elegir archivo del workflow"
-         data-pick-filter="Workflows|*.xml;*.model3;*.atbx;*.tbx;*.model;*.atlas.json|Todos los archivos|*.*">
+         data-pick-filter="{esc(WORKFLOW_FILE_FILTER)}">
       <span class="material-symbols-outlined drop-ico">schema</span>
       <div class="big">Elegir archivo del workflow</div><small>haz clic para buscar en tu computador</small>
     </div>
