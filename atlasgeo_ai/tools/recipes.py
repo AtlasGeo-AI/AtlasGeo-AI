@@ -26,8 +26,9 @@ TOP_KEYS = {FORMAT_KEY, "name", "description", "inputs", "steps", "outputs", "la
 LAYOUT_KEYS = {"nodes", "links"}  # posiciones y conexiones del editor visual
 INPUT_KEYS = {"type", "description", "required", "default"}
 STEP_KEYS = {"id", "tool", "server", "description", "arguments", "wait", "timeout_min", "when", "repeat", "control",
-             "expression", "count", "items", "message", "crs", "language", "code", "file", "artifact", "workspace", "filename"}
-CONTROL_TYPES = {"if", "elif", "else", "for", "and", "or", "xor", "not", "notify", "stop", "script", "workspace"}
+             "expression", "count", "items", "message", "crs", "language", "code", "file", "artifact", "workspace", "filename", "timer"}
+CONTROL_TYPES = {"if", "elif", "else", "for", "and", "or", "xor", "not", "notify", "stop", "script", "workspace",
+                 "timer"}
 # Decisiones: dos salidas (1 = se cumple, 2 = no se cumple). Sin salida 2, si no se cumple la receta se detiene.
 DECISIONS = {"if", "elif", "and", "or", "xor", "not"}
 # Bloques de varias condiciones: `expression` es una lista (AND = todas, OR = alguna, XOR = exactamente una).
@@ -45,6 +46,15 @@ REF_ROOTS = ("inputs", "steps", "workspace", "loop")
 WORKSPACE_FIELDS = ("name", "path", "epsg")
 LOOP_FIELDS = ("item", "index", "count")
 MAX_STEPS = 50
+# Caja Timer: espera un tiempo (`duration`), hasta una hora del dia (`until`, HH:MM local) o hasta que exista un
+# archivo (`file`, con tope `timeout_min`). Topes: 24 h de espera y 24 h de vigilancia del archivo.
+TIMER_MODES = ("duration", "until", "file")
+TIMER_KEYS = {"mode", "seconds", "time", "path", "timeout_min"}
+TIMER_MAX_S = 86_400
+TIMER_MAX_MIN = 1_440
+TIMER_DEFAULT_MIN = 60
+TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"     # HH:MM de 24 h
+_TIME_RE = re.compile(TIME_PATTERN)
 
 _STEP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _INPUT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,59}$")
@@ -64,12 +74,18 @@ REMOVED_TOOLS = {
                      "(o source=<id> para una imagen del catalogo)",
     "gee_script": "gee_run_code (guarda el codigo) y gee_list_recipes (lo lista)",
 }
+# Tools renombradas: una receta guardada con el nombre anterior se lee con el nuevo (`upgrade`).
+RENAMED_TOOLS = {"execute_code": "run_qgis_code"}
 # Tools que ejecutan codigo en su programa. En una receta el codigo va escrito en el paso (`code`), en un archivo que
 # se lee al ejecutar (`code_file`: el script de un colega se usa en su version actual) o, en gee_run_code, como script
 # guardado (`script_id`). Cada programa lo sigue inspeccionando al ejecutarlo. Valor = extensiones de `code_file`.
 CODE_TOOLS: dict[str, tuple[str, ...]] = {
-    "execute_code": (".py",), "run_metashape_code": (".py",), "run_idl_code": (".pro",), "gee_run_code": (".py", ".js"),
+    "run_qgis_code": (".py",), "run_metashape_code": (".py",), "run_idl_code": (".pro",), "gee_run_code": (".py", ".js"),
+    "run_arcpy_code": (".py",),
 }
+# Cajas de codigo cuya tool exige `reason` (por que se programa en vez de usar una tool): en una receta el codigo lo
+# escribio el usuario en el editor, asi que la receta lo dice por el.
+CODE_REASON_TOOLS = frozenset({"run_qgis_code", "run_arcpy_code"})
 CODE_FILE_KEY = "code_file"
 # Bandas a descargar de una escena STAC: el editor las ofrece en `download_assets` y la receta filtra con ellas las
 # que llegan de la busqueda (`assets` = {banda: url}) antes de llamar a la tool.
@@ -79,7 +95,8 @@ BAND_FILTER_TOOLS = {"download_assets": "assets"}
 RETIRED_GEE_EXPORT_ARGS = ("script_id", "variable", "params")
 _CODE_SOURCES = {"gee_run_code": ("code", CODE_FILE_KEY, "script_id")}
 # Caja Script: Python o JavaScript en el sandbox de AtlasGeo (escrito en la caja o en un archivo .py/.js).
-SCRIPT_LANGUAGES = ("py", "js")
+SCRIPT_LANGUAGES = ("py",)          # caja Script: solo Python (pasa la revision de seguridad antes de ejecutar)
+SCRIPT_SUFFIX = ".py"
 SCRIPT_MAX_CHARS = 200_000
 # Confirmaciones que solo da el usuario en el momento: una receta no puede traerlas puestas.
 CONFIRM_KEYS = frozenset({"confirm_destructive", "confirm_global_write", "confirm", "confirm_replace",
@@ -133,12 +150,28 @@ def inline_code_file(tool: str, args: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def with_code_reason(tool: str, args: dict[str, Any], step_id: str) -> dict[str, Any]:
+    """`reason` de una caja de codigo de la receta (si su tool lo exige y la caja no trae uno)."""
+    if tool not in CODE_REASON_TOOLS or str(args.get("reason") or "").strip():
+        return args
+    return {**args, "reason": f"Caja {step_id} de una receta: codigo escrito por el usuario en el editor de workflows."}
+
+
 class RecipeError(ValueError):
     """La receta no se puede usar (el mensaje va al usuario)."""
 
 
 def is_recipe(raw: bytes) -> bool:
     return f'"{FORMAT_KEY}"' in raw.decode("utf-8", "ignore")
+
+
+def upgrade(recipe: dict[str, Any]) -> dict[str, Any]:
+    """La receta con los nombres actuales de las tools (RENAMED_TOOLS); sin tools renombradas, la misma."""
+    steps = recipe.get("steps") if isinstance(recipe, dict) else None
+    if not isinstance(steps, list) or not any(isinstance(s, dict) and s.get("tool") in RENAMED_TOOLS for s in steps):
+        return recipe
+    return {**recipe, "steps": [{**s, "tool": RENAMED_TOOLS[s["tool"]]}
+                                if isinstance(s, dict) and s.get("tool") in RENAMED_TOOLS else s for s in steps]}
 
 
 def load(path: str | Path) -> dict[str, Any]:
@@ -148,7 +181,7 @@ def load(path: str | Path) -> dict[str, Any]:
         raise RecipeError(f"la receta no es JSON valido: {exc}") from exc
     if not isinstance(data, dict) or FORMAT_KEY not in data:
         raise RecipeError(f"falta la llave '{FORMAT_KEY}'")
-    return data
+    return upgrade(data)
 
 
 def _unknown(where: str, obj: dict[str, Any], allowed: set[str]) -> list[str]:
@@ -413,6 +446,7 @@ def _check_ref(ref: str, inputs: dict[str, Any], earlier: list[str], where: str)
 
 
 def check(recipe: dict[str, Any]) -> list[str]:
+    recipe = upgrade(recipe)
     """Problemas de la receta que se ven sin ejecutarla (vacio = se puede ejecutar)."""
     if not isinstance(recipe, dict):
         return ["La receta debe ser un objeto JSON."]
@@ -545,13 +579,13 @@ def check(recipe: dict[str, Any]) -> list[str]:
             has_code = isinstance(code, str) and bool(code.strip())
             has_file = isinstance(file, str) and bool(file.strip())
             if has_code == has_file:
-                problems.append(f"{where}: escribe el script en la caja o carga un archivo .py/.js (uno de los dos).")
+                problems.append(f"{where}: escribe el script en la caja o carga un archivo {SCRIPT_SUFFIX} (uno de los dos).")
             if has_code and len(code) > SCRIPT_MAX_CHARS:
                 problems.append(f"{where}: el script supera {SCRIPT_MAX_CHARS} caracteres.")
-            if has_file and not refs(file) and Path(file).suffix.lower() not in (".py", ".js"):
-                problems.append(f"{where}: el archivo de script debe ser .py o .js.")
-            if step.get("language", "py") not in SCRIPT_LANGUAGES:
-                problems.append(f"{where}: el lenguaje del script debe ser 'py' (Python) o 'js' (JavaScript).")
+            if has_file and not refs(file) and Path(file).suffix.lower() != SCRIPT_SUFFIX:
+                problems.append(f"{where}: el archivo de script debe ser {SCRIPT_SUFFIX}.")
+            if step.get("language", SCRIPT_LANGUAGES[0]) not in SCRIPT_LANGUAGES:
+                problems.append(f"{where}: la caja Script solo admite Python ('py').")
             for ref in refs(file):
                 msg = _check_ref(ref, inputs, earlier, where + " file")
                 if msg:
@@ -568,6 +602,13 @@ def check(recipe: dict[str, Any]) -> list[str]:
             filename = step.get("filename", "")
             if not isinstance(filename, str) or (filename and (Path(filename).name != filename or filename in {".", ".."})):
                 problems.append(f"{where}: filename debe ser solo un nombre de archivo.")
+        if control == "timer" or "timer" in step:
+            problems += _timer_problems(step.get("timer"), where)
+            if isinstance(step.get("timer"), dict):
+                for ref in refs(step["timer"].get("path")):
+                    msg = _check_ref(ref, inputs, earlier, where + " timer.path")
+                    if msg:
+                        problems.append(msg)
         if "message" in step and not isinstance(step["message"], str):
             problems.append(f"{where}: 'message' debe ser texto.")
         if control in {"notify", "stop"}:
@@ -742,6 +783,30 @@ def layer_problems(spec: Any, where: str) -> list[str]:
         problems.append(f"{where}: falta 'table' (la tabla o capa).")
     if "where" in spec and not isinstance(spec["where"], str):
         problems.append(f"{where}: 'where' debe ser texto (filtro SQL).")
+    return problems
+
+
+def _timer_problems(timer: Any, where: str) -> list[str]:
+    """Problemas de la llave `timer` de una caja Timer (ver TIMER_MODES)."""
+    if not isinstance(timer, dict):
+        return [f"{where}: la caja Timer necesita 'timer' con su modo (duration, until o file)."]
+    problems = _unknown(where + " timer", timer, TIMER_KEYS)
+    mode = timer.get("mode")
+    if mode not in TIMER_MODES:
+        return problems + [f"{where}: timer.mode debe ser uno de {list(TIMER_MODES)}."]
+    if mode == "duration":
+        seconds = timer.get("seconds")
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= TIMER_MAX_S:
+            problems.append(f"{where}: timer.seconds debe estar entre 1 y {TIMER_MAX_S} (24 h).")
+    elif mode == "until":
+        if not isinstance(timer.get("time"), str) or not _TIME_RE.match(timer["time"]):
+            problems.append(f"{where}: timer.time debe ser una hora HH:MM de 24 h (p. ej. '22:30').")
+    else:
+        if not isinstance(timer.get("path"), str) or not timer["path"].strip():
+            problems.append(f"{where}: timer.path debe ser la ruta del archivo que se espera.")
+        limit = timer.get("timeout_min", TIMER_DEFAULT_MIN)
+        if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit <= TIMER_MAX_MIN:
+            problems.append(f"{where}: timer.timeout_min debe estar entre 1 y {TIMER_MAX_MIN} (24 h).")
     return problems
 
 

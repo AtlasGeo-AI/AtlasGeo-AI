@@ -50,7 +50,7 @@ HEADER_STRUCT = struct.Struct(">I")
 # Environment Variables (Configurable settings)
 PORT = _env_number("QGIS_MCP_PORT", 9876)
 HOST = os.environ.get("QGIS_MCP_HOST", "localhost")
-# Segundos de espera de una respuesta (comandos rapidos) y de comandos largos (run_processing, execute_code...)
+# Segundos de espera de una respuesta (comandos rapidos) y de comandos largos (run_processing, codigo...)
 TIMEOUT_DEFAULT = _env_number("QGIS_MCP_TIMEOUT", 30.0, float)
 TIMEOUT_LONG = max(TIMEOUT_DEFAULT, _env_number("QGIS_MCP_TIMEOUT_LONG", 600.0, float))
 

@@ -78,18 +78,18 @@ def test_pasos_de_codigo_con_una_sola_fuente(tmp_path):
         return " ".join(recipes.check({**RECIPE, "steps": [{"id": "s", "tool": tool, "arguments": args}]}))
 
     assert "una sola de" not in problems("gee_run_code", {"script_id": "gee_water_mask"})
-    assert "una sola de" not in problems("execute_code", {"code": "print(1)"})
+    assert "una sola de" not in problems("run_qgis_code", {"code": "print(1)"})
     assert "una sola de" not in problems("run_idl_code", {"code_file": "${inputs.script}"})
     assert "una sola de" in problems("gee_run_code", {})
-    assert "una sola de" in problems("execute_code", {"code": "x", "code_file": "a.py"})
-    assert "una sola de" in problems("execute_code", {"script_id": "x"})            # script_id solo en gee_run_code
+    assert "una sola de" in problems("run_qgis_code", {"code": "x", "code_file": "a.py"})
+    assert "una sola de" in problems("run_qgis_code", {"script_id": "x"})            # script_id solo en gee_run_code
     assert "archivo .pro" in problems("run_idl_code", {"code_file": "C:/scripts/x.py"})
     colega = tmp_path / "ndvi_colega.js"
     colega.write_text("print(1);", encoding="utf-8")
     args = recipes.inline_code_file("gee_run_code", {"code_file": str(colega), "params": {"a": 1}})
     assert args == {"params": {"a": 1}, "code": "print(1);", "lang": "js"}
     with pytest.raises(recipes.RecipeError, match="no existe"):
-        recipes.inline_code_file("execute_code", {"code_file": str(tmp_path / "falta.py")})
+        recipes.inline_code_file("run_qgis_code", {"code_file": str(tmp_path / "falta.py")})
 
 
 def test_referencias_y_entradas():
@@ -329,3 +329,22 @@ def test_download_assets_baja_solo_las_bandas_elegidas():
     assert recipes.filter_bands("clip_raster", {"bands": ["red"]}) == {"bands": ["red"]}   # otras tools: sin cambios
     with pytest.raises(recipes.RecipeError, match="no tiene las bandas swir"):
         recipes.filter_bands("download_assets", {"assets": todas, "bands": ["swir"]})
+
+
+def test_las_cajas_de_codigo_de_una_receta_llevan_su_motivo():
+    args = recipes.with_code_reason("run_arcpy_code", {"code": "print(1)"}, "renombrar")
+    assert "Caja renombrar de una receta" in args["reason"] and len(args["reason"].split()) >= 5
+    assert recipes.with_code_reason("run_qgis_code", {"code": "x", "reason": "propio"}, "a")["reason"] == "propio"
+    assert "reason" not in recipes.with_code_reason("gee_run_code", {"code": "x"}, "a")     # su tool no lo pide
+    assert recipes.CODE_TOOLS["run_arcpy_code"] == (".py",)
+
+
+def test_receta_guardada_con_execute_code_se_lee_con_run_qgis_code(tmp_path):
+    receta = {recipes.FORMAT_KEY: 1, "steps": [{"id": "c", "tool": "execute_code", "arguments": {"code": "print(1)"}},
+                                               {"id": "b", "tool": "run_processing", "arguments": {}}]}
+    path = tmp_path / "vieja.atlas.json"
+    path.write_text(json.dumps(receta), encoding="utf-8")
+    assert [s["tool"] for s in recipes.load(path)["steps"]] == ["run_qgis_code", "run_processing"]
+    assert receta["steps"][0]["tool"] == "execute_code"                      # el original no se toca
+    assert recipes.upgrade({"steps": [{"tool": "run_processing"}]}) == {"steps": [{"tool": "run_processing"}]}
+    assert not [p for p in recipes.check(receta) if "execute_code" in p]     # tampoco al validarla sin cargarla

@@ -43,7 +43,8 @@
     details: {}, job: null, poll: null, open: {}, linking: false, livePoll: null, liveSession: '', liveRevision: 0,
     validationRevision: 0, liveProblems: [],
     srcMode: {}, sources: null, dbLayers: {}, dbFields: {}, dbPick: {}, pendingLink: {}, algoSeq: 0, algoTimer: null,
-    seenEvents: 0, notifiedJob: {}, folder: '', stamp: '', syncTimer: null, published: '', externalWarned: '' };
+    seenEvents: 0, notifiedJob: {}, folder: '', stamp: '', syncTimer: null, published: '', externalWarned: '',
+    wfSoftware: {} };
   // Parametros tecnicos: van en "Avanzado", no en la lista principal.
   // Como mostrar cada campo lo decide el catalogo del gateway (gateway/workflow_fields.py): ui y link por campo.
   const isLinkable = spec => !(spec && spec.ui) && ((spec && spec.link) || 'all') === 'all';
@@ -61,20 +62,31 @@
     ['not', 'do_not_disturb_on', 'NOT', 'Sí cuando su condición NO se cumple.' + STOP_HELP],
     ['for', 'repeat', 'For', 'Repite el cuerpo N veces o una vez por cada ruta seleccionada; resume validaciones al salir.'],
     ['notify', 'notifications', 'Notify', 'Te avisa en AtlasGeo y en Windows con el mensaje que escribas.'],
+    ['timer', 'timer', 'Timer', 'Espera un tiempo, hasta una hora del día o hasta que aparezca un archivo antes de seguir.'],
     ['workspace', 'folder', 'Workspace', 'Copia un artefacto al workspace elegido para entregarlo a otro MCP.'],
-    ['script', 'code', 'Script', 'Ejecuta un fragmento corto de Python o JavaScript en un MCP compatible.'],
+    ['script', 'code', 'Script', 'Ejecuta tu propio Python (escrito o de un archivo .py) en el sandbox, tras la revisión de seguridad.'],
     ['stop', 'block', 'Stop', 'Termina la receta como «Detenida» y te avisa con el motivo.'],
   ];
   // elif/else ya no estan en la paleta (el «No» de un Switch los reemplaza); las recetas que los usan siguen abriendo.
   // Nombres de las cajas de control: en ingles, como en el codigo (for, stop...).
   const CONTROL_LABEL = { if: 'Switch', elif: 'Elif', else: 'Else', for: 'For', workspace: 'Workspace', script: 'Script', and: 'AND', or: 'OR',
-    xor: 'XOR', not: 'NOT', notify: 'Notify', stop: 'Stop' };
+    xor: 'XOR', not: 'NOT', notify: 'Notify', stop: 'Stop', timer: 'Timer' };
   const CONTROL_ICON = { ...Object.fromEntries(CONTROLS.map(c => [c[0], c[1]])), elif: 'alt_route', else: 'subdirectory_arrow_right' };
-  const CONTROL_OUTPUTS = { else: 1, notify: 1, stop: 0, workspace: 1, script: 1 }; // las demas son bifurcaciones
+  const CONTROL_OUTPUTS = { else: 1, notify: 1, stop: 0, workspace: 1, script: 1, timer: 1 }; // las demas son bifurcaciones
+  // Caja Timer: unidades de la espera (se guarda en segundos) y tope por defecto al esperar un archivo.
+  const TIMER_UNITS = [['s', 'segundos', 1], ['min', 'minutos', 60], ['h', 'horas', 3600]];
+  const TIMER_DEFAULT = { mode: 'duration', seconds: 300 };
+  const TIMER_FILE_TIMEOUT_MIN = 60;
+  // Campos de una caja que pueden llevar referencias ${...} a otros pasos.
+  const refFields = s => [s.arguments, s.code, s.artifact, s.items, s.timer];
   const MULTI = ['and', 'or', 'xor'];                                 // varias condiciones, una por linea
   // Parametros que reciben datos (capa, raster, archivo de entrada): se eligen como Archivo/Base/Resultado/Valor.
   const DATA_INPUT = /^(input|inputs|input_path|input_file|in_path|in_file|path|region|aoi|raster|layer|dem|las_path|vector|mask|source|src|in_features|in_raster|in_dataset|image|overlay|clip|boundary|intersects)$/i;
-  const GEO_FILTER = 'Datos geoespaciales|*.geojson;*.json;*.shp;*.gpkg;*.kml;*.kmz;*.tif;*.tiff;*.img;*.vrt;*.las;*.laz;*.sqlite|Todos los archivos|*.*';
+  // Filtro del explorador de archivos: el tipo pedido y, como alternativa, todos los archivos.
+  const fileFilter = (label, patterns) => `${label}|${patterns}|Todos los archivos|*.*`;
+  const GEO_FILTER = fileFilter('Datos geoespaciales', '*.geojson;*.json;*.shp;*.gpkg;*.kml;*.kmz;*.tif;*.tiff;*.img;*.vrt;*.las;*.laz;*.sqlite');
+  const SCRIPT_FILTER = fileFilter('Python', '*.py');            // caja Script (solo Python)
+  const RECIPE_FILTER = fileFilter('Recetas de AtlasGeo', '*.atlas.json');
   const CRS_MODES = [['workspace', 'Del workspace (UTM)'], ['input', 'Del archivo de entrada'],
     ['previous', 'Del resultado anterior'], ['manual', 'Manual (EPSG o zona UTM)']];
   const ICONS = { qgis: 'map', arcgispro: 'public', envi: 'satellite_alt', metashape: 'photo_camera', odm: 'flight',
@@ -150,8 +162,9 @@
       const k = step.control;
       const detail = k === 'for' ? (Array.isArray(step.items) ? `${step.items.length} rutas` : `${step.count || 1} veces`)
         : k === 'workspace' ? (step.workspace || '')
-          : k === 'script' ? `${step.language === 'js' ? 'JavaScript' : 'Python'}${step.file ? ' · ' + String(step.file).split(/[\\/]/).pop() : ''}`
+          : k === 'script' ? `Python${step.file ? ' · ' + String(step.file).split(/[\\/]/).pop() : ''}`
         : ['notify', 'stop'].includes(k) ? (step.message || '')
+        : k === 'timer' ? timerText(step.timer)
           : Array.isArray(step.expression) ? step.expression.map(exprText).join(` ${k} `)
             : step.expression !== undefined && step.expression !== null ? exprText(step.expression) : '';
       return `<div class="wfe-flow-shape wfe-flow-${esc(k)}"><span class="wfe-led"></span><span class="material-symbols-outlined">${CONTROL_ICON[k] || 'account_tree'}</span>
@@ -190,10 +203,26 @@
       ...(kind === 'for' ? { count: 2 } : {}), ...(kind === 'script' ? { language: 'py', code: '' } : {}),
       ...(kind === 'workspace' ? { workspace: '', artifact: '', filename: '' } : {}), ...(['if', 'elif', 'not'].includes(kind) ? { expression: '' } : {}),
       ...(MULTI.includes(kind) ? { expression: [] } : {}),
-      ...(kind === 'notify' ? { message: 'Terminó ${workspace.name}' } : {}), ...(kind === 'stop' ? { message: '' } : {}) };
+      ...(kind === 'notify' ? { message: 'Terminó ${workspace.name}' } : {}), ...(kind === 'stop' ? { message: '' } : {}),
+      ...(kind === 'timer' ? { timer: { ...TIMER_DEFAULT } } : {}) };
     const outputs = kind in CONTROL_OUTPUTS ? CONTROL_OUTPUTS[kind] : 2;
     const nid = S.ed.addNode('control', 1, outputs, Math.round(x), Math.round(y), `wfe-control wfe-control-${kind}`, {}, nodeHtml(c));
     S.nodes[nid] = c; emptyHint(); changed(); return nid;
+  }
+
+  // Espera en segundos -> [cantidad, unidad] con la unidad mas grande que la divide exacta (300 -> [5, 'min']).
+  function timerParts(seconds) {
+    const total = Number(seconds) || TIMER_DEFAULT.seconds;
+    const unit = [...TIMER_UNITS].reverse().find(([, , factor]) => total % factor === 0) || TIMER_UNITS[0];
+    return [total / unit[2], unit[0]];
+  }
+
+  function timerText(timer) {
+    const t = timer || {};
+    if (t.mode === 'until') return t.time ? `hasta las ${t.time}` : '';
+    if (t.mode === 'file') return t.path ? `archivo ${String(t.path).split(/[\\/]/).pop()}` : '';
+    const [amount, unit] = timerParts(t.seconds);
+    return `${amount} ${unit}`;
   }
 
   // Expresion declarativa ({"AND": [...]}, {"GTE": [a, b]}...) como texto, igual que recipes.condition_text.
@@ -268,6 +297,7 @@
       s.code = walk(s.code, fix);
       s.artifact = walk(s.artifact, fix);
       s.items = walk(s.items, fix);
+      s.timer = walk(s.timer, fix);
     });
     Object.keys(S.outputs).forEach(k => { S.outputs[k] = walk(S.outputs[k], fix); });
   }
@@ -512,8 +542,6 @@
   // Cajas que ejecutan codigo: de donde sale el codigo (una sola fuente) y que archivos acepta cada programa.
   const CODE_SOURCES = [['code', 'edit', 'Escribir'], ['code_file', 'folder_open', 'Cargar archivo'],
     ['script_id', 'inventory_2', 'Script guardado']];
-  const CODE_FILE_FILTERS = { gee_run_code: 'Scripts|*.py;*.js', execute_code: 'Python|*.py',
-    run_metashape_code: 'Python|*.py', run_idl_code: 'IDL|*.pro' };
   const LOOKUP_HINTS = {
     gee_collection: 'Escribe: sentinel, landsat, modis… (colección de GEE)',
     gee_source: 'Escribe: srtm, dem, landcover… (imagen o tabla de GEE)',
@@ -643,7 +671,8 @@
     const mode = codeModeOf(nid, step, props);
     const tabs = CODE_SOURCES.filter(([k]) => props[k]).map(([k, icon, label]) =>
       `<button data-code-src="${k}" class="${k === mode ? 'on' : ''}"><span class="material-symbols-outlined">${icon}</span>${label}</button>`).join('');
-    let body = fieldHtml(nid, step, mode, props[mode], true);
+    // code_file usa su propio boton (Buscar el archivo), que ademas ajusta el lenguaje: sin el boton generico.
+    let body = fieldHtml(nid, step, mode, mode === 'code_file' ? { ...props[mode], file: '' } : props[mode], true);
     if (mode === 'code_file') {
       body += `<button class="ghost sm" data-code-browse><span class="material-symbols-outlined">folder_open</span> Buscar el archivo</button>
         <div class="wfe-note">Se lee al ejecutar: si editas el archivo, la receta usa su versión actual.</div>`;
@@ -1044,9 +1073,22 @@
     } catch (e) { d = { items: [], message: e.message }; }
     if (seq !== S.lookupSeq || !input.isConnected) return;
     const items = d.items || [];
-    list.innerHTML = items.map(i => `<button data-lookup-pick="${esc(i.id)}"${i.set ? ` data-lookup-set="${esc(JSON.stringify(i.set))}"` : ''}><b>${esc(i.title || i.id)}</b><code>${esc(i.id)}</code>${
+    list.innerHTML = items.map(i => `<button data-lookup-pick="${esc(i.id)}"${i.set ? ` data-lookup-set="${esc(JSON.stringify(i.set))}"` : ''}${
+      i.software ? ` data-lookup-software="${esc(i.software)}" data-lookup-software-label="${esc(i.group || i.software)}"` : ''}><b>${esc(i.title || i.id)}</b><code>${esc(i.id)}</code>${
       i.description || i.group ? `<small>${esc([i.group, i.description].filter(Boolean).join(' · '))}</small>` : ''}</button>`).join('')
       || `<div class="wfe-combo-empty">${esc(d.message || 'Sin coincidencias: prueba otra palabra (en inglés suele ir mejor).')}</div>`;
+  }
+
+  // Opcion del buscador `kind` que corresponde a un archivo elegido (null si no hay: lo avisa).
+  async function lookupFile(kind, file) {
+    let d;
+    try {
+      d = await api('/api/wfe/lookup?kind=' + encodeURIComponent(kind) + '&q=' + encodeURIComponent(file));
+    } catch (e) { d = { items: [], message: e.message }; }
+    const hit = (d.items || [])[0];
+    if (!hit) toast(d.message || 'Ese archivo no está en la lista.', true);
+    if (hit && hit.software) S.wfSoftware[hit.id] = { id: hit.software, label: hit.group || hit.software };
+    return hit ? hit.id : null;
   }
 
   function pickAlgorithm(nid, ident, group) {
@@ -1077,6 +1119,32 @@
       items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></div>`;
   }
 
+  // workflow_run: programa del workflow elegido ({id, label}); null si aun no hay workflow, false si no se sabe
+  // (una referencia ${...} o un workflow que ya no esta registrado). Se consulta una vez al buscador de workflows.
+  function workflowSoftware(step, props) {
+    const field = Object.keys(props).find(k => props[k].lookup === 'workflow_name');
+    const name = field && step.arguments[field];
+    if (typeof name !== 'string' || !name.trim()) return null;
+    if (stepRefs(name).size || name.includes('${')) return false;
+    if (name in S.wfSoftware) return S.wfSoftware[name];
+    S.wfSoftware[name] = false;
+    api('/api/wfe/lookup?kind=workflow_name&q=' + encodeURIComponent(name)).then(d => {
+      const hit = (d.items || []).find(i => i.id === name);
+      if (!hit || !hit.software) return;
+      S.wfSoftware[name] = { id: hit.software, label: hit.group || hit.software };
+      if (S.nodes[S.selected] === step) renderProps();
+    }).catch(() => { /* sin buscador: se muestran todos los campos del programa desconocido */ });
+    return false;
+  }
+
+  // Un campo con `software` se muestra si ya tiene valor, si es del programa del workflow elegido o si el programa
+  // no se puede saber (entonces se muestran todos para no esconder lo que la receta necesita).
+  function showsForSoftware(step, name, spec, software) {
+    if (step.arguments[name] !== undefined && step.arguments[name] !== '') return true;
+    if (software === null) return false;
+    return software === false || spec.software.includes(software.id);
+  }
+
   function renderControl(nid, step) {
     const k = step.control;
     const help = (CONTROLS.find(c => c[0] === k) || [])[3] || '';
@@ -1098,16 +1166,13 @@
         Los textos van entre comillas (<code>'Lima'</code>); una lista vacía es <code>[]</code>. Un dato solo se cumple si es verdadero.</div></div>
         <div class="wfe-note">Salida «Sí»: se cumple. Salida «No»: no se cumple. Si dejas «No» sin unir y no se cumple, la receta se detiene y te avisa.</div>`;
     } else if (k === 'script') {
-      const mode = scriptMode(nid, step), lang = step.language === 'js' ? 'js' : 'py';
-      const opt = (v, label) => `<option value="${v}" ${v === lang ? 'selected' : ''}>${label}</option>`;
-      const example = lang === 'js'
-        ? "const out = OUTPUTS + '/resultado.geojson';\n// ... tu proceso con ARGS.capa ...\nconsole.log(JSON.stringify({ path: out }));"
-        : "out = OUTPUTS + '/resultado.gpkg'\n# ... tu proceso con ARGS['capa'] ...\nprint(json.dumps({'path': out}))";
-      body = `<div><label>Lenguaje</label><select data-control-field="language">${opt('py', 'Python')}${opt('js', 'JavaScript (Node)')}</select></div>
+      const mode = scriptMode(nid, step);
+      const example = "out = OUTPUTS + '/resultado.gpkg'\n# ... tu proceso con ARGS['capa'] ...\nprint(json.dumps({'path': out}))";
+      body = `${step.language === 'js' ? '<div class="wfe-note warn">Esta caja era JavaScript, que ya no se admite: reescríbela en Python.</div>' : ''}
         <div class="wfe-src">${[['code', 'edit', 'Escribir'], ['file', 'description', 'Cargar archivo']].map(([m, icon, t]) =>
           `<button data-script-src="${m}" class="${m === mode ? 'on' : ''}"><span class="material-symbols-outlined">${icon}</span>${t}</button>`).join('')}</div>
         ${mode === 'file'
-          ? `<div class="wfe-f-row"><input data-control-field="file" value="${esc(step.file || '')}" placeholder="Ruta del script .py o .js">
+          ? `<div class="wfe-f-row"><input data-control-field="file" value="${esc(step.file || '')}" placeholder="Ruta del script .py">
               <button class="ghost sm" data-script-browse title="Elegir script"><span class="material-symbols-outlined">folder_open</span></button></div>
              <div class="wfe-note">Se lee al ejecutar: si editas el archivo, la receta usa su versión actual.</div>`
           : `<textarea data-control-field="code" rows="10" spellcheck="false" placeholder="${esc(example)}">${esc(step.code || '')}</textarea>`}
@@ -1115,8 +1180,9 @@
           false, { kind: 'kv' }, 'Datos para el script')}
         <div class="wfe-help">En el script ya existen <code>ARGS</code> (estos datos), <code>WORKSPACE</code> (nombre, ruta, EPSG) y
           <code>OUTPUTS</code> (carpeta outputs del workspace). Si la última línea que imprime es un JSON
-          (${lang === 'js' ? '<code>console.log(JSON.stringify({path}))</code>' : '<code>print(json.dumps({"path": ...}))</code>'}),
-          sus campos son el resultado de la caja para las siguientes. Corre en el sandbox de AtlasGeo, con tope de tiempo.</div>`;
+          (<code>print(json.dumps({"path": ...}))</code>), sus campos son el resultado de la caja para las siguientes.
+          Antes de correr pasa la revisión de seguridad (sin comandos del sistema, procesos ni <code>eval</code>) y corre en el
+          sandbox de AtlasGeo, con tope de tiempo.</div>`;
     } else if (k === 'workspace') {
       const wss = (typeof state !== 'undefined' && state.workspaces) || [];
       // Salidas de cajas conectadas antes cuyo campo es una ruta (`${steps.x.path}` -> «path»).
@@ -1126,6 +1192,27 @@
         <label>Archivo que se transfiere</label><select data-control-field="artifact"><option value="">Seleccionar salida de un paso conectado…</option>${picks.map(([v, l]) => `<option value="${esc(v)}" ${v === step.artifact ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
         <label>Nombre en destino (opcional)</label><input data-control-field="filename" value="${esc(step.filename || '')}" placeholder="Conservar nombre original">
         <div class="wfe-help">Copia el artefacto al workspace elegido. Conecta la salida a la siguiente herramienta y usa el campo <code>path</code> de esta caja como entrada.</div></div>`;
+    } else if (k === 'timer') {
+      const t = step.timer || TIMER_DEFAULT, mode = t.mode || TIMER_DEFAULT.mode;
+      const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
+      const [amount, unit] = timerParts(t.seconds);
+      const fields = mode === 'until'
+        ? `<label>Hora (reloj de este equipo)</label><input type="time" data-control-field="timerTime" value="${esc(t.time || '')}">
+           <div class="wfe-help">Si esa hora ya pasó hoy, espera hasta mañana a esa hora.</div>`
+        : mode === 'file'
+          ? `<label>Archivo que se espera</label><input id="wfe-timer-path" data-control-field="timerPath" value="${esc(t.path || '')}"
+               placeholder="Ruta del archivo o \${steps.paso.output_path}">
+             ${insertSelect(nid, 'wfe-timer-path')}
+             <label>Tope (minutos)</label><input type="number" min="1" max="1440" data-control-field="timerTimeout"
+               value="${esc(t.timeout_min || TIMER_FILE_TIMEOUT_MIN)}">
+             <div class="wfe-help">Sigue cuando el archivo existe y su tamaño deja de cambiar (terminó de escribirse).
+               Si no aparece antes del tope, la caja falla.</div>`
+          : `<label>Esperar</label><div class="wfe-f-row"><input type="number" min="1" data-control-field="timerAmount" value="${esc(amount)}">
+               <select data-control-field="timerUnit">${TIMER_UNITS.map(([v, label]) => opt(v, label, unit)).join('')}</select></div>`;
+      body = `<div><label>Modo</label><select data-control-field="timerMode">${opt('duration', 'Esperar un tiempo', mode)}
+          ${opt('until', 'Esperar hasta una hora', mode)}${opt('file', 'Esperar a que aparezca un archivo', mode)}</select>
+        ${fields}</div>
+        <div class="wfe-note">Máximo 24 h. Mientras espera puedes cancelar la receta; su resultado <code>waited_s</code> dice cuánto esperó.</div>`;
     } else if (k === 'notify' || k === 'stop') {
       body = `<div><label>${k === 'notify' ? 'Mensaje del aviso' : 'Motivo (se muestra al detener)'}</label>
         <textarea id="wfe-msg" data-control-field="message" rows="3" placeholder="${k === 'notify'
@@ -1178,10 +1265,13 @@
       main.push(codeSourceHtml(nid, step, props));
       CODE_SOURCES.forEach(([k]) => skip.add(k));
     }
+    const software = workflowSoftware(step, props);
+    if (software && software.label) main.push(`<div class="wfe-note">Programa: <b>${esc(software.label)}</b></div>`);
     Object.entries(props).forEach(([n, sp]) => {
       if (skip.has(n)) return;
       const required = req.has(n);
       if (sp.ui === 'hidden') return;                           // lo maneja la receta (workspace, confirmaciones...)
+      if (sp.software && !showsForSoftware(step, n, sp, software)) return;
       if (sp.ui === 'advanced') { tech.push(fieldHtml(nid, step, n, sp, required)); return; }
       if (n.startsWith(EXPORT_PREFIX)) { exp.push(fieldHtml(nid, step, n, sp, required)); return; }
       if (isDataInput(n, sp)) { data.push(dataFieldHtml(nid, step, n, sp, required)); return; }
@@ -1656,7 +1746,11 @@
         const input = option.closest('.wfe-combo').querySelector('[data-lookup]');
         input.value = option.dataset.lookupPick;
         option.closest('.wfe-combo-list').hidden = true;
+        if (option.dataset.lookupSoftware) {           // workflow_run: sus campos dependen del programa
+          S.wfSoftware[input.value] = { id: option.dataset.lookupSoftware, label: option.dataset.lookupSoftwareLabel };
+        }
         input.dispatchEvent(new Event('change', { bubbles: true }));
+        if (option.dataset.lookupSoftware) renderProps();
         const extra = option.dataset.lookupSet ? JSON.parse(option.dataset.lookupSet) : null;
         const step = S.nodes[S.selected];
         if (extra && step) {                            // p. ej. el catalogo STAC donde esta esa coleccion
@@ -1691,7 +1785,8 @@
       if (codeSrc) { setCodeMode(codeSrc.dataset.codeSrc); return; }
       if (t.closest('[data-code-browse]')) {
         const step = S.nodes[S.selected];
-        openFilePicker({ title: 'Elegir el script', filter: CODE_FILE_FILTERS[step.tool] || 'Scripts|*.*', multiselect: false })
+        const codeFile = (((S.tools[step.tool] || {}).schema || {}).properties || {}).code_file || {};
+        openFilePicker({ title: 'Elegir el script', filter: codeFile.file || fileFilter('Scripts', '*.*'), multiselect: false })
           .then(paths => {
             if (!paths || !paths.length) return;
             const file = String(paths[0]).replace(/\\/g, '/');
@@ -1704,11 +1799,11 @@
       const scriptSrc = t.closest('[data-script-src]');
       if (scriptSrc) { setScriptMode(scriptSrc.dataset.scriptSrc); return; }
       if (t.closest('[data-script-browse]')) {
-        openFilePicker({ title: 'Elegir script', filter: 'Scripts|*.py;*.js', multiselect: false }).then(paths => {
+        openFilePicker({ title: 'Elegir script', filter: SCRIPT_FILTER, multiselect: false }).then(paths => {
           if (!paths || !paths.length) return;
-          const c = S.nodes[S.selected], file = String(paths[0]).replace(/\\/g, '/');
-          c.file = file;
-          c.language = /\.js$/i.test(file) ? 'js' : 'py';
+          const c = S.nodes[S.selected];
+          c.file = String(paths[0]).replace(/\\/g, '/');
+          c.language = 'py';
           refreshNode(S.selected); changed(); renderProps();
         });
         return;
@@ -1732,10 +1827,15 @@
         return;
       }
       if (t.closest('[data-pick-file]') && block) {           // archivo puntual (modelo, proyecto, CSV...)
+        const lookup = block.querySelector('[data-lookup]');
         openFilePicker({ title: 'Elegir archivo', filter: t.closest('[data-pick-file]').dataset.pickFile, multiselect: false })
-          .then(paths => {
+          .then(async paths => {
             if (!paths || !paths.length) return;
-            setArg(S.nodes[S.selected], block.dataset.p, String(paths[0]).replace(/\\/g, '/'));
+            const step = S.nodes[S.selected], file = String(paths[0]).replace(/\\/g, '/');
+            // Campo con buscador (p. ej. el script validado): el archivo se traduce a su opcion del buscador.
+            const value = lookup ? await lookupFile(lookup.dataset.lookup, file) : file;
+            if (value === null || S.nodes[S.selected] !== step) return;
+            setArg(step, block.dataset.p, value);
             changed(); renderProps();
           });
         return;
@@ -1901,10 +2001,12 @@
       } else if (f === 'message') {
         c.message = t.value;
         stepRefs(c.message).forEach(id => linkRef(nidOf(id), S.selected));
-      } else if (['language', 'workspace', 'artifact', 'filename', 'file'].includes(f)) {
+      } else if (['workspace', 'artifact', 'filename', 'file'].includes(f)) {
         c[f] = t.value;
         if (f === 'artifact') stepRefs(c.artifact).forEach(id => linkRef(nidOf(id), S.selected));
         refreshNode(S.selected); changed(); renderProps(); return;
+      } else if (f.startsWith('timer')) {
+        if (!onTimerField(c, f, t, isChange)) return;
       } else if (f === 'code') {
         c.code = t.value;
       } else {
@@ -1917,8 +2019,36 @@
     if (t.dataset.outF) return onOutputField(t, isChange);
   }
 
+  // Campos de la caja Timer. Devuelve false cuando ya redibujo el panel (cambio de modo) o el valor no es valido.
+  function onTimerField(c, f, t, isChange) {
+    const timer = c.timer || { ...TIMER_DEFAULT };
+    if (f === 'timerMode') {
+      c.timer = t.value === 'until' ? { mode: 'until', time: '' }
+        : t.value === 'file' ? { mode: 'file', path: '', timeout_min: TIMER_FILE_TIMEOUT_MIN } : { ...TIMER_DEFAULT };
+      refreshNode(S.selected); changed(); renderProps(); return false;
+    }
+    if (f === 'timerAmount' || f === 'timerUnit') {
+      const row = t.closest('.wfe-f-row');
+      const amount = Number(row.querySelector('[data-control-field="timerAmount"]').value);
+      const unit = row.querySelector('[data-control-field="timerUnit"]').value;
+      if (!(amount > 0)) return false;
+      timer.seconds = amount * (TIMER_UNITS.find(([v]) => v === unit) || TIMER_UNITS[0])[2];
+    } else if (f === 'timerTime') {
+      timer.time = t.value;
+    } else if (f === 'timerPath') {
+      timer.path = t.value;
+      if (isChange) stepRefs(timer.path).forEach(id => linkRef(nidOf(id), S.selected));
+    } else if (f === 'timerTimeout') {
+      const minutes = Number(t.value);
+      if (!(minutes > 0)) return false;
+      timer.timeout_min = minutes;
+    }
+    c.timer = timer;
+    return true;
+  }
+
   function pruneForItemLinks(targetNid, step, previousItems) {
-    const currentRefs = stepRefs([step.arguments, step.code, step.artifact, step.items, step.message, step.expression]);
+    const currentRefs = stepRefs([...refFields(step), step.message, step.expression]);
     const removedRefs = [...stepRefs(previousItems)].filter(id => !currentRefs.has(id));
     removedRefs.forEach(id => {
       const sourceNid = nidOf(id);
@@ -1987,7 +2117,7 @@
         const dst = String(c.node);
         if (deps[dst]) { deps[dst].add(n); links.push([S.nodes[n].id, S.nodes[dst].id, port]); }
       }));
-      stepRefs([S.nodes[n].arguments, S.nodes[n].code, S.nodes[n].artifact, S.nodes[n].items]).forEach(id => { const src = nidOf(id); if (src && src !== n) deps[n].add(src); });
+      stepRefs(refFields(S.nodes[n])).forEach(id => { const src = nidOf(id); if (src && src !== n) deps[n].add(src); });
     });
     const done = new Set(), order = [];
     while (order.length < nids.length) {
@@ -2006,6 +2136,7 @@
         if (s.control === 'for' && !Array.isArray(s.items)) out.count = s.count || 1;
         if (s.control === 'for' && Array.isArray(s.items)) out.items = s.items;
         if (s.message !== undefined) out.message = s.message;
+        if (s.control === 'timer') out.timer = s.timer;
         for (const key of ['language', 'code', 'file', 'artifact', 'workspace', 'filename'])
           if (s[key] !== undefined && s[key] !== '') out[key] = s[key];
       }
@@ -2058,7 +2189,7 @@
       const p = placed[st.id] || auto[i];
       const step = { id: st.id, tool: st.tool, control: st.control, expression: st.expression, count: st.count, items: st.items ? [...st.items] : undefined,
         message: st.message, server: st.control ? '' : (st.server || ''), language: st.language, code: st.code, file: st.file,
-        artifact: st.artifact,
+        artifact: st.artifact, timer: st.timer ? { ...st.timer } : undefined,
         workspace: st.workspace, filename: st.filename, description: st.description,
         arguments: JSON.parse(JSON.stringify(st.arguments || {})), wait: st.wait !== false, timeout_min: st.timeout_min,
         when: st.when, repeat: st.repeat, crs: st.crs ? { ...st.crs } : undefined };
@@ -2066,7 +2197,7 @@
     });
     const pairs = Array.isArray(layout.links) ? layout.links : [];
     pairs.forEach(([a, b, port]) => link(nidOf(a), nidOf(b), port || 'output_1'));
-    Object.entries(S.nodes).forEach(([n, s]) => stepRefs([s.arguments, s.code, s.artifact, s.items]).forEach(id => linkRef(nidOf(id), n)));
+    Object.entries(S.nodes).forEach(([n, s]) => stepRefs(refFields(s)).forEach(id => linkRef(nidOf(id), n)));
     S.dirty = false;
     S.selected = null;
     renderProps();
@@ -2730,7 +2861,7 @@
   async function openFromFile() {
     if (S.dirty && !window.confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
     const paths = await openFilePicker({ title: 'Abrir receta de AtlasGeo', multiselect: false,
-      filter: 'Recetas de AtlasGeo|*.atlas.json|Todos los archivos|*.*', initialDir: S.folder ? S.folder + '/atlas' : '' });
+      filter: RECIPE_FILTER, initialDir: S.folder ? S.folder + '/atlas' : '' });
     if (!paths || !paths.length) return;
     try {
       const d = await api('/api/wfe/open?path=' + encodeURIComponent(paths[0]));

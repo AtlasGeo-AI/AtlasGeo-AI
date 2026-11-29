@@ -24,7 +24,7 @@ META_TOOLS = frozenset({"atlas_servers", "atlas_describe", "atlas_call"})
 # Eliminan/sobrescriben datos o ejecutan codigo/comandos arbitrarios: visibles por nombre y
 # NUNCA ejecutables via atlas_call (asi el cliente las aprueba una a una).
 DANGEROUS_TOOLS = frozenset({
-    "execute_code", "run_idl_code", "run_arcpy_tool", "rustgis_run_command", "rustgis_run_tool",
+    "run_qgis_code", "run_idl_code", "run_arcpy_tool", "run_arcpy_code", "rustgis_run_command", "rustgis_run_tool",
     "delete_file", "delete_dataset", "remove_layer", "remove_temporary_layers", "remove_task", "close_arcgis_pro", "db_migrate",
     "enable_extension",
     "gee_delete_asset", "gee_run_code",
@@ -190,6 +190,6 @@ LAZY_NOTICE = (
     "MODO CATALOGO PEREZOSO: solo ves un subconjunto de herramientas. Las demás NO están listadas pero existen: "
     "1) find_tool_for_task(query) devuelve la tool y su schema; 2) atlas_describe(name|server) da el schema de "
     "otra; 3) atlas_call(name, arguments) la ejecuta. atlas_servers resume los servidores activos. Las "
-    "herramientas destructivas o que ejecutan código (execute_code, delete_*, run_arcpy_tool...) se llaman "
+    "herramientas destructivas o que ejecutan código (run_qgis_code, delete_*, run_arcpy_tool...) se llaman "
     "directo por su nombre, nunca por atlas_call. Nunca inventes argumentos: pide el schema antes."
 )

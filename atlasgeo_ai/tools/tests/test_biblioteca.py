@@ -295,6 +295,6 @@ def test_cli_y_webui(perfil, oxapampa, capsys):
     assert "Oxapampa" in html and 'name="crs"' in html and "EPSG:4326" in html and "descripcion" not in html
     assert 'data-catalog-src="biblioteca"' in html
     wf_html = registry.render("workflows", state)
-    assert "flujo_dron" in wf_html and 'data-kind="add-workflow"' in wf_html and "AlignPhotos" in wf_html
+    assert "flujo_dron" in wf_html and 'data-kind="add-workflow"' in wf_html and "Metashape" in wf_html and "paso" in wf_html
     for kind in ("add-biblioteca", "rescan-biblioteca", "remove-biblioteca", "add-workflow", "remove-workflow"):
         assert kind in console.HANDLERS and kind in console.TITLES

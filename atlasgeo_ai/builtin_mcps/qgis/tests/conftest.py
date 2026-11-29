@@ -22,6 +22,10 @@ def fake(monkeypatch):
         async def nosleep(_):
             return None
 
+        async def listening():
+            return True                      # cliente falso = QGIS abierto
+
+        monkeypatch.setattr(Q.connection, "plugin_listening", listening)
         monkeypatch.setattr(Q.connection, "get_qgis_connection", get_conn)
         monkeypatch.setattr(Q.connection, "invalidate_connection", noop)
         monkeypatch.setattr(Q.connection.asyncio, "sleep", nosleep)
@@ -33,7 +37,7 @@ def fake(monkeypatch):
 
 @pytest.fixture
 def strict(monkeypatch, tmp_path):
-    """Modo estricto de ``execute_code`` con el log y los scripts guardados en una carpeta temporal."""
+    """Modo estricto de ``run_qgis_code`` con el log y los scripts guardados en una carpeta temporal."""
     monkeypatch.delenv("ATLASGEO_QGIS_STRICT", raising=False)
     monkeypatch.setattr(Q.code_policy, "DIR_LOG", tmp_path / "logs")
     monkeypatch.setattr(Q.script_persistence, "GENERATED_SCRIPTS_PATH", tmp_path / "qgis")

@@ -200,12 +200,12 @@ def test_check_first_es_por_sesion() -> None:
     cf = check_first.CheckFirst()
     with session.bind(session.SessionInfo("a")):
         cf.note("find_tool_for_task")
-        assert cf.block_message("execute_code") is None
+        assert cf.block_message("run_qgis_code") is None
     with session.bind(session.SessionInfo("b")):
-        assert cf.block_message("execute_code") is not None     # la ventana de "a" no vale
+        assert cf.block_message("run_qgis_code") is not None     # la ventana de "a" no vale
     cf.forget("a")
     with session.bind(session.SessionInfo("a")):
-        assert cf.block_message("execute_code") is not None
+        assert cf.block_message("run_qgis_code") is not None
 
 
 def test_focus_workspace_prioriza_sesion_sobre_env(monkeypatch: pytest.MonkeyPatch) -> None:

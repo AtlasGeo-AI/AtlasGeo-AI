@@ -23,10 +23,10 @@ def _schema(**props):
 
 
 def test_campos_de_gee_run_code_para_un_usuario():
-    sch = wf.with_field_ui("gee_run_code", _schema(code={"type": "string"}, lang={"type": "string"},
-                                                   region={"type": "string"}, edit={"type": "boolean"},
-                                                   save={"type": "boolean"}, workspace={"type": "string"},
-                                                   timeout={"type": "number"}))
+    sch = wf.with_field_ui("gee_run_code", {**_schema(code={"type": "string"}, lang={"type": "string"},
+                                                      region={"type": "string"}, edit={"type": "boolean"},
+                                                      save={"type": "boolean"}, workspace={"type": "string"},
+                                                      timeout={"type": "number"}), "required": ["code", "edit"]})
     p = sch["properties"]
     assert (p["code"]["ui"], p["code"]["link"]) == ("code", "none")
     assert p["lang"]["enum"] == ["py", "js"] and p["lang"]["labels"]["js"] == "JavaScript" and p["lang"]["link"] == "inputs"
@@ -252,3 +252,75 @@ def test_salidas_y_archivos_puntuales_no_son_datos_de_capa():
     assert "*.aprx" in wf.field_ui("export_layout", "project_path", {"type": "string"})["file"]
     nube = wf.field_ui("classify_ground", "input_path", {"type": "string"})
     assert "db" not in nube["sources"] and "*.laz" in nube["filter"]                        # sin "Base de datos"
+
+
+def test_workflow_run_muestra_solo_los_campos_del_programa():
+    from atlasgeo_ai.gateway.local_tool_schemas import WORKFLOW_RUN_SCHEMA
+
+    props = wf.with_field_ui("workflow_run", WORKFLOW_RUN_SCHEMA)["properties"]
+    assert props["name"]["lookup"] == "workflow_name" and "software" not in props["name"]
+    assert props["from_step"]["ui"] == wf.UI_HIDDEN
+    assert props["project"]["software"] == ["metashape"]
+    assert props["tool"]["software"] == ["arcgis"] and props["output_dir"]["software"] == ["envi"]
+    assert "metashape" not in props["parameters"]["software"]
+    assert all(props[k]["ui"] == wf.UI_HIDDEN for k in ("validate_only", "force", "confirm_overwrite"))
+
+
+def test_run_generated_script_toma_el_script_validado_de_un_archivo(tmp_path, monkeypatch):
+    from atlasgeo_ai.tools import script_registry
+
+    scripts = tmp_path / "generated_scripts" / "executor"
+    scripts.mkdir(parents=True)
+    validado = scripts / "ndvi_lotes.py"
+    validado.write_text("print('ok')", encoding="utf-8")
+    suelto = tmp_path / "prueba.py"
+    suelto.write_text("print('ok')", encoding="utf-8")
+    monkeypatch.setattr("atlasgeo_ai.paths.generated_scripts_dir", lambda: tmp_path / "generated_scripts")
+    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
+    hit = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(validado))
+    assert [i["id"] for i in hit["items"]] == ["ndvi_lotes"]
+    miss = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(suelto))
+    assert miss["items"] == [] and "caja Script" in miss["message"]
+    spec = wf.with_field_ui("run_generated_script", {"properties": {"script_id": {"type": "string"}}})
+    assert spec["properties"]["script_id"]["lookup"] == "generated_script" and "*.py" in spec["properties"]["script_id"]["file"]
+
+
+def test_lo_obligatorio_nunca_va_a_avanzado_y_los_campos_tienen_titulo_en_espanol():
+    sch = wf.with_field_ui("cluster_points_dbscan", {**_schema(table_name={"type": "string"}, schema={"type": "string"},
+                                                               timeout={"type": "number"}),
+                                                     "required": ["table_name", "timeout"]})
+    p = sch["properties"]
+    assert p["schema"]["ui"] == "advanced" and "ui" not in p["timeout"]                  # obligatorio: visible
+    assert p["table_name"]["title"] == "Tabla" and p["timeout"]["title"] == "Tiempo máximo (s)"
+    assert wf.field_ui("export_qgis_layout", "scale", {"type": "number"})["title"] == "Escala del mapa (1:N)"
+    assert wf.field_ui("gee_export", "scale", {"type": "number"})["title"] == "Resolución (m)"
+    assert wf.field_ui("load_layer_from_path", "name", {"type": "string"})["title"] == "Nombre de la capa"   # gana FIELD_HINTS
+    assert wf.field_ui("metashape_run_workflow", "forzar", {"type": "boolean"})["ui"] == "hidden"
+    assert wf.field_ui("buffer_features", "in_path", {"type": "string", "title": "In Path"})["title"] == "Capa de entrada"
+    assert wf.field_ui("x", "in_path", {"type": "string", "title": "Mi capa"})["title"] == "Mi capa"      # titulo propio
+
+
+def test_biblioteca_find_es_facil_de_llenar(tmp_path, monkeypatch):
+    from atlasgeo_ai.tools import biblioteca
+
+    p = {k: wf.field_ui("biblioteca_find", k, {"type": "string"}) for k in ("texto", "tipo", "carpeta")}
+    assert p["texto"]["title"] == "Buscar por nombre" and "rasters" in p["tipo"]["enum"]
+    assert p["tipo"]["labels"]["grupos_fotos"].startswith("Vuelos de dron") and p["tipo"]["link"] == "inputs"
+    assert p["carpeta"]["lookup"] == workflow_catalog.LOOKUP_BIBLIOTECA_FOLDER
+    monkeypatch.setattr(biblioteca, "carpetas", lambda: {"Oxapampa": {"path": "D:/datos/oxa"}, "Lima": {"path": "E:/lima"}})
+    assert [i["id"] for i in workflow_catalog.lookup(workflow_catalog.LOOKUP_BIBLIOTECA_FOLDER, "oxa")["items"]] == ["Oxapampa"]
+
+
+def test_workflow_run_toma_el_workflow_registrado_de_un_archivo(tmp_path, monkeypatch):
+    from atlasgeo_ai.tools import workflows
+
+    modelo = tmp_path / "cuencas.model3"
+    modelo.write_text("<x/>", encoding="utf-8")
+    monkeypatch.setattr(workflows, "_load", lambda: {"workflows": {"Cuencas": {"path": str(modelo), "software": "qgis"}}})
+    hit = workflow_catalog.lookup(workflow_catalog.LOOKUP_WORKFLOW, str(modelo))["items"]
+    assert [(i["id"], i["software"], i["group"]) for i in hit] == [("Cuencas", "qgis", "QGIS")]
+    otro = tmp_path / "otro.model3"
+    otro.write_text("<x/>", encoding="utf-8")
+    miss = workflow_catalog.lookup(workflow_catalog.LOOKUP_WORKFLOW, str(otro))
+    assert miss["items"] == [] and "Mis workflows" in miss["message"]
+    assert "*.model3" in wf.field_ui("workflow_run", "name", {"type": "string"})["file"]

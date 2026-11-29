@@ -1,4 +1,4 @@
-"""Conexion TCP persistente con el plugin de QGIS.
+"""Conexion TCP persistente con el plugin de QGIS (y, con QGIS cerrado, el modo sin ventana de ``headless``).
 
 Un unico ``QgisMCPClient`` se reutiliza entre llamadas (sin handshake por llamada); se valida cada
 ``_CONNECTION_TTL`` segundos y se recrea ante un fallo. Los comandos que cambian estado no se reenvian tras un
@@ -10,11 +10,16 @@ import contextlib
 import time
 from typing import Any
 
+from src.mcp_qgis import headless
 from src.mcp_qgis.client import QgisMCPClient
 from src.setting.config import HOST, TIMEOUT_DEFAULT, TIMEOUT_LONG, resolve_port
 from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
+
+
+class QgisNotRunning(ConnectionError):
+    """No se pudo conectar con el plugin: QGIS esta cerrado (nada se llego a enviar)."""
 
 
 _qgis_connection: QgisMCPClient | None = None
@@ -69,7 +74,7 @@ async def get_qgis_connection() -> QgisMCPClient:
 
         client = QgisMCPClient(host=HOST, port=port)
         if not await client.connect():
-            raise ConnectionError(
+            raise QgisNotRunning(
                 "Could not connect to QGIS. Make sure the QGIS plugin is running."
             )
         _qgis_connection = client
@@ -104,7 +109,7 @@ _first_successful_connection = False
 
 # Solo estos comandos se pueden reenviar tras un fallo de conexion DESPUES de enviarse (no duplican efectos).
 _IDEMPOTENT = {"ping", "search_geoprocessing_tools"}
-_LONG_COMMANDS = {"run_processing", "execute_code", "save_project"}
+_LONG_COMMANDS = {"run_processing", headless.CODE_COMMAND, "save_project"}
 _TRACEBACK_CHARS = 1500
 
 
@@ -117,10 +122,47 @@ def _timeout_for(command_type: str) -> float:
 
 
 async def send(command_type: str, params: dict | None = None) -> dict:
+    """Envia un comando a QGIS y devuelve su resultado.
+
+    Los comandos de procesamiento (``headless.COMMANDS``) corren en QGIS sin ventana cuando QGIS esta cerrado
+    (modo ``auto``) o siempre (``QGIS_MCP_MODE=headless``). Si el comando ya se habia enviado a una QGIS abierta y
+    se corto la conexion no se repite sin ventana: pudo ejecutarse ya.
+    """
+    if headless.handles(command_type) and (headless.mode() == "headless" or not await plugin_listening()):
+        return await headless.run(command_type, params, _timeout_for(command_type))
+    try:
+        return await _send_live(command_type, params)
+    except QgisNotRunning:
+        if not headless.handles(command_type):
+            raise
+        logger.info(f"{command_type}: QGIS no esta abierto, se procesa sin la ventana")
+        return await headless.run(command_type, params, _timeout_for(command_type))
+
+
+# Espera maxima para saber si el plugin escucha. En Windows conectar a un puerto cerrado tarda ~2 s por intento (lo
+# reintenta el sistema); con QGIS abierto la conexion local responde en milisegundos.
+_PROBE_TIMEOUT_S = 0.5
+
+
+async def plugin_listening() -> bool:
+    """True si hay una conexion abierta o el plugin acepta conexiones (sin handshake: solo se prueba el puerto)."""
+    if _qgis_connection is not None:
+        return True
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(HOST, resolve_port()), _PROBE_TIMEOUT_S)
+    except (OSError, asyncio.TimeoutError, ValueError):
+        return False
+    writer.close()
+    with contextlib.suppress(Exception):
+        await writer.wait_closed()
+    return True
+
+
+async def _send_live(command_type: str, params: dict | None = None) -> dict:
     """Send a command asynchronously and return the unwrapped result.
 
     * Reintenta con espera creciente si NO se pudo conectar (nada se ejecuto) o si el comando es idempotente.
-    * Un comando que cambia estado (execute_code, run_processing, save_project, delete_file...) no se reenvia
+    * Un comando que cambia estado (codigo, run_processing, save_project, delete_file...) no se reenvia
       tras un corte de conexion: pudo ejecutarse ya.
     * Un timeout cierra la conexion y propaga la excepcion (no se reintenta: duplicaria el trabajo).
     * Un `result` con clave `error` (error de negocio del plugin) se lanza como RuntimeError.

@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import shutil
 import time
@@ -26,7 +25,7 @@ from typing import Any
 from atlasgeo_ai.paths import workflows_dir
 from atlasgeo_ai.tools import recipes
 from atlasgeo_ai.tools import workflow_formats as formats
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
+from atlasgeo_ai.tools.config_store import file_lock, read_json_or_quarantine, write_json
 
 WORKFLOW_EXTS = formats.WORKFLOW_EXTS
 SOFTWARE = formats.SOFTWARE
@@ -96,7 +95,7 @@ def _load() -> dict[str, Any]:
 
 
 def _save(data: dict[str, Any]) -> None:
-    atomic_write_text(registro_path(), json.dumps(data, ensure_ascii=False, indent=2))
+    write_json(registro_path(), data)
 
 
 def _digest(path: Path) -> str:
@@ -206,6 +205,21 @@ def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]
     return out
 
 
+def find_by_path(path: str | Path) -> dict[str, Any] | None:
+    """El workflow registrado que es este archivo ({nombre, path, software}); None si no esta registrado."""
+    try:
+        target = Path(path).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    for nombre, item in sorted(_load()["workflows"].items()):
+        try:
+            if Path(item["path"]).expanduser().resolve() == target:
+                return {"nombre": nombre, "path": item["path"], "software": item.get("software")}
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
 def info(nombre: str) -> dict[str, Any]:
     item = _load()["workflows"].get(nombre)
     if item is None:
@@ -291,7 +305,7 @@ def save_recipe(nombre: str, recipe: dict[str, Any], sobrescribir: bool = False)
                                                     "reemplazas y, solo si confirma, repite con overwrite=true."}
     elif path.exists():
         return {"estado": "duplicado", "error": f"Ya existe {path} sin registrar: registralo o usa otro nombre."}
-    atomic_write_text(path, json.dumps(recipe, ensure_ascii=False, indent=2))
+    write_json(path, recipe)
     if current is None:
         return add(str(path), nombre)
     estado = _refresh(nombre, current)
@@ -376,7 +390,7 @@ def write_recipe(nombre: str, recipe: dict[str, Any], expected_stamp: str | None
         path = target_dir / f"{slugify(nombre)}{recipes.SUFFIX}"
         if path.exists():
             return {"error": f"Ya existe {path}: usa otro nombre."}
-    atomic_write_text(path, json.dumps(recipe, ensure_ascii=False, indent=2))
+    write_json(path, recipe)
     if current is None:
         res = add(str(path), nombre)
         if res.get("error"):

@@ -152,6 +152,7 @@ _CSS = """
 .wfe-cell>select{flex:0 0 34px;width:34px;padding:0 2px}
 .wfe-ins-row select{flex:1;min-width:0}
 .wfe-flow-notify{border-radius:22px;border-color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,var(--card));min-height:60px}
+.wfe-flow-timer{border-radius:22px;border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--card));min-height:60px}
 .wfe-flow-stop{border-radius:50%;width:120px;height:120px;border-color:var(--err);
   background:color-mix(in srgb,var(--err) 14%,var(--card))}
 .wfe-flow-shape .wfe-flow-txt{font-size:10px;color:var(--muted);max-width:150px;overflow:hidden;text-overflow:ellipsis;
@@ -272,7 +273,7 @@ def editor_html(templates: str = "") -> str:
         _item("folder_open", "Abrir…", 'data-wfe-act="openfile"'),
         _item("save", "Guardar", 'data-wfe-act="save"'),
         "<hr>",
-        _item("list_alt", "Mis workflows…", 'data-modal-tpl="tpl-wf-list" data-modal-title="Mis workflows"'),
+        _item("list_alt", "Mis workflows…", 'data-modal-tpl="tpl-wf-list" data-modal-title="Mis workflows" data-modal-size="wide"'),
         _item("upload_file", "Registrar workflow…", 'data-modal-tpl="tpl-wf-register" data-modal-title="Registrar workflow"'),
         _item("folder_special", "Carpeta de workflows…",
               'data-modal-tpl="tpl-wf-folder" data-modal-title="Carpeta de workflows"'))

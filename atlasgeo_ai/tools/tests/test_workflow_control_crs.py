@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipe_data, recipe_runner, recipes
+from atlasgeo_ai.tools import config_store, recipe_data, recipe_runner, recipes, timer_step
 
 
 @pytest.fixture()
@@ -325,19 +325,11 @@ def test_algoritmo_o_comando_debe_ser_un_nombre_fijo():
         "id_arg": "command", "object_arg": "params", "describe": True, "search": True}
 
 
-@pytest.mark.parametrize("language, code", [
-    ("py", "out = OUTPUTS + '/doble.txt'\nopen(out, 'w').write(str(ARGS['n'] * 2))\n"
-           "print('procesando')\nprint(json.dumps({'path': out, 'valor': ARGS['n'] * 2, 'ws': WORKSPACE['name']}))"),
-    ("js", "const out = OUTPUTS + '/doble.txt';\nrequire('fs').writeFileSync(out, String(ARGS.n * 2));\n"
-           "console.log('procesando');\nconsole.log(JSON.stringify({ path: out, valor: ARGS.n * 2, ws: WORKSPACE.name }));"),
-])
-def test_caja_script_sin_servidor_python_y_javascript(perfil, language, code):
-    import shutil
-
-    if language == "js" and shutil.which("node") is None:
-        pytest.skip("sin Node.js")
+def test_caja_script_sin_servidor(perfil):
+    code = ("out = OUTPUTS + '/doble.txt'\nopen(out, 'w').write(str(ARGS['n'] * 2))\n"
+            "print('procesando')\nprint(json.dumps({'path': out, 'valor': ARGS['n'] * 2, 'ws': WORKSPACE['name']}))")
     steps = [{"id": "base", "tool": "gee_search", "arguments": {}},
-             {"id": "calc", "tool": "atlas_control", "control": "script", "language": language, "code": code,
+             {"id": "calc", "tool": "atlas_control", "control": "script", "code": code,
               "arguments": {"n": "${steps.base.count}"}},
              {"id": "uso", "tool": "run_processing", "arguments": {"INPUT": "${steps.calc.path}"}}]
     recipe = _recipe(steps, [["base", "calc"], ["calc", "uso"]])
@@ -347,7 +339,19 @@ def test_caja_script_sin_servidor_python_y_javascript(perfil, language, code):
     out = Path(perfil["path"]) / "outputs" / "doble.txt"
     assert out.read_text() == "42" and Path(calls[-1][1]["INPUT"]) == out
     res = recipe_runner.previous_results(st["job_id"])["calc"]
-    assert res["valor"] == 42 and res["ws"] == "ws1" and res["language"] == language
+    assert res["valor"] == 42 and res["ws"] == "ws1"
+
+
+def test_caja_script_pasa_la_revision_de_seguridad(perfil, tmp_path):
+    marca = tmp_path / "no_debe_existir.txt"
+    peligroso = f"import os\nos.system('echo x > {marca.as_posix()}')"
+    st, _ = _run(_recipe([{"id": "s", "tool": "atlas_control", "control": "script", "code": peligroso}], []), perfil, {})
+    assert st["state"] == "error" and "revision de seguridad" in st["error"] and not marca.exists()
+    archivo = tmp_path / "malo.py"
+    archivo.write_text("import subprocess\nsubprocess.run(['dir'])", encoding="utf-8")
+    st, _ = _run(_recipe([{"id": "s", "tool": "atlas_control", "control": "script", "file": str(archivo)}], []),
+                 perfil, {})
+    assert st["state"] == "error" and "revision de seguridad" in st["error"]
 
 
 def test_caja_script_desde_archivo_y_errores(perfil, tmp_path):
@@ -364,8 +368,8 @@ def test_caja_script_desde_archivo_y_errores(perfil, tmp_path):
                                                {"id": "t", "tool": "atlas_control", "control": "script",
                                                 "code": "x", "file": "a.py"},
                                                {"id": "u", "tool": "atlas_control", "control": "script",
-                                                "file": "a.txt", "language": "r"}], [])))
-    assert problems.count("uno de los dos") == 2 and "debe ser .py o .js" in problems and "'py' (Python)" in problems
+                                                "file": "a.js", "language": "js"}], [])))
+    assert problems.count("uno de los dos") == 2 and "debe ser .py" in problems and "solo admite Python" in problems
 
 
 def test_catalogo_con_todas_las_tools_y_sesion_en_vivo_se_cierra_al_guardar(perfil):
@@ -374,10 +378,10 @@ def test_catalogo_con_todas_las_tools_y_sesion_en_vivo_se_cierra_al_guardar(perf
     from atlasgeo_ai.gateway import workflow_catalog
     from atlasgeo_ai.tools import workflow_folder, workflow_live
 
-    routes = {"run_processing": "qgis", "get_project_context": "qgis", "execute_code": "qgis", "workflow_canvas": "__local__"}
+    routes = {"run_processing": "qgis", "get_project_context": "qgis", "run_qgis_code": "qgis", "workflow_canvas": "__local__"}
     names = [t["name"] for s in workflow_catalog.catalog(SimpleNamespace(routes=routes, _schemas={}))["servers"]
              for t in s["tools"]]
-    assert sorted(names) == ["execute_code", "get_project_context", "run_processing"]   # todas menos las prohibidas
+    assert sorted(names) == ["get_project_context", "run_processing", "run_qgis_code"]   # todas menos las prohibidas
     workflow_folder.set_folder(str(Path(perfil["path"]).parent / "wf"))
     session = workflow_live.begin("Mi receta")["session_id"]
     assert workflow_live.finish_for("Otra") is None
@@ -500,3 +504,77 @@ def test_una_exportacion_fallida_en_google_marca_el_paso(perfil, monkeypatch):
     st, calls = _run_gee(perfil, monkeypatch, ["FAILED"])
     assert st["state"] == "error" and "termino en FAILED" in st["error"]
     assert "gee_download_export" not in [t for t, _ in calls]
+
+
+def test_validacion_de_la_caja_timer():
+    def problems(timer):
+        step = {"id": "t", "tool": "atlas_control", "control": "timer", "timer": timer}
+        return " ".join(recipes.check(_recipe([step], [])))
+
+    assert problems({"mode": "duration", "seconds": 90}) == ""
+    assert problems({"mode": "until", "time": "22:30"}) == ""
+    assert problems({"mode": "file", "path": "C:/datos/a.tif"}) == ""
+    assert "timer.seconds" in problems({"mode": "duration", "seconds": 0})
+    assert "timer.seconds" in problems({"mode": "duration", "seconds": recipes.TIMER_MAX_S + 1})
+    assert "timer.time" in problems({"mode": "until", "time": "25:00"})
+    assert "timer.path" in problems({"mode": "file", "path": ""})
+    assert "timer.timeout_min" in problems({"mode": "file", "path": "a.tif", "timeout_min": 0})
+    assert "timer.mode" in problems({"mode": "luego"})
+    assert "llave desconocida 'extra'" in problems({"mode": "duration", "seconds": 5, "extra": 1})
+    assert "necesita 'timer'" in problems(None)
+
+
+def test_timer_hasta_una_hora_es_hoy_o_manana():
+    from datetime import datetime
+
+    now = datetime(2026, 11, 29, 21, 0, 30)
+    assert timer_step.seconds_until("22:30", now) == 89 * 60 + 30
+    assert timer_step.seconds_until("20:00", now) == 23 * 3600 - 30                 # ya paso: manana
+    assert timer_step.clock_text(45) == "45 s" and timer_step.clock_text(7385) == "2 h 03 min"
+
+
+def test_timer_espera_y_luego_sigue(perfil, monkeypatch):
+    monkeypatch.setattr(timer_step, "TICK_S", 0.02)
+    steps = [{"id": "pausa", "tool": "atlas_control", "control": "timer", "timer": {"mode": "duration", "seconds": 0.2}},
+             {"id": "despues", "tool": "gee_search", "arguments": {}}]
+    started = time.monotonic()
+    st, calls = _run(_recipe(steps, [["pausa", "despues"]]), perfil, {})
+    assert st["state"] == "done" and time.monotonic() - started >= 0.2
+    assert [t for t, _ in calls] == ["gee_search"]
+    results = json.loads((Path(st["job_dir"]) / "results.json").read_text(encoding="utf-8"))
+    assert results["pausa"]["waited_s"] >= 0.2
+
+
+def test_timer_espera_el_archivo_de_un_paso_anterior(perfil, monkeypatch, tmp_path):
+    monkeypatch.setattr(timer_step, "TICK_S", 0.02)
+    target = tmp_path / "ws" / "llega.tif"
+
+    async def write_later():
+        await asyncio.sleep(0.1)
+        target.write_bytes(b"listo")
+
+    steps = [{"id": "lanza", "tool": "gee_search", "arguments": {}},
+             {"id": "espera", "tool": "atlas_control", "control": "timer",
+              "timer": {"mode": "file", "path": "${steps.lanza.output_path}", "timeout_min": 1}}]
+    replies = {"gee_search": lambda args: (asyncio.get_running_loop().create_task(write_later()),
+                                           {"output_path": str(target)})[1]}
+    st, _ = _run(_recipe(steps, [["lanza", "espera"]]), perfil, replies)
+    assert st["state"] == "done"
+    results = json.loads((Path(st["job_dir"]) / "results.json").read_text(encoding="utf-8"))
+    assert results["espera"]["path"] == str(target)
+
+
+def test_timer_falla_si_el_archivo_no_aparece(perfil, monkeypatch, tmp_path):
+    monkeypatch.setattr(timer_step, "TICK_S", 0.02)
+    steps = [{"id": "espera", "tool": "atlas_control", "control": "timer",
+              "timer": {"mode": "file", "path": str(tmp_path / "nunca.tif"), "timeout_min": 0.002}}]
+    st, _ = _run(_recipe(steps, []), perfil, {})
+    assert st["state"] == "error" and "no apareció" in st["error"]
+
+
+def test_timer_se_cancela_mientras_espera():
+    async def go():
+        return await timer_step.wait({"mode": "duration", "seconds": 60}, None, lambda: True, lambda text: None)
+
+    with pytest.raises(timer_step.TimerCancelled):
+        asyncio.run(go())

@@ -100,7 +100,7 @@ class _FakeQgisResult:
 
 class _FakeRouter:
     async def call_tool(self, name, args):
-        assert name == "execute_code"
+        assert name == "run_qgis_code"
         return _FakeQgisResult()
 
 

@@ -135,7 +135,10 @@ EXPERTS: tuple[Expert, ...] = (
              "PROTOCOLO SIG: search_geoprocessing_tools → get_algorithm_details → run_processing (carga solo sus salidas); para "
              "ver el resultado usa set_raster_style, set_vector_labels, zoom_to_layer, load_layers, get_raster_info y "
              "export_map_image; para entregar un vector usa run_processing (native:savefeatures / native:reprojectlayer con OUTPUT=archivo) y para un mapa export_qgis_layout (mapa PDF/PNG de QGIS; en ArcGIS Pro export_layout). "
-             "execute_code solo si nada de eso cubre la tarea: exige `reason` y rechaza codigo que ya tiene herramienta."),
+             "run_qgis_code solo si nada de eso cubre la tarea: exige `reason` y rechaza codigo que ya tiene herramienta. "
+             "Con QGIS cerrado, run_processing, qgis_run_model, run_qgis_code y la busqueda de algoritmos corren sin "
+             "ventana (las salidas quedan en archivo, no se cargan en un mapa); con ArcGIS Pro cerrado, run_arcpy_code y "
+             "el geoproceso de arcpy tambien."),
     ),
     Expert(
         id="atlasgeo-datos", titulo="Experto en bases de datos espaciales",
@@ -278,7 +281,7 @@ def _body(expert: Expert, skills_root: Path | None = None) -> str:
     parts += [
         "## Protocolo (obligatorio)",
         "1. Consulta el cerebro antes de actuar: `search_memory` / `buscar_en_cerebro` con el tema.",
-        "2. Reutiliza antes de crear: `find_tool_for_task`, `list_skills`/`read_skill`, `list_generated_scripts` y las tools nativas de tu software. Programar (`execute_code`, `run_idl_code`, `validate_script`) es el ÚLTIMO recurso y el gateway lo rechaza si no consultaste antes.",
+        "2. Reutiliza antes de crear: `find_tool_for_task`, `list_skills`/`read_skill`, `list_generated_scripts` y las tools nativas de tu software. Programar (`run_qgis_code`, `run_arcpy_code`, `run_idl_code`, `validate_script`) es el ÚLTIMO recurso y el gateway lo rechaza si no consultaste antes.",
         "3. Trabaja dentro de un workspace; nunca sobrescribas datos originales (salidas en una carpeta nueva).",
         "4. Si falla, corrige y reintenta (máx. 3) y registra el patrón en el cerebro (`log_execution` con `status=error`).",
         "5. Cierra registrando el trabajo con `log_execution` y devuelve **rutas de salida, parámetros y métricas**, no logs.",

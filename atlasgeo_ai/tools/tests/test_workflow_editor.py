@@ -55,13 +55,13 @@ def test_catalogo_del_gateway():
                                inputSchema={"type": "object", "properties": props, "required": list(props)[:1]})
 
     router = SimpleNamespace(
-        routes={"generate_dem": "lidar", "run_processing": "qgis", "execute_code": "qgis", "atlasgeo_reload": "__local__"},
+        routes={"generate_dem": "lidar", "run_processing": "qgis", "run_qgis_code": "qgis", "atlasgeo_reload": "__local__"},
         _schemas={"generate_dem": tool("generate_dem", {"input_path": {"type": "string"}}),
                   "run_processing": tool("run_processing", {"algorithm": {"type": "string"}})})
     cat = workflow_catalog.catalog(router)
     names = {t["name"]: t for s in cat["servers"] for t in s["tools"]}
-    assert set(names) == {"generate_dem", "run_processing", "execute_code"} and cat["total"] == 3   # sin internas
-    assert "code_file" in names["execute_code"]["schema"]["properties"]                # el script de un archivo
+    assert set(names) == {"generate_dem", "run_processing", "run_qgis_code"} and cat["total"] == 3   # sin internas
+    assert "code_file" in names["run_qgis_code"]["schema"]["properties"]                # el script de un archivo
     assert names["generate_dem"]["fields"][0] == "output_path"
     assert names["run_processing"]["schema"]["required"] == ["algorithm"]
     assert names["generate_dem"]["description"] == "generate_dem hace algo"

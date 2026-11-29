@@ -887,8 +887,22 @@ def curated_run_toolbox_tool(arcpy_module: Any, params: dict) -> dict:
     return {"tool": tool, "toolbox": toolbox, "result": coerce_result(result), "messages": _gp_messages(arcpy_module)}
 
 
+def run_code(arcpy_module: Any, params: dict) -> dict:
+    """run_arcpy_code sin ventana: el codigo (ya revisado por server.py) corre aqui, con `project` (.aprx) opcional.
+    Lo que imprime se captura (no ensucia el frame JSON de stdout)."""
+    from arcgis_mcp import code_runner
+
+    code = params.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise ArcpyDispatchError("run_code necesita 'code'.")
+    project = arcpy_module.mp.ArcGISProject(params["project"]) if params.get("project") else None
+    # Un fallo del codigo vuelve como resultado ({ok: False, error, traceback, output}), igual que en vivo.
+    return code_runner.run(code, params.get("args") or {}, arcpy_module, project=project)
+
+
 _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "ping": ping,
+    "run_code": run_code,
     "list_toolbox_members": list_toolbox_members,
     "run_generic_tool": run_generic_tool,
     "curated:create_feature_class": curated_create_feature_class,

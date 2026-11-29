@@ -69,7 +69,7 @@ def test_run_processing_deja_pasar_temporales_y_salidas_validas(monkeypatch, ws)
 def _crs_send(sent, geographic):
     async def fake_send(cmd, params=None):
         sent.append(cmd)
-        if cmd == "execute_code":
+        if cmd == "run_qgis_code":
             return {"result": {"authid": "EPSG:4326" if geographic else "EPSG:32718", "geographic": geographic}}
         return {"algorithm": "native:buffer", "output": {"OUTPUT": "Buffered_1"}}
     return fake_send
@@ -102,7 +102,7 @@ def test_recorte_con_mascara_enorme_se_rechaza_antes_de_ejecutar(monkeypatch, ws
 
     async def fake_send(cmd, params=None):
         sent.append(cmd)
-        if cmd == "execute_code":
+        if cmd == "run_qgis_code":
             return {"result": {"estimate": {"width": 100000, "height": 100000, "gb": 37.2}}}
         return {"algorithm": "gdal:cliprasterbymasklayer", "output": {}}
 

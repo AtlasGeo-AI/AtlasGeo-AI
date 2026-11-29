@@ -1,4 +1,4 @@
-"""Politica de ``execute_code``: avisos de "ya existe una tool", rechazo de codigo delegable, ``reason`` obligatorio,
+"""Politica de ``run_qgis_code``: avisos de "ya existe una tool", rechazo de codigo delegable, ``reason`` obligatorio,
 canal interno firmado del gateway y auditoria JSONL. No ejecuta nada: solo decide y registra."""
 
 import hashlib
@@ -112,7 +112,7 @@ def audit(event: str, **fields: Any) -> None:
     try:
         DIR_LOG.mkdir(parents=True, exist_ok=True)
         row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}
-        with open(DIR_LOG / "qgis_execute_code.jsonl", "a", encoding="utf-8") as fh:
+        with open(DIR_LOG / "qgis_code.jsonl", "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:  # noqa: BLE001 - la auditoria nunca debe romper la herramienta
         pass
@@ -125,7 +125,7 @@ def internal_signature(code: str, key: str) -> str:
 
 
 def is_internal_call(code: str, reason: str) -> bool:
-    """Canal interno del gateway para saltarse los filtros de `execute_code`.
+    """Canal interno del gateway para saltarse los filtros de `run_qgis_code`.
 
     * Con `ATLASGEO_INTERNAL_KEY` en el entorno del backend (lo fija el gateway, el LLM no lo ve): solo vale
       `reason = "gateway:<hmac>: ..."` con la firma del codigo; un `gateway:` en texto libre NO cuenta.

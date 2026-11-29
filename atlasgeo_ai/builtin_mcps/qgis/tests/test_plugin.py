@@ -27,7 +27,7 @@ def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
 def test_plugin_cierra_la_conexion_sin_token_valido(perfil, monkeypatch):
     plugin = _plugin(monkeypatch)
     srv, sock, replies = _server_with_socket(plugin)
-    _feed(srv, sock, {"type": "execute_code", "params": {"code": "import os"}})   # sin handshake
+    _feed(srv, sock, {"type": "run_qgis_code", "params": {"code": "import os"}})   # sin handshake
     assert sock.disconnectFromHost.called and replies[-1]["message"] == "unauthorized"
     assert all(r.get("result", {}).get("ran") is None for r in replies)           # no se ejecuto nada
 

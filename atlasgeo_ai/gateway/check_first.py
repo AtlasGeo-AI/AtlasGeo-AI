@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: gateway_check_first
 # DESCRIPTION: Protocolo Check-First APLICADO por codigo (no solo pedido en el prompt):
-#   las "salidas de emergencia" que permiten PROGRAMAR (execute_code, run_idl_code,
+#   las "salidas de emergencia" que permiten PROGRAMAR (run_qgis_code, run_arcpy_code, run_idl_code,
 #   validate_script) se rechazan con un mensaje claro si en la ventana reciente nadie
 #   consulto lo que ya existe (find_tool_for_task, list_skills/read_skill,
 #   list_generated_scripts, search_*_tools, buscar_en_cerebro...). Consultar es barato;
@@ -20,7 +20,8 @@ import time
 from atlasgeo_ai.gateway import session as _session
 
 # Herramientas que implican escribir/ejecutar codigo propio: ULTIMO recurso.
-GATED_TOOLS = frozenset({"execute_code", "run_idl_code", "validate_script", "gee_run_code", "run_metashape_code"})
+GATED_TOOLS = frozenset({"run_qgis_code", "run_idl_code", "validate_script", "gee_run_code", "run_metashape_code",
+                         "run_arcpy_code"})
 
 # Consultas de "que ya existe": al llamarlas se abre la ventana para programar.
 DISCOVERY_TOOLS = frozenset({

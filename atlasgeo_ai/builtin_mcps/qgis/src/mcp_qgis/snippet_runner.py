@@ -3,7 +3,7 @@
 import os
 from typing import Any
 
-from src.mcp_qgis import connection
+from src.mcp_qgis import connection, headless
 
 
 
@@ -18,9 +18,10 @@ def build_snippet(name: str, **params: Any) -> str:
 
 async def run_snippet(code: str) -> dict:
     """Ejecuta un fragmento PyQGIS FIJO y revisado (no del LLM) y devuelve su `_result`."""
-    res = await connection.send("execute_code", {"code": code})
+    res = await connection.send(headless.CODE_COMMAND, {"code": code})
     if isinstance(res, dict):
         for key in ("result", "_result", "output"):
             if isinstance(res.get(key), dict):
-                return res[key]
+                # Sin ventana se conserva el modo: quien lo usa sabe que no hay mapa donde cargar las salidas.
+                return {**res[key], "mode": res["mode"]} if res.get("mode") else res[key]
     return res if isinstance(res, dict) else {"result": res}

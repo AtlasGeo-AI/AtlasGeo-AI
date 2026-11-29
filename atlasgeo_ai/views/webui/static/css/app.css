@@ -279,6 +279,16 @@ body.console-open main{padding-bottom:340px}
 .guide-pop h3{margin:0 0 8px;font-size:15px}
 .modal-card{width:min(720px,94vw);max-height:82vh;overflow-y:auto;background:var(--card);
   border:1px solid var(--line);border-radius:8px;padding:20px}
+.modal-card.modal-wide{width:min(900px,94vw)}
+/* "Mis workflows": una fila por workflow (nombre, programa, version y pasos, acciones) */
+.wf-list{display:grid;margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.wf-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:12px;padding:8px 12px}
+.wf-row+.wf-row{border-top:1px solid var(--line)}
+.wf-row-name{display:flex;align-items:center;gap:6px;min-width:0}
+.wf-row-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-row-meta{font-size:12px;color:var(--dim);white-space:nowrap}
+.wf-warn{font-size:16px}
+@media (max-width:720px){.wf-row{grid-template-columns:minmax(0,1fr) auto}.wf-row .row-actions{grid-column:1/-1}}
 .modal pre.md{font-family:var(--mono);font-size:12px;line-height:1.5;background:var(--bg-lowest);
   padding:14px;border-radius:4px;border:1px solid var(--line);white-space:pre-wrap;word-break:break-word}
 

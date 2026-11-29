@@ -3,7 +3,7 @@
 // AtlasGeo (proceso externo) deja peticiones JSON en <ATLASGEO_HOME o ~/.atlasgeo>/arcgis/queue/<id>.json:
 //   { "action": "load_layers", "paths": [...], "map": null | "Nombre", "layer_names": [...], "zoom": true }
 // "action" despacha entre: load_layers (por defecto, compat con el protocolo original), set_symbology,
-// set_labels, save_project, create_layout, close_pro. Este modulo las lee cada ~1.5 s, las aplica sobre la
+// set_labels, save_project, create_layout, close_pro y run_code (Python de AtlasGeo dentro de Pro: run_arcpy_code). Este modulo las lee cada ~1.5 s, las aplica sobre la
 // sesion ACTIVA de Pro y escribe results/<id>.json. Cada peticion se reclama con un rename atomico a .processing,
 // respeta expires_at (descarta lo caducado) y corre bajo un watchdog con CancellationToken. Ademas mantiene heartbeat.json para que AtlasGeo sepa que
 // el puente esta vivo. No hace falta crear ni elegir un proyecto: se usa el que el usuario tenga abierto.
@@ -97,6 +97,10 @@ namespace AtlasBridge
 
         // save_project: destino .aprx para un proyecto SIN TITULO (sin esto Pro abriria el dialogo "Guardar como").
         [JsonPropertyName("project_path")] public string ProjectPath { get; set; }
+
+        // run_code: caja AtlasGeoCode.pyt (junto al MCP) y la peticion JSON que su herramienta RunCode ejecuta.
+        [JsonPropertyName("toolbox")] public string Toolbox { get; set; }
+        [JsonPropertyName("request_file")] public string RequestFile { get; set; }
 
         // close_pro
         [JsonPropertyName("save")] public bool Save { get; set; } = false;
@@ -358,6 +362,7 @@ namespace AtlasBridge
                     case "add_map_surround": await HandleAddMapSurroundAsync(req, result); break;
                     case "add_layout_text": await HandleAddLayoutTextAsync(req, result); break;
                     case "add_map_grid": await HandleAddMapGridAsync(req, result); break;
+                    case "run_code": await HandleRunCodeAsync(req, result); break;
                     case "close_pro": await HandleCloseProAsync(req, result); return;   // ya escribio y cierra Pro
                     default: throw new InvalidOperationException("Accion desconocida: " + result.Action);
                 }
@@ -974,6 +979,32 @@ namespace AtlasBridge
             });
             result.Ok = true;
             result.Message = (isGraticule ? "Graticula" : "Grilla") + " agregada al layout " + result.Layout;
+        }
+
+        // -----------------------------------------------------------------
+        // run_code: ejecuta la herramienta RunCode de AtlasGeoCode.pyt como geoproceso DENTRO de Pro, asi el codigo
+        // ve el proyecto abierto (arcpy.mp.ArcGISProject("CURRENT")). El resultado del codigo lo escribe la propia
+        // herramienta en el archivo que indica la peticion; aqui solo se informa si la herramienta corrio.
+        // -----------------------------------------------------------------
+
+        private const string CodeToolboxName = "AtlasGeoCode.pyt";
+
+        private static async Task HandleRunCodeAsync(Request req, Result result)
+        {
+            RequireProject();
+            if (string.IsNullOrWhiteSpace(req.Toolbox) || !string.Equals(Path.GetFileName(req.Toolbox), CodeToolboxName,
+                    StringComparison.OrdinalIgnoreCase) || !File.Exists(req.Toolbox))
+                throw new InvalidOperationException("run_code solo ejecuta la caja " + CodeToolboxName + " de AtlasGeo.");
+            if (string.IsNullOrWhiteSpace(req.RequestFile) || !File.Exists(req.RequestFile))
+                throw new FileNotFoundException("No existe la peticion de codigo: " + req.RequestFile);
+            req.Cancel.ThrowIfCancellationRequested();
+            var run = await Geoprocessing.ExecuteToolAsync(Path.Combine(req.Toolbox, "RunCode"),
+                Geoprocessing.MakeValueArray(req.RequestFile), null, null, null, GPExecuteToolFlags.None);
+            var messages = string.Join("; ", run.Messages.Select(m => m.Text).Where(t => !string.IsNullOrWhiteSpace(t)));
+            if (run.IsFailed)
+                throw new InvalidOperationException("El codigo fallo en ArcGIS Pro: " + messages);
+            result.Ok = true;
+            result.Message = messages;
         }
 
         // -----------------------------------------------------------------

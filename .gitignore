@@ -52,6 +52,10 @@ workspace_index/*
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+PLAN_*
+
+# Metadatos que ArcGIS Pro escribe junto a una caja .pyt al ejecutarla
+*.pyt.xml
 
 # Cerrojo del grafo del cerebro (runtime): no se versiona ni viaja en el paquete
 atlasgeo_ai/brain_base/.graph.lock

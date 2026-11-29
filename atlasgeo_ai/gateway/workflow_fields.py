@@ -14,7 +14,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlasgeo_ai.tools.recipes import CODE_TOOLS, CONFIRM_KEYS
+from atlasgeo_ai.gateway.workflow_field_titles import title_of
+from atlasgeo_ai.tools.biblioteca import CATEGORIES as BIBLIOTECA_CATEGORIES
+from atlasgeo_ai.tools.projects import CATEGORY_LABELS
+from atlasgeo_ai.tools.recipes import CODE_TOOLS, CONFIRM_KEYS, SCRIPT_SUFFIX
+from atlasgeo_ai.tools.workflow_formats import FILE_PATTERNS as WORKFLOW_FILE_PATTERNS
 
 UI_HIDDEN, UI_ADVANCED, UI_CODE = "hidden", "advanced", "code"
 LINK_ALL, LINK_INPUTS, LINK_NONE = "all", "inputs", "none"
@@ -28,10 +32,12 @@ HIDDEN_FIELDS = frozenset({
     "workspace", "session_pid", "reason", "edit", "save", "overwrite", "confirm_overwrite", "validate_only", "force",
     "confirm_geographic", "stac_url",
 }) | CONFIRM_KEYS
-# Tecnicos: con su valor por defecto casi siempre basta.
+# Tecnicos: con su valor por defecto casi siempre basta. Un campo obligatorio nunca va a Avanzado (with_field_ui).
 ADVANCED_FIELDS = frozenset({
     "timeout", "load_outputs", "limit", "offset", "gui", "show", "odm_url", "sample_size", "max_points",
-    "as_job", "detail",
+    "as_job", "detail", "chunk", "chunk_label", "new_chunk", "options", "map_frame", "map_name",
+    "schema", "geom_column", "target_geom", "join_geom", "join_schema", "input_srid", "include_geometry",
+    "key_column", "delimiter", "skip_rows", "save_alpha", "script_name", "extensions", "path_params",
 })
 _CODE_FIELD_TOOLS = frozenset(CODE_TOOLS) | {"gee_push_script"}
 
@@ -85,8 +91,13 @@ POLYGON_BBOX = {"polygon": True, "description": "Área de interés: carga tu pol
 # Pistas por caja (ademas de las listas fijas): `input` = dato de entrada (archivo, base o resultado de otra caja),
 # `suggest` = ruta de salida que la caja propone al crearse ({id} = el id de la caja), ui y ayuda.
 # Archivos que no son capas: el campo es una ruta con el explorador filtrado por su tipo (`file` = filtro).
+def file_filter(label: str, patterns: str) -> str:
+    """Filtro del explorador de archivos: el tipo pedido y, como alternativa, todos los archivos."""
+    return f"{label}|{patterns}|Todos los archivos|*.*"
+
+
 def _file(title: str, label: str, patterns: str) -> dict[str, Any]:
-    return {"file": f"{label}|{patterns}|Todos los archivos|*.*", "title": title}
+    return {"file": file_filter(label, patterns), "title": title}
 
 
 OUT_DIR = "${workspace.path}/outputs/{id}"
@@ -95,6 +106,33 @@ OUT_PNG = "${workspace.path}/outputs/{id}.png"
 OUT_PDF = "${workspace.path}/outputs/{id}.pdf"
 OUT_GPKG = "${workspace.path}/outputs/{id}.gpkg"
 _ADV = {"ui": UI_ADVANCED}
+# biblioteca_find: tipo de dato como lista (categorias de la Biblioteca y los subtipos mas buscados) y carpeta con
+# el buscador de carpetas registradas.
+_BIBLIOTECA_TYPES = {**{c: CATEGORY_LABELS.get(c, c.replace("_", " ").capitalize()) for c in BIBLIOTECA_CATEGORIES},
+                     "grupos_fotos": "Vuelos de dron (carpetas de fotos con GPS)",
+                     "elevacion": "Modelos de elevación (DEM)", "foto_gps": "Fotos con GPS"}
+BIBLIOTECA_FIND_HINTS = {
+    "texto": {"title": "Buscar por nombre", "description": "Palabras del nombre o de la ruta (todas deben aparecer)."},
+    "tipo": {"title": "Tipo de dato", "enum": list(_BIBLIOTECA_TYPES), "labels": _BIBLIOTECA_TYPES},
+    "bbox": {"title": "Zona (solo lo que la toca)"},
+    "carpeta": {"title": "Carpeta de la Biblioteca", "lookup": "biblioteca_folder",
+                "description": "Vacío = buscar en todas las carpetas."},
+}
+# Archivos de workflow que se pueden elegir en la caja workflow_run (se traducen a su nombre registrado).
+WORKFLOW_FILE_FILTER = file_filter("Workflows", WORKFLOW_FILE_PATTERNS)
+# workflow_run: `software` = programas del workflow elegido para los que se muestra el campo (el editor lo detecta
+# del workflow; sin workflow elegido no se muestra). Retomar (from_step) es de la corrida, no de la caja.
+_WF_RECIPE_SOFTWARE = ["qgis", "arcgis", "envi", "atlas"]
+WORKFLOW_RUN_HINTS = {
+    "name": {"lookup": "workflow_name", "title": "Workflow", "file": WORKFLOW_FILE_FILTER},
+    "from_step": {"ui": UI_HIDDEN},
+    "parameters": {"software": _WF_RECIPE_SOFTWARE, "title": "Valores de las entradas"},
+    "project": {"software": ["metashape"], "title": "Proyecto (.psx)"},
+    "target": {"software": ["metashape"], "ui": UI_ADVANCED},
+    "fixed_calibration": {"software": ["metashape"], "ui": UI_ADVANCED},
+    "tool": {"software": ["arcgis"], "ui": UI_ADVANCED},
+    "output_dir": {"software": ["envi"], "ui": UI_ADVANCED},
+}
 # Capa abierta en QGIS: se toma de la caja que la cargo o la creo (LINK_FROM).
 QGIS_LAYER = {"title": "Capa", "description": "La capa en QGIS: une esta caja a la que la cargó o la creó "
               "(load_layer_from_path, load_layers, load_postgis_layer, run_processing) y se toma sola."}
@@ -127,7 +165,7 @@ ARC_PAGE_UNITS = {"enum": ["Centimeters", "Millimeters", "Inches", "Points"],
 # LiDAR: la nube entra como dato y la salida se propone (nube .laz o raster .tif).
 OUT_LAZ = "${workspace.path}/outputs/{id}.laz"
 LAS_CLOUD = {"input": True, "title": "Nube de puntos (.las / .laz)", "sources": ["file", "result", "value"],
-             "filter": "Nubes de puntos|*.las;*.laz|Todos los archivos|*.*"}
+             "filter": file_filter("Nubes de puntos", "*.las;*.laz")}
 _LAS_TO_LAS = ("classify_noise", "classify_ground", "classify_vegetation", "classify_ml", "filter_points", "clip_points")
 _LAS_TO_TIF = ("generate_dem", "canopy_height_model")
 ASPRS = {"lookup": "asprs_class"}
@@ -200,10 +238,18 @@ FIELD_HINTS: dict[str, dict[str, dict[str, Any]]] = {
                                         "enable_rls", "install_postgis")}},
     **{tool: {"geom_column": _ADV, "input_srid": _ADV, "include_geometry": _ADV, "schema": _ADV}
        for tool in POSTGIS_SERVER_TOOLS},
+    "biblioteca_find": BIBLIOTECA_FIND_HINTS,
     # Scripts, workflows y RustGIS
-    "run_generated_script": {"script_id": {"lookup": "generated_script", "title": "Script validado"}, "env": _ADV},
-    "workflow_run": {"name": {"lookup": "workflow_name", "title": "Workflow"}, "from_step": _ADV,
-                     "fixed_calibration": _ADV, "tool": _ADV},
+    "run_arcpy_code": {"mode": {"title": "Dónde ejecutar", "labels": {
+                           "auto": "Automático (en ArcGIS Pro si está abierto)", "live": "En ArcGIS Pro abierto",
+                           "headless": "Sin ventana"}},
+                       "project": {**_file("Proyecto (.aprx, solo sin ventana)", "Proyecto de ArcGIS Pro", "*.aprx"),
+                                   "ui": UI_ADVANCED},
+                       "args": {"title": "Datos para el código (ARGS)"}},
+    "run_generated_script": {"script_id": {"lookup": "generated_script", "title": "Script validado",
+                                           "file": file_filter("Script de Python", f"*{SCRIPT_SUFFIX}")}, "env": _ADV,
+                             "server": _ADV},
+    "workflow_run": WORKFLOW_RUN_HINTS,
     "rustgis_read_features": {"layer": {"title": "Capa de RustGIS"}, "selected": _ADV},
     # Metashape
     **{tool: {"project": _PSX, "chunk": _ADV, "options": _ADV} for tool in METASHAPE_PROJECT_USERS},
@@ -216,7 +262,8 @@ FIELD_HINTS: dict[str, dict[str, dict[str, Any]]] = {
                             "path": {"title": "Exportar a (solo en la etapa export)"}},
     "process_photos": {"output_dir": {"suggest": OUT_DIR}, "photos_dir": {"title": "Carpeta de fotos"}, **_PHOTO_OPTS},
     "metashape_run_workflow": {"workflow": _file("Batch Process (.xml) o su nombre", "Batch Process", "*.xml"), "project": _PSX,
-                               "chunk": _ADV, **{k: _ADV for k in ("desde_paso", "solo_validar", "forzar")}},
+                               "chunk": _ADV, "desde_paso": {"ui": UI_HIDDEN},
+                               **{k: {"ui": UI_HIDDEN} for k in ("solo_validar", "forzar")}},
     "metashape_import_markers": {"path": _file("Puntos de control (CSV)", "Puntos de control", "*.csv;*.txt"), "project": _PSX,
                                  "chunk": _ADV, "crs_epsg": _PHOTO_OPTS["crs_epsg"],
                                  **{k: _ADV for k in ("columns", "delimiter", "skip_rows")}},
@@ -335,10 +382,18 @@ LINK_FROM: dict[str, dict[str, dict[str, str]]] = {
 }
 
 
+def _auto_title(field: str) -> str:
+    """Titulo que los esquemas generados ponen solos a partir del nombre del parametro (in_path -> "In Path")."""
+    return field.replace("_", " ").title()
+
+
 def field_ui(tool: str, field: str, spec: dict[str, Any], extra: dict[str, Any] | None = None) -> dict[str, Any]:
     """Pistas de presentacion de UN campo: ui (hidden/advanced/code), link (all/inputs/none), enum y labels."""
     out = {**spec, **(POLYGON_BBOX if field == "bbox" else {}), **(FIELD_CHOICES.get(tool, {}).get(field) or {}),
            **(FIELD_HINTS.get(tool, {}).get(field) or {}), **(extra or {})}
+    # Un titulo del catalogo gana; el que el esquema genera solo del nombre ("In Path") se reemplaza por el español.
+    if out.get("title") in (None, "", _auto_title(field)) and (title := title_of(tool, field)):
+        out["title"] = title
     if out.get("suggest"):                       # ruta propuesta = una salida: se escribe, no se elige como dato
         out.setdefault("output", True)
     if field in HIDDEN_FIELDS:
@@ -359,5 +414,8 @@ def field_ui(tool: str, field: str, spec: dict[str, Any], extra: dict[str, Any] 
 def with_field_ui(tool: str, schema: dict[str, Any], extra: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """El esquema de la tool con las pistas de presentacion de cada campo (`extra`: las del catalogo de GEE)."""
     props = {name: field_ui(tool, name, spec, (extra or {}).get(name)) for name, spec in (schema.get("properties") or {}).items()}
+    for name in schema.get("required") or []:              # lo obligatorio se ve siempre: nunca en Avanzado
+        if name in props and props[name].get("ui") == UI_ADVANCED:
+            props[name] = {k: v for k, v in props[name].items() if k != "ui"}
     hidden = {name for name, spec in props.items() if spec.get("ui") == UI_HIDDEN}
     return {**schema, "properties": props, "required": [r for r in schema.get("required") or [] if r not in hidden]}

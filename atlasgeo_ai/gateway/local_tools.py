@@ -139,7 +139,7 @@ _ensure_internal_key()
 
 
 def _internal_reason(code: str, text: str) -> str:
-    """`reason` firmado (HMAC del codigo) para execute_code interno; sin clave, prefijo legado."""
+    """`reason` firmado (HMAC del codigo) para run_qgis_code interno; sin clave, prefijo legado."""
     import hashlib
     import hmac
 
@@ -320,17 +320,17 @@ async def _handle_validate_script(
     save = bool(args.get("save", False))
     keep_sandbox = bool(args.get("keep_sandbox", False))
 
-    # PyQGIS: se valida en el entorno QGIS vivo vía el backend (execute_code).
+    # PyQGIS: se valida con QGIS vía el backend (run_qgis_code: la ventana abierta o QGIS sin ventana).
     if server == "qgis":
         st = await _jbegin(orch, job, "Ejecución PyQGIS")
-        qgis_result = await router.call_tool("execute_code", {"code": script, "reason": _internal_reason(script, "validate_script ejecuta el script en QGIS vivo")})
+        qgis_result = await router.call_tool("run_qgis_code", {"code": script, "reason": _internal_reason(script, "validate_script ejecuta el script en QGIS vivo")})
         is_error = _result_is_error(qgis_result)
         text = _result_text(qgis_result)
         await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
         payload: dict[str, Any] = {
             "success": not is_error,
             "output": text or str(qgis_result),
-            "note": "validado contra el entorno QGIS vivo (execute_code); sandbox local no aplica a PyQGIS",
+            "note": "validado con QGIS (run_qgis_code); el sandbox local no aplica a PyQGIS",
         }
         if is_error and save:
             payload["note"] += "; NO se persistio: la ejecucion fallo"
@@ -509,7 +509,7 @@ async def _handle_run_script(
     timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
     if server == "qgis":
         st = await _jbegin(orch, job, "Ejecución PyQGIS")
-        qres = await router.call_tool("execute_code", {"code": code, "reason": _internal_reason(code, "run_generated_script ejecuta un script ya validado")})
+        qres = await router.call_tool("run_qgis_code", {"code": code, "reason": _internal_reason(code, "run_generated_script ejecuta un script ya validado")})
         ok = not _result_is_error(qres)
         text = _result_text(qres)
         await _jend(orch, job, st, "success" if ok else "error", "" if ok else text[:200])

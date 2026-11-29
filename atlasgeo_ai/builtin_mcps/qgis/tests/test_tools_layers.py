@@ -24,7 +24,7 @@ def test_herramientas_curadas_estan_registradas_y_envian_codigo_fijo(monkeypatch
         assert hasattr(Q.server, name)
     assert run(Q.server.set_raster_style("abc", mode="rgb", bands=[4, 3, 2])) == {"status": "ok"}
     cmd, params = sent[-1]
-    assert cmd == "execute_code" and "QgsMultiBandColorRenderer" in params["code"] and "'abc'" in params["code"]
+    assert cmd == "run_qgis_code" and "QgsMultiBandColorRenderer" in params["code"] and "'abc'" in params["code"]
     assert "error" in run(Q.server.set_raster_style("abc", mode="otro"))
 
 

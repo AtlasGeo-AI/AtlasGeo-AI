@@ -467,7 +467,7 @@ class QgisMCPServer(QObject):
                 "remove_temporary_layers": self.remove_temporary_layers,
                 "delete_file": self.delete_file,
                 "show_message": self.show_message,
-                "execute_code": self.execute_code,
+                "run_qgis_code": self.run_qgis_code,
                 "get_health_status": self.get_health_status,
                 "list_active_tasks": self.list_active_tasks,
             }
@@ -1108,7 +1108,7 @@ class QgisMCPServer(QObject):
         )
         return {"status": "success", "message": f"Mostrado en QGIS: {text}"}
 
-    def execute_code(self, code: str, **kwargs):
+    def run_qgis_code(self, code: str, **kwargs):
         """
         Run arbitrary Python code within the QGIS environment.
         The execution context exposes the most frequently used classes and instances

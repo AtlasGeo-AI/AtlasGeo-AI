@@ -6,7 +6,7 @@ subprocess separado (``worker.py``, Layer B) lanzado con el interprete de
 ``ARCPY_PYTHON_PATH`` (la instalacion de ArcGIS Pro). Por eso este archivo se
 puede importar en cualquier maquina, con o sin ArcGIS Pro instalado.
 
-Catalogo de tools (28):
+Catalogo de tools (29):
 
 1. Escape hatch y descubrimiento: ``run_arcpy_tool`` (arcpy.<toolbox>.<tool_name>(**params)),
    ``list_arcpy_toolboxes`` (nombres/miembros con ``prefix``/``limit``) y ``search_arcpy_tools``.
@@ -17,6 +17,8 @@ Catalogo de tools (28):
 3. Puente en vivo con el add-in (sesion abierta de Pro): load_layers_in_arcgis, arcgis_bridge_status,
    zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout,
    add_map_surround, add_layout_text, add_map_grid, close_arcgis_pro.
+3d. ``run_arcpy_code`` (ULTIMO recurso): Python con arcpy dentro de la sesion abierta (como run_qgis_code de QGIS)
+   o sin ventana; revisado antes de ejecutarse (code_runner.py, AtlasGeoCode.pyt).
 4. ``health_check`` / ``ping_arcpy`` -- verificacion de disponibilidad.
 
 Variables de entorno:
@@ -35,10 +37,14 @@ Variables de entorno:
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import os
 import re
 import sys
-from typing import Any
+import uuid
+from pathlib import Path
+from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
@@ -1088,6 +1094,120 @@ async def close_arcgis_pro(
         {"save": save, **({"discard_changes": True} if discard_changes and not save else {})},
         session_pid, timeout,
     )
+
+
+# ---------------------------------------------------------------------------
+# 3d. Codigo propio con arcpy (ULTIMO recurso): en vivo (dentro de Pro, ve el proyecto abierto) o sin ventana.
+# ---------------------------------------------------------------------------
+
+_CODE_TOOLBOX = Path(__file__).resolve().parent / "AtlasGeoCode.pyt"   # la ejecuta el add-in (accion run_code)
+RUN_CODE_MIN_BRIDGE = "1.8.0"          # primera version del add-in con la accion run_code
+_MIN_REASON_WORDS = 5
+
+
+def _code_problem(code: str, reason: str) -> str | None:
+    """Por que no se ejecuta este codigo (None si se puede): sin codigo, sin `reason` o con llamadas peligrosas."""
+    if not code.strip():
+        return "Falta `code`: el Python con arcpy que quieres ejecutar."
+    if len(" ".join((reason or "").split()).split()) < _MIN_REASON_WORDS:
+        return ("Falta `reason`: explica en una frase (>= 5 palabras) que herramienta probaste (run_arcpy_tool, "
+                "set_layer_symbology, set_layer_labels, create_arcgis_layout...) y que le falta para esta tarea.")
+    try:
+        from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
+    except ImportError:
+        return "No se puede revisar el codigo (falta el paquete atlasgeo_ai): no se ejecuta sin revision."
+    violations = ast_inspect(code)
+    if violations:
+        return "El codigo no pasa la revision de seguridad: " + "; ".join(v.message for v in violations)
+    return None
+
+
+def _code_outcome(raw: dict[str, Any], mode: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Respuesta de run_arcpy_code: igual en los dos modos (output, result, error y traceback si fallo)."""
+    out: dict[str, Any] = {"status": "ok" if raw.get("ok") else "error", "mode": mode,
+                           **{k: v for k, v in (extra or {}).items() if v is not None}}
+    for key in ("output", "result", "error", "traceback"):
+        if raw.get(key) not in (None, ""):
+            out[key] = raw[key]
+    if not raw.get("ok"):
+        out.setdefault("error_type", "CodeError")
+        out["message"] = raw.get("error") or "El codigo fallo."
+    return out
+
+
+async def _run_code_live(code: str, args: dict[str, Any], session_pid: int | None, timeout: float) -> dict[str, Any]:
+    folder = live_bridge.bridge_dir() / "code"
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = uuid.uuid4().hex
+    files = {k: folder / f"{stem}{ext}" for k, ext in (("code", ".py"), ("request", ".json"), ("result", ".result.json"))}
+    try:
+        files["code"].write_text(code, encoding="utf-8")
+        files["request"].write_text(json.dumps({"code_file": str(files["code"]), "args": args,
+                                                "result_file": str(files["result"])}, ensure_ascii=False), encoding="utf-8")
+        bridge = await _run_live_action("run_code", {"toolbox": str(_CODE_TOOLBOX), "request_file": str(files["request"])},
+                                        session_pid, timeout)
+        try:
+            raw = json.loads(files["result"].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return bridge                   # no llego a ejecutarse (puente caido, sin proyecto, timeout...)
+    finally:
+        for f in files.values():
+            with contextlib.suppress(OSError):
+                f.unlink(missing_ok=True)
+    info = bridge.get("result") or {}
+    return _code_outcome(raw, "live", {"project": info.get("project")})
+
+
+@mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+async def run_arcpy_code(
+    code: str,
+    reason: str = "",
+    args: dict[str, Any] | None = None,
+    mode: Literal["auto", "live", "headless"] = "auto",
+    project: str | None = None,
+    session_pid: int | None = None,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """ULTIMO RECURSO. Antes usa run_arcpy_tool (cualquier herramienta de arcpy; search_arcpy_tools para encontrarla),
+    las tools curadas (buffer_features, clip_features, project_features...) y las del mapa abierto
+    (load_layers_in_arcgis, set_layer_symbology, set_layer_labels, create_arcgis_layout, add_map_surround...).
+
+    Ejecuta Python con arcpy, igual que run_qgis_code en QGIS. `reason` es OBLIGATORIO: una frase con la tool que
+    probaste y que le falta. El codigo pasa una revision de seguridad (sin os.system, subprocess, eval/exec...).
+
+    * mode="live" (o "auto" con ArcGIS Pro abierto y el puente activo): corre DENTRO de Pro. `PROJECT` es el
+      proyecto abierto (arcpy.mp.ArcGISProject("CURRENT")) y `MAP` su mapa activo: puedes leer y cambiar las capas
+      cargadas, su simbologia, definiciones y layouts.
+    * mode="headless" (o "auto" sin Pro abierto): corre en el Python de ArcGIS Pro sin ventana; con `project`
+      (.aprx) tambien hay `PROJECT`/`MAP` (guarda con PROJECT.save()).
+    * `args`: datos para el codigo (`ARGS`). Lo que imprimes vuelve en `output`; asigna `_result` para devolver
+      datos estructurados.
+    """
+    problem = _code_problem(code, reason)
+    if problem:
+        return {"status": "rejected", "error_type": "CodeRejected", "message": problem}
+    if args is not None and not isinstance(args, dict):
+        return {"status": "error", "error_type": "InvalidArgs", "message": "`args` debe ser un objeto {nombre: valor}."}
+    beat = None if project else live_bridge.heartbeat(session_pid)
+    if mode == "live" or (mode == "auto" and beat is not None):
+        if beat is None:
+            return {"status": "error", "error_type": "BridgeNotActive",
+                    "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+        if live_bridge.is_outdated(beat.get("bridge_version"), RUN_CODE_MIN_BRIDGE):
+            return {"status": "error", "error_type": "BridgeOutdated",
+                    "message": f"El puente de ArcGIS Pro es anterior a {RUN_CODE_MIN_BRIDGE} y no ejecuta codigo. "
+                               + _INSTALL_HINT}
+        return await _run_code_live(code, args or {}, beat["pid"], timeout)
+    resolved: dict[str, Any] = {"code": code, "args": args or {}}
+    if project:
+        try:
+            resolved["project"] = str(_path_guard().resolve(project))
+        except PathAccessError as exc:
+            return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
+    outcome = await _call_worker("run_code", resolved, timeout)
+    if outcome["status"] != "ok":
+        return {**outcome, "mode": "headless"}
+    return _code_outcome(outcome["result"], "headless", {"project": resolved.get("project")})
 
 
 # ---------------------------------------------------------------------------
