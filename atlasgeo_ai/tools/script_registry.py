@@ -105,6 +105,15 @@ def iter_scripts(runtime_root: Path, *, server: str | None = None) -> list[dict[
     return list(found.values())
 
 
+def find_by_path(path: str | Path, runtime_root: Path) -> dict[str, Any] | None:
+    """El script registrado (runtime o cerebros) que es este archivo; None si el archivo no esta registrado."""
+    try:
+        target = Path(path).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return next((entry for entry in iter_scripts(runtime_root) if Path(entry["path"]).resolve() == target), None)
+
+
 def find_script(script_id: str, runtime_root: Path, server: str | None = None) -> dict[str, Any] | None:
     sid = re.sub(r"[^A-Za-z0-9_\-]", "_", script_id)
     for entry in iter_scripts(runtime_root, server=server):

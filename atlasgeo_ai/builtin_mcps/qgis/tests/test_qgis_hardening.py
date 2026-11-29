@@ -1,6 +1,6 @@
 """Auditoria de robustez del plugin y cliente QGIS: run_processing diferido (carreras, cliente desconectado,
 fugas en _active_runs/_jobs, excepciones en el callback), mensajes malformados, buffers gigantes sin autenticar,
-execute_code con SystemExit y respuestas con longitud absurda.
+run_qgis_code con SystemExit y respuestas con longitud absurda.
 
 Reutiliza el QGIS/Qt de mentira y los helpers de qgis_testkit.py (la fixture `perfil` esta en conftest.py).
 """
@@ -120,13 +120,13 @@ def test_run_processing_cliente_desconectado_cancela_y_no_responde(perfil, monke
     assert enviadas == [] and srv._active_runs == {} and sock not in srv._jobs
 
 
-def test_execute_code_sys_exit_no_cierra_qgis(perfil, monkeypatch):
+def test_run_qgis_code_sys_exit_no_cierra_qgis(perfil, monkeypatch):
     plugin = _plugin(monkeypatch)
     srv = plugin.QgisMCPServer(port=1)
-    out = srv.execute_code("import sys\nsys.exit(0)")
+    out = srv.run_qgis_code("import sys\nsys.exit(0)")
     assert "error" in out and "Error de ejecuci" in out["error"]
-    assert "error" in srv.execute_code("raise SystemExit")
-    assert srv.execute_code("_result = {'a': 1}")["result"] == {"a": 1}
+    assert "error" in srv.run_qgis_code("raise SystemExit")
+    assert srv.run_qgis_code("_result = {'a': 1}")["result"] == {"a": 1}
 
 
 def test_plugin_mensaje_gigante_sin_autenticar_se_corta(perfil, monkeypatch):

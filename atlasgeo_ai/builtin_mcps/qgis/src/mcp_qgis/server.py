@@ -10,7 +10,7 @@ recursos y los prompts. La logica de apoyo vive en modulos hermanos.
 Diseno
 ------
 Pocas herramientas *componibles*: buscar algoritmos (``search_geoprocessing_tools``), ver sus parametros
-(``get_algorithm_details``), ejecutarlos (``run_processing``), cargar capas y leer el proyecto. ``execute_code`` es el
+(``get_algorithm_details``), ejecutarlos (``run_processing``), cargar capas y leer el proyecto. ``run_qgis_code`` es el
 ultimo recurso.
 
 Modulos de apoyo
@@ -20,7 +20,7 @@ Modulos de apoyo
 * ``confirmation``        confirmacion de acciones destructivas.
 * ``snippet_runner``      fragmentos PyQGIS fijos (``snippets/``).
 * ``processing_guards``   guardas de ``run_processing`` (tamano de recorte, grados, carga de salidas, orden).
-* ``code_policy``         reglas de ``execute_code`` (avisos, rechazo de lo delegable, canal interno, auditoria).
+* ``code_policy``         reglas de ``run_qgis_code`` (avisos, rechazo de lo delegable, canal interno, auditoria).
 * ``script_persistence``  guardado de scripts reutilizables.
 * ``outguard``            las salidas solo se escriben dentro de los workspaces.
 * ``skills``              skills .md: descubrimiento, lectura segura y prompts.
@@ -37,6 +37,7 @@ from mcp.types import ToolAnnotations
 from src.mcp_qgis import (
     code_policy,
     confirmation,
+    headless,
     outguard,
     processing_guards,
     script_persistence,
@@ -442,7 +443,7 @@ async def show_message(
 
 
 @mcp.tool()
-async def execute_code(code: str, reason: str = "", script_name: str = "") -> dict:
+async def run_qgis_code(code: str, reason: str = "", script_name: str = "") -> dict:
     """
     LAST RESORT. Before writing PyQGIS use: search_geoprocessing_tools -> get_algorithm_details -> run_processing
     (loads results automatically), load_layer_from_path / load_layers, set_raster_style, set_vector_labels,
@@ -469,7 +470,7 @@ async def execute_code(code: str, reason: str = "", script_name: str = "") -> di
             code_policy.audit("rejected_reason", reason=reason, code=code[:400])
             return {"status": "rejected", "error": problem}
     try:
-        response = await qgis_conn.send("execute_code", {"code": code})
+        response = await qgis_conn.send(headless.CODE_COMMAND, {"code": code})
     except RuntimeError as exc:        # error de ejecucion en QGIS (con traceback acotado): se audita y se propaga
         code_policy.audit("executed", reason=reason, lines=len(code.splitlines()), failed=True, error=str(exc)[:400], code=code[:400])
         raise

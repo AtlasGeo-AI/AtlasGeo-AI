@@ -57,7 +57,7 @@ INSTRUCTIONS = (
     "workspace_settings: errores=resolver -> corrige y retoma (from_step); errores=confirmar -> deja tu arreglo "
     "con job_confirmation(action='propose') y relanza solo cuando el usuario lo apruebe. "
     "Al empezar una sesión revisa job_events por si terminó algo mientras no estabas.\n"
-    "2) REUTILIZA ANTES DE PROGRAMAR (el gateway lo exige para execute_code, run_idl_code y validate_script): "
+    "2) REUTILIZA ANTES DE PROGRAMAR (el gateway lo exige para run_qgis_code, run_arcpy_code, run_idl_code y validate_script): "
     "find_tool_for_task -> list_skills/read_skill (empieza por gis-metodo-de-trabajo-geoespacial) -> "
     "list_generated_scripts(query) y run_generated_script(script_id) sin reenviar código -> catálogo nativo del "
     "software (search_geoprocessing_tools, search_envi_tasks, search_arcpy_tools, list_tables). Programar es el "

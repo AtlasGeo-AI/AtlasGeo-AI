@@ -540,7 +540,7 @@ de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
   cadena que es solo una referencia conserva el tipo del valor (número, lista...). Si el campo no existe, el paso falla
   y dice qué campos tenía la respuesta.
 - **`outputs`**: productos finales; aparecen en el estado del job al terminar.
-- **Pasos de código** (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`): el código va escrito en
+- **Pasos de código** (`gee_run_code`, `run_qgis_code`, `run_arcpy_code`, `run_idl_code`, `run_metashape_code`): el código va escrito en
   `code`, en un archivo (`code_file`, p. ej. el script que te pasó un colega; se lee al ejecutar, así siempre se usa su
   versión actual) o, en `gee_run_code`, como script guardado (`script_id`); una sola de las tres. Cada programa lo
   sigue inspeccionando al ejecutarlo.

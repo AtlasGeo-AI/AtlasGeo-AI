@@ -13,7 +13,7 @@ def _tool(name):
 
 class _Router:
     def __init__(self):
-        self.routes = {"run_processing": "qgis", "execute_code": "qgis", "gee_export": "gee", "ping": "qgis"}
+        self.routes = {"run_processing": "qgis", "run_qgis_code": "qgis", "gee_export": "gee", "ping": "qgis"}
         self._schemas = {n: _tool(n) for n in self.routes}
         self.called = []
 
@@ -44,9 +44,9 @@ def test_full_devuelve_todo(monkeypatch, value):
 
 def test_lazy_filtra_pero_deja_peligrosas_y_meta(monkeypatch):
     monkeypatch.setenv("ATLASGEO_TOOL_EXPOSURE", "lazy")
-    names = ["run_processing", "gee_export", "execute_code", "delete_file", "atlas_call", "find_tool_for_task"]
+    names = ["run_processing", "gee_export", "run_qgis_code", "delete_file", "atlas_call", "find_tool_for_task"]
     visibles = {t.name for t in lc.filter_visible([_tool(n) for n in names])}
-    assert visibles == {"execute_code", "delete_file", "atlas_call", "find_tool_for_task"}
+    assert visibles == {"run_qgis_code", "delete_file", "atlas_call", "find_tool_for_task"}
 
 
 def test_peligrosas_y_meta_estan_visibles():

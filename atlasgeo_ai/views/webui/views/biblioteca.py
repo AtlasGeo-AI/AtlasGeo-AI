@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.tools.workflows import SOFTWARE_NAMES
 from atlasgeo_ai.views.webui.helpers import code, counts_str, empty, esc, filter_input
 from atlasgeo_ai.views.webui.registry import view
 from atlasgeo_ai.views.webui.views.workspaces import UTM_DATALIST
@@ -102,19 +103,15 @@ def render(state: dict[str, Any]) -> str:
 """
 
 
-_WF_STATE = {"ok": ("st-ok", "al día"), "actualizado": ("st-ok", "actualizado (se releyó)"),
-             "no_encontrado": ("st-warn", "archivo no encontrado")}
-
-
-def _wf_state(it: dict[str, Any]) -> str:
-    cls, label = _WF_STATE.get(it.get("estado"), ("", it.get("estado") or ""))
-    out = f'<span class="{cls}">{esc(label)}</span>'
-    if it.get("problemas"):
-        out += (f'<br><span class="st-warn" title="{esc(" · ".join(it["problemas"]))}">'
-                f'⚠ {len(it["problemas"])} problema(s) en la receta</span>')
+def _wf_warning(it: dict[str, Any]) -> str:
+    """Icono de aviso solo si algo falla (archivo no encontrado, problemas en la receta o fuera de su carpeta)."""
+    notes = (["Archivo no encontrado"] if it.get("estado") == "no_encontrado" else []) + list(it.get("problemas") or [])
     if it.get("mal_ubicado"):
-        out += f'<br><span class="st-warn">{esc(it["mal_ubicado"])}</span>'
-    return out
+        notes.append(it["mal_ubicado"])
+    if not notes:
+        return ""
+    return (f'<span class="material-symbols-outlined st-warn wf-warn" title="{esc(" · ".join(notes))}">'
+            "warning</span>")
 
 
 def _wf_edit_button(it: dict[str, Any]) -> str:
@@ -128,22 +125,25 @@ def _wf_rows(items: list[dict[str, Any]]) -> str:
     if not items:
         return empty("Sin workflows. Registra un Batch Process de Metashape, un modelo de QGIS, una caja de ArcGIS Pro, "
                      "un modelo de ENVI o una receta de AtlasGeo.")
-    trs = []
+    rows = []
     for it in items:
-        pasos = " → ".join(it.get("pasos") or []) or "(pasos no legibles: se ejecuta igual)"
-        trs.append(f"""<tr><td><b>{esc(it['nombre'])}</b></td><td>{esc(it.get('software'))} · v{it.get('version', 1)}</td>
-        <td>{_wf_state(it)}</td><td><small>{esc(pasos)}</small></td><td>{code(it.get('path'))}</td>
-        <td><div class="row-actions">
-          {_wf_edit_button(it)}<button class="ghost sm" data-job="open-workflow" data-name="{esc(it['nombre'])}"
-            title="Abrir el archivo para editarlo">Abrir</button>
-          <button class="ghost sm" data-job="open-workflow-folder" data-name="{esc(it['nombre'])}"
-            title="Mostrar el archivo en su carpeta">Carpeta</button>
-          <button class="ghost sm" data-job="validate-workflow" data-name="{esc(it['nombre'])}"
-            title="Revisa los pasos (orden, dependencias) antes de ejecutar">Validar</button>
-          <button class="danger sm" data-job="remove-workflow" data-name="{esc(it['nombre'])}"
-            title="Solo lo quita del registro: el archivo no se borra">Quitar</button></div></td></tr>""")
-    return (f'<table id="tbl-workflows"><tr><th>Workflow</th><th>Programa</th><th>Estado</th><th>Pasos</th>'
-            f'<th>Archivo</th><th></th></tr>{"".join(trs)}</table>')
+        software = it.get("software") or ""
+        pasos = len(it.get("pasos") or [])
+        rows.append(f"""<div class="wf-row">
+      <div class="wf-row-name"><b title="{esc(it.get('path') or '')}">{esc(it['nombre'])}</b>{_wf_warning(it)}</div>
+      <span class="wf-badge">{esc(SOFTWARE_NAMES.get(software, software))}</span>
+      <span class="wf-row-meta">v{it.get('version', 1)} · {pasos} paso{'' if pasos == 1 else 's'}</span>
+      <div class="row-actions">
+        {_wf_edit_button(it)}<button class="ghost sm" data-job="open-workflow" data-name="{esc(it['nombre'])}"
+          title="Abrir el archivo para editarlo">Abrir</button>
+        <button class="ghost sm" data-job="open-workflow-folder" data-name="{esc(it['nombre'])}"
+          title="Mostrar el archivo en su carpeta">Carpeta</button>
+        <button class="ghost sm" data-job="validate-workflow" data-name="{esc(it['nombre'])}"
+          title="Revisa los pasos (orden, dependencias) antes de ejecutar">Validar</button>
+        <button class="danger sm" data-job="remove-workflow" data-name="{esc(it['nombre'])}"
+          title="Solo lo quita del registro: el archivo no se borra">Quitar</button></div>
+    </div>""")
+    return f'<div class="wf-list">{"".join(rows)}</div>'
 
 
 _WF_INTRO = """<p class="sub">Tus recetas, independientes de la Biblioteca y de los workspaces: el <b>Batch Process</b> de
@@ -164,7 +164,7 @@ def _wf_templates(items: list[dict[str, Any]], cfg: dict[str, Any]) -> str:
 <template id="tpl-wf-list">
   {_WF_INTRO}
   <p class="sub">{folder}</p>
-  <div class="wrap-gap" style="max-height:60vh;overflow:auto">{_wf_rows(items)}</div>
+  {_wf_rows(items)}
 </template>
 <template id="tpl-wf-register">
   <p class="sub">Elige el archivo: <code>.xml</code> (Metashape), <code>.model3</code> (QGIS), <code>.atbx</code>/<code>.tbx</code>

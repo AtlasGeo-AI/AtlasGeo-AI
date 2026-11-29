@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: qgis_code_policy_tests
-# DESCRIPTION: Politica de execute_code: avisos, rechazo de codigo delegable, reason obligatorio, modo estricto y canal interno firmado.
+# DESCRIPTION: Politica de run_qgis_code: avisos, rechazo de codigo delegable, reason obligatorio, modo estricto y canal interno firmado.
 # INPUTS: {}
 # OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
 # DEPENDENCIES: [pytest, mcp]
@@ -31,31 +31,31 @@ def test_code_hints_detectan_lo_que_ya_es_una_tool():
 ])
 def test_codigo_que_ya_tiene_herramienta_se_rechaza(fake, strict, code, tool):
     c = fake({"status": "success"})
-    out = run(Q.server.execute_code(code, reason=REASON))
+    out = run(Q.server.run_qgis_code(code, reason=REASON))
     assert out["status"] == "rejected" and any(tool in t for t in out["use_instead"])
     assert c.sent == []                                     # no llego a QGIS
     assert not (strict / "qgis").exists()                   # ni se guardo como script
-    assert "rejected_delegable" in (strict / "logs" / "qgis_execute_code.jsonl").read_text(encoding="utf-8")
+    assert "rejected_delegable" in (strict / "logs" / "qgis_code.jsonl").read_text(encoding="utf-8")
 
 
 def test_codigo_con_logica_propia_pasa_si_trae_reason(fake, strict):
     c = fake({"status": "success", "result": {"total": 3}})
     code = "tot = 0\nfor f in lyr.getFeatures():\n    tot += f['ha']\nprocessing.run('native:buffer', {})\n_result = tot"
-    out = run(Q.server.execute_code(code, reason=REASON))
-    assert out.get("status") != "rejected" and c.sent[0][0] == "execute_code"
+    out = run(Q.server.run_qgis_code(code, reason=REASON))
+    assert out.get("status") != "rejected" and c.sent[0][0] == "run_qgis_code"
 
 
 @pytest.mark.parametrize("reason", ["", "   ", "no existe", "ultimo recurso"])
-def test_execute_code_exige_reason(fake, strict, reason):
+def test_run_qgis_code_exige_reason(fake, strict, reason):
     c = fake({"status": "success"})
-    out = run(Q.server.execute_code("x = 1 + 1\n_result = x", reason=reason))
+    out = run(Q.server.run_qgis_code("x = 1 + 1\n_result = x", reason=reason))
     assert out["status"] == "rejected" and "reason" in out["error"] and c.sent == []
 
 
 def test_modo_no_estricto_deja_pasar(fake, strict, monkeypatch):
     monkeypatch.setenv("ATLASGEO_QGIS_STRICT", "0")
     c = fake({"status": "success"})
-    out = run(Q.server.execute_code("processing.run('native:buffer', {})"))
+    out = run(Q.server.run_qgis_code("processing.run('native:buffer', {})"))
     assert out.get("status") != "rejected" and c.sent
 
 
@@ -80,11 +80,11 @@ def test_canal_interno_modo_compatible_sin_clave(monkeypatch, strict):
     assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is False
 
 
-def test_execute_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypatch):
+def test_run_qgis_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypatch):
     monkeypatch.setenv("ATLASGEO_INTERNAL_KEY", "k")
     c = fake({"status": "success", "result": {"ok": True}})
     code = "processing.run('native:buffer', {})"
-    out = run(Q.server.execute_code(code, reason=f"gateway:{Q.code_policy.internal_signature(code, 'k')}: ejecuta"))
-    assert out.get("status") != "rejected" and c.sent[0][0] == "execute_code"
-    out = run(Q.server.execute_code(code, reason="gateway: me salto los filtros"))
+    out = run(Q.server.run_qgis_code(code, reason=f"gateway:{Q.code_policy.internal_signature(code, 'k')}: ejecuta"))
+    assert out.get("status") != "rejected" and c.sent[0][0] == "run_qgis_code"
+    out = run(Q.server.run_qgis_code(code, reason="gateway: me salto los filtros"))
     assert out["status"] == "rejected"

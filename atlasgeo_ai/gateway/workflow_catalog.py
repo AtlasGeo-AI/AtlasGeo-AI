@@ -28,6 +28,7 @@ from atlasgeo_ai.gateway import workflow_fields
 from atlasgeo_ai.tools.recipe_data import CRS_ARGS
 from atlasgeo_ai.tools.recipes import BAND_FILTER_KEY, BAND_FILTER_TOOLS, CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
+from atlasgeo_ai.tools.workflow_formats import WORKFLOW_EXTS
 
 # Herramientas que ejecutan un algoritmo/tarea/comando de su programa: argumento con su nombre (`id_arg`, en arcpy
 # junto con `group_arg`) y argumento-objeto con sus parametros. El nombre se elige de una lista y debe ser texto fijo.
@@ -79,6 +80,7 @@ LOOKUP_POSTGIS_CONN, LOOKUP_POSTGIS_TABLE = "postgis_conn", "postgis_table"
 LOOKUP_ASPRS, LOOKUP_LIDAR_MODEL = "asprs_class", "lidar_model"
 LOOKUP_SPATIAL_DB, LOOKUP_SPATIAL_TABLE, LOOKUP_ANY_DB = "spatial_db", "spatial_table", "any_db"
 LOOKUP_SCRIPT, LOOKUP_WORKFLOW = "generated_script", "workflow_name"
+LOOKUP_BIBLIOTECA_FOLDER = "biblioteca_folder"
 # Clases ASPRS de una nube LAS (estandar LAS 1.4).
 ASPRS_CLASSES = {1: "Sin clasificar", 2: "Suelo", 3: "Vegetación baja", 4: "Vegetación media", 5: "Vegetación alta",
                  6: "Edificio", 7: "Ruido bajo", 9: "Agua", 10: "Ferrocarril", 11: "Carretera", 13: "Cable (guarda)",
@@ -188,6 +190,31 @@ def export_keys(code: str = "", code_file: str = "", script_id: str = "") -> dic
     return {"keys": export_dict_keys(code)}
 
 
+def _script_by_file(path: str) -> dict[str, Any]:
+    """Opcion del buscador para un archivo .py: su script validado (el registro que usa run_generated_script)."""
+    from atlasgeo_ai.paths import generated_scripts_dir
+    from atlasgeo_ai.tools import script_registry
+
+    entry = script_registry.find_by_path(path, generated_scripts_dir())
+    if entry is None:
+        return {"items": [], "message": ("Ese archivo no es un script validado: pruébalo en una caja Script, o pide "
+                                         "al asistente que lo valide y lo guarde.")}
+    return {"items": [{"id": entry["script_id"], "title": entry["script_id"], "description": entry["path"],
+                       "group": entry["server"]}]}
+
+
+def _workflow_by_file(path: str) -> dict[str, Any]:
+    """Opcion del buscador para un archivo de workflow: su nombre en el registro (el que usa workflow_run)."""
+    from atlasgeo_ai.tools import workflows
+
+    item = workflows.find_by_path(path)
+    if item is None:
+        return {"items": [], "message": "Ese archivo no está registrado: regístralo en Mis workflows y vuelve a elegirlo."}
+    return {"items": [{"id": item["nombre"], "title": item["nombre"], "description": item["path"],
+                       "group": workflows.SOFTWARE_NAMES.get(item.get("software"), str(item.get("software") or "")),
+                       "software": str(item.get("software") or "")}]}
+
+
 def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
     """Opciones de un campo con buscador: colecciones o imagenes/tablas del catalogo de GEE, o las bandas de una
     coleccion. Usa el catalogo publico local (sin sesion de Google). {items: [{id, title, description, group}]}."""
@@ -224,6 +251,8 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
             rows += [{"id": n, "title": n, "description": "", "group": "PostGIS / Supabase"}
                      for n in sorted(postgis.registered_conns()) if match(n)]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay bases registradas."})}
+    if kind == LOOKUP_SCRIPT and str(query or "").lower().endswith(".py"):   # archivo elegido -> su script validado
+        return _script_by_file(query)
     if kind == LOOKUP_SCRIPT:                         # scripts validados del cerebro (run_generated_script)
         from atlasgeo_ai.tools import knowledge
 
@@ -231,11 +260,20 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
                  "group": str(meta.get("server") or "")}
                 for sid, meta in sorted(knowledge.list_scripts().items()) if match(sid, meta.get("descripcion"))]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay scripts validados."})}
+    if kind == LOOKUP_BIBLIOTECA_FOLDER:              # carpetas registradas de la Biblioteca (biblioteca_find)
+        from atlasgeo_ai.tools import biblioteca
+
+        rows = [{"id": n, "title": n, "description": str(item.get("path") or ""), "group": ""}
+                for n, item in sorted(biblioteca.carpetas().items()) if match(n, item.get("path"))]
+        return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay carpetas en la Biblioteca."})}
+    if kind == LOOKUP_WORKFLOW and Path(str(query or "")).suffix.lower() in WORKFLOW_EXTS:   # archivo -> su nombre
+        return _workflow_by_file(query)
     if kind == LOOKUP_WORKFLOW:                       # workflows registrados (workflow_run)
         from atlasgeo_ai.tools import workflows
 
         rows = [{"id": w["nombre"], "title": w["nombre"], "description": str(w.get("path") or ""),
-                 "group": str(w.get("software") or "")} for w in workflows.listing(texto=query)]
+                 "group": workflows.SOFTWARE_NAMES.get(w.get("software"), str(w.get("software") or "")),
+                 "software": str(w.get("software") or "")} for w in workflows.listing(texto=query)]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay workflows registrados."})}
     if kind == LOOKUP_POSTGIS_CONN:                   # conexiones registradas por el usuario (sin credenciales)
         from atlasgeo_ai.gateway import postgis

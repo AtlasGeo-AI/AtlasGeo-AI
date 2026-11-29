@@ -234,8 +234,9 @@ Van arriba en la paleta. En el archivo son pasos con `"tool": "atlas_control"` y
 | **NOT** | `not` | Se cumple cuando su condición **no** se cumple |
 | **For** | `for` | Repite su cuerpo N veces o una vez por archivo |
 | **Notify** | `notify` | Te avisa en AtlasGeo y en Windows con un mensaje |
+| **Timer** | `timer` | Espera un tiempo, hasta una hora del día o hasta que aparezca un archivo |
 | **Stop** | `stop` | Termina la receta como **Detenida** (no es un error) y te avisa con el motivo |
-| **Script** | `script` | Un fragmento corto de Python o JavaScript en el sandbox de AtlasGeo |
+| **Script** | `script` | Tu propio Python (escrito o de un `.py`) en el sandbox de AtlasGeo, tras la revisión de seguridad |
 | **Workspace** | `workspace` | Copia un archivo a otro workspace para entregarlo a otro programa |
 
 `elif` y `else` se siguen aceptando en recetas anteriores; hoy se reemplazan uniendo otra decisión a la salida **No**.
@@ -287,10 +288,26 @@ not (${steps.validar.ok})
 El mensaje admite referencias: `Terminó ${workspace.name}: ${steps.search.count} escenas`. Notify sigue con la
 receta; Stop la termina.
 
+### Timer
+
+Detiene esa rama hasta que se cumpla su espera y luego sigue por su única salida. Las demás ramas siguen corriendo.
+Tiene tres modos, en la llave `timer`:
+
+| Modo | Llaves | Sigue cuando |
+|---|---|---|
+| Esperar un tiempo | `{"mode": "duration", "seconds": 300}` | Pasan esos segundos (el editor los pide en segundos, minutos u horas) |
+| Hasta una hora | `{"mode": "until", "time": "22:30"}` | El reloj del equipo marca esa hora; si ya pasó hoy, espera a mañana |
+| Hasta un archivo | `{"mode": "file", "path": "${steps.x.output_path}", "timeout_min": 60}` | El archivo existe y su tamaño deja de cambiar; si no aparece antes del tope, la caja falla |
+
+La espera máxima es de 24 h. Se puede cancelar la receta mientras espera. Su resultado `waited_s` dice cuántos
+segundos esperó (y `path` en el modo archivo).
+
 ### Script
 
-Tu propio **Python o JavaScript**, escrito en la caja o cargado de un `.py`/`.js` (se lee al ejecutar). No pide
-servidor: corre en el sandbox de AtlasGeo con tope de tiempo. Recibe:
+Tu propio **Python**, escrito en la caja o cargado de un `.py` (se lee al ejecutar). No pide servidor y no necesita
+estar validado: antes de correr pasa la **misma revisión de seguridad** que `run_generated_script` (sin comandos del
+sistema, procesos, red no declarada ni `eval`/`exec`) y luego corre en el sandbox de AtlasGeo con tope de tiempo.
+Sirve para probar un script antes de validarlo. Recibe:
 
 - `ARGS`: sus datos, como filas nombre/valor (cada valor puede ser el resultado de otra caja).
 - `WORKSPACE` y `OUTPUTS`: carpeta del workspace y carpeta de salidas.
@@ -309,9 +326,16 @@ Copia un archivo (o varios) que ya está dentro de un workspace registrado a otr
 herramienta que trabaja allí. Llaves: `workspace` (destino), `artifact` (el archivo, normalmente un `${steps...}`) y
 `filename` (opcional). Su resultado `path` es la copia.
 
+### run_generated_script
+
+Ejecuta un script **ya validado** de tu biblioteca (`generated_scripts` o el cerebro) por su `script_id`: no lo valida
+otra vez, lo revisa y lo corre en el sandbox. En la caja lo eliges con el buscador o con el botón de carpeta: si
+eliges un `.py`, la caja toma el script validado de ese archivo. Si el archivo aún no está validado, pruébalo en una
+caja **Script**.
+
 ## 7. Cajas que ejecutan código
 
-`gee_run_code` (Earth Engine), `execute_code` (QGIS), `run_metashape_code` (Metashape) y `run_idl_code` (ENVI). El
+`gee_run_code` (Earth Engine), `run_qgis_code` (QGIS), `run_arcpy_code` (ArcGIS Pro), `run_metashape_code` (Metashape) y `run_idl_code` (ENVI). El
 código sale de **una sola fuente**:
 
 | Fuente | Llave | Cuándo |
@@ -423,12 +447,13 @@ Una receta tiene **dos capas de llaves**:
 | `when` | herramientas | Condición para ejecutar el paso (como en un Switch); si no se cumple, se salta |
 | `repeat` | herramientas | Llamar a la herramienta N veces seguidas |
 | `description` | todos | Ayuda |
-| `control` | control | `if`, `and`, `or`, `xor`, `not`, `for`, `notify`, `stop`, `script`, `workspace` |
+| `control` | control | `if`, `and`, `or`, `xor`, `not`, `for`, `notify`, `stop`, `script`, `workspace`, `timer` |
 | `expression` | decisiones | Texto (`if`, `not`) o lista de condiciones (`and`, `or`, `xor`) |
 | `count` · `items` | For | Número de vueltas, o lista de rutas a recorrer |
 | `message` | Notify, Stop | El mensaje (admite referencias) |
-| `language` · `code` · `file` | Script | `py` o `js`, el código o la ruta de su archivo |
+| `code` · `file` | Script | El código Python o la ruta de su `.py` (uno de los dos) |
 | `workspace` · `artifact` · `filename` | Workspace | Destino, archivo a copiar y nombre opcional |
+| `timer` | Timer | `{"mode": "duration" \| "until" \| "file", ...}`: ver [Timer](#timer) |
 
 ### `layout`
 

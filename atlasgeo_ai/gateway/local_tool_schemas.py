@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from atlasgeo_ai.gateway import workspace
+from atlasgeo_ai.tools import recipes
 
 ALLOWED_SERVERS = ("qgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
 
@@ -36,7 +37,7 @@ VALIDATE_SCRIPT_SCHEMA = {
             "type": "string",
             "enum": list(ALLOWED_SERVERS),
             "default": "executor",
-            "description": "Servidor destino. 'qgis' valida contra el entorno QGIS vivo (execute_code).",
+            "description": "Servidor destino. 'qgis' valida con QGIS (run_qgis_code; abierto o sin ventana).",
         },
         "timeout": {
             "type": "integer",
@@ -902,14 +903,15 @@ _RECIPE_STEP_SCHEMA = {
                  "oneOf": [{"type": "boolean"}, {"type": "object"}, {"type": "string"}]},
         "repeat": {"type": "integer", "minimum": 1, "maximum": 100,
                    "description": "Repite el mismo paso N veces (predeterminado 1)."},
-        "control": {"type": "string", "enum": ["if", "elif", "else", "for", "and", "or", "xor", "not", "notify", "stop", "script", "workspace"],
+        "control": {"type": "string", "enum": sorted(recipes.CONTROL_TYPES),
                     "description": ("Bloque de control (tool='atlas_control'). Decisiones if (switch), and, or, xor "
                                     "(lista de condiciones: todas / alguna / exactamente una) y not: salida 1 = se cumple, "
                                     "salida 2 = no se cumple (sin salida 2 la receta se DETIENE y avisa). notify: aviso en la WebUI "
                                     "y en Windows con 'message'. stop: termina la receta como 'detenida' con 'message'. "
-                                    "script ejecuta Python o JavaScript (language py|js) escrito en 'code' o leido de 'file' "
-                                    "(.py/.js) en el sandbox de AtlasGeo; recibe 'arguments' como ARGS y la ultima linea JSON "
+                                    "script ejecuta Python escrito en 'code' o leido de 'file' (.py) en el sandbox de AtlasGeo, "
+                                    "tras la revision de seguridad de run_generated_script; recibe 'arguments' como ARGS y la ultima linea JSON "
                                     "que imprime es su resultado. workspace copia un artifact al workspace indicado y devuelve path(s). "
+                                    "timer espera segun 'timer' (duracion, hora del dia o archivo) antes de seguir. "
                                     "FOR EACH acepta items con rutas previas; su cuerpo recibe ${loop.item}, ${loop.index}, ${loop.count}. "
                                     "Al salir resume valid_items, invalid_items, unvalidated_items, valid_count, invalid_count, all_valid y any_valid.")},
         "expression": {"description": "Condicion del bloque (mismo formato que 'when').",
@@ -919,9 +921,21 @@ _RECIPE_STEP_SCHEMA = {
                   "description": "FOR EACH: lista de referencias a resultados previos; el cuerpo recibe ${loop.item}, ${loop.index} (desde 0) y ${loop.count}."},
         "message": {"type": "string", "maxLength": 500,
                     "description": "Texto de notify/stop; admite referencias ${...}."},
-        "language": {"type": "string", "enum": ["py", "js"]},
+        "timer": {"type": "object", "description": ("Caja timer: {\"mode\": \"duration\", \"seconds\": 300} espera ese "
+                                                    "tiempo; {\"mode\": \"until\", \"time\": \"22:30\"} hasta esa hora local "
+                                                    "(manana si ya paso); {\"mode\": \"file\", \"path\": \"${steps.x.output_path}\", "
+                                                    "\"timeout_min\": 60} hasta que el archivo exista y deje de crecer. "
+                                                    "Tope: 24 h. Resultado: waited_s (y path en modo file)."),
+                  "properties": {"mode": {"type": "string", "enum": list(recipes.TIMER_MODES)},
+                                 "seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": recipes.TIMER_MAX_S},
+                                 "time": {"type": "string", "pattern": recipes.TIME_PATTERN},
+                                 "path": {"type": "string"},
+                                 "timeout_min": {"type": "number", "exclusiveMinimum": 0,
+                                                 "maximum": recipes.TIMER_MAX_MIN}},
+                  "required": ["mode"], "additionalProperties": False},
+        "language": {"type": "string", "enum": list(recipes.SCRIPT_LANGUAGES)},
         "code": {"type": "string", "maxLength": 200000, "description": "Codigo del script (control=script); o usa 'file'."},
-        "file": {"type": "string", "description": "Ruta de un script .py/.js (control=script); se lee al ejecutar."},
+        "file": {"type": "string", "description": "Ruta de un script .py (control=script); se lee al ejecutar."},
         "artifact": {"type": "string", "description": "Referencia a un archivo de salida anterior, p. ej. ${steps.gee.output_path}."},
         "workspace": {"type": "string", "description": "Nombre del workspace registrado que recibirá el artefacto."},
         "filename": {"type": "string", "description": "Nombre opcional para el archivo transferido."},

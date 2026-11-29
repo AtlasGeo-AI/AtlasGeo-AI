@@ -206,6 +206,21 @@ def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]
     return out
 
 
+def find_by_path(path: str | Path) -> dict[str, Any] | None:
+    """El workflow registrado que es este archivo ({nombre, path, software}); None si no esta registrado."""
+    try:
+        target = Path(path).expanduser().resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    for nombre, item in sorted(_load()["workflows"].items()):
+        try:
+            if Path(item["path"]).expanduser().resolve() == target:
+                return {"nombre": nombre, "path": item["path"], "software": item.get("software")}
+        except (OSError, RuntimeError):
+            continue
+    return None
+
+
 def info(nombre: str) -> dict[str, Any]:
     item = _load()["workflows"].get(nombre)
     if item is None:

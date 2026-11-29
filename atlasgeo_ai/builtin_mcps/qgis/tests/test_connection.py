@@ -47,11 +47,11 @@ def test_error_de_negocio_en_result_se_lanza(fake):
 def test_error_de_ejecucion_incluye_traceback(fake):
     fake({"status": "success", "result": {"error": "Error de ejecucion: boom", "traceback": "Traceback...\nNameError"}})
     with pytest.raises(RuntimeError, match="NameError"):
-        run(Q.connection.send("execute_code", {"code": "x"}))
+        run(Q.connection.send("run_qgis_code", {"code": "x"}))
 
 
 def test_no_idempotentes_no_se_reenvian_tras_corte(fake):
-    for cmd in ("execute_code", "run_processing", "save_project", "delete_file"):
+    for cmd in ("run_qgis_code", "run_processing", "save_project", "delete_file"):
         c = fake(ConnectionResetError("roto"), {"status": "success", "result": {"ok": True}})
         with pytest.raises(ConnectionResetError):
             run(Q.connection.send(cmd, {}))
@@ -74,4 +74,4 @@ def test_timeout_no_se_reintenta_ni_deja_conexion(fake, monkeypatch):
 def test_timeouts_por_comando():
     assert Q.connection._timeout_for("run_processing") == Q.connection.TIMEOUT_LONG
     assert Q.connection._timeout_for("ping") == Q.connection.TIMEOUT_DEFAULT
-    assert Q.connection._is_idempotent("get_project_context") and not Q.connection._is_idempotent("execute_code")
+    assert Q.connection._is_idempotent("get_project_context") and not Q.connection._is_idempotent("run_qgis_code")

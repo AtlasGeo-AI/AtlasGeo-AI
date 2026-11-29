@@ -26,7 +26,7 @@ ADDIN_NAME = "AtlasBridge"
 _VARIANTS_FILE = ADDIN_DIR.parent / "variants.json"
 _FALLBACK_MATRIX = {
     "min_pro": "3.1",
-    "bridge_version": "1.7.0",
+    "bridge_version": "1.8.0",
     "variants": [
         {"name": "net6", "tfm": "net6.0-windows", "pro_min": "3.1", "pro_max": "3.2", "dotnet": 6},
         {"name": "net8", "tfm": "net8.0-windows", "pro_min": "3.3", "pro_max": None, "dotnet": 8},

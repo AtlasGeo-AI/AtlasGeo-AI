@@ -25,7 +25,7 @@ import pytest
 QGIS_DIR = Path(__file__).resolve().parents[1]        # .../builtin_mcps/qgis
 
 _SUBMODULES = (
-    "client", "code_policy", "confirmation", "connection", "lifespan", "outguard", "processing_guards",
+    "client", "code_policy", "confirmation", "connection", "headless", "lifespan", "outguard", "processing_guards",
     "script_persistence", "server", "skills", "snippet_runner",
 )
 

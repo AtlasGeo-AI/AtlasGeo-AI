@@ -78,13 +78,16 @@ async def api_catalog() -> JSONResponse:
 
 def _editor_flags(catalog: dict[str, Any]) -> None:
     """Datos del formulario que no dependen del gateway (algoritmo, parametros dinamicos, CRS propio, campos de las
-    listas): se fijan con esta version de la WebUI aunque el gateway o la copia guardada sean anteriores."""
-    from atlasgeo_ai.gateway import workflow_catalog
+    listas y como se muestra cada campo: titulo, seccion, buscador): se fijan con esta version de la WebUI aunque el
+    gateway o la copia guardada sean anteriores."""
+    from atlasgeo_ai.gateway import workflow_catalog, workflow_fields
     from atlasgeo_ai.tools.recipe_data import CRS_ARGS
 
     for server in catalog.get("servers") or []:
         for tool in server.get("tools") or []:
             name = tool.get("name")
+            if isinstance(tool.get("schema"), dict):
+                tool["schema"] = workflow_fields.with_field_ui(name, tool["schema"])
             if name in workflow_catalog.ALGORITHM_ARGS:
                 tool["dynamic"] = workflow_catalog.dynamic_of(name)
             if name in CRS_ARGS:

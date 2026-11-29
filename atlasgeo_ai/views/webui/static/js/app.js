@@ -660,7 +660,7 @@ function bindView() {
   }));
   // Ventana emergente genérica: button[data-modal-tpl="id"] abre el <template id> con sus formularios (job al enviar)
   $('#view').querySelectorAll('button[data-modal-tpl]').forEach(b => b.addEventListener('click', () => {
-    openTemplateModal(b.dataset.modalTpl, b.dataset.modalTitle || '', b.dataset.modalSelect || '');
+    openTemplateModal(b.dataset.modalTpl, b.dataset.modalTitle || '', b.dataset.modalSelect || '', b.dataset.modalSize || '');
   }));
   // [data-tabrow]: acciones de la vista que van en la fila de las pestañas, al borde derecho.
   const tabsBar = $('#tabs'), tabActions = $('#view').querySelector('[data-tabrow]');
@@ -927,10 +927,10 @@ function applyOptionFill(select) {
 }
 
 // `preselect`: valor a elegir de entrada en el <select> con `data-fill` (p. ej. el workspace de la fila).
-function openTemplateModal(id, title, preselect) {
+function openTemplateModal(id, title, preselect, size) {
   const tpl = $('#view').querySelector('template#' + CSS.escape(id));
   if (!tpl) return toast('Sin plantilla ' + id, true);
-  openModal(title ? '<h3>' + esc(title) + '</h3>' : '');
+  openModal(title ? '<h3>' + esc(title) + '</h3>' : '', size);
   $('#modal-body').appendChild(tpl.content.cloneNode(true));
   $('#modal').querySelectorAll('select').forEach(sel => {
     if (![...sel.options].some(o => o.dataset.fill)) return;
@@ -1132,7 +1132,7 @@ function loadWorkflowEditor() {                       // modulo autonomo; carga 
   if (window.AtlasWfe) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/static/js/workflow_editor.js?v=compact-controls-1';
+    s.src = '/static/js/workflow_editor.js?v=readable-fields-2';
     s.onload = () => resolve();
     s.onerror = () => reject(new Error('No se pudo cargar el editor de workflows'));
     document.head.appendChild(s);
@@ -2239,8 +2239,10 @@ function bindChips() {
 }
 
 /* ----------------------------- Modal ------------------------------------- */
-function openModal(inner) {
+// size 'wide': ventana ancha para listados (p. ej. "Mis workflows"); sin size, el ancho normal.
+function openModal(inner, size) {
   $('#modal-body').innerHTML = inner;
+  $('#modal .modal-card').classList.toggle('modal-wide', size === 'wide');
   $('#modal').classList.add('open');
 }
 function closeModal() {

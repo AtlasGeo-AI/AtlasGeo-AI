@@ -22,6 +22,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps import osgeo_install
+
 # Valor «sin dato» único de todos los GeoTIFF que escribe el módulo LiDAR.
 NODATA = -9999.0
 
@@ -142,10 +144,6 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     except subprocess.SubprocessError:
         pass
 
-_CANDIDATE_DIRS = (
-    r"C:\OSGeo4W\bin",
-    r"C:\OSGeo4W64\bin",
-)
 _EXE_CACHE: dict[tuple[str, str], str] = {}
 
 
@@ -162,23 +160,8 @@ def _exe_from_env(value: str | None, name: str) -> str | None:
 
 
 def _candidate_dirs() -> list[str]:
-    """Carpetas donde suele vivir pdal: OSGeo4W/QGIS (glob + variables de entorno) y conda."""
-    dirs: list[str] = list(_CANDIDATE_DIRS)
-    for root in (os.getenv("OSGEO4W_ROOT"), os.getenv("QGIS_PREFIX_PATH")):
-        if root:
-            r = Path(root)
-            dirs += [str(r / "bin"), str(r.parent / "bin") if r.name.lower() == "qgis" else str(r)]
-    bases = [os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)"), "C:\\", os.getenv("SystemDrive", "C:") + "\\"]
-    for base in dict.fromkeys(b for b in bases if b):
-        bp = Path(base)
-        if not bp.is_dir():
-            continue
-        for pat in ("QGIS*", "OSGeo4W*"):
-            try:
-                for p in bp.glob(pat):
-                    dirs += [str(p / "bin"), str(p / "apps" / "qgis" / "bin")]
-            except OSError:
-                continue
+    """Carpetas donde suele vivir pdal: las de QGIS/OSGeo4W (osgeo_install) y conda."""
+    dirs = osgeo_install.bin_dirs()
     for prefix in (os.getenv("CONDA_PREFIX"), str(Path.home() / "miniconda3"), str(Path.home() / "anaconda3"),
                    str(Path.home() / "miniforge3"), str(Path.home() / "mambaforge")):
         if prefix:

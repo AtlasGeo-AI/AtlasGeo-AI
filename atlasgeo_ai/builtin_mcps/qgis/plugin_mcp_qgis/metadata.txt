@@ -15,7 +15,7 @@ about=AtlasGeo AI es un gateway MCP que orquesta software geoespacial (QGIS, Arc
     Requiere instalar AtlasGeo AI y conectarlo a tu cliente de IA. Instrucciones: https://github.com/LeoDev2p/AtlasGeo-AI
     Atajo del plugin: Ctrl+Alt+K (paleta de comandos).
 
-version=0.3.0
+version=0.4.0
 author=AtlasGeo AI
 email=whoamy0608@gmail.com
 tags=ai,mcp,llm,automation,processing,geoprocessing,agent,gis
@@ -27,7 +27,9 @@ category=Plugins
 icon=assets/icons/atlasgeo.svg
 experimental=False
 deprecated=False
-changelog=0.3.0 : Integracion con AtlasGeo AI
+changelog=0.4.0 : Codigo PyQGIS
+    - El comando de codigo se llama run_qgis_code (antes execute_code), igual que la herramienta de AtlasGeo.
+    0.3.0 : Integracion con AtlasGeo AI
     - Renombrado a AtlasGeo AI; licencia Apache-2.0.
     - Las salidas TEMPORARY_OUTPUT de run_processing pasan al proyecto y devuelven su id, para encadenar pasos sin escribir archivos.
     - Nueva herramienta export_layers_to_gpkg: varios vectores finales como capas de un solo GeoPackage.
@@ -35,5 +37,5 @@ changelog=0.3.0 : Integracion con AtlasGeo AI
     - Logo AtlasGeo, paleta de comandos (Ctrl+Alt+K) y estado de la conexion en la barra.
     0.1.0 : Version de lanzamiento
     - Servidor TCP asincrono (puerto 9876) con FastMCP.
-    - Herramientas base (ping, get_project_context, run_processing, execute_code, etc.).
+    - Herramientas base (ping, get_project_context, run_processing, run_qgis_code, etc.).
     - Recursos dinamicos (qgis://project, qgis://selection) y alertas en la barra de mensajes de QGIS.

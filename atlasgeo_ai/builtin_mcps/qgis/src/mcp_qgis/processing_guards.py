@@ -5,7 +5,7 @@ Son ayudas: si no se puede calcular una estimacion (CRS, tamano), el algoritmo s
 import os
 from typing import Any
 
-from src.mcp_qgis import connection, snippet_runner
+from src.mcp_qgis import connection, headless, snippet_runner
 from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
@@ -15,10 +15,11 @@ _LOADABLE_EXT = {".tif", ".tiff", ".gpkg", ".shp", ".geojson", ".json", ".vrt", 
 
 
 async def load_outputs(response: Any, algorithm: str, limit: int = 6) -> list[dict]:
-    """Carga en el proyecto los archivos que produjo el algoritmo (para que el usuario VEA el resultado)."""
+    """Carga en el proyecto los archivos que produjo el algoritmo (para que el usuario VEA el resultado). Sin una QGIS
+    abierta (se proceso sin la ventana) no hay mapa donde cargarlos: los archivos quedan en disco."""
     out = response.get("output") if isinstance(response, dict) else None
     loaded: list[dict] = []
-    if not isinstance(out, dict):
+    if not isinstance(out, dict) or response.get("mode") == headless.MODE_TAG:
         return loaded
     base = algorithm.split(":")[-1]
     for key, value in out.items():

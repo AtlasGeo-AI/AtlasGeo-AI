@@ -9,12 +9,13 @@
 #   resultados de la corrida anterior. Antes de empezar extrae al workspace las entradas que son un subconjunto de
 #   una base; en cada paso aplica su CRS (tools/recipe_data.py). Los bloques Notify dejan avisos en
 #   progress.json (`notifications`, la WebUI los muestra y los manda a Windows) y Stop (o una condicion que no se
-#   cumple sin rama "no") termina el job como `stopped`. Cada paso arranca cuando terminan los pasos de los que
+#   cumple sin rama "no") termina el job como `stopped`. La caja Timer espera (tools/timer_step.py) y Script
+#   ejecuta Python (tools/script_step.py) sin salir del job. Cada paso arranca cuando terminan los pasos de los que
 #   depende (lineas del editor o `${steps...}`): las ramas corren en paralelo y los pasos de un mismo servidor MCP
 #   van en fila, una llamada a la vez.
 # INPUTS: {"recipe": "dict receta", "values": "dict entradas", "call": "async (tool, args) -> (payload, error)"}
 # OUTPUTS: {"progress.json": "estado del job", "results.json": "resultado de cada paso"}
-# DEPENDENCIES: [asyncio, tools.recipes, tools.config_store]
+# DEPENDENCIES: [asyncio, tools.recipes, tools.config_store, tools.script_step, tools.timer_step]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
@@ -31,7 +32,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from atlasgeo_ai.paths import workflows_dir
-from atlasgeo_ai.tools import recipe_data, recipes, script_step
+from atlasgeo_ai.tools import recipe_data, recipes, script_step, timer_step
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 
 Call = Callable[[str, dict[str, Any]], Awaitable[tuple[dict[str, Any] | None, str | None]]]
@@ -569,6 +570,22 @@ async def _run_control(job: _Job, recipe: dict[str, Any], step: dict[str, Any], 
             raise _StepFailed(n, sid, "FOR EACH requiere que cada elemento resuelva a una ruta de archivo.")
         count = len(loop_values)
         job.keep_result(sid, {"iterations": count, "count": count, "items": loop_values})
+    elif kind == "timer":
+        timer = step["timer"]
+        try:
+            target = (Path(str(recipes.resolve(timer["path"], context))).expanduser()
+                      if timer["mode"] == "file" else None)
+        except recipes.ResolveError as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        job.step(n, status="running")
+        try:
+            waited = await timer_step.wait(timer, target, job.cancel_requested, lambda text: job.step(n, detail=text))
+        except timer_step.TimerError as exc:
+            raise _StepFailed(n, sid, str(exc)) from exc
+        except timer_step.TimerCancelled as exc:
+            raise _Cancelled(str(exc)) from exc
+        job.keep_result(sid, waited)
+        job.step(n, detail=f"esperó {timer_step.clock_text(waited['waited_s'])}")
     elif kind == "script":
         try:
             args = recipes.resolve(step.get("arguments") or {}, context)
@@ -655,6 +672,7 @@ async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: 
             return
         args = recipes.resolve(step.get("arguments") or {}, context)
         args = recipes.inline_code_file(step["tool"], args)    # el script del archivo, en su version actual
+        args = recipes.with_code_reason(step["tool"], args, sid)
         args = recipes.filter_bands(step["tool"], args)        # solo las bandas elegidas en la caja
         args = await asyncio.to_thread(recipe_data.polygon_bboxes, args, step["tool"])   # poligono -> bbox
     except (recipes.RecipeError, recipes.ResolveError, recipe_data.DataError, OSError) as exc:
@@ -715,7 +733,7 @@ def _step_refs(step: dict[str, Any]) -> set[str]:
     """Pasos cuyo resultado usa `step` (`${steps.<id>...}` en cualquiera de sus campos)."""
     return {r.split(".")[1] for r in recipes.refs([step.get("arguments"), step.get("expression"), step.get("message"),
                                                     step.get("when"), step.get("code"), step.get("artifact"),
-                                                    step.get("items")])
+                                                    step.get("items"), step.get("timer")])
             if r.startswith("steps.") and "." in r}
 
 
@@ -944,6 +962,7 @@ def start(nombre: str, recipe: dict[str, Any], values: dict[str, Any], workspace
           route_of: RouteOf, from_step: int = 1, prior: dict[str, Any] | None = None, overwrite: bool = False,
           on_done: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
     """Lanza la receta en segundo plano (requiere un event loop en marcha) y devuelve el job."""
+    recipe = recipes.upgrade(recipe)
     job_id = uuid.uuid4().hex[:8]
     folder = Path(workspace["path"]) / ".atlasgeo" / "workflow_jobs" / job_id
     folder.mkdir(parents=True, exist_ok=True)

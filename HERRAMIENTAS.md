@@ -35,7 +35,7 @@ esta misma lista para armar la receta arrastrando cajas.
   queda en `job`: `${steps.<id>.job.products...}`.
 - Si un campo no existe al ejecutar, el paso falla y dice qué campos traía la respuesta.
 - No están aquí las herramientas de consulta y administración (buscar algoritmos, estado de un servidor, cerebro,
-  workspaces): esas las usa el LLM en el chat. Tampoco las que no se permiten en una receta (borrar, validar scripts); las de código (`gee_run_code`, `execute_code`, `run_idl_code`, `run_metashape_code`) sí se permiten y aceptan `code_file`.
+  workspaces): esas las usa el LLM en el chat. Tampoco las que no se permiten en una receta (borrar, validar scripts); las de código (`gee_run_code`, `run_qgis_code`, `run_arcpy_code`, `run_idl_code`, `run_metashape_code`) sí se permiten y aceptan `code_file`.
 - `export_layers_to_gpkg` existe en QGIS y en ArcGIS Pro: indica `server` en el paso.
 
 ## Servidores
