@@ -10,10 +10,16 @@ from src.mcp_qgis import connection, headless
 SNIPPETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "snippets")
 
 
-def build_snippet(name: str, **params: Any) -> str:
-    """Fragmento PyQGIS FIJO (snippets/<name>.py) con sus parametros antepuestos como `P = {...}`."""
+def _read_snippet(name: str) -> str:
     with open(os.path.join(SNIPPETS_DIR, f"{name}.py"), encoding="utf-8") as fh:
-        return f"P = {params!r}\n" + fh.read()
+        return fh.read()
+
+
+def build_snippet(name: str, *, prelude: tuple[str, ...] = (), **params: Any) -> str:
+    """Fragmento PyQGIS FIJO (snippets/<name>.py) con sus parametros antepuestos como `P = {...}`.
+    `prelude`: snippets de funciones comunes (p. ej. "_layout_common") que se anteponen al fragmento."""
+    parts = [f"P = {params!r}"] + [_read_snippet(common) for common in prelude] + [_read_snippet(name)]
+    return "\n".join(parts)
 
 
 async def run_snippet(code: str) -> dict:

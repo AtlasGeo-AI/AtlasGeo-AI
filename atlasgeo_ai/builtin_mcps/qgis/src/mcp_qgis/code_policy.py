@@ -28,7 +28,10 @@ _HINT_RULES = (
     (r"bandStatistics|rasterUnitsPerPixel|\.bandCount\(", "Para tamano, bandas y estadisticas de un raster usa get_raster_info."),
     (r"saveAsImage|QgsMapRendererParallelJob", "Para guardar lo que se ve usa export_map_image."),
     (r"setLabeling|QgsPalLayerSettings|setLabelsEnabled", "Para etiquetas de una capa vectorial usa set_vector_labels."),
-    (r"QgsPrintLayout|QgsLayoutExporter", "Para un mapa impreso (PDF/PNG con titulo, leyenda y escala) usa export_qgis_layout."),
+    (r"QgsSingleSymbolRenderer|QgsCategorizedSymbolRenderer|QgsGraduatedSymbolRenderer|loadNamedStyle", "Para simbologia de una capa vectorial (unica, categorias, graduada o un .qml) usa set_vector_symbology."),
+    (r"QgsLayoutItemMapGrid", "Para una grilla o graticula en un layout usa add_qgis_map_grid."),
+    (r"QgsLayoutItemLegend|QgsLayoutItemScaleBar|QgsLayoutItemPicture|QgsLayoutItemAttributeTable", "Para leyenda, norte, escala, texto o tabla en un layout usa add_qgis_layout_item."),
+    (r"QgsPrintLayout|QgsLayoutExporter", "Para un mapa impreso usa create_qgis_layout (layout editable) o export_qgis_layout (PDF/PNG; con layout_name exporta uno existente)."),
     (r"QgsVectorFileWriter", "Para exportar un vector usa run_processing('native:savefeatures') o ('native:reprojectlayer' si cambia el CRS), con OUTPUT=archivo.gpkg/.shp/.geojson."),
     (r"urllib|requests\.(get|post)|urlopen", "Descargar datos no es tarea de QGIS: para imagenes usa search_stac/download_assets o gee_export; "
                                              "para archivos del usuario, el workspace (workspace_catalog)."),
@@ -61,7 +64,10 @@ _BLOCK_RULES = (
     (r"bandStatistics|rasterUnitsPerPixel|\.bandCount\(", "get_raster_info"),
     (r"saveAsImage|QgsMapRendererParallelJob", "export_map_image"),
     (r"setLabeling|QgsPalLayerSettings|setLabelsEnabled", "set_vector_labels"),
-    (r"QgsPrintLayout|QgsLayoutExporter", "export_qgis_layout"),
+    (r"QgsSingleSymbolRenderer|QgsCategorizedSymbolRenderer|QgsGraduatedSymbolRenderer|loadNamedStyle", "set_vector_symbology"),
+    (r"QgsLayoutItemMapGrid", "add_qgis_map_grid"),
+    (r"QgsLayoutItemLegend|QgsLayoutItemScaleBar|QgsLayoutItemPicture|QgsLayoutItemAttributeTable", "add_qgis_layout_item"),
+    (r"QgsPrintLayout|QgsLayoutExporter", "create_qgis_layout / export_qgis_layout"),
     (r"QgsVectorFileWriter", "run_processing('native:savefeatures' / 'native:reprojectlayer', OUTPUT=archivo)"),
 )
 _LOGIC = (
@@ -102,7 +108,7 @@ def reason_problem(reason: str) -> str | None:
     if len(r) < _MIN_REASON_CHARS or len(r.split()) < _MIN_REASON_WORDS:
         return (
             "Falta `reason`: explica en una frase (>= 5 palabras) que herramienta probaste (run_processing, "
-            "set_raster_style, set_vector_labels, export_qgis_layout...) y que le falta para esta tarea."
+            "set_raster_style, set_vector_symbology, set_vector_labels, export_qgis_layout...) y que le falta para esta tarea."
         )
     return None
 

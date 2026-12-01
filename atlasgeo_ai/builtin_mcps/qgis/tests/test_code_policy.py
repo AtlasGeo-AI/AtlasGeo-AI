@@ -28,6 +28,9 @@ def test_code_hints_detectan_lo_que_ya_es_una_tool():
     ("l.setLabeling(QgsVectorLayerSimpleLabeling(s))\nl.setLabelsEnabled(True)", "set_vector_labels"),
     ("lay = QgsPrintLayout(QgsProject.instance())\nQgsLayoutExporter(lay).exportToPdf('a.pdf', s)", "export_qgis_layout"),
     ("QgsVectorFileWriter.writeAsVectorFormatV3(l, 'a.gpkg', ctx, opt)", "native:savefeatures"),
+    ("l.setRenderer(QgsCategorizedSymbolRenderer('uso', cats))\nl.triggerRepaint()", "set_vector_symbology"),
+    ("g = QgsLayoutItemMapGrid('g', mp)\nmp.grids().addGrid(g)", "add_qgis_map_grid"),
+    ("lg = QgsLayoutItemLegend(lay)\nlay.addLayoutItem(lg)", "add_qgis_layout_item"),
 ])
 def test_codigo_que_ya_tiene_herramienta_se_rechaza(fake, strict, code, tool):
     c = fake({"status": "success"})

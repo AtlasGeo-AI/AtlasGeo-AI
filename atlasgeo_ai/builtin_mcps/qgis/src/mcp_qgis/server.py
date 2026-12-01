@@ -161,6 +161,17 @@ async def qgis_run_model(model_path: str, parameters: dict = {}, load_outputs: b
 
 # --- Herramientas curadas (sin que el LLM tenga que programar PyQGIS) -----------------------------------------
 
+ORIENTATIONS = ("landscape", "portrait")
+SYMBOLOGY_MODES = ("single", "categorized", "graduated")
+CLASSIFICATION_METHODS = ("quantile", "jenks", "equal", "pretty", "stddev")
+MIN_CLASSES, MAX_CLASSES = 2, 20
+LAYOUT_PRELUDE = ("_layout_common",)
+LAYOUT_ITEM_TYPES = ("legend", "north_arrow", "scale_bar", "text", "table")
+MAX_TABLE_ROWS = 500
+GRID_TYPES = ("measured", "graticule")
+GRID_STYLES = ("lines", "crosses", "frame_only")
+GRID_FRAME_STYLES = ("exterior_ticks", "interior_ticks", "interior_exterior_ticks", "zebra", "line_border", "none")
+
 
 @mcp.tool()
 async def zoom_to_layer(layer_id: str) -> dict:
@@ -245,23 +256,125 @@ async def set_vector_labels(
 
 
 @mcp.tool()
+async def set_vector_symbology(
+    layer_id: str, mode: str = "single", field: str = "", color: str = "", outline_color: str = "#232323",
+    width: float = 0.26, opacity: float = 1.0, color_ramp: str = "Spectral", classes: int = 5,
+    method: str = "quantile", value_colors: dict[str, str] | None = None, qml_path: str = "",
+) -> dict:
+    """Simbologia de una capa vectorial sin programar (usa el id de `get_project_context`).
+
+    * `mode`='single': un solo simbolo de `color` (vacio = color al azar de QGIS).
+    * `mode`='categorized': un color por cada valor de `field` (maximo 100 valores), tomados de `color_ramp`;
+      `value_colors` fija colores concretos: {"Bosque": "#2e7d32", "Agua": "blue"}.
+    * `mode`='graduated': rangos de un `field` NUMERICO en `classes` clases (2-20) con `method` = quantile, jenks,
+      equal, pretty o stddev, coloreados con `color_ramp` (Spectral, RdYlGn, Viridis, Blues...).
+    * `qml_path`: aplica un estilo .qml ya hecho (ignora el resto).
+    Colores: #rrggbb o nombres ('red'). `width` (mm) es el borde en poligonos y puntos y el grosor en lineas;
+    `opacity` va de 0 a 1."""
+    if mode not in SYMBOLOGY_MODES:
+        return {"error": f"mode debe ser uno de {list(SYMBOLOGY_MODES)}"}
+    if method not in CLASSIFICATION_METHODS:
+        return {"error": f"method debe ser uno de {list(CLASSIFICATION_METHODS)}"}
+    if not MIN_CLASSES <= int(classes) <= MAX_CLASSES:
+        return {"error": f"classes debe estar entre {MIN_CLASSES} y {MAX_CLASSES}"}
+    if not 0.0 <= float(opacity) <= 1.0:
+        return {"error": "opacity va de 0 a 1"}
+    return await snippet_runner.run_snippet(snippet_runner.build_snippet(
+        "set_vector_symbology", layer_id=layer_id, mode=mode, field=field, color=color, outline_color=outline_color,
+        width=float(width), opacity=float(opacity), color_ramp=color_ramp, classes=int(classes), method=method,
+        value_colors=dict(value_colors or {}), qml_path=qml_path))
+
+
+@mcp.tool()
+async def create_qgis_layout(
+    layout_name: str, layer_ids: list[str] | None = None, paper: str = "A4", orientation: str = "landscape",
+    scale: float | None = None, title: str = "",
+) -> dict:
+    """Crea un layout de impresion EDITABLE dentro del proyecto abierto (o reutiliza el que ya tenga ese nombre),
+    con un marco de mapa y un `title` opcional, y lo abre en el disenador de QGIS. Despues se completa con
+    `add_qgis_layout_item` (leyenda, norte, escala, texto, tabla) y `add_qgis_map_grid`, y se exporta con
+    `export_qgis_layout(layout_name=...)`. Sin `layer_ids` dibuja las capas visibles con el encuadre del lienzo.
+    `paper`: A4, A3, A2, A1, A0, Letter, Legal. `scale` fija la escala (p. ej. 25000). Margen y titulo se escalan
+    al tamano de la hoja. Necesita QGIS abierto."""
+    if orientation not in ORIENTATIONS:
+        return {"error": f"orientation debe ser {' o '.join(ORIENTATIONS)}"}
+    if not layout_name.strip():
+        return {"error": "indica layout_name"}
+    return await snippet_runner.run_snippet(snippet_runner.build_snippet(
+        "create_qgis_layout", prelude=LAYOUT_PRELUDE, layout_name=layout_name.strip(),
+        layer_ids=list(layer_ids or []), paper=paper, landscape=orientation == "landscape", scale=scale, title=title))
+
+
+@mcp.tool()
+async def add_qgis_layout_item(
+    layout_name: str, item_type: str, map_item: str = "", layer_id: str = "", text: str = "",
+    font_size: float | None = None, color: str = "#000000", halo: bool = True, max_rows: int = 20,
+    x: float | None = None, y: float | None = None, width: float | None = None, height: float | None = None,
+) -> dict:
+    """Agrega un elemento a un layout de `create_qgis_layout`:
+    `item_type` = 'legend', 'north_arrow', 'scale_bar', 'text' (necesita `text`; `font_size`, `color`, `halo`) o
+    'table' (tabla de atributos de la capa `layer_id`, hasta `max_rows` filas).
+    `map_item`: id del marco de mapa si el layout tiene varios (por defecto el primero).
+    `x`/`y`/`width`/`height` en milimetros desde la esquina superior izquierda; sin ellos va a una posicion por
+    defecto (leyenda arriba a la izquierda, norte arriba a la derecha, escala abajo a la derecha, texto abajo).
+    Posiciones, tamanos y letras por defecto se escalan al tamano de la hoja (los de A4 x lado corto / 210 mm);
+    lo que indiques en `x`, `y`, `width`, `height` o `font_size` se respeta tal cual."""
+    if item_type not in LAYOUT_ITEM_TYPES:
+        return {"error": f"item_type debe ser uno de {list(LAYOUT_ITEM_TYPES)}"}
+    if not 1 <= int(max_rows) <= MAX_TABLE_ROWS:
+        return {"error": f"max_rows va de 1 a {MAX_TABLE_ROWS}"}
+    return await snippet_runner.run_snippet(snippet_runner.build_snippet(
+        "add_qgis_layout_item", prelude=LAYOUT_PRELUDE, layout_name=layout_name, item_type=item_type,
+        map_item=map_item, layer_id=layer_id, text=text, font_size=None if font_size is None else float(font_size),
+        color=color, halo=bool(halo), max_rows=int(max_rows), x=x, y=y, width=width, height=height))
+
+
+@mcp.tool()
+async def add_qgis_map_grid(
+    layout_name: str, interval: float, grid_type: str = "measured", grid_name: str = "", map_item: str = "",
+    style: str = "lines", annotations: bool = True, frame_style: str = "exterior_ticks", font_size: float | None = None,
+) -> dict:
+    """Agrega una grilla al marco de mapa de un layout de `create_qgis_layout`.
+    `grid_type`='measured': grilla en el CRS proyectado del mapa (p. ej. UTM), `interval` en unidades del mapa
+    (metros: 1000 = cada km). `grid_type`='graticule': lineas de latitud/longitud, `interval` en grados (0.05...).
+    `style`: lines, crosses (solo cruces) o frame_only (solo coordenadas en el borde). `annotations` muestra las
+    coordenadas en el borde. `frame_style`: marco del borde = exterior_ticks (marcas hacia afuera, por defecto),
+    interior_ticks, interior_exterior_ticks, zebra, line_border o none. Si ya hay una grilla con el mismo `grid_name`, la
+    reemplaza. Sin `font_size`, la letra de las coordenadas (7 pt en A4) y el marco se escalan al tamano de la hoja."""
+    if grid_type not in GRID_TYPES:
+        return {"error": f"grid_type debe ser uno de {list(GRID_TYPES)}"}
+    if style not in GRID_STYLES:
+        return {"error": f"style debe ser uno de {list(GRID_STYLES)}"}
+    if frame_style not in GRID_FRAME_STYLES:
+        return {"error": f"frame_style debe ser uno de {list(GRID_FRAME_STYLES)}"}
+    if float(interval) <= 0:
+        return {"error": "interval debe ser mayor que 0"}
+    return await snippet_runner.run_snippet(snippet_runner.build_snippet(
+        "add_qgis_map_grid", prelude=LAYOUT_PRELUDE, layout_name=layout_name, interval=float(interval),
+        grid_type=grid_type, grid_name=grid_name, map_item=map_item, style=style, annotations=bool(annotations),
+        frame_style=frame_style, font_size=None if font_size is None else float(font_size)))
+
+
+@mcp.tool()
 async def export_qgis_layout(
     path: str, title: str = "", layer_ids: list[str] | None = None, paper: str = "A4",
     orientation: str = "landscape", dpi: int = 150, scale: float | None = None,
-    legend: bool = True, scalebar: bool = True,
+    legend: bool = True, scalebar: bool = True, layout_name: str = "",
 ) -> dict:
-    """Crea un mapa impreso (titulo, mapa, leyenda y barra de escala) y lo guarda como PDF o imagen segun la
-    extension de `path` (.pdf, .png, .jpg). Sin `layer_ids` usa las capas visibles y el encuadre actual del lienzo;
-    con `layer_ids` se encuadra a esas capas. `scale` fija la escala (p. ej. 25000). `paper`: A4, A3, A2..."""
-    if orientation not in ("landscape", "portrait"):
-        return {"error": "orientation debe ser landscape o portrait"}
+    """Guarda un mapa impreso como PDF o imagen segun la extension de `path` (.pdf, .png, .jpg).
+    Con `layout_name` exporta ese layout del proyecto tal como esta (el de `create_qgis_layout`; el resto de
+    opciones, salvo `dpi`, se ignoran). Sin el, arma un mapa rapido (titulo, mapa, leyenda y barra de escala): sin
+    `layer_ids` usa las capas visibles y el encuadre actual del lienzo; con `layer_ids` se encuadra a esas capas.
+    `scale` fija la escala (p. ej. 25000). `paper`: A4, A3, A2..."""
+    if orientation not in ORIENTATIONS:
+        return {"error": f"orientation debe ser {' o '.join(ORIENTATIONS)}"}
     path, rejected = outguard.confined_output(path)
     if rejected:
         return rejected
     return await snippet_runner.run_snippet(snippet_runner.build_snippet(
-        "export_qgis_layout", path=path, title=title, layer_ids=list(layer_ids or []), paper=paper,
-        landscape=orientation == "landscape", dpi=int(dpi), scale=scale, legend=bool(legend),
-        scalebar=bool(scalebar)))
+        "export_qgis_layout", prelude=LAYOUT_PRELUDE, path=path, layout_name=layout_name.strip(), title=title,
+        layer_ids=list(layer_ids or []), paper=paper, landscape=orientation == "landscape", dpi=int(dpi), scale=scale,
+        legend=bool(legend), scalebar=bool(scalebar)))
 
 
 @mcp.tool()

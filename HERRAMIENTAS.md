@@ -1,6 +1,6 @@
 # Herramientas de AtlasGeo para armar workflows
 
-Las herramientas de **procesamiento** de cada servidor (101 en esta versión): qué parámetros recibe cada una
+Las herramientas de **procesamiento** de cada servidor (108 en esta versión): qué parámetros recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
 sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
 esta misma lista para armar la receta arrastrando cajas.
@@ -175,6 +175,27 @@ Pone (o quita) etiquetas a una capa vectorial sin programar. `field` = nombre de
 
 **Devuelve:** Confirmación del cambio (sin campos para enlazar)
 
+### `set_vector_symbology`
+
+Simbologia de una capa vectorial sin programar: `mode` = `single` (un solo color), `categorized` (un color por valor de `field`, de `color_ramp` o fijados en `value_colors`) o `graduated` (rangos de un `field` numérico con `method` = quantile, jenks, equal, pretty o stddev). `qml_path` aplica un estilo .qml ya hecho.…
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `layer_id` | string | sí |  |
+| `mode` | string |  | `"single"` |
+| `field` | string |  | `""` |
+| `color` | string |  | `""` |
+| `outline_color` | string |  | `"#232323"` |
+| `width` | number |  | `0.26` |
+| `opacity` | number |  | `1.0` |
+| `color_ramp` | string |  | `"Spectral"` |
+| `classes` | integer |  | `5` |
+| `method` | string |  | `"quantile"` |
+| `value_colors` | object |  | `null` |
+| `qml_path` | string |  | `""` |
+
+**Devuelve:** `status`, `mode`, `classes` (número de categorías o lista de rangos)
+
 ### `zoom_to_layer`
 
 Centra el mapa de QGIS en una capa (usa el id de `get_project_context`).
@@ -207,9 +228,64 @@ Guarda en PNG lo que se ve ahora en el lienzo de QGIS (para revisar un resultado
 
 **Devuelve:** `status`, `path` (imagen), `exists`. Enlace: `${steps.<id>.path}`
 
+### `create_qgis_layout`
+
+Crea un layout de impresion EDITABLE dentro del proyecto abierto (o reutiliza el que ya tenga ese nombre), con un marco de mapa y un `title` opcional, y lo abre en el disenador de QGIS. Se completa con `add_qgis_layout_item` y `add_qgis_map_grid` y se exporta con `export_qgis_layout(layout_name=...)`. Necesita QGIS abierto.…
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `layout_name` | string | sí |  |
+| `layer_ids` | array de string |  | `null` |
+| `paper` | string |  | `"A4"` |
+| `orientation` | string |  | `"landscape"` |
+| `scale` | number |  | `null` |
+| `title` | string |  | `""` |
+
+**Devuelve:** `status`, `layout`, `reused`, `map_item`, `page_mm`, `scale`. Enlace: `${steps.<id>.layout}`
+
+### `add_qgis_layout_item`
+
+Agrega un elemento a un layout de `create_qgis_layout`: `item_type` = `legend`, `north_arrow`, `scale_bar`, `text` (con `text`) o `table` (tabla de atributos de `layer_id`). Sin `x`/`y`/`width`/`height` (mm) va a una posición por defecto.…
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `layout_name` | string | sí |  |
+| `item_type` | string | sí |  |
+| `map_item` | string |  | `""` |
+| `layer_id` | string |  | `""` |
+| `text` | string |  | `""` |
+| `font_size` | number |  | `null` |
+| `color` | string |  | `"#000000"` |
+| `halo` | boolean |  | `true` |
+| `max_rows` | integer |  | `20` |
+| `x` | number |  | `null` |
+| `y` | number |  | `null` |
+| `width` | number |  | `null` |
+| `height` | number |  | `null` |
+
+**Devuelve:** `status`, `layout`, `item_type`, `item_id`, `position_mm`
+
+### `add_qgis_map_grid`
+
+Agrega una grilla al marco de mapa de un layout de `create_qgis_layout`: `grid_type` = `measured` (CRS proyectado del mapa, `interval` en unidades del mapa) o `graticule` (latitud/longitud, `interval` en grados). `style` = lines, crosses o frame_only. Reemplaza la grilla del mismo `grid_name`.…
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `layout_name` | string | sí |  |
+| `interval` | number | sí |  |
+| `grid_type` | string |  | `"measured"` |
+| `grid_name` | string |  | `""` |
+| `map_item` | string |  | `""` |
+| `style` | string |  | `"lines"` |
+| `annotations` | boolean |  | `true` |
+| `frame_style` | string |  | `"exterior_ticks"` |
+| `font_size` | number |  | `null` |
+
+**Devuelve:** `status`, `layout`, `grid`, `grid_type`, `interval`, `lines_per_axis`
+
 ### `export_qgis_layout`
 
-Crea un mapa impreso (titulo, mapa, leyenda y barra de escala) y lo guarda como PDF o imagen segun la extension de `path` (.pdf, .png, .jpg). Sin `layer_ids` usa las capas visibles y el encuadre actual del lienzo; con `layer_ids` se encuadra a esas capas.…
+Guarda un mapa impreso como PDF o imagen segun la extension de `path` (.pdf, .png, .jpg). Con `layout_name` exporta ese layout del proyecto (el de `create_qgis_layout`). Sin el, arma un mapa rapido (titulo, mapa, leyenda y barra de escala) con las capas visibles o las de `layer_ids`.…
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -222,6 +298,7 @@ Crea un mapa impreso (titulo, mapa, leyenda y barra de escala) y lo guarda como 
 | `scale` | number |  | `null` |
 | `legend` | boolean |  | `true` |
 | `scalebar` | boolean |  | `true` |
+| `layout_name` | string |  | `""` |
 
 **Devuelve:** Ruta del archivo exportado
 
