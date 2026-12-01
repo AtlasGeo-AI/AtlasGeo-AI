@@ -129,13 +129,18 @@ def coerce_result(result: Any) -> Any:
     return str(result)
 
 
+def _clean(text: Any) -> str:
+    """Texto de arcpy sin las marcas BOM que antepone a cada linea de un traceback de una caja de Python."""
+    return str(text).replace("﻿", "")
+
+
 def _gp_messages(arcpy_module: Any, severity: int | None = None) -> str:
     """Mensajes del ultimo geoproceso (``severity=2`` solo errores). '' si arcpy no los expone."""
     getter = getattr(arcpy_module, "GetMessages", None)
     if not callable(getter):
         return ""
     try:
-        return str((getter() if severity is None else getter(severity)) or "").strip()
+        return _clean((getter() if severity is None else getter(severity)) or "").strip()
     except Exception:  # noqa: BLE001 - los mensajes son informativos
         return ""
 
@@ -246,7 +251,7 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
         except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
             detail = _gp_messages(arcpy_module, 2)
             raise ArcpyExecutionError(
-                f"arcpy.{toolbox}.{tool_name} fallo: {exc}" + (f" | GetMessages(2): {detail}" if detail else "")
+                f"arcpy.{toolbox}.{tool_name} fallo: {_clean(exc)}" + (f" | GetMessages(2): {detail}" if detail else "")
             ) from exc
         messages = _gp_messages(arcpy_module)
     finally:
@@ -860,20 +865,24 @@ def curated_add_layers_to_project(arcpy_module: Any, params: dict) -> Any:
 
 
 _MODEL_ALIAS = "atlaswf"     # alias propio al importar la caja: no choca con los toolboxes de arcpy
+_TOOLBOX_SUFFIXES = (".atbx", ".tbx", ".pyt")
+_PLACEHOLDER_OUTPUT = r"memory\atlasgeoai_{}"    # salida de prueba de una tool sin destino indicado (en RAM)
 
 
 def curated_run_toolbox_tool(arcpy_module: Any, params: dict) -> dict:
-    """Ejecuta una herramienta (modelo de ModelBuilder o script) de una caja .atbx/.tbx del usuario TAL CUAL:
-    ``arcpy.ImportToolbox(caja, alias)`` y ``<alias>.<herramienta>(**params)``. El servidor ya valido las rutas."""
+    """Ejecuta una herramienta (modelo de ModelBuilder o script) de una caja del usuario (.atbx/.tbx) o de la caja
+    AtlasGeo-AI (.pyt) TAL CUAL: ``arcpy.ImportToolbox(caja, alias)`` y ``<alias>.<herramienta>(**params)``. El
+    servidor ya valido las rutas; ``alias`` es opcional (por defecto uno propio que no choca con arcpy)."""
     toolbox = str(params.get("toolbox") or "")
     tool = validate_identifier(params.get("tool"), "tool")
-    if not toolbox.lower().endswith((".atbx", ".tbx")):
-        raise ArcpyDispatchError(f"No es una caja de herramientas (.atbx/.tbx): {toolbox!r}")
+    alias = validate_identifier(params.get("alias") or _MODEL_ALIAS, "alias")
+    if not toolbox.lower().endswith(_TOOLBOX_SUFFIXES):
+        raise ArcpyDispatchError(f"No es una caja de herramientas ({', '.join(_TOOLBOX_SUFFIXES)}): {toolbox!r}")
     try:
-        module = arcpy_module.ImportToolbox(toolbox, _MODEL_ALIAS)
+        module = arcpy_module.ImportToolbox(toolbox, alias)
     except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
         raise ArcpyExecutionError(f"ArcGIS Pro no pudo importar la caja {toolbox}: {exc}") from exc
-    fn = getattr(module, tool, None) or getattr(arcpy_module, f"{tool}_{_MODEL_ALIAS}", None)
+    fn = getattr(module, tool, None) or getattr(arcpy_module, f"{tool}_{alias}", None)
     if fn is None or not callable(fn):
         names = sorted(n for n in dir(module) if not n.startswith("_")) if module is not None else []
         raise ArcpyDispatchError(f"La caja no tiene la herramienta '{tool}'. Tiene: {names}")
@@ -883,8 +892,49 @@ def curated_run_toolbox_tool(arcpy_module: Any, params: dict) -> dict:
         raise ArcpyDispatchError(f"Parametros invalidos para {tool}: {exc}") from exc
     except Exception as exc:  # noqa: BLE001
         detail = _gp_messages(arcpy_module, 2)
-        raise ArcpyExecutionError(f"{tool} fallo: {exc}" + (f" | GetMessages(2): {detail}" if detail else "")) from exc
+        raise ArcpyExecutionError(f"{tool} fallo: {_clean(exc)}" + (f" | GetMessages(2): {detail}" if detail else "")) from exc
     return {"tool": tool, "toolbox": toolbox, "result": coerce_result(result), "messages": _gp_messages(arcpy_module)}
+
+
+def _describe_parameter(parameter: Any) -> dict:
+    return {"name": parameter.name, "description": parameter.displayName, "type": parameter.datatype,
+            "optional": parameter.parameterType != "Required", "direction": parameter.direction}
+
+
+def validate_atlasgeo_tool(arcpy_module: Any, params: dict) -> dict:
+    """Valida una tool nueva de la caja AtlasGeo-AI antes de instalarla: ``toolbox`` es una copia de la caja en una
+    carpeta temporal junto al ``.py`` de la tool. La carga con la misma regla que la caja (``load_tools``), lee sus
+    parametros y la ejecuta con los de prueba; una salida obligatoria sin valor va a ``memory``."""
+    import runpy
+
+    toolbox = Path(str(params.get("toolbox") or ""))
+    name = validate_identifier(params.get("tool"), "tool")
+    loaded = runpy.run_path(str(toolbox))
+    tool_class = next((t for t in loaded["TOOLS"] if t.__name__ == name), None)
+    if tool_class is None:
+        error = loaded["ERRORS"].get(f"{name}.py", f"la caja no tiene la herramienta {name}")
+        raise ArcpyDispatchError(error)
+    definitions = list(tool_class().getParameterInfo() or [])
+    values = dict(params.get("parameters") or {})
+    inputs = [d for d in definitions if d.direction == "Input"]
+    missing = [d.name for d in inputs if d.parameterType == "Required" and d.name not in values]
+    unknown = sorted(set(values) - {d.name for d in definitions})
+    if missing or unknown:
+        raise ArcpyDispatchError(f"parametros de prueba incompletos o desconocidos: faltan {missing}, sobran {unknown}"
+                                 f"; acepta {[_describe_parameter(d) for d in inputs]}")
+    for d in definitions:
+        if d.direction == "Output" and d.parameterType == "Required":
+            values.setdefault(d.name, _PLACEHOLDER_OUTPUT.format(d.name))
+    run = curated_run_toolbox_tool(arcpy_module, {"toolbox": str(toolbox), "tool": name, "alias": params.get("alias"),
+                                                  "params": values})
+    tool = tool_class()
+    return {
+        "status": "ok", "name": name, "display_name": getattr(tool, "label", name),
+        "description": getattr(tool, "description", "") or getattr(tool, "label", name),
+        "parameters": [_describe_parameter(d) for d in inputs],
+        "outputs": [_describe_parameter(d) for d in definitions if d.direction == "Output"],
+        "result": run["result"], "messages": run["messages"],
+    }
 
 
 def run_code(arcpy_module: Any, params: dict) -> dict:
@@ -921,6 +971,7 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "curated:define_raster_projection": curated_define_raster_projection,
     "curated:georeference_raster": curated_georeference_raster,
     "curated:run_toolbox_tool": curated_run_toolbox_tool,
+    "validate_atlasgeo_tool": validate_atlasgeo_tool,
 }
 
 

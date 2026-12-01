@@ -98,6 +98,7 @@ select = ["E9", "F"]
 "atlasgeo_ai/builtin_mcps/qgis/src/mcp_qgis/snippets/*.py" = ["F821"]
 # Recetas de fabrica de GEE: gee_run_code les inyecta `ee`, `gee`, `AOI` y `PARAMS`.
 "atlasgeo_ai/builtin_mcps/gee/recipes/*.py" = ["F821"]
+"atlasgeo_ai/builtin_mcps/arcgispro/arcgis_mcp/templates/run_tool_live.py" = ["F821"]
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]

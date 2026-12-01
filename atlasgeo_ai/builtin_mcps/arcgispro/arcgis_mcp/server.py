@@ -6,7 +6,7 @@ subprocess separado (``worker.py``, Layer B) lanzado con el interprete de
 ``ARCPY_PYTHON_PATH`` (la instalacion de ArcGIS Pro). Por eso este archivo se
 puede importar en cualquier maquina, con o sin ArcGIS Pro instalado.
 
-Catalogo de tools (29):
+Catalogo de tools (32):
 
 1. Escape hatch y descubrimiento: ``run_arcpy_tool`` (arcpy.<toolbox>.<tool_name>(**params)),
    ``list_arcpy_toolboxes`` (nombres/miembros con ``prefix``/``limit``) y ``search_arcpy_tools``.
@@ -19,6 +19,9 @@ Catalogo de tools (29):
    add_map_surround, add_layout_text, add_map_grid, close_arcgis_pro.
 3d. ``run_arcpy_code`` (ULTIMO recurso): Python con arcpy dentro de la sesion abierta (como run_qgis_code de QGIS)
    o sin ventana; revisado antes de ejecutarse (code_runner.py, AtlasGeoCode.pyt).
+3e. Caja AtlasGeo-AI (``atlasgeo_tools.py``, ``AtlasGeo-AI.pyt``): tools reutilizables que guarda validate_script
+   del gateway (``save_atlasgeo_tool_arcgis``, solo interna; plantilla en ``atlasgeo_tool_template_arcgis``) y que se
+   ejecutan con ``run_arcpy_tool(toolbox='atlasgeoai', tool_name=...)``.
 4. ``health_check`` / ``ping_arcpy`` -- verificacion de disponibilidad.
 
 Variables de entorno:
@@ -57,7 +60,7 @@ from arcgis_mcp.bridge import (
     arcpy_python_path,
     run_job,
 )
-from arcgis_mcp import live_bridge
+from arcgis_mcp import atlasgeo_tools, live_bridge
 from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
 mcp = FastMCP(
@@ -73,7 +76,10 @@ mcp = FastMCP(
         "tables via add_map_surround, and free text via add_layout_text) or closing the open session use "
         "zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout, "
         "add_map_surround, add_layout_text, add_map_grid and close_arcgis_pro -- these touch arcpy.mp of "
-        "the LIVE session and require the AtlasGeo AI Bridge add-in active (see arcgis_bridge_status)."
+        "the LIVE session and require the AtlasGeo AI Bridge add-in active (see arcgis_bridge_status). "
+        "Reusable tools saved by AtlasGeo live in the AtlasGeo-AI toolbox: run them with "
+        "run_arcpy_tool(toolbox='atlasgeoai', tool_name=...) (inside the open Pro session if there is one, otherwise "
+        "without a window)."
     ),
 )
 
@@ -269,7 +275,8 @@ async def run_arcpy_tool(
       ``tool_name`` exactos antes de invocar esto a ciegas.
     """
     toolbox = TOOLBOX_ALIASES.get(str(toolbox).strip().lower(), toolbox)
-    if str(toolbox).strip().lower() not in _allowed_toolboxes():
+    atlasgeo_tool = str(toolbox).strip().lower() == atlasgeo_tools.ALIAS
+    if not atlasgeo_tool and str(toolbox).strip().lower() not in _allowed_toolboxes():
         return {
             "status": "error",
             "error_type": "ToolboxNotAllowed",
@@ -305,10 +312,36 @@ async def run_arcpy_tool(
     except PathAccessError as exc:
         return {"status": "error", "error_type": "PathAccessError", "message": str(exc)}
 
+    if atlasgeo_tool:
+        return await _run_atlasgeo_tool(tool_name, raw_params, timeout)
     job: dict[str, Any] = {"toolbox": toolbox, "tool_name": tool_name, "params": raw_params}
     if extensions:
         job["extensions"] = [str(e) for e in extensions]
     return await _call_worker("run_generic_tool", job, timeout)
+
+
+async def _run_atlasgeo_tool(tool_name: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """Tool de la caja AtlasGeo-AI (``run_arcpy_tool(toolbox='atlasgeoai')``; las rutas de ``params`` ya pasaron por
+    PathGuard). Con ArcGIS Pro abierto y el puente activo corre DENTRO de la sesion (sus salidas se anaden al mapa
+    activo); si no, en el worker de arcpy sin ventana."""
+    job = {"toolbox": str(atlasgeo_tools.ensure_toolbox()), "tool": tool_name, "alias": atlasgeo_tools.ALIAS,
+           "params": params}
+    beat = live_bridge.heartbeat()
+    if beat is not None and not live_bridge.is_outdated(beat.get("bridge_version"), RUN_CODE_MIN_BRIDGE):
+        return await _run_code_live(atlasgeo_tools.live_run_code(), job, beat["pid"], timeout)
+    outcome = await _call_worker("curated:run_toolbox_tool", job, timeout)
+    return {**outcome, "mode": "headless"}
+
+
+async def _refresh_live_toolbox(timeout: float = 60.0) -> dict[str, Any] | None:
+    """Pide a la sesion abierta de Pro que anada o recargue la caja AtlasGeo-AI (tras guardar una tool). None si no hay
+    Pro abierto; un aviso si su puente es anterior a la accion."""
+    beat = live_bridge.heartbeat()
+    if beat is None:
+        return None
+    if live_bridge.is_outdated(beat.get("bridge_version"), atlasgeo_tools.REFRESH_MIN_BRIDGE):
+        return {"status": "skipped", "message": "El puente de ArcGIS Pro no recarga la caja AtlasGeo-AI: " + _INSTALL_HINT}
+    return await _run_live_action(atlasgeo_tools.REFRESH_ACTION, {}, beat["pid"], timeout)
 
 
 def _registered_workflow(path: str) -> bool:
@@ -1208,6 +1241,41 @@ async def run_arcpy_code(
     if outcome["status"] != "ok":
         return {**outcome, "mode": "headless"}
     return _code_outcome(outcome["result"], "headless", {"project": resolved.get("project")})
+
+
+# ---------------------------------------------------------------------------
+# 3e. Tools reutilizables de la caja AtlasGeo-AI (las guarda validate_script del gateway).
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def atlasgeo_tool_template_arcgis() -> dict[str, Any]:
+    """Plantilla comentada de una tool de la caja AtlasGeo-AI de ArcGIS Pro (una herramienta de caja de Python
+    con sus reglas). Usala para convertir un proceso que se va a repetir en tool: escribela con esta estructura y
+    guardala con validate_script(server='arcgispro', save=true, test_parameters=...)."""
+    return {"template": atlasgeo_tools.template(),
+            "save_with": "validate_script(server='arcgispro', script_id=<nombre de la clase>, script=<codigo>, "
+                         "save=true, test_parameters={...})",
+            "run_with": atlasgeo_tools.run_with("<nombre>")}
+
+
+@mcp.tool()
+async def save_atlasgeo_tool_arcgis(code: str, tool_name: str, test_parameters: dict[str, Any] | None = None,
+                                    overwrite: bool = False, reason: str = "") -> dict[str, Any]:
+    """INTERNA del gateway: la llama validate_script(server='arcgispro', save=true). Valida la tool con arcpy y la
+    instala en la caja AtlasGeo-AI. Llamada directa: se rechaza."""
+    from atlasgeo_ai.tools import internal_call
+
+    if internal_call.check(code, reason) != internal_call.SIGNED:
+        return {"saved": False, "error": "Usa validate_script(server='arcgispro', save=true, test_parameters=...): el "
+                                         "gateway revisa el codigo antes de guardarlo como tool."}
+    out = await atlasgeo_tools.save(tool_name, code, dict(test_parameters or {}), _call_worker,
+                                    overwrite=bool(overwrite))
+    if out.get("saved"):
+        refreshed = await _refresh_live_toolbox()
+        if refreshed is not None:
+            out["arcgis_pro"] = refreshed
+    return out
 
 
 # ---------------------------------------------------------------------------

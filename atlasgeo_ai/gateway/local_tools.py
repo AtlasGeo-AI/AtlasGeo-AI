@@ -22,9 +22,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +42,7 @@ from atlasgeo_ai.gateway.vault import VaultManager
 from atlasgeo_ai.tools.script_registry import style_only_reason
 from atlasgeo_ai.tools.knowledge import register_validated
 
-from atlasgeo_ai.tools import workflow_args
+from atlasgeo_ai.tools import internal_call, workflow_args
 from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
     ALLOWED_SERVERS,
     VALIDATE_SCRIPT_SCHEMA,
@@ -127,28 +127,12 @@ def _safe_script_id(script_id: Any) -> str:
     return re.sub(r"[^A-Za-z0-9_\-]", "_", str(script_id or "")).strip("_")
 
 
-def _ensure_internal_key() -> None:
-    """Clave del canal interno gateway -> backend QGIS (la heredan los backends al lanzarse).
-    El LLM no la ve: sin ella un `reason` que empiece por `gateway:` no salta los filtros."""
-    import secrets
-
-    os.environ.setdefault("ATLASGEO_INTERNAL_KEY", secrets.token_hex(32))
-
-
-_ensure_internal_key()
+internal_call.ensure_key()     # canal interno gateway -> servidores (lo heredan al lanzarse; el LLM no lo ve)
 
 
 def _internal_reason(code: str, text: str) -> str:
-    """`reason` firmado (HMAC del codigo) para run_qgis_code interno; sin clave, prefijo legado."""
-    import hashlib
-    import hmac
-
-    key = os.environ.get("ATLASGEO_INTERNAL_KEY", "")
-    if not key:
-        return f"gateway: {text}"
-    digest = hashlib.sha256(code.encode()).hexdigest().encode()
-    sig = hmac.new(key.encode(), digest, hashlib.sha256).hexdigest()
-    return f"gateway:{sig}: {text}"
+    """`reason` firmado (HMAC del codigo) para las llamadas internas del gateway a un servidor."""
+    return internal_call.sign(code, text)
 
 
 def _result_is_error(res: Any) -> bool:
@@ -281,25 +265,57 @@ def _persist_script(
     return saved
 
 
-QGIS_TOOL_MARK = "QgsProcessingAlgorithm"
 ATLASGEO_TOOL_MATCHES = 3          # tools propias que find_tool_for_task antepone al catalogo
-QGIS_NOT_A_TOOL = (
-    "No se guardo: es PyQGIS suelto. Para reutilizar un proceso, escribelo como tool del grupo AtlasGeo-AI (una clase "
-    "QgsProcessingAlgorithm, plantilla: atlasgeo_tool_template) y validalo con save=true y test_parameters. "
-    "Si solo dejo una leccion, registrala corta con log_execution(memory_note=...)."
-)
 
 
-async def _save_qgis_tool(router, vault, script: str, script_id: str, args: dict[str, Any], orch, job) -> dict[str, Any]:
-    """Valida el algoritmo con QGIS y lo instala en el grupo AtlasGeo-AI (lo hace el servidor de QGIS); aqui se deja
-    su ficha en el cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en el toolbox."""
+@dataclass(frozen=True)
+class ToolboxServer:
+    """Programa con caja de herramientas AtlasGeo-AI: como se reconoce una tool en el codigo, que tool del servidor
+    la valida e instala, cual da su plantilla y cual ejecuta el codigo que no es una tool."""
+
+    label: str
+    tool_mark: str
+    tool_shape: str
+    save_tool: str
+    template_tool: str
+    run_code_tool: str
+
+
+TOOLBOX_SERVERS = {
+    "qgis": ToolboxServer("QGIS", "QgsProcessingAlgorithm", "una clase QgsProcessingAlgorithm", "save_atlasgeo_tool",
+                          "atlasgeo_tool_template", "run_qgis_code"),
+    "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
+                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code"),
+}
+
+
+def _not_a_tool(spec: ToolboxServer) -> str:
+    return (f"No se guardo: no es una tool. Para reutilizar un proceso, escribelo como tool de la caja AtlasGeo-AI de "
+            f"{spec.label} ({spec.tool_shape}, plantilla: {spec.template_tool}) y validalo con save=true y "
+            "test_parameters. Si solo dejo una leccion, registrala corta con log_execution(memory_note=...).")
+
+
+def _code_failed(res: Any) -> bool:
+    """Error del router o del servidor (algunos responden {status: error|rejected} sin marcar isError)."""
+    if _result_is_error(res):
+        return True
+    with contextlib.suppress(json.JSONDecodeError, TypeError):
+        return json.loads(_result_text(res) or "{}").get("status") in ("error", "rejected")
+    return False
+
+
+async def _save_toolbox_tool(router, vault, server: str, script: str, script_id: str, args: dict[str, Any], orch,
+                             job) -> dict[str, Any]:
+    """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su ficha en el
+    cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en la caja."""
     from atlasgeo_ai.tools import script_registry
 
-    st = await _jbegin(orch, job, "Validar tool de QGIS")
-    res = await router.call_tool("save_atlasgeo_tool", {
+    spec = TOOLBOX_SERVERS[server]
+    st = await _jbegin(orch, job, f"Validar tool de {spec.label}")
+    res = await router.call_tool(spec.save_tool, {
         "code": script, "tool_name": script_id, "test_parameters": args.get("test_parameters") or {},
         "overwrite": bool(args.get("overwrite", False)),
-        "reason": _internal_reason(script, "validate_script guarda una tool del grupo AtlasGeo-AI"),
+        "reason": _internal_reason(script, "validate_script guarda una tool de la caja AtlasGeo-AI"),
     })
     try:
         report = json.loads(_result_text(res) or "{}")
@@ -310,11 +326,11 @@ async def _save_qgis_tool(router, vault, script: str, script_id: str, args: dict
     if saved:
         card = report.get("card") or {}
         with contextlib.suppress(Exception):
-            script_registry.record_created(card.get("name", script_id), "qgis", replaced="replaced_version" in report)
+            script_registry.record_created(card.get("name", script_id), server, replaced="replaced_version" in report)
         if vault is not None:
             with contextlib.suppress(Exception):
                 report["brain"] = vault.log_script(
-                    script_id=card.get("name", script_id), server="qgis", script_path=report.get("path", ""),
+                    script_id=card.get("name", script_id), server=server, script_path=report.get("path", ""),
                     description=card.get("description", ""), tool_id=card.get("tool_id", ""),
                     inputs=", ".join(p["name"] for p in card.get("parameters", [])),
                     outputs=", ".join(o["name"] for o in card.get("outputs", [])),
@@ -358,23 +374,25 @@ async def _handle_validate_script(
     save = bool(args.get("save", False))
     keep_sandbox = bool(args.get("keep_sandbox", False))
 
-    # QGIS: con save=true y una clase QgsProcessingAlgorithm se guarda como tool del grupo AtlasGeo-AI; el resto de
-    # PyQGIS se ejecuta (ventana abierta o QGIS sin ventana) pero no se guarda.
-    if server == "qgis":
-        if save and QGIS_TOOL_MARK in script:
-            return await _save_qgis_tool(router, vault, script, script_id, args, orch, job)
-        st = await _jbegin(orch, job, "Ejecución PyQGIS")
-        qgis_result = await router.call_tool("run_qgis_code", {"code": script, "reason": _internal_reason(script, "validate_script ejecuta el script en QGIS vivo")})
-        is_error = _result_is_error(qgis_result)
-        text = _result_text(qgis_result)
+    # Programas con caja AtlasGeo-AI: con save=true y una tool se guarda en la caja; el resto del codigo se ejecuta
+    # en el programa (abierto o sin ventana) pero no se guarda.
+    spec = TOOLBOX_SERVERS.get(server)
+    if spec is not None:
+        if save and spec.tool_mark in script:
+            return await _save_toolbox_tool(router, vault, server, script, script_id, args, orch, job)
+        st = await _jbegin(orch, job, f"Ejecución en {spec.label}")
+        code_result = await router.call_tool(spec.run_code_tool, {
+            "code": script, "reason": _internal_reason(script, f"validate_script ejecuta el script en {spec.label}")})
+        is_error = _code_failed(code_result)
+        text = _result_text(code_result)
         await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
         payload: dict[str, Any] = {
             "success": not is_error,
-            "output": text or str(qgis_result),
-            "note": "validado con QGIS (run_qgis_code); el sandbox local no aplica a PyQGIS",
+            "output": text or str(code_result),
+            "note": f"validado con {spec.label} ({spec.run_code_tool}); el sandbox local no aplica",
         }
         if save:
-            payload["not_saved"] = QGIS_NOT_A_TOOL
+            payload["not_saved"] = _not_a_tool(spec)
         return {
             "isError": is_error,
             "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
@@ -2027,10 +2045,10 @@ def build_local_tools(
                 description=(
                     "Valida código Python en un sandbox aislado (o en QGIS con server='qgis'). Captura "
                     "stdout/stderr, aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
-                    "autocorrección. save=true guarda lo que funcionó para reutilizarlo: con server='qgis' solo una "
-                    "tool del toolbox AtlasGeo-AI (clase QgsProcessingAlgorithm, plantilla: atlasgeo_tool_template; "
-                    "pasa test_parameters), que queda en la Caja de herramientas de QGIS y en el cerebro; en los "
-                    "demás servidores el script va a generated_scripts/<server>/."
+                    "autocorrección. save=true guarda lo que funcionó para reutilizarlo: con server='qgis' o "
+                    "'arcgispro' solo una tool de la caja AtlasGeo-AI del programa (plantilla: atlasgeo_tool_template "
+                    "o atlasgeo_tool_template_arcgis; pasa test_parameters), que queda en su caja de herramientas y en "
+                    "el cerebro; en los demás servidores el script va a generated_scripts/<server>/."
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,
             ),

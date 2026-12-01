@@ -1,8 +1,6 @@
 """Politica de ``run_qgis_code``: avisos de "ya existe una tool", rechazo de codigo delegable, ``reason`` obligatorio,
 canal interno firmado del gateway y auditoria JSONL. No ejecuta nada: solo decide y registra."""
 
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -124,31 +122,22 @@ def audit(event: str, **fields: Any) -> None:
         pass
 
 
-def internal_signature(code: str, key: str) -> str:
-    """Firma HMAC-SHA256(key, sha256(code)) que el gateway antepone en `reason`: `gateway:<firma>: <texto>`."""
-    digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
-    return hmac.new(key.encode("utf-8"), digest.encode("ascii"), hashlib.sha256).hexdigest()
-
-
 def is_internal_call(code: str, reason: str) -> bool:
-    """Canal interno del gateway para saltarse los filtros de `run_qgis_code`.
+    """Canal interno del gateway para saltarse los filtros de `run_qgis_code` (firma en `tools.internal_call`).
 
     * Con `ATLASGEO_INTERNAL_KEY` en el entorno del backend (lo fija el gateway, el LLM no lo ve): solo vale
       `reason = "gateway:<hmac>: ..."` con la firma del codigo; un `gateway:` en texto libre NO cuenta.
     * Sin esa variable (gateway aun sin actualizar): se mantiene el prefijo `gateway:` por compatibilidad y se
       audita como inseguro. Desactivable con ATLASGEO_QGIS_LEGACY_GATEWAY=0.
     """
-    r = (reason or "").strip()
-    if not r.lower().startswith("gateway:"):
-        return False
-    key = os.environ.get("ATLASGEO_INTERNAL_KEY", "").strip()
-    if key:
-        parts = r.split(":", 2)
-        ok = len(parts) >= 2 and hmac.compare_digest(parts[1].strip().lower(), internal_signature(code, key))
-        if not ok:
-            audit("internal_signature_invalid", reason=r[:80])
-        return ok
+    from atlasgeo_ai.tools import internal_call
+
+    state = internal_call.check(code, reason)
+    if state == internal_call.BAD_SIGNATURE:
+        audit("internal_signature_invalid", reason=(reason or "").strip()[:80])
+    if state != internal_call.LEGACY:
+        return state == internal_call.SIGNED
     if os.environ.get("ATLASGEO_QGIS_LEGACY_GATEWAY", "1").strip().lower() in ("0", "false", "no", "off"):
         return False
-    audit("internal_legacy_prefix", reason=r[:80])
+    audit("internal_legacy_prefix", reason=(reason or "").strip()[:80])
     return True
