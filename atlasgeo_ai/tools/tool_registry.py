@@ -84,3 +84,18 @@ def summary(card: dict[str, Any]) -> dict[str, Any]:
         "parameters": [{k: p.get(k) for k in ("name", "description", "type", "optional")}
                        for p in card.get("parameters", [])],
     }
+
+
+def remove(name_or_id: str, server: str | None = None) -> dict[str, Any]:
+    """Quita una tool del toolbox AtlasGeo: su codigo se archiva en `_versions/` (como al reemplazarla) y su ficha
+    se borra. El programa deja de mostrarla al recargar su toolbox."""
+    from atlasgeo_ai.tools.script_registry import archive_previous
+
+    card = find(name_or_id, server)
+    if card is None:
+        return {"error": f"No existe la tool '{name_or_id}' (atlasgeo tools list)."}
+    code = Path(card["path"])
+    archived = archive_previous(code, "")
+    code.unlink()
+    code.with_suffix(CARD_SUFFIX).unlink(missing_ok=True)
+    return {"removed": card["tool_id"], "server": card.get("server"), "archived": str(archived)}

@@ -425,6 +425,26 @@ RTK con su precisión (fijo/flotante/simple), la velocidad y, en cámaras multie
 onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta GCP?, ¿calibrar reflectancia?). Los bloques internos de proyectos
 (`<proyecto>.files`) se ignoran.
 
+### Tools del toolbox AtlasGeo (`tools`)
+
+Cuando un proceso se va a repetir, el LLM lo guarda como **tool con parámetros** en la caja de herramientas de su
+programa, dentro del grupo **AtlasGeo** (en QGIS: *Caja de herramientas de Processing → AtlasGeo*). Se ejecuta como
+cualquier algoritmo nativo (`run_processing('atlasgeo:<nombre>', {...})`) y AtlasGeo la revisa antes de programar
+algo nuevo. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha `<nombre>.json` (descripción,
+parámetros y cómo ejecutarla); en el cerebro queda la ficha, no el código. Las tools de un paso van aquí; los
+modelos y flujos de varios pasos, a **Workflows**.
+
+```bash
+atlasgeo tools list [--server qgis]              # tools instaladas
+atlasgeo tools show <nombre> [--server qgis]     # qué hace, parámetros y cómo ejecutarla
+atlasgeo tools remove <nombre> [--server qgis] [--yes]   # la quita del toolbox (pide confirmación)
+```
+
+- **`tools remove`** no borra el código: lo archiva en `~/.atlasgeo/tools/<programa>/_versions/` y elimina la
+  ficha. El programa deja de mostrarla al recargar su toolbox (en QGIS, al reiniciarlo o cuando AtlasGeo guarde otra).
+- Crear o corregir una tool se hace desde el chat (`validate_script(save=true)`): AtlasGeo la ejecuta con datos de
+  prueba antes de instalarla, y una que falla no se instala.
+
 ### Workflows (`workflow`)
 
 Recetas de procesamiento del usuario, **independientes** de la Biblioteca y de los workspaces: *Batch Process* de

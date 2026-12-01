@@ -70,3 +70,27 @@ def test_el_gateway_antepone_lista_y_desvia_las_tools(perfil):
     sandbox = SimpleNamespace(default_timeout=60)
     res = asyncio.run(local_tools._handle_run_script(None, sandbox, None, {"script_id": "area_poligonos"}))
     assert res["isError"] is True and "run_processing(algorithm='atlasgeo:area_poligonos'" in res["content"][0]["text"]
+
+
+def test_quitar_una_tool_archiva_su_codigo(perfil):
+    out = tool_registry.remove("atlasgeo:area_poligonos")
+    folder = perfil / "tools" / "qgis"
+    assert out["removed"] == "atlasgeo:area_poligonos" and tool_registry.find("area_poligonos") is None
+    assert not (folder / "area_poligonos.py").exists() and not (folder / "area_poligonos.json").exists()
+    assert (folder / "_versions").is_dir() and out["archived"].startswith(str(folder / "_versions"))
+    assert "error" in tool_registry.remove("area_poligonos")
+
+
+def test_comando_tools(perfil, capsys):
+    from types import SimpleNamespace as NS
+
+    from atlasgeo_ai.commands import tools_cmd
+
+    tools_cmd.tools_list(NS(server=None))
+    tools_cmd.tools_show(NS(nombre="area_poligonos", server="qgis"))
+    out = capsys.readouterr().out
+    assert "atlasgeo:area_poligonos" in out and "INPUT: Capa [source]" in out
+    tools_cmd.tools_remove(NS(nombre="area_poligonos", server=None, yes=True))
+    assert tool_registry.iter_tools() == []
+    with pytest.raises(SystemExit):
+        tools_cmd.tools_show(NS(nombre="area_poligonos", server=None))
