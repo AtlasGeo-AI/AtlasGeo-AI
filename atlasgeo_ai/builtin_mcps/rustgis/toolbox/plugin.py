@@ -67,7 +67,8 @@ def _param_entry(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def manifest(tools: list[type]) -> dict[str, Any]:
-    """plugin.json del plugin con una entrada por tool (todas en la caja AtlasGeo-AI)."""
+    """plugin.json del plugin con una entrada por tool, todas en la caja AtlasGeo-AI: RustGIS muestra la caja de un
+    plugin en un solo nivel (Plugins > caja) y no anida grupos; el `group` de una tool queda solo en su ficha."""
     uses_files = any(p["kind"] == "file" for tool in tools for p in tool.parameters)
     return {
         "id": PLUGIN_ID, "name": PLUGIN_NAME, "version": PLUGIN_VERSION, "author": PLUGIN_NAME, "license": "MIT",

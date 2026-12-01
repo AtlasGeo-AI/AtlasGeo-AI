@@ -49,7 +49,7 @@ else:
             context.setProject(QgsProject.instance())  # noqa: F821
             result = processing.run(alg, values, context=context, feedback=QgsProcessingFeedback())
             _result = {
-                "status": "ok", "name": alg.name(), "display_name": alg.displayName(),
+                "status": "ok", "name": alg.name(), "display_name": alg.displayName(), "group": alg.group(),
                 "description": alg.shortHelpString() or alg.shortDescription() or alg.displayName(),
                 "parameters": [describe(d) for d in inputs],
                 "outputs": [{"name": o.name(), "description": o.description(), "type": o.type()}

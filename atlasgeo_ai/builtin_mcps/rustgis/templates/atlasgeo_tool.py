@@ -11,6 +11,7 @@ Reglas:
   mapa) o un texto. Solo biblioteca estandar de Python: las coordenadas estan en grados; para medir distancias o
   areas usa una formula geodesica o proyecta a UTM.
 - Nada escrito a mano dentro (rutas, nombres de capa, umbrales): todo lo variable es un parametro.
+- Todas las tools van en Plugins > AtlasGeo-AI: la caja de plugins de RustGIS no admite grupos.
 """
 
 

@@ -34,6 +34,9 @@ def load_tool(path):
     missing = [m for m in REQUIRED_METHODS if not callable(getattr(tool, m, None))]
     if missing:
         return None, "a la clase {} le falta: {}".format(path.stem, ", ".join(missing))
+    group = getattr(tool, "group", "")
+    if group and not getattr(tool, "category", None):
+        tool.category = group.strip()       # `group` de la tool -> conjunto de herramientas de la caja
     return tool, None
 
 

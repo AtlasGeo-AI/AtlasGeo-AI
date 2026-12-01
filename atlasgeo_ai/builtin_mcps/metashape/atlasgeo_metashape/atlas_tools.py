@@ -71,9 +71,15 @@ def writes(tool: type) -> bool:
 def describe(tool: type) -> Dict[str, Any]:
     """Ficha de la tool: lo que AtlasGeo guarda para listarla y buscarla."""
     return {"name": tool.__name__, "display_name": getattr(tool, "label", tool.__name__),
+            "group": getattr(tool, "group", "") or "",
             "description": getattr(tool, "description", "") or getattr(tool, "label", tool.__name__),
             "parameters": [{"name": p["name"], "type": p.get("type", "str"), "description": p.get("description", ""),
                             "optional": "default" in p} for p in tool.parameters]}
+
+
+def menu_group(tool: type) -> str:
+    """Submenu de la tool dentro de AtlasGeo-AI > Tools ("" si no tiene grupo; AtlasGeo lo valido al guardarla)."""
+    return str(getattr(tool, "group", "") or "").strip()
 
 
 def resolve_params(tool: type, values: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:

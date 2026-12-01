@@ -100,3 +100,11 @@ def test_una_palabra_suelta_no_antepone_una_tool_ajena(perfil):
     # "por" y "area" sueltas coincidian con la ficha: ahora hace falta la mitad de las palabras con contenido.
     assert tool_registry.search("resumen del vuelo de dron por camaras alineadas y su area") == []
     assert tool_registry.search("por para con los") == []                                  # solo palabras vacias
+
+
+def test_regla_del_grupo_de_una_tool():
+    assert tool_registry.group_problem(None) is None and tool_registry.group_problem("Hidrologia") is None
+    for anidado in ("Hidrologia/Cuencas", "A>B", "A › B", "A|B"):
+        assert "un solo nivel" in tool_registry.group_problem(anidado)
+    assert "un nombre" in tool_registry.group_problem("   ")
+    assert "40 caracteres" in tool_registry.group_problem("x" * 41)

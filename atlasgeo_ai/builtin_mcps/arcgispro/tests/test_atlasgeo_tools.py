@@ -118,7 +118,7 @@ def test_con_pro_abierto_la_tool_corre_dentro_de_la_sesion(perfil, tmp_path, mon
 
     async def run_code_live(code, args, pid, timeout):
         live.append((code, args, pid))
-        return {"status": "ok", "mode": "live", "result": {"added_to_map": ["memory\copia"]}}
+        return {"status": "ok", "mode": "live", "result": {"added_to_map": ["memory\\copia"]}}
 
     monkeypatch.setattr(server, "_run_code_live", run_code_live)
     monkeypatch.setattr(server, "_call_worker", _worker([], {"status": "ok"}))
@@ -154,3 +154,21 @@ def test_al_guardar_se_recarga_la_caja_en_pro_si_esta_abierto(perfil, monkeypatc
     _pro_abierto(monkeypatch, "1.8.0")                                                 # puente anterior
     out = asyncio.run(server.save_atlasgeo_tool_arcgis(CODE, "copia_conteo", {}, overwrite=True, reason=signed))
     assert out["arcgis_pro"]["status"] == "skipped" and len(actions) == 1
+
+
+def test_el_grupo_es_un_conjunto_de_herramientas_de_dos_niveles(tmp_path, perfil):
+    (tmp_path / "AtlasGeo-AI.pyt").write_text(T.TOOLBOX_SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "agrupada.py").write_text(
+        "class agrupada(object):\n    group = 'Hidrologia'\n    def getParameterInfo(self):\n"
+        "        return []\n    def execute(self, parameters, messages):\n        pass\n", encoding="utf-8")
+    loaded = runpy.run_path(str(tmp_path / "AtlasGeo-AI.pyt"))
+    assert loaded["agrupada"].category == "Hidrologia"                   # conjunto de herramientas de Pro
+
+    calls = []
+    out = asyncio.run(T.save("copia_conteo", CODE, {}, _worker(calls, {"status": "ok",
+                                                                         "result": {**REPORT, "group": "Vectorial"}})))
+    assert out["saved"] is True and out["card"]["group"] == "Vectorial"
+    out = asyncio.run(T.save("copia_conteo", CODE, {}, _worker(calls, {"status": "ok",
+                                                                         "result": {**REPORT, "group": "Vectorial/Areas"}}),
+                             overwrite=True))
+    assert out["saved"] is False and "un solo nivel" in out["error"]

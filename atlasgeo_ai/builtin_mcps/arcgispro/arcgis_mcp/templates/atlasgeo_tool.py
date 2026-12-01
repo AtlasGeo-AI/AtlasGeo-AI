@@ -15,6 +15,7 @@ import arcpy
 class nombre_de_la_tool(object):
     def __init__(self):
         self.label = "Nombre legible de la tool"
+        self.group = "Tema"   # opcional: conjunto de herramientas AtlasGeo-AI > Tema (un solo nivel)
         self.description = "Que hace, con que entradas y que devuelve (lo lee AtlasGeo para decidir si la reutiliza)."
         self.canRunInBackground = False
 

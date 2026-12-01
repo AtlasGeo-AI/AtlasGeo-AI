@@ -83,7 +83,7 @@ def label(tool: type) -> str:
 
 def describe(tool: type) -> dict[str, Any]:
     """Ficha de la tool: lo que AtlasGeo guarda para listarla y buscarla."""
-    return {"name": tool.__name__, "display_name": label(tool),
+    return {"name": tool.__name__, "display_name": label(tool), "group": getattr(tool, "group", "") or "",
             "description": getattr(tool, "description", "") or label(tool),
             "parameters": [{"name": p["name"], "type": p["kind"], "description": p.get("description", ""),
                             "optional": "default" in p or not p.get("required", True)} for p in tool.parameters]}

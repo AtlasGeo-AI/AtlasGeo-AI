@@ -148,3 +148,11 @@ def test_estado_sin_rustgis_cli_dice_el_motivo(monkeypatch):
     monkeypatch.setattr(plugin, "_cli", lambda *a: {"error": "No se encontro rustgis-cli"})
     assert plugin.status() == {"ok": False, "error": "No se encontro rustgis-cli"}
     assert plugin.install(None)["ok"] is False
+
+
+def test_rustgis_no_anida_grupos_y_el_grupo_queda_en_la_ficha(tmp_path):
+    (tmp_path / "agrupada.py").write_text(CONTAR.replace("contar_por_clase", "agrupada").replace(
+        'label = "Contar por clase"', 'label = "Contar por clase"\n    group = "Conteos"'), encoding="utf-8")
+    tool = toolbox.load_tools(tmp_path)[0][0]
+    assert plugin.manifest([tool])["tools"][0]["toolbox"] == "AtlasGeo-AI"
+    assert toolbox.describe(tool)["group"] == "Conteos"

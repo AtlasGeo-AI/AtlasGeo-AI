@@ -29,6 +29,12 @@ class NombreDeLaTool(QgsProcessingAlgorithm):
     def displayName(self):
         return "Nombre legible de la tool"
 
+    def group(self):
+        return "Tema"           # opcional: AtlasGeo-AI > Tema (un solo nivel); sin estos dos metodos va suelta
+
+    def groupId(self):
+        return "tema"
+
     def shortHelpString(self):
         return "Que hace, con que entradas y que devuelve (lo lee AtlasGeo para decidir si la reutiliza)."
 

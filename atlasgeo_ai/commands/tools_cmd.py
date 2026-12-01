@@ -20,9 +20,14 @@ def tools_list(args) -> None:
     if not cards:
         print(ux.dim("  (sin tools: se crean desde el chat cuando un proceso se va a repetir)"))
         return
-    for card in cards:
-        print(f"  {card['tool_id']} [{card.get('server')}]  {card.get('display_name', '')}")
+    for card in sorted(cards, key=lambda c: (c.get("server") or "", c.get("group") or "", c["tool_id"])):
+        print(f"  {card['tool_id']} [{_place(card)}]  {card.get('display_name', '')}")
         print(ux.dim(f"      {card.get('description', '')}"))
+
+
+def _place(card: dict) -> str:
+    """Programa y grupo de la tool dentro de su caja AtlasGeo-AI (p. ej. arcgispro > Hidrologia)."""
+    return f"{card.get('server')} > {card['group']}" if card.get("group") else str(card.get("server"))
 
 
 def tools_show(args) -> None:
@@ -32,7 +37,7 @@ def tools_show(args) -> None:
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
         raise SystemExit(ux.err(f"No existe la tool '{args.nombre}' (atlasgeo tools list)."))
-    print(f"  {card['tool_id']} [{card.get('server')}]  {card.get('display_name', '')}")
+    print(f"  {card['tool_id']} [{_place(card)}]  {card.get('display_name', '')}")
     print(f"  {card.get('description', '')}")
     print(f"  Ejecutar: {card.get('run_with', '')}")
     print("  Parametros:")

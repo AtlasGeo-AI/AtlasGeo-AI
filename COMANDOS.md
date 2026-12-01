@@ -442,6 +442,12 @@ sin ventana. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha
 parámetros y cómo ejecutarla); en el cerebro queda la ficha, no el código. Las tools de un paso van aquí; los
 modelos y flujos de varios pasos, a **Workflows**.
 
+Una tool puede ir en un **grupo** dentro de AtlasGeo-AI, de un solo nivel (*AtlasGeo-AI › Tema*): en QGIS con
+`group()` y `groupId()` del algoritmo; en ArcGIS Pro y Metashape con el atributo `group = "Tema"` (conjunto de
+herramientas en ArcGIS Pro, submenú en Metashape). RustGIS no anida grupos en la caja de un plugin: sus tools van
+todas en *Plugins › AtlasGeo-AI*. Sin grupo, la tool va directamente bajo AtlasGeo-AI. `atlasgeo tools list` muestra
+el grupo de cada tool.
+
 ```bash
 atlasgeo tools list [--server qgis]              # tools instaladas
 atlasgeo tools show <nombre> [--server qgis]     # qué hace, parámetros y cómo ejecutarla

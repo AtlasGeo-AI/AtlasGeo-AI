@@ -129,6 +129,7 @@ def _card(name: str, report: dict[str, Any]) -> dict[str, Any]:
     return {
         "tool_id": tool_id(name), "name": name, "server": SERVER, "rustgis_id": plugin.run_id(name),
         "display_name": report.get("display_name") or name, "description": report.get("description") or "",
+        "group": report.get("group") or "",
         "parameters": report.get("parameters") or [], "outputs": [],
         "run_tool": RUN_TOOL, "run_with": run_with(name), "updated": datetime.now().isoformat(timespec="seconds"),
     }
@@ -148,7 +149,11 @@ def save_impl(name: str, code: str, test_parameters: dict[str, Any], overwrite: 
     if report.get("status") != "ok":
         return {"saved": False, "error": report.get("error") or "la tool fallo al validarla"}
 
-    from atlasgeo_ai.tools import script_registry   # versiones en _versions/, como el resto de AtlasGeo
+    from atlasgeo_ai.tools import script_registry, tool_registry   # versiones en _versions/ y regla del grupo
+
+    group_error = tool_registry.group_problem(report.get("group"))
+    if group_error:
+        return {"saved": False, "error": group_error}
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     previous = script_registry.archive_previous(dest, code)
@@ -173,7 +178,8 @@ def _visibility_notice(name: str, replaced: bool, app_open: bool) -> str:
         return ("El plugin AtlasGeo-AI no esta instalado en RustGIS: pidele al usuario `atlasgeo rustgis "
                 "install-plugin` para verla en la caja de herramientas. Mientras, se ejecuta sin ventana.")
     if replaced:
-        return "Tool actualizada: RustGIS usa el codigo nuevo desde la proxima ejecucion."
+        return ("Tool actualizada: RustGIS usa el codigo nuevo desde la proxima ejecucion; un cambio de nombre, grupo "
+                "o parametros se ve en su caja AtlasGeo-AI al reiniciar la app.")
     if app_open:
         return (f"Dile al usuario: la tool '{name}' aparecera en la caja AtlasGeo-AI de RustGIS al reiniciar la app. "
                 f"Mientras, {RUN_TOOL} la ejecuta sin ventana y carga el resultado en su mapa.")
