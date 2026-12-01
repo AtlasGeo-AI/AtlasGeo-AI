@@ -11,11 +11,14 @@ propios antes). Responde con el mismo formato que el plugin (``mcp_plugin.py``),
   terminar cada pedido.
 * ``run_qgis_code``: PyQGIS sobre archivos (sin ``iface`` ni lienzo); los fragmentos fijos del servidor (modelos,
   CRS, tamano de recorte) tambien llegan por aqui.
+* ``refresh_atlasgeo_tools``: tools del grupo AtlasGeo-AI cargadas y archivos con error. El grupo se registra al
+  arrancar (carpeta en ``ATLASGEO_QGIS_TOOLS_DIR``), asi ``run_processing('atlasgeoai:...')`` tambien funciona aqui.
 
 Solo usa la libreria estandar y PyQGIS: el Python de QGIS no tiene los paquetes del servidor MCP.
 """
 
 import contextlib
+import importlib.util
 import io
 import json
 import os
@@ -28,6 +31,9 @@ MARKER = "@@ATLASGEO_QGIS@@"
 _TRACEBACK_CHARS = 1500
 _SEARCH_LIMIT = 15
 TEMP_DIR = os.path.join(tempfile.gettempdir(), "atlasgeo_qgis_sin_ventana")
+TOOLS_ENV = "ATLASGEO_QGIS_TOOLS_DIR"
+_PROVIDER_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                              "plugin_mcp_qgis", "atlasgeo_provider.py")
 
 
 def _jsonable(value):
@@ -55,7 +61,36 @@ def _start_qgis():
     from processing.core.Processing import Processing
 
     Processing.initialize()
+    _register_atlasgeo_tools()
     return app
+
+
+def _provider_module():
+    """El mismo atlasgeo_provider.py que usa el plugin (una sola fuente), cargado por ruta. Queda en sys.modules
+    con el mismo nombre que en el plugin: el snippet que valida una tool nueva lo busca ahi."""
+    spec = importlib.util.spec_from_file_location("atlasgeo_provider", _PROVIDER_FILE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sys.modules["atlasgeo_provider"] = module
+    return module
+
+
+_ATLASGEO = {"provider": None}       # grupo AtlasGeo-AI registrado en este proceso
+
+
+def _register_atlasgeo_tools():
+    """Grupo AtlasGeo con las tools del perfil (si el servidor indico su carpeta)."""
+    folder = os.environ.get(TOOLS_ENV, "").strip()
+    if folder:
+        _ATLASGEO["provider"] = _provider_module().register(folder)
+
+
+def refresh_atlasgeo_tools(params):
+    """Cada pedido sin ventana arranca un QGIS nuevo: el grupo ya se cargo al iniciar, solo se informa."""
+    provider = _ATLASGEO["provider"]
+    if provider is None:
+        return {"error": f"El grupo AtlasGeo-AI no esta registrado (falta {TOOLS_ENV})"}
+    return provider.summary()
 
 
 def search_geoprocessing_tools(params):
@@ -142,6 +177,7 @@ COMMANDS = {
     "get_algorithm_details": get_algorithm_details,
     "run_processing": run_processing,
     "run_qgis_code": run_qgis_code,
+    "refresh_atlasgeo_tools": refresh_atlasgeo_tools,
 }
 
 

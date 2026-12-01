@@ -5,9 +5,9 @@ import struct
 from pathlib import Path
 
 from atlasgeo_ai.paths import (
-    generated_scripts_dir,
     logs_dir,
     repo_root,
+    tools_dir,
     user_home,
     user_skills_dir,
 )
@@ -23,8 +23,8 @@ except ImportError:
 
 # Logs centralizados en el perfil del usuario (~/.atlasgeo/logs)
 DIR_LOG = Path(os.getenv("LOGS_PATH", str(logs_dir())))
-# Scripts generados por el LLM a través de este servidor
-GENERATED_SCRIPTS_PATH = Path(os.getenv("SCRIPTS_PATH", str(generated_scripts_dir()))) / "qgis"
+# Tools reutilizables de QGIS: las carga el grupo AtlasGeo-AI de la Caja de herramientas (plugin y modo sin ventana)
+QGIS_TOOLS_PATH = Path(os.getenv("QGIS_TOOLS_PATH", str(tools_dir("qgis"))))
 # Skills base (inmutables, dentro del paquete atlasgeo_ai/builtin_skills)
 PATH_SKILLS = os.getenv("SKILLS_PATH", str(_repo_root / "atlasgeo_ai" / "builtin_skills"))
 USER_SKILLS_PATH = str(user_skills_dir())
@@ -49,7 +49,9 @@ HEADER_STRUCT = struct.Struct(">I")
 
 # Environment Variables (Configurable settings)
 PORT = _env_number("QGIS_MCP_PORT", 9876)
-HOST = os.environ.get("QGIS_MCP_HOST", "localhost")
+# 127.0.0.1 y no "localhost": el plugin escucha solo en IPv4 (QHostAddress.LocalHost) y en Windows "localhost" se
+# intenta primero por IPv6 (::1), que tarda ~2 s en rechazarse; la sonda de QGIS abierto (0,5 s) lo daba por cerrado.
+HOST = os.environ.get("QGIS_MCP_HOST", "127.0.0.1")
 # Segundos de espera de una respuesta (comandos rapidos) y de comandos largos (run_processing, codigo...)
 TIMEOUT_DEFAULT = _env_number("QGIS_MCP_TIMEOUT", 30.0, float)
 TIMEOUT_LONG = max(TIMEOUT_DEFAULT, _env_number("QGIS_MCP_TIMEOUT_LONG", 600.0, float))

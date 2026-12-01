@@ -411,6 +411,16 @@ def _cmd_workflow(args) -> None:
     }[args.action](args)
 
 
+def _cmd_tools(args) -> None:
+    from atlasgeo_ai.commands import tools_cmd
+
+    {
+        "list": tools_cmd.tools_list,
+        "show": tools_cmd.tools_show,
+        "remove": tools_cmd.tools_remove,
+    }[args.action](args)
+
+
 def _cmd_metashape(args) -> None:
     from atlasgeo_ai.commands import metashape_cmd
 

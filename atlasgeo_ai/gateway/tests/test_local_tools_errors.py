@@ -71,19 +71,61 @@ def test_validate_qgis_dict_error_no_persiste(scripts_dir):
     router = _FakeRouter({"isError": True, "content": [{"type": "text", "text": "backend caido"}]})
     res = _validate(router)
     assert res["isError"] is True
-    assert "saved" not in res["content"][0]["text"]
+    assert '"saved"' not in res["content"][0]["text"]
     assert not list(Path(scripts_dir).rglob("*.py"))
     assert router.calls[0][1]["reason"].startswith("gateway:")
 
 
-def test_validate_qgis_exito_persiste_solo_con_save(scripts_dir):
+def test_validate_qgis_pyqgis_suelto_se_ejecuta_pero_no_se_guarda(scripts_dir):
     ok = SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text="listo")])
     res = _validate(_FakeRouter(ok), save=False)
-    assert res["isError"] is False
+    assert res["isError"] is False and "not_saved" not in res["content"][0]["text"]
+    router = _FakeRouter(ok)
+    res = _validate(router, save=True)
+    assert res["isError"] is False and "QgsProcessingAlgorithm" in res["content"][0]["text"]   # dice como guardarlo
+    assert [name for name, _ in router.calls] == ["run_qgis_code"]
     assert not list(Path(scripts_dir).rglob("*.py"))
-    res = _validate(_FakeRouter(ok), save=True)
-    assert res["isError"] is False
-    assert (Path(scripts_dir) / "qgis" / "mi_script.py").is_file()
+
+
+_TOOL_CODE = "class Area(QgsProcessingAlgorithm):\n    def name(self):\n        return 'area_poligonos'\n"
+
+
+def test_validate_qgis_tool_se_guarda_en_el_toolbox_y_en_el_cerebro(scripts_dir):
+    import json as _json
+
+    card = {"tool_id": "atlasgeoai:area_poligonos", "name": "area_poligonos", "description": "Area en ha",
+            "parameters": [{"name": "INPUT"}], "outputs": [{"name": "OUTPUT"}],
+            "run_with": "run_processing(algorithm='atlasgeoai:area_poligonos', parameter={...})"}
+    saved = {"saved": True, "tool_id": card["tool_id"], "path": "C:/perfil/tools/qgis/area_poligonos.py", "card": card}
+    router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=_json.dumps(saved))]))
+    brain = []
+
+    class Vault:
+        def log_script(self, **kw):
+            brain.append(kw)
+            return "script:area_poligonos"
+
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), Vault(), {
+        "script": _TOOL_CODE, "script_id": "area_poligonos", "server": "qgis", "save": True,
+        "test_parameters": {"INPUT": "C:/datos/p.gpkg"}}))
+    name, call = router.calls[0]
+    assert name == "save_atlasgeo_tool" and call["test_parameters"] == {"INPUT": "C:/datos/p.gpkg"}
+    assert call["reason"].startswith("gateway:")
+    assert res["isError"] is False and "run_processing(algorithm='atlasgeoai:area_poligonos'" in res["content"][0]["text"]
+    assert brain[0]["tool_id"] == "atlasgeoai:area_poligonos" and brain[0]["inputs"] == "INPUT"
+    assert "code" not in brain[0]                                   # el codigo vive en el toolbox, no en el cerebro
+    assert not list(Path(scripts_dir).rglob("*.py"))                # nada en generated_scripts
+
+
+def test_validate_qgis_tool_que_falla_no_se_instala(scripts_dir):
+    import json as _json
+
+    failed = {"saved": False, "error": "NameError: name 'cero' is not defined"}
+    router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=_json.dumps(failed))]))
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
+        "script": _TOOL_CODE, "script_id": "area_poligonos", "server": "qgis", "save": True}))
+    text = res["content"][0]["text"]
+    assert res["isError"] is True and "cero" in text and "PILAR 1" in text
 
 
 def test_run_script_qgis_dict_error_no_es_exito(scripts_dir):
@@ -99,14 +141,10 @@ def test_run_script_qgis_dict_error_no_es_exito(scripts_dir):
 # ---- 3. saneado de script_id ----------------------------------------------
 
 def test_script_id_con_traversal_se_sanea(scripts_dir):
-    ok = SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text="listo")])
-    res = _validate(_FakeRouter(ok), script_id="../../evil id")
-    assert res["isError"] is False
+    router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text='{"saved": false}')]))
+    _validate(router, script="class A(QgsProcessingAlgorithm):\n    pass\n", script_id="../../evil id")
+    assert router.calls[0][1]["tool_name"] == "evil_id"         # al servidor de QGIS llega el nombre ya saneado
     assert not (Path(scripts_dir).parent / "evil id.py").exists()
-    files = [p for p in Path(scripts_dir).rglob("*.py")]
-    assert len(files) == 1
-    assert files[0].parent == Path(scripts_dir) / "qgis"
-    assert files[0].stem == "evil_id"
 
 
 def test_script_id_vacio_tras_sanear_se_rechaza(scripts_dir):

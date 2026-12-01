@@ -199,13 +199,6 @@ async def _tracked(orch, name: str, fn, **kw):
     return await orch.track(name, fn, **kw)
 
 
-class _NoSandboxResult:
-    """Resultado vacío para persistir scripts validados fuera del sandbox local (PyQGIS)."""
-
-    produced_files: list = []
-    workdir = None
-
-
 def _persist_script(
     code: str,
     script_id: str,
@@ -288,6 +281,51 @@ def _persist_script(
     return saved
 
 
+QGIS_TOOL_MARK = "QgsProcessingAlgorithm"
+ATLASGEO_TOOL_MATCHES = 3          # tools propias que find_tool_for_task antepone al catalogo
+QGIS_NOT_A_TOOL = (
+    "No se guardo: es PyQGIS suelto. Para reutilizar un proceso, escribelo como tool del grupo AtlasGeo-AI (una clase "
+    "QgsProcessingAlgorithm, plantilla: atlasgeo_tool_template) y validalo con save=true y test_parameters. "
+    "Si solo dejo una leccion, registrala corta con log_execution(memory_note=...)."
+)
+
+
+async def _save_qgis_tool(router, vault, script: str, script_id: str, args: dict[str, Any], orch, job) -> dict[str, Any]:
+    """Valida el algoritmo con QGIS y lo instala en el grupo AtlasGeo-AI (lo hace el servidor de QGIS); aqui se deja
+    su ficha en el cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en el toolbox."""
+    from atlasgeo_ai.tools import script_registry
+
+    st = await _jbegin(orch, job, "Validar tool de QGIS")
+    res = await router.call_tool("save_atlasgeo_tool", {
+        "code": script, "tool_name": script_id, "test_parameters": args.get("test_parameters") or {},
+        "overwrite": bool(args.get("overwrite", False)),
+        "reason": _internal_reason(script, "validate_script guarda una tool del grupo AtlasGeo-AI"),
+    })
+    try:
+        report = json.loads(_result_text(res) or "{}")
+    except json.JSONDecodeError:
+        report = {"saved": False, "error": _result_text(res)}
+    saved = bool(report.get("saved")) and not _result_is_error(res)
+    await _jend(orch, job, st, "success" if saved else "error", report.get("tool_id") or str(report.get("error", ""))[:200])
+    if saved:
+        card = report.get("card") or {}
+        with contextlib.suppress(Exception):
+            script_registry.record_created(card.get("name", script_id), "qgis", replaced="replaced_version" in report)
+        if vault is not None:
+            with contextlib.suppress(Exception):
+                report["brain"] = vault.log_script(
+                    script_id=card.get("name", script_id), server="qgis", script_path=report.get("path", ""),
+                    description=card.get("description", ""), tool_id=card.get("tool_id", ""),
+                    inputs=", ".join(p["name"] for p in card.get("parameters", [])),
+                    outputs=", ".join(o["name"] for o in card.get("outputs", [])),
+                )
+        report["feedback"] = f"Tool guardada: reutilizala con {card.get('run_with', '')}"
+    else:
+        report["feedback"] = ("PILAR 1 (autocorreccion): corrige la tool segun el error (o completa test_parameters) y "
+                              "vuelve a llamar validate_script. No se instala hasta que funcione.")
+    return {"isError": not saved, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
+
+
 async def _handle_validate_script(
     router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any],
     orch=None, job=None,
@@ -320,8 +358,11 @@ async def _handle_validate_script(
     save = bool(args.get("save", False))
     keep_sandbox = bool(args.get("keep_sandbox", False))
 
-    # PyQGIS: se valida con QGIS vía el backend (run_qgis_code: la ventana abierta o QGIS sin ventana).
+    # QGIS: con save=true y una clase QgsProcessingAlgorithm se guarda como tool del grupo AtlasGeo-AI; el resto de
+    # PyQGIS se ejecuta (ventana abierta o QGIS sin ventana) pero no se guarda.
     if server == "qgis":
+        if save and QGIS_TOOL_MARK in script:
+            return await _save_qgis_tool(router, vault, script, script_id, args, orch, job)
         st = await _jbegin(orch, job, "Ejecución PyQGIS")
         qgis_result = await router.call_tool("run_qgis_code", {"code": script, "reason": _internal_reason(script, "validate_script ejecuta el script en QGIS vivo")})
         is_error = _result_is_error(qgis_result)
@@ -332,18 +373,8 @@ async def _handle_validate_script(
             "output": text or str(qgis_result),
             "note": "validado con QGIS (run_qgis_code); el sandbox local no aplica a PyQGIS",
         }
-        if is_error and save:
-            payload["note"] += "; NO se persistio: la ejecucion fallo"
-        style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
-        if not is_error and save and style_note:
-            payload["not_saved"] = style_note
-        elif not is_error and save:
-            st = await _jbegin(orch, job, "Persistir script")
-            payload["contract_warnings"] = check_contract_header(script)
-            payload["saved"] = _persist_script(
-                script, script_id, server, _NoSandboxResult(), sandbox.logger, vault=vault
-            )
-            await _jend(orch, job, st, "success", payload["saved"]["path"])
+        if save:
+            payload["not_saved"] = QGIS_NOT_A_TOOL
         return {
             "isError": is_error,
             "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
@@ -417,11 +448,26 @@ async def _handle_validate_script(
     }
 
 
+def _atlasgeo_tool_matches(query: str) -> list[dict[str, Any]]:
+    """Tools propias del toolbox AtlasGeo-AI que encajan con la tarea: van ANTES que el catalogo (ya resuelven un
+    proceso concreto del usuario y se ejecutan con la herramienta nativa de su programa)."""
+    from atlasgeo_ai.tools import tool_registry
+
+    matches = []
+    for _, card in tool_registry.search(query)[:ATLASGEO_TOOL_MATCHES]:
+        info = tool_registry.summary(card)
+        matches.append({"task": info["description"] or info["display_name"], "domain": "toolbox AtlasGeo-AI",
+                        "mcp": info["server"], "tool": info["run_tool"],
+                        "status": "available", "atlasgeo_tool": info,
+                        "hint": f"Tool propia del toolbox AtlasGeo-AI: {info['run_with']}"})
+    return matches
+
+
 async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]:
     from atlasgeo_ai.gateway import lazy_catalog
     from atlasgeo_ai.tools.capabilities import find_tool_for_task
 
-    matches = find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
+    matches = _atlasgeo_tool_matches(args["query"]) + find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
     if router is not None:
         # El catalogo estatico dice que tool RESUELVE la tarea; aqui se comprueba que su servidor este CARGADO ahora
         # (antes se anunciaban como available tools de servidores que no arrancaron, y el LLM las buscaba en vano).
@@ -481,7 +527,12 @@ async def _handle_run_script(
     st = await _jbegin(orch, job, "Cargar script")
     entry = script_registry.find_script(script_id, Path(SCRIPTS_PATH), args.get("server"))
     if entry is None:
-        await _jend(orch, job, st, "error", "no existe")
+        from atlasgeo_ai.tools import tool_registry
+
+        card = tool_registry.find(script_id)
+        await _jend(orch, job, st, "error", "tool AtlasGeo" if card else "no existe")
+        if card is not None:
+            return _error(f"[gateway] '{script_id}' es una tool del toolbox AtlasGeo-AI: ejecutala con {card.get('run_with')}")
         return _error(
             f"[gateway] no existe el script '{script_id}'. Usa list_generated_scripts(query=...) "
             "para ver los disponibles; si falta, créalo con validate_script(save=true)."
@@ -586,10 +637,24 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
             entry["reference_only"] = True
             entry["run_with"] = "gee_run_code(script_id) | gee_preview | gee_export (no run_generated_script)"
         rows.setdefault(e["server"], []).append((score, entry))
+    tools = _atlasgeo_tools_listing(str(args.get("query") or ""), server)
+    if tools:
+        listing[ATLASGEO_TOOLS_KEY] = tools
     for srv in sorted(rows):
         items = sorted(rows[srv], key=lambda r: -r[0])
         listing[srv] = [it for _, it in items]
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(listing, indent=2, ensure_ascii=False)}]}
+
+
+ATLASGEO_TOOLS_KEY = "toolbox_atlasgeo"
+
+
+def _atlasgeo_tools_listing(query: str, server: str | None) -> list[dict[str, Any]]:
+    """Tools del toolbox AtlasGeo-AI (todas, o las que encajan con `query`): se ejecutan con su `run_with`."""
+    from atlasgeo_ai.tools import tool_registry
+
+    cards = [c for _, c in tool_registry.search(query, server)] if query.strip() else tool_registry.iter_tools(server)
+    return [tool_registry.summary(c) for c in cards]
 
 
 async def _handle_list_components(args: dict[str, Any]) -> dict[str, Any]:
@@ -1960,11 +2025,12 @@ def build_local_tools(
             Tool(
                 name="validate_script",
                 description=(
-                    "Valida código Python en un sandbox aislado (Fase 2). Captura stdout/stderr, "
-                    "aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
-                    "autocorrección. Con save=true y exit_code==0, persiste el script en "
-                    "generated_scripts/<server>/, crea su ficha en AtlasGeo AI/Scripts/ y registra "
-                    "la ejecución en AtlasGeo AI/Logs/."
+                    "Valida código Python en un sandbox aislado (o en QGIS con server='qgis'). Captura "
+                    "stdout/stderr, aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
+                    "autocorrección. save=true guarda lo que funcionó para reutilizarlo: con server='qgis' solo una "
+                    "tool del toolbox AtlasGeo-AI (clase QgsProcessingAlgorithm, plantilla: atlasgeo_tool_template; "
+                    "pasa test_parameters), que queda en la Caja de herramientas de QGIS y en el cerebro; en los "
+                    "demás servidores el script va a generated_scripts/<server>/."
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,
             ),
@@ -1979,10 +2045,12 @@ def build_local_tools(
             Tool(
                 name="list_generated_scripts",
                 description=(
-                    "Catálogo de scripts ya persistidos (check-first): id, descripción, entradas, "
-                    "salidas y dependencias de cada uno. Pasa query='palabras clave' para filtrar "
-                    "por tarea ANTES de escribir código nuevo; reutilizar es más barato que reprogramar. "
-                    "Los gee_* son plantillas de referencia (reference_only): se ejecutan con las tools de GEE."
+                    "Catálogo de lo ya guardado (check-first): primero las tools del toolbox AtlasGeo-AI "
+                    "(`toolbox_atlasgeo`: se ejecutan con su `run_with`, p. ej. run_processing('atlasgeoai:...')) "
+                    "y luego los scripts persistidos, con su descripción y entradas. Pasa query='palabras clave' "
+                    "para filtrar por tarea ANTES de escribir código nuevo; reutilizar es más barato que "
+                    "reprogramar. Los gee_* son plantillas de referencia (reference_only): se ejecutan con las "
+                    "tools de GEE."
                 ),
                 inputSchema=LIST_SCRIPTS_SCHEMA,
             ),
@@ -2118,7 +2186,8 @@ def build_local_tools(
                     "PRIMER PASO antes de programar: dado una tarea GIS/teledetección en lenguaje natural "
                     "devuelve la tool MCP que ya la resuelve (con el algoritmo/parámetro a usar). Ej. "
                     "'buscar escenas Sentinel-2' -> remote_sensing.search_stac; 'buffer' -> qgis.run_processing "
-                    "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."
+                    "(native:buffer). Las tools propias del toolbox AtlasGeo-AI que encajan van primero "
+                    "(`atlasgeo_tool`). Si status='gap' aún no existe herramienta y sí conviene programarla."
                 ),
                 inputSchema=FIND_TOOL_SCHEMA,
             ),

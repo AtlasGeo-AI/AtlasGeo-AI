@@ -220,7 +220,7 @@ def _stem(word: str) -> str:
     return word[:5]
 
 
-def _tokens(text: str) -> set[str]:
+def search_tokens(text: str) -> set[str]:
     return {_stem(w) for w in re.split(r"\W+", _norm(text)) if len(w) > 2}
 
 
@@ -233,14 +233,14 @@ def find_tool_for_task(
     entrada, 2 si coincide con el título de la tarea y 1 con dominio/tool; además +4 por
     cada frase clave completa contenida en la consulta."""
     q_norm = _norm(query)
-    q_tokens = _tokens(query)
+    q_tokens = search_tokens(query)
     if not q_tokens:
         return []
     scored: list[tuple[int, dict[str, Any]]] = []
     for e in all_entries(tools):
-        kw_tokens = _tokens(" ".join(e["keywords"]))
-        task_tokens = _tokens(e["task"])
-        other_tokens = _tokens(f"{e['domain']} {e['tool'] or ''} {e['mcp'] or ''}")
+        kw_tokens = search_tokens(" ".join(e["keywords"]))
+        task_tokens = search_tokens(e["task"])
+        other_tokens = search_tokens(f"{e['domain']} {e['tool'] or ''} {e['mcp'] or ''}")
         score = 0
         for t in q_tokens:
             if t in kw_tokens:

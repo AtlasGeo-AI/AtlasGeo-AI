@@ -88,55 +88,6 @@ def test_list_scripts_query_filtra_y_ordena(tmp_path, monkeypatch):
     assert json.loads(res["content"][0]["text"]) == {}
 
 
-class _FakeQgisResult:
-    isError = False
-
-    class _C:
-        type = "text"
-        text = "ok"
-
-    content = [_C()]
-
-
-class _FakeRouter:
-    async def call_tool(self, name, args):
-        assert name == "run_qgis_code"
-        return _FakeQgisResult()
-
-
-class _FakeSandbox:
-    default_timeout = 30
-
-    class logger:  # noqa: N801
-        @staticmethod
-        def info(*_a, **_k):
-            pass
-
-        warning = error = info
-
-
-def test_pyqgis_validado_se_persiste_con_save(tmp_path, monkeypatch):
-    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    _solo_runtime(monkeypatch, tmp_path)
-    monkeypatch.setattr(local_tools, "register_validated", lambda *a, **k: {"estado": "ok"})
-    import atlasgeo_ai.tools.graphify_mgr as gm
-
-    monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
-
-    res = asyncio.run(
-        local_tools._handle_validate_script(
-            _FakeRouter(),
-            _FakeSandbox(),
-            None,
-            {"script": SCRIPT, "script_id": "ndvi_sentinel", "server": "qgis", "save": True},
-        )
-    )
-    payload = json.loads(res["content"][0]["text"])
-    assert payload["success"] is True
-    assert (tmp_path / "qgis" / "ndvi_sentinel.py").is_file()
-    assert payload["saved"]["graphify"]["estado"] == "programado"
-
-
 def test_schedule_update_sin_graphify_no_falla(monkeypatch):
     import atlasgeo_ai.tools.graphify_mgr as gm
 

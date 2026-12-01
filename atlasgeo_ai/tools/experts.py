@@ -135,6 +135,8 @@ EXPERTS: tuple[Expert, ...] = (
              "PROTOCOLO SIG: search_geoprocessing_tools → get_algorithm_details → run_processing (carga solo sus salidas); para "
              "ver el resultado usa set_raster_style, set_vector_symbology, set_vector_labels, zoom_to_layer, load_layers, get_raster_info y "
              "export_map_image; para entregar un vector usa run_processing (native:savefeatures / native:reprojectlayer con OUTPUT=archivo) y para un mapa export_qgis_layout (mapa PDF/PNG rapido de QGIS; en ArcGIS Pro export_layout) o, para una lamina editable, create_qgis_layout → add_qgis_layout_item / add_qgis_map_grid → export_qgis_layout(layout_name). "
+             "Antes de programar revisa las tools propias del toolbox AtlasGeo-AI (list_generated_scripts / find_tool_for_task; se ejecutan con run_processing('atlasgeoai:...')); "
+             "si un proceso nuevo se va a repetir, guardalo como tool (atlasgeo_tool_template + validate_script(server='qgis', save=true, test_parameters=...)). "
              "run_qgis_code solo si nada de eso cubre la tarea: exige `reason` y rechaza codigo que ya tiene herramienta. "
              "Con QGIS cerrado, run_processing, qgis_run_model, run_qgis_code y la busqueda de algoritmos corren sin "
              "ventana (las salidas quedan en archivo, no se cargan en un mapa); con ArcGIS Pro cerrado, run_arcpy_code y "

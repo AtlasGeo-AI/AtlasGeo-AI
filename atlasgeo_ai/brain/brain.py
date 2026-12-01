@@ -135,14 +135,19 @@ class Brain:
 
     def learn_script(
         self, script_id: str, server: str, *, description: str = "", inputs: str = "", outputs: str = "",
-        dependencies: str = "", code: str = "", path: str = "", similar: Iterable[str] = (),
+        dependencies: str = "", code: str = "", path: str = "", similar: Iterable[str] = (), tool_id: str = "",
     ) -> dict[str, Any]:
+        """Script o tool aprendida. Con `tool_id` es una tool del toolbox AtlasGeo-AI de su programa: el nodo guarda
+        como ejecutarla (`tool_id`), no su codigo, que vive en el toolbox."""
         body = f"{description}\n\n**Entradas:** {inputs}\n**Salidas:** {outputs}\n**Dependencias:** {dependencies}\n"
+        if tool_id:
+            body += f"**Tool:** `{tool_id}` (toolbox AtlasGeo-AI de {server})\n"
         if code:
             body += f"\n```python\n{code.rstrip()}\n```\n"
+        meta = {"server": server, "path": path, **({"tool_id": tool_id} if tool_id else {})}
         node = self.add(
             "script", script_id, node_id=f"script:{slugify(script_id)}", summary=description, body=body,
-            tags=[server, "script"], source=path, meta={"server": server, "path": path},
+            tags=[server, "tool" if tool_id else "script"], source=path, meta=meta,
         )
         mcp = self._ensure(f"mcp:{slugify(server)}", "mcp", server)
         self.link(node["id"], mcp, "part_of", accumulate=False)

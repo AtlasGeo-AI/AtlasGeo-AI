@@ -123,6 +123,13 @@ def test_lanza_el_proceso_y_lee_su_respuesta(monkeypatch, tmp_path):
     assert run(Q.headless.run("run_processing", {"a": 1}, 60)) == {"eco": "run_processing", "mode": "headless"}
 
 
+def test_el_proceso_sin_ventana_recibe_la_carpeta_de_tools_atlasgeo(monkeypatch, tmp_path):
+    _worker_falso(tmp_path, monkeypatch, "import os\nprint('@@ATLASGEO_QGIS@@' + json.dumps({'status': 'success', "
+                                          "'result': {'tools': os.environ.get('ATLASGEO_QGIS_TOOLS_DIR')}}))")
+    assert run(Q.headless.run("refresh_atlasgeo_tools", {}, 60)) == {"tools": str(Q.config.QGIS_TOOLS_PATH)}
+    assert Q.headless.handles("refresh_atlasgeo_tools")
+
+
 def test_errores_del_proceso_sin_ventana(monkeypatch, tmp_path):
     _worker_falso(tmp_path, monkeypatch, "print('@@ATLASGEO_QGIS@@' + json.dumps({'status': 'success', "
                                           "'result': {'error': 'capa invalida', 'traceback': 'linea 3'}}))")
