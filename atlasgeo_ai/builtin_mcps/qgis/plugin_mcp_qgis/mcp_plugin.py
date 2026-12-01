@@ -1,5 +1,6 @@
 import contextlib
 import hmac
+import importlib.util
 import json
 import os
 import secrets
@@ -89,6 +90,18 @@ def _profile_dir() -> Path:
     except Exception:  # noqa: BLE001 - atlasgeo_ai no siempre esta en el Python de QGIS
         override = os.environ.get("ATLASGEO_HOME", "").strip()
         return Path(override).expanduser() if override else Path.home() / ".atlasgeo"
+
+
+def _provider_module():
+    """atlasgeo_provider.py (grupo AtlasGeo de la Caja de herramientas), cargado por ruta como en el modo sin ventana."""
+    cached = sys.modules.get("atlasgeo_provider")
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location("atlasgeo_provider", BASE_DIR / "atlasgeo_provider.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sys.modules["atlasgeo_provider"] = module
+    return module
 
 
 def _auth_enabled() -> bool:
@@ -470,6 +483,7 @@ class QgisMCPServer(QObject):
                 "run_qgis_code": self.run_qgis_code,
                 "get_health_status": self.get_health_status,
                 "list_active_tasks": self.list_active_tasks,
+                "refresh_atlasgeo_tools": self.refresh_atlasgeo_tools,
             }
 
             handler = handlers.get(cmd_type)
@@ -1217,6 +1231,17 @@ class QgisMCPServer(QObject):
         ]
 
 
+    def refresh_atlasgeo_tools(self, **kwargs):
+        """Recarga el grupo AtlasGeo de la Caja de herramientas (tras guardar o cambiar una tool, sin reiniciar QGIS)."""
+        module = _provider_module()
+        provider = QgsApplication.processingRegistry().providerById(module.PROVIDER_ID)
+        if provider is None:
+            provider = module.register(module.tools_dir(_profile_dir()), _atlasgeo_icon())
+        else:
+            provider.refreshAlgorithms()
+        return provider.summary()
+
+
 # ---------- UI: iconos de estado y paleta de comandos ----------
 _STATE_OFF, _STATE_IDLE, _STATE_LIVE = "off", "idle", "live"
 _STATE_COLORS = {
@@ -1230,6 +1255,10 @@ _STATE_LABELS = {
     _STATE_LIVE: "Conectado",
 }
 _SHORTCUT = "Ctrl+Alt+K"  # Ctrl+K ya es el buscador (locator) de QGIS
+
+
+def _atlasgeo_icon() -> QIcon:
+    return QIcon(str(PATH_ASSETS / "icons" / "atlasgeo.svg"))
 
 
 def _state_icon(state: str, size: int = 64) -> QIcon:
@@ -1339,6 +1368,7 @@ class QgisMCPPlugin:
         self._status_timer = None
         self._shortcut = None
         self._palette = None
+        self.provider = None
 
     def _logo_icon(self):
         """Logo de AtlasGeo con insignia roja (servidor detenido)."""
@@ -1498,9 +1528,23 @@ class QgisMCPPlugin:
         self.port_spin.valueChanged.connect(lambda _v: self._refresh_status())
         self._refresh_status()
 
+        self._register_provider()
+
         if self.autostart_cb.isChecked():
             self.action.setChecked(True)
             self.toggle_server(True)
+
+    def _register_provider(self):
+        """Grupo AtlasGeo en la Caja de herramientas. Si falla, el servidor MCP sigue funcionando."""
+        try:
+            module = _provider_module()
+            self.provider = module.register(module.tools_dir(_profile_dir()), _atlasgeo_icon())
+        except Exception as exc:  # noqa: BLE001 - la Caja de herramientas es un extra del plugin
+            QgsMessageLog.logMessage(f"No se pudo registrar el grupo AtlasGeo: {exc!s}", QgisMCPServer.LOG_TAG,
+                                     MSG_WARNING)
+            return
+        for name, error in self.provider.errors.items():
+            QgsMessageLog.logMessage(f"Tool AtlasGeo omitida ({name}): {error}", QgisMCPServer.LOG_TAG, MSG_WARNING)
 
     def _save_autostart(self, checked):
         """Persist auto-start preference."""
@@ -1591,6 +1635,10 @@ class QgisMCPPlugin:
         if self.server:
             self.server.stop()
             self.server = None
+        if self.provider:
+            with contextlib.suppress(Exception):
+                _provider_module().unregister(self.provider)
+            self.provider = None
         if self.action:
             self.action.triggered.disconnect(self.toggle_server)
             self.iface.removePluginMenu(_MENU_NAME, self.action)

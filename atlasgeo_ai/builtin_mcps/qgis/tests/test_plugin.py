@@ -67,3 +67,40 @@ def test_el_plugin_serializa_fechas_en_iso_y_el_tipo_de_geometria_por_nombre():
     src = (QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
     assert "isinstance(value, (QDateTime, QDate, QTime))" in src and "Qt.DateFormat.ISODate" in src
     assert "QgsWkbTypes.geometryDisplayString" in src
+
+
+def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, monkeypatch):
+    plugin = _plugin(monkeypatch)
+    calls = []
+
+    class Provider:
+        def refreshAlgorithms(self):
+            calls.append("refresh")
+
+        def summary(self):
+            return {"algorithms": ["atlasgeo:area_poligonos"], "errors": {}}
+
+    class Module:
+        PROVIDER_ID = "atlasgeo"
+
+        @staticmethod
+        def tools_dir(profile):
+            return profile / "tools" / "qgis"
+
+        @staticmethod
+        def register(folder, icon=None):
+            calls.append(("register", folder))
+            return Provider()
+
+    monkeypatch.setattr(plugin, "_provider_module", lambda: Module)
+    registry = plugin.QgsApplication.processingRegistry.return_value
+    srv = plugin.QgisMCPServer(port=1)
+
+    registry.providerById.return_value = None                       # aun no registrado: se registra
+    out = srv.execute_command({"type": "refresh_atlasgeo_tools", "params": {}})
+    assert out == {"status": "success", "result": {"algorithms": ["atlasgeo:area_poligonos"], "errors": {}}}
+    assert calls == [("register", perfil / "tools" / "qgis")]
+
+    registry.providerById.return_value = Provider()                 # ya registrado: solo se recarga
+    srv.execute_command({"type": "refresh_atlasgeo_tools", "params": {}})
+    assert calls[-1] == "refresh"

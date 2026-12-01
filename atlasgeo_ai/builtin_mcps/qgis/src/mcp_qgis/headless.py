@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
+from src.setting.config import QGIS_TOOLS_PATH
 from src.setting.logger import get_logger
 
 logger = get_logger("QgisMCPServer")
@@ -27,7 +28,9 @@ logger = get_logger("QgisMCPServer")
 # (modelos, guardas de run_processing) tambien van por el.
 CODE_COMMAND = "run_qgis_code"
 # Comandos que funcionan sin la ventana (procesar).
-COMMANDS = frozenset({"search_geoprocessing_tools", "get_algorithm_details", "run_processing", CODE_COMMAND})
+COMMANDS = frozenset({"search_geoprocessing_tools", "get_algorithm_details", "run_processing", CODE_COMMAND,
+                      "refresh_atlasgeo_tools"})
+TOOLS_ENV = "ATLASGEO_QGIS_TOOLS_DIR"   # carpeta del grupo AtlasGeo que lee headless_worker.py
 MODES = ("auto", "live", "headless")
 MARKER = "@@ATLASGEO_QGIS@@"            # el mismo que escribe headless_worker.py
 MODE_TAG = "headless"                   # `mode` de las respuestas sin ventana (headless_worker.py lo pone)
@@ -86,7 +89,7 @@ async def run(command: str, params: dict | None, timeout: float) -> Any:
     argv = ["cmd", "/c", launcher, str(_WORKER)] if launcher.lower().endswith(".bat") else [launcher, str(_WORKER)]
     proc = await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        env={**os.environ, TOOLS_ENV: str(QGIS_TOOLS_PATH)}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         stdout, _ = await asyncio.wait_for(proc.communicate(job), timeout=timeout)
     except asyncio.TimeoutError:
