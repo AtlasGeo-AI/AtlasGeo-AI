@@ -22,6 +22,9 @@ SERVER = "arcgispro"
 TOOLBOX_NAME = "AtlasGeo-AI.pyt"
 TOOLBOX_SOURCE = Path(__file__).resolve().parent / TOOLBOX_NAME
 TEMPLATE_FILE = Path(__file__).resolve().parent / "templates" / "atlasgeo_tool.py"
+LIVE_RUN_FILE = Path(__file__).resolve().parent / "templates" / "run_tool_live.py"   # ejecuta una tool dentro de Pro
+REFRESH_ACTION = "refresh_atlasgeo_toolbox"    # accion del add-in: anade o recarga la caja en el proyecto abierto
+REFRESH_MIN_BRIDGE = "1.9.0"                   # primera version del add-in con esa accion
 TEMPLATE_TOOL = "atlasgeo_tool_template_arcgis"
 CARD_SUFFIX = ".json"
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
@@ -69,6 +72,11 @@ def name_problem(name: str, code: str) -> str | None:
 def template() -> str:
     """Plantilla comentada de una tool de la caja AtlasGeo-AI."""
     return TEMPLATE_FILE.read_text(encoding="utf-8")
+
+
+def live_run_code() -> str:
+    """Fragmento fijo que ejecuta una tool de la caja dentro de la sesion abierta de Pro (con ARGS)."""
+    return LIVE_RUN_FILE.read_text(encoding="utf-8")
 
 
 def _card(name: str, report: dict) -> dict:

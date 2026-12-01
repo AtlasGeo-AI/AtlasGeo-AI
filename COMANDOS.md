@@ -428,9 +428,15 @@ onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta 
 ### Tools del toolbox AtlasGeo-AI (`tools`)
 
 Cuando un proceso se va a repetir, el LLM lo guarda como **tool con parámetros** en la caja de herramientas de su
-programa, dentro del grupo **AtlasGeo-AI** (en QGIS: *Caja de herramientas de Processing → AtlasGeo-AI*). Se ejecuta como
-cualquier algoritmo nativo (`run_processing('atlasgeoai:<nombre>', {...})`) y AtlasGeo la revisa antes de programar
-algo nuevo. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha `<nombre>.json` (descripción,
+programa, dentro del grupo **AtlasGeo-AI**, y AtlasGeo la revisa antes de programar algo nuevo:
+
+| Programa | Dónde la ves | Cómo se ejecuta |
+|---|---|---|
+| QGIS | *Caja de herramientas de Processing → AtlasGeo-AI* | `run_processing('atlasgeoai:<nombre>', {...})` |
+| ArcGIS Pro | *Catálogo → Cajas de herramientas → AtlasGeo-AI.pyt* (el add-in la añade a cada proyecto que abres) | `run_arcpy_tool(toolbox='atlasgeoai', tool_name='<nombre>', params={...})` |
+
+Con el programa abierto la tool corre dentro de él y su resultado aparece en el mapa; con el programa cerrado corre
+sin ventana. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha `<nombre>.json` (descripción,
 parámetros y cómo ejecutarla); en el cerebro queda la ficha, no el código. Las tools de un paso van aquí; los
 modelos y flujos de varios pasos, a **Workflows**.
 

@@ -76,7 +76,10 @@ mcp = FastMCP(
         "tables via add_map_surround, and free text via add_layout_text) or closing the open session use "
         "zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout, "
         "add_map_surround, add_layout_text, add_map_grid and close_arcgis_pro -- these touch arcpy.mp of "
-        "the LIVE session and require the AtlasGeo AI Bridge add-in active (see arcgis_bridge_status)."
+        "the LIVE session and require the AtlasGeo AI Bridge add-in active (see arcgis_bridge_status). "
+        "Reusable tools saved by AtlasGeo live in the AtlasGeo-AI toolbox: run them with "
+        "run_arcpy_tool(toolbox='atlasgeoai', tool_name=...) (inside the open Pro session if there is one, otherwise "
+        "without a window)."
     ),
 )
 
@@ -318,11 +321,27 @@ async def run_arcpy_tool(
 
 
 async def _run_atlasgeo_tool(tool_name: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
-    """Tool de la caja AtlasGeo-AI (``run_arcpy_tool(toolbox='atlasgeoai')``): se ejecuta en el worker de arcpy con
-    la caja instalada en el perfil (las rutas de ``params`` ya pasaron por PathGuard)."""
+    """Tool de la caja AtlasGeo-AI (``run_arcpy_tool(toolbox='atlasgeoai')``; las rutas de ``params`` ya pasaron por
+    PathGuard). Con ArcGIS Pro abierto y el puente activo corre DENTRO de la sesion (sus salidas se anaden al mapa
+    activo); si no, en el worker de arcpy sin ventana."""
     job = {"toolbox": str(atlasgeo_tools.ensure_toolbox()), "tool": tool_name, "alias": atlasgeo_tools.ALIAS,
            "params": params}
-    return await _call_worker("curated:run_toolbox_tool", job, timeout)
+    beat = live_bridge.heartbeat()
+    if beat is not None and not live_bridge.is_outdated(beat.get("bridge_version"), RUN_CODE_MIN_BRIDGE):
+        return await _run_code_live(atlasgeo_tools.live_run_code(), job, beat["pid"], timeout)
+    outcome = await _call_worker("curated:run_toolbox_tool", job, timeout)
+    return {**outcome, "mode": "headless"}
+
+
+async def _refresh_live_toolbox(timeout: float = 60.0) -> dict[str, Any] | None:
+    """Pide a la sesion abierta de Pro que anada o recargue la caja AtlasGeo-AI (tras guardar una tool). None si no hay
+    Pro abierto; un aviso si su puente es anterior a la accion."""
+    beat = live_bridge.heartbeat()
+    if beat is None:
+        return None
+    if live_bridge.is_outdated(beat.get("bridge_version"), atlasgeo_tools.REFRESH_MIN_BRIDGE):
+        return {"status": "skipped", "message": "El puente de ArcGIS Pro no recarga la caja AtlasGeo-AI: " + _INSTALL_HINT}
+    return await _run_live_action(atlasgeo_tools.REFRESH_ACTION, {}, beat["pid"], timeout)
 
 
 def _registered_workflow(path: str) -> bool:
@@ -1250,8 +1269,13 @@ async def save_atlasgeo_tool_arcgis(code: str, tool_name: str, test_parameters: 
     if internal_call.check(code, reason) != internal_call.SIGNED:
         return {"saved": False, "error": "Usa validate_script(server='arcgispro', save=true, test_parameters=...): el "
                                          "gateway revisa el codigo antes de guardarlo como tool."}
-    return await atlasgeo_tools.save(tool_name, code, dict(test_parameters or {}), _call_worker,
-                                     overwrite=bool(overwrite))
+    out = await atlasgeo_tools.save(tool_name, code, dict(test_parameters or {}), _call_worker,
+                                    overwrite=bool(overwrite))
+    if out.get("saved"):
+        refreshed = await _refresh_live_toolbox()
+        if refreshed is not None:
+            out["arcgis_pro"] = refreshed
+    return out
 
 
 # ---------------------------------------------------------------------------

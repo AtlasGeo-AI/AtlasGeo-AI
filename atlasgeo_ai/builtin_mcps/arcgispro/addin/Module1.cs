@@ -24,6 +24,7 @@ using ArcGIS.Desktop.Core.Geoprocessing;
 using ArcGIS.Desktop.Framework;
 using ArcGIS.Desktop.Framework.Contracts;
 using ArcGIS.Desktop.Framework.Threading.Tasks;
+using ArcGIS.Desktop.GeoProcessing;
 using ArcGIS.Desktop.Layouts;
 using ArcGIS.Desktop.Mapping;
 
@@ -159,8 +160,14 @@ namespace AtlasBridge
             // dialogo modal) AtlasGeo sigue viendo que el puente esta vivo. Solo lee estado cacheado, nunca la API de Pro.
             _projectPath = null;
             try { _projectPath = Project.Current?.Path; } catch { /* aun no hay proyecto */ }
-            ProjectOpenedEvent.Subscribe(args => { _projectPath = args?.Project?.Path; });
+            ProjectOpenedEvent.Subscribe(args =>
+            {
+                _projectPath = args?.Project?.Path;
+                _ = AddAtlasToolboxAsync(false);    // caja AtlasGeo-AI del perfil en cada proyecto que se abre
+            });
             ProjectClosedEvent.Subscribe(_ => { _projectPath = null; });
+            if (_projectPath != null)
+                _ = AddAtlasToolboxAsync(false);
             _beatTimer = new Timer(_ => Heartbeat(), null, 0, 1500);
             _timer = new Timer(_ => { var _t = TickAsync(); }, null, 2000, 1500);
             Log("puente iniciado en " + _dir);
@@ -363,6 +370,7 @@ namespace AtlasBridge
                     case "add_layout_text": await HandleAddLayoutTextAsync(req, result); break;
                     case "add_map_grid": await HandleAddMapGridAsync(req, result); break;
                     case "run_code": await HandleRunCodeAsync(req, result); break;
+                    case "refresh_atlasgeo_toolbox": await HandleRefreshAtlasToolboxAsync(result); break;
                     case "close_pro": await HandleCloseProAsync(req, result); return;   // ya escribio y cierra Pro
                     default: throw new InvalidOperationException("Accion desconocida: " + result.Action);
                 }
@@ -1005,6 +1013,54 @@ namespace AtlasBridge
                 throw new InvalidOperationException("El codigo fallo en ArcGIS Pro: " + messages);
             result.Ok = true;
             result.Message = messages;
+        }
+
+        // -----------------------------------------------------------------
+        // Caja AtlasGeo-AI: AtlasGeo la deja en <perfil>/tools/arcgispro/ con las tools que guarda. Se anade a cada
+        // proyecto que se abre (Catalogo > Cajas de herramientas) y, tras guardar una tool, se quita y se vuelve a
+        // anadir para que Pro relea sus herramientas. Sin la caja (aun no hay tools) no se hace nada.
+        // -----------------------------------------------------------------
+
+        private const string AtlasToolboxName = "AtlasGeo-AI.pyt";
+
+        private static string AtlasToolboxPath() =>
+            Path.Combine(ResolveAtlasHome(), "tools", "arcgispro", AtlasToolboxName);
+
+        private async Task<bool> AddAtlasToolboxAsync(bool reload)
+        {
+            var path = AtlasToolboxPath();
+            if (!File.Exists(path))
+                return false;
+            try
+            {
+                return await QueuedTask.Run(() =>
+                {
+                    var project = Project.Current;
+                    if (project == null)
+                        return false;
+                    var existing = project.GetItems<GeoprocessingProjectItem>().FirstOrDefault(i =>
+                        string.Equals(Path.GetFullPath(i.Path), path, StringComparison.OrdinalIgnoreCase));
+                    if (existing != null && !reload)
+                        return false;
+                    if (existing != null)
+                        project.RemoveItem(existing);
+                    return ItemFactory.Instance.Create(path) is IProjectItem item && project.AddItem(item);
+                });
+            }
+            catch (Exception ex)
+            {
+                Log("no se pudo anadir la caja AtlasGeo-AI: " + ex.Message);
+                return false;
+            }
+        }
+
+        private async Task HandleRefreshAtlasToolboxAsync(Result result)
+        {
+            RequireProject();
+            if (!File.Exists(AtlasToolboxPath()))
+                throw new FileNotFoundException("Aun no hay caja AtlasGeo-AI: " + AtlasToolboxPath());
+            result.Ok = await AddAtlasToolboxAsync(true);
+            result.Message = result.Ok ? "Caja AtlasGeo-AI recargada en el proyecto." : "No se pudo recargar la caja AtlasGeo-AI.";
         }
 
         // -----------------------------------------------------------------

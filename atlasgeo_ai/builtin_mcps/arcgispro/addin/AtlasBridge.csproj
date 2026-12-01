@@ -6,7 +6,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>AtlasBridge</AssemblyName>
     <!-- Debe coincidir con bridge_version de variants.json y con AddInInfo version de Config.daml. -->
-    <Version>1.8.0</Version>
+    <Version>1.9.0</Version>
     <RootNamespace>AtlasBridge</RootNamespace>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -24,5 +24,6 @@
     <Reference Include="ArcGIS.Desktop.Catalog"><HintPath>$(ArcGISPro)\bin\Extensions\Catalog\ArcGIS.Desktop.Catalog.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ArcGIS.Desktop.Mapping"><HintPath>$(ArcGISPro)\bin\Extensions\Mapping\ArcGIS.Desktop.Mapping.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="ArcGIS.Desktop.Layouts"><HintPath>$(ArcGISPro)\bin\Extensions\Layout\ArcGIS.Desktop.Layouts.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="ArcGIS.Desktop.GeoProcessing"><HintPath>$(ArcGISPro)\bin\Extensions\GeoProcessing\ArcGIS.Desktop.GeoProcessing.dll</HintPath><Private>False</Private></Reference>
   </ItemGroup>
 </Project>

@@ -11,13 +11,19 @@ import runpy
 import pytest
 
 from arcgis_mcp import atlasgeo_tools as T
-from arcgis_mcp import server
+from arcgis_mcp import live_bridge, server
 
 CODE = T.template().replace("nombre_de_la_tool", "copia_conteo")
 REPORT = {"status": "ok", "name": "copia_conteo", "display_name": "Copia", "description": "Copia y cuenta",
           "parameters": [{"name": "in_features", "type": "Feature Layer", "optional": False, "direction": "Input"}],
           "outputs": [{"name": "out_features", "type": "Feature Class", "optional": False, "direction": "Output"}],
           "result": {"output_0": "memory\\atlasgeoai_out_features"}, "messages": "Entidades copiadas: 25"}
+
+
+@pytest.fixture(autouse=True)
+def _sin_pro_abierto(monkeypatch):
+    """Por defecto no hay ArcGIS Pro abierto (los latidos reales del perfil no deben decidir el modo)."""
+    monkeypatch.setattr(live_bridge, "heartbeat", lambda pid=None: None)
 
 
 @pytest.fixture()
@@ -94,8 +100,57 @@ def test_run_arcpy_tool_ejecuta_la_tool_de_la_caja(perfil, tmp_path, monkeypatch
     monkeypatch.setattr(server, "_call_worker", _worker(calls, {"status": "ok", "result": {"tool": "copia_conteo"}}))
     out = asyncio.run(server.run_arcpy_tool("atlasgeoai", "copia_conteo", {"in_features": str(tmp_path / "d.gpkg")}))
     action, job = calls[0]
-    assert out["status"] == "ok" and action == "curated:run_toolbox_tool"
+    assert out["status"] == "ok" and out["mode"] == "headless" and action == "curated:run_toolbox_tool"
     assert job["alias"] == "atlasgeoai" and job["toolbox"].endswith("AtlasGeo-AI.pyt") and (perfil / "AtlasGeo-AI.pyt").is_file()
     rejected = asyncio.run(server.run_arcpy_tool("atlasgeoai", "copia_conteo", {"in_features": "C:/fuera/d.gpkg"}))
     assert rejected["error_type"] == "PathAccessError" and len(calls) == 1      # misma guarda de rutas
     server._path_guard_singleton = None
+
+
+def _pro_abierto(monkeypatch, version):
+    monkeypatch.setattr(live_bridge, "heartbeat", lambda pid=None: {"pid": 77, "bridge_version": version})
+
+
+def test_con_pro_abierto_la_tool_corre_dentro_de_la_sesion(perfil, tmp_path, monkeypatch):
+    monkeypatch.setenv("ARCGIS_MCP_ALLOWED_ROOTS", str(tmp_path))
+    server._path_guard_singleton = None
+    live = []
+
+    async def run_code_live(code, args, pid, timeout):
+        live.append((code, args, pid))
+        return {"status": "ok", "mode": "live", "result": {"added_to_map": ["memory\copia"]}}
+
+    monkeypatch.setattr(server, "_run_code_live", run_code_live)
+    monkeypatch.setattr(server, "_call_worker", _worker([], {"status": "ok"}))
+    _pro_abierto(monkeypatch, "1.9.0")
+    out = asyncio.run(server.run_arcpy_tool("atlasgeoai", "copia_conteo", {"in_features": str(tmp_path / "d.gpkg")}))
+    code, args, pid = live[0]
+    assert out["mode"] == "live" and pid == 77 and code == T.live_run_code()
+    assert args["tool"] == "copia_conteo" and args["alias"] == "atlasgeoai" and args["toolbox"].endswith(T.TOOLBOX_NAME)
+    _pro_abierto(monkeypatch, "1.7.0")                          # puente sin run_code: sin ventana
+    out = asyncio.run(server.run_arcpy_tool("atlasgeoai", "copia_conteo", {"in_features": str(tmp_path / "d.gpkg")}))
+    assert out["mode"] == "headless" and len(live) == 1
+    server._path_guard_singleton = None
+
+
+def test_al_guardar_se_recarga_la_caja_en_pro_si_esta_abierto(perfil, monkeypatch):
+    from atlasgeo_ai.tools import internal_call
+
+    monkeypatch.setenv(internal_call.KEY_ENV, "clave")
+    signed = internal_call.sign(CODE, "validate_script guarda una tool")
+    actions = []
+
+    async def live_action(action, payload, pid, timeout):
+        actions.append((action, pid))
+        return {"status": "ok", "result": {"ok": True}}
+
+    monkeypatch.setattr(server, "_run_live_action", live_action)
+    monkeypatch.setattr(server, "_call_worker", _worker([], {"status": "ok", "result": REPORT}))
+    out = asyncio.run(server.save_atlasgeo_tool_arcgis(CODE, "copia_conteo", {}, reason=signed))
+    assert out["saved"] is True and "arcgis_pro" not in out and actions == []          # Pro cerrado
+    _pro_abierto(monkeypatch, "1.9.0")
+    out = asyncio.run(server.save_atlasgeo_tool_arcgis(CODE, "copia_conteo", {}, overwrite=True, reason=signed))
+    assert actions == [("refresh_atlasgeo_toolbox", 77)] and out["arcgis_pro"]["status"] == "ok"
+    _pro_abierto(monkeypatch, "1.8.0")                                                 # puente anterior
+    out = asyncio.run(server.save_atlasgeo_tool_arcgis(CODE, "copia_conteo", {}, overwrite=True, reason=signed))
+    assert out["arcgis_pro"]["status"] == "skipped" and len(actions) == 1
