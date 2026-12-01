@@ -2,14 +2,14 @@
 #
 # Reglas para que se pueda guardar y reutilizar:
 # * UNA sola clase QgsProcessingAlgorithm por archivo; name() devuelve el nombre de la tool (minusculas, numeros y
-#   '_'), el mismo que se pasa como script_id a validate_script. Su id sera AtlasGeo-AI:<nombre>.
+#   '_'), el mismo que se pasa como script_id a validate_script. Su id sera atlasgeoai:<nombre>.
 # * Todo lo que cambia entre usos es un parametro en initAlgorithm (capas, campos, distancias, rutas de salida):
 #   nada de rutas, fechas ni ids de capas escritos en el codigo.
 # * Las salidas son parametros de destino (FeatureSink, RasterDestination, FileDestination...): asi run_processing
 #   las escribe donde se le pida y las carga en el mapa.
 # * Informa el avance con feedback y respeta feedback.isCanceled() en los bucles.
 # * Guardar: validate_script(server='qgis', script_id='<nombre>', script=<codigo>, save=true,
-#   test_parameters={...}). Reutilizar: run_processing(algorithm='AtlasGeo-AI:<nombre>', parameter={...}).
+#   test_parameters={...}). Reutilizar: run_processing(algorithm='atlasgeoai:<nombre>', parameter={...}).
 from qgis.core import (
     QgsFeatureSink,
     QgsProcessing,

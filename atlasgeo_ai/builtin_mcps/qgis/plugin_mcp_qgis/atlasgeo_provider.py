@@ -2,7 +2,7 @@
 
 Carga como algoritmos de Processing las tools guardadas en ``<perfil AtlasGeo>/tools/qgis/``: un archivo ``.py``
 por tool con UNA clase ``QgsProcessingAlgorithm`` cuyo ``name()`` es el nombre del archivo, asi el id de la tool
-es estable (``AtlasGeo-AI:<archivo>``) y se ejecuta con ``run_processing`` como cualquier algoritmo nativo.
+es estable (``atlasgeoai:<archivo>``) y se ejecuta con ``run_processing`` como cualquier algoritmo nativo.
 
 Lo usan el plugin (QGIS abierto) y ``headless_worker.py`` (QGIS sin ventana), cargandolo por su ruta: una sola
 fuente. Solo depende de PyQGIS y de la libreria estandar. Un archivo roto no tumba el grupo: se salta y queda en
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from qgis.core import QgsApplication, QgsProcessingAlgorithm, QgsProcessingProvider
 
-PROVIDER_ID = "AtlasGeo-AI"
+PROVIDER_ID = "atlasgeoai"
 PROVIDER_NAME = "AtlasGeo-AI"
 TOOLS_SUBDIR = ("tools", "qgis")
 

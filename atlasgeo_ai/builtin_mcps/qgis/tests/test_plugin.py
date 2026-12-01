@@ -78,10 +78,10 @@ def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, mon
             calls.append("refresh")
 
         def summary(self):
-            return {"algorithms": ["AtlasGeo-AI:area_poligonos"], "errors": {}}
+            return {"algorithms": ["atlasgeoai:area_poligonos"], "errors": {}}
 
     class Module:
-        PROVIDER_ID = "AtlasGeo-AI"
+        PROVIDER_ID = "atlasgeoai"
 
         @staticmethod
         def tools_dir(profile):
@@ -98,7 +98,7 @@ def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, mon
 
     registry.providerById.return_value = None                       # aun no registrado: se registra
     out = srv.execute_command({"type": "refresh_atlasgeo_tools", "params": {}})
-    assert out == {"status": "success", "result": {"algorithms": ["AtlasGeo-AI:area_poligonos"], "errors": {}}}
+    assert out == {"status": "success", "result": {"algorithms": ["atlasgeoai:area_poligonos"], "errors": {}}}
     assert calls == [("register", perfil / "tools" / "qgis")]
 
     registry.providerById.return_value = Provider()                 # ya registrado: solo se recarga

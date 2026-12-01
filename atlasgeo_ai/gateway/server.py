@@ -60,7 +60,7 @@ INSTRUCTIONS = (
     "2) REUTILIZA ANTES DE PROGRAMAR (el gateway lo exige para run_qgis_code, run_arcpy_code, run_idl_code y validate_script): "
     "find_tool_for_task -> list_skills/read_skill (empieza por gis-metodo-de-trabajo-geoespacial) -> "
     "list_generated_scripts(query) (primero las tools del toolbox AtlasGeo-AI: se ejecutan con su run_with, p. ej. "
-    "run_processing('AtlasGeo-AI:...')) y run_generated_script(script_id) sin reenviar código -> catálogo nativo del "
+    "run_processing('atlasgeoai:...')) y run_generated_script(script_id) sin reenviar código -> catálogo nativo del "
     "software (search_geoprocessing_tools, search_envi_tasks, search_arcpy_tools, list_tables). Programar es el "
     "último recurso. Si el dato vive en un servidor (SpatiaLite/GeoPackage, PostGIS, Supabase...), resuélvelo con "
     "SUS tools propias antes de ir a otro MCP (QGIS, ArcGIS) o de escribir código/archivos intermedios; si a esas "

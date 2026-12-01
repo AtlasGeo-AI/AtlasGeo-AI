@@ -37,7 +37,7 @@ def tools(tmp_path, monkeypatch):
 
     async def send(command, params=None):
         state["sent"].append(command)
-        return {"algorithms": ["AtlasGeo-AI:area_poligonos"], "errors": {}}
+        return {"algorithms": ["atlasgeoai:area_poligonos"], "errors": {}}
 
     monkeypatch.setattr(Q.snippet_runner, "run_snippet", fake_snippet)
     monkeypatch.setattr(Q.connection, "plugin_listening", listening)
@@ -54,7 +54,7 @@ def test_nombre_y_codigo_de_una_tool():
 
 def test_instala_la_tool_con_su_ficha_solo_si_funciona(tools):
     out = run(Q.atlasgeo_tools.save("area_poligonos", CODE, {"INPUT": "C:/datos/p.gpkg"}))
-    assert out["saved"] is True and out["tool_id"] == "AtlasGeo-AI:area_poligonos" and "toolbox" not in out
+    assert out["saved"] is True and out["tool_id"] == "atlasgeoai:area_poligonos" and "toolbox" not in out
     card = json.loads((tools["folder"] / "area_poligonos.json").read_text(encoding="utf-8"))
     assert card["run_tool"] == "run_processing" and card["parameters"] == REPORT["parameters"]
     assert "'parameters': {'INPUT': 'C:/datos/p.gpkg'}" in tools["snippets"][0]   # se valido con los de prueba
@@ -66,7 +66,7 @@ def test_instala_la_tool_con_su_ficha_solo_si_funciona(tools):
     tools["listening"] = True                                   # QGIS abierto: el grupo se recarga
     replaced = run(Q.atlasgeo_tools.save("area_poligonos", CODE + "# v2\n", {}, overwrite=True))
     assert replaced["replaced_version"] and tools["sent"] == ["refresh_atlasgeo_tools"]
-    assert replaced["toolbox"]["algorithms"] == ["AtlasGeo-AI:area_poligonos"]
+    assert replaced["toolbox"]["algorithms"] == ["atlasgeoai:area_poligonos"]
 
 
 def test_una_tool_que_falla_no_se_instala(tools):
@@ -107,7 +107,7 @@ def test_una_tool_que_la_ventana_no_conoce_se_recarga_y_reintenta(monkeypatch):
 
     monkeypatch.setattr(Q.connection, "send", send)
     monkeypatch.setattr(Q.connection, "plugin_listening", listening)
-    assert run(Q.atlasgeo_tools.run("AtlasGeo-AI:area_poligonos", {})) == {"OUTPUT": "capa"}
+    assert run(Q.atlasgeo_tools.run("atlasgeoai:area_poligonos", {})) == {"OUTPUT": "capa"}
     assert [c for c, _ in sent] == ["run_processing", "refresh_atlasgeo_tools", "run_processing"]
 
     sent.clear()                                                    # un algoritmo nativo no se reintenta

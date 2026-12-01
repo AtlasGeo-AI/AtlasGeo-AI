@@ -608,7 +608,7 @@ async def atlasgeo_tool_template() -> dict:
     QgsProcessingAlgorithm con sus reglas). Usala para convertir un proceso que se va a repetir en tool:
     escribela con esta estructura y guardala con validate_script(server='qgis', save=true, test_parameters=...)."""
     return {"template": atlasgeo_tools.template(), "save_with": "validate_script(server='qgis', script_id=<name()>, "
-            "script=<codigo>, save=true, test_parameters={...})", "run_with": "run_processing('AtlasGeo-AI:<name()>', {...})"}
+            "script=<codigo>, save=true, test_parameters={...})", "run_with": "run_processing('atlasgeoai:<name()>', {...})"}
 
 
 @mcp.tool()

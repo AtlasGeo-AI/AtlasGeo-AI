@@ -93,9 +93,9 @@ _TOOL_CODE = "class Area(QgsProcessingAlgorithm):\n    def name(self):\n        
 def test_validate_qgis_tool_se_guarda_en_el_toolbox_y_en_el_cerebro(scripts_dir):
     import json as _json
 
-    card = {"tool_id": "AtlasGeo-AI:area_poligonos", "name": "area_poligonos", "description": "Area en ha",
+    card = {"tool_id": "atlasgeoai:area_poligonos", "name": "area_poligonos", "description": "Area en ha",
             "parameters": [{"name": "INPUT"}], "outputs": [{"name": "OUTPUT"}],
-            "run_with": "run_processing(algorithm='AtlasGeo-AI:area_poligonos', parameter={...})"}
+            "run_with": "run_processing(algorithm='atlasgeoai:area_poligonos', parameter={...})"}
     saved = {"saved": True, "tool_id": card["tool_id"], "path": "C:/perfil/tools/qgis/area_poligonos.py", "card": card}
     router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=_json.dumps(saved))]))
     brain = []
@@ -111,8 +111,8 @@ def test_validate_qgis_tool_se_guarda_en_el_toolbox_y_en_el_cerebro(scripts_dir)
     name, call = router.calls[0]
     assert name == "save_atlasgeo_tool" and call["test_parameters"] == {"INPUT": "C:/datos/p.gpkg"}
     assert call["reason"].startswith("gateway:")
-    assert res["isError"] is False and "run_processing(algorithm='AtlasGeo-AI:area_poligonos'" in res["content"][0]["text"]
-    assert brain[0]["tool_id"] == "AtlasGeo-AI:area_poligonos" and brain[0]["inputs"] == "INPUT"
+    assert res["isError"] is False and "run_processing(algorithm='atlasgeoai:area_poligonos'" in res["content"][0]["text"]
+    assert brain[0]["tool_id"] == "atlasgeoai:area_poligonos" and brain[0]["inputs"] == "INPUT"
     assert "code" not in brain[0]                                   # el codigo vive en el toolbox, no en el cerebro
     assert not list(Path(scripts_dir).rglob("*.py"))                # nada en generated_scripts
 

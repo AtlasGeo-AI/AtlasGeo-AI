@@ -12,7 +12,7 @@ propios antes). Responde con el mismo formato que el plugin (``mcp_plugin.py``),
 * ``run_qgis_code``: PyQGIS sobre archivos (sin ``iface`` ni lienzo); los fragmentos fijos del servidor (modelos,
   CRS, tamano de recorte) tambien llegan por aqui.
 * ``refresh_atlasgeo_tools``: tools del grupo AtlasGeo-AI cargadas y archivos con error. El grupo se registra al
-  arrancar (carpeta en ``ATLASGEO_QGIS_TOOLS_DIR``), asi ``run_processing('AtlasGeo-AI:...')`` tambien funciona aqui.
+  arrancar (carpeta en ``ATLASGEO_QGIS_TOOLS_DIR``), asi ``run_processing('atlasgeoai:...')`` tambien funciona aqui.
 
 Solo usa la libreria estandar y PyQGIS: el Python de QGIS no tiene los paquetes del servidor MCP.
 """

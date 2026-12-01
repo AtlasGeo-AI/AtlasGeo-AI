@@ -429,7 +429,7 @@ onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta 
 
 Cuando un proceso se va a repetir, el LLM lo guarda como **tool con parámetros** en la caja de herramientas de su
 programa, dentro del grupo **AtlasGeo-AI** (en QGIS: *Caja de herramientas de Processing → AtlasGeo-AI*). Se ejecuta como
-cualquier algoritmo nativo (`run_processing('AtlasGeo-AI:<nombre>', {...})`) y AtlasGeo la revisa antes de programar
+cualquier algoritmo nativo (`run_processing('atlasgeoai:<nombre>', {...})`) y AtlasGeo la revisa antes de programar
 algo nuevo. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha `<nombre>.json` (descripción,
 parámetros y cómo ejecutarla); en el cerebro queda la ficha, no el código. Las tools de un paso van aquí; los
 modelos y flujos de varios pasos, a **Workflows**.

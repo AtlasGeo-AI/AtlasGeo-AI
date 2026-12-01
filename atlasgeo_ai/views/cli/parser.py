@@ -327,10 +327,10 @@ def build_parser() -> argparse.ArgumentParser:
     tl_list = tl_sub.add_parser("list", help="Tools instaladas (de todos los programas o de uno)")
     tl_list.add_argument("--server", default=None, help="Solo las de un programa (p. ej. qgis)")
     tl_show = tl_sub.add_parser("show", help="Ficha de una tool: que hace, parametros y como ejecutarla")
-    tl_show.add_argument("nombre", help="Nombre (area_poligonos) o id (AtlasGeo-AI:area_poligonos)")
+    tl_show.add_argument("nombre", help="Nombre (area_poligonos) o id (atlasgeoai:area_poligonos)")
     tl_show.add_argument("--server", default=None, help="Programa, si dos tienen una tool con el mismo nombre")
     tl_rm = tl_sub.add_parser("remove", help="Quita una tool del toolbox (su codigo queda archivado en _versions/)")
-    tl_rm.add_argument("nombre", help="Nombre (area_poligonos) o id (AtlasGeo-AI:area_poligonos)")
+    tl_rm.add_argument("nombre", help="Nombre (area_poligonos) o id (atlasgeoai:area_poligonos)")
     tl_rm.add_argument("--server", default=None, help="Programa, si dos tienen una tool con el mismo nombre")
     tl_rm.add_argument("--yes", action="store_true", help="No pedir confirmacion")
 

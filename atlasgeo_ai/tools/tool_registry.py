@@ -55,7 +55,7 @@ def iter_tools(server: str | None = None) -> list[dict[str, Any]]:
 
 
 def find(name_or_id: str, server: str | None = None) -> dict[str, Any] | None:
-    """La tool por su nombre (`area_poligonos`) o su id de ejecucion (`AtlasGeo-AI:area_poligonos`)."""
+    """La tool por su nombre (`area_poligonos`) o su id de ejecucion (`atlasgeoai:area_poligonos`)."""
     return next((c for c in iter_tools(server) if name_or_id in (c.get("name"), c.get("tool_id"))), None)
 
 

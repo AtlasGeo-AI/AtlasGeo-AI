@@ -15,7 +15,7 @@ from pathlib import Path
 from src.mcp_qgis import connection, snippet_runner
 from src.setting.config import QGIS_TOOLS_PATH
 
-PROVIDER_ID = "AtlasGeo-AI"
+PROVIDER_ID = "atlasgeoai"
 CARD_SUFFIX = ".json"
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 REFRESH_COMMAND = "refresh_atlasgeo_tools"

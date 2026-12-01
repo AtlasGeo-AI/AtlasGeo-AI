@@ -63,7 +63,7 @@ VALIDATE_SCRIPT_SCHEMA = {
                 "Guarda lo que funciono para reutilizarlo. server='qgis': SOLO una tool del grupo AtlasGeo-AI (una clase "
                 "QgsProcessingAlgorithm cuyo name() es `script_id`; plantilla: atlasgeo_tool_template): se "
                 "ejecuta con `test_parameters`, se instala en la Caja de herramientas y se reutiliza con "
-                "run_processing('AtlasGeo-AI:<script_id>'); el PyQGIS suelto no se guarda. Otros servidores: si "
+                "run_processing('atlasgeoai:<script_id>'); el PyQGIS suelto no se guarda. Otros servidores: si "
                 "exit_code == 0 persiste el script en generated_scripts/<server>/ (solo PROCESAMIENTO reutilizable)."
             ),
         },

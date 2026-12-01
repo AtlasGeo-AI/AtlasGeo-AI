@@ -2046,7 +2046,7 @@ def build_local_tools(
                 name="list_generated_scripts",
                 description=(
                     "Catálogo de lo ya guardado (check-first): primero las tools del toolbox AtlasGeo-AI "
-                    "(`toolbox_atlasgeo`: se ejecutan con su `run_with`, p. ej. run_processing('AtlasGeo-AI:...')) "
+                    "(`toolbox_atlasgeo`: se ejecutan con su `run_with`, p. ej. run_processing('atlasgeoai:...')) "
                     "y luego los scripts persistidos, con su descripción y entradas. Pasa query='palabras clave' "
                     "para filtrar por tarea ANTES de escribir código nuevo; reutilizar es más barato que "
                     "reprogramar. Los gee_* son plantillas de referencia (reference_only): se ejecutan con las "
