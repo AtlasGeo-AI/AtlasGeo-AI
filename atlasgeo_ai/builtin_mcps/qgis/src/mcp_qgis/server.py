@@ -21,7 +21,7 @@ Modulos de apoyo
 * ``snippet_runner``      fragmentos PyQGIS fijos (``snippets/``).
 * ``processing_guards``   guardas de ``run_processing`` (tamano de recorte, grados, carga de salidas, orden).
 * ``code_policy``         reglas de ``run_qgis_code`` (avisos, rechazo de lo delegable, canal interno, auditoria).
-* ``atlasgeo_tools``      tools del grupo AtlasGeo: validarlas con QGIS, instalarlas con su ficha y recargar el grupo.
+* ``atlasgeo_tools``      tools del grupo AtlasGeo-AI: validarlas con QGIS, instalarlas con su ficha y recargar el grupo.
 * ``outguard``            las salidas solo se escriben dentro de los workspaces.
 * ``skills``              skills .md: descubrimiento, lectura segura y prompts.
 """
@@ -160,7 +160,7 @@ async def qgis_run_model(model_path: str, parameters: dict = {}, load_outputs: b
 # --- Herramientas curadas (sin que el LLM tenga que programar PyQGIS) -----------------------------------------
 
 REUSABLE_CODE_LINES = 20
-TOOL_HINT = ("Si este proceso se va a repetir, conviertelo en tool del grupo AtlasGeo: una clase QgsProcessingAlgorithm "
+TOOL_HINT = ("Si este proceso se va a repetir, conviertelo en tool del grupo AtlasGeo-AI: una clase QgsProcessingAlgorithm "
              "(plantilla: atlasgeo_tool_template) validada con validate_script(server='qgis', save=true, test_parameters=...).")
 ORIENTATIONS = ("landscape", "portrait")
 SYMBOLOGY_MODES = ("single", "categorized", "graduated")
@@ -604,18 +604,18 @@ async def run_qgis_code(code: str, reason: str = "") -> dict:
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
 async def atlasgeo_tool_template() -> dict:
-    """Plantilla comentada de una tool del grupo AtlasGeo de la Caja de herramientas (una clase
+    """Plantilla comentada de una tool del grupo AtlasGeo-AI de la Caja de herramientas (una clase
     QgsProcessingAlgorithm con sus reglas). Usala para convertir un proceso que se va a repetir en tool:
     escribela con esta estructura y guardala con validate_script(server='qgis', save=true, test_parameters=...)."""
     return {"template": atlasgeo_tools.template(), "save_with": "validate_script(server='qgis', script_id=<name()>, "
-            "script=<codigo>, save=true, test_parameters={...})", "run_with": "run_processing('atlasgeo:<name()>', {...})"}
+            "script=<codigo>, save=true, test_parameters={...})", "run_with": "run_processing('AtlasGeo-AI:<name()>', {...})"}
 
 
 @mcp.tool()
 async def save_atlasgeo_tool(code: str, tool_name: str, test_parameters: dict | None = None,
                              overwrite: bool = False, reason: str = "") -> dict:
     """INTERNA del gateway: la llama validate_script(server='qgis', save=true). Valida la tool con QGIS y la instala
-    en el grupo AtlasGeo de la Caja de herramientas. Llamada directa: se rechaza."""
+    en el grupo AtlasGeo-AI de la Caja de herramientas. Llamada directa: se rechaza."""
     if not code_policy.is_internal_call(code, reason):
         return {"saved": False, "error": "Usa validate_script(server='qgis', save=true, test_parameters=...): el "
                                          "gateway revisa el codigo antes de guardarlo como tool."}

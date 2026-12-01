@@ -23,7 +23,7 @@ except ImportError:
 
 # Logs centralizados en el perfil del usuario (~/.atlasgeo/logs)
 DIR_LOG = Path(os.getenv("LOGS_PATH", str(logs_dir())))
-# Tools reutilizables de QGIS: las carga el grupo AtlasGeo de la Caja de herramientas (plugin y modo sin ventana)
+# Tools reutilizables de QGIS: las carga el grupo AtlasGeo-AI de la Caja de herramientas (plugin y modo sin ventana)
 QGIS_TOOLS_PATH = Path(os.getenv("QGIS_TOOLS_PATH", str(tools_dir("qgis"))))
 # Skills base (inmutables, dentro del paquete atlasgeo_ai/builtin_skills)
 PATH_SKILLS = os.getenv("SKILLS_PATH", str(_repo_root / "atlasgeo_ai" / "builtin_skills"))

@@ -11,8 +11,8 @@ propios antes). Responde con el mismo formato que el plugin (``mcp_plugin.py``),
   terminar cada pedido.
 * ``run_qgis_code``: PyQGIS sobre archivos (sin ``iface`` ni lienzo); los fragmentos fijos del servidor (modelos,
   CRS, tamano de recorte) tambien llegan por aqui.
-* ``refresh_atlasgeo_tools``: tools del grupo AtlasGeo cargadas y archivos con error. El grupo se registra al
-  arrancar (carpeta en ``ATLASGEO_QGIS_TOOLS_DIR``), asi ``run_processing('atlasgeo:...')`` tambien funciona aqui.
+* ``refresh_atlasgeo_tools``: tools del grupo AtlasGeo-AI cargadas y archivos con error. El grupo se registra al
+  arrancar (carpeta en ``ATLASGEO_QGIS_TOOLS_DIR``), asi ``run_processing('AtlasGeo-AI:...')`` tambien funciona aqui.
 
 Solo usa la libreria estandar y PyQGIS: el Python de QGIS no tiene los paquetes del servidor MCP.
 """
@@ -75,7 +75,7 @@ def _provider_module():
     return module
 
 
-_ATLASGEO = {"provider": None}       # grupo AtlasGeo registrado en este proceso
+_ATLASGEO = {"provider": None}       # grupo AtlasGeo-AI registrado en este proceso
 
 
 def _register_atlasgeo_tools():
@@ -89,7 +89,7 @@ def refresh_atlasgeo_tools(params):
     """Cada pedido sin ventana arranca un QGIS nuevo: el grupo ya se cargo al iniciar, solo se informa."""
     provider = _ATLASGEO["provider"]
     if provider is None:
-        return {"error": f"El grupo AtlasGeo no esta registrado (falta {TOOLS_ENV})"}
+        return {"error": f"El grupo AtlasGeo-AI no esta registrado (falta {TOOLS_ENV})"}
     return provider.summary()
 
 

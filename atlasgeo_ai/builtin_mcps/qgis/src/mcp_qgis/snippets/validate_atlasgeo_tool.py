@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: qgis_snippet_validate_atlasgeo_tool
-# DESCRIPTION: Valida una tool del grupo AtlasGeo antes de instalarla: la carga como algoritmo de Processing (misma
+# DESCRIPTION: Valida una tool del grupo AtlasGeo-AI antes de instalarla: la carga como algoritmo de Processing (misma
 #   regla que el grupo: una clase QgsProcessingAlgorithm con name() = nombre del archivo), la ejecuta con los
 #   parametros de prueba y devuelve su ficha (parametros y salidas declarados).
 # INPUTS: {"path": "str .py en una carpeta temporal", "parameters": "dict parametros de prueba"}
@@ -27,7 +27,7 @@ def describe(definition):
 
 provider_module = sys.modules.get("atlasgeo_provider")
 if provider_module is None:
-    _result = {"error": "el grupo AtlasGeo no esta cargado en QGIS: activa (o reinstala) el plugin de AtlasGeo"}
+    _result = {"error": "el grupo AtlasGeo-AI no esta cargado en QGIS: activa (o reinstala) el plugin de AtlasGeo"}
 else:
     loaded, problem = provider_module.load_algorithm(Path(P["path"]))
     if problem:

@@ -29,7 +29,7 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("logs", "Historial de ejecuciones y errores del sistema"),
     ("workspace", "Área de trabajo del usuario (proyectos y catálogos)"),
     ("generated_scripts", "Scripts autogenerados y validados por el agente"),
-    ("tools", "Tools reutilizables de AtlasGeo, una subcarpeta por programa (grupo AtlasGeo de su toolbox)"),
+    ("tools", "Tools reutilizables de AtlasGeo, una subcarpeta por programa (grupo AtlasGeo-AI de su toolbox)"),
     ("skills", "Habilidades y prompts personalizados del usuario"),
     ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
     ("graphify", "Grafo de conocimiento y skills de graphify (runtime, externo al repo)"),
@@ -158,7 +158,7 @@ def generated_scripts_dir() -> Path:
 
 
 def tools_dir(server: str) -> Path:
-    """Tools reutilizables de un programa (~/.atlasgeo/tools/<servidor>/): las carga el grupo AtlasGeo de su toolbox."""
+    """Tools reutilizables de un programa (~/.atlasgeo/tools/<servidor>/): las carga el grupo AtlasGeo-AI de su toolbox."""
     return user_home() / "tools" / server
 
 

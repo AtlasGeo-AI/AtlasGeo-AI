@@ -1,8 +1,8 @@
-"""Tools reutilizables del grupo AtlasGeo de QGIS: validarlas con QGIS, instalarlas con su ficha y recargar el grupo.
+"""Tools reutilizables del grupo AtlasGeo-AI de QGIS: validarlas con QGIS, instalarlas con su ficha y recargar el grupo.
 
 Una tool es un ``.py`` con una clase ``QgsProcessingAlgorithm`` en ``QGIS_TOOLS_PATH`` (``~/.atlasgeo/tools/qgis/``)
 mas su ficha ``<nombre>.json`` (descripcion, parametros y salidas leidos de QGIS al validarla), que el gateway usa
-para listarla y buscarla sin abrir QGIS. El grupo AtlasGeo de la Caja de herramientas solo carga los ``.py``.
+para listarla y buscarla sin abrir QGIS. El grupo AtlasGeo-AI de la Caja de herramientas solo carga los ``.py``.
 """
 
 import json
@@ -15,7 +15,7 @@ from pathlib import Path
 from src.mcp_qgis import connection, snippet_runner
 from src.setting.config import QGIS_TOOLS_PATH
 
-PROVIDER_ID = "atlasgeo"
+PROVIDER_ID = "AtlasGeo-AI"
 CARD_SUFFIX = ".json"
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 REFRESH_COMMAND = "refresh_atlasgeo_tools"
@@ -40,7 +40,7 @@ def name_problem(name: str, code: str) -> str | None:
 
 
 def template() -> str:
-    """Plantilla comentada de una tool del grupo AtlasGeo."""
+    """Plantilla comentada de una tool del grupo AtlasGeo-AI."""
     return TEMPLATE_FILE.read_text(encoding="utf-8")
 
 
@@ -93,7 +93,7 @@ async def run(algorithm: str, parameter: dict) -> dict:
 
 
 async def save(name: str, code: str, test_parameters: dict, overwrite: bool = False) -> dict:
-    """Valida la tool con QGIS y, si funciona, la instala en el grupo AtlasGeo con su ficha."""
+    """Valida la tool con QGIS y, si funciona, la instala en el grupo AtlasGeo-AI con su ficha."""
     problem = name_problem(name, code)
     if problem:
         return {"saved": False, "error": problem}

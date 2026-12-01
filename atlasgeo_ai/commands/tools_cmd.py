@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: commands_tools_cmd
-# DESCRIPTION: Comandos CLI de las tools reutilizables del toolbox AtlasGeo de cada programa (`atlasgeo tools
+# DESCRIPTION: Comandos CLI de las tools reutilizables del toolbox AtlasGeo-AI de cada programa (`atlasgeo tools
 #   list|show|remove`). Crear una tool lo hace el LLM con validate_script(save=true): aqui solo se consultan y se
 #   quitan (el codigo de la tool quitada queda archivado en _versions/).
 # INPUTS: {"args": "argparse.Namespace"}
@@ -49,7 +49,7 @@ def tools_remove(args) -> None:
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
         raise SystemExit(ux.err(f"No existe la tool '{args.nombre}' (atlasgeo tools list)."))
-    if not args.yes and not ux.confirm(f"Quitar {card['tool_id']} del toolbox AtlasGeo?"):
+    if not args.yes and not ux.confirm(f"Quitar {card['tool_id']} del toolbox AtlasGeo-AI?"):
         print(ux.dim("  Cancelado."))
         return
     res = tool_registry.remove(card["tool_id"], card.get("server"))

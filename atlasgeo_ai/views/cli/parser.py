@@ -322,15 +322,15 @@ def build_parser() -> argparse.ArgumentParser:
     bib_rs = bib_sub.add_parser("rescan", help="Vuelve a escanear una carpeta (tras agregar o quitar archivos)")
     bib_rs.add_argument("nombre")
 
-    tl = sub.add_parser("tools", help="Tools reutilizables del toolbox AtlasGeo de cada programa: list | show | remove")
+    tl = sub.add_parser("tools", help="Tools reutilizables del toolbox AtlasGeo-AI de cada programa: list | show | remove")
     tl_sub = tl.add_subparsers(dest="action", required=True)
     tl_list = tl_sub.add_parser("list", help="Tools instaladas (de todos los programas o de uno)")
     tl_list.add_argument("--server", default=None, help="Solo las de un programa (p. ej. qgis)")
     tl_show = tl_sub.add_parser("show", help="Ficha de una tool: que hace, parametros y como ejecutarla")
-    tl_show.add_argument("nombre", help="Nombre (area_poligonos) o id (atlasgeo:area_poligonos)")
+    tl_show.add_argument("nombre", help="Nombre (area_poligonos) o id (AtlasGeo-AI:area_poligonos)")
     tl_show.add_argument("--server", default=None, help="Programa, si dos tienen una tool con el mismo nombre")
     tl_rm = tl_sub.add_parser("remove", help="Quita una tool del toolbox (su codigo queda archivado en _versions/)")
-    tl_rm.add_argument("nombre", help="Nombre (area_poligonos) o id (atlasgeo:area_poligonos)")
+    tl_rm.add_argument("nombre", help="Nombre (area_poligonos) o id (AtlasGeo-AI:area_poligonos)")
     tl_rm.add_argument("--server", default=None, help="Programa, si dos tienen una tool con el mismo nombre")
     tl_rm.add_argument("--yes", action="store_true", help="No pedir confirmacion")
 

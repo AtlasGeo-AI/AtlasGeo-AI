@@ -32,7 +32,7 @@ Aclara: **entradas** (rutas, formatos, CRS), **salidas** (carpeta nueva, formato
 6. **Escribir a una carpeta nueva** con CRS, NoData y compresión declarados; nunca sobre el original.
 7. **Limpiar temporales** siempre (éxito o error) y registrar el resultado.
 8. **Probar con un recorte pequeño**, verificar con casos conocidos y entonces ejecutar en todo; registrar con `log_execution`.
-9. **Guardar solo lo que se va a repetir** y como herramienta con parámetros (todo lo variable es un parámetro; nada de rutas ni fechas escritas en el código): `validate_script(save=true)` la prueba con datos de ejemplo y la deja en el toolbox AtlasGeo del programa. El código de un solo uso (diagnósticos, pruebas) no se guarda: si dejó una lección, va como nota corta (1-3 frases) en `log_execution`.
+9. **Guardar solo lo que se va a repetir** y como herramienta con parámetros (todo lo variable es un parámetro; nada de rutas ni fechas escritas en el código): `validate_script(save=true)` la prueba con datos de ejemplo y la deja en el toolbox AtlasGeo-AI del programa. El código de un solo uso (diagnósticos, pruebas) no se guarda: si dejó una lección, va como nota corta (1-3 frases) en `log_execution`.
 
 ## Parámetros y criterios
 | Aspecto | Criterio |
@@ -68,7 +68,7 @@ Aclara: **entradas** (rutas, formatos, CRS), **salidas** (carpeta nueva, formato
 Qué hace el script, entradas/salidas, parámetros, tiempo, resultados de la validación, dónde quedó guardado y cómo repetirlo.
 
 ## Herramientas
-`validate_script` (valida y, con `save=true`, guarda la herramienta en el toolbox AtlasGeo), `list_generated_scripts` (reutiliza: primero las tools del toolbox AtlasGeo), `run_generated_script` (ejecuta scripts guardados) y `log_execution` (linaje).
+`validate_script` (valida y, con `save=true`, guarda la herramienta en el toolbox AtlasGeo-AI), `list_generated_scripts` (reutiliza: primero las tools del toolbox AtlasGeo-AI), `run_generated_script` (ejecuta scripts guardados) y `log_execution` (linaje).
 
 ## Fuentes
 - [F1] GDAL (vigente). Peculiaridades de la API de Python (gotchas): referencias a datasets, excepciones y CRS. https://gdal.org/en/stable/api/python/python_gotchas.html — verificado: 2026-10-10 — tipo: doc-oficial

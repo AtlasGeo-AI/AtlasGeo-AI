@@ -1,8 +1,8 @@
-"""Parte de AtlasGeo AI -- grupo "AtlasGeo" de la Caja de herramientas de Processing.
+"""Parte de AtlasGeo AI -- grupo "AtlasGeo-AI" de la Caja de herramientas de Processing.
 
 Carga como algoritmos de Processing las tools guardadas en ``<perfil AtlasGeo>/tools/qgis/``: un archivo ``.py``
 por tool con UNA clase ``QgsProcessingAlgorithm`` cuyo ``name()`` es el nombre del archivo, asi el id de la tool
-es estable (``atlasgeo:<archivo>``) y se ejecuta con ``run_processing`` como cualquier algoritmo nativo.
+es estable (``AtlasGeo-AI:<archivo>``) y se ejecuta con ``run_processing`` como cualquier algoritmo nativo.
 
 Lo usan el plugin (QGIS abierto) y ``headless_worker.py`` (QGIS sin ventana), cargandolo por su ruta: una sola
 fuente. Solo depende de PyQGIS y de la libreria estandar. Un archivo roto no tumba el grupo: se salta y queda en
@@ -16,8 +16,8 @@ from pathlib import Path
 
 from qgis.core import QgsApplication, QgsProcessingAlgorithm, QgsProcessingProvider
 
-PROVIDER_ID = "atlasgeo"
-PROVIDER_NAME = "AtlasGeo"
+PROVIDER_ID = "AtlasGeo-AI"
+PROVIDER_NAME = "AtlasGeo-AI"
 TOOLS_SUBDIR = ("tools", "qgis")
 
 
@@ -69,7 +69,7 @@ class AtlasGeoProvider(QgsProcessingProvider):
         return PROVIDER_NAME
 
     def longName(self):
-        return "AtlasGeo: tools reutilizables creadas por AtlasGeo AI"
+        return "AtlasGeo-AI: tools reutilizables creadas por AtlasGeo AI"
 
     def icon(self):
         return self._icon if self._icon is not None else super().icon()
@@ -92,7 +92,7 @@ class AtlasGeoProvider(QgsProcessingProvider):
 
 
 def register(folder: Path, icon=None) -> AtlasGeoProvider:
-    """Registra el grupo AtlasGeo en el registro de Processing. Si ya habia uno (p. ej. el plugin se recargo y su
+    """Registra el grupo AtlasGeo-AI en el registro de Processing. Si ya habia uno (p. ej. el plugin se recargo y su
     clase es otra), lo reemplaza: dos proveedores no pueden compartir id."""
     registry = QgsApplication.processingRegistry()
     current = registry.providerById(PROVIDER_ID)

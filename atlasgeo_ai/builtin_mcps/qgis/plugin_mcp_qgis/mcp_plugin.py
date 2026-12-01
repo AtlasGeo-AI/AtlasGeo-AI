@@ -93,7 +93,7 @@ def _profile_dir() -> Path:
 
 
 def _provider_module():
-    """atlasgeo_provider.py (grupo AtlasGeo de la Caja de herramientas), cargado por ruta como en el modo sin ventana."""
+    """atlasgeo_provider.py (grupo AtlasGeo-AI de la Caja de herramientas), cargado por ruta como en el modo sin ventana."""
     cached = sys.modules.get("atlasgeo_provider")
     if cached is not None:
         return cached
@@ -1232,7 +1232,7 @@ class QgisMCPServer(QObject):
 
 
     def refresh_atlasgeo_tools(self, **kwargs):
-        """Recarga el grupo AtlasGeo de la Caja de herramientas (tras guardar o cambiar una tool, sin reiniciar QGIS)."""
+        """Recarga el grupo AtlasGeo-AI de la Caja de herramientas (tras guardar o cambiar una tool, sin reiniciar QGIS)."""
         module = _provider_module()
         provider = QgsApplication.processingRegistry().providerById(module.PROVIDER_ID)
         if provider is None:
@@ -1540,7 +1540,7 @@ class QgisMCPPlugin:
             module = _provider_module()
             self.provider = module.register(module.tools_dir(_profile_dir()), _atlasgeo_icon())
         except Exception as exc:  # noqa: BLE001 - la Caja de herramientas es un extra del plugin
-            QgsMessageLog.logMessage(f"No se pudo registrar el grupo AtlasGeo: {exc!s}", QgisMCPServer.LOG_TAG,
+            QgsMessageLog.logMessage(f"No se pudo registrar el grupo AtlasGeo-AI: {exc!s}", QgisMCPServer.LOG_TAG,
                                      MSG_WARNING)
             return
         for name, error in self.provider.errors.items():

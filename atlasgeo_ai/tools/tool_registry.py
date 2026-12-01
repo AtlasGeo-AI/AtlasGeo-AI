@@ -2,7 +2,7 @@
 # SCRIPT_ID: tools_tool_registry
 # DESCRIPTION: Registro de las tools reutilizables de AtlasGeo (~/.atlasgeo/tools/<servidor>/): las lee de sus
 #   fichas <nombre>.json (las escribe el servidor al validar la tool), para listarlas y buscarlas sin abrir el
-#   programa. Cada tool vive en el toolbox "AtlasGeo" de su programa y se ejecuta con la herramienta nativa
+#   programa. Cada tool vive en el toolbox "AtlasGeo-AI" de su programa y se ejecuta con la herramienta nativa
 #   que indica su ficha (`run_with`).
 # INPUTS: {"server": "str|None", "query": "str"}
 # OUTPUTS: {"list[dict]": "fichas de tools con su servidor"}
@@ -55,7 +55,7 @@ def iter_tools(server: str | None = None) -> list[dict[str, Any]]:
 
 
 def find(name_or_id: str, server: str | None = None) -> dict[str, Any] | None:
-    """La tool por su nombre (`area_poligonos`) o su id de ejecucion (`atlasgeo:area_poligonos`)."""
+    """La tool por su nombre (`area_poligonos`) o su id de ejecucion (`AtlasGeo-AI:area_poligonos`)."""
     return next((c for c in iter_tools(server) if name_or_id in (c.get("name"), c.get("tool_id"))), None)
 
 
@@ -87,7 +87,7 @@ def summary(card: dict[str, Any]) -> dict[str, Any]:
 
 
 def remove(name_or_id: str, server: str | None = None) -> dict[str, Any]:
-    """Quita una tool del toolbox AtlasGeo: su codigo se archiva en `_versions/` (como al reemplazarla) y su ficha
+    """Quita una tool del toolbox AtlasGeo-AI: su codigo se archiva en `_versions/` (como al reemplazarla) y su ficha
     se borra. El programa deja de mostrarla al recargar su toolbox."""
     from atlasgeo_ai.tools.script_registry import archive_previous
 

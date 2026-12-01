@@ -30,7 +30,7 @@ CODE_COMMAND = "run_qgis_code"
 # Comandos que funcionan sin la ventana (procesar).
 COMMANDS = frozenset({"search_geoprocessing_tools", "get_algorithm_details", "run_processing", CODE_COMMAND,
                       "refresh_atlasgeo_tools"})
-TOOLS_ENV = "ATLASGEO_QGIS_TOOLS_DIR"   # carpeta del grupo AtlasGeo que lee headless_worker.py
+TOOLS_ENV = "ATLASGEO_QGIS_TOOLS_DIR"   # carpeta del grupo AtlasGeo-AI que lee headless_worker.py
 MODES = ("auto", "live", "headless")
 MARKER = "@@ATLASGEO_QGIS@@"            # el mismo que escribe headless_worker.py
 MODE_TAG = "headless"                   # `mode` de las respuestas sin ventana (headless_worker.py lo pone)
