@@ -33,7 +33,7 @@ ALLOWED_TOOLS = frozenset({
     "atlas_servers", "atlas_describe",
     "learning_stats", "find_tool_for_task", "list_generated_scripts", "list_skills", "read_skill",
     "list_components", "atlasgeo_tool_template", "atlasgeo_tool_template_arcgis",
-    "atlasgeo_tool_template_metashape",
+    "atlasgeo_tool_template_metashape", "atlasgeo_tool_template_rustgis",
 })
 
 

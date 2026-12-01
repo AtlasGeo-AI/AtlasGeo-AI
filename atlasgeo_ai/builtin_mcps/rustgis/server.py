@@ -3,7 +3,8 @@
 # DESCRIPTION: Puente MCP (stdio) entre el gateway de AtlasGeo y `rustgis-cli mcp` (RustGIS). Si la app de
 #   escritorio esta abierta con el MCP Relay activo, trabaja sobre ella (`--attach`) y el usuario ve los
 #   resultados en su ventana; si no, usa un proyecto propio en memoria. Siempre con `--yes` (el LLM lee y escribe
-#   archivos). Renombra las tools con el prefijo `rustgis_` para no chocar con las de otros backends.
+#   archivos). Renombra las tools con el prefijo `rustgis_` para no chocar con las de otros backends. Anade las
+#   tools del plugin AtlasGeo-AI: plantilla, guardado (solo via el gateway) y run_rustgis_tool.
 # INPUTS: {"env": "RUSTGIS_CLI_PATH, RUSTGIS_RELAY_PORT, RUSTGIS_MCP_MODE (auto|attach|standalone)"}
 # OUTPUTS: {"tools": "rustgis_* (ver rustgis_status)"}
 # DEPENDENCIES: [mcp]
@@ -20,6 +21,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +33,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
 from atlasgeo_ai.builtin_mcps import get_logger
+from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops as toolbox_ops
 
 log = get_logger("rustgis-mcp", server_name="rustgis")
 
@@ -215,6 +218,151 @@ def _status() -> dict[str, Any]:
     }
 
 
+# ---- tools del plugin AtlasGeo-AI (las atiende este servidor, no rustgis-cli) -------------------------------------
+TEMPLATE_TOOL = toolbox_ops.TEMPLATE_TOOL
+SAVE_TOOL = "save_atlasgeo_tool_rustgis"
+RUN_TOOL = toolbox_ops.RUN_TOOL
+TARGETS = ("auto", "live", "standalone")
+_UNKNOWN_IN_APP = "no tool '"            # respuesta de la app cuando aun no cargo una tool nueva
+
+LOCAL_TOOLS = [
+    Tool(name=TEMPLATE_TOOL,
+         description=("Plantilla comentada de una tool de AtlasGeo-AI para RustGIS (una clase con `parameters`, cada "
+                      "uno con su `kind`, y `execute(self, ctx, params)`). Usala para convertir un proceso que se va a "
+                      "repetir en tool y guardala con validate_script(server='rustgis', save=true, test_parameters=...)."),
+         inputSchema={"type": "object", "properties": {}, "additionalProperties": False}),
+    Tool(name=SAVE_TOOL,
+         description=("INTERNA del gateway: la llama validate_script(server='rustgis', save=true). Valida la tool con "
+                      "rustgis-cli sin ventana y la instala en el plugin AtlasGeo-AI. Llamada directa: se rechaza."),
+         inputSchema={"type": "object", "additionalProperties": False, "required": ["code", "tool_name"],
+                      "properties": {
+                          "code": {"type": "string"}, "tool_name": {"type": "string"},
+                          "test_parameters": {"type": "object"}, "overwrite": {"type": "boolean", "default": False},
+                          "reason": {"type": "string", "default": ""}}}),
+    Tool(name=RUN_TOOL,
+         description=("Ejecuta una tool guardada de AtlasGeo-AI en RustGIS (las muestran list_generated_scripts y "
+                      "find_tool_for_task) con sus `params`. Una capa se da por su nombre en el mapa o por la ruta de "
+                      "un archivo. En la ventana abierta (MCP Relay) si RustGIS ya la conoce; si no, sin ventana: las "
+                      "capas resultado se guardan en `output_dir` y, con la app abierta, se anaden a su mapa."),
+         inputSchema={"type": "object", "additionalProperties": False, "required": ["tool"],
+                      "properties": {
+                          "tool": {"type": "string", "description": "Nombre de la tool (p. ej. contar_por_clase)."},
+                          "params": {"type": "object", "description": "Valores de sus parametros."},
+                          "output_dir": {"type": "string",
+                                         "description": "Carpeta de salida (obligatoria sin ventana)."},
+                          "target": {"type": "string", "enum": list(TARGETS), "default": "auto"},
+                          "timeout": {"type": "number", "minimum": 1, "maximum": 86400, "default": 1800}}}),
+]
+
+
+def _json_content(data: dict[str, Any]) -> list[TextContent]:
+    return [TextContent(type="text", text=json.dumps(data, ensure_ascii=False, indent=2, default=str))]
+
+
+def _text_of(result: Any) -> str:
+    return " ".join(getattr(c, "text", "") for c in result.content).strip()
+
+
+async def _save_tool(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import internal_call
+
+    code = args.get("code") or ""
+    if internal_call.check(code, args.get("reason") or "") != internal_call.SIGNED:
+        return {"saved": False, "error": "Usa validate_script(server='rustgis', save=true, test_parameters=...): el "
+                                         "gateway revisa el codigo antes de guardarlo como tool."}
+    return await asyncio.to_thread(toolbox_ops.save_impl, args.get("tool_name") or "", code,
+                                   dict(args.get("test_parameters") or {}), bool(args.get("overwrite", False)),
+                                   app_running())
+
+
+async def _window_session() -> ClientSession | None:
+    """La sesion con la ventana de RustGIS (MCP Relay), o None si se trabaja sin ventana."""
+    session = await _child.ensure()
+    return session if _child.mode == "attach" else None
+
+
+async def _run_in_window(session: ClientSession, rustgis_id: str,
+                         values: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """(resultado, "") si la ventana la ejecuto; (None, motivo) si no pudo (p. ej. aun no carga la tool)."""
+    result = await session.call_tool("run_tool", {"tool": rustgis_id, "params": values})
+    text = _text_of(result)
+    if result.isError or text.startswith(_UNKNOWN_IN_APP):
+        return None, text or "RustGIS no ejecuto la tool"
+    try:
+        return {"status": "ok", "target": "live", "result": json.loads(text)}, ""
+    except json.JSONDecodeError:
+        return {"status": "ok", "target": "live", "result": text}, ""
+
+
+async def _add_to_window(session: ClientSession, layers: list[dict[str, Any]]) -> list[str]:
+    """Anade las capas resultado (archivos) al mapa abierto; devuelve las que se anadieron."""
+    added = []
+    for layer in layers:
+        res = await session.call_tool("run_command", {"command": "layer.addData",
+                                                      "params": {"path": layer["path"], "name": layer["name"]}})
+        if not res.isError:
+            added.append(layer["name"])
+    return added
+
+
+async def _export_window_layers(session: ClientSession, params: dict[str, Any], parameters: list[dict[str, Any]],
+                                folder: Path) -> tuple[dict[str, Any], str | None]:
+    """Las capas de entrada dadas por su nombre en el mapa se exportan a GeoJSON para ejecutar sin ventana:
+    (params con las rutas, motivo si una no se pudo exportar)."""
+    from atlasgeo_ai.builtin_mcps.rustgis.toolbox.host import layer_file
+    from atlasgeo_ai.builtin_mcps.rustgis.toolbox.tools import LAYER_KINDS
+
+    values = dict(params)
+    for spec in parameters:
+        layer = values.get(spec["name"])
+        if spec.get("type") not in LAYER_KINDS or not layer or Path(str(layer)).is_file():
+            continue
+        path = folder / layer_file(layer)
+        res = await session.call_tool("run_command", {"command": "share.exportLayer",
+                                                      "params": {"layer": layer, "path": str(path)}})
+        if res.isError or not path.is_file():
+            return values, f"No se pudo exportar la capa {layer!r} de la ventana: {_text_of(res)}"
+        values[spec["name"]] = str(path)
+    return values, None
+
+
+async def _run_tool(args: dict[str, Any]) -> dict[str, Any]:
+    name, target = args.get("tool") or "", args.get("target") or "auto"
+    if target not in TARGETS:
+        return {"error": f"target debe ser uno de {list(TARGETS)}"}
+    card = toolbox_ops.card_of(name)
+    if card is None:
+        return {"error": f"No existe la tool {toolbox_ops.tool_id(name)} (list_generated_scripts muestra las instaladas)."}
+    params = dict(args.get("params") or {})
+    values, data = toolbox_ops.prepare_inputs(params, card["parameters"])
+    note = None
+    window = await _window_session() if target != "standalone" and relay_open() else None
+    if window is not None and not data:
+        done, why = await _run_in_window(window, card["rustgis_id"], values)
+        if done:
+            return done
+        if target == "live" or not why.startswith(_UNKNOWN_IN_APP):
+            return {"error": why}
+        note = "RustGIS aun no carga esta tool (aparece al reiniciar la app): se ejecuto sin ventana."
+    elif target == "live":
+        return {"error": "Para ejecutarla en la ventana: RustGIS abierto con MCP Relay y las capas por su nombre en el mapa."}
+    if not args.get("output_dir"):
+        return {"error": "Sin ventana las capas resultado se guardan en archivos: indica output_dir (una carpeta de "
+                         "salida del workspace).", **({"note": note} if note else {})}
+    with tempfile.TemporaryDirectory(prefix="atlasgeoai_rustgis_inputs_") as inputs:
+        if window is not None:
+            params, problem = await _export_window_layers(window, params, card["parameters"], Path(inputs))
+            if problem:
+                return {"error": problem}
+        res = await asyncio.to_thread(toolbox_ops.run_standalone, name, params, args.get("output_dir"),
+                                      float(args.get("timeout") or 1800))
+    if res.get("status") == "ok" and window is not None:
+        res["added_to_map"] = await _add_to_window(window, res.get("layers", []))
+    if note:
+        res["note"] = note
+    return res
+
+
 @server.list_tools()
 async def _list_tools() -> list[Tool]:
     status = Tool(
@@ -222,13 +370,13 @@ async def _list_tools() -> list[Tool]:
         description="Estado de RustGIS a traves de AtlasGeo: ruta del CLI, si la app esta abierta, si el MCP Relay esta activo y donde se trabaja.",
         inputSchema={"type": "object", "properties": {}},
     )
+    out = [status, *LOCAL_TOOLS]
     try:
         session = await _child.ensure()
         tools = (await session.list_tools()).tools
     except Exception as exc:  # noqa: BLE001
         log.warning(f"rustgis: no se listaron tools: {exc}")
-        return [status]
-    out = [status]
+        return out
     for t in tools:
         out.append(Tool(name=PREFIX + t.name, description=(t.description or "") + _NOTE_TOOLS, inputSchema=t.inputSchema))
     return out
@@ -238,6 +386,16 @@ async def _list_tools() -> list[Tool]:
 async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
     if name == STATUS_TOOL:
         return [TextContent(type="text", text=json.dumps(_status(), ensure_ascii=False, indent=2))]
+    if name == TEMPLATE_TOOL:
+        return _json_content({"template": toolbox_ops.template(),
+                              "save_with": "validate_script(server='rustgis', script_id=<nombre de la clase>, "
+                                           "script=<codigo>, save=true, test_parameters={<parametro>: <valor; para "
+                                           "una capa, la ruta de un archivo>, ...})",
+                              "run_with": toolbox_ops.run_with("<nombre>")})
+    if name == SAVE_TOOL:
+        return _json_content(await _save_tool(arguments or {}))
+    if name == RUN_TOOL:
+        return _json_content(await _run_tool(arguments or {}))
     if not name.startswith(PREFIX):
         raise ValueError(f"herramienta desconocida: {name}")
     previous = _child.mode

@@ -32,6 +32,7 @@ MIN_RUSTGIS_VERSION = "0.1.0"
 MANIFEST = "plugin.json"
 LAUNCHER = "main.py"
 CLI_TIMEOUT_S = 120
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 LAUNCHER_CODE = (
     '"""Plugin AtlasGeo-AI de RustGIS. Lo genera AtlasGeo (`atlasgeo rustgis install-plugin`): no se edita."""\n'
     "from pathlib import Path\n\n"
@@ -90,22 +91,46 @@ def write_plugin(folder: Path | None = None) -> dict[str, Any]:
     if not launcher.is_file() or launcher.read_text(encoding="utf-8") != LAUNCHER_CODE:
         atomic_write_text(launcher, LAUNCHER_CODE)
     atomic_write_text(folder / MANIFEST, json.dumps(manifest(tools), ensure_ascii=False, indent=2))
-    return {"folder": str(folder), "tools": [t.__name__ for t in tools], "errors": errors}
+    return {"folder": str(folder), "tools": [t.__name__ for t in tools], "errors": errors,
+            "cards": [toolbox.describe(t) for t in tools]}
 
 
-def _cli(*args: str) -> dict[str, Any]:
-    """Ejecuta rustgis-cli y devuelve su JSON ({"error": ...} si falla o no esta instalado)."""
+def write_plugin_isolated(folder: Path, timeout: float = CLI_TIMEOUT_S) -> dict[str, Any]:
+    """write_plugin en un proceso aparte: cargar una tool ejecuta su codigo, y un error o un bloqueo al importarla no
+    debe afectar al servidor que la guarda."""
+    try:
+        proc = subprocess.run([sys.executable, "-m", __name__, str(folder)], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
+                              creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"error": f"no se pudo cargar la tool: {type(exc).__name__}: {exc}"}
+    try:
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        return {"error": (proc.stderr or proc.stdout).strip()[-2000:] or "no se pudo cargar la tool"}
+
+
+def cli_process(args: list[str], timeout: float = CLI_TIMEOUT_S, cwd: Path | None = None,
+                env: dict[str, str] | None = None) -> subprocess.CompletedProcess | str:
+    """Ejecuta rustgis-cli; devuelve el proceso terminado o el motivo por el que no se pudo ejecutar."""
     from atlasgeo_ai.builtin_mcps.rustgis.server import cli_path
 
     exe = cli_path()
     if not exe:
-        return {"error": "No se encontro rustgis-cli: instala RustGIS o ejecuta `atlasgeo install rustgis`."}
+        return "No se encontro rustgis-cli: instala RustGIS o ejecuta `atlasgeo install rustgis`."
     try:
-        proc = subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=CLI_TIMEOUT_S, stdin=subprocess.DEVNULL,
-                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        return subprocess.run([exe, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=timeout, stdin=subprocess.DEVNULL, cwd=cwd,
+                              env={**os.environ, **env} if env else None, creationflags=NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"error": f"rustgis-cli no respondio: {type(exc).__name__}: {exc}"}
+        return f"rustgis-cli no respondio: {type(exc).__name__}: {exc}"
+
+
+def _cli(*args: str) -> dict[str, Any]:
+    """Ejecuta rustgis-cli y devuelve su JSON ({"error": ...} si falla o no esta instalado)."""
+    proc = cli_process(list(args))
+    if isinstance(proc, str):
+        return {"error": proc}
     try:
         return json.loads(proc.stdout)
     except json.JSONDecodeError:
@@ -150,3 +175,7 @@ def status() -> dict[str, Any]:
             "enabled": (entry or {}).get("enabled"), "folder": str(folder),
             "tools": [t.__name__ for t in tools], "errors": errors,
             "registered_tools": [t.get("id") for t in (entry or {}).get("tools", [])]}
+
+
+if __name__ == "__main__":
+    print(json.dumps(write_plugin(Path(sys.argv[1])), ensure_ascii=False))

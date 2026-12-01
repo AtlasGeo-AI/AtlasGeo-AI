@@ -103,4 +103,18 @@ def remove(name_or_id: str, server: str | None = None) -> dict[str, Any]:
     archived = archive_previous(code, "")
     code.unlink()
     code.with_suffix(CARD_SUFFIX).unlink(missing_ok=True)
-    return {"removed": card["tool_id"], "server": card.get("server"), "archived": str(archived)}
+    out = {"removed": card["tool_id"], "server": card.get("server"), "archived": str(archived)}
+    refreshed = _refresh_toolbox(card.get("server"), code.parent)
+    if refreshed is not None:
+        out["toolbox"] = refreshed
+    return out
+
+
+def _refresh_toolbox(server: str | None, folder: Path) -> dict[str, Any] | None:
+    """Programas cuya caja se describe en un archivo generado (RustGIS: plugin.json) lo regeneran al quitar una tool;
+    los demas releen su carpeta solos."""
+    if server == "rustgis":
+        from atlasgeo_ai.builtin_mcps.rustgis.toolbox import plugin
+
+        return plugin.write_plugin_isolated(folder)
+    return None

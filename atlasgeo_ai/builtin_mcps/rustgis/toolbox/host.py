@@ -4,7 +4,8 @@
 #   cada ejecucion y le escribe UNA linea JSON {abi, kind, id, params, layers, files, lang}; aqui se carga la tool
 #   (id local con guiones = archivo con guiones bajos), se ejecuta y se responde con lineas {"log"}/{"progress"} y
 #   al final {"ok": {layers, tables, messages}} o {"error"}. Lo que la tool imprima va a stderr: no ensucia el
-#   protocolo.
+#   protocolo. Con ATLASGEO_RUSTGIS_EXPORT_DIR (solo la pone AtlasGeo al ejecutar sin ventana) tambien escribe cada
+#   capa resultado como <nombre>.geojson y el resumen en _result.json.
 # INPUTS: {"stdin": "pedido JSON de RustGIS", "folder": "Path carpeta del plugin"}
 # OUTPUTS: {"stdout": "lineas JSON del protocolo"}
 # DEPENDENCIES: []
@@ -14,6 +15,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
 import traceback
 from contextlib import redirect_stdout
@@ -23,6 +26,9 @@ from typing import Any, Callable, TextIO
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import tools as toolbox
 
 RESULT_KEYS = ("layers", "tables", "messages", "selection")
+EXPORT_ENV = "ATLASGEO_RUSTGIS_EXPORT_DIR"
+RESULT_FILE = "_result.json"
+_UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
 
 def tool_file(tool_id: str) -> str:
@@ -70,6 +76,25 @@ def normalize_result(value: Any) -> dict[str, Any]:
     return result
 
 
+def layer_file(name: str) -> str:
+    """Archivo GeoJSON de una capa resultado (su nombre sin caracteres que no admite el sistema de archivos)."""
+    return (_UNSAFE_NAME.sub("_", str(name)).strip(" .") or "capa") + ".geojson"
+
+
+def export_result(result: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Escribe las capas resultado como GeoJSON y el resumen (nombres, archivos y mensajes) en _result.json."""
+    folder.mkdir(parents=True, exist_ok=True)
+    layers = []
+    for layer in result.get("layers", []):
+        path = folder / layer_file(layer.get("name", ""))
+        path.write_text(json.dumps(layer.get("geojson", {}), ensure_ascii=False), encoding="utf-8")
+        layers.append({"name": layer.get("name"), "path": str(path),
+                       "features": len((layer.get("geojson") or {}).get("features", []))})
+    summary = {"layers": layers, "messages": result.get("messages", []), "tables": len(result.get("tables", []))}
+    (folder / RESULT_FILE).write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return summary
+
+
 def run_request(request: dict[str, Any], folder: Path, emit: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     """Ejecuta un pedido de RustGIS y devuelve la linea final ({"ok": ...} o {"error": ...})."""
     if request.get("kind") != "tool":
@@ -91,7 +116,11 @@ def run_request(request: dict[str, Any], folder: Path, emit: Callable[[dict[str,
         for line in traceback.format_exc().splitlines():
             emit({"log": line})
         return {"error": f"{type(exc).__name__}: {exc}"}
-    return {"ok": normalize_result(value)}
+    result = normalize_result(value)
+    export_dir = os.environ.get(EXPORT_ENV, "").strip()
+    if export_dir:
+        export_result(result, Path(export_dir))
+    return {"ok": result}
 
 
 def main(folder: Path, stdin: TextIO | None = None, stdout: TextIO | None = None) -> None:
