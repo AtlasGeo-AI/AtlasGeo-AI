@@ -27,7 +27,7 @@ def _code_runner():
 
 class Toolbox(object):
     def __init__(self):
-        self.label = "AtlasGeo"
+        self.label = "AtlasGeo (interno)"   # la caja visible de tools es AtlasGeo-AI.pyt
         self.alias = "atlasgeo"
         self.tools = [RunCode]
 

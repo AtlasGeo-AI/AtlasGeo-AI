@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 import re
 import time
 from pathlib import Path
@@ -42,7 +41,7 @@ from atlasgeo_ai.gateway.vault import VaultManager
 from atlasgeo_ai.tools.script_registry import style_only_reason
 from atlasgeo_ai.tools.knowledge import register_validated
 
-from atlasgeo_ai.tools import workflow_args
+from atlasgeo_ai.tools import internal_call, workflow_args
 from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
     ALLOWED_SERVERS,
     VALIDATE_SCRIPT_SCHEMA,
@@ -127,28 +126,12 @@ def _safe_script_id(script_id: Any) -> str:
     return re.sub(r"[^A-Za-z0-9_\-]", "_", str(script_id or "")).strip("_")
 
 
-def _ensure_internal_key() -> None:
-    """Clave del canal interno gateway -> backend QGIS (la heredan los backends al lanzarse).
-    El LLM no la ve: sin ella un `reason` que empiece por `gateway:` no salta los filtros."""
-    import secrets
-
-    os.environ.setdefault("ATLASGEO_INTERNAL_KEY", secrets.token_hex(32))
-
-
-_ensure_internal_key()
+internal_call.ensure_key()     # canal interno gateway -> servidores (lo heredan al lanzarse; el LLM no lo ve)
 
 
 def _internal_reason(code: str, text: str) -> str:
-    """`reason` firmado (HMAC del codigo) para run_qgis_code interno; sin clave, prefijo legado."""
-    import hashlib
-    import hmac
-
-    key = os.environ.get("ATLASGEO_INTERNAL_KEY", "")
-    if not key:
-        return f"gateway: {text}"
-    digest = hashlib.sha256(code.encode()).hexdigest().encode()
-    sig = hmac.new(key.encode(), digest, hashlib.sha256).hexdigest()
-    return f"gateway:{sig}: {text}"
+    """`reason` firmado (HMAC del codigo) para las llamadas internas del gateway a un servidor."""
+    return internal_call.sign(code, text)
 
 
 def _result_is_error(res: Any) -> bool:
