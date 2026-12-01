@@ -60,8 +60,29 @@ FIELD_CHOICES: dict[str, dict[str, dict[str, Any]]] = {
     "generate_dem": {"surface": {"enum": ["dtm", "dsm"], "labels": {"dtm": "Terreno (DTM)", "dsm": "Superficie (DSM)"}}},
     "set_raster_style": {"mode": {"enum": ["rgb", "gray", "pseudocolor"],                                 # (qgis)
                                   "labels": {"rgb": "Color (RGB)", "gray": "Gris", "pseudocolor": "Rampa de color"}}},
-    "export_qgis_layout": {"orientation": {"enum": ["landscape", "portrait"],
-                                           "labels": {"landscape": "Horizontal", "portrait": "Vertical"}}},
+    **{tool: {"orientation": {"enum": ["landscape", "portrait"],
+                              "labels": {"landscape": "Horizontal", "portrait": "Vertical"}}}
+       for tool in ("export_qgis_layout", "create_qgis_layout")},
+    "set_vector_symbology": {"mode": {"enum": ["single", "categorized", "graduated"],
+                                      "labels": {"single": "Símbolo único", "categorized": "Por categorías",
+                                                 "graduated": "Graduado (rangos)"}},
+                             "method": {"enum": ["quantile", "jenks", "equal", "pretty", "stddev"],
+                                        "labels": {"quantile": "Cuantiles", "jenks": "Cortes naturales (Jenks)",
+                                                   "equal": "Intervalos iguales", "pretty": "Cortes redondeados",
+                                                   "stddev": "Desviación estándar"}}},
+    "add_qgis_layout_item": {"item_type": {"enum": ["legend", "north_arrow", "scale_bar", "text", "table"],
+                                           "labels": {"legend": "Leyenda", "north_arrow": "Flecha de norte",
+                                                      "scale_bar": "Barra de escala", "text": "Texto",
+                                                      "table": "Tabla de atributos"}}},
+    "add_qgis_map_grid": {"grid_type": {"enum": ["measured", "graticule"],
+                                        "labels": {"measured": "Grilla (CRS del mapa)", "graticule": "Gratícula (grados)"}},
+                          "style": {"enum": ["lines", "crosses", "frame_only"],
+                                    "labels": {"lines": "Líneas", "crosses": "Cruces", "frame_only": "Solo el borde"}},
+                          "frame_style": {"enum": ["exterior_ticks", "interior_ticks", "interior_exterior_ticks", "zebra",
+                                                   "line_border", "none"],
+                                          "labels": {"exterior_ticks": "Marcas exteriores", "interior_ticks": "Marcas interiores",
+                                                     "interior_exterior_ticks": "Marcas interiores y exteriores",
+                                                     "zebra": "Cebra", "line_border": "Línea", "none": "Sin marco"}}},
     "show_message": {"level": {"enum": ["info", "warning", "error", "success"]}},
     "apply_cloud_mask": {"mask_type": {"enum": ["auto", "scl", "qa_pixel", "fmask"]}},                     # (remote_sensing)
     "load_layers_in_arcgis": {"mode": {"enum": ["auto", "live", "project"]}},                              # (arcgispro)
@@ -192,7 +213,10 @@ _SQL = {"title": "Consulta SQL"}
 POSTGIS_SERVER_TOOLS = ("spatial_buffer_search", "find_nearest_neighbors", "spatial_join", "cluster_points_dbscan",
                         "validate_and_fix_geometries", "reproject_geometry_column", "create_spatial_index",
                         "get_layer_extent", "get_geojson_layer")
-QGIS_LAYER_TOOLS = ("get_raster_info", "get_layer_features", "set_raster_style", "set_vector_labels", "zoom_to_layer")
+QGIS_LAYER_TOOLS = ("get_raster_info", "get_layer_features", "set_raster_style", "set_vector_labels",
+                    "set_vector_symbology", "zoom_to_layer")
+# Cajas que trabajan sobre un layout de QGIS creado por create_qgis_layout (se encadenan por `layout_name`).
+QGIS_LAYOUT_TOOLS = ("add_qgis_layout_item", "add_qgis_map_grid")
 # Cajas de QGIS que dejan una capa en el proyecto y el campo de su resultado con el id de esa capa.
 QGIS_LAYER_SOURCES = {"load_layer_from_path": "layer_id", "load_postgis_layer": "layer_id",
                       "load_layers": "loaded.0.layer_id", "run_processing": "loaded_layers.0.layer_id"}
@@ -209,6 +233,16 @@ FIELD_HINTS: dict[str, dict[str, dict[str, Any]]] = {
     "export_qgis_layout": {"path": {"suggest": OUT_PDF, "title": "Guardar el mapa en (.pdf, .png, .jpg)"},
                            "dpi": _ADV, "layer_ids": {"title": "Capas a encuadrar"}, "paper": {"enum": QGIS_PAPERS}},
     "set_raster_style": {"layer_id": QGIS_LAYER, "color_ramp": {"enum": QGIS_RAMPS}},
+    "set_vector_symbology": {"layer_id": QGIS_LAYER, "color_ramp": {"enum": QGIS_RAMPS},
+                             "qml_path": {**_file("Estilo (.qml)", "Estilo de QGIS", "*.qml"), "ui": UI_ADVANCED},
+                             "value_colors": {**_ADV, "title": "Colores por valor"}, "opacity": _ADV,
+                             "outline_color": _ADV},
+    "create_qgis_layout": {"paper": {"enum": QGIS_PAPERS}, "layer_ids": {"title": "Capas del mapa"}},
+    "add_qgis_layout_item": {"layer_id": {**QGIS_LAYER, "title": "Capa de la tabla"}, "map_item": _ADV,
+                             **{k: _ADV for k in ("x", "y", "width", "height", "max_rows", "halo")}},
+    "add_qgis_map_grid": {"interval": {"title": "Separación de la grilla",
+                                       "description": "En unidades del mapa (metros en UTM) o en grados si es gratícula."},
+                          "grid_name": _ADV, "map_item": _ADV, "font_size": _ADV},
     "export_layers_to_gpkg": {"gpkg_path": {"suggest": OUT_GPKG, "title": "GeoPackage de salida"}},
     "save_project": {"path": {"output": True, "title": "Guardar como (opcional)",
                               "description": "Vacío = guarda encima del proyecto abierto. Para uno nuevo: "
@@ -351,7 +385,11 @@ ALGORITHM_OUTPUTS: dict[str, str] = {"run_processing": "output.{name}", "run_env
 # {caja destino: {caja origen: {campo destino: campo del resultado}}}
 LINK_FROM: dict[str, dict[str, dict[str, str]]] = {
     **{tool: {src: {"layer_id": field} for src, field in QGIS_LAYER_SOURCES.items()} for tool in QGIS_LAYER_TOOLS},
-    "export_qgis_layout": {src: {"layer_ids": field} for src, field in QGIS_LAYER_SOURCES.items()},
+    "create_qgis_layout": {src: {"layer_ids": field} for src, field in QGIS_LAYER_SOURCES.items()},
+    **{tool: {src: {"layout_name": "=layout_name"} for src in ("create_qgis_layout", *QGIS_LAYOUT_TOOLS)}
+       for tool in QGIS_LAYOUT_TOOLS},
+    "export_qgis_layout": {**{src: {"layer_ids": field} for src, field in QGIS_LAYER_SOURCES.items()},
+                           **{src: {"layout_name": "=layout_name"} for src in ("create_qgis_layout", *QGIS_LAYOUT_TOOLS)}},
     # Metashape: el proyecto de la caja anterior (de crear/abrir: su `path`; de las demas: su `project`).
     **{tool: {**{src: {"project": "=path"} for src in ("metashape_create_project", "metashape_open_project")},
               **{src: {"project": "=project"} for src in METASHAPE_PROJECT_USERS}}

@@ -50,6 +50,44 @@ def test_herramientas_nuevas_generan_codigo_valido_y_validan_entradas(monkeypatc
     assert "error" in run(Q.server.export_qgis_layout(str(ws / "a.pdf"), orientation="diagonal"))
 
 
+def test_simbologia_y_layouts_generan_codigo_valido_y_validan_entradas(monkeypatch, ws):
+    import ast
+
+    sent = []
+
+    async def fake_send(cmd, params=None):
+        sent.append(params["code"])
+        return {"result": {"status": "ok"}}
+
+    monkeypatch.setattr(Q.connection, "send", fake_send)
+    S = Q.server
+    run(S.set_vector_symbology("id1", mode="categorized", field="uso", value_colors={"Agua": "#1565c0"}))
+    run(S.set_vector_symbology("id1", mode="graduated", field="area", method="jenks", classes=7))
+    run(S.create_qgis_layout("Lamina 1", layer_ids=["id1"], title="Mapa", scale=25000))
+    run(S.add_qgis_layout_item("Lamina 1", "north_arrow"))
+    run(S.add_qgis_layout_item("Lamina 1", "text", text="Fuente: IGN", x=10, y=190))
+    run(S.add_qgis_map_grid("Lamina 1", 1000, grid_type="measured"))
+    run(S.export_qgis_layout(str(ws / "out" / "lamina.pdf"), layout_name="Lamina 1"))
+    assert len(sent) == 7
+    for code in sent:
+        ast.parse(code)
+        assert " null" not in code and " true" not in code and " false" not in code
+    layout_codes = sent[2:]
+    assert all("def find_layout" in code for code in layout_codes)          # el preludio comun va delante
+    assert all("page_factor(" in code for code in layout_codes)             # medidas escaladas a la hoja
+    assert "'font_size': None" in sent[3] and "'font_size': None" in sent[5]  # sin letra: la decide la hoja
+    assert "QgsLayoutItemMapGrid(" in sent[5] and "'frame_style': 'exterior_ticks'" in sent[5] and "'layout_name': 'Lamina 1'" in sent[6]
+
+    for bad in (S.set_vector_symbology("id1", mode="heatmap"), S.set_vector_symbology("id1", method="otro"),
+                S.set_vector_symbology("id1", classes=50), S.set_vector_symbology("id1", opacity=2),
+                S.create_qgis_layout("  "), S.create_qgis_layout("L", orientation="diagonal"),
+                S.add_qgis_layout_item("L", "brujula"), S.add_qgis_layout_item("L", "table", max_rows=0),
+                S.add_qgis_map_grid("L", 0), S.add_qgis_map_grid("L", 100, grid_type="polar"),
+                S.add_qgis_map_grid("L", 100, style="puntos"), S.add_qgis_map_grid("L", 100, frame_style="cebra")):
+        assert "error" in run(bad)
+    assert len(sent) == 7                                                  # lo invalido no llega a QGIS
+
+
 def test_export_layers_to_gpkg_genera_codigo_valido_y_valida_entradas(monkeypatch, ws):
     import ast
 
