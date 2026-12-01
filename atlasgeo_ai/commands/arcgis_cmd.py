@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from atlasgeo_ai.views.cli.ux import show_result
+
 import json
 import shutil
 import sys
@@ -170,23 +172,12 @@ def status() -> dict:
 
 
 def arcgis_install(_args) -> None:
-    _show(install())
+    show_result(install())
 
 
 def arcgis_uninstall(_args) -> None:
-    _show(uninstall())
+    show_result(uninstall())
 
 
 def arcgis_status(_args) -> None:
-    _show(status())
-
-
-def _show(data: dict) -> None:
-    from atlasgeo_ai.views.cli import ux
-
-    if data.get("ok") is False:
-        print(ux.err(data["error"]))
-        return
-    for key, value in data.items():
-        if key != "ok":
-            print(f"  {key}: {value}")
+    show_result(status())

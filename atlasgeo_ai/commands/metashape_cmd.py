@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+from atlasgeo_ai.views.cli.ux import show_result
+
 
 def install() -> dict:
     from atlasgeo_ai.builtin_mcps.metashape.core import install as ms_install
@@ -68,27 +70,16 @@ def catalog(refresh: bool = True) -> dict:
 
 
 def metashape_install(_args) -> None:
-    _show(install())
+    show_result(install())
 
 
 def metashape_uninstall(_args) -> None:
-    _show(uninstall())
+    show_result(uninstall())
 
 
 def metashape_status(_args) -> None:
-    _show(status())
+    show_result(status())
 
 
 def metashape_catalog(_args) -> None:
-    _show(catalog(refresh=True))
-
-
-def _show(data: dict) -> None:
-    from atlasgeo_ai.views.cli import ux
-
-    if data.get("ok") is False:
-        print(ux.err(data["error"]))
-        return
-    for key, value in data.items():
-        if key != "ok":
-            print(f"  {key}: {value}")
+    show_result(catalog(refresh=True))

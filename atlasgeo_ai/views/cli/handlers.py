@@ -432,6 +432,16 @@ def _cmd_metashape(args) -> None:
     }[args.action](args)
 
 
+def _cmd_rustgis(args) -> None:
+    from atlasgeo_ai.commands import rustgis_cmd
+
+    {
+        "install-plugin": rustgis_cmd.rustgis_install_plugin,
+        "uninstall-plugin": rustgis_cmd.rustgis_uninstall_plugin,
+        "status": rustgis_cmd.rustgis_status,
+    }[args.action](args)
+
+
 def _cmd_workspace(args) -> None:
     from atlasgeo_ai.commands import workspace_cmd
 

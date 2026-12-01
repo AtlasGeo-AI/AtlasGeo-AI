@@ -849,6 +849,20 @@ Variables opcionales del `.env`: `ENVI_HOME`, `ENVI_IDL_EXE` (cualquier ejecutab
 `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (sin ventana, un ENVI
 por llamada).
 
+## RustGIS: plugin AtlasGeo-AI
+
+```
+atlasgeo rustgis install-plugin      # registra el plugin AtlasGeo-AI en RustGIS (una vez)
+atlasgeo rustgis status              # instalado, desde que carpeta y con que tools
+atlasgeo rustgis uninstall-plugin    # lo quita de RustGIS (tus tools siguen en su carpeta)
+```
+
+El plugin es la carpeta `~/.atlasgeo/tools/rustgis/`: un `main.py` que corre con el Python de AtlasGeo, el
+`plugin.json` que AtlasGeo regenera y un `.py` por tool. Las tools aparecen en la caja de herramientas de RustGIS,
+grupo Plugins > AtlasGeo-AI. RustGIS carga sus plugins al arrancar: una tool nueva aparece al reiniciar RustGIS
+(el cambio de codigo de una tool existente se aplica al momento). Sin ventana, `rustgis-cli` siempre usa el
+`plugin.json` actual.
+
 ## Metashape: puente en vivo y catalogo de la API
 
 ```

@@ -308,6 +308,12 @@ def build_parser() -> argparse.ArgumentParser:
     ms_sub.add_parser("status", help="Ejecutable, puente instalado y si tu ventana esta conectada ahora")
     ms_sub.add_parser("catalog", help="Regenera el catalogo de la API de Metashape instalada (search_metashape_api)")
 
+    rg_p = sub.add_parser("rustgis", help="RustGIS: instala el plugin 'AtlasGeo-AI' (tus tools en su caja de herramientas) y su estado")
+    rg_sub = rg_p.add_subparsers(dest="action", required=True)
+    rg_sub.add_parser("install-plugin", help="Registra el plugin AtlasGeo-AI en RustGIS (una vez; reinicia RustGIS si esta abierto)")
+    rg_sub.add_parser("uninstall-plugin", help="Quita el plugin de RustGIS (tus tools siguen en su carpeta)")
+    rg_sub.add_parser("status", help="Si el plugin esta instalado, desde que carpeta y con que tools")
+
     bib = sub.add_parser("biblioteca", help="Biblioteca global: carpetas de datos que usa cualquier workspace")
     bib_sub = bib.add_subparsers(dest="action", required=True)
     bib_add = bib_sub.add_parser("add", help="Registra una carpeta con tu nombre (p. ej. por lugar) y la escanea")
