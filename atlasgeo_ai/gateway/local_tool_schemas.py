@@ -14,7 +14,7 @@ from __future__ import annotations
 from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.tools import recipes
 
-ALLOWED_SERVERS = ("qgis", "arcgispro", "spatialite", "postgis", "obsidian", "graphify", "executor")
+ALLOWED_SERVERS = ("qgis", "arcgispro", "metashape", "spatialite", "postgis", "obsidian", "graphify", "executor")
 
 # ---------------------------------------------------------------------------
 # Schemas JSON de las herramientas locales
@@ -37,7 +37,7 @@ VALIDATE_SCRIPT_SCHEMA = {
             "type": "string",
             "enum": list(ALLOWED_SERVERS),
             "default": "executor",
-            "description": "Servidor destino. 'qgis' valida con QGIS y 'arcgispro' con ArcGIS Pro (abiertos o sin ventana).",
+            "description": "Servidor destino. 'qgis', 'arcgispro' y 'metashape' validan en su programa (abierto o sin ventana).",
         },
         "timeout": {
             "type": "integer",
@@ -60,25 +60,28 @@ VALIDATE_SCRIPT_SCHEMA = {
             "type": "boolean",
             "default": False,
             "description": (
-                "Guarda lo que funciono para reutilizarlo. server='qgis' o 'arcgispro': SOLO una tool de la caja "
+                "Guarda lo que funciono para reutilizarlo. server='qgis', 'arcgispro' o 'metashape': SOLO una tool de la caja "
                 "AtlasGeo-AI del programa, que se ejecuta con `test_parameters` y solo se instala si funciona. QGIS: "
                 "clase QgsProcessingAlgorithm cuyo name() es `script_id` (plantilla: atlasgeo_tool_template), se "
                 "reutiliza con run_processing('atlasgeoai:<script_id>'). ArcGIS Pro: clase llamada `script_id` con "
                 "getParameterInfo y execute (plantilla: atlasgeo_tool_template_arcgis), se reutiliza con "
-                "run_arcpy_tool(toolbox='atlasgeoai', tool_name='<script_id>'). El codigo suelto no se guarda. Otros "
+                "run_arcpy_tool(toolbox='atlasgeoai', tool_name='<script_id>'). Metashape: clase llamada `script_id` "
+                "con parameters y execute(self, ctx, params) (plantilla: atlasgeo_tool_template_metashape), se "
+                "reutiliza con run_metashape_tool(tool='<script_id>'). El codigo suelto no se guarda. Otros "
                 "servidores: si exit_code == 0 persiste el script en generated_scripts/<server>/."
             ),
         },
         "test_parameters": {
             "type": "object",
-            "description": "server='qgis' o 'arcgispro' con save=true: parametros de prueba de la tool, con los "
-                           "nombres que declara (p. ej. {\"INPUT\": \"C:/datos/parcelas.gpkg\"}). Una salida sin "
-                           "valor se escribe en una temporal.",
+            "description": "server='qgis', 'arcgispro' o 'metashape' con save=true: parametros de prueba de la tool, "
+                           "con los nombres que declara (p. ej. {\"INPUT\": \"C:/datos/parcelas.gpkg\"}). Una salida "
+                           "sin valor se escribe en una temporal. Metashape: 'project' (.psx) y 'chunk' indican donde "
+                           "probarla; se abre en solo lectura y no cambia.",
         },
         "overwrite": {
             "type": "boolean",
             "default": False,
-            "description": "server='qgis' o 'arcgispro': reemplaza una tool que ya existe con ese nombre (la anterior se archiva).",
+            "description": "server='qgis', 'arcgispro' o 'metashape': reemplaza una tool que ya existe con ese nombre (la anterior se archiva).",
         },
         "keep_sandbox": {
             "type": "boolean",

@@ -279,6 +279,7 @@ class ToolboxServer:
     save_tool: str
     template_tool: str
     run_code_tool: str
+    code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
 
 
 TOOLBOX_SERVERS = {
@@ -286,6 +287,9 @@ TOOLBOX_SERVERS = {
                           "atlasgeo_tool_template", "run_qgis_code"),
     "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
                                "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code"),
+    "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
+                               "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
+                               "run_metashape_code", code_takes_reason=False),
 }
 
 
@@ -381,8 +385,10 @@ async def _handle_validate_script(
         if save and spec.tool_mark in script:
             return await _save_toolbox_tool(router, vault, server, script, script_id, args, orch, job)
         st = await _jbegin(orch, job, f"Ejecución en {spec.label}")
-        code_result = await router.call_tool(spec.run_code_tool, {
-            "code": script, "reason": _internal_reason(script, f"validate_script ejecuta el script en {spec.label}")})
+        code_args = {"code": script}
+        if spec.code_takes_reason:
+            code_args["reason"] = _internal_reason(script, f"validate_script ejecuta el script en {spec.label}")
+        code_result = await router.call_tool(spec.run_code_tool, code_args)
         is_error = _code_failed(code_result)
         text = _result_text(code_result)
         await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
@@ -2045,9 +2051,10 @@ def build_local_tools(
                 description=(
                     "Valida código Python en un sandbox aislado (o en QGIS con server='qgis'). Captura "
                     "stdout/stderr, aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
-                    "autocorrección. save=true guarda lo que funcionó para reutilizarlo: con server='qgis' o "
-                    "'arcgispro' solo una tool de la caja AtlasGeo-AI del programa (plantilla: atlasgeo_tool_template "
-                    "o atlasgeo_tool_template_arcgis; pasa test_parameters), que queda en su caja de herramientas y en "
+                    "autocorrección. save=true guarda lo que funcionó para reutilizarlo: con server='qgis', "
+                    "'arcgispro' o 'metashape' solo una tool de la caja AtlasGeo-AI del programa (plantillas: "
+                    "atlasgeo_tool_template, atlasgeo_tool_template_arcgis y atlasgeo_tool_template_metashape; pasa "
+                    "test_parameters), que queda en su caja de herramientas (o el menu AtlasGeo-AI de Metashape) y en "
                     "el cerebro; en los demás servidores el script va a generated_scripts/<server>/."
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,

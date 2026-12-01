@@ -261,3 +261,27 @@ def test_validate_arcgis_codigo_suelto_se_ejecuta_y_su_error_cuenta(scripts_dir)
     assert router.calls[0][0] == "run_arcpy_code" and res["isError"] is True     # {status: error} es un fallo
     assert "ArcGIS Pro" in text and "atlasgeo_tool_template_arcgis" in text       # dice como hacerla tool
     assert not list(Path(scripts_dir).rglob("*.py"))
+
+
+_METASHAPE_TOOL = ("class resumen_alineacion(object):\n    parameters = []\n\n"
+                   "    def execute(self, ctx, params):\n        return {}\n")
+
+
+def test_validate_metashape_tool_y_codigo_suelto(scripts_dir):
+    import json as _json
+
+    saved = {"saved": True, "tool_id": "atlasgeoai:resumen_alineacion", "path": "C:/perfil/tools/metashape/r.py",
+             "card": {"name": "resumen_alineacion", "tool_id": "atlasgeoai:resumen_alineacion", "parameters": [],
+                      "outputs": [], "run_with": "run_metashape_tool(tool='resumen_alineacion', params={...})"}}
+    router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=_json.dumps(saved))]))
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
+        "script": _METASHAPE_TOOL, "script_id": "resumen_alineacion", "server": "metashape", "save": True,
+        "test_parameters": {"project": "C:/p.psx"}}))
+    assert router.calls[0][0] == "save_atlasgeo_tool_metashape" and res["isError"] is False
+
+    ok = SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text='{"stdout": "1"}')])
+    router = _FakeRouter(ok)
+    asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
+        "script": "print(1)\n", "script_id": "suelto", "server": "metashape", "save": True}))
+    name, args = router.calls[0]
+    assert name == "run_metashape_code" and set(args) == {"code"}          # run_metashape_code no tiene `reason`

@@ -31,6 +31,7 @@ from atlasgeo_ai.builtin_mcps.metashape.ops import api, gcp, processing, setup
 from atlasgeo_ai.builtin_mcps.metashape.ops import workflow as workflow_ops
 from atlasgeo_ai.builtin_mcps.metashape.ops import multispectral as multispectral_ops
 from atlasgeo_ai.builtin_mcps.metashape.ops import project as project_ops
+from atlasgeo_ai.builtin_mcps.metashape.ops import tools as tools_ops
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs
 
 mcp = FastMCP("Metashape-Server")
@@ -286,6 +287,41 @@ async def run_metashape_code(code: str, project: str | None = None, chunk: str |
     Metashape con `Metashape`, `doc`, `chunk`, `progress(pct)` disponibles; `print` se captura y la variable
     `result` se devuelve. Al terminar guarda el proyecto si tiene ruta. No sobrescribas datos originales (escribe en una carpeta de salida)."""
     return await asyncio.to_thread(api.run_code_impl, code, project, chunk, target, timeout)
+
+
+# ---- tools reutilizables de AtlasGeo-AI (menu AtlasGeo-AI > Tools) -----------------------------------------
+@mcp.tool(annotations=READ)
+async def atlasgeo_tool_template_metashape() -> dict[str, Any]:
+    """Plantilla comentada de una tool de AtlasGeo-AI para Metashape (una clase con `parameters` y
+    `execute(self, ctx, params)`). Usala para convertir un proceso que se va a repetir en tool: escribela con esta
+    estructura y guardala con validate_script(server='metashape', save=true, test_parameters=...)."""
+    return {"template": tools_ops.template(),
+            "save_with": "validate_script(server='metashape', script_id=<nombre de la clase>, script=<codigo>, "
+                         "save=true, test_parameters={..., 'project': <.psx>, 'chunk': <chunk>})",
+            "run_with": tools_ops.run_with("<nombre>")}
+
+
+@mcp.tool()
+async def save_atlasgeo_tool_metashape(code: str, tool_name: str, test_parameters: dict[str, Any] | None = None,
+                                       overwrite: bool = False, reason: str = "") -> dict[str, Any]:
+    """INTERNA del gateway: la llama validate_script(server='metashape', save=true). Valida la tool en Metashape sin
+    ventana (proyecto en solo lectura) y la instala en el menu AtlasGeo-AI > Tools. Llamada directa: se rechaza."""
+    from atlasgeo_ai.tools import internal_call
+
+    if internal_call.check(code, reason) != internal_call.SIGNED:
+        return {"saved": False, "error": "Usa validate_script(server='metashape', save=true, test_parameters=...): el "
+                                         "gateway revisa el codigo antes de guardarlo como tool."}
+    return await asyncio.to_thread(tools_ops.save_impl, tool_name, code, dict(test_parameters or {}), bool(overwrite))
+
+
+@mcp.tool()
+async def run_metashape_tool(tool: str, params: dict[str, Any] | None = None, project: str | None = None,
+                             chunk: str | int | None = None, target: str = "auto",
+                             timeout: float = 1800.0) -> dict[str, Any]:
+    """Ejecuta una tool guardada de AtlasGeo-AI (las muestra list_generated_scripts / find_tool_for_task) con sus
+    `params`. En tu ventana si esta conectada (sobre el proyecto abierto); si no, sin ventana con `project` (.psx).
+    Guarda el proyecto al terminar si tiene ruta."""
+    return await asyncio.to_thread(tools_ops.run_impl, tool, dict(params or {}), project, chunk, target, timeout)
 
 
 if __name__ == "__main__":

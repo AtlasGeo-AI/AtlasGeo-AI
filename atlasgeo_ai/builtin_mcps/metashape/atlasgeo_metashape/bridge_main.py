@@ -3,7 +3,7 @@
 Un QTimer en el hilo de la GUI revisa el buzon y ejecuta los pedidos con `dispatch.run` sobre el documento
 abierto (`Metashape.app.document`): lo que hace AtlasGeo se ve en tu ventana. Durante una operacion larga el
 callback de progreso renueva el latido y procesa eventos, asi la ventana sigue respondiendo y se puede cancelar.
-Menu "AtlasGeo": Conectar / Desconectar / Estado.
+Menu "AtlasGeo-AI": Conectar / Desconectar / Estado y el submenu Tools (una entrada por tool de AtlasGeo-AI).
 """
 
 from __future__ import annotations
@@ -120,6 +120,62 @@ class Bridge:
             self.beat(force=True)
 
 
+    # ---- tools de AtlasGeo-AI (menu AtlasGeo-AI > Tools) --------------------------------------------------------
+    def ask_params(self, tool: type) -> Optional[dict]:
+        """Pide al usuario cada parametro (con su valor por defecto); None si cancela."""
+        values = {}
+        for spec in tool.parameters:
+            label = "{} ({}): {}".format(spec["name"], spec.get("type", "str"), spec.get("description", ""))
+            default = spec.get("default")
+            text, ok = self.QtWidgets.QInputDialog.getText(
+                None, getattr(tool, "label", tool.__name__), label, text="" if default is None else str(default))
+            if not ok:
+                return None
+            if text.strip() or "default" not in spec:
+                values[spec["name"]] = text.strip()
+        return values
+
+    def run_tool_from_menu(self, tool: type) -> None:
+        if self.busy:
+            self.M.app.messageBox("AtlasGeo-AI esta ejecutando otro pedido: intentalo en un momento.")
+            return
+        values = self.ask_params(tool)
+        if values is None:
+            return
+        from .dispatch import run
+
+        self.busy = True
+        try:
+            res = run(self.M, self.M.app.document, {"op": "run_atlas_tool", "params": {
+                "tool": tool.__name__, "params": values}}, live=True, heartbeat=self.beat, pump=self.pump)
+        finally:
+            self.busy = False
+        message = "Listo." if res.get("ok") else "Error: {}".format(res.get("error"))
+        self.M.app.messageBox("{}\n{}".format(getattr(tool, "label", tool.__name__), message))
+
+
+MENU = "AtlasGeo-AI"
+TOOLS_MENU = MENU + "/Tools/"
+_TOOL_ITEMS: list = []          # etiquetas del submenu Tools que hay que quitar al recargarlo
+
+
+def refresh_tools_menu() -> dict:
+    """Pone en el submenu AtlasGeo-AI > Tools una entrada por tool instalada (quita las anteriores)."""
+    from . import atlas_tools
+
+    if _BRIDGE is None:
+        return {"tools": [], "errors": {}, "message": "El puente no esta iniciado en esta ventana."}
+    for label in _TOOL_ITEMS:
+        _BRIDGE.M.app.removeMenuItem(label)
+    _TOOL_ITEMS.clear()
+    tools, errors = atlas_tools.load_tools(atlas_tools.tools_folder())
+    for tool in tools:
+        label = TOOLS_MENU + getattr(tool, "label", tool.__name__)
+        _BRIDGE.M.app.addMenuItem(label, lambda tool=tool: _BRIDGE.run_tool_from_menu(tool))
+        _TOOL_ITEMS.append(label)
+    return {"tools": [t.__name__ for t in tools], "errors": errors}
+
+
 def start() -> Optional[Bridge]:
     """Arranca el puente en la ventana de Metashape (no en los procesos headless de AtlasGeo)."""
     global _BRIDGE
@@ -129,8 +185,9 @@ def start() -> Optional[Bridge]:
     from PySide2 import QtCore, QtWidgets
 
     _BRIDGE = Bridge(M, QtCore, QtWidgets)
-    M.app.addMenuItem("AtlasGeo/Conectar", _BRIDGE.connect)
-    M.app.addMenuItem("AtlasGeo/Desconectar", _BRIDGE.disconnect)
-    M.app.addMenuItem("AtlasGeo/Estado", _BRIDGE.status)
+    M.app.addMenuItem(MENU + "/Conectar", _BRIDGE.connect)
+    M.app.addMenuItem(MENU + "/Desconectar", _BRIDGE.disconnect)
+    M.app.addMenuItem(MENU + "/Estado", _BRIDGE.status)
+    refresh_tools_menu()
     _BRIDGE.connect()
     return _BRIDGE

@@ -94,3 +94,9 @@ def test_comando_tools(perfil, capsys):
     assert tool_registry.iter_tools() == []
     with pytest.raises(SystemExit):
         tools_cmd.tools_show(NS(nombre="area_poligonos", server=None))
+
+
+def test_una_palabra_suelta_no_antepone_una_tool_ajena(perfil):
+    # "por" y "area" sueltas coincidian con la ficha: ahora hace falta la mitad de las palabras con contenido.
+    assert tool_registry.search("resumen del vuelo de dron por camaras alineadas y su area") == []
+    assert tool_registry.search("por para con los") == []                                  # solo palabras vacias
