@@ -32,7 +32,7 @@ ALLOWED_TOOLS = frozenset({
     "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro", "listar_notas_cerebro",
     "atlas_servers", "atlas_describe",
     "learning_stats", "find_tool_for_task", "list_generated_scripts", "list_skills", "read_skill",
-    "list_components", "atlasgeo_tool_template",
+    "list_components", "atlasgeo_tool_template", "atlasgeo_tool_template_arcgis",
 })
 
 

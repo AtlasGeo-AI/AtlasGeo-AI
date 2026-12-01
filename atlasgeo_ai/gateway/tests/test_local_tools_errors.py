@@ -221,3 +221,43 @@ def test_router_handler_local_cancelado_publica_y_relanza():
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(r.call_tool("loc", {}))
     assert [k for k, _ in bus.events] == ["tool_started", "tool_called"]
+
+
+_ARCGIS_TOOL = ("import arcpy\n\n\nclass copia_conteo(object):\n    def getParameterInfo(self):\n        return []\n\n"
+                "    def execute(self, parameters, messages):\n        pass\n")
+
+
+def test_validate_arcgis_tool_se_guarda_en_su_caja(scripts_dir):
+    import json as _json
+
+    card = {"tool_id": "atlasgeoai:copia_conteo", "name": "copia_conteo", "description": "Copia",
+            "parameters": [{"name": "in_features"}], "outputs": [{"name": "out_features"}],
+            "run_with": "run_arcpy_tool(toolbox='atlasgeoai', tool_name='copia_conteo', params={...})"}
+    saved = {"saved": True, "tool_id": card["tool_id"], "path": "C:/perfil/tools/arcgispro/copia_conteo.py", "card": card}
+    router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=_json.dumps(saved))]))
+    brain = []
+
+    class Vault:
+        def log_script(self, **kw):
+            brain.append(kw)
+
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), Vault(), {
+        "script": _ARCGIS_TOOL, "script_id": "copia_conteo", "server": "arcgispro", "save": True,
+        "test_parameters": {"in_features": "C:/datos/d.gpkg/capa"}}))
+    name, call = router.calls[0]
+    assert name == "save_atlasgeo_tool_arcgis" and call["reason"].startswith("gateway:")
+    assert res["isError"] is False and "run_arcpy_tool(toolbox='atlasgeoai'" in res["content"][0]["text"]
+    assert brain[0]["server"] == "arcgispro" and brain[0]["tool_id"] == "atlasgeoai:copia_conteo"
+
+
+def test_validate_arcgis_codigo_suelto_se_ejecuta_y_su_error_cuenta(scripts_dir):
+    failed = SimpleNamespace(isError=False, content=[SimpleNamespace(
+        type="text", text='{"status": "error", "mode": "headless", "message": "NameError"}')])
+    router = _FakeRouter(failed)
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
+        "script": "import arcpy\nprint(arcpy.GetInstallInfo())\n", "script_id": "info", "server": "arcgispro",
+        "save": True}))
+    text = res["content"][0]["text"]
+    assert router.calls[0][0] == "run_arcpy_code" and res["isError"] is True     # {status: error} es un fallo
+    assert "ArcGIS Pro" in text and "atlasgeo_tool_template_arcgis" in text       # dice como hacerla tool
+    assert not list(Path(scripts_dir).rglob("*.py"))
