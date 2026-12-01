@@ -11,6 +11,7 @@ fuente. Solo depende de PyQGIS y de la libreria estandar. Un archivo roto no tum
 
 import importlib.util
 import inspect
+import sys
 from pathlib import Path
 
 from qgis.core import QgsApplication, QgsProcessingAlgorithm, QgsProcessingProvider
@@ -27,12 +28,16 @@ def tools_dir(profile: Path) -> Path:
 
 def load_algorithm(path: Path):
     """(algoritmo, None) si el archivo define una tool valida; (None, motivo) si no."""
+    keep_bytecode = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True       # sin __pycache__ dentro de la carpeta de tools del usuario
     try:
         spec = importlib.util.spec_from_file_location(f"atlasgeo_tool_{path.stem}", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except Exception as exc:  # noqa: BLE001 - un archivo roto se informa, no rompe el grupo
         return None, f"no se pudo importar: {type(exc).__name__}: {exc}"
+    finally:
+        sys.dont_write_bytecode = keep_bytecode
     classes = [obj for obj in vars(module).values()
                if inspect.isclass(obj) and issubclass(obj, QgsProcessingAlgorithm)
                and obj is not QgsProcessingAlgorithm and obj.__module__ == module.__name__]

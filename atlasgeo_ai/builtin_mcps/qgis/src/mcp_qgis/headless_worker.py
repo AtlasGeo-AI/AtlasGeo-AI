@@ -66,10 +66,12 @@ def _start_qgis():
 
 
 def _provider_module():
-    """El mismo atlasgeo_provider.py que usa el plugin (una sola fuente), cargado por ruta."""
+    """El mismo atlasgeo_provider.py que usa el plugin (una sola fuente), cargado por ruta. Queda en sys.modules
+    con el mismo nombre que en el plugin: el snippet que valida una tool nueva lo busca ahi."""
     spec = importlib.util.spec_from_file_location("atlasgeo_provider", _PROVIDER_FILE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    sys.modules["atlasgeo_provider"] = module
     return module
 
 

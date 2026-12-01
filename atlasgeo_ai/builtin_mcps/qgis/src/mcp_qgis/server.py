@@ -21,7 +21,7 @@ Modulos de apoyo
 * ``snippet_runner``      fragmentos PyQGIS fijos (``snippets/``).
 * ``processing_guards``   guardas de ``run_processing`` (tamano de recorte, grados, carga de salidas, orden).
 * ``code_policy``         reglas de ``run_qgis_code`` (avisos, rechazo de lo delegable, canal interno, auditoria).
-* ``script_persistence``  guardado de scripts reutilizables.
+* ``atlasgeo_tools``      tools del grupo AtlasGeo: validarlas con QGIS, instalarlas con su ficha y recargar el grupo.
 * ``outguard``            las salidas solo se escriben dentro de los workspaces.
 * ``skills``              skills .md: descubrimiento, lectura segura y prompts.
 """
@@ -35,12 +35,12 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
 from src.mcp_qgis import (
+    atlasgeo_tools,
     code_policy,
     confirmation,
     headless,
     outguard,
     processing_guards,
-    script_persistence,
     skills,
     snippet_runner,
 )
@@ -120,9 +120,7 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
     await processing_guards.check_geographic_distance(algorithm, parameter, confirm_geographic)
     await processing_guards.check_clip_size(algorithm, parameter)
     processing_guards.check_gdal_formula(algorithm, parameter)
-    response = await qgis_conn.send(
-        "run_processing", {"algorithm": algorithm, "parameter": parameter}
-    )
+    response = await atlasgeo_tools.run(algorithm, parameter)
     outguard.verify_outputs(expected, algorithm)
     if load_outputs:
         loaded = await processing_guards.load_outputs(response, algorithm)
@@ -161,6 +159,9 @@ async def qgis_run_model(model_path: str, parameters: dict = {}, load_outputs: b
 
 # --- Herramientas curadas (sin que el LLM tenga que programar PyQGIS) -----------------------------------------
 
+REUSABLE_CODE_LINES = 20
+TOOL_HINT = ("Si este proceso se va a repetir, conviertelo en tool del grupo AtlasGeo: una clase QgsProcessingAlgorithm "
+             "(plantilla: atlasgeo_tool_template) validada con validate_script(server='qgis', save=true, test_parameters=...).")
 ORIENTATIONS = ("landscape", "portrait")
 SYMBOLOGY_MODES = ("single", "categorized", "graduated")
 CLASSIFICATION_METHODS = ("quantile", "jenks", "equal", "pretty", "stddev")
@@ -556,7 +557,7 @@ async def show_message(
 
 
 @mcp.tool()
-async def run_qgis_code(code: str, reason: str = "", script_name: str = "") -> dict:
+async def run_qgis_code(code: str, reason: str = "") -> dict:
     """
     LAST RESORT. Before writing PyQGIS use: search_geoprocessing_tools -> get_algorithm_details -> run_processing
     (loads results automatically), load_layer_from_path / load_layers, set_raster_style, set_vector_labels,
@@ -565,8 +566,9 @@ async def run_qgis_code(code: str, reason: str = "", script_name: str = "") -> d
     `reason` is REQUIRED: one sentence saying which tool you tried and what it lacks. Short code that only does
     what a tool already does is rejected with the name of the tool to call instead.
 
-    Execute arbitrary Python code inside the live QGIS environment.
-    Substantial reusable code (>= 20 lines) is saved once; pass `script_name` to name it explicitly.
+    Execute arbitrary Python code inside the live QGIS environment. The code is NOT saved: to reuse a process,
+    turn it into an AtlasGeo tool (a QgsProcessingAlgorithm) with validate_script(server='qgis', save=true,
+    test_parameters=...); it then lives in the AtlasGeo group of the Processing Toolbox.
     """
     internal = code_policy.is_internal_call(code, reason)     # validate_script / run_generated_script del gateway (autenticado)
     if code_policy.strict_mode() and not internal:
@@ -592,14 +594,32 @@ async def run_qgis_code(code: str, reason: str = "", script_name: str = "") -> d
 
     if isinstance(response, dict):
         hints = code_policy.code_hints(code)
-        # Los scripts internos del gateway (validate_script / run_generated_script) ya los gestiona el gateway.
-        saved = {} if (failed or internal) else script_persistence.persist_if_reusable(code, reason, script_name)
-        if saved:
-            response["script"] = saved
+        if not (failed or internal) and len(code.splitlines()) >= REUSABLE_CODE_LINES:
+            hints.append(TOOL_HINT)
         if hints:
             response["hints"] = hints
 
     return response
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def atlasgeo_tool_template() -> dict:
+    """Plantilla comentada de una tool del grupo AtlasGeo de la Caja de herramientas (una clase
+    QgsProcessingAlgorithm con sus reglas). Usala para convertir un proceso que se va a repetir en tool:
+    escribela con esta estructura y guardala con validate_script(server='qgis', save=true, test_parameters=...)."""
+    return {"template": atlasgeo_tools.template(), "save_with": "validate_script(server='qgis', script_id=<name()>, "
+            "script=<codigo>, save=true, test_parameters={...})", "run_with": "run_processing('atlasgeo:<name()>', {...})"}
+
+
+@mcp.tool()
+async def save_atlasgeo_tool(code: str, tool_name: str, test_parameters: dict | None = None,
+                             overwrite: bool = False, reason: str = "") -> dict:
+    """INTERNA del gateway: la llama validate_script(server='qgis', save=true). Valida la tool con QGIS y la instala
+    en el grupo AtlasGeo de la Caja de herramientas. Llamada directa: se rechaza."""
+    if not code_policy.is_internal_call(code, reason):
+        return {"saved": False, "error": "Usa validate_script(server='qgis', save=true, test_parameters=...): el "
+                                         "gateway revisa el codigo antes de guardarlo como tool."}
+    return await atlasgeo_tools.save(tool_name, code, dict(test_parameters or {}), overwrite=bool(overwrite))
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

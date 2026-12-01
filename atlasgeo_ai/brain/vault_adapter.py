@@ -77,12 +77,12 @@ class BrainVault:
     def log_script(
         self, *, script_id: str, server: str, script_path: str, description: str,
         dependencies: list[str] | None = None, code: str | None = None,
-        inputs: str = "", outputs: str = "", similar: list[str] | None = None,
+        inputs: str = "", outputs: str = "", similar: list[str] | None = None, tool_id: str = "",
     ) -> str:
         node = self.brain.learn_script(
             script_id, server, description=description, inputs=inputs, outputs=outputs,
             dependencies=", ".join(dependencies or []), code=code or "", path=script_path,
-            similar=similar or [],
+            similar=similar or [], tool_id=tool_id,
         )
         self._log(f"[brain] script aprendido: {node['id']}")
         return node["id"]

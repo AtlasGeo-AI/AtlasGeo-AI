@@ -37,10 +37,9 @@ def fake(monkeypatch):
 
 @pytest.fixture
 def strict(monkeypatch, tmp_path):
-    """Modo estricto de ``run_qgis_code`` con el log y los scripts guardados en una carpeta temporal."""
+    """Modo estricto de ``run_qgis_code`` con su log de auditoria en una carpeta temporal."""
     monkeypatch.delenv("ATLASGEO_QGIS_STRICT", raising=False)
     monkeypatch.setattr(Q.code_policy, "DIR_LOG", tmp_path / "logs")
-    monkeypatch.setattr(Q.script_persistence, "GENERATED_SCRIPTS_PATH", tmp_path / "qgis")
     Q.code_policy.reset_code_calls()
     return tmp_path
 

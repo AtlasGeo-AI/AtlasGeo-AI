@@ -37,7 +37,7 @@ VALIDATE_SCRIPT_SCHEMA = {
             "type": "string",
             "enum": list(ALLOWED_SERVERS),
             "default": "executor",
-            "description": "Servidor destino. 'qgis' valida con QGIS (run_qgis_code; abierto o sin ventana).",
+            "description": "Servidor destino. 'qgis' valida con QGIS (abierto o sin ventana).",
         },
         "timeout": {
             "type": "integer",
@@ -59,7 +59,23 @@ VALIDATE_SCRIPT_SCHEMA = {
         "save": {
             "type": "boolean",
             "default": False,
-            "description": "Si exit_code == 0, persiste el script en generated_scripts/<server>/ y sus salidas en outputs/. SOLO scripts de PROCESAMIENTO reutilizables; los de estilo/simbología/vista no se guardan (el gateway los descarta).",
+            "description": (
+                "Guarda lo que funciono para reutilizarlo. server='qgis': SOLO una tool del grupo AtlasGeo (una clase "
+                "QgsProcessingAlgorithm cuyo name() es `script_id`; plantilla: atlasgeo_tool_template): se "
+                "ejecuta con `test_parameters`, se instala en la Caja de herramientas y se reutiliza con "
+                "run_processing('atlasgeo:<script_id>'); el PyQGIS suelto no se guarda. Otros servidores: si "
+                "exit_code == 0 persiste el script en generated_scripts/<server>/ (solo PROCESAMIENTO reutilizable)."
+            ),
+        },
+        "test_parameters": {
+            "type": "object",
+            "description": "server='qgis' con save=true: parametros de prueba de la tool (nombres de su initAlgorithm, "
+                           "p. ej. {\"INPUT\": \"C:/datos/parcelas.gpkg\"}). Sin salida indicada se usa una temporal.",
+        },
+        "overwrite": {
+            "type": "boolean",
+            "default": False,
+            "description": "server='qgis': reemplaza una tool que ya existe con ese nombre (la anterior se archiva).",
         },
         "keep_sandbox": {
             "type": "boolean",

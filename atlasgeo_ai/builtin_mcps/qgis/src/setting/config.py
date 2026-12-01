@@ -5,7 +5,6 @@ import struct
 from pathlib import Path
 
 from atlasgeo_ai.paths import (
-    generated_scripts_dir,
     logs_dir,
     repo_root,
     tools_dir,
@@ -24,8 +23,6 @@ except ImportError:
 
 # Logs centralizados en el perfil del usuario (~/.atlasgeo/logs)
 DIR_LOG = Path(os.getenv("LOGS_PATH", str(logs_dir())))
-# Scripts generados por el LLM a través de este servidor
-GENERATED_SCRIPTS_PATH = Path(os.getenv("SCRIPTS_PATH", str(generated_scripts_dir()))) / "qgis"
 # Tools reutilizables de QGIS: las carga el grupo AtlasGeo de la Caja de herramientas (plugin y modo sin ventana)
 QGIS_TOOLS_PATH = Path(os.getenv("QGIS_TOOLS_PATH", str(tools_dir("qgis"))))
 # Skills base (inmutables, dentro del paquete atlasgeo_ai/builtin_skills)
