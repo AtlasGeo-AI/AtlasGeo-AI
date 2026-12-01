@@ -36,3 +36,10 @@ def test_config_token_y_puerto_se_leen_del_perfil(perfil, monkeypatch):
     monkeypatch.setenv("QGIS_MCP_AUTH", "0")
     cfg = load_isolated(QGIS_DIR, "src.setting.config")
     assert cfg.read_token() == "desde_env" and cfg.resolve_port() == 9922 and cfg.auth_enabled() is False
+
+
+def test_el_host_por_defecto_es_ipv4_como_el_plugin(monkeypatch):
+    """El plugin escucha solo en 127.0.0.1: con "localhost" Windows prueba antes ::1 (~2 s) y la sonda de QGIS
+    abierto (0,5 s) lo daba por cerrado, asi que todo se procesaba sin ventana."""
+    monkeypatch.delenv("QGIS_MCP_HOST", raising=False)
+    assert load_isolated(QGIS_DIR, "src.setting.config").HOST == "127.0.0.1"

@@ -49,7 +49,9 @@ HEADER_STRUCT = struct.Struct(">I")
 
 # Environment Variables (Configurable settings)
 PORT = _env_number("QGIS_MCP_PORT", 9876)
-HOST = os.environ.get("QGIS_MCP_HOST", "localhost")
+# 127.0.0.1 y no "localhost": el plugin escucha solo en IPv4 (QHostAddress.LocalHost) y en Windows "localhost" se
+# intenta primero por IPv6 (::1), que tarda ~2 s en rechazarse; la sonda de QGIS abierto (0,5 s) lo daba por cerrado.
+HOST = os.environ.get("QGIS_MCP_HOST", "127.0.0.1")
 # Segundos de espera de una respuesta (comandos rapidos) y de comandos largos (run_processing, codigo...)
 TIMEOUT_DEFAULT = _env_number("QGIS_MCP_TIMEOUT", 30.0, float)
 TIMEOUT_LONG = max(TIMEOUT_DEFAULT, _env_number("QGIS_MCP_TIMEOUT_LONG", 600.0, float))
