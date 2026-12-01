@@ -33,6 +33,12 @@ def _same(a: str, b: str) -> bool:
     return bool(a) and bool(b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
+def open_document(doc: Any, path: str, read_only: bool) -> None:
+    """Abre un proyecto. En solo lectura se ignora su bloqueo: no se escribira nada, y asi otra sesion que lo tenga
+    abierto (tu ventana, otro Metashape de AtlasGeo) no hace fallar la apertura ni muestra el aviso de bloqueo."""
+    doc.open(path, read_only=read_only, ignore_lock=read_only)
+
+
 def prepare_document(doc: Any, req: Dict[str, Any], live: bool) -> None:
     """Abre `project` en `doc` si hace falta. En vivo nunca cambia el proyecto de tu ventana por su cuenta."""
     entry = OPS[req["op"]]
@@ -46,11 +52,11 @@ def prepare_document(doc: Any, req: Dict[str, Any], live: bool) -> None:
                       f"'{project}'. Abrelo con metashape_open_project o usa target='headless'.")
     if not os.path.isfile(project):
         raise OpError(f"No existe el proyecto {project}.")
-    doc.open(project, read_only=not entry.writes)
+    open_document(doc, project, read_only=not entry.writes)
 
 
 def run(M: Any, doc: Any, req: Dict[str, Any], live: bool, **ctx_kw: Any) -> Dict[str, Any]:
-    from . import ops_api, ops_batch, ops_multispectral, ops_project, ops_quality, ops_stages  # noqa: F401 - registran OPS
+    from . import ops_api, ops_batch, ops_multispectral, ops_project, ops_quality, ops_stages, ops_tools  # noqa: F401 - registran OPS
 
     name = req.get("op")
     if name not in OPS:

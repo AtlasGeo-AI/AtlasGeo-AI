@@ -90,7 +90,7 @@ class Session:
                 return (f"Tu Metashape ({pids}) tiene AtlasGeo Bridge pero no responde desde hace {st.get('age_s')} s: "
                         "probablemente esta ocupado. Espera a que termine o usa target='headless'.")
             hint = bridge.status(install.scripts_dir()).get("bridge_hint") or \
-                "Conectalo desde el menu 'AtlasGeo > Conectar' de Metashape."
+                "Conectalo desde el menu 'AtlasGeo-AI > Conectar' de Metashape."
             return f"Hay un Metashape abierto sin AtlasGeo Bridge conectado ({pids}). {hint} O usa target='headless'."
         if not launch:
             return "No hay un Metashape con AtlasGeo Bridge abierto."
@@ -105,7 +105,7 @@ class Session:
         if not res.get("ok"):
             return res["error"]
         self.notice = (f"Se instalo AtlasGeo Bridge en {scripts}: desde ahora tu Metashape tambien queda conectado "
-                       "cuando lo abras tu (menu 'AtlasGeo' para desconectar).")
+                       "cuando lo abras tu (menu 'AtlasGeo-AI' para desconectar).")
         return None
 
     def _launch(self, startup_timeout: float) -> str | None:

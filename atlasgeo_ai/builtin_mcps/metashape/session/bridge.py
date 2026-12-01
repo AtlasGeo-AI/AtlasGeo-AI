@@ -123,7 +123,7 @@ def install(scripts: Path) -> dict[str, Any]:
         shutil.rmtree(staging, ignore_errors=True)
         return {"ok": False, "error": f"No se pudo instalar el puente en {scripts}: {exc}"}
     return {"ok": True, "installed_to": str(scripts), "bridge_dir": str(bridge_dir()), "bridge_version": BRIDGE_VERSION,
-            "note": "Reinicia Metashape: veras el menu 'AtlasGeo' y AtlasGeo trabajara en tu ventana."}
+            "note": "Reinicia Metashape: veras el menu 'AtlasGeo-AI' (con tus tools en Tools) y AtlasGeo trabajara en tu ventana."}
 
 
 def uninstall(scripts: Path) -> dict[str, Any]:

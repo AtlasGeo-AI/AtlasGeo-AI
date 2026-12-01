@@ -6,7 +6,7 @@ import os
 from typing import Any, Dict
 
 from .context import Context, OpError
-from .dispatch import op
+from .dispatch import op, open_document
 from .ops_multispectral import band_names
 from .serialize import resolve_value, to_json
 
@@ -105,7 +105,7 @@ def open_project(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
         raise OpError(f"No existe el proyecto {path}.")
     if ctx.live and getattr(ctx.doc, "modified", False):
         raise OpError("Tu proyecto abierto tiene cambios sin guardar: guardalo (o descartalo) en Metashape y repite.")
-    ctx.doc.open(path, read_only=bool(p.get("read_only")))
+    open_document(ctx.doc, path, read_only=bool(p.get("read_only")))
     return project_info(ctx, {})
 
 

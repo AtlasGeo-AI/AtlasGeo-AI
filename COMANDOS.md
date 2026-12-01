@@ -434,6 +434,7 @@ programa, dentro del grupo **AtlasGeo-AI**, y AtlasGeo la revisa antes de progra
 |---|---|---|
 | QGIS | *Caja de herramientas de Processing → AtlasGeo-AI* | `run_processing('atlasgeoai:<nombre>', {...})` |
 | ArcGIS Pro | *Catálogo → Cajas de herramientas → AtlasGeo-AI.pyt* (el add-in la añade a cada proyecto que abres) | `run_arcpy_tool(toolbox='atlasgeoai', tool_name='<nombre>', params={...})` |
+| Metashape | Menú *AtlasGeo-AI → Tools* (Metashape no tiene caja de herramientas; pide los parámetros al usarla) | `run_metashape_tool(tool='<nombre>', params={...}, project=..., chunk=...)` |
 
 Con el programa abierto la tool corre dentro de él y su resultado aparece en el mapa; con el programa cerrado corre
 sin ventana. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha `<nombre>.json` (descripción,
@@ -864,7 +865,7 @@ de `metashape.exe`): esa variable es solo para un Python aparte con la rueda ofi
 También se instala en `atlasgeo init` si se detecta Metashape, desde la WebUI (Sistema → Configuración → "Puentes en
 vivo") y solo cuando AtlasGeo abre Metashape. Con el puente, las tools (`metashape_project_info`,
 `metashape_run_stage`, `metashape_import_raster`, `call_metashape_method`...) trabajan en **tu ventana abierta**: el menu
-"AtlasGeo" de Metashape tiene Conectar / Desconectar / Estado. Sin ventana conectada trabajan headless (un Metashape
+"AtlasGeo-AI" de Metashape tiene Conectar / Desconectar / Estado y el submenú Tools con tus tools guardadas. Sin ventana conectada trabajan headless (un Metashape
 invisible por pedido) sobre el `.psx` que indiques; `target` en cada tool fuerza `live` o `headless`. Los procesos
 largos (etapas, pipeline, exportaciones) son jobs: `get_job_status` / `cancel_job`. Variables opcionales:
 `METASHAPE_SCRIPTS_DIR` (si tu Metashape usa otra carpeta de scripts).

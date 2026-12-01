@@ -23,6 +23,10 @@ CARD_SUFFIX = ".json"
 TOOLS_ROOT_NAME = "tools"
 # Peso de cada campo de la ficha al buscar: el nombre y el titulo cuentan mas que los parametros.
 _SEARCH_WEIGHTS = (("name", 3), ("display_name", 3), ("description", 2), ("parameters", 1))
+# Palabras sin contenido: no cuentan para decidir si una tool encaja (con ellas "por" bastaba para anteponerla).
+_STOPWORDS = search_tokens("del las los por para con sin sobre cada una uno unos unas que como entre desde hasta "
+                           "the and for with from into")
+MIN_COVERAGE = 0.5      # fraccion de las palabras de la consulta que deben aparecer en la ficha de la tool
 
 
 def tools_root() -> Path:
@@ -60,18 +64,19 @@ def find(name_or_id: str, server: str | None = None) -> dict[str, Any] | None:
 
 
 def search(query: str, server: str | None = None) -> list[tuple[int, dict[str, Any]]]:
-    """Tools que coinciden con `query` (mismo criterio de palabras que find_tool_for_task), de mayor a menor
-    coincidencia: [(puntaje, ficha)]."""
-    wanted = search_tokens(query)
+    """Tools que encajan con `query` (mismo criterio de palabras que find_tool_for_task), de mayor a menor
+    coincidencia: [(puntaje, ficha)]. Encaja si al menos MIN_COVERAGE de sus palabras con contenido aparecen en la
+    ficha: una coincidencia suelta no antepone una tool ajena a la tarea."""
+    wanted = search_tokens(query) - _STOPWORDS
     if not wanted:
         return []
     scored = []
     for card in iter_tools(server):
-        score = 0
-        for field, weight in _SEARCH_WEIGHTS:
-            score += weight * len(wanted & search_tokens(json.dumps(card.get(field, ""), ensure_ascii=False)))
-        if score:
-            scored.append((score, card))
+        fields = {f: search_tokens(json.dumps(card.get(f, ""), ensure_ascii=False)) for f, _ in _SEARCH_WEIGHTS}
+        matched = wanted & set().union(*fields.values())
+        if len(matched) / len(wanted) < MIN_COVERAGE:
+            continue
+        scored.append((sum(weight * len(wanted & fields[f]) for f, weight in _SEARCH_WEIGHTS), card))
     return sorted(scored, key=lambda pair: -pair[0])
 
 

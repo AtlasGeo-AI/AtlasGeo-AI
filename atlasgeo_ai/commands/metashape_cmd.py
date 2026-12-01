@@ -20,7 +20,7 @@ def install() -> dict:
         return {"ok": False, "error": ms_install.SETUP_HELP}
     res = bridge.install(ms_install.scripts_dir())
     if res.get("ok"):
-        res["note"] = ("Abre (o reinicia) Metashape: aparece el menu 'AtlasGeo' (Conectar/Desconectar/Estado) y AtlasGeo "
+        res["note"] = ("Abre (o reinicia) Metashape: aparece el menu 'AtlasGeo-AI' (Conectar/Desconectar/Estado y Tools) y AtlasGeo "
                        "trabajara en esa ventana. Comprueba con `atlasgeo metashape status`.")
     return res
 
