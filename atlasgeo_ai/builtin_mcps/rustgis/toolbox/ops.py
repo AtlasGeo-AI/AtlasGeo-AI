@@ -67,7 +67,8 @@ def name_problem(name: str, code: str) -> str | None:
 
 def prepare_inputs(params: dict[str, Any], parameters: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
     """Una capa puede darse por su nombre (capa del proyecto/ventana) o por la ruta de un archivo: el archivo se
-    carga con --data y el parametro pasa a ser su nombre de capa (el nombre del archivo sin extension)."""
+    carga con --data y el parametro pasa a ser su nombre de capa (el nombre del archivo sin extension). Lanza
+    ValueError si la ruta de una capa no existe."""
     layer_params = {p["name"] for p in parameters if p.get("type") in LAYER_KINDS}
     values, data = dict(params), []
     for name in layer_params & set(values):
@@ -75,6 +76,8 @@ def prepare_inputs(params: dict[str, Any], parameters: list[dict[str, Any]]) -> 
         if path.suffix and path.is_file():
             data.append(str(path))
             values[name] = path.stem
+        elif path.suffix and (path.is_absolute() or len(path.parts) > 1):
+            raise ValueError(f"No existe el archivo de la capa '{name}': {path}")
     return values, data
 
 
@@ -113,7 +116,10 @@ def _validate(name: str, code: str, test_parameters: dict[str, Any]) -> dict[str
         if "error" in loaded or f"{name}.py" in loaded.get("errors", {}):
             return {"status": "error", "error": loaded.get("error") or loaded["errors"][f"{name}.py"]}
         card = loaded["cards"][0]
-        values, data = prepare_inputs(values, card["parameters"])
+        try:
+            values, data = prepare_inputs(values, card["parameters"])
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
         extras = [extra_data] if isinstance(extra_data, str) else list(extra_data or [])
         run = run_cli(folder, name, values, data + extras, project, folder / "salida", VALIDATE_TIMEOUT_S)
         if run["status"] != "ok":
@@ -181,7 +187,7 @@ def _visibility_notice(name: str, replaced: bool, app_open: bool) -> str:
         return ("Tool actualizada: RustGIS usa el codigo nuevo desde la proxima ejecucion; un cambio de nombre, grupo "
                 "o parametros se ve en su caja AtlasGeo-AI al reiniciar la app.")
     if app_open:
-        return (f"Dile al usuario: la tool '{name}' aparecera en la caja AtlasGeo-AI de RustGIS al reiniciar la app. "
+        return (f"La tool '{name}' aparecera en la caja AtlasGeo-AI de RustGIS al reiniciar la app. "
                 f"Mientras, {RUN_TOOL} la ejecuta sin ventana y carga el resultado en su mapa.")
     return "Aparecera en la caja AtlasGeo-AI la proxima vez que se abra RustGIS."
 
@@ -201,7 +207,10 @@ def run_standalone(name: str, params: dict[str, Any], output_dir: str | None, ti
     if not output_dir:
         return {"error": "Sin ventana de RustGIS las capas resultado se guardan en archivos: indica output_dir "
                          "(una carpeta de salida del workspace; los datos originales no se tocan)."}
-    values, data = prepare_inputs(params, card["parameters"])
+    try:
+        values, data = prepare_inputs(params, card["parameters"])
+    except ValueError as exc:
+        return {"error": str(exc)}
     export_dir = Path(output_dir) / f"{name}_{datetime.now():%Y%m%d_%H%M%S}"
     run = run_cli(tools_folder(), name, values, data, None, export_dir, timeout)
     if run["status"] != "ok":

@@ -334,7 +334,10 @@ async def _run_tool(args: dict[str, Any]) -> dict[str, Any]:
     if card is None:
         return {"error": f"No existe la tool {toolbox_ops.tool_id(name)} (list_generated_scripts muestra las instaladas)."}
     params = dict(args.get("params") or {})
-    values, data = toolbox_ops.prepare_inputs(params, card["parameters"])
+    try:
+        values, data = toolbox_ops.prepare_inputs(params, card["parameters"])
+    except ValueError as exc:
+        return {"error": str(exc)}
     note = None
     window = await _window_session() if target != "standalone" and relay_open() else None
     if window is not None and not data:

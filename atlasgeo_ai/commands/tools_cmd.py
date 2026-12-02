@@ -36,7 +36,7 @@ def tools_show(args) -> None:
 
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
-        raise SystemExit(ux.err(f"No existe la tool '{args.nombre}' (atlasgeo tools list)."))
+        raise SystemExit(f"No existe la tool '{args.nombre}' (atlasgeo tools list).")
     print(f"  {card['tool_id']} [{_place(card)}]  {card.get('display_name', '')}")
     print(f"  {card.get('description', '')}")
     print(f"  Ejecutar: {card.get('run_with', '')}")
@@ -53,9 +53,56 @@ def tools_remove(args) -> None:
 
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
-        raise SystemExit(ux.err(f"No existe la tool '{args.nombre}' (atlasgeo tools list)."))
+        raise SystemExit(f"No existe la tool '{args.nombre}' (atlasgeo tools list).")
     if not args.yes and not ux.confirm(f"Quitar {card['tool_id']} del toolbox AtlasGeo-AI?"):
         print(ux.dim("  Cancelado."))
         return
     res = tool_registry.remove(card["tool_id"], card.get("server"))
     print(ux.ok(f"  Quitada {res['removed']}; su codigo quedo archivado en {res['archived']}"))
+
+
+def tools_import(args) -> None:
+    """Importa una tool a la caja AtlasGeo-AI de su programa: el gateway la prueba con --test y solo la guarda si
+    funciona (mismo guardado que cuando la crea el LLM)."""
+    import asyncio
+    import json
+    from pathlib import Path
+
+    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.tools import tool_import
+    from atlasgeo_ai.views.cli import ux
+
+    path = Path(args.archivo)
+    if not path.is_file():
+        raise SystemExit(f"No existe el archivo {path}.")
+    name, problem = tool_import.tool_name(path)
+    code = path.read_text(encoding="utf-8") if name else ""
+    server, detect_problem = (args.server, None) if args.server else tool_import.detect_server(code)
+    test, test_problem = tool_import.parse_test_parameters(args.test)
+    info = tool_import.summary(code) if name else {}
+    problem = problem or detect_problem or test_problem or info.get("error")
+    if problem:
+        raise SystemExit(problem)
+
+    print(f"  Tool: {name}  [{server}]")
+    print(f"  Clases: {', '.join(info['classes']) or '-'}   Lineas: {info['lines']}")
+    print(f"  Importa: {', '.join(info['imports']) or '-'}")
+    print(f"  Datos de prueba: {test or '-'}")
+    print(ux.dim("  Es codigo que correra en tu PC con tus permisos: importa solo tools de fuentes de confianza."))
+    if not args.yes and not ux.confirm("Probarla y guardarla en la caja AtlasGeo-AI?"):
+        print(ux.dim("  Cancelado."))
+        return
+    print(ux.dim("  Probando la tool en su programa (puede tardar)..."))
+    res = asyncio.run(daemon.send_control_command(daemon.daemon_port(), {"cmd": "tool_import", "args": {
+        "code": code, "name": name, "server": server, "test_parameters": test, "overwrite": args.overwrite}},
+        timeout=tool_import.IMPORT_TIMEOUT_S))
+    if res is None:
+        raise SystemExit("El gateway no esta en marcha: inicialo con `atlasgeo gateway start` y repite.")
+    if not res.get("saved"):
+        raise SystemExit(f"No se guardo: {res.get('error') or res}")
+    card = res.get("card") or {}
+    print(ux.ok(f"  Guardada {res.get('tool_id')} [{_place(card)}]"))
+    print(f"  Prueba: {json.dumps(res.get('test_result'), ensure_ascii=False, default=str)[:600]}")
+    print(f"  Ejecutar: {card.get('run_with', '')}")
+    if res.get("rustgis_notice"):
+        print(ux.dim(f"  {res['rustgis_notice']}"))

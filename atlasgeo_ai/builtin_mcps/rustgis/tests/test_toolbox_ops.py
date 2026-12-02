@@ -65,6 +65,8 @@ def test_capa_dada_por_ruta(puntos):
     values, data = ops.prepare_inputs({"capa": str(puntos), "n": 1}, parametros)
     assert values == {"capa": "puntos", "n": 1} and data == [str(puntos)]
     assert ops.prepare_inputs({"capa": "Distritos"}, parametros) == ({"capa": "Distritos"}, [])
+    with pytest.raises(ValueError, match="No existe el archivo de la capa 'capa'"):
+        ops.prepare_inputs({"capa": str(puntos.parent / "no_existe.gpkg")}, parametros)
 
 
 def test_ejecutar_sin_ventana_exige_carpeta_de_salida(perfil):

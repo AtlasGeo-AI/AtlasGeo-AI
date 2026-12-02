@@ -452,12 +452,20 @@ el grupo de cada tool.
 atlasgeo tools list [--server qgis]              # tools instaladas
 atlasgeo tools show <nombre> [--server qgis]     # qué hace, parámetros y cómo ejecutarla
 atlasgeo tools remove <nombre> [--server qgis] [--yes]   # la quita del toolbox (pide confirmación)
+atlasgeo tools import <archivo.py> --test clave=valor [--test ...] [--server rustgis] [--overwrite] [--yes]
+                                                  # importa una tool que te pasaron o que escribiste
 ```
 
 - **`tools remove`** no borra el código: lo archiva en `~/.atlasgeo/tools/<programa>/_versions/` y elimina la
   ficha. El programa deja de mostrarla al recargar su toolbox (en QGIS, al reiniciarlo o cuando AtlasGeo guarde otra).
 - Crear o corregir una tool se hace desde el chat (`validate_script(save=true)`): AtlasGeo la ejecuta con datos de
   prueba antes de instalarla, y una que falla no se instala.
+- **`tools import`** hace lo mismo sin el LLM: reconoce el programa por la forma del código (o `--server`), toma el
+  nombre del archivo (`area_por_clase.py` -> tool `area_por_clase`), muestra sus clases e imports, pide confirmación
+  y el gateway la prueba con los `--test` (una capa = la ruta de un archivo) antes de guardarla. El valor de
+  `--test` se lee como JSON si lo es (`--test n=2`, `--test ok=true`). Necesita el gateway en marcha (`atlasgeo
+  gateway start`); el programa se usa abierto o sin ventana, como al crearla desde el chat. Es código que corre
+  en tu PC: importa solo tools de confianza.
 
 ### Workflows (`workflow`)
 

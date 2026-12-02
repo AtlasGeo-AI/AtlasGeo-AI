@@ -433,6 +433,12 @@ async def _handle_control(
 
         res = await workflow_catalog.run_recipe(gw.router, obj.get("args") or {})
         response = {"ok": "error" not in res, "auth": True, **res}
+    elif cmd == "tool_import":
+        # El usuario importa una tool a la caja AtlasGeo-AI (CLI o WebUI): mismo guardado que validate_script.
+        from atlasgeo_ai.tools import tool_import
+
+        res = await tool_import.run(gw.router, obj.get("args") or {})
+        response = {"ok": "error" not in res, "auth": True, **res}
     elif cmd == "reload":
         # Recarga en caliente (mismo efecto que la tool atlasgeo_reload): arranca MCPs nuevos, detiene los quitados y
         # reconecta los que cambiaron, sin cortar a los clientes conectados.
