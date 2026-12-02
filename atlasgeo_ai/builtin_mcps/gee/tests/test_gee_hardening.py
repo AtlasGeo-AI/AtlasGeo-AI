@@ -32,7 +32,6 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
-    monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
     ee_session._state["ee"] = None
     yield
     ee_session._state["ee"] = None
@@ -97,13 +96,10 @@ def test_nombres_reservados_de_windows_no_son_ruta_de_dispositivo():
     for n in ("CON", "nul", "COM1", "lpt3.py", "aux.js"):
         assert not gee_recipes.slug(n).split(".")[0].upper() in gee_recipes._WIN_RESERVED
     assert gee_recipes.slug("ndvi_v1.2") == "ndvi_v1.2"
-    r = gee_recipes.save_script("CON", "py", "print(1)")
-    assert Path(r["path"]).is_file() and Path(r["path"]).name != "CON.py"
 
 
-def test_save_script_traversal_se_neutraliza(tmp_path):
-    r = gee_recipes.save_script("../../../evil", "py", "x = 1")
-    assert Path(r["path"]).resolve().is_relative_to(gee_recipes.scripts_dir().resolve())
+def test_receta_de_fabrica_con_ruta_no_escapa_de_su_carpeta():
+    assert gee_recipes.load_factory("../../../tools/gee_recipes") is None
 
 
 # ---- parametros extremos --------------------------------------------------------------------------------------------

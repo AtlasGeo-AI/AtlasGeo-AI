@@ -266,7 +266,6 @@ def test_preview_elige_una_entrada_del_diccionario(monkeypatch):
     from atlasgeo_ai.builtin_mcps.gee.engine import sources
 
     ndvi, ndwi = Image(), Image()
-    monkeypatch.setattr(sources.gee_recipes, "load_saved_code", lambda sid: {"lang": "py"})
     monkeypatch.setattr(sources, "_run_code_impl", lambda *a, **k: {"captured": {"EXPORT": {"ndvi": ndvi, "ndwi": ndwi}}})
     obj, run, err = sources.script_object("s", "EXPORT.ndwi", None, None, "", "", 60, "tws")
     assert obj is ndwi and err is None

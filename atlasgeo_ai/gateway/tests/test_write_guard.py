@@ -147,7 +147,7 @@ def test_find_tool_no_repite_el_schema_de_la_misma_tool(monkeypatch):
     out = _find(r, "exportar o convertir un vector a file geodatabase gdb geodatabase")
     con_schema = [m for m in out["matches"] if m.get("tool") == "run_processing" and isinstance(m.get("schema"), dict)]
     repetidas = [m for m in out["matches"] if m.get("tool") == "run_processing" and isinstance(m.get("schema"), str)]
-    assert len(con_schema) == 1 and all("misma tool" in m["schema"] for m in repetidas)
+    assert len(con_schema) == 1 and all("atlas_describe" in m["schema"] for m in repetidas)   # solo la 1.a lleva schema
 
 
 # ---- BDs globales remotas (PostGIS / Supabase): toda escritura exige confirm_global_write -------------------------

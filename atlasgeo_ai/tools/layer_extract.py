@@ -17,11 +17,15 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 SOURCES = ("spatial_db", "postgis")
 OUTPUT_DIR = "outputs"
+PREVIEW_LIMIT = 5000          # entidades que se mandan a un mapa web como maximo (el resto se omite y se avisa)
 
 
 class ExtractError(RuntimeError):
@@ -58,7 +62,19 @@ def _apply_mask(gdf: Any, mask: Any) -> Any:
     return gdf[gdf.intersects(area)]
 
 
-def _read_spatial_db(name: str, table: str, where: str | None, mask: Any) -> Any:
+# GDAL lee las geometrias con medida (M) sin ella y lo avisa en cada lectura: no cambia el resultado (X, Y, Z).
+MEASURED_WARNING = "Measured (M) geometry types are not supported"
+
+
+@contextmanager
+def quiet_measured() -> Iterator[None]:
+    """Silencia solo el aviso de geometrias M de pyogrio (el resto de avisos sigue saliendo)."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=re.escape(MEASURED_WARNING))
+        yield
+
+
+def _read_spatial_db(name: str, table: str, where: str | None, mask: Any, limit: int | None = None) -> Any:
     import pyogrio
 
     from atlasgeo_ai.gateway import spatial
@@ -68,16 +84,18 @@ def _read_spatial_db(name: str, table: str, where: str | None, mask: Any) -> Any
     except (KeyError, ValueError, OSError) as exc:
         raise ExtractError(f"base '{name}': {exc}") from exc
     bbox = None
-    if mask is not None:
-        info = pyogrio.read_info(db_path, layer=table)
-        bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
     try:
-        return pyogrio.read_dataframe(db_path, layer=table, where=where, bbox=bbox)
+        with quiet_measured():
+            if mask is not None:
+                info = pyogrio.read_info(db_path, layer=table)
+                bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
+            return pyogrio.read_dataframe(db_path, layer=table, where=where, bbox=bbox, max_features=limit)
     except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido
         raise ExtractError(f"no se pudo leer '{table}' de '{name}': {exc}") from exc
 
 
-async def _read_postgis(conn: str, schema: str, table: str, where: str | None, mask: Any) -> Any:
+async def _read_postgis(conn: str, schema: str, table: str, where: str | None, mask: Any,
+                        limit: int | None = None) -> Any:
     import geopandas as gpd
     import pandas as pd
     from shapely import wkb
@@ -95,12 +113,14 @@ async def _read_postgis(conn: str, schema: str, table: str, where: str | None, m
         minx, miny, maxx, maxy = mask.to_crs(epsg=int(srid)).total_bounds
         conds.append(f"t.{_quote_ident(geom)} && ST_MakeEnvelope({minx}, {miny}, {maxx}, {maxy}, {int(srid)})")
     src = f"{_quote_ident(schema)}.{_quote_ident(table)} AS t" + (" WHERE " + " AND ".join(conds) if conds else "")
-    total = await postgis.execute(conn, validate_read(f"SELECT count(*) FROM {src}", "postgres"), fetch_mode="val")
+    total = None if limit else await postgis.execute(
+        conn, validate_read(f"SELECT count(*) FROM {src}", "postgres"), fetch_mode="val")
     geom_lit = "'" + geom.replace("'", "''") + "'"
     sql = validate_read(f"SELECT ST_AsBinary(t.{_quote_ident(geom)}) AS __atlas_wkb, "
-                        f"(to_jsonb(t) - {geom_lit}) AS __atlas_attrs FROM {src}", "postgres")
+                        f"(to_jsonb(t) - {geom_lit}) AS __atlas_attrs FROM {src}"
+                        + (f" LIMIT {int(limit)}" if limit else ""), "postgres")
     rows = await postgis.execute(conn, sql, fetch_mode="all")
-    if len(rows) < int(total or 0):
+    if total is not None and len(rows) < int(total or 0):
         raise ExtractError(f"El subconjunto de '{table}' es demasiado grande ({total} filas): afina el filtro.")
     attrs = [json.loads(r["__atlas_attrs"]) if isinstance(r["__atlas_attrs"], str) else dict(r["__atlas_attrs"] or {})
              for r in rows]
@@ -119,6 +139,40 @@ def _write(gdf: Any, dst: Path, epsg: int | None, origin: str, where: str | None
     gdf.to_file(dst, driver="GPKG")
     return {"path": str(dst), "features": int(len(gdf)), "source": origin, "where": where,
             "epsg": gdf.crs.to_epsg() if gdf.crs is not None else None}
+
+
+def _bbox_mask(bbox: list[float] | None) -> Any:
+    """[oeste, sur, este, norte] en WGS84 -> mascara para leer solo lo visible (None = sin filtro espacial)."""
+    if not bbox:
+        return None
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    west, south, east, north = (float(v) for v in bbox)
+    return gpd.GeoDataFrame(geometry=[box(west, south, east, north)], crs="EPSG:4326")
+
+
+async def preview(source: str, name: str, table: str, *, schema: str = "public", where: str = "",
+                  bbox: list[float] | None = None, limit: int = PREVIEW_LIMIT) -> dict[str, Any]:
+    """GeoJSON WGS84 de una tabla para verla en un mapa, sin escribir nada: hasta `limit` entidades filtradas por
+    `where` y por el `bbox` visible. `truncated` avisa que habia mas."""
+    if source not in SOURCES:
+        raise ExtractError(f"origen desconocido '{source}' (usa {' o '.join(SOURCES)}).")
+    if not str(name or "").strip() or not str(table or "").strip():
+        raise ExtractError("Indica la base de datos y la tabla.")
+    clause = str(where or "").strip() or None
+    mask = _bbox_mask(bbox)
+    if source == "spatial_db":
+        gdf = await asyncio.to_thread(_read_spatial_db, name, table, clause, mask, limit + 1)
+    else:
+        gdf = await _read_postgis(name, schema or "public", table, clause, mask, limit + 1)
+    truncated = len(gdf) > limit
+    gdf = gdf.iloc[:limit]
+    if gdf.crs is not None and gdf.crs.to_epsg() != 4326:
+        gdf = await asyncio.to_thread(gdf.to_crs, epsg=4326)
+    geojson = json.loads(gdf.to_json(default=str)) if not gdf.empty else {"type": "FeatureCollection", "features": []}
+    return {"geojson": geojson, "features": int(len(gdf)), "truncated": truncated, "limit": limit,
+            "crs_known": gdf.crs is not None, "table": table}
 
 
 async def extract(source: str, name: str, table: str, workspace: dict[str, Any], *, schema: str = "public",

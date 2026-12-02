@@ -2,11 +2,10 @@
 # SCRIPT_ID: tools_gee_recipes
 # DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: formulas de los indices,
 #   carga de una region poligonal desde un archivo del usuario (GeoJSON/SHP/GPKG/KML, con filtro
-#   por atributo) y el CODIGO GEE guardado (JS/Python de gee_run_code y de la WebUI) en
-#   ~/.atlasgeo/generated_scripts/gee (lo indexa graphify); nunca resultados. Tambien guarda el area
-#   activa y el asset de la WebUI.
+#   por atributo) y las recetas de fabrica. No guarda codigo GEE en local (los scripts del usuario viven en el
+#   repositorio de su Code Editor). Tambien guarda el area activa y el asset de la WebUI.
 # INPUTS: {"source": "ruta o GeoJSON de la region", "code": "str (script GEE)"}
-# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "script": "ruta del codigo guardado"}
+# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "recipes": "recetas de fabrica"}
 # DEPENDENCIES: [shapely, geopandas (lectura de vectores)]
 # EPSG_TARGET: EPSG:4326
 # ==============================================================================
@@ -27,8 +26,8 @@ from atlasgeo_ai.paths import user_home
 # Indices espectrales y mascara SCL
 # ------------------------------------------------------------------------------
 
-# indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_expr` (generador de codigo) y
-# `index_image` del servidor (engine/dataset.py) usan estos mismos pares y constantes; no repitas una formula en otro sitio.
+# indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_image` del servidor (engine/dataset.py) usa estos
+# mismos pares y constantes; no repitas una formula en otro sitio.
 SAVI_L = 0.5                                                # factor de ajuste de suelo
 EVI_G, EVI_C1, EVI_C2, EVI_L = 2.5, 6, 7.5, 1               # coeficientes estandar de EVI
 INDICES: dict[str, tuple[str, ...]] = {
@@ -159,7 +158,7 @@ def load_region(source: str, name_filter: str = "", *, max_vertices: int = 3000)
 
 
 # ------------------------------------------------------------------------------
-# Nombres de archivo y expresiones de los indices
+# Nombres de archivo
 # ------------------------------------------------------------------------------
 
 _WIN_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -173,38 +172,11 @@ def slug(text: str) -> str:
     return s
 
 
-def index_expr(name: str) -> str:
-    """Expresion del indice sobre `img`. La sintaxis es valida tanto en JavaScript como en Python (las dos
-    APIs de Earth Engine comparten los nombres de metodo), asi que el generador de js y de py la comparten."""
-    if name not in INDICES:
-        raise ValueError(f"indice no soportado: {name}")
-    if name == "savi":
-        return (f"img.select('nir').subtract(img.select('red')).divide(img.select('nir').add(img.select('red'))"
-                f".add({SAVI_L})).multiply({1 + SAVI_L}).rename('savi')")
-    if name == "evi":
-        return (f"img.select('nir').subtract(img.select('red')).multiply({EVI_G}).divide(img.select('nir')"
-                f".add(img.select('red').multiply({EVI_C1})).subtract(img.select('blue').multiply({EVI_C2}))"
-                f".add({EVI_L})).rename('evi')")
-    a, c = INDICES[name]
-    return f"img.normalizedDifference(['{a}', '{c}']).rename('{name}')"
-
-
 # ------------------------------------------------------------------------------
-# Codigo GEE guardado (JS del Code Editor y Python). Es lo UNICO que AtlasGeo persiste de un
-# analisis: nunca se guardan resultados (rasters, tablas, estadisticas). Vive en
-# ~/.atlasgeo/generated_scripts/gee/ para que el grafo de graphify del perfil lo indexe.
-# Se vuelve a ejecutar con gee_run_code(script_id) cambiando solo `params`, sin reenviar el codigo.
+# Codigo GEE reutilizable. AtlasGeo NO guarda codigo GEE en local: lo reutilizable son las RECETAS DE FABRICA
+# (Python, versionadas con AtlasGeo, solo lectura) y los scripts del usuario en el repositorio de su Code Editor
+# (tools/gee_scripts_repo.py). Nunca se guardan resultados. Se ejecutan con gee_run_code(script_id) y `params`.
 # ------------------------------------------------------------------------------
-
-SCRIPT_EXTS = (".js", ".py")
-MAX_SCRIPT_BYTES = 512 * 1024
-
-
-def scripts_dir() -> Path:
-    from atlasgeo_ai.paths import generated_scripts_dir
-
-    return generated_scripts_dir() / "gee"
-
 
 def factory_dir() -> Path:
     """Recetas de fabrica (Python, versionadas con AtlasGeo, solo lectura): compuestos, agua, series anuales."""
@@ -217,10 +189,15 @@ def _factory_path(script_id: str) -> Path | None:
 
 
 def is_factory(script_id: str) -> bool:
-    """Receta de fabrica que el usuario no reemplazo con un script propio del mismo nombre."""
-    sid = slug(str(script_id).strip())
-    own = any((scripts_dir() / f"{sid}.{ext}").is_file() for ext in ("py", "js"))
-    return not own and _factory_path(sid) is not None
+    return _factory_path(str(script_id or "")) is not None
+
+
+def load_factory(script_id: str) -> dict[str, Any] | None:
+    """Codigo de una receta de fabrica (None si no lo es)."""
+    p = _factory_path(str(script_id or ""))
+    if p is None:
+        return None
+    return {"name": p.stem, "lang": "py", "code": p.read_text(encoding="utf-8"), "factory": True}
 
 
 _PARAMS_HEAD = re.compile(r"^\s*(#|//)\s*PARAMS:\s?(.*)$")
@@ -287,12 +264,67 @@ def recipe_params(code: str) -> list[dict[str, Any]]:
     return list(found.values())
 
 
+_EXPORT_DICT = re.compile(r"(?:\bvar\s+|\blet\s+|\bconst\s+|^\s*)EXPORT\s*=\s*\{", re.M)
+_KEY = re.compile(r"""\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:""")
+_OPEN, _CLOSE = "{[(", "}])"
+
+
+def export_dict_keys(code: str) -> list[str]:
+    """Claves del diccionario que el script deja en EXPORT (`EXPORT = {ndvi: ..., 'agua': ...}`, JS o Python): solo
+    las del primer nivel. Vacio si EXPORT es un solo resultado o no se puede leer sin ejecutar el codigo."""
+    match = None
+    for match in _EXPORT_DICT.finditer(code or ""):
+        pass                                             # la ultima asignacion es la que vale al terminar
+    if not match:
+        return []
+    keys: list[str] = []
+    depth, i, expect_key, quote = 1, match.end(), True, ""
+    while i < len(code) and depth:
+        ch = code[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch == "#" or code.startswith("//", i):            # comentario de linea (Python / JS)
+            end = code.find("\n", i)
+            i = len(code) if end < 0 else end
+            continue
+        elif code.startswith("/*", i):
+            end = code.find("*/", i + 2)
+            i = len(code) if end < 0 else end + 2
+            continue
+        elif ch in "\"'`":
+            if depth == 1 and expect_key:
+                hit = _KEY.match(code, i)
+                if hit:
+                    keys.append(next(g for g in hit.groups() if g))
+                    i, expect_key = hit.end(), False
+                    continue
+            quote = ch
+        elif ch in _OPEN:
+            depth += 1
+        elif ch in _CLOSE:
+            depth -= 1
+        elif ch == "," and depth == 1:
+            expect_key = True
+        elif depth == 1 and expect_key and not ch.isspace():
+            hit = _KEY.match(code, i)
+            if hit:
+                keys.append(next(g for g in hit.groups() if g))
+                i, expect_key = hit.end(), False
+                continue
+            expect_key = False
+        i += 1
+    return list(dict.fromkeys(keys))
+
+
 SCRIPT_LANGS = ("py", "js", "both")
 
 
 def script_lang() -> str:
-    """Lenguaje del codigo que AtlasGeo conserva: 'py' (por defecto), 'js' o 'both'. Lo elige el usuario
-    (WebUI → Código, o `lang=` en la herramienta); vive en ~/.atlasgeo/gee.json como `script_lang`."""
+    """Lenguaje en el que el LLM escribe el codigo GEE: 'py' (por defecto), 'js' o 'both'. Lo elige el usuario
+    (WebUI → Código); vive en ~/.atlasgeo/gee.json como `script_lang`."""
     from atlasgeo_ai.tools import gee_auth
 
     v = str(gee_auth.read_config().get("script_lang") or "py").strip().lower()
@@ -309,176 +341,6 @@ def set_script_lang(lang: str) -> str:
     return v
 
 
-def _refresh_graph() -> None:
-    """Re-indexa el grafo del perfil en segundo plano (Regla 4.2). Nunca rompe al llamador."""
-    try:
-        from atlasgeo_ai.tools import graphify_mgr
-
-        graphify_mgr.schedule_update()
-    except Exception:  # noqa: BLE001 - el grafo es un extra, no debe impedir guardar
-        pass
-
-
-def _index_in_brain(path: Path, description: str = "") -> None:
-    """Registra el script en el cerebro de escritura (indice de scripts) para que AtlasGeo sepa que existe.
-    Nunca rompe al llamador."""
-    try:
-        from atlasgeo_ai.executor.sandbox import parse_contract_header
-        from atlasgeo_ai.tools import knowledge
-
-        c = parse_contract_header(path.read_text(encoding="utf-8", errors="replace"))
-        knowledge.register_validated(path.stem, path, {
-            "server": "gee", "descripcion": c.get("DESCRIPTION") or description, "inputs": c.get("INPUTS", ""),
-            "outputs": c.get("OUTPUTS", ""), "dependencias": c.get("DEPENDENCIES", ""),
-            "epsg_target": c.get("EPSG_TARGET", ""), "lenguaje": path.suffix[1:],
-        })
-    except Exception:  # noqa: BLE001 - el cerebro es un extra
-        pass
-
-
-def _with_header(name: str, lang: str, code: str, description: str) -> str:
-    """Antepone el bloque de contrato (Regla 2.2) si el codigo no trae uno."""
-    if "SCRIPT_ID:" in code[:600]:
-        return code
-    mark = "//" if lang == "js" else "#"
-    head = [
-        mark + " " + "=" * 78,
-        f"{mark} SCRIPT_ID: {name}",
-        f"{mark} DESCRIPTION: {description}",
-        f'{mark} INPUTS: {{"REGION": "GeoJSON", "START": "AAAA-MM-DD", "END": "AAAA-MM-DD", "SCALE": "m"}}',
-        f'{mark} OUTPUTS: {{"imagen": "ee.Image (exportada a Drive o descargada)"}}',
-        f"{mark} DEPENDENCIES: [earthengine-api]" if lang == "py" else f"{mark} DEPENDENCIES: [Earth Engine Code Editor]",
-        f"{mark} EPSG_TARGET: EPSG:4326",
-        mark + " " + "=" * 78,
-    ]
-    return "\n".join(head) + "\n" + code
-
-
-def _script_path(name: str, lang: str) -> Path:
-    ext = ".py" if lang in ("py", "python") else ".js"
-    base = str(name or "").strip()
-    if base.lower().endswith(SCRIPT_EXTS):          # solo .py/.js: "ndvi_v1.2" conserva su ".2"
-        base = base[:-3]
-    return scripts_dir() / f"{slug(base)}{ext}"
-
-
-def save_script(name: str, lang: str, code: str, *, description: str = "Script GEE guardado desde la WebUI") -> dict[str, Any]:
-    if not (name or "").strip():
-        raise ValueError("indica un nombre para el script")
-    if not (code or "").strip():
-        raise ValueError("el script esta vacio")
-    if len(code.encode("utf-8")) > MAX_SCRIPT_BYTES:
-        raise ValueError("el script supera 512 KB")
-    p = _script_path(name, lang)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(_with_header(p.stem, p.suffix[1:], code, description), encoding="utf-8")
-    _index_in_brain(p, description)
-    _refresh_graph()
-    return {"name": p.stem, "lang": p.suffix[1:], "path": str(p)}
-
-
-def save_run_code(code: str, lang: str, *, workspace: str = "", description: str = "") -> dict[str, Any]:
-    """Guarda el codigo que `gee_run_code` va a ejecutar, ANTES de ejecutarlo, para que aparezca en el
-    editor de la WebUI al instante. Mismo codigo ya guardado = no se duplica: se reutiliza y se 'toca'
-    (mtime) para que vuelva a salir arriba. Nunca lanza: devuelve {} si no se pudo guardar."""
-    from atlasgeo_ai.tools import script_registry
-
-    try:
-        lg = "js" if str(lang).lower() in ("js", "javascript") else "py"
-        text = (code or "").strip()
-        if not text or len(code.encode("utf-8")) > MAX_SCRIPT_BYTES:
-            return {}
-        d = scripts_dir()
-        d.mkdir(parents=True, exist_ok=True)
-        dup = script_registry.find_duplicate(code, d)     # el hash ignora la cabecera de contrato
-        if dup:
-            p = d / f"{dup}.{lg}"
-            if not p.is_file():
-                p = next((q for q in (d / f"{dup}.js", d / f"{dup}.py") if q.is_file()), p)
-            if p.is_file():
-                p.touch()
-                return {"name": p.stem, "lang": p.suffix[1:], "path": str(p), "reused": True}
-        desc = description or "Codigo propio ejecutado con gee_run_code (calculo en Google Earth Engine)"
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        name, n = slug(f"gee_run_{workspace or 'codigo'}_{stamp}"), 2
-        while (d / f"{name}.js").exists() or (d / f"{name}.py").exists():     # nunca pisar un script visible
-            name, n = slug(f"gee_run_{workspace or 'codigo'}_{stamp}_{n}"), n + 1
-        return save_script(name, lg, code, description=desc)
-    except Exception:  # noqa: BLE001 - guardar no debe impedir ejecutar
-        return {}
-
-
-def update_run_code(script_id: str, code: str, lang: str = "", *, description: str = "") -> dict[str, Any]:
-    """EDITA en su sitio el script `script_id` con `code` (o lo crea con ese nombre si no existe), para iterar
-    un analisis sobre UN solo archivo, como en el Code Editor. Sin `lang` conserva el del archivo existente.
-    Nunca lanza: devuelve {} si no se pudo guardar."""
-    try:
-        sid = slug(str(script_id).strip())
-        want = {"python": "py", "javascript": "js"}.get((lang or "").strip().lower(), (lang or "").strip().lower())
-        if want not in ("py", "js"):
-            try:
-                want = load_saved_code(sid)["lang"]            # conserva el lenguaje del script que se edita
-            except ValueError:
-                want = script_lang() if script_lang() in ("py", "js") else "py"
-        existed = (scripts_dir() / f"{sid}.{want}").is_file()
-        desc = description or "Codigo propio ejecutado con gee_run_code (calculo en Google Earth Engine)"
-        out = save_script(sid, want, code, description=desc)
-        out["updated"] = existed
-        return out
-    except Exception:  # noqa: BLE001 - guardar no debe impedir ejecutar
-        return {}
-
-
-def load_saved_code(script_id: str, lang: str = "") -> dict[str, Any]:
-    """Codigo ya guardado (js o py) por su id, para volver a ejecutarlo sin que el LLM lo reenvie."""
-    sid = slug(str(script_id).strip())
-    want = {"python": "py", "javascript": "js"}.get((lang or "").strip().lower(), (lang or "").strip().lower())
-    order = [want] if want in ("py", "js") else [script_lang() if script_lang() in ("py", "js") else "py"]
-    order += [e for e in ("js", "py") if e not in order]
-    for ext in order:
-        p = scripts_dir() / f"{sid}.{ext}"
-        if p.is_file():
-            return {"name": p.stem, "lang": ext, "code": p.read_text(encoding="utf-8")}
-    factory = _factory_path(sid)
-    if factory is not None and want in ("", "py"):
-        return {"name": factory.stem, "lang": "py", "code": factory.read_text(encoding="utf-8"), "factory": True}
-    raise ValueError(f"no existe el script '{script_id}' (gee_list_recipes para ver los guardados y los de fabrica)")
-
-
-def touch_saved(name: str, lang: str) -> dict[str, Any]:
-    p = scripts_dir() / f"{name}.{lang}"
-    if not p.is_file():
-        return {}
-    p.touch()                                                  # vuelve a salir arriba en el editor
-    return {"name": p.stem, "lang": lang, "path": str(p), "reused": True}
-
-
-def list_scripts() -> list[dict[str, Any]]:
-    d = scripts_dir()
-    if not d.is_dir():
-        return []
-    rows = [p for p in d.iterdir() if p.is_file() and p.suffix.lower() in SCRIPT_EXTS]
-    return [{"name": p.stem, "lang": p.suffix[1:], "bytes": p.stat().st_size,
-             "updated": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds")}
-            for p in sorted(rows, key=lambda q: q.stat().st_mtime, reverse=True)]
-
-
-def load_script(name: str, lang: str) -> dict[str, Any]:
-    p = _script_path(name, lang)
-    if not p.is_file():
-        raise ValueError(f"no existe el script '{name}'")
-    return {"name": p.stem, "lang": p.suffix[1:], "code": p.read_text(encoding="utf-8")}
-
-
-def delete_script(name: str, lang: str) -> bool:
-    p = _script_path(name, lang)
-    if p.is_file():
-        p.unlink()
-        _refresh_graph()
-        return True
-    return False
-
-
 def _description(code: str) -> str:
     from atlasgeo_ai.executor.sandbox import parse_contract_header
 
@@ -486,44 +348,26 @@ def _description(code: str) -> str:
 
 
 def list_recipes(query: str = "") -> list[dict[str, Any]]:
-    """Codigo guardado del usuario (agrupado por nombre, el mas reciente primero) y recetas de fabrica:
-    [{name, origin, langs, description, updated?}]. `query` filtra por nombre o descripcion."""
+    """Recetas de fabrica: [{name, origin, langs, description}]. `query` filtra por nombre o descripcion. Los scripts
+    del usuario viven en su repositorio del Code Editor (gee_list_code_editor_scripts)."""
     words = [w for w in str(query or "").lower().split() if w]
-    by: dict[str, dict[str, Any]] = {}
-    for r in list_scripts():
-        e = by.setdefault(r["name"], {"name": r["name"], "origin": "user", "langs": [], "updated": r["updated"]})
-        e["langs"].append(r["lang"])
-    for e in by.values():
-        e["description"] = _description(load_script(e["name"], e["langs"][0])["code"])[:200]
-    rows = list(by.values())
+    rows = []
     if factory_dir().is_dir():
-        for p in sorted(factory_dir().glob("*.py")):
-            if p.stem not in by:
-                rows.append({"name": p.stem, "origin": "factory", "langs": ["py"],
-                             "description": _description(p.read_text(encoding="utf-8"))[:200]})
+        rows = [{"name": p.stem, "origin": "factory", "langs": ["py"],
+                 "description": _description(p.read_text(encoding="utf-8"))[:200]}
+                for p in sorted(factory_dir().glob("*.py"))]
     if words:
         rows = [r for r in rows if all(w in f"{r['name']} {r['description']}".lower() for w in words)]
     return rows
 
 
 def load_recipe(name: str) -> dict[str, Any]:
-    """Codigo (js y/o py), descripcion y parametros de una receta guardada o de fabrica."""
-    sid = slug(name)
-    out: dict[str, Any] = {"name": sid, "origin": "user"}
-    found = False
-    for ext in ("js", "py"):
-        p = scripts_dir() / f"{sid}.{ext}"
-        out[ext] = p.read_text(encoding="utf-8") if p.is_file() else ""
-        found = found or p.is_file()
-    if not found:
-        factory = _factory_path(sid)
-        if factory is None:
-            raise ValueError(f"no existe el codigo guardado '{name}'")
-        out.update(origin="factory", js="", py=factory.read_text(encoding="utf-8"))
-    code = out["py"] or out["js"]
-    out["description"] = _description(code)
-    out["params"] = recipe_params(code)
-    return out
+    """Codigo, descripcion y parametros de una receta de fabrica."""
+    factory = load_factory(name)
+    if factory is None:
+        raise ValueError(f"no existe la receta de fabrica '{name}' (gee_list_recipes)")
+    return {"name": factory["name"], "origin": "factory", "lang": "py", "py": factory["code"],
+            "description": _description(factory["code"]), "params": recipe_params(factory["code"])}
 
 
 # ------------------------------------------------------------------------------

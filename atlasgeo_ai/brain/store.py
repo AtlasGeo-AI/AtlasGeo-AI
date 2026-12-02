@@ -39,6 +39,7 @@ _log = logging.getLogger(__name__)
 NODE_TYPES = (
     "script", "skill", "lesson", "error", "doc", "job", "workspace",
     "mcp", "tool", "report", "note", "concept", "external", "workflow",
+    "folder",      # contenedor que ordena lo de un servidor: repositorio, carpeta o grupo de su caja de tools
 )
 EDGE_RELS = (
     "uses", "produced", "learned_from", "fixes", "mentions", "related",
@@ -243,6 +244,10 @@ class GraphStore:
                         if not all(isinstance(rec[k], str) for k in ("src", "dst", "rel")):
                             self.skipped_lines += 1
                             continue
+                        if rec.get("deleted"):     # tombstone de una arista
+                            self._edges.pop((rec["src"], rec["dst"], rec["rel"]), None)
+                            sink.append(rec)
+                            continue
                         try:
                             rec["weight"] = float(rec.get("weight", 1.0))
                         except (TypeError, ValueError):
@@ -443,3 +448,12 @@ class GraphStore:
         self._append(EDGES_FILE, rec)
         self._edges[(src, dst, rel)] = rec
         return rec
+
+    def remove_edge(self, src: str, dst: str, rel: str) -> bool:
+        """Quita una arista (tombstone append-only: `{"src", "dst", "rel", "deleted": true}`). False si no existia."""
+        self.refresh()
+        if (src, dst, rel) not in self._edges:
+            return False
+        self._append(EDGES_FILE, {"src": src, "dst": dst, "rel": rel, "deleted": True, "seq": self._next_seq()})
+        self._edges.pop((src, dst, rel), None)
+        return True

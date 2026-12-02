@@ -1,8 +1,9 @@
 # ==============================================================================
 # SCRIPT_ID: gee_js_helpers_tests
 # DESCRIPTION: Ejecuta el runner de JavaScript de gee_run_code en Node con un modulo `@google/earthengine`
-#   simulado (registra las llamadas) para comprobar los helpers `gee.*`: coleccion, mascara por banda de
-#   calidad y Cloud Score+, aviso sin mascara y exportacion a Drive/asset. Se omite si no hay Node.
+#   simulado (registra las llamadas) para comprobar el require de modulos del Code Editor y los modulos de
+#   lib/ del repositorio de AtlasGeo-AI (mascara por sensor, busqueda de escenas, mosaico y mediana), y que `gee` ya no existe en
+#   JavaScript. Se omite si no hay Node.
 # INPUTS: {}
 # OUTPUTS: {"asserts": "llamadas registradas por el ee simulado"}
 # DEPENDENCIES: [pytest, node]
@@ -20,11 +21,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, exporter  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-from atlasgeo_ai.tools import gee_catalog, gee_runner  # noqa: E402
+from atlasgeo_ai.tools import gee_lib, gee_runner, gee_scripts_repo  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="requiere Node.js")
+
+REPO = "users/ana/AtlasGeo-AI"
 
 # Earth Engine simulado: cada metodo devuelve otro objeto de la misma clase y deja rastro en `globalThis.__calls`.
 FAKE_EE = r"""
@@ -44,15 +45,20 @@ function make(cls) {
   };
 }
 function Image() {} function ImageCollection() {} function FeatureCollection() {} function Feature() {} function Geometry() {}
+const anything = (name) => new Proxy({}, { get: (t, p) => (...a) => { calls.push(name + '.' + String(p)); return ee.Image(); } });
 const ee = {
   Image: make(Image), ImageCollection: make(ImageCollection), FeatureCollection: make(FeatureCollection),
-  Feature: make(Feature), Geometry: make(Geometry),
+  Feature: make(Feature), Geometry: make(Geometry), Date: make(Image), Number: make(Image), String: make(Image),
+  Algorithms: anything('Algorithms'), Reducer: anything('Reducer'),
   Filter: new Proxy({}, { get: (t, p) => (...a) => { calls.push('Filter.' + String(p)); return {}; } }),
   data: { setAuthToken: (a, b, c, d, e, cb) => cb() },
   initialize: (a, b, ok) => ok(),
   batch: { Export: {} },
 };
 ee.Image.prototype = Image.prototype; ee.Image.constant = (v) => { calls.push('Image.constant'); return ee.Image(); };
+ee.Image.cat = (...a) => { calls.push('Image.cat'); return ee.Image(); };
+ee.Number.parse = (v) => { calls.push('Number.parse'); return ee.Image(); };
+ee.Dictionary = make(Image);
 ee.ImageCollection.prototype = ImageCollection.prototype; ee.FeatureCollection.prototype = FeatureCollection.prototype;
 ee.Feature.prototype = Feature.prototype; ee.Geometry.prototype = Geometry.prototype;
 for (const group of ['image', 'table']) {
@@ -69,65 +75,75 @@ module.exports = ee;
 @pytest.fixture()
 def node_home(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(gee_scripts_repo, "code_editor_user", lambda: "users/ana")   # tools: su repositorio AtlasGeo-AI
     pkg = gee_runner.node_dir() / "node_modules" / "@google" / "earthengine"
     pkg.mkdir(parents=True)
     (pkg / "index.js").write_text(FAKE_EE, encoding="utf-8")
     return tmp_path
 
 
-def _run(code: str) -> dict:
-    cards = {cid: dataset._js_card(gee_catalog.card_from_stac(stac)) for cid, stac in sf.STACS.items()}
-    res = gee_runner.run_js(
-        code, access_token="tok", project="mi-proyecto", timeout=60,
-        aoi_geojson={"type": "Point", "coordinates": [-75.0, -10.0]}, cards=cards,
-        index_exprs=dataset.index_expressions(),
-        export_config=exporter.js_config("mi-proyecto", "", [-75.1, -10.1, -74.9, -9.9]),
-    )
+LIB = gee_lib.require_paths(REPO)
+
+
+def _run(code: str, read_remote=lambda repo, rel: None) -> dict:
+    modules, err = gee_lib.resolve(code, read_remote)
+    assert err is None, err
+    res = gee_runner.run_js(code, access_token="tok", project="mi-proyecto", timeout=60,
+                            aoi_geojson={"type": "Point", "coordinates": [-75.0, -10.0]}, modules=modules)
     assert not res.get("error"), res
     return res
 
 
-def test_coleccion_mascara_e_indice(node_home):
+def _calls(res: dict) -> list[str]:
+    return json.loads(res["stdout"].splitlines()[-1])
+
+
+def test_mascara_por_sensor(node_home):
     res = _run(f"""
-      const col = gee.collection('{sf.S2_L1C_ID}', {{date_start: '2024-01-01', date_end: '2024-02-01'}});
-      gee.index(ee.Image(), 'ndvi');
+      var nubes = require('{LIB['preproceso/nubes']}');
+      nubes.sentinel2.preparar(ee.Image());
       print(JSON.stringify(globalThis.__calls));
     """)
-    calls = json.loads(res["stdout"])
-    assert "Image.linkCollection" in calls and "Image.updateMask" in calls       # L1C: Cloud Score+ por defecto
-    assert "Image.normalizedDifference" in calls and "ImageCollection.filterDate" in calls
-
-
-def test_aviso_sin_mascara_y_metodo_invalido(node_home):
-    res = _run(f"gee.collection('{sf.NAIP_ID}', {{date_start: '2020-01-01', date_end: '2021-01-01'}});")
-    assert "SIN enmascarar" in res["warnings"][0]
-    out = gee_runner.run_js(
-        f"gee.mask_clouds(ee.Image(), '{sf.L9_ID}', 'cloudscore');", access_token="tok", project="p", timeout=60,
-        cards={sf.L9_ID: dataset._js_card(gee_catalog.card_from_stac(sf.STACS[sf.L9_ID]))},
-    )
-    assert "no esta disponible" in out["error"]
-
-
-def test_export_drive_y_asset(node_home):
-    res = _run("""
-      gee.export(ee.Image(), 'ndvi_lote', {scale: 10, format: 'cog'});
-      gee.export(ee.FeatureCollection(), 'limites', {format: 'shp'});
-      gee.export(ee.Image(), 'mi_ndvi', {destination: 'asset', scale: 10});
-      print(JSON.stringify(globalThis.__exports));
+    calls = _calls(res)
+    assert "Image.select" in calls and "Image.updateMask" in calls and "Image.multiply" in calls
+    assert "Image.eq" in calls                                            # clases SCL
+    res = _run(f"""
+      var nubes = require('{LIB['preproceso/nubes']}');
+      nubes.landsat89.preparar(ee.Image());
+      print(JSON.stringify(globalThis.__calls));
     """)
-    img, table, asset = json.loads(res["stdout"])
-    assert (img["kind"], img["fileFormat"], img["folder"]) == ("toDrive", "GeoTIFF", exporter.DEFAULT_DRIVE_FOLDER)
-    assert "formatOptions" in img["cfg"] and table["fileFormat"] == "SHP"
-    assert asset["kind"] == "toAsset" and asset["assetId"] == "projects/mi-proyecto/assets/mi_ndvi"
-    assert res["task_ids"] == ["T1", "T2", "T3"]
+    assert "Image.bitwiseAnd" in _calls(res)                              # bits de QA_PIXEL
 
 
-def test_export_local_en_js_se_rechaza(node_home):
-    out = gee_runner.run_js("gee.export(ee.Image(), 'x', {destination: 'local', scale: 10});",
-                            access_token="tok", project="p", timeout=60, export_config=exporter.js_config("p", "", None))
-    assert "no hay descarga directa" in out["error"]
+def test_buscar_y_mosaico_arman_el_grafo(node_home):
+    res = _run(f"""
+      var nubes = require('{LIB['preproceso/nubes']}'), buscar = require('{LIB['escenas/buscar']}'), cobertura = require('{LIB['mosaicos/cobertura']}');
+      var s = nubes.sentinel2;
+      var escenas = buscar.escenas(s, AOI, '2026-08-01', '2026-08-31', 22);
+      var EXPORT = {{mosaico: cobertura.mosaico(escenas, s, AOI), mediana: cobertura.mediana(escenas, s, AOI),
+                     anteriores: cobertura.mosaico(escenas, s, AOI, {{fechas_anteriores: true, max_dias: 5, inicio: '2026-08-01'}}),
+                     a30m: cobertura.mosaico(escenas, s, AOI, {{scale: 30}}), a5m: cobertura.mosaico(escenas, s, AOI, {{scale: 5}})}};
+      print(JSON.stringify(globalThis.__calls));
+    """)
+    calls = _calls(res)
+    assert "ImageCollection.filterBounds" in calls and "ImageCollection.filterDate" in calls
+    assert "Image.reduceRegion" in calls and "Algorithms.If" in calls     # nubes sobre el area y respaldo
+    assert "ImageCollection.mosaic" in calls and "ImageCollection.median" in calls
+    assert "Image.focalMax" in calls                                      # mascara estricta para el relleno
+    assert "Number.parse" in calls                                        # banda fecha por pixel
+    assert "Image.resample" in calls and "Image.reduceResolution" in calls  # PARAMS.scale: bilineal o promedio
 
 
-def test_nombre_desconocido_en_gee_js(node_home):
-    out = gee_runner.run_js("gee.Image('x');", access_token="tok", project="p", timeout=60)
-    assert "usa ee.Image" in out["error"]
+def test_require_de_un_modulo_propio_y_encadenado(node_home):
+    remotos = {"mios/a": "var b = require('users/ana/geo:mios/b'); exports.valor = function () { return b.dos * 21; };",
+               "mios/b": "exports.dos = 2;"}
+    res = _run("var a = require('users/ana/geo:mios/a'); print(a.valor());", lambda repo, rel: remotos.get(rel))
+    assert res["stdout"].strip() == "42"
+    modules, err = gee_lib.resolve("require('users/ana/geo:no/existe');", lambda repo, rel: None)
+    assert "No encuentro el modulo" in err
+    assert "forma" in gee_lib.resolve("require('nubes');", lambda repo, rel: None)[1]
+
+
+def test_gee_ya_no_existe_en_javascript(node_home):
+    out = gee_runner.run_js("gee.collection('X', {});", access_token="tok", project="p", timeout=60)
+    assert "gee is not defined" in out["error"]

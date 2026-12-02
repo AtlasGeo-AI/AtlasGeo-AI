@@ -29,7 +29,7 @@ _GROUP_FORBIDDEN = re.compile(r"[\\/>|›]")     # separadores de nivel de los p
 # Peso de cada campo de la ficha al buscar: el nombre y el titulo cuentan mas que los parametros.
 _SEARCH_WEIGHTS = (("name", 3), ("display_name", 3), ("description", 2), ("parameters", 1))
 # Palabras sin contenido: no cuentan para decidir si una tool encaja (con ellas "por" bastaba para anteponerla).
-_STOPWORDS = search_tokens("del las los por para con sin sobre cada una uno unos unas que como entre desde hasta "
+STOPWORDS = search_tokens("del las los por para con sin sobre cada una uno unos unas que como entre desde hasta "
                            "the and for with from into")
 MIN_COVERAGE = 0.5      # fraccion de las palabras de la consulta que deben aparecer en la ficha de la tool
 
@@ -72,7 +72,7 @@ def search(query: str, server: str | None = None) -> list[tuple[int, dict[str, A
     """Tools que encajan con `query` (mismo criterio de palabras que find_tool_for_task), de mayor a menor
     coincidencia: [(puntaje, ficha)]. Encaja si al menos MIN_COVERAGE de sus palabras con contenido aparecen en la
     ficha: una coincidencia suelta no antepone una tool ajena a la tarea."""
-    wanted = search_tokens(query) - _STOPWORDS
+    wanted = search_tokens(query) - STOPWORDS
     if not wanted:
         return []
     scored = []

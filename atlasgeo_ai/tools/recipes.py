@@ -72,7 +72,7 @@ FORBIDDEN_TOOLS = frozenset({
 REMOVED_TOOLS = {
     "gee_composite": "gee_export con script_id de un script de gee_run_code que deje la imagen en EXPORT "
                      "(o source=<id> para una imagen del catalogo)",
-    "gee_script": "gee_run_code (guarda el codigo) y gee_list_recipes (lo lista)",
+    "gee_script": "gee_run_code (ejecuta) y una tool de GEE del Code Editor para reutilizar (gee_list_recipes la lista)",
 }
 # Tools renombradas: una receta guardada con el nombre anterior se lee con el nuevo (`upgrade`).
 RENAMED_TOOLS = {"execute_code": "run_qgis_code"}

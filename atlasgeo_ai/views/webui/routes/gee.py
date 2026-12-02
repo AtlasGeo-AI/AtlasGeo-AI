@@ -371,20 +371,65 @@ async def api_gee_asset_task(task_id: str) -> JSONResponse:
 
 @router.get("/api/gee/scripts-repo")
 async def api_gee_scripts_repo() -> JSONResponse:
+    """Tu usuario del Code Editor y el repositorio de tools que le corresponde (`repo`)."""
     from atlasgeo_ai.tools import gee_scripts_repo
 
-    return JSONResponse({"repo": gee_scripts_repo.get_repo()})
+    return JSONResponse({"user": gee_scripts_repo.code_editor_user(), "repo": gee_scripts_repo.tools_repo()})
 
 
 @router.post("/api/gee/scripts-repo")
 async def api_gee_scripts_repo_set(payload: dict[str, Any]) -> JSONResponse:
-    """Repositorio del Code Editor donde se suben los scripts: `users/<usuario>/<repo>` o el enlace accept_repo."""
+    """Guarda tu usuario del Code Editor (`users/<usuario>`) y lista tus repositorios: avisa si falta el de tools."""
     from atlasgeo_ai.tools import gee_scripts_repo
 
     try:
-        return JSONResponse({"status": "ok", "repo": gee_scripts_repo.set_repo(str(payload.get("repo") or ""))})
+        user = gee_scripts_repo.set_user(str(payload.get("user") or ""))
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+
+    def _repos() -> dict[str, Any]:
+        ee, _, err = _ee_project()
+        if ee is None or not user:
+            return {"note": err or ""}
+        found = gee_scripts_repo.browse(ee, "")
+        return {"repos": [r["repo"] for r in found.get("repos", [])],
+                "note": found.get("note") or found.get("error") or ""}
+
+    return JSONResponse({"status": "ok", "user": user, "repo": gee_scripts_repo.tools_repo(),
+                         **await asyncio.to_thread(_repos)})
+
+
+@router.get("/api/gee/shared-repos")
+async def api_gee_shared_repos() -> JSONResponse:
+    """Repositorios que otros usuarios te compartieron y registraste, con su modo (lectura o escritura)."""
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    return JSONResponse({"repos": [{"repo": r, "write": w} for r, w in gee_scripts_repo.followed().items()]})
+
+
+@router.post("/api/gee/shared-repos")
+async def api_gee_shared_repos_add(payload: dict[str, Any]) -> JSONResponse:
+    """Registra un repositorio compartido: `repo` (users/<u>/<repo> o enlace accept_repo) y `write` (su modo). Comprueba
+    que se pueda leer y lo rastrea en el acto."""
+    from atlasgeo_ai.tools import gee_scripts_repo, gee_tracker
+
+    def _go() -> dict[str, Any]:
+        ee, _, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        out = gee_scripts_repo.follow_repo(ee, str(payload.get("repo") or ""), bool(payload.get("write")))
+        if not out.get("error"):
+            out["tracked"] = gee_tracker.track(ee, force=True)
+        return out
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+@router.post("/api/gee/shared-repos/remove")
+async def api_gee_shared_repos_remove(payload: dict[str, Any]) -> JSONResponse:
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    return _reply(await asyncio.to_thread(gee_scripts_repo.unfollow_repo, str(payload.get("repo") or "")))
 
 
 @router.get("/api/gee/scripts-repo/list")
@@ -395,7 +440,7 @@ async def api_gee_scripts_repo_list(path: str = "") -> JSONResponse:
         ee, _, err = _ee_project()
         if ee is None:
             return {"error": err or "Earth Engine no esta listo"}
-        return gee_scripts_repo.read_script(ee, path) if path else gee_scripts_repo.list_scripts(ee)
+        return gee_scripts_repo.browse(ee, path) if path else gee_scripts_repo.all_scripts(ee)
 
     return _reply(await asyncio.to_thread(_go))
 
@@ -425,17 +470,7 @@ async def api_gee_asset(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-# ------------------------------- codigo guardado (JS/Python; se guarda, no se ejecuta) -------------------------------
-
-def _lang(v: Any) -> str:
-    """'py' | 'js'. ValueError si no es ninguno (antes `both`/basura caian en js sin avisar)."""
-    s = str(v or "").strip().lower()
-    if s in ("py", "python"):
-        return "py"
-    if s in ("js", "javascript"):
-        return "js"
-    raise ValueError("lang debe ser 'py' o 'js'")
-
+# ------------------------------- codigo GEE (lenguaje del LLM y recetas de fabrica) -------------------------------
 
 @router.get("/api/gee/prefs")
 async def api_gee_prefs() -> JSONResponse:
@@ -446,7 +481,7 @@ async def api_gee_prefs() -> JSONResponse:
 
 @router.post("/api/gee/prefs")
 async def api_gee_prefs_set(payload: dict[str, Any]) -> JSONResponse:
-    """Lenguaje en el que AtlasGeo guarda el codigo GEE que genera el LLM: py | js | both."""
+    """Lenguaje en el que el LLM escribe el codigo GEE: py | js | both."""
     from atlasgeo_ai.tools import gee_recipes
 
     try:
@@ -457,44 +492,25 @@ async def api_gee_prefs_set(payload: dict[str, Any]) -> JSONResponse:
 
 @router.get("/api/gee/scripts")
 async def api_gee_scripts() -> JSONResponse:
+    """Recetas de fabrica (los scripts del usuario estan en su Code Editor: /api/gee/scripts-repo/list)."""
     from atlasgeo_ai.tools import gee_recipes
 
-    return JSONResponse({"scripts": gee_recipes.list_scripts(), "folder": str(gee_recipes.scripts_dir())})
+    return JSONResponse({"scripts": gee_recipes.list_recipes()})
 
 
-@router.get("/api/gee/scripts/{lang}/{name}")
-async def api_gee_script_get(lang: str, name: str) -> JSONResponse:
+@router.get("/api/gee/running")
+async def api_gee_running() -> JSONResponse:
+    """Codigo que gee_run_code esta ejecutando ahora (temporal: desaparece al terminar)."""
+    from atlasgeo_ai.tools import gee_running
+
+    return JSONResponse({"running": gee_running.current()})
+
+
+@router.get("/api/gee/scripts/{name}")
+async def api_gee_script_get(name: str) -> JSONResponse:
     from atlasgeo_ai.tools import gee_recipes
 
-    try:
-        lg = _lang(lang)
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
-    try:
-        return JSONResponse(gee_recipes.load_script(name, lg))
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=404)
-
-
-@router.post("/api/gee/scripts")
-async def api_gee_script_save(payload: dict[str, Any]) -> JSONResponse:
-    """Guarda (o actualiza) un script propio: JS del Code Editor o Python con earthengine-api."""
-    from atlasgeo_ai.tools import gee_recipes
-
-    try:
-        res = gee_recipes.save_script(str(payload.get("name") or ""), _lang(payload.get("lang")),
-                                      str(payload.get("code") or ""))   # _lang invalido -> 400
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
-    return JSONResponse({"status": "ok", **res})
-
-
-@router.delete("/api/gee/scripts/{lang}/{name}")
-async def api_gee_script_delete(lang: str, name: str) -> JSONResponse:
-    from atlasgeo_ai.tools import gee_recipes
-
-    try:
-        ok = gee_recipes.delete_script(name, _lang(lang))
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
-    return JSONResponse({"status": "ok"} if ok else {"error": "no existe"}, status_code=200 if ok else 404)
+    recipe = gee_recipes.load_factory(name)
+    if recipe is None:
+        return JSONResponse({"error": f"no existe la receta '{name}'"}, status_code=404)
+    return JSONResponse(recipe)

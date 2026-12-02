@@ -4,7 +4,6 @@ helpers `gee.*` de gee_run_code."""
 
 from __future__ import annotations
 
-import re
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,7 +12,6 @@ from atlasgeo_ai.tools.gee_recipes import INDICES
 
 ORBIT_PROPERTY = "orbitProperties_pass"
 IMAGE_TYPES = ("image", "image_collection")
-_ID_LITERAL = re.compile(r"['\"]([A-Za-z0-9_\-]+(?:/[A-Za-z0-9_.\-]+)+)['\"]")  # 'COPERNICUS/S2_SR_HARMONIZED'
 
 
 def geometry(ee: Any, geojson: dict[str, Any]) -> Any:
@@ -288,46 +286,3 @@ def helpers(ee: Any, aoi: Any, export: Any = None) -> GeeHelpers:
         index=lambda img, name: index_image(ee, img, name),
         export=export,
     )
-
-
-def _js_card(card: dict[str, Any]) -> dict[str, Any]:
-    """Ficha reducida para Node (viaja por variable de entorno: solo lo que usan los helpers)."""
-    rule = card.get("cloud_mask")
-    if rule:
-        rule = {k: v for k, v in rule.items() if k not in ("description", "unreliable")}
-        rule["parts"] = [{k: v for k, v in p.items() if k != "description"} for p in rule.get("parts", [])]
-        rule["classes"] = [{"value": c["value"]} for c in rule.get("classes", [])]
-    return {
-        "id": card["id"],
-        "type": card.get("type"),
-        "roles": card.get("roles", {}),
-        "role_scale": card.get("role_scale", {}),
-        "optical": bool(card.get("optical")),
-        "cloud_mask": rule,
-        "cloud_methods": card.get("cloud_methods", []),
-        "cloud_method_default": card.get("cloud_method_default"),
-        "cloud_score": gee_catalog.CLOUD_SCORE_PLUS if "cloudscore" in card.get("cloud_methods", []) else None,
-        "cloud_property": card.get("cloud_property"),
-        "bands": [
-            {k: b[k] for k in ("name", "scale", "offset") if k in b} for b in card.get("bands", [])
-            if "scale" in b or "offset" in b
-        ],
-    }
-
-
-def run_code_cards(ee: Any, code: str, params: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Fichas reducidas de los ids de coleccion que aparecen como texto en el codigo o en `params`: el JavaScript
-    corre en Node y no puede consultar el catalogo."""
-    found = set(_ID_LITERAL.findall(code or ""))
-    found |= {v for v in (params or {}).values() if isinstance(v, str) and "/" in v}
-    cards = {}
-    for cid in sorted(found):
-        card, _ = resolve_card(ee, cid)
-        if card:
-            cards[cid] = _js_card(card)
-    return cards
-
-
-def index_expressions() -> dict[str, str]:
-    """Expresion de cada indice (la misma sintaxis vale en JS y en Python) para los helpers de Node."""
-    return {name: gee_recipes.index_expr(name) for name in INDICES}

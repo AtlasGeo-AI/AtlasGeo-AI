@@ -53,6 +53,17 @@ def test_filtro_por_atributo_y_espacial(base, tmp_path):
         asyncio.run(layer_extract.extract("otra", "global", "distritos", base))
 
 
+
+def test_vista_previa_para_el_mapa_solo_lo_visible_y_con_limite(base, tmp_path):
+    res = asyncio.run(layer_extract.preview("spatial_db", "global", "distritos", bbox=[-75.55, -10.55, -75.35, -10.45]))
+    assert sorted(f["properties"]["distrito"] for f in res["geojson"]["features"]) == ["Huancabamba", "Oxapampa"]
+    assert res["truncated"] is False and not any(tmp_path.joinpath("ws", "outputs").glob("*"))   # no escribe nada
+    res = asyncio.run(layer_extract.preview("spatial_db", "global", "distritos", limit=2))
+    assert res["features"] == 2 and res["truncated"] is True
+    res = asyncio.run(layer_extract.preview("spatial_db", "global", "distritos", where="distrito = 'Villa Rica'"))
+    assert res["features"] == 1
+
+
 def test_tool_del_gateway_y_cli(base, monkeypatch, capsys):
     from atlasgeo_ai.commands import db_cmd
     from atlasgeo_ai.gateway import local_tools, pathguard, workspace

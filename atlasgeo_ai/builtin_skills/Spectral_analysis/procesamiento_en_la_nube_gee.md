@@ -35,15 +35,30 @@ areas: [teledeteccion, nube]
 2. **Escenas:** `gee_search(collection=<id>, ...)` cuenta y lista las escenas del periodo (no descarga). Con un área pequeña usa
    `cloud_scope='aoi'`: filtra por las nubes **sobre el área** y no por las de la escena entera. Si hay pocas, amplía el periodo antes de
    subir la tolerancia de nubes.
-3. **Reutiliza antes de programar:** `gee_list_recipes(query=...)`. Hay recetas de fábrica para cualquier colección óptica:
+3. **Reutiliza antes de programar:** `find_tool_for_task('<la tarea>')` responde directo si ya hay un análisis que la resuelve en los
+   repositorios del usuario, en los que sigue (de colegas) o en lo que subió a mano (AtlasGeo los rastrea solo): úsalo tal cual con su
+   `script_id`; si no hay, da la ruta de las tools para importarlas. Luego `gee_list_recipes(query=...)`. Hay recetas de fábrica para cualquier colección óptica:
    `gee_index_composite` (compuesto de un índice), `gee_rgb_composite` (color verdadero o falso color), `gee_water_mask` (agua en
    ráster o polígonos con su área) y `gee_annual_series` (una banda por año). `gee_list_recipes(name=...)` da sus `params`; se usan
-   con `gee_run_code(script_id=..., params={...})` y se previsualizan con `gee_preview(script_id=...)`. Un script propio ya guardado
-   se vuelve a correr igual, cambiando solo zona, fechas o umbrales.
-4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`), usando los helpers `gee.*`:
+   con `gee_run_code(script_id=..., params={...})` y se previsualizan con `gee_preview(script_id=...)`. Un script de los repositorios del
+   usuario (`gee_list_code_editor_scripts`; el usuario dice cuál: `<repo>/<carpeta>/<nombre>`) se vuelve a correr igual, cambiando
+   solo zona, fechas, nubes o umbrales.
+4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`). En JavaScript, completo con
+   `ee` explícito para que el mismo script corra abierto en el Code Editor, e importando las tools del repositorio de tools de
+   AtlasGeo-AI en vez de reescribirlas (rutas en `gee_status().lib`, agrupadas en `preproceso/`, `escenas/`, `mosaicos/` y las que
+   agregue el usuario): `nubes.<sensor>.preparar` (máscara, reflectancia y bandas por nombre), `buscar.escenas` (nubes de la
+   escena y, si no alcanza, sobre el área) y `cobertura.mosaico` (una sola fecha: la escena con menos nubes sobre el área, rellenada
+   solo con tiles del mismo día; huecos menores al 15 % quedan con la nube de la base y los demás sin dato; fechas anteriores solo si el
+   usuario lo pide; reporta `fecha_base`, `cobertura_pct` y `composicion_pct`; `cobertura.mediana` solo si la fecha no importa). En
+   Python puedes usar los helpers `gee.*`:
    `gee.collection(id, date_start, date_end, max_cloud=...)` (filtra por el AOI, enmascara nubes y agrega las bandas de rol en
-   reflectancia), `gee.index(img, 'ndvi')`, `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Deja el resultado final en la
-   variable `EXPORT`.
+   reflectancia), `gee.index(img, 'ndvi')`, `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Estándar: `var aoi = AOI;` para el
+   área, lo que cambia entre corridas en el diccionario `PARAMS` (también la resolución de los productos, `PARAMS.scale` en metros, que
+   decide el usuario; pásala a la lib con `{scale: PARAMS.scale}`) y el resultado final en la variable `EXPORT` (uno, o
+   `{nombre: resultado}`). Encabezado: primera línea `// <qué hace>` y segunda `// tags: <palabras clave>` (así el script se
+   encuentra después; si faltan, AtlasGeo las deduce del código). El código no se guarda en local: el JavaScript que corre bien se sube solo a donde diga el usuario
+   (`script_name` = `<repo>/<carpeta>/<nombre>`; si no lo dijo, pregúntale), con AOI y PARAMS de esa corrida para abrirlo y correrlo
+   allá. Un análisis nunca va al repositorio de tools: ahí solo van tools reutilizables.
 5. **Antes de exportar**, `gee_preview(script_id=...)` (o `source=<id>` para una imagen del catálogo): el usuario ve el resultado sobre un
    mapa con sus estadísticas. Si no le convence, ajustar periodo, nubes o índice y repetir; no exportar a ciegas.
 6. **Exporta** en la misma corrida de `gee_run_code`, con su sección Exportar: `export_destination`, `export_format`, `export_scale` y

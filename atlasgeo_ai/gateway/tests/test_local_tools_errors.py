@@ -307,3 +307,44 @@ def test_validate_rustgis_tool_y_codigo_suelto(scripts_dir):
     res = asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
         "script": "print(1)\n", "script_id": "suelto", "server": "rustgis", "save": True}))
     assert res["isError"] is True and "no es una tool" in res["content"][0]["text"] and router.calls == []
+
+
+def test_find_tool_responde_directo_con_el_analisis_de_gee(monkeypatch):
+    import asyncio
+    import json as _json
+
+    from atlasgeo_ai.gateway import local_tools as lt
+    from atlasgeo_ai.tools import gee_brain
+
+    analisis = {"script_id": "Mios/Analisis/ndvi", "que_hace": "NDVI", "ejecutar": "gee_run_code(...)", "detalle": "x"}
+    monkeypatch.setattr(gee_brain, "lookup", lambda q: {"analisis": analisis})
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi sentinel"}))["content"][0]["text"])
+    assert out["reutilizar"]["script_id"] == "Mios/Analisis/ndvi" and "matches" not in out
+    tools = [{"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "nubes", "importar": "require(...)"}]
+    monkeypatch.setattr(gee_brain, "lookup", lambda q: {"tools": tools})
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi con landsat"}))["content"][0]["text"])
+    assert out["tools_gee"]["tools"] == tools and "matches" in out
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "severidad de quema dnbr con sentinel-2"}))["content"][0]["text"])
+    assert out["tools_gee"]["tools"] == tools                                # 'sentinel' se normaliza a 'senti': igual se reconoce
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "buffer de 50 m a los rios"}))["content"][0]["text"])
+    assert "tools_gee" not in out                                            # tarea que no es de GEE: sin ruido
+
+
+def test_buscar_en_cerebro_antepone_lo_reutilizable_y_filtra_por_tipo(tmp_path, monkeypatch):
+    import asyncio
+    import json as _json
+
+    from atlasgeo_ai.brain import brain as brain_mod
+    from atlasgeo_ai.gateway import local_tools as lt
+
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
+    brain_mod.clear_brain_cache()
+    b = brain_mod.get_brain()
+    for i in range(3):                       # como en la prueba real: corridas con las mismas palabras del script
+        b.add("job", f"gee_ndvi_ndwi_sentinel_ago_{i}", summary=f"NDVI, NDWI y RGB de Sentinel-2 agosto, corrida {i}")
+    b.add("script", "Mios/Analisis/indices", summary="NDVI, NDWI y RGB de Sentinel-2 de una fecha sin nubes")
+    res = _json.loads(asyncio.run(lt._handle_brain_search({"query": "ndvi ndwi sentinel", "limit": 2, "brain": "learning"}))["content"][0]["text"])
+    assert res["resultados"][0]["tipo"] == "script"
+    solo = _json.loads(asyncio.run(lt._handle_brain_search({"query": "ndvi", "tipos": ["script"], "brain": "learning"}))["content"][0]["text"])
+    assert [r["tipo"] for r in solo["resultados"]] == ["script"]
+    brain_mod.clear_brain_cache()

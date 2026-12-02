@@ -7,7 +7,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
-from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports, gee_recipes
+from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports
 
 
 def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
@@ -40,31 +40,37 @@ def _upload_asset_impl(path: str, name: str, bucket: str) -> dict[str, Any]:
     )
 
 
-def _scripts_remote_impl(op: str, path: str, code: str, repo: str, overwrite: bool, script_id: str = "") -> dict[str, Any]:
+def _scripts_remote_impl(op: str, ref: str = "", code: str = "", target: str = "", overwrite: bool = False,
+                         tool: bool = False) -> dict[str, Any]:
+    """Repositorios del Code Editor: browse | push | move | delete (tools/gee_scripts_repo.py)."""
     from atlasgeo_ai.tools import gee_scripts_repo
-
-    if op == "push" and str(script_id or "").strip():
-        if str(code or "").strip():
-            return {"error": "pasa `code` o `script_id`, no los dos."}
-        try:
-            saved = gee_recipes.load_saved_code(script_id, "js")
-        except ValueError as exc:
-            return {"error": str(exc)}
-        if saved["lang"] != "js":
-            return {"error": f"'{saved['name']}' es Python: el Code Editor solo admite JavaScript. Escribelo en JavaScript con gee_run_code(lang='js')."}
-        code, path = saved["code"], path or saved["name"]
 
     ee, err = ee_session._get_ee()
     if err:
         return {"error": err}
-    try:
-        if op == "list":
-            return gee_scripts_repo.list_scripts(ee, repo)
-        if op == "read":
-            return gee_scripts_repo.read_script(ee, path, repo)
-        return gee_scripts_repo.push_script(ee, path, code, repo, overwrite)
-    except ValueError as exc:
-        return {"error": str(exc)}
+    if op == "browse":
+        return gee_scripts_repo.browse(ee, ref)
+    if op == "push":
+        return gee_scripts_repo.push_script(ee, ref, code, overwrite, tool)
+    if op == "move":
+        return gee_scripts_repo.move_script(ee, ref, target, overwrite, tool)
+    return gee_scripts_repo.delete_script(ee, ref)
+
+
+def _follow_impl(repo: str, write: bool = False, unfollow: bool = False) -> dict[str, Any]:
+    """Registra (con su modo) o quita un repositorio compartido; al registrarlo lo rastrea en el acto, asi sus scripts
+    quedan en el cerebro sin esperar la revision periodica."""
+    from atlasgeo_ai.tools import gee_scripts_repo, gee_tracker
+
+    if unfollow:
+        return gee_scripts_repo.unfollow_repo(repo)
+    ee, err = ee_session._get_ee()
+    if err:
+        return {"error": err}
+    out = gee_scripts_repo.follow_repo(ee, repo, write)
+    if not out.get("error"):
+        out["tracked"] = gee_tracker.track(ee, force=True)
+    return out
 
 
 def _delete_asset_impl(asset_id: str) -> dict[str, Any]:

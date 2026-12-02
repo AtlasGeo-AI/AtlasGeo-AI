@@ -27,9 +27,6 @@ def perfil(tmp_path, monkeypatch):
     monkeypatch.delenv("ATLASGEO_GEE_PROJECT", raising=False)
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
-    from atlasgeo_ai.tools import gee_recipes
-
-    monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
     return tmp_path
 
 

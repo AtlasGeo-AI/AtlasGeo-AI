@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway import workflow_fields
+from atlasgeo_ai.tools.gee_recipes import export_dict_keys
 from atlasgeo_ai.tools.recipe_data import CRS_ARGS
 from atlasgeo_ai.tools.recipes import BAND_FILTER_KEY, BAND_FILTER_TOOLS, CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
@@ -121,70 +122,30 @@ def _whole_words(query: str, entry: dict[str, Any]) -> int:
     return sum(1 for w in str(query or "").lower().split() if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text))
 
 
-_EXPORT_DICT = re.compile(r"(?:\bvar\s+|\blet\s+|\bconst\s+|^\s*)EXPORT\s*=\s*\{", re.M)
-_KEY = re.compile(r"""\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:""")
-_OPEN, _CLOSE = "{[(", "}])"
+def _stored_gee_code(script_id: str) -> str:
+    """Codigo de una receta de fabrica o de un script del Code Editor (`<repo>/<carpeta>/<nombre>`)."""
+    from atlasgeo_ai.tools import gee_exports, gee_recipes, gee_scripts_repo
 
-
-def export_dict_keys(code: str) -> list[str]:
-    """Claves del diccionario que el script deja en EXPORT (`EXPORT = {ndvi: ..., 'agua': ...}`, JS o Python): solo
-    las del primer nivel. Vacio si EXPORT es un solo resultado o no se puede leer sin ejecutar el codigo."""
-    match = None
-    for match in _EXPORT_DICT.finditer(code or ""):
-        pass                                             # la ultima asignacion es la que vale al terminar
-    if not match:
-        return []
-    keys: list[str] = []
-    depth, i, expect_key, quote = 1, match.end(), True, ""
-    while i < len(code) and depth:
-        ch = code[i]
-        if quote:
-            if ch == "\\":
-                i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch == "#" or code.startswith("//", i):            # comentario de linea (Python / JS)
-            end = code.find("\n", i)
-            i = len(code) if end < 0 else end
-            continue
-        elif code.startswith("/*", i):
-            end = code.find("*/", i + 2)
-            i = len(code) if end < 0 else end + 2
-            continue
-        elif ch in "\"'`":
-            if depth == 1 and expect_key:
-                hit = _KEY.match(code, i)
-                if hit:
-                    keys.append(next(g for g in hit.groups() if g))
-                    i, expect_key = hit.end(), False
-                    continue
-            quote = ch
-        elif ch in _OPEN:
-            depth += 1
-        elif ch in _CLOSE:
-            depth -= 1
-        elif ch == "," and depth == 1:
-            expect_key = True
-        elif depth == 1 and expect_key and not ch.isspace():
-            hit = _KEY.match(code, i)
-            if hit:
-                keys.append(next(g for g in hit.groups() if g))
-                i, expect_key = hit.end(), False
-                continue
-            expect_key = False
-        i += 1
-    return list(dict.fromkeys(keys))
+    factory = gee_recipes.load_factory(script_id)
+    if factory is not None:
+        return factory["code"]
+    ee, err = gee_exports.init_ee()
+    if err:
+        raise ValueError(err)
+    repo, rel = gee_scripts_repo.resolve_ref(ee, script_id)
+    code = gee_scripts_repo.read_file(ee, repo, rel)
+    if code is None:
+        raise ValueError(f"no existe {rel} en {repo}")
+    return code
 
 
 def export_keys(code: str = "", code_file: str = "", script_id: str = "") -> dict[str, Any]:
     """Nombres de los archivos que exportara una caja de codigo (las claves de su EXPORT), para enlazar cada uno."""
-    from atlasgeo_ai.tools import gee_recipes
-
     try:
         if code_file.strip():
             code = Path(code_file.strip()).read_text(encoding="utf-8")
         elif script_id.strip():
-            code = gee_recipes.load_saved_code(script_id.strip())["code"]
+            code = _stored_gee_code(script_id.strip())
     except (OSError, ValueError, KeyError) as exc:
         return {"keys": [], "message": f"No se pudo leer el codigo: {exc}"}
     return {"keys": export_dict_keys(code)}
@@ -282,9 +243,9 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
         names = [n for n in sorted(postgis.registered_conns()) if all(w in n.lower() for w in words)]
         return {"items": [{"id": n, "title": n, "description": "", "group": ""} for n in names[:LOOKUP_LIMIT]],
                 **({} if names else {"message": "No hay conexiones PostGIS registradas (WebUI > Bases de datos)."})}
-    if kind == LOOKUP_RECIPE:                    # scripts guardados en AtlasGeo y recetas de fabrica
+    if kind == LOOKUP_RECIPE:                    # recetas de fabrica (los scripts del usuario estan en su Code Editor)
         return {"items": [{"id": r["name"], "title": r["name"], "description": r.get("description") or "",
-                           "group": "Receta de fabrica" if r["origin"] == "factory" else "Mi script"}
+                           "group": "Receta de fabrica"}
                           for r in gee_recipes.list_recipes(query)[:LOOKUP_LIMIT]]}
     if kind == LOOKUP_BAND:
         card = gee_catalog.get_card(collection) if str(collection or "").strip() else None

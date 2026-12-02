@@ -222,6 +222,11 @@ LOG_EXECUTION_SCHEMA = {
             "type": "string",
             "description": "Lección/contexto a recordar entre sesiones (se guarda en AtlasGeo AI/Memoria/).",
         },
+        "script_id": {
+            "type": "string",
+            "description": "Script o tool que se ejecuto (p. ej. el script_id de gee_run_code: "
+                           "'KriptomGis/Analisis/ndvi'): el trabajo queda enlazado a su referencia en el cerebro.",
+        },
     },
     "required": ["task", "summary"],
 }
@@ -336,6 +341,12 @@ BRAIN_SEARCH_SCHEMA = {
             "maximum": 30,
             "default": 10,
             "description": "Número máximo de resultados.",
+        },
+        "tipos": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["script", "tool", "skill", "lesson", "error", "doc", "job", "note",
+                                                  "workflow", "folder", "concept"]},
+            "description": "Opcional: solo estos tipos de nodo (p. ej. ['script'] para scripts y tools reutilizables).",
         },
     },
     "required": ["query"],

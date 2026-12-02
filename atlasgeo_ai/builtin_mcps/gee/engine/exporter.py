@@ -11,7 +11,6 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import transfer
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _safe_name
-from atlasgeo_ai.builtin_mcps.gee.engine.settings import NODATA
 from atlasgeo_ai.tools import gee_exports
 
 DESTINATIONS = ("auto", "local", "drive", "gcs", "asset")
@@ -287,16 +286,3 @@ def _remote(ctx: ExportContext, obj: Any, kind: str, name: str, dest: str, fmt: 
     out = _start(task, name, dest, folder if dest == "drive" else str(bucket), fmt, kind)
     out["drive_folder" if dest == "drive" else "bucket"] = folder if dest == "drive" else str(bucket).strip()
     return out
-
-
-def js_config(project: str, workspace: str, aoi_bbox: list[float] | None) -> dict[str, Any]:
-    """Tabla de formatos y valores de la sesion para `gee.export` en JavaScript (que no descarga en local)."""
-    remote = ("drive", "gcs")
-
-    def only_remote(table: dict[str, dict[str, str | None]]) -> dict[str, dict[str, str | None]]:
-        return {f: {d: n for d, n in v.items() if d in remote} for f, v in table.items() if any(d in v for d in remote)}
-
-    ws_crs = transfer._resolve_crs("workspace", aoi_bbox, workspace)[0] if aoi_bbox else ""
-    return {"image": only_remote(IMAGE_FORMATS), "table": only_remote(TABLE_FORMATS), "nodata": NODATA,
-            "folder": DEFAULT_DRIVE_FOLDER, "project": project, "workspace_crs": ws_crs, "max_pixels": MAX_PIXELS,
-            "default_format": DEFAULT_FORMAT}

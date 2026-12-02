@@ -316,14 +316,37 @@ async def api_layers(source: str = "", name: str = "", schema: str = "public") -
         elif source == "spatial_db":
             import pyogrio
 
+            from atlasgeo_ai.tools.layer_extract import quiet_measured
+
             path = await asyncio.to_thread(spatial.resolve_db_path, name)
-            listed = await asyncio.to_thread(pyogrio.list_layers, path)
+
+            def _list() -> Any:
+                with quiet_measured():
+                    return pyogrio.list_layers(path)
+
+            listed = await asyncio.to_thread(_list)
             layers = [{"table": str(row[0]), "type": str(row[1] or "")} for row in listed if row[1]]
         else:
             return JSONResponse({"error": BAD_LAYER_SOURCE}, status_code=400)
     except Exception as exc:  # noqa: BLE001 - base caida o mal registrada: el formulario muestra el motivo
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"layers": layers})
+
+
+@router.post("/api/db/layer-geojson")
+async def api_db_layer_geojson(payload: dict[str, Any]) -> JSONResponse:
+    """Capa de una base registrada (local o remota) en GeoJSON WGS84 para verla en un mapa: solo lectura, limitada a
+    lo visible (`bbox`) y a PREVIEW_LIMIT entidades."""
+    from atlasgeo_ai.tools import layer_extract
+
+    try:
+        out = await layer_extract.preview(
+            str(payload.get("source") or ""), str(payload.get("name") or ""), str(payload.get("table") or ""),
+            schema=str(payload.get("schema") or "public"), where=str(payload.get("where") or ""),
+            bbox=payload.get("bbox") or None)
+    except (layer_extract.ExtractError, KeyError, ValueError, RuntimeError, OSError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(out)
 
 
 @router.get("/api/wfe/fields")
@@ -338,8 +361,15 @@ async def api_fields(source: str = "", name: str = "", table: str = "", schema: 
         elif source == "spatial_db":
             import pyogrio
 
+            from atlasgeo_ai.tools.layer_extract import quiet_measured
+
             path = await asyncio.to_thread(spatial.resolve_db_path, name)
-            info = await asyncio.to_thread(pyogrio.read_info, path, table)
+
+            def _info() -> Any:
+                with quiet_measured():
+                    return pyogrio.read_info(path, table)
+
+            info = await asyncio.to_thread(_info)
             fields = [str(f) for f in info["fields"]]
         else:
             return JSONResponse({"error": BAD_LAYER_SOURCE}, status_code=400)

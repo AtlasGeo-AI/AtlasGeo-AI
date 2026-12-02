@@ -67,14 +67,25 @@ CONNECTION_CARD = """
     <button class="btn" id="gee-install-js">Instalar cliente JS</button>
     <span id="gee-js-status" class="sub">Consultando…</span>
   </div>
-  <h4>Repositorio del Code Editor</h4>
-  <p class="sub">Para subir y ver scripts JS en tu Code Editor. Pega el enlace <code>accept_repo</code> o
-     <code>users/usuario/repo</code>. Lo que subes va a la carpeta <code>atlasgeo/</code> y nunca sobrescribe.</p>
+  <h4>Tu usuario del Code Editor</h4>
+  <p class="sub">Con él AtlasGeo lista todos tus repositorios y lo que contienen. Las tools reutilizables de AtlasGeo-AI
+     van en tu repositorio llamado <code>AtlasGeo-AI</code> (créalo una vez en el Code Editor: <em>Scripts › NEW ›
+     Repository</em>); tus análisis, en tus otros repositorios, en la carpeta que elijas. Nunca sobrescribe.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <input id="gee-repo" placeholder="users/usuario/repositorio" style="flex:1;min-width:240px">
-    <button class="btn" id="gee-repo-save">Guardar repositorio</button>
+    <input id="gee-repo" placeholder="users/usuario" style="flex:1;min-width:240px">
+    <button class="btn" id="gee-repo-save">Guardar usuario</button>
   </div>
   <div id="gee-repo-status" class="sub" style="margin-top:6px"></div>
+  <h4>Repositorios compartidos contigo</h4>
+  <p class="sub">Google no deja listar los repositorios que otros te compartieron: registra aquí la ruta exacta de cada
+     uno (la que ves en el Code Editor bajo <em>Reader</em> o <em>Writer</em>, o su enlace <code>accept_repo</code>) con
+     el mismo modo que te dieron. AtlasGeo los rastrea y usa sus scripts y tools; solo guarda en los de escritura.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <input id="gee-shared-repo" placeholder="users/colega/repositorio" style="flex:1;min-width:240px">
+    <select id="gee-shared-mode"><option value="read">Lectura</option><option value="write">Escritura</option></select>
+    <button class="btn" id="gee-shared-add">Registrar</button>
+  </div>
+  <div id="gee-shared-list" class="sub" style="margin-top:6px"></div>
 </div>
 """
 
@@ -118,14 +129,45 @@ def render(state: dict[str, Any]) -> str:
 .gee-path code{flex:1;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gee-list{max-height:290px;overflow:auto}
 .gee-more{width:100%;margin-top:6px}
-.gee-activebox{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;padding:4px 10px;
-  border:1px solid var(--line,#30363d);border-radius:8px;overflow:hidden}
-.gee-activebox b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.gee-activebox{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:26px;padding:2px 8px;
+  border:1px solid var(--line,#30363d);border-radius:6px;overflow:hidden}
+.gee-activebox b{overflow:hidden;font-size:12px;min-width:0}
+.gee-act-row{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gee-mapwrap{position:relative}
+.gee-mappanel{position:absolute;top:10px;right:10px;z-index:900;display:flex;flex-direction:column;align-items:flex-end;
+  gap:6px;pointer-events:none}
+.gee-mappanel>*{pointer-events:auto}
+.gee-north{width:30px;height:42px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.gee-north text{font:700 12px system-ui,sans-serif;fill:#fff;stroke:#000;stroke-width:.6px;paint-order:stroke}
+.gee-north .dk{fill:#1f2328}.gee-north .lt{fill:#fff;stroke:#1f2328;stroke-width:1}
+.gee-mpbox{width:210px;display:flex;flex-direction:column;gap:5px;padding:8px;border-radius:8px;
+  background:var(--card,rgba(13,17,23,.88));border:1px solid var(--line,#30363d);box-shadow:0 2px 10px rgba(0,0,0,.35);
+  backdrop-filter:blur(4px)}
+.gee-mpbox label{display:flex;flex-direction:column;gap:2px;font-size:11px;opacity:.85}
+.gee-mpbox select,.gee-mpbox input{width:100%;font-size:12px;padding:3px 6px;min-height:0}
+.gee-mpbox .btn.sm{font-size:11px;padding:3px 6px}
+#gee-db-layers .gee-item{padding:2px 4px;font-size:11px}
+#gee-db-layers .btn.sm{font-size:10px;padding:1px 5px}
+.gee-mpbtns{display:flex;gap:4px}
+.gee-mpbtns .btn.sm{font-size:11px;padding:3px 8px;background:var(--card,rgba(13,17,23,.88));box-shadow:0 1px 6px rgba(0,0,0,.35)}
+.gee-mpbtns .btn.on{border-color:var(--accent,#58a6ff);color:var(--accent,#58a6ff)}
+#gee-mp-sum{display:inline-block;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.gee-mptitle{font-size:12px}
+.gee-mpnote{font-size:10px;opacity:.7}
+.gee-mpacts{display:flex;gap:4px;justify-content:flex-end}
 .gee-item{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:8px;cursor:pointer;font-size:13px}
 .gee-item:hover{background:var(--card-low,rgba(127,127,127,.12))}
 .gee-item.sel{background:var(--accent,#58a6ff);color:#fff}
 .gee-item.dim{cursor:default;opacity:.6}
 .gee-item .ic{width:16px;text-align:center;opacity:.8}
+.gee-repo>summary{padding:3px 8px;border-radius:8px;font-size:13px;font-weight:600}
+.gee-repo>summary:hover{background:var(--card-low,rgba(127,127,127,.12))}
+.gee-repo>summary .sub{margin:0;font-weight:400}
+details.fold.gee-repo[open]>summary{margin-bottom:0}
+.gee-dir>summary{font-weight:500}
+.gee-item .ic.tag{width:auto;min-width:30px;flex-shrink:0;font-size:9px;font-weight:700;padding:1px 4px;border-radius:4px;
+  border:1px solid var(--line,rgba(127,127,127,.35));opacity:.75}
+.gee-repo>.gee-dir,.gee-repo>.gee-item,.gee-repo>.empty{margin-left:10px}
 .gee-item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gee-item .sub{font-size:11px}
 .gee-item .x{visibility:hidden;border:0;background:none;color:inherit;cursor:pointer}
@@ -211,11 +253,11 @@ def render(state: dict[str, Any]) -> str:
 
   <div id="gee-left-scripts" class="hidden">
     <div class="gee-tabs" style="margin-bottom:6px">
-      <button class="btn sm" data-gee-sside="local">Locales</button>
+      <button class="btn sm" data-gee-sside="local">Fábrica</button>
       <button class="btn sm" data-gee-sside="gee">GEE</button>
     </div>
     <div id="gee-sside-local">
-      <div class="gee-path"><code>Tu perfil (JS y Python)</code>
+      <div class="gee-path"><code>Recetas de fábrica (solo lectura)</code>
         <button class="btn sm" id="gee-scripts-refresh" title="Actualizar">↻</button></div>
       <div id="gee-scripts" class="gee-list"><div class="empty">Cargando…</div></div>
     </div>
@@ -234,17 +276,16 @@ def render(state: dict[str, Any]) -> str:
       <button class="btn sm" data-gee-tab="js">JavaScript</button>
       <button class="btn sm" data-gee-tab="py">Python</button>
     </div>
-    <input id="gee-script-name" placeholder="nombre del script">
+    <input id="gee-script-name" placeholder="repo/carpeta/nombre">
   </div>
   <div class="gee-actions">
-    <button class="btn sm" id="gee-script-save">Guardar</button>
     <button class="btn sm" id="gee-script-push" title="Sube este JS a tu repositorio del Code Editor de Google">Subir al Code Editor</button>
     <button class="btn sm" id="gee-copy">Copiar</button>
     <span class="sp"></span>
-    <button class="btn sm" id="gee-script-clear" title="Vacía el editor (no borra lo guardado en tu perfil)">Limpiar</button>
+    <button class="btn sm" id="gee-script-clear" title="Vacía el editor">Limpiar</button>
   </div>
   <textarea id="gee-code-pre" class="gee-editor" spellcheck="false"
-    placeholder="Aún no hay código. Pídele al LLM un análisis, o abre un script."></textarea>
+    placeholder="Abre un script de tu Code Editor o una receta. Estándar: var aoi = AOI; PARAMS (fechas, nubes...) y EXPORT."></textarea>
   <div class="gee-edfoot">
     <span class="sub" id="gee-code-hint"></span>
   </div>
@@ -261,19 +302,36 @@ def render(state: dict[str, Any]) -> str:
   <div id="gee-exports"><div class="empty">Cargando…</div></div>
 </div>
 
-<div class="card gee-map-card" style="margin-top:0"><h3>Mapa</h3>
-  <div class="gee-row" style="margin-bottom:8px">
-    <div style="flex:2"><label class="sub">1. Workspace *</label>
-      <select id="gee-ws-target" style="width:100%"><option value="">— elige —</option></select></div>
-    <div style="flex:2"><label class="sub">Nombre del área</label>
-      <input id="gee-aoi-name" value="aoi_dibujada" style="width:100%"></div>
-    <div style="flex:2"><label class="sub">Asset activo (LLM)</label>
-      <div class="gee-activebox"><b id="gee-asset-active">ninguno</b>
-        <button class="btn sm hidden" id="gee-asset-unuse" title="Quita lo activo: la capa, el asset y el área">✕ Quitar</button></div>
-      <input type="hidden" id="gee-asset"></div>
-  </div>
+<div class="card gee-map-card" style="margin-top:0">
   <div id="gee-draw-hint" class="sub hidden" style="margin-bottom:8px"></div>
+  <div class="gee-mapwrap">
     <div id="gee-map"></div>
+    <div class="gee-mappanel">
+      <svg class="gee-north" viewBox="0 0 40 56" aria-label="Norte"><text x="20" y="13" text-anchor="middle">N</text>
+        <path d="M20 17 L29 50 L20 43 Z" class="dk"/><path d="M20 17 L11 50 L20 43 Z" class="lt"/></svg>
+      <div class="gee-mpbtns">
+        <button class="btn sm" id="gee-mp-toggle" title="Workspace, área y asset activo">⚙ <span id="gee-mp-sum">Workspace</span></button>
+        <button class="btn sm" id="gee-db-open" title="Ver una capa de una base de datos registrada (local o remota)">＋ Capa</button>
+      </div>
+      <div class="gee-mpbox hidden" id="gee-mp-box">
+        <label>Workspace *<select id="gee-ws-target"><option value="">Ninguno</option></select></label>
+        <label>Área<input id="gee-aoi-name" value="aoi_dibujada"></label>
+        <label>Activo (LLM)<span class="gee-activebox"><b id="gee-asset-active">ninguno</b>
+          <button class="btn sm hidden" id="gee-asset-unuse" title="Quita lo activo: la capa, el asset y el área">✕</button></span></label>
+        <input type="hidden" id="gee-asset">
+      </div>
+      <div class="gee-mpbox hidden" id="gee-db-pop">
+        <b class="gee-mptitle">Capa de base de datos</b>
+        <label>Base<select id="gee-db-src"></select></label>
+        <label>Capa<select id="gee-db-table"></select></label>
+        <label>Filtro (opcional)<input id="gee-db-where" placeholder="campo = 'valor'"></label>
+        <span class="gee-mpnote">Sin filtro se trae lo visible en el mapa (máx. 5000).</span>
+        <div class="gee-mpacts"><button class="btn sm ghost" id="gee-db-cancel">Cancelar</button>
+          <button class="btn sm" id="gee-db-add">Agregar</button></div>
+      </div>
+      <div class="gee-mpbox hidden" id="gee-db-layers"></div>
+    </div>
+  </div>
   <div class="sub" style="margin-top:8px"><span id="gee-asset-layer-info"></span></div>
   <div id="gee-region-info" class="sub" style="margin-top:4px">Aún no hay área activa.</div>
 </div>

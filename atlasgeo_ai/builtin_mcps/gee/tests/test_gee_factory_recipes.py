@@ -31,7 +31,7 @@ BASE_PARAMS = {"date_start": "2024-01-01", "date_end": "2024-06-01", "year_start
 
 
 def _code(name: str) -> str:
-    return gee_recipes.load_saved_code(name)["code"]
+    return gee_recipes.load_factory(name)["code"]
 
 
 def _fake_gee(roles=None, scenes=4):
@@ -106,12 +106,12 @@ def test_serie_anual_un_compuesto_por_anio():
     assert [c[0][1] for c in gee.calls] == ["2020-01-01", "2021-01-01", "2022-01-01"]
 
 
-def test_un_script_propio_con_el_mismo_nombre_tiene_prioridad():
-    assert gee_recipes.is_factory("gee_water_mask") and gee_recipes.load_saved_code("gee_water_mask")["factory"]
-    gee_recipes.save_script("gee_water_mask", "py", "EXPORT = 1\n")
-    assert not gee_recipes.is_factory("gee_water_mask")
-    assert "factory" not in gee_recipes.load_saved_code("gee_water_mask")
-    assert {r["origin"] for r in gee_recipes.list_recipes("water")} == {"user"}
+def test_lo_reutilizable_local_son_solo_las_recetas_de_fabrica():
+    assert gee_recipes.is_factory("gee_water_mask") and gee_recipes.load_factory("gee_water_mask")["factory"]
+    assert gee_recipes.load_factory("../../../tools/gee_recipes") is None
+    assert {r["origin"] for r in gee_recipes.list_recipes()} == {"factory"}
+    with pytest.raises(ValueError):
+        gee_recipes.load_recipe("no_existe")
 
 
 def test_parametros_deducidos_del_codigo_del_usuario():
@@ -142,6 +142,140 @@ def test_receta_de_fabrica_no_la_bloquea_la_preferencia_de_lenguaje(sesion, monk
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
     out = op_run_code._run_code_impl("", "", None, "", "", 60, "tws", "gee_index_composite", dict(BASE_PARAMS))
     assert "required_lang" not in out and "SCRIPT_ID: gee_index_composite" in sesion[0]
+
+
+TOOLS_REPO, MIOS = "users/ana/AtlasGeo-AI", "users/ana/Mios"
+
+
+@pytest.fixture()
+def repos(monkeypatch):
+    """Repositorio de tools y uno de analisis del usuario; lo que se guarda queda en `subidos` (sin red)."""
+    from atlasgeo_ai.tools import gee_scripts_repo
+
+    archivos = {(MIOS, "Analisis/agua"): "var aoi = AOI;\nEXPORT = ee.Image(PARAMS.umbral);"}
+    subidos = []
+    monkeypatch.setattr(gee_scripts_repo, "code_editor_user", lambda: "users/ana")
+    monkeypatch.setattr(gee_scripts_repo, "_remote_repos", lambda ee, user: [TOOLS_REPO, MIOS])
+    monkeypatch.setattr(gee_scripts_repo, "_remote_file", lambda ee, repo, rel: archivos.get((repo, rel)))
+    monkeypatch.setattr(gee_scripts_repo, "push_script", lambda ee, ref, code, overwrite=False, tool=False: subidos.append(
+        (ref, code, overwrite)) or {"status": "ok"})
+    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok", raising=False)
+    return subidos
+
+
+def _esperar(lista):
+    import time
+
+    for _ in range(50):
+        if lista:
+            return
+        time.sleep(0.02)
+
+
+def test_script_de_un_repositorio_se_ejecuta_por_su_ruta_y_no_se_guarda(sesion, repos, monkeypatch):
+    corridas = []
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: corridas.append((code, kw["params"])) or {"stdout": ""})
+    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "py")        # el script guardado no lo escribe el LLM
+    out = op_run_code._run_code_impl("", "", None, "", "", 60, "tws", "Mios/Analisis/agua", {"umbral": 0.1})
+    assert "error" not in out and corridas[0][1] == {"umbral": 0.1} and "PARAMS.umbral" in corridas[0][0]
+    assert "note_script" not in out and not repos
+    assert "No existe" in op_run_code._run_code_impl("", "", None, "", "", 60, "tws", "Mios/Analisis/x")["error"]
+    assert "no es uno de tus repositorios" in op_run_code._run_code_impl("", "", None, "", "", 60, "tws", "Otro/x")["error"]
+
+
+def test_editar_sube_el_script_corregido_solo_si_corre(sesion, repos, monkeypatch):
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"stdout": ""})
+    assert "edit=true" in op_run_code._run_code_impl("EXPORT = 1;", "", None, "", "", 60, "tws", "Mios/Analisis/agua")["error"]
+    out = op_run_code._run_code_impl("EXPORT = 1;", "", None, "", "", 60, "tws", "Mios/Analisis/agua", edit=True)
+    assert out["pushed"] == {"status": "ok"}
+    assert repos == [("Mios/Analisis/agua", gee_running.portable("EXPORT = 1;", None), True)]
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"error": "fallo"})
+    op_run_code._run_code_impl("EXPORT = 2;", "", None, "", "", 60, "tws", "Mios/Analisis/agua", edit=True)
+    assert len(repos) == 1                                                # si falla, no se sube
+
+
+def test_codigo_nuevo_va_al_temporal_mientras_corre_y_se_sube_donde_se_pidio(sesion, repos, monkeypatch):
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
+    en_curso = []
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: en_curso.append(gee_running.current()) or {"stdout": ""})
+    code = "var aoi = AOI;\nEXPORT = ee.Image(1);"
+    out = op_run_code._run_code_impl(code, "", None, "", "", 60, "tws", params={"cloud_max": 22},
+                                     script_name="Mios/Analisis/ndvi_agosto")
+    assert en_curso[0] == [{"name": "ndvi_agosto", "lang": "js", "code": code}]       # visible mientras corre
+    assert gee_running.current() == []                                                  # y se borra al terminar
+    assert out["saved_script"] == {"status": "uploading", "repo": MIOS, "path": "Analisis/ndvi_agosto",
+                                   "script_id": "Mios/Analisis/ndvi_agosto"}
+    _esperar(repos)
+    assert repos == [("Mios/Analisis/ndvi_agosto", gee_running.portable(code, {"cloud_max": 22}), False)]
+
+
+def test_no_se_sube_sin_destino_al_repo_de_tools_si_falla_ni_python(sesion, repos, monkeypatch):
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"stdout": ""})
+    sin_destino = op_run_code._run_code_impl("EXPORT = 1;", "", None, "", "", 60, "tws")
+    assert sin_destino["saved_script"]["status"] == "skipped" and "<repo>/<carpeta>/<nombre>" in sin_destino["saved_script"]["reason"]
+    a_tools = op_run_code._run_code_impl("EXPORT = 1;", "", None, "", "", 60, "tws", script_name="AtlasGeo-AI/ndvi")
+    assert "solo van tools" in a_tools["saved_script"]["reason"]
+    con_helpers = op_run_code._run_code_impl("var c = gee.collection('X', {});\nEXPORT = c;", "", None, "", "", 60, "tws",
+                                             script_name="Mios/x")
+    assert "ee explicito" in con_helpers["saved_script"]["reason"]
+    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"error": "fallo"})
+    assert "saved_script" not in op_run_code._run_code_impl("EXPORT = 1;", "", None, "", "", 60, "tws", script_name="Mios/x")
+    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "py")
+    assert "JavaScript" in op_run_code._run_code_impl("EXPORT = 1", "", None, "", "", 60, "tws")["note_script"]
+    _esperar(repos)
+    assert repos == [] and gee_running.current() == []
+    assert gee_running.helpers_problem("var g = ee.Image(1).geometry(); EXPORT = g;") is None
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="sin Node")
+def test_lineas_para_el_code_editor_no_cambian_nada_en_atlasgeo():
+    import json
+    import subprocess
+
+    from atlasgeo_ai.tools import gee_running
+
+    code = gee_running.portable("var aoi = AOI;\nvar EXPORT = [aoi, PARAMS.cloud_max];", {"cloud_max": 22})
+    body = json.dumps(code + "\nreturn EXPORT;")
+    atlas = f"var out = (new Function('AOI', 'PARAMS', {body}))('area_atlas', {{cloud_max: 5}});"
+    editor = f"var out = (new Function('geometry', {body}))('dibujada');"
+    run = lambda js: json.loads(subprocess.run(["node", "-e", js + "process.stdout.write(JSON.stringify(out));"],  # noqa: E731
+                                               capture_output=True, text=True, timeout=30).stdout)
+    assert run(atlas) == ["area_atlas", 5]              # en AtlasGeo mandan los valores de la corrida
+    assert run(editor) == ["dibujada", 22]              # en el Code Editor: tu geometria y los PARAMS guardados
+    assert gee_running.portable(code, {"x": 1}) == code  # no se antepone dos veces
+
+
+def test_subir_un_script_que_usa_tools_de_atlasgeo_las_deja_al_dia_antes(repos, monkeypatch):
+    from atlasgeo_ai.tools import gee_lib, gee_running, gee_scripts_repo
+
+    pasos = []
+    monkeypatch.setattr(gee_scripts_repo, "push_files", lambda ee, files, repo, message, delete=(): pasos.append(
+        (repo, sorted(files))) or {"status": "ok", "updated": sorted(files), "deleted": []})
+    con_tools = f"var n = require('{gee_lib.require_paths(TOOLS_REPO)['preproceso/nubes']}');\nvar EXPORT = ee.Image(1);"
+    assert gee_running.upload(None, "Mios/a", con_tools) == {"status": "ok"}
+    assert pasos == [(TOOLS_REPO, ["escenas/buscar", "mosaicos/cobertura", "preproceso/nubes"])]
+    assert repos[-1][0] == "Mios/a"
+    otro_repo = f"var n = require('{MIOS}:preproceso/nubes');\nvar EXPORT = ee.Image(1);"   # mismo nombre, otro repo
+    gee_running.upload(None, "Mios/b", otro_repo)
+    assert len(pasos) == 1                                    # no es una tool de AtlasGeo: no se toca el repo de tools
+    assert gee_lib.sensors() == ["sentinel2", "landsat89", "landsat457"]
+
+
+def test_sin_export_scale_se_exporta_a_la_resolucion_de_params(sesion, monkeypatch):
+    usados = []
+    monkeypatch.setattr(op_run_code, "_export_result", lambda ctx, res, obj, export, sid: usados.append(export["scale"]))
+    op_run_code._run_code_impl("EXPORT = 1", "py", None, "", "", 60, "tws", "", {"scale": 20},
+                               export={"destination": "local", "scale": 0})
+    op_run_code._run_code_impl("EXPORT = 1", "py", None, "", "", 60, "tws", "", {"scale": 20},
+                               export={"destination": "local", "scale": 10})
+    assert usados == [20, 10]                                        # export_scale explicito manda sobre PARAMS
 
 
 def test_receta_de_fabrica_no_se_edita(sesion):
