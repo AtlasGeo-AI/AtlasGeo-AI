@@ -222,6 +222,15 @@ class _DaemonState:
         self.serve_task: asyncio.Task | None = None
         self.started_at = time.time()
         self.token = secrets.token_urlsafe(32)
+        self.sessions: set[asyncio.StreamWriter] = set()
+
+    def close_sessions(self) -> None:
+        """Corta las sesiones MCP abiertas. Al apagarse hay que hacerlo: `server.wait_closed()` espera a que se cierren
+        y, si no, el daemon viejo seguiria vivo (con su codigo y sus backends) atendiendo a las ventanas ya conectadas
+        aunque otro daemon tenga el puerto (`gateway restart`)."""
+        for writer in list(self.sessions):
+            with contextlib.suppress(Exception):
+                writer.close()
 
     def check_token(self, candidate: Any) -> bool:
         if not isinstance(candidate, str) or not candidate:
@@ -295,6 +304,7 @@ async def run_daemon(gw: Any, port: int) -> None:
         with contextlib.suppress(BaseException):
             await watchdog
         server.close()
+        state.close_sessions()
         with contextlib.suppress(Exception):
             await server.wait_closed()
         await gw.shutdown()
@@ -360,6 +370,7 @@ async def _handle_connection(
         )
         await _reply(writer, {"ok": True, "auth": True, "session": info.id})
         state.client_connected()
+        state.sessions.add(writer)
         try:
             with _session.bind(info):
                 async with stream_pair_from_asyncio(reader, writer) as (
@@ -370,6 +381,7 @@ async def _handle_connection(
                         read_stream, write_stream, mcp._mcp_server.create_initialization_options()
                     )
         finally:
+            state.sessions.discard(writer)
             state.client_disconnected()
             await _publish_event(gw, "client_left", {"session": info.id})
             check_first = getattr(getattr(gw, "router", None), "check_first", None)

@@ -343,6 +343,19 @@ Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **
 - **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
 - **Solo resultados:** GEE no tiene capas temporales, así que se descarga únicamente el producto final (`.tif` y/o vector) a `<workspace>/outputs/gee/`.
 
+**Vista previa (opcional)**
+
+Ver el resultado antes de bajarlo es opcional. Hay dos caminos:
+
+| Camino | Qué pasa |
+|---|---|
+| **Con vista previa** (`gee_preview`) | El resultado aparece solo como capa en el visor del panel web (*Teledetección → Earth Engine*) del workspace, con la simbología del `Map.addLayer` del script (mínimo, máximo y paleta), igual que en el Code Editor. Si te sirve, se exporta después. |
+| **Sin vista previa** | GEE procesa y AtlasGeo descarga el producto final directo al destino que elijas: el workspace (`outputs/gee/`), Google Drive, Cloud Storage o un asset. |
+
+- **Es temporal y vive en la nube:** las teselas las genera Google y caducan en unas horas. No se descarga ningún píxel ni se guarda nada en tu equipo; el workspace solo anota la dirección temporal de cada capa y su leyenda para que el visor la muestre, y se olvidan al caducar.
+- **Al acercar:** el visor pide las teselas hasta el tamaño de píxel del producto (10 m ≈ zoom 14) y desde ahí las amplía con píxeles nítidos; más cerca no hay información nueva.
+- **Al alejar,** Google promedia los píxeles de la vista previa; el archivo exportado conserva la resolución pedida.
+
 **Exportar y sincronizar con tu cuenta**
 
 | Qué | Cómo |

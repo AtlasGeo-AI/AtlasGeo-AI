@@ -130,8 +130,11 @@ def _run_code_impl(
                 capture_export=wants_export or wants_capture,
             )
             result_obj = _from_js_export(ee, res.pop("export_object", None))
+            export_vis = res.pop("export_vis", None)
             if wants_capture and not res.get("error"):
                 res["captured"] = {EXPORT_VARIABLE: result_obj}
+                if export_vis:
+                    res["export_vis"] = export_vis       # la vista previa se pinta como el Map.addLayer del script
         else:
             exports: list[dict[str, Any]] = []
 

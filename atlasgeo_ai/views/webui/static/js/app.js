@@ -1124,6 +1124,7 @@ function initDropzone(dz) {
 
 /* ----------------------- Google Earth Engine (procesar en la nube) --------- */
 let _geeTimer = null;
+let _geePreviewTimer = null;                          // sondeo de las vistas previas del LLM
 let _geeAoi = null;                                   // selector de area (static/js/aoi_picker.js)
 // Estado del editor GEE: vive fuera de la vista para que al ir a Inicio y volver no se recargue ni se pierda nada.
 let _geeRunningTimer = null;
@@ -1140,15 +1141,19 @@ function loadWorkflowEditor() {                       // modulo autonomo; carga 
   });
 }
 
-function loadAoiPicker() {                            // modulo autonomo; carga Leaflet + leaflet-draw al abrir la vista GEE
-  if (window.AtlasAoi) return Promise.resolve();
+function loadModule(src, global) {                    // modulo autonomo de static/js: se carga una vez, al usarlo
+  if (window[global]) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/static/js/aoi_picker.js';
+    s.src = src;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('No se pudo cargar el selector de área'));
+    s.onerror = () => reject(new Error('No se pudo cargar ' + src));
     document.head.appendChild(s);
   });
+}
+
+function loadAoiPicker() {                            // carga Leaflet + leaflet-draw al abrir la vista GEE
+  return loadModule('/static/js/aoi_picker.js', 'AtlasAoi');
 }
 
 /* ----------------------------- Supabase: migrar -------------------------- */
@@ -2001,7 +2006,7 @@ async function initGee() {
     const { ok, d } = await post('/api/gee/aoi/file', { path: f.abs_path, workspace: wsNow() || f.workspace });
     if (ok) { useFile(d, f.abs_path); toast('Área activa: ' + d.name); } else toast(d.error || 'No se pudo leer el archivo', true);
   };
-  let wsRegistered = 0;
+  let wsRegistered = 0, wsActive = [];
   const applyWsGate = () => {                         // sin workspace elegido no se puede dibujar
     const has = !!q('#gee-ws-target').value;
     q('#gee-mp-sum').textContent = has ? q('#gee-ws-target').value : 'Elige workspace';
@@ -2018,6 +2023,7 @@ async function initGee() {
       const hint = q('#gee-ws-hint');
       const files = d.files || [];
       wsRegistered = d.registered || 0;
+      wsActive = d.workspaces || [];
       wsFiles = files.map(f => ({ ...f, name: f.path.replace(/\\/g, '/').split('/').pop() })); localShow = PAGE_N;
       const lw = q('#gee-local-ws'), lwKeep = lw.value;       // combo: un workspace activo o todos
       lw.innerHTML = '<option value="">Todos los workspaces</option>' +
@@ -2234,103 +2240,154 @@ async function initGee() {
   });
   q('#gee-mp-toggle').addEventListener('click', () => mpShow('#gee-mp-box'));
 
-  // Capas de bases de datos registradas (SpatiaLite/GeoPackage o PostGIS): solo se ven, nada se escribe.
-  const dbLayers = {}, dbLabels = {};
-  // Un poligono de la base pasa a ser el AREA ACTIVA del workspace (la que recibe el LLM), igual que una dibujada.
-  const POLYGONAL = ['Polygon', 'MultiPolygon'];
-  const polygonsOf = layer => (layer.toGeoJSON().features || []).filter(f => POLYGONAL.includes((f.geometry || {}).type));
-  const mergePolygons = feats => {                     // varios poligonos -> un MultiPolygon (el area es su conjunto)
-    const parts = feats.flatMap(f => f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates);
-    return parts.length === 1 ? { type: 'Polygon', coordinates: parts[0] } : { type: 'MultiPolygon', coordinates: parts };
-  };
-  const dbPaint = () => {
-    q('#gee-db-layers').classList.toggle('hidden', !Object.keys(dbLayers).length);
-    q('#gee-db-layers').innerHTML = Object.keys(dbLayers).map(k =>
-      `<div class="gee-item" title="${esc(k)}"><span class="nm">${esc(k.split('|').pop())}</span>` +
-      (polygonsOf(dbLayers[k]).length ? `<button class="btn sm" data-db-aoi="${esc(k)}" title="Usar sus polígonos como área activa (AOI del LLM)">AOI</button>` : '') +
-      `<button class="x" data-db-rm="${esc(k)}" title="Quitar del mapa">✕</button></div>`).join('');
-    q('#gee-db-layers').querySelectorAll('[data-db-aoi]').forEach(b => b.addEventListener('click', () =>
-      useDbArea(mergePolygons(polygonsOf(dbLayers[b.dataset.dbAoi])), dbLabels[b.dataset.dbAoi])));
-    q('#gee-db-layers').querySelectorAll('[data-db-rm]').forEach(b => b.addEventListener('click', () => {
-      if (_geeAoi) _geeAoi.map.removeLayer(dbLayers[b.dataset.dbRm]);
-      delete dbLayers[b.dataset.dbRm]; delete dbLabels[b.dataset.dbRm]; dbPaint();
-    }));
-  };
-  const useDbArea = async (geometry, label) => {
+  // Capas del visor: vectores y rasters de los workspaces y capas de las bases registradas. Solo se ven (en memoria
+  // del navegador); un poligono pasa a ser el AREA ACTIVA del workspace (la que recibe el LLM) solo si se pide.
+  const useArea = async (geometry, label) => {
     const ws = wsNow();
     if (!ws) { toast('Elige primero un workspace (⚙) para guardar el área', true); mpShow('#gee-mp-box'); return; }
     const { ok, d } = await post('/api/gee/aoi', { geometry, workspace: ws, name: label });
     if (!ok) { toast(d.error || 'No se pudo usar como área', true); return; }
-    _geeAoi.map.closePopup();
     _geeAoi.setReference(geometry);
     q('#gee-aoi-name').value = label;
     paintAoi({ kind: 'drawn', name: label, bbox: d.bbox, area_km2: d.area_km2, features: d.features, path: d.path });
     loadWorkspaceFiles();
     toast(`«${label}» es ahora el área activa de ${d.workspace} (${d.area_km2} km²)`);
   };
-  const dbPopup = (f, table, label) => {
-    const box = document.createElement('div');
-    box.innerHTML = (Object.entries(f.properties || {}).slice(0, 12)
-      .map(([k, v]) => `<b>${esc(k)}</b>: ${esc(String(v))}`).join('<br>') || esc(table));
-    if (POLYGONAL.includes((f.geometry || {}).type)) {
-      const btn = document.createElement('button');
-      btn.className = 'btn sm'; btn.style.marginTop = '6px'; btn.textContent = 'Usar como área';
-      btn.title = 'Lo guarda como área activa del workspace: el LLM la usa como AOI';
-      btn.addEventListener('click', () => useDbArea(f.geometry, label));
-      box.append(document.createElement('br'), btn);
-    }
-    return box;
+  const renderRaster = async (source, sym) => {
+    const { ok, d } = await post('/api/map/raster', { ...source, ...sym });
+    if (!ok) { toast(d.error || 'No se pudo dibujar el raster', true); return null; }
+    return d;
+  };
+  let mapLayers = null;
+  try {
+    await loadModule('/static/js/map_layers.js', 'AtlasLayers');
+    if (_geeAoi) mapLayers = AtlasLayers.create(_geeAoi.map, q('#gee-layers'), { onAoi: useArea, renderRaster });
+  } catch (e) { toast(e.message, true); }
+
+  // Vistas previas del LLM (gee_preview): aparecen solas como capas del workspace elegido. Quitar una la borra
+  // del workspace; las que ya se vieron en esta pagina no se vuelven a agregar.
+  const PREVIEW_POLL_MS = 5000;
+  const previewsSeen = new Set();
+  const syncPreviews = async () => {
+    const ws = wsNow();
+    if (!mapLayers || !ws) return;
+    let d;
+    try { d = await api('/api/gee/previews?workspace=' + encodeURIComponent(ws)); } catch (e) { return; }
+    const fresh = (d.previews || []).filter(p => !previewsSeen.has(p.id)).reverse();   // la mas nueva queda arriba
+    fresh.forEach((p, i) => {
+      previewsSeen.add(p.id);
+      mapLayers.addTiles(`gee|${p.id}`, p.name, p.tile_url, p.bounds, p.vis, {
+        fit: i === fresh.length - 1,
+        nativeScale: p.native_scale_m,
+        onRemove: () => fetch(`/api/gee/previews?workspace=${encodeURIComponent(ws)}&id=${encodeURIComponent(p.id)}`,
+                              { method: 'DELETE' }),
+      });
+    });
+    if (fresh.length) toast(fresh.length === 1 ? `Vista previa en el mapa: ${fresh[0].name}` : `${fresh.length} vistas previas en el mapa`);
+  };
+  clearInterval(_geePreviewTimer);
+  _geePreviewTimer = setInterval(() => {
+    if (!q('#gee-map')) { clearInterval(_geePreviewTimer); return; }   // se salio de la vista
+    syncPreviews();
+  }, PREVIEW_POLL_MS);
+  syncPreviews();
+  q('#gee-ws-target').addEventListener('change', syncPreviews);   // las vistas previas son de cada workspace
+
+  // Ventana "+ Capa": origen (un workspace o una base registrada) -> capa. Recuerda la ultima eleccion.
+  const ORIGIN = { ws: 'ws', spatial_db: 'spatial_db', postgis: 'postgis' };
+  const ITEM = { vector: 'v', raster: 'r', table: 't' };
+  const splitVal = v => { const i = v.indexOf('|'); return [v.slice(0, i), v.slice(i + 1)]; };
+  const pickedItem = () => {
+    const [kind, rest] = splitVal(q('#gee-db-table').value || '|');
+    return { kind, rest };
+  };
+  const dbNote = () => {
+    const { kind } = pickedItem(), origin = splitVal(q('#gee-db-src').value || '|')[0];
+    q('#gee-db-where-box').classList.toggle('hidden', kind === ITEM.raster);
+    q('#gee-db-note').textContent = kind === ITEM.raster
+      ? 'Se ve una imagen reducida al tamaño de la pantalla; la simbología se ajusta con 🎨.'
+      : origin === ORIGIN.ws ? 'Se trae el archivo completo (máx. 5000 entidades).'
+        : 'Sin filtro se trae lo visible en el mapa (máx. 5000).';
   };
   const dbTables = async () => {
-    const [source, name] = (q('#gee-db-src').value || '|').split('|'), sel = q('#gee-db-table');
+    const [origin, name] = splitVal(q('#gee-db-src').value || '|'), sel = q('#gee-db-table');
     sel.innerHTML = '<option value="">Cargando…</option>';
     try {
-      const d = await api(`/api/wfe/layers?source=${encodeURIComponent(source)}&name=${encodeURIComponent(name)}`);
-      sel.innerHTML = (d.layers || []).map(l => `<option value="${esc(l.table)}">${esc(l.table)}${l.type ? ' · ' + esc(l.type) : ''}</option>`).join('')
-        || '<option value="">Sin capas con geometría</option>';
+      if (origin === ORIGIN.ws) {
+        const d = await api('/api/map/workspace-layers?workspace=' + encodeURIComponent(name));
+        const group = (label, rows, kind) => rows.length ? `<optgroup label="${label}">` + rows.map(r =>
+          `<option value="${kind}|${esc(JSON.stringify(r))}">${esc(r.label)}</option>`).join('') + '</optgroup>' : '';
+        sel.innerHTML = group('Vectores', d.vectors || [], ITEM.vector) + group('Rasters', d.rasters || [], ITEM.raster)
+          || '<option value="">El workspace no tiene vectores ni rasters</option>';
+      } else {
+        const d = await api(`/api/wfe/layers?source=${encodeURIComponent(origin)}&name=${encodeURIComponent(name)}`);
+        sel.innerHTML = (d.layers || []).map(l => `<option value="${ITEM.table}|${esc(l.table)}">${esc(l.table)}${l.type ? ' · ' + esc(l.type) : ''}</option>`).join('')
+          || '<option value="">Sin capas con geometría</option>';
+      }
       const last = kept(KEEP.db) || {};
-      if (last.src === q('#gee-db-src').value && (d.layers || []).some(l => l.table === last.table)) sel.value = last.table;
+      if (last.src === q('#gee-db-src').value && [...sel.options].some(o => o.value === last.item)) sel.value = last.item;
     } catch (e) { sel.innerHTML = `<option value="">${esc(e.message)}</option>`; }
+    dbNote();
   };
   q('#gee-db-src').addEventListener('change', dbTables);
+  q('#gee-db-table').addEventListener('change', dbNote);
   q('#gee-db-cancel').addEventListener('click', () => mpShow(null));
   q('#gee-db-open').addEventListener('click', async () => {
-    if (!_geeAoi) { toast('El mapa aún no está listo', true); return; }
+    if (!mapLayers) { toast('El mapa aún no está listo', true); return; }
     if (!q('#gee-db-pop').classList.contains('hidden')) { mpShow(null); return; }
     const d = await api('/api/wfe/sources').catch(() => ({}));
-    const opts = [...(d.spatial_db || []).map(n => ['spatial_db', n, 'local']), ...(d.postgis || []).map(n => ['postgis', n, 'remota'])];
-    if (!opts.length) { toast('No hay bases registradas: agrégalas en Bases de datos', true); return; }
-    q('#gee-db-src').innerHTML = opts.map(([s, n, k]) => `<option value="${s}|${esc(n)}">${esc(n)} (${k})</option>`).join('');
-    const last = kept(KEEP.db) || {};
-    if (opts.some(([s, n]) => `${s}|${n}` === last.src)) q('#gee-db-src').value = last.src;
+    const opt = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+    const wsOpts = wsActive.map(n => opt(`${ORIGIN.ws}|${n}`, n));
+    const dbOpts = [...(d.spatial_db || []).map(n => opt(`${ORIGIN.spatial_db}|${n}`, `${n} (local)`)),
+                    ...(d.postgis || []).map(n => opt(`${ORIGIN.postgis}|${n}`, `${n} (remota)`))];
+    if (!wsOpts.length && !dbOpts.length) { toast('No hay workspaces activos ni bases registradas', true); return; }
+    q('#gee-db-src').innerHTML = (wsOpts.length ? `<optgroup label="Workspaces">${wsOpts.join('')}</optgroup>` : '') +
+      (dbOpts.length ? `<optgroup label="Bases de datos">${dbOpts.join('')}</optgroup>` : '');
+    const last = kept(KEEP.db) || {}, src = q('#gee-db-src');
+    if ([...src.options].some(o => o.value === last.src)) src.value = last.src;
+    else if (wsNow() && [...src.options].some(o => o.value === `${ORIGIN.ws}|${wsNow()}`)) src.value = `${ORIGIN.ws}|${wsNow()}`;
     q('#gee-db-where').value = last.where || '';
     mpShow('#gee-db-pop');
     dbTables();
   });
-  q('#gee-db-add').addEventListener('click', async () => {
-    const [source, name] = q('#gee-db-src').value.split('|'), table = q('#gee-db-table').value;
-    if (!table) return;
-    const where = q('#gee-db-where').value.trim(), b = _geeAoi.map.getBounds(), btn = q('#gee-db-add');
-    const clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
+  const addFromDb = async (origin, name, table, where) => {
+    const b = _geeAoi.map.getBounds(), clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
     const bbox = where ? null : [clamp(b.getWest(), 180), clamp(b.getSouth(), 90), clamp(b.getEast(), 180), clamp(b.getNorth(), 90)];
-    btn.disabled = true;
-    const { ok, d } = await post('/api/db/layer-geojson', { source, name, table, where, bbox });
-    btn.disabled = false;
-    if (!ok) { toast(d.error || 'No se pudo leer la capa', true); return; }
-    if (!d.features) { toast(where ? `Ninguna entidad de ${table} cumple ${where}` : `No hay entidades de ${table} en la vista actual del mapa`, true); return; }
-    keep(KEEP.db, { src: q('#gee-db-src').value, table, where });
-    const key = `${name}|${table}`, label = (where.match(/'([^']+)'/) || [])[1] || table;   // nombre del area: el valor filtrado
-    if (dbLayers[key]) _geeAoi.map.removeLayer(dbLayers[key]);
-    dbLayers[key] = L.geoJSON(d.geojson, {
-      style: { color: '#a371f7', weight: 1.5, fillOpacity: 0.12 },
-      pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 4, color: '#a371f7' }),
-      onEachFeature: (f, l) => l.bindPopup(() => dbPopup(f, table, label)),
-    }).addTo(_geeAoi.map);
-    dbLabels[key] = label;
-    if (where) { try { _geeAoi.map.fitBounds(dbLayers[key].getBounds(), { padding: [20, 20] }); } catch (e) { /* sin extension */ } }
-    dbPaint();
-    mpShow(null);
+    const { ok, d } = await post('/api/db/layer-geojson', { source: origin, name, table, where, bbox });
+    if (!ok) { toast(d.error || 'No se pudo leer la capa', true); return false; }
+    if (!d.features) { toast(where ? `Ninguna entidad de ${table} cumple ${where}` : `No hay entidades de ${table} en la vista actual del mapa`, true); return false; }
+    const label = (where.match(/'([^']+)'/) || [])[1] || table;      // nombre del area: el valor filtrado
+    mapLayers.addVector(table, d.geojson, { key: `${name}|${table}`, label, fit: !!where });
     toast(`${table}: ${d.features} entidades` + (d.truncated ? ` (se muestran las primeras ${d.limit}; acerca el mapa o filtra)` : ''));
+    return true;
+  };
+  const addFromWorkspace = async (ws, kind, item, where) => {
+    if (kind === ITEM.raster) {
+      const d = await renderRaster({ workspace: ws, path: item.path }, {});
+      if (!d) return false;
+      mapLayers.addRaster(`${ws}|${item.path}`, d, { workspace: ws, path: item.path });
+      return true;
+    }
+    const { ok, d } = await post('/api/map/vector', { workspace: ws, path: item.path, layer: item.layer, where });
+    if (!ok) { toast(d.error || 'No se pudo leer el vector', true); return false; }
+    if (!d.features) { toast('El vector no tiene entidades' + (where ? ` que cumplan ${where}` : ''), true); return false; }
+    const label = (where.match(/'([^']+)'/) || [])[1] || d.table;
+    mapLayers.addVector(item.label, d.geojson, { key: `${ws}|${item.path}|${item.layer}`, label, fit: true });
+    toast(`${d.table}: ${d.features} entidades` + (d.truncated ? ` (se muestran las primeras ${d.limit})` : ''));
+    return true;
+  };
+  q('#gee-db-add').addEventListener('click', async () => {
+    const [origin, name] = splitVal(q('#gee-db-src').value || '|'), { kind, rest } = pickedItem();
+    if (!kind) return;
+    const where = kind === ITEM.raster ? '' : q('#gee-db-where').value.trim(), btn = q('#gee-db-add');
+    btn.disabled = true;
+    try {
+      const done = origin === ORIGIN.ws ? await addFromWorkspace(name, kind, JSON.parse(rest), where)
+                                        : await addFromDb(origin, name, rest, where);
+      if (!done) return;
+      keep(KEEP.db, { src: q('#gee-db-src').value, item: q('#gee-db-table').value, where });
+      mpShow(null);
+    } finally { btn.disabled = false; }
   });
 
   q('#gee-asset-unuse').addEventListener('click', async () => {

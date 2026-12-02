@@ -19,9 +19,9 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from atlasgeo_ai.views.webui.routes.common import VECTOR_EXTS, workspace_roots
+
 router = APIRouter()
-
-
 
 def _reply(res: dict[str, Any]) -> JSONResponse:
     return JSONResponse(res, status_code=400 if "error" in res else 200)
@@ -107,33 +107,13 @@ async def api_gee_logout() -> JSONResponse:
 
 # ------------------------------- area desde el workspace -------------------------------
 
-VECTOR_EXTS = (".shp", ".geojson", ".json", ".gpkg", ".kml", ".kmz", ".zip")
-
-
-def _workspace_roots(*, only_active: bool = True) -> dict[str, Path]:
-    """Workspaces con los que se puede trabajar desde esta vista: por defecto SOLO los activos."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
-
-    cfg = AtlasConfig()
-    active = set(cfg.get_active_workspaces())
-    out: dict[str, Path] = {}
-    for name, w in cfg.list_workspaces().items():
-        if only_active and name not in active:
-            continue
-        try:
-            out[name] = Path(w["path"]).resolve()
-        except (OSError, KeyError):
-            continue
-    return out
-
-
 @router.get("/api/gee/workspace-vectors")
 async def api_gee_workspace_vectors() -> JSONResponse:
     """Archivos de poligonos de los workspaces ACTIVOS (del catalogo de cada workspace)."""
     from atlasgeo_ai.gateway import workspace as ws
 
     items: list[dict[str, Any]] = []
-    for name, root in _workspace_roots().items():
+    for name, root in workspace_roots().items():
         try:
             cat = (await asyncio.to_thread(ws.get_catalog, name)).get("catalog", {})
         except (KeyError, FileNotFoundError, ValueError, OSError):
@@ -146,8 +126,8 @@ async def api_gee_workspace_vectors() -> JSONResponse:
                 continue                                  # .dbf y demas sidecars de un shapefile
             items.append({"workspace": name, "path": rel, "abs_path": str(root / rel), "size": f.get("size", 0)})
     items.sort(key=lambda r: (r["workspace"], r["path"].lower()))
-    return JSONResponse({"files": items[:500], "workspaces": list(_workspace_roots()),
-                         "registered": len(_workspace_roots(only_active=False)), "active": ws.focus_workspace()})
+    return JSONResponse({"files": items[:500], "workspaces": list(workspace_roots()),
+                         "registered": len(workspace_roots(only_active=False)), "active": ws.focus_workspace()})
 
 
 SHP_SIDECARS = (".dbf", ".shx", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".qpj", ".shp.xml")
@@ -160,7 +140,7 @@ async def api_gee_workspace_vector_delete(workspace: str, path: str) -> JSONResp
     from atlasgeo_ai.gateway import workspace as ws
     from atlasgeo_ai.tools import gee_recipes
 
-    root = _workspace_roots().get(workspace)
+    root = workspace_roots().get(workspace)
     if root is None:
         return JSONResponse({"error": "el workspace no esta activo"}, status_code=400)
     target = (root / path).resolve()
@@ -197,12 +177,12 @@ async def api_gee_aoi_file(payload: dict[str, Any]) -> JSONResponse:
                             status_code=400)
     try:
         real = path.resolve()
-        if not any(real.is_relative_to(root) for root in _workspace_roots().values()):
+        if not any(real.is_relative_to(root) for root in workspace_roots().values()):
             return JSONResponse({"error": "el archivo debe estar en un workspace activo"}, status_code=400)
         # el area es del workspace elegido en la vista; un archivo de OTRO workspace solo se usa si el usuario lo elige
         ws_name = str(payload.get("workspace") or "") or next(
-            (n for n, root in _workspace_roots().items() if real.is_relative_to(root)), "")
-        if ws_name not in _workspace_roots():
+            (n for n, root in workspace_roots().items() if real.is_relative_to(root)), "")
+        if ws_name not in workspace_roots():
             return JSONResponse({"error": "elige un workspace ACTIVO para guardar el area", "needs_workspace": True},
                                 status_code=400)
         info = await asyncio.to_thread(gee_recipes.set_aoi_from_file, str(real), "", ws_name)
@@ -232,7 +212,7 @@ async def api_gee_aoi(payload: dict[str, Any]) -> JSONResponse:
     if not isinstance(geom, dict):
         return JSONResponse({"error": "falta la geometria dibujada"}, status_code=400)
     name = str(payload.get("workspace") or "")
-    root = _workspace_roots().get(name)
+    root = workspace_roots().get(name)
     if root is None:
         return JSONResponse({"error": "elige un workspace ACTIVO (actívalo o créalo en Trabajo → Workspaces) "
                                       "para guardar el área", "needs_workspace": True}, status_code=400)
@@ -397,6 +377,21 @@ async def api_gee_scripts_repo_set(payload: dict[str, Any]) -> JSONResponse:
 
     return JSONResponse({"status": "ok", "user": user, "repo": gee_scripts_repo.tools_repo(),
                          **await asyncio.to_thread(_repos)})
+
+
+@router.get("/api/gee/previews")
+async def api_gee_previews(workspace: str = "") -> JSONResponse:
+    """Vistas previas vigentes (gee_preview del LLM) del workspace: el visor las agrega solas como capas."""
+    from atlasgeo_ai.tools import gee_previews
+
+    return JSONResponse({"previews": await asyncio.to_thread(gee_previews.list_previews, workspace)})
+
+
+@router.delete("/api/gee/previews")
+async def api_gee_preview_remove(workspace: str = "", id: str = "") -> JSONResponse:  # noqa: A002 - nombre del parametro HTTP
+    from atlasgeo_ai.tools import gee_previews
+
+    return JSONResponse({"removed": await asyncio.to_thread(gee_previews.remove, workspace, id)})
 
 
 @router.get("/api/gee/shared-repos")

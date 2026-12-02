@@ -10,24 +10,34 @@
 //   preparar(img, scale)         reflectancia sin nubes
 //   preparar_estricto(img, scale) reflectancia sin nubes ni `margen` metros alrededor (bordes y nubes finas que la
 //                                banda de calidad no marca); la usa el relleno para no meter restos de nube
-//   `scale` (m, opcional) = resolucion del producto: mas fina que la nativa se interpola bilineal, mas gruesa se
-//   promedia; sin `scale`, resolucion nativa de cada banda.
+//   `scale` (m, opcional) = tamano de pixel del producto: TODAS las bandas quedan a ese tamano segun su resolucion
+//   nativa (banda mas gruesa -> bilineal, mas fina -> promedio, igual -> intacta); sin `scale`, la nativa de cada una.
 
 var NOMBRES = ['blue', 'green', 'red', 'nir', 'swir', 'swir2'];
 
 var MAX_PIXELES_PROMEDIO = 1024;   // pixeles nativos por pixel de salida al bajar resolucion (limite de GEE)
 
+var TOLERANCIA_ESCALA_M = 0.5;      // una banda "ya esta" a `scale` si su pixel nativo difiere menos que esto
+
 function sensor(def) {
-  // Lleva la imagen (ya enmascarada) a `scale` metros, la resolucion del producto: mas fina que la nativa -> bilineal
-  // (sin escalones en las bandas de menor resolucion); mas gruesa -> promedio de los pixeles nativos. Sin `scale`
-  // queda en su resolucion nativa. La mascara de nubes se aplica ANTES, a la resolucion nativa (una clase no se
-  // interpola).
+  // Lleva CADA banda (ya enmascarada) a `scale` metros, el tamano de pixel del producto, segun su resolucion nativa:
+  //   mas gruesa que `scale` (swir de 20 m pedido a 10 m) -> bilineal: variable continua, sin escalones;
+  //   mas fina (10 m pedido a 30 m)                      -> promedio de los pixeles nativos que caen en cada pixel;
+  //   igual                                              -> intacta: conserva sus pixeles originales (no se interpola).
+  // Sin `scale` cada banda queda en su resolucion nativa. La mascara de nubes se aplica ANTES, a la resolucion nativa
+  // (una clase no se interpola). Conserva las propiedades de la escena (fecha, nubes...).
+  function bandaAEscala(banda, scale) {
+    var nativa = banda.projection().nominalScale();
+    var promedio = banda.reduceResolution({reducer: ee.Reducer.mean(), maxPixels: MAX_PIXELES_PROMEDIO})
+                        .reproject({crs: banda.projection().crs(), scale: scale});
+    return ee.Image(ee.Algorithms.If(nativa.subtract(scale).abs().lt(TOLERANCIA_ESCALA_M), banda,
+                    ee.Algorithms.If(nativa.gt(scale), banda.resample('bilinear'), promedio)));
+  }
   function aEscala(img, scale) {
     if (!scale) return img;
-    var suave = img.resample('bilinear');
-    if (scale <= def.escala) return suave;
-    return suave.reduceResolution({reducer: ee.Reducer.mean(), maxPixels: MAX_PIXELES_PROMEDIO})
-                .reproject({crs: img.select(0).projection().crs(), scale: scale});
+    img = ee.Image(img);
+    var bandas = NOMBRES.map(function (nombre) { return bandaAEscala(img.select(nombre), scale); });
+    return img.addBands(ee.Image.cat(bandas), null, true);
   }
   function reflectancia(img, scale) {
     img = ee.Image(img);

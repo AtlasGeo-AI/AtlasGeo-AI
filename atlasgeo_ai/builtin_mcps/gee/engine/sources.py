@@ -35,7 +35,8 @@ def script_object(
 ) -> tuple[Any, dict[str, Any] | None, str | None]:
     """(objeto, salida del script, error): ejecuta la receta de fabrica o el script del Code Editor y toma su
     variable `variable`. Si es un diccionario {nombre: resultado}, `variable='EXPORT.<nombre>'` elige la entrada (sin
-    nombre, la primera). Un script del Code Editor (JavaScript) solo entrega EXPORT."""
+    nombre, la primera). Un script del Code Editor (JavaScript) solo entrega EXPORT; si dibuja ese resultado con
+    Map.addLayer, su simbologia vuelve en `run['vis']`."""
     variable, _, key = variable.partition(".")
     if variable != DEFAULT_VARIABLE and not gee_recipes.is_factory(script_id):
         return None, None, (f"Un script del Code Editor entrega su resultado en {DEFAULT_VARIABLE}: usa variable="
@@ -45,6 +46,7 @@ def script_object(
     if run.get("error"):
         return None, run, f"El script fallo: {run['error']}"
     obj = run.pop("captured", {}).get(variable)
+    export_vis = run.pop("export_vis", None) or {}
     if obj is None:
         return None, run, f"El script '{script_id}' no dejo la variable {variable}: asigna ahi lo que quieres exportar."
     if isinstance(obj, dict):
@@ -59,6 +61,8 @@ def script_object(
                 f"{variable} trae varios resultados ({', '.join(names)}): se usa '{key}'. Elige otro con "
                 f"variable='{variable}.<nombre>'.")
         obj = obj[key]
+    if export_vis.get(key):
+        run["vis"] = export_vis[key]
     return obj, run, None
 
 

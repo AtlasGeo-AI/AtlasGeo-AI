@@ -237,7 +237,31 @@ const print = (...a) => { logs.push(a.map(fmt).join(' ')); };
 
 const noop = () => stub;
 const stub = new Proxy(function () {}, { get: (t, p) => (p === 'then' ? undefined : stub), apply: () => stub });
-const MapShim = new Proxy({}, { get: (t, p) => (p === 'getCenter' ? () => ee.Geometry.Point([0, 0]) : noop) });
+// Map.addLayer no dibuja nada, pero guarda la simbologia de cada capa: la vista previa de un resultado de EXPORT
+// la usa para verse igual que en el Code Editor.
+const layers = [];
+const VIS_KEYS = ['bands', 'min', 'max', 'palette', 'gamma'];
+function plainVis(vis) {
+  const out = {};
+  VIS_KEYS.forEach((k) => {
+    const v = vis && vis[k];
+    if (typeof v === 'number' || typeof v === 'string') out[k] = v;
+    else if (Array.isArray(v) && v.every((x) => typeof x === 'number' || typeof x === 'string')) out[k] = v;
+  });
+  return out;
+}
+const MapShim = new Proxy({}, { get: (t, p) => {
+  if (p === 'getCenter') return () => ee.Geometry.Point([0, 0]);
+  if (p === 'addLayer') return (obj, vis, name) => { layers.push({ obj: obj, vis: plainVis(vis), name: String(name || '') }); return stub; };
+  return noop;
+} });
+// Simbologia de un resultado: la capa que pinta ese mismo objeto o, si no, la que se llama como su clave de EXPORT.
+function visFor(value, key) {
+  const same = layers.filter((l) => l.obj === value);
+  const named = layers.filter((l) => key && l.name.toLowerCase() === key.toLowerCase());
+  const hit = (same.length ? same : named).slice(-1)[0];
+  return hit && Object.keys(hit.vis).length ? hit.vis : null;
+}
 
 function wrapExport(group) {
   return new Proxy({}, { get: (t, kind) => (cfg) => {
@@ -266,6 +290,7 @@ function requireModule(path) {
 // EXPORT del script (si AtlasGeo debe exportarlo): viaja como el grafo serializado de Earth Engine, no como pixeles.
 // Un objeto plano {nombre: resultado} exporta cada entrada como su propio archivo.
 let exportObject = null;
+const exportVis = {};
 function packExport(value) {
   if (value === undefined || value === null) return null;
   if (Object.getPrototypeOf(value) === Object.prototype) {
@@ -283,6 +308,8 @@ function packOne(value, key) {
   else if (value instanceof ee.Feature) { kind = 'table'; value = ee.FeatureCollection([value]); }
   else if (value instanceof ee.Geometry) { kind = 'table'; value = ee.FeatureCollection([ee.Feature(value)]); }
   else throw new Error(where + ' debe ser un ee.Image, ee.FeatureCollection, ee.Feature o ee.Geometry.');
+  const vis = kind === 'image' ? visFor(value, key) : null;
+  if (vis) exportVis[key] = vis;
   return { kind: kind, json: ee.Serializer.toJSON(value) };
 }
 
@@ -298,7 +325,7 @@ function run() {
 function finish() {
   Promise.allSettled(pending).then(() => {
     process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, error: failed,
-                                          export_object: exportObject }));
+                                          export_object: exportObject, export_vis: exportVis }));
     process.exit(failed ? 1 : 0);
   });
 }
@@ -328,7 +355,8 @@ def run_js(
 ) -> dict[str, Any]:
     """Ejecuta JS del Code Editor con Node + @google/earthengine (calculo en Google). `modules`: codigo de cada modulo
     que el script importa con require('users/<u>/<repo>:<ruta>') ({ruta: codigo}).
-    `capture_export`: devuelve en `export_object` lo que el script dejo en EXPORT, serializado ({kind, json})."""
+    `capture_export`: devuelve en `export_object` lo que el script dejo en EXPORT, serializado ({kind, json}), y en
+    `export_vis` la simbologia de su Map.addLayer ({clave de EXPORT ('' si es uno solo): {min, max, palette...}})."""
     ok, msg = node_ready()
     if not ok:
         return {"error": msg}
@@ -368,7 +396,8 @@ def run_js(
         data["error"] = (proc.stderr or "node fallo sin mensaje")[-2000:]
     if not data.get("error"):
         data.pop("error", None)
-    if not data.get("export_object"):
-        data.pop("export_object", None)
+    for key in ("export_object", "export_vis"):
+        if not data.get(key):
+            data.pop(key, None)
     data["stdout"] = str(data.get("stdout", ""))[-MAX_OUTPUT_CHARS:]
     return data

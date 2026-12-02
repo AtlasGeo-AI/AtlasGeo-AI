@@ -59,6 +59,7 @@ ee.Image.prototype = Image.prototype; ee.Image.constant = (v) => { calls.push('I
 ee.Image.cat = (...a) => { calls.push('Image.cat'); return ee.Image(); };
 ee.Number.parse = (v) => { calls.push('Number.parse'); return ee.Image(); };
 ee.Dictionary = make(Image);
+ee.Serializer = { toJSON: (v) => '{}' };
 ee.ImageCollection.prototype = ImageCollection.prototype; ee.FeatureCollection.prototype = FeatureCollection.prototype;
 ee.Feature.prototype = Feature.prototype; ee.Geometry.prototype = Geometry.prototype;
 for (const group of ['image', 'table']) {
@@ -123,7 +124,7 @@ def test_buscar_y_mosaico_arman_el_grafo(node_home):
       var EXPORT = {{mosaico: cobertura.mosaico(escenas, s, AOI), mediana: cobertura.mediana(escenas, s, AOI),
                      anteriores: cobertura.mosaico(escenas, s, AOI, {{fechas_anteriores: true, max_dias: 5, inicio: '2026-08-01'}}),
                      a30m: cobertura.mosaico(escenas, s, AOI, {{scale: 30}}), a5m: cobertura.mosaico(escenas, s, AOI, {{scale: 5}})}};
-      print(JSON.stringify(globalThis.__calls));
+      print(JSON.stringify([...new Set(globalThis.__calls)]));      // sin repetir: la salida del runner tiene tope
     """)
     calls = _calls(res)
     assert "ImageCollection.filterBounds" in calls and "ImageCollection.filterDate" in calls
@@ -132,6 +133,23 @@ def test_buscar_y_mosaico_arman_el_grafo(node_home):
     assert "Image.focalMax" in calls                                      # mascara estricta para el relleno
     assert "Number.parse" in calls                                        # banda fecha por pixel
     assert "Image.resample" in calls and "Image.reduceResolution" in calls  # PARAMS.scale: bilineal o promedio
+    assert "Image.nominalScale" in calls                                  # segun la resolucion nativa de cada banda
+
+
+def test_simbologia_del_map_addlayer_viaja_con_el_export(node_home):
+    """La vista previa de un resultado se pinta como su Map.addLayer: por el mismo objeto o por el nombre de la capa;
+    lo que no es un valor simple (un ee.Number) no se toma."""
+    res = gee_runner.run_js("""
+      var ndvi = ee.Image(), ndwi = ee.Image(), rgb = ee.Image();
+      Map.addLayer(ndvi, {min: -0.2, max: 0.9, palette: ['a50026', '1a9850']}, 'NDVI');
+      Map.addLayer(rgb.clip(AOI), {min: 0, max: 0.3}, 'RGB');
+      Map.addLayer(ndwi, {min: ee.Number(1)}, 'agua');
+      var EXPORT = {ndvi: ndvi, ndwi: ndwi, rgb: rgb};
+    """, access_token="tok", project="p", timeout=60, aoi_geojson={"type": "Point", "coordinates": [-75.0, -10.0]},
+        capture_export=True)
+    assert not res.get("error"), res
+    assert res["export_vis"] == {"ndvi": {"min": -0.2, "max": 0.9, "palette": ["a50026", "1a9850"]},
+                                 "rgb": {"min": 0, "max": 0.3}}
 
 
 def test_require_de_un_modulo_propio_y_encadenado(node_home):

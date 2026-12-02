@@ -73,12 +73,13 @@ from atlasgeo_ai.views.webui.routes import tools as _r_tools  # noqa: E402
 from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe  # noqa: E402
 from atlasgeo_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
 from atlasgeo_ai.views.webui.routes import logs as _r_logs  # noqa: E402
+from atlasgeo_ai.views.webui.routes import map_layers as _r_map  # noqa: E402
 from atlasgeo_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
 from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
 from atlasgeo_ai.views.webui.routes.common import _abs, runner, take_secret, within_workspace  # noqa: E402
 
 for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
-           _r_wfe):
+           _r_wfe, _r_map):
     app.include_router(_r.router)
 
 

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, regions, sources
 from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
+from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import SCALE_PARAM
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
-from atlasgeo_ai.tools import gee_auth
+from atlasgeo_ai.tools import gee_auth, gee_previews
 
 STATS_TARGET_PX = 1_000_000          # sin `scale`, las estadisticas se calculan con ~1 millon de pixeles del AOI
 STATS_MIN_SCALE_M = 10.0
@@ -18,6 +20,21 @@ _GREEN = ["#d73027", "#fc8d59", "#fee08b", "#d9ef8b", "#91cf60", "#1a9850"]
 _WATER = ["#8c510a", "#d8b365", "#f6e8c3", "#c7eae5", "#5ab4ac", "#01665e"]
 PALETTES = {"ndvi": _GREEN, "savi": _GREEN, "evi": _GREEN, "nbr": _GREEN, "ndwi": _WATER, "mndwi": _WATER,
             "ndmi": _WATER}
+_HEX = re.compile(r"[0-9a-fA-F]{3}|[0-9a-fA-F]{6}")
+
+
+def _script_vis(vis: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Simbologia del Map.addLayer del script en la forma de gee_preview: bandas y paleta como listas y colores
+    hexadecimales con '#' (el Code Editor los acepta sin '#'; la leyenda del visor los necesita con '#')."""
+    if not vis:
+        return None
+    out = dict(vis)
+    for key in ("bands", "palette"):
+        if isinstance(out.get(key), str):
+            out[key] = [v.strip() for v in out[key].split(",") if v.strip()]
+    if out.get("palette"):
+        out["palette"] = [f"#{c}" if _HEX.fullmatch(str(c)) else str(c) for c in out["palette"]]
+    return out
 
 
 def _vis_bands(names: list[str], bands: list[str] | None) -> tuple[list[str], str | None]:
@@ -39,6 +56,22 @@ def _stats_scale(scale: float, area_km2: float | None) -> float:
         return float(scale)
     area_m2 = float(area_km2 or 0) * 1e6
     return max(STATS_MIN_SCALE_M, math.sqrt(area_m2 / STATS_TARGET_PX)) if area_m2 else STATS_MIN_SCALE_M
+
+
+def _preview_name(source: str, script_id: str, variable: str, bands: list[str]) -> str:
+    """Nombre de la capa en el visor: primero lo que se pinta (distingue las capas de un mismo script) y su origen."""
+    base = (script_id or source).replace(":", "/").rstrip("/").rsplit("/", 1)[-1] or "vista previa"
+    key = variable.split(".", 1)[1] if "." in variable else "/".join(bands)
+    return f"{key} · {base}"
+
+
+def _show_in_viewer(workspace: str, out: dict[str, Any], name: str, origin: str) -> None:
+    """La vista previa aparece sola en el visor de la WebUI del workspace (no bloquea la respuesta si falla)."""
+    try:
+        if gee_previews.add(workspace, {**out, "name": name, "source": origin}):
+            out["visor"] = f"Se ve en el visor de la WebUI (Teledeteccion > Earth Engine) del workspace {workspace}."
+    except OSError as exc:
+        log.warning(f"[gee] no se pudo registrar la vista previa para el visor: {exc}")
 
 
 def _preview_impl(
@@ -68,10 +101,13 @@ def _preview_impl(
                                     target[0] if target else workspace)
     if err:
         return {"error": err, **({"script_output": run} if run else {})}
+    if vis is None:
+        vis = _script_vis((run or {}).pop("vis", None))     # igual que el Map.addLayer del script en el Code Editor
+    product_scale = float(scale or (params or {}).get(SCALE_PARAM) or 0)
     if not isinstance(obj, ee.Image):
         return {"error": "gee_preview pinta imagenes; para un vector usa gee_export y gee_validate_output."}
     geom = dataset.geometry(ee, r["geometry"])
-    stats_scale = _stats_scale(scale, r.get("area_km2"))
+    stats_scale = _stats_scale(product_scale, r.get("area_km2"))
     try:
         img = obj.clip(geom)
         chosen, err = _vis_bands(list(img.bandNames().getInfo() or []), (vis or {}).get("bands") or bands)
@@ -109,9 +145,12 @@ def _preview_impl(
         "bounds": [[y0, x0], [y1, x1]],
         "region": {"name": r["name"], "area_km2": r["area_km2"]},
         "scale_m": stats_scale,
+        **({"native_scale_m": product_scale} if product_scale > 0 else {}),
         "note": "Las teselas son temporales (Google las caduca en horas). Nada se descargo: aprobado el resultado, "
                 "bajalo con gee_export.",
     }
     if run and run.get("warnings"):
         out["warnings"] = run["warnings"]
+    if target:
+        _show_in_viewer(target[0], out, _preview_name(source, script_id, variable, chosen), script_id or source)
     return out

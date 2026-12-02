@@ -146,8 +146,33 @@ def render(state: dict[str, Any]) -> str:
 .gee-mpbox label{display:flex;flex-direction:column;gap:2px;font-size:11px;opacity:.85}
 .gee-mpbox select,.gee-mpbox input{width:100%;font-size:12px;padding:3px 6px;min-height:0}
 .gee-mpbox .btn.sm{font-size:11px;padding:3px 6px}
-#gee-db-layers .gee-item{padding:2px 4px;font-size:11px}
-#gee-db-layers .btn.sm{font-size:10px;padding:1px 5px}
+.ml-panel{width:250px;max-height:50vh;overflow:auto;gap:4px}
+.ml-pixel,.ml-pixel img{image-rendering:pixelated;image-rendering:crisp-edges}
+.ml-row{border-bottom:1px solid var(--line,#30363d);padding-bottom:3px}
+.ml-row:last-child{border-bottom:0}
+.ml-head{display:flex;align-items:center;gap:2px;font-size:11px}
+.ml-head input[type=checkbox]{width:auto;margin:0 3px 0 0}
+.ml-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ml-b{border:0;background:none;color:inherit;cursor:pointer;font-size:11px;padding:1px 3px;border-radius:4px;opacity:.8}
+.ml-b:hover{background:var(--card-low,rgba(127,127,127,.2));opacity:1}
+.ml-b:disabled{opacity:.25;cursor:default}
+.ml-b.on{color:var(--accent,#58a6ff)}
+.ml-style{display:flex;flex-direction:column;gap:4px;padding:4px 2px 2px 18px}
+.ml-style label{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:6px;font-size:11px}
+.ml-style label>input,.ml-style label>select{width:120px;font-size:11px;padding:1px 4px;min-height:0}
+.ml-style input[type=color]{height:20px;padding:0 2px}
+.ml-style input[type=range]{padding:0}
+.ml-bands{display:flex;align-items:center;gap:4px;font-size:11px}
+.ml-bands select{width:auto;font-size:11px;padding:1px 2px;min-height:0}
+.ml-ramp{height:8px;border-radius:3px}
+.ml-minmax{display:flex;gap:4px}
+.ml-minmax input{width:50%;font-size:11px;padding:1px 4px;min-height:0}
+.ml-minmax span{font-size:11px}
+.ml-acts{display:flex;gap:4px;justify-content:flex-end}
+.ml-acts .btn.sm{font-size:10px;padding:2px 6px}
+.ml-legend{display:flex;flex-direction:column;gap:1px;font-size:10px;max-height:120px;overflow:auto}
+.ml-legend span{display:flex;align-items:center;gap:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ml-legend i{width:10px;height:10px;border-radius:2px;flex-shrink:0}
 .gee-mpbtns{display:flex;gap:4px}
 .gee-mpbtns .btn.sm{font-size:11px;padding:3px 8px;background:var(--card,rgba(13,17,23,.88));box-shadow:0 1px 6px rgba(0,0,0,.35)}
 .gee-mpbtns .btn.on{border-color:var(--accent,#58a6ff);color:var(--accent,#58a6ff)}
@@ -311,7 +336,7 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
         <path d="M20 17 L29 50 L20 43 Z" class="dk"/><path d="M20 17 L11 50 L20 43 Z" class="lt"/></svg>
       <div class="gee-mpbtns">
         <button class="btn sm" id="gee-mp-toggle" title="Workspace, área y asset activo">⚙ <span id="gee-mp-sum">Workspace</span></button>
-        <button class="btn sm" id="gee-db-open" title="Ver una capa de una base de datos registrada (local o remota)">＋ Capa</button>
+        <button class="btn sm" id="gee-db-open" title="Agregar una capa de un workspace (vector o raster) o de una base de datos">＋ Capa</button>
       </div>
       <div class="gee-mpbox hidden" id="gee-mp-box">
         <label>Workspace *<select id="gee-ws-target"><option value="">Ninguno</option></select></label>
@@ -321,15 +346,15 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
         <input type="hidden" id="gee-asset">
       </div>
       <div class="gee-mpbox hidden" id="gee-db-pop">
-        <b class="gee-mptitle">Capa de base de datos</b>
-        <label>Base<select id="gee-db-src"></select></label>
+        <b class="gee-mptitle">Agregar capa</b>
+        <label>Origen<select id="gee-db-src"></select></label>
         <label>Capa<select id="gee-db-table"></select></label>
-        <label>Filtro (opcional)<input id="gee-db-where" placeholder="campo = 'valor'"></label>
-        <span class="gee-mpnote">Sin filtro se trae lo visible en el mapa (máx. 5000).</span>
+        <label id="gee-db-where-box">Filtro (opcional)<input id="gee-db-where" placeholder="campo = 'valor'"></label>
+        <span class="gee-mpnote" id="gee-db-note"></span>
         <div class="gee-mpacts"><button class="btn sm ghost" id="gee-db-cancel">Cancelar</button>
           <button class="btn sm" id="gee-db-add">Agregar</button></div>
       </div>
-      <div class="gee-mpbox hidden" id="gee-db-layers"></div>
+      <div class="gee-mpbox ml-panel hidden" id="gee-layers"></div>
     </div>
   </div>
   <div class="sub" style="margin-top:8px"><span id="gee-asset-layer-info"></span></div>

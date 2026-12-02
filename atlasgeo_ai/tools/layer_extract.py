@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 SOURCES = ("spatial_db", "postgis")
+FILE_SOURCE = "file"          # solo vista previa: un archivo vectorial de un workspace (name = su ruta)
 OUTPUT_DIR = "outputs"
 PREVIEW_LIMIT = 5000          # entidades que se mandan a un mapa web como maximo (el resto se omite y se avisa)
 
@@ -74,24 +75,29 @@ def quiet_measured() -> Iterator[None]:
         yield
 
 
-def _read_spatial_db(name: str, table: str, where: str | None, mask: Any, limit: int | None = None) -> Any:
+def _read_path(path: str, table: str | None, where: str | None, mask: Any, limit: int | None, label: str) -> Any:
+    """Capa de un archivo o base de archivo (GeoPackage, SpatiaLite, shapefile...); `table` None = su unica capa."""
     import pyogrio
 
+    bbox = None
+    try:
+        with quiet_measured():
+            if mask is not None:
+                info = pyogrio.read_info(path, layer=table)
+                bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
+            return pyogrio.read_dataframe(path, layer=table, where=where, bbox=bbox, max_features=limit)
+    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido
+        raise ExtractError(f"no se pudo leer '{table or Path(path).name}' de '{label}': {exc}") from exc
+
+
+def _read_spatial_db(name: str, table: str, where: str | None, mask: Any, limit: int | None = None) -> Any:
     from atlasgeo_ai.gateway import spatial
 
     try:
         db_path = spatial.resolve_db_path(name)
     except (KeyError, ValueError, OSError) as exc:
         raise ExtractError(f"base '{name}': {exc}") from exc
-    bbox = None
-    try:
-        with quiet_measured():
-            if mask is not None:
-                info = pyogrio.read_info(db_path, layer=table)
-                bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
-            return pyogrio.read_dataframe(db_path, layer=table, where=where, bbox=bbox, max_features=limit)
-    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido
-        raise ExtractError(f"no se pudo leer '{table}' de '{name}': {exc}") from exc
+    return _read_path(db_path, table, where, mask, limit, name)
 
 
 async def _read_postgis(conn: str, schema: str, table: str, where: str | None, mask: Any,
@@ -155,14 +161,17 @@ def _bbox_mask(bbox: list[float] | None) -> Any:
 async def preview(source: str, name: str, table: str, *, schema: str = "public", where: str = "",
                   bbox: list[float] | None = None, limit: int = PREVIEW_LIMIT) -> dict[str, Any]:
     """GeoJSON WGS84 de una tabla para verla en un mapa, sin escribir nada: hasta `limit` entidades filtradas por
-    `where` y por el `bbox` visible. `truncated` avisa que habia mas."""
-    if source not in SOURCES:
-        raise ExtractError(f"origen desconocido '{source}' (usa {' o '.join(SOURCES)}).")
-    if not str(name or "").strip() or not str(table or "").strip():
+    `where` y por el `bbox` visible. `truncated` avisa que habia mas. Con source='file', `name` es la ruta de un
+    archivo vectorial (quien llama comprueba que este permitido) y `table` su capa (vacia = la unica)."""
+    if source not in (*SOURCES, FILE_SOURCE):
+        raise ExtractError(f"origen desconocido '{source}' (usa {', '.join((*SOURCES, FILE_SOURCE))}).")
+    if not str(name or "").strip() or (source != FILE_SOURCE and not str(table or "").strip()):
         raise ExtractError("Indica la base de datos y la tabla.")
     clause = str(where or "").strip() or None
     mask = _bbox_mask(bbox)
-    if source == "spatial_db":
+    if source == FILE_SOURCE:
+        gdf = await asyncio.to_thread(_read_path, name, table or None, clause, mask, limit + 1, Path(name).name)
+    elif source == "spatial_db":
         gdf = await asyncio.to_thread(_read_spatial_db, name, table, clause, mask, limit + 1)
     else:
         gdf = await _read_postgis(name, schema or "public", table, clause, mask, limit + 1)
@@ -172,7 +181,7 @@ async def preview(source: str, name: str, table: str, *, schema: str = "public",
         gdf = await asyncio.to_thread(gdf.to_crs, epsg=4326)
     geojson = json.loads(gdf.to_json(default=str)) if not gdf.empty else {"type": "FeatureCollection", "features": []}
     return {"geojson": geojson, "features": int(len(gdf)), "truncated": truncated, "limit": limit,
-            "crs_known": gdf.crs is not None, "table": table}
+            "crs_known": gdf.crs is not None, "table": table or Path(name).stem}
 
 
 async def extract(source: str, name: str, table: str, workspace: dict[str, Any], *, schema: str = "public",
