@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from atlasgeo_ai.views.webui import registry  # noqa: F401  (garantiza el modulo)
 from atlasgeo_ai.views.webui.views import (  # noqa: F401
+    atlas_tools,
     biblioteca,
     brain,
     config,

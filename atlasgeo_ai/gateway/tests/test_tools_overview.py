@@ -127,4 +127,6 @@ def test_la_pestana_herramientas_esta_registrada_y_en_el_menu(client):
     html = client.get("/api/view/tools").json()["html"]
     assert 'id="tools-root"' in html and 'id="tools-list"' in html
     js = client.get("/static/js/app.js").text
-    assert "views: ['system', 'config', 'tools']" in js and "initTools" in js
+    assert "views: ['system', 'config', 'tools', 'atlastools']" in js and "initTools" in js
+    assert "atlastools" in keys and 'id="atlastools-root"' in client.get("/api/view/atlastools").json()["html"]
+    assert "initAtlasTools" in js

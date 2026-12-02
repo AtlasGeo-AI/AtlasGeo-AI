@@ -170,7 +170,8 @@ def refresh_tools_menu() -> dict:
     _TOOL_ITEMS.clear()
     tools, errors = atlas_tools.load_tools(atlas_tools.tools_folder())
     for tool in tools:
-        label = TOOLS_MENU + getattr(tool, "label", tool.__name__)
+        group = atlas_tools.menu_group(tool)
+        label = TOOLS_MENU + (group + "/" if group else "") + getattr(tool, "label", tool.__name__)
         _BRIDGE.M.app.addMenuItem(label, lambda tool=tool: _BRIDGE.run_tool_from_menu(tool))
         _TOOL_ITEMS.append(label)
     return {"tools": [t.__name__ for t in tools], "errors": errors}

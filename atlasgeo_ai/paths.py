@@ -157,6 +157,12 @@ def generated_scripts_dir() -> Path:
     return user_home() / "generated_scripts"
 
 
+def tool_test_data_dir() -> Path:
+    """Copias temporales de capas de una base registrada para probar una tool (~/.atlasgeo/tools/_test_data/): se
+    borran al terminar la prueba. El registro de tools salta las carpetas que empiezan por '_'."""
+    return user_home() / "tools" / "_test_data"
+
+
 def tools_dir(server: str) -> Path:
     """Tools reutilizables de un programa (~/.atlasgeo/tools/<servidor>/): las carga el grupo AtlasGeo-AI de su toolbox."""
     return user_home() / "tools" / server

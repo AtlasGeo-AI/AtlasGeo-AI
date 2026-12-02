@@ -68,6 +68,7 @@ def _card(name: str, report: dict) -> dict:
     return {
         "tool_id": tool_id(name), "name": name, "server": SERVER,
         "display_name": report.get("display_name") or name, "description": report.get("description") or "",
+        "group": report.get("group") or "",
         "parameters": report.get("parameters") or [], "outputs": [],
         "run_tool": RUN_TOOL, "run_with": run_with(name), "updated": datetime.now().isoformat(timespec="seconds"),
     }
@@ -108,7 +109,11 @@ def save_impl(name: str, code: str, test_parameters: dict, overwrite: bool = Fal
         return {"saved": False, "error": report.get("error") or "la tool fallo al validarla",
                 **({"traceback": report["traceback"]} if report.get("traceback") else {})}
 
-    from atlasgeo_ai.tools import script_registry   # versiones en _versions/, como el resto de AtlasGeo
+    from atlasgeo_ai.tools import script_registry, tool_registry   # versiones en _versions/ y regla del grupo
+
+    group_error = tool_registry.group_problem(report.get("group"))
+    if group_error:
+        return {"saved": False, "error": group_error}
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     previous = script_registry.archive_previous(dest, code)

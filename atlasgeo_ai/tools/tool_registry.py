@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,10 @@ from atlasgeo_ai.tools.capabilities import search_tokens
 
 CARD_SUFFIX = ".json"
 TOOLS_ROOT_NAME = "tools"
+# Grupo de una tool: un solo nivel dentro de la caja (AtlasGeo-AI > Grupo) en todos los programas. Cada uno lo
+# traduce a su forma: group() en QGIS, category en ArcGIS Pro, submenu en Metashape, toolbox en RustGIS.
+GROUP_MAX_CHARS = 40
+_GROUP_FORBIDDEN = re.compile(r"[\\/>|›]")     # separadores de nivel de los programas: crearian otro nivel
 # Peso de cada campo de la ficha al buscar: el nombre y el titulo cuentan mas que los parametros.
 _SEARCH_WEIGHTS = (("name", 3), ("display_name", 3), ("description", 2), ("parameters", 1))
 # Palabras sin contenido: no cuentan para decidir si una tool encaja (con ellas "por" bastaba para anteponerla).
@@ -80,10 +85,25 @@ def search(query: str, server: str | None = None) -> list[tuple[int, dict[str, A
     return sorted(scored, key=lambda pair: -pair[0])
 
 
+def group_problem(group: Any) -> str | None:
+    """Por que el grupo declarado no vale (None si vale o si la tool no tiene grupo)."""
+    if group in (None, ""):
+        return None
+    if not isinstance(group, str) or not group.strip():
+        return "el grupo de la tool es un nombre, p. ej. 'Hidrologia'"
+    if _GROUP_FORBIDDEN.search(group):
+        return (f"grupo {group!r}: es un solo nivel dentro de AtlasGeo-AI (AtlasGeo-AI > {group.split('/')[0].strip()}),"
+                " sin '/', barra invertida, '>', '›' ni '|'")
+    if len(group.strip()) > GROUP_MAX_CHARS:
+        return f"grupo {group!r}: hasta {GROUP_MAX_CHARS} caracteres"
+    return None
+
+
 def summary(card: dict[str, Any]) -> dict[str, Any]:
     """Lo que necesita el LLM para reutilizar la tool, sin abrir su codigo."""
     return {
-        "tool_id": card["tool_id"], "server": card.get("server"), "display_name": card.get("display_name"),
+        "tool_id": card["tool_id"], "server": card.get("server"), "group": card.get("group") or "",
+        "display_name": card.get("display_name"),
         "description": card.get("description", ""), "run_tool": card.get("run_tool", ""),
         "run_with": card.get("run_with", ""),
         "parameters": [{k: p.get(k) for k in ("name", "description", "type", "optional")}
@@ -103,4 +123,18 @@ def remove(name_or_id: str, server: str | None = None) -> dict[str, Any]:
     archived = archive_previous(code, "")
     code.unlink()
     code.with_suffix(CARD_SUFFIX).unlink(missing_ok=True)
-    return {"removed": card["tool_id"], "server": card.get("server"), "archived": str(archived)}
+    out = {"removed": card["tool_id"], "server": card.get("server"), "archived": str(archived)}
+    refreshed = _refresh_toolbox(card.get("server"), code.parent)
+    if refreshed is not None:
+        out["toolbox"] = refreshed
+    return out
+
+
+def _refresh_toolbox(server: str | None, folder: Path) -> dict[str, Any] | None:
+    """Programas cuya caja se describe en un archivo generado (RustGIS: plugin.json) lo regeneran al quitar una tool;
+    los demas releen su carpeta solos."""
+    if server == "rustgis":
+        from atlasgeo_ai.builtin_mcps.rustgis.toolbox import plugin
+
+        return plugin.write_plugin_isolated(folder)
+    return None

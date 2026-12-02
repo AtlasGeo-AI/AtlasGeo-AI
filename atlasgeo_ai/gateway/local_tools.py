@@ -271,14 +271,15 @@ ATLASGEO_TOOL_MATCHES = 3          # tools propias que find_tool_for_task antepo
 @dataclass(frozen=True)
 class ToolboxServer:
     """Programa con caja de herramientas AtlasGeo-AI: como se reconoce una tool en el codigo, que tool del servidor
-    la valida e instala, cual da su plantilla y cual ejecuta el codigo que no es una tool."""
+    la valida e instala, cual da su plantilla y cual ejecuta el codigo que no es una tool (None: el programa no
+    ejecuta codigo suelto y ese codigo se prueba en el sandbox local)."""
 
     label: str
     tool_mark: str
     tool_shape: str
     save_tool: str
     template_tool: str
-    run_code_tool: str
+    run_code_tool: str | None
     code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
 
 
@@ -290,6 +291,9 @@ TOOLBOX_SERVERS = {
     "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
                                "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
                                "run_metashape_code", code_takes_reason=False),
+    "rustgis": ToolboxServer("RustGIS", "def execute(self, ctx", "una clase con parameters (cada uno con su kind) y "
+                             "execute(self, ctx, params)", "save_atlasgeo_tool_rustgis", "atlasgeo_tool_template_rustgis",
+                             None),
 }
 
 
@@ -312,9 +316,14 @@ async def _save_toolbox_tool(router, vault, server: str, script: str, script_id:
                              job) -> dict[str, Any]:
     """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su ficha en el
     cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en la caja."""
-    from atlasgeo_ai.tools import script_registry
+    from atlasgeo_ai.tools import script_registry, tool_parameters
 
     spec = TOOLBOX_SERVERS[server]
+    nonstandard = tool_parameters.standard_problem(script, script_id, server)
+    if nonstandard:                      # sin los parametros a la vista nadie podria probarla ni reutilizarla
+        report = {"saved": False, "error": nonstandard,
+                  "feedback": f"Corrige la declaracion de los parametros (plantilla: {spec.template_tool}) y repite."}
+        return {"isError": True, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
     st = await _jbegin(orch, job, f"Validar tool de {spec.label}")
     res = await router.call_tool(spec.save_tool, {
         "code": script, "tool_name": script_id, "test_parameters": args.get("test_parameters") or {},
@@ -384,6 +393,11 @@ async def _handle_validate_script(
     if spec is not None:
         if save and spec.tool_mark in script:
             return await _save_toolbox_tool(router, vault, server, script, script_id, args, orch, job)
+        if spec.run_code_tool is None:
+            if save:
+                return _error(f"[gateway] {_not_a_tool(spec)}")
+            server = "executor"          # el programa no ejecuta codigo suelto: se prueba en el sandbox local
+    if spec is not None and spec.run_code_tool is not None:
         st = await _jbegin(orch, job, f"Ejecución en {spec.label}")
         code_args = {"code": script}
         if spec.code_takes_reason:
@@ -2052,10 +2066,11 @@ def build_local_tools(
                     "Valida código Python en un sandbox aislado (o en QGIS con server='qgis'). Captura "
                     "stdout/stderr, aplica timeout y devuelve el feedback (exit_code/error) para el bucle de "
                     "autocorrección. save=true guarda lo que funcionó para reutilizarlo: con server='qgis', "
-                    "'arcgispro' o 'metashape' solo una tool de la caja AtlasGeo-AI del programa (plantillas: "
-                    "atlasgeo_tool_template, atlasgeo_tool_template_arcgis y atlasgeo_tool_template_metashape; pasa "
-                    "test_parameters), que queda en su caja de herramientas (o el menu AtlasGeo-AI de Metashape) y en "
-                    "el cerebro; en los demás servidores el script va a generated_scripts/<server>/."
+                    "'arcgispro', 'metashape' o 'rustgis' solo una tool de la caja AtlasGeo-AI del programa "
+                    "(plantillas: atlasgeo_tool_template, atlasgeo_tool_template_arcgis, "
+                    "atlasgeo_tool_template_metashape y atlasgeo_tool_template_rustgis; pasa test_parameters), que "
+                    "queda en su caja de herramientas (o el menu AtlasGeo-AI de Metashape) y en el cerebro; en los "
+                    "demás servidores el script va a generated_scripts/<server>/."
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,
             ),

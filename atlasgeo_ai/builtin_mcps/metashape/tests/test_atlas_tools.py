@@ -111,3 +111,15 @@ def test_abrir_en_solo_lectura_ignora_el_bloqueo():
     open_document(Doc(), "C:/p.psx", read_only=True)       # validar o abrir de solo lectura: no choca con tu ventana
     open_document(Doc(), "C:/p.psx", read_only=False)      # para escribir se respeta el bloqueo
     assert calls == [{"read_only": True, "ignore_lock": True}, {"read_only": False, "ignore_lock": False}]
+
+
+def test_el_grupo_son_submenus_de_tools(perfil, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import atlas_tools
+
+    class agrupada:
+        group = "Fotogrametria"
+
+    assert atlas_tools.menu_group(agrupada) == "Fotogrametria" and atlas_tools.menu_group(object) == ""
+    _manager(monkeypatch, {**REPORT, "group": "Fotogrametria/Calidad"})
+    out = T.save_impl("resumen_alineacion", CODE, {})
+    assert out["saved"] is False and "un solo nivel" in out["error"]

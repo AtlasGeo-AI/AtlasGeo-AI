@@ -285,3 +285,25 @@ def test_validate_metashape_tool_y_codigo_suelto(scripts_dir):
         "script": "print(1)\n", "script_id": "suelto", "server": "metashape", "save": True}))
     name, args = router.calls[0]
     assert name == "run_metashape_code" and set(args) == {"code"}          # run_metashape_code no tiene `reason`
+
+
+_RUSTGIS_TOOL = ("class contar(object):\n    parameters = [{'name': 'capa', 'kind': 'layer'}]\n\n"
+                 "    def execute(self, ctx, params):\n        return ''\n")
+
+
+def test_validate_rustgis_tool_y_codigo_suelto(scripts_dir):
+    import json as _json
+
+    saved = {"saved": True, "tool_id": "atlasgeoai:contar", "path": "C:/perfil/tools/rustgis/contar.py",
+             "card": {"name": "contar", "tool_id": "atlasgeoai:contar", "parameters": [], "outputs": [],
+                      "run_with": "run_rustgis_tool(tool='contar', params={...})"}}
+    router = _FakeRouter(SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=_json.dumps(saved))]))
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
+        "script": _RUSTGIS_TOOL, "script_id": "contar", "server": "rustgis", "save": True,
+        "test_parameters": {"capa": "C:/datos/puntos.geojson"}}))
+    assert router.calls[0][0] == "save_atlasgeo_tool_rustgis" and res["isError"] is False
+
+    router = _FakeRouter(None)               # RustGIS no ejecuta codigo suelto: no se guarda ni se le envia
+    res = asyncio.run(lt._handle_validate_script(router, _sandbox(), None, {
+        "script": "print(1)\n", "script_id": "suelto", "server": "rustgis", "save": True}))
+    assert res["isError"] is True and "no es una tool" in res["content"][0]["text"] and router.calls == []

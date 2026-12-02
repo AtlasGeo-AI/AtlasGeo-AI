@@ -307,6 +307,15 @@ class Router:
         self._local_handlers[tool.name] = handler
         self.logger.info(f"[gateway] herramienta local registrada: '{tool.name}'")
 
+    async def call_local(self, name: str, arguments: dict[str, Any]) -> Any:
+        """Ejecuta una herramienta local por una accion que lanza el USUARIO desde la CLI o la WebUI (p. ej. importar
+        una tool). Sin las reglas de la sesion del LLM (consulta previa, workspace elegido); las protecciones propias
+        de la herramienta (inspeccion del codigo, validacion) se aplican igual."""
+        handler = self._local_handlers.get(name)
+        if handler is None:
+            return {"isError": True, "content": [{"type": "text", "text": f"herramienta local desconocida: {name}"}]}
+        return await handler(arguments)
+
     @staticmethod
     def _with_last_resort_notice(tool: Tool) -> Tool:
         """Las tools que programan anuncian en su descripcion que son el ultimo recurso."""

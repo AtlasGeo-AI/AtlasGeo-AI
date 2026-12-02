@@ -308,6 +308,12 @@ def build_parser() -> argparse.ArgumentParser:
     ms_sub.add_parser("status", help="Ejecutable, puente instalado y si tu ventana esta conectada ahora")
     ms_sub.add_parser("catalog", help="Regenera el catalogo de la API de Metashape instalada (search_metashape_api)")
 
+    rg_p = sub.add_parser("rustgis", help="RustGIS: instala el plugin 'AtlasGeo-AI' (tus tools en su caja de herramientas) y su estado")
+    rg_sub = rg_p.add_subparsers(dest="action", required=True)
+    rg_sub.add_parser("install-plugin", help="Registra el plugin AtlasGeo-AI en RustGIS (una vez; reinicia RustGIS si esta abierto)")
+    rg_sub.add_parser("uninstall-plugin", help="Quita el plugin de RustGIS (tus tools siguen en su carpeta)")
+    rg_sub.add_parser("status", help="Si el plugin esta instalado, desde que carpeta y con que tools")
+
     bib = sub.add_parser("biblioteca", help="Biblioteca global: carpetas de datos que usa cualquier workspace")
     bib_sub = bib.add_subparsers(dest="action", required=True)
     bib_add = bib_sub.add_parser("add", help="Registra una carpeta con tu nombre (p. ej. por lugar) y la escanea")
@@ -322,7 +328,7 @@ def build_parser() -> argparse.ArgumentParser:
     bib_rs = bib_sub.add_parser("rescan", help="Vuelve a escanear una carpeta (tras agregar o quitar archivos)")
     bib_rs.add_argument("nombre")
 
-    tl = sub.add_parser("tools", help="Tools reutilizables del toolbox AtlasGeo-AI de cada programa: list | show | remove")
+    tl = sub.add_parser("tools", help="Tools reutilizables del toolbox AtlasGeo-AI de cada programa: list | show | remove | import")
     tl_sub = tl.add_subparsers(dest="action", required=True)
     tl_list = tl_sub.add_parser("list", help="Tools instaladas (de todos los programas o de uno)")
     tl_list.add_argument("--server", default=None, help="Solo las de un programa (p. ej. qgis)")
@@ -333,6 +339,15 @@ def build_parser() -> argparse.ArgumentParser:
     tl_rm.add_argument("nombre", help="Nombre (area_poligonos) o id (atlasgeoai:area_poligonos)")
     tl_rm.add_argument("--server", default=None, help="Programa, si dos tienen una tool con el mismo nombre")
     tl_rm.add_argument("--yes", action="store_true", help="No pedir confirmacion")
+    tl_imp = tl_sub.add_parser("import", help="Importa una tool (.py) a la caja AtlasGeo-AI de su programa: la prueba "
+                                              "con tus datos y solo la guarda si funciona")
+    tl_imp.add_argument("archivo", help="El .py de la tool, llamado como la tool (p. ej. area_por_clase.py)")
+    tl_imp.add_argument("--server", default=None, choices=["qgis", "arcgispro", "metashape", "rustgis"],
+                        help="Programa de la tool (por defecto se reconoce por su codigo)")
+    tl_imp.add_argument("--test", action="append", default=[], metavar="CLAVE=VALOR",
+                        help="Dato de prueba de un parametro (repetible), p. ej. --test capa=C:/datos/distritos.gpkg")
+    tl_imp.add_argument("--overwrite", action="store_true", help="Reemplaza una tool con ese nombre (se archiva)")
+    tl_imp.add_argument("--yes", action="store_true", help="No pedir confirmacion")
 
     wf = sub.add_parser("workflow", help="Workflows: recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI y "
                                          "recetas de AtlasGeo)")

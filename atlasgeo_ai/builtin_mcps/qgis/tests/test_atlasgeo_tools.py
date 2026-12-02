@@ -122,3 +122,12 @@ def test_el_servidor_y_el_plugin_usan_el_mismo_id_de_grupo():
     provider = (Q.atlasgeo_tools.Path(Q.atlasgeo_tools.__file__).resolve().parents[2]
                 / "plugin_mcp_qgis" / "atlasgeo_provider.py").read_text(encoding="utf-8")
     assert re.search(r'^PROVIDER_ID = "([^"]+)"', provider, re.M).group(1) == Q.atlasgeo_tools.PROVIDER_ID
+
+
+def test_el_grupo_de_qgis_es_de_un_nivel(tools):
+    tools["report"] = {**REPORT, "group": "Hidrologia"}
+    out = run(Q.atlasgeo_tools.save("area_poligonos", CODE, {}))
+    assert out["saved"] is True and out["card"]["group"] == "Hidrologia"
+    tools["report"] = {**REPORT, "group": "Hidrologia/Cuencas"}
+    out = run(Q.atlasgeo_tools.save("area_poligonos", CODE, {}, overwrite=True))
+    assert out["saved"] is False and "un solo nivel" in out["error"]

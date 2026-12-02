@@ -418,6 +418,7 @@ def _cmd_tools(args) -> None:
         "list": tools_cmd.tools_list,
         "show": tools_cmd.tools_show,
         "remove": tools_cmd.tools_remove,
+        "import": tools_cmd.tools_import,
     }[args.action](args)
 
 
@@ -429,6 +430,16 @@ def _cmd_metashape(args) -> None:
         "uninstall-bridge": metashape_cmd.metashape_uninstall,
         "status": metashape_cmd.metashape_status,
         "catalog": metashape_cmd.metashape_catalog,
+    }[args.action](args)
+
+
+def _cmd_rustgis(args) -> None:
+    from atlasgeo_ai.commands import rustgis_cmd
+
+    {
+        "install-plugin": rustgis_cmd.rustgis_install_plugin,
+        "uninstall-plugin": rustgis_cmd.rustgis_uninstall_plugin,
+        "status": rustgis_cmd.rustgis_status,
     }[args.action](args)
 
 

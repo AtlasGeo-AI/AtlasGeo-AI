@@ -96,7 +96,7 @@ const NAV_GROUPS = [
   { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows'] },
   { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee'] },
   { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills', 'graphify'] },
-  { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools'] },
+  { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools', 'atlastools'] },
 ];
 const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
@@ -104,7 +104,7 @@ const TAB_LABELS = {
   workflows: 'Workflows',
   gee: 'Earth Engine',
   brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
-  system: 'Sistema', config: 'Configuración', tools: 'Herramientas',
+  system: 'Sistema', config: 'Configuración', tools: 'Herramientas', atlastools: 'Tools AtlasGeo-AI',
 };
 let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
 
@@ -856,6 +856,7 @@ function bindView() {
   const wfeRoot = $('#view').querySelector('#wfe-root');
   if (wfeRoot) loadWorkflowEditor().then(() => window.AtlasWfe.init(wfeRoot)).catch(e => toast(e.message, true));
   if ($('#view').querySelector('#tools-root')) initTools();
+  if ($('#view').querySelector('#atlastools-root')) initAtlasTools();
   if ($('#view').querySelector('#workflow-diagram')) startWorkflowPolling();
   if ($('#view').querySelector('#brain-graph')) { bindBrainControls(); startBrainView(); }
   if ($('#view').querySelector('#lidar-canvas')) bindLidarView();
@@ -1366,6 +1367,286 @@ async function initTools() {
   };
   qbox.addEventListener('input', debounce(paint, 120));
   root.querySelector('#tools-refresh').addEventListener('click', load);
+  load();
+}
+
+/* ------------- Tools AtlasGeo-AI: tools reutilizables de cada programa, importarlas y quitarlas ------------- */
+const AT_PROGRAMS = {
+  qgis: { mono: 'QG', where: 'Caja de Processing › AtlasGeo-AI' },
+  arcgispro: { mono: 'AP', where: 'Catálogo › AtlasGeo-AI.pyt' },
+  metashape: { mono: 'MS', where: 'Menú AtlasGeo-AI › Tools' },
+  rustgis: { mono: 'RG', where: 'Plugins › AtlasGeo-AI' },
+};
+// Tipo de parametro en palabras del usuario (las capas y archivos los marca el servidor con `data`).
+const AT_KIND_LABELS = { field: 'campo', Field: 'campo', numericField: 'campo numerico', number: 'numero', Number: 'numero',
+  float: 'numero', int: 'numero entero', GPDouble: 'numero', GPLong: 'numero entero', text: 'texto', str: 'texto',
+  String: 'texto', GPString: 'texto', bool: 'si / no', Boolean: 'si / no', GPBoolean: 'si / no', choice: 'una opcion',
+  Enum: 'una opcion' };
+const atPlaceholder = (p, usesData) => {
+  if (usesData) return 'ruta del archivo, o elige uno o una capa de una base';
+  const kind = AT_KIND_LABELS[p.kind] || '';
+  if (kind.startsWith('campo')) return 'nombre del campo, p. ej. POBTOTAL';
+  if (kind.startsWith('numero')) return 'un numero';
+  if (kind === 'si / no') return 'true o false';
+  return 'valor';
+};
+const atIcon = (name) => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`;
+
+async function initAtlasTools() {
+  const root = $('#view');
+  const grid = root.querySelector('#at-grid'), qbox = root.querySelector('#at-q');
+  let data = null, sources = null;
+
+  /* ---- lista: una tarjeta por programa, una fila por tool ---- */
+  const matches = (t, needle) => !needle || [t.display_name, t.name, t.tool_id, t.group, t.description,
+    (t.parameters || []).map(p => p.name).join(' ')].join(' ').toLowerCase().includes(needle);
+  const paint = () => {
+    if (!data) return;
+    const needle = (qbox.value || '').trim().toLowerCase();
+    grid.innerHTML = Object.entries(data.servers || {}).map(([server, label]) => {
+      const prog = AT_PROGRAMS[server] || { mono: label.slice(0, 2).toUpperCase(), where: '' };
+      const all = (data.tools || []).filter(t => t.server === server);
+      const tools = all.filter(t => matches(t, needle))
+        .sort((a, b) => (a.group || '').localeCompare(b.group || '') || (a.display_name || '').localeCompare(b.display_name || ''));
+      const rows = tools.map(t =>
+        `<div class="at-row"><div class="at-row-name"><b title="${esc(t.display_name || t.name)}">${esc(t.display_name || t.name)}</b>` +
+        (t.group ? `<span class="at-group">${esc(t.group)}</span>` : '') + '</div>' +
+        `<button class="icon-btn" data-at-info="${esc(server)}|${esc(t.tool_id)}" title="Detalles" aria-label="Detalles de ${esc(t.display_name || t.name)}">${atIcon('info')}</button>` +
+        `<button class="icon-btn at-del" data-at-del="${esc(server)}|${esc(t.tool_id)}" title="Quitar" aria-label="Quitar ${esc(t.display_name || t.name)}">${atIcon('close')}</button></div>`
+      ).join('');
+      const empty = all.length
+        ? 'Ninguna tool de este programa coincide con la busqueda.'
+        : 'Aun no hay tools. Atlas las crea cuando un proceso se va a repetir, o importalas con «Importar tool».';
+      return `<section class="at-prog" style="--pc:var(--at-${esc(server)})">` +
+        `<div class="at-prog-head"><span class="at-mono">${esc(prog.mono)}</span><div class="at-prog-title">` +
+        `<b>${esc(label)}</b><span>${esc(prog.where)}</span></div><span class="at-count">${all.length}</span></div>` +
+        `<div class="at-rows">${rows || `<p class="at-empty">${empty}</p>`}</div></section>`;
+    }).join('');
+    grid.querySelectorAll('[data-at-info]').forEach(b => b.addEventListener('click', () => showDetail(...b.dataset.atInfo.split('|'))));
+    grid.querySelectorAll('[data-at-del]').forEach(b => b.addEventListener('click', () => askRemove(...b.dataset.atDel.split('|'))));
+  };
+  const load = async () => {
+    try { data = await api('/api/atlas-tools'); }
+    catch (e) { grid.innerHTML = `<p class="at-empty">No se pudieron leer las tools: ${esc(e.message)}</p>`; return; }
+    paint();
+  };
+  const findTool = (server, toolId) => (data.tools || []).find(t => t.server === server && t.tool_id === toolId);
+
+  /* ---- detalle de una tool ---- */
+  const showDetail = (server, toolId) => {
+    const t = findTool(server, toolId);
+    if (!t) return;
+    const params = (t.parameters || []).map(p =>
+      `<tr><td><code>${esc(p.name)}</code></td><td>${esc(p.type || '')}</td>` +
+      `<td>${p.optional ? '<span class="at-opt">opcional</span>' : '<span class="at-req">obligatorio</span>'}</td>` +
+      `<td>${esc(p.description || '')}</td></tr>`).join('');
+    openModal(`<div class="at-modal"><h3>${esc(t.display_name || t.name)}</h3>` +
+      `<div class="at-meta"><span>${esc((data.servers || {})[server] || server)}</span>` +
+      (t.group ? `<span>Grupo: ${esc(t.group)}</span>` : '') + `<span>${esc(t.tool_id)}</span></div>` +
+      (t.description ? `<p class="at-desc">${esc(t.description)}</p>` : '') +
+      '<h4>Parametros</h4>' + (params
+        ? `<table class="at-ptable"><thead><tr><th>Nombre</th><th>Tipo</th><th></th><th>Para que sirve</th></tr></thead><tbody>${params}</tbody></table>`
+        : '<p class="at-opt">Sin parametros.</p>') +
+      `<h4>Como la usa Atlas</h4><code class="at-code">${esc(t.run_with || '')}</code>` +
+      (t.path ? `<div class="at-file">${esc(t.path)}</div>` : '') +
+      `<div class="at-foot"><button class="danger sm" id="at-detail-del">${atIcon('delete')} Quitar</button>` +
+      '<button class="ghost sm" id="at-detail-close">Cerrar</button></div></div>', 'wide');
+    $('#at-detail-close').addEventListener('click', closeModal);
+    $('#at-detail-del').addEventListener('click', () => askRemove(server, toolId));
+  };
+
+  /* ---- quitar ---- */
+  const askRemove = (server, toolId) => {
+    const t = findTool(server, toolId);
+    if (!t) return;
+    openModal(`<div class="at-modal"><h3>Quitar «${esc(t.display_name || t.name)}»</h3>` +
+      `<p class="at-desc">Deja de aparecer en la caja AtlasGeo-AI de ${esc((data.servers || {})[server] || server)} y Atlas ` +
+      'ya no la usara. Su codigo se conserva en <code>_versions/</code> por si lo necesitas.</p>' +
+      '<div class="at-foot"><button class="ghost sm" id="at-rm-no">Cancelar</button>' +
+      `<button class="danger sm" id="at-rm-yes">${atIcon('delete')} Quitar tool</button></div></div>`);
+    $('#at-rm-no').addEventListener('click', closeModal);
+    $('#at-rm-yes').addEventListener('click', async () => {
+      closeModal();
+      const { ok, d } = await postJson('/api/atlas-tools/remove', { tool_id: toolId, server });
+      toast(ok ? `Quitada: ${t.display_name || t.name}` : (d.error || 'No se pudo quitar'), !ok);
+      if (ok) load();
+    });
+  };
+
+  /* ---- importar: archivo -> datos de prueba -> probar y guardar ---- */
+  const loadSources = async () => {
+    if (!sources) { try { sources = await api('/api/wfe/sources'); } catch (e) { sources = { spatial_db: [], postgis: [] }; } }
+    return sources;
+  };
+  const openImport = () => {
+    openModal('<div class="at-modal"><h3>Importar una tool</h3>' +
+      '<p class="at-desc">Trae un <code>.py</code> que te pasaron o que escribiste. AtlasGeo lo ejecuta una vez con datos de ' +
+      'prueba en su programa y solo lo guarda si funciona.</p><div class="at-steps">' +
+      '<div class="at-step" id="at-s1"><div class="at-step-h"><span class="at-step-n">1</span>Archivo de la tool</div>' +
+      '<p class="at-step-help">El archivo se llama como la tool, p. ej. <code>area_por_clase.py</code>.</p>' +
+      '<div class="at-filebar"><input id="at-path" placeholder="Ruta del archivo .py" spellcheck="false">' +
+      `<button class="ghost sm" id="at-pick">${atIcon('folder_open')} Elegir</button></div><div id="at-found"></div></div>` +
+      '<div class="at-step off" id="at-s2"><div class="at-step-h"><span class="at-step-n">2</span>Datos de prueba</div>' +
+      '<p class="at-step-help" id="at-s2-help"></p><div class="at-params" id="at-params"></div>' +
+      '</div>' +
+      '<div class="at-step off" id="at-s3"><div class="at-step-h"><span class="at-step-n">3</span>Probar y guardar</div>' +
+      '<label class="at-trust"><input type="checkbox" id="at-trust"> Es codigo que correra en mi PC con mis permisos y viene de una fuente de confianza.</label>' +
+      '<label class="at-trust"><input type="checkbox" id="at-over"> Si ya existe una tool con ese nombre, reemplazarla (la anterior se archiva).</label>' +
+      '<div id="at-banner"></div>' +
+      '<div class="at-foot"><button class="ghost sm" id="at-cancel">Cancelar</button>' +
+      `<button class="primary sm" id="at-run" disabled>${atIcon('play_arrow')} Probar y guardar</button></div></div>` +
+      '</div></div>', 'wide');
+    const m = id => $('#modal').querySelector(id);
+    let info = null;
+    const banner = (text, cls) => { m('#at-banner').innerHTML = text ? `<div class="at-banner ${cls}">${esc(text)}</div>` : ''; };
+    const syncRun = () => { m('#at-run').disabled = !(info && m('#at-trust').checked); };
+
+    const paramRow = (p) => {
+      const row = document.createElement('div');
+      row.className = 'at-param';
+      const usesData = !!p.data;
+      const kind = p.data ? 'capa o archivo' : (AT_KIND_LABELS[p.kind] || p.kind);
+      const hint = p.required === false
+        ? `opcional${p.default !== undefined ? ' · vacio = ' + JSON.stringify(p.default) : ''}` : 'obligatorio';
+      row.innerHTML = '<div class="at-param-label">' + `<b>${esc(p.label && p.label !== p.name ? p.label : p.name)}</b>` +
+        (p.label && p.label !== p.name ? `<small><code>${esc(p.name)}</code></small>` : '') +
+        `<small>${esc([kind, hint].filter(Boolean).join(' · '))}</small>` +
+        (p.description ? `<small>${esc(p.description)}</small>` : '') + '</div>' +
+        `<input class="at-val" placeholder="${esc(atPlaceholder(p, usesData))}" spellcheck="false">` +
+        '<div class="at-param-src">' +
+        (usesData ? `<button class="icon-btn at-src-file" type="button" title="Elegir archivo" aria-label="Elegir archivo">${atIcon('folder_open')}</button>` : '') +
+        (usesData ? `<button class="icon-btn at-src-db" type="button" title="Capa de una base de datos" aria-label="Capa de una base de datos">${atIcon('database')}</button>` : '') +
+        '</div>';
+      row.dataset.name = p.name;
+      row.dataset.required = p.required === false ? '0' : '1';
+      const fileBtn = row.querySelector('.at-src-file');
+      if (fileBtn) fileBtn.addEventListener('click', async () => {
+        const paths = await openFilePicker({ title: 'Dato de prueba: ' + (p.label || p.name), multiselect: false });
+        if (paths && paths.length) row.querySelector('.at-val').value = String(paths[0]);
+      });
+      const del = row.querySelector('.at-src-del');
+      if (del) del.addEventListener('click', () => row.remove());
+      const dbBtn = row.querySelector('.at-src-db');
+      if (dbBtn) dbBtn.addEventListener('click', () => toggleDb(row));
+      m('#at-params').appendChild(row);
+    };
+
+    const toggleDb = async (row) => {
+      const open = row.querySelector('.at-db');
+      if (open) { open.remove(); return; }
+      const src = await loadSources();
+      const opts = [...(src.spatial_db || []).map(n => `<option value="spatial_db|${esc(n)}">${esc(n)} · SpatiaLite/GeoPackage</option>`),
+                    ...(src.postgis || []).map(n => `<option value="postgis|${esc(n)}">${esc(n)} · PostGIS</option>`)].join('');
+      const panel = document.createElement('div');
+      panel.className = 'at-db';
+      panel.innerHTML = opts
+        ? `<select class="at-db-base"><option value="">Base de datos…</option>${opts}</select>` +
+          '<select class="at-db-layer" disabled><option value="">Capa…</option></select>' +
+          '<button class="ghost sm at-db-use" type="button" disabled>Usar capa</button><p class="sub at-db-msg"></p>'
+        : '<p class="sub">No hay bases registradas. Registralas en Datos › Bases de datos.</p>';
+      row.appendChild(panel);
+      if (!opts) return;
+      const base = panel.querySelector('.at-db-base'), layer = panel.querySelector('.at-db-layer');
+      const use = panel.querySelector('.at-db-use'), msg = panel.querySelector('.at-db-msg');
+      base.addEventListener('change', async () => {
+        layer.disabled = use.disabled = true;
+        layer.innerHTML = '<option value="">Capa…</option>';
+        if (!base.value) return;
+        const [source, name] = base.value.split('|');
+        msg.textContent = 'Leyendo capas…';
+        try {
+          const d = await api(`/api/wfe/layers?source=${encodeURIComponent(source)}&name=${encodeURIComponent(name)}`);
+          layer.innerHTML += (d.layers || []).map(l => `<option value="${esc(l.table)}">${esc(l.table)}${l.type ? ' · ' + esc(l.type) : ''}</option>`).join('');
+          layer.disabled = false;
+          msg.textContent = (d.layers || []).length ? '' : 'Esta base no tiene capas con geometria.';
+        } catch (e) { msg.textContent = 'No se pudieron leer sus capas: ' + e.message; }
+      });
+      layer.addEventListener('change', () => { use.disabled = !layer.value; });
+      use.addEventListener('click', async () => {
+        const [source, name] = base.value.split('|');
+        use.disabled = true;
+        msg.textContent = 'Preparando la capa para la prueba…';
+        const { ok, d } = await postJson('/api/atlas-tools/test-layer', { source, name, table: layer.value,
+                                                                           server: m('#at-server').value });
+        if (!ok) { msg.textContent = d.error || 'No se pudo copiar la capa'; use.disabled = false; return; }
+        row.querySelector('.at-val').value = d.path;
+        panel.remove();
+        toast(d.copied ? `Capa de prueba lista: ${d.features} entidades de ${d.source} (copia temporal, se borra al terminar)`
+                       : `Capa de prueba: ${d.source} (se lee directo de la base)`);
+      });
+    };
+
+    const fillParams = () => {
+      m('#at-params').innerHTML = '';
+      const server = m('#at-server') ? m('#at-server').value : info.server;
+      const declared = info.parameters;
+      if (server === 'metashape') {
+        paramRow({ name: 'project', kind: 'path', data: true, label: 'Proyecto .psx', description: 'Se abre en solo lectura: no cambia.' });
+        paramRow({ name: 'chunk', kind: 'text', label: 'Chunk', required: false, default: 'el activo' });
+      }
+      declared.forEach(paramRow);
+      m('#at-s2-help').textContent = declared.length || server === 'metashape'
+        ? 'La tool se ejecuta una vez con estos valores. Una capa puede venir de un archivo o de una base registrada; los opcionales vacios usan su valor por defecto.'
+        : 'Esta tool no tiene parametros de entrada: se prueba tal cual.';
+    };
+
+    const inspect = async (server) => {
+      const path = m('#at-path').value.trim();
+      if (!path) return;
+      m('#at-found').innerHTML = '<div class="at-found">Revisando el archivo…</div>';
+      const { ok, d } = await postJson('/api/atlas-tools/inspect', { path, server: server || '' });
+      ['#at-s2', '#at-s3'].forEach(id => m(id).classList.toggle('off', !ok));
+      if (!ok) { info = null; m('#at-found').innerHTML = `<div class="at-banner err">${esc(d.error || 'No se pudo revisar el archivo')}</div>`; syncRun(); return; }
+      info = d;
+      const programs = Object.entries((data && data.servers) || {}).map(([k, v]) =>
+        `<option value="${esc(k)}" ${k === d.server ? 'selected' : ''}>${esc(v)}</option>`).join('');
+      m('#at-found').innerHTML = `<div class="at-found">${atIcon('check_circle')}<b>${esc(d.name)}</b> para ` +
+        `<select id="at-server" aria-label="Programa">${programs}</select>` +
+        `<span class="at-opt">${d.lines} lineas · usa ${esc(d.imports.join(', ') || 'solo Python')}</span></div>`;
+      m('#at-server').addEventListener('change', e => inspect(e.target.value));
+      banner('', '');
+      fillParams();
+      syncRun();
+    };
+
+    const collect = () => {
+      const values = {}, missing = [];
+      m('#at-params').querySelectorAll('.at-param').forEach(r => {
+        const key = r.dataset.name, raw = r.querySelector('.at-val').value.trim();
+        if (!raw) { if (r.dataset.required === '1') missing.push(key); return; }
+        try { values[key] = JSON.parse(raw); } catch (e) { values[key] = raw; }
+      });
+      return { values, missing };
+    };
+
+    m('#at-pick').addEventListener('click', async () => {
+      const paths = await openFilePicker({ title: 'Tool de AtlasGeo-AI (.py)', filter: 'Python|*.py', multiselect: false });
+      if (paths && paths.length) { m('#at-path').value = String(paths[0]); inspect(); }
+    });
+    m('#at-path').addEventListener('change', () => inspect());
+    m('#at-trust').addEventListener('change', syncRun);
+    m('#at-cancel').addEventListener('click', closeModal);
+    m('#at-run').addEventListener('click', async () => {
+      const { values, missing } = collect();
+      if (missing.length) return banner(`Falta el dato de prueba de: ${missing.join(', ')}.`, 'err');
+      const run = m('#at-run');
+      run.disabled = true;
+      banner('Probando la tool en su programa… puede tardar si el programa se abre sin ventana.', 'busy');
+      const { ok, d } = await postJson('/api/atlas-tools/import', { path: info.path, server: m('#at-server').value,
+        test_parameters: values, overwrite: m('#at-over').checked, confirmed: true });
+      if (!ok) { banner('No se guardo. ' + (d.error || ''), 'err'); syncRun(); return; }
+      const card = d.card || {};
+      banner(`Guardada: ${card.display_name || info.name}${card.group ? ' (grupo ' + card.group + ')' : ''}.` +
+        (d.rustgis_notice ? '\n' + d.rustgis_notice : ''), 'ok');
+      toast('Tool importada: ' + (card.display_name || info.name));
+      m('#at-cancel').textContent = 'Cerrar';
+      load();
+    });
+  };
+
+  qbox.addEventListener('input', debounce(paint, 120));
+  root.querySelector('#at-refresh').addEventListener('click', load);
+  root.querySelector('#at-import').addEventListener('click', openImport);
   load();
 }
 

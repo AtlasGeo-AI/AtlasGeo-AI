@@ -86,3 +86,11 @@ def test_paso_de_codigo_de_una_receta_no_pasa_por_check_first():
 
     assert not asyncio.run(paso())["isError"]
     assert asyncio.run(_router().call_tool("run_qgis_code", {"code": "print(1)"}))["isError"]   # fuera de una receta
+
+
+def test_una_accion_del_usuario_no_pasa_por_las_reglas_del_llm():
+    # Importar una tool desde la CLI/WebUI la lanza el usuario: sin consulta previa ni workspace, la misma herramienta.
+    r = _router()
+    res = asyncio.run(r.call_local("run_qgis_code", {"code": "print(1)"}))
+    assert not res["isError"] and res["content"][0]["text"] == "ok"
+    assert asyncio.run(r.call_local("no_existe", {}))["isError"] is True

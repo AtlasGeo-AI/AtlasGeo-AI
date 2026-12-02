@@ -15,6 +15,7 @@
 
 class nombre_de_la_tool(object):
     label = "Nombre legible de la tool"
+    group = "Tema"   # opcional: submenu AtlasGeo-AI > Tools > Tema (un solo nivel)
     description = "Que hace, con que entradas y que devuelve (lo lee AtlasGeo para decidir si la reutiliza)."
     writes = False      # True si la tool modifica el proyecto: solo entonces se guarda al terminar
     parameters = [

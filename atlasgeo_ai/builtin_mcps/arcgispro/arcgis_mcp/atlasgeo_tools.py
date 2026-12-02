@@ -83,6 +83,7 @@ def _card(name: str, report: dict) -> dict:
     return {
         "tool_id": tool_id(name), "name": name, "server": SERVER,
         "display_name": report.get("display_name") or name, "description": report.get("description") or "",
+        "group": report.get("group") or "",
         "parameters": report.get("parameters") or [], "outputs": report.get("outputs") or [],
         "run_tool": RUN_TOOL, "run_with": run_with(name), "updated": datetime.now().isoformat(timespec="seconds"),
     }
@@ -118,7 +119,11 @@ async def save(name: str, code: str, test_parameters: dict, call_worker: CallWor
     if report.get("status") != "ok":
         return {"saved": False, **report}
 
-    from atlasgeo_ai.tools import script_registry   # versiones en _versions/, como el resto de AtlasGeo
+    from atlasgeo_ai.tools import script_registry, tool_registry   # versiones en _versions/ y regla del grupo
+
+    group_error = tool_registry.group_problem(report.get("group"))
+    if group_error:
+        return {"saved": False, "error": group_error}
 
     toolbox = ensure_toolbox()
     previous = script_registry.archive_previous(dest, code)

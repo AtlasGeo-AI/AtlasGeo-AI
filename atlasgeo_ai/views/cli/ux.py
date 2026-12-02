@@ -92,6 +92,16 @@ def err(text: str) -> str:
     return r(f"  \u2717  {text}")
 
 
+def show_result(data: dict) -> None:
+    """Resultado de un comando de programa (install/status...): el error si `ok` es False; si no, clave: valor."""
+    if data.get("ok") is False:
+        print(err(data["error"]))
+        return
+    for key, value in data.items():
+        if key != "ok":
+            print(f"  {key}: {value}")
+
+
 def warn(text: str) -> str:
     return y(f"  \u26a0  {text}")
 

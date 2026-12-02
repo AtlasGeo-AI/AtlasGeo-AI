@@ -20,9 +20,14 @@ def tools_list(args) -> None:
     if not cards:
         print(ux.dim("  (sin tools: se crean desde el chat cuando un proceso se va a repetir)"))
         return
-    for card in cards:
-        print(f"  {card['tool_id']} [{card.get('server')}]  {card.get('display_name', '')}")
+    for card in sorted(cards, key=lambda c: (c.get("server") or "", c.get("group") or "", c["tool_id"])):
+        print(f"  {card['tool_id']} [{_place(card)}]  {card.get('display_name', '')}")
         print(ux.dim(f"      {card.get('description', '')}"))
+
+
+def _place(card: dict) -> str:
+    """Programa y grupo de la tool dentro de su caja AtlasGeo-AI (p. ej. arcgispro > Hidrologia)."""
+    return f"{card.get('server')} > {card['group']}" if card.get("group") else str(card.get("server"))
 
 
 def tools_show(args) -> None:
@@ -31,8 +36,8 @@ def tools_show(args) -> None:
 
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
-        raise SystemExit(ux.err(f"No existe la tool '{args.nombre}' (atlasgeo tools list)."))
-    print(f"  {card['tool_id']} [{card.get('server')}]  {card.get('display_name', '')}")
+        raise SystemExit(f"No existe la tool '{args.nombre}' (atlasgeo tools list).")
+    print(f"  {card['tool_id']} [{_place(card)}]  {card.get('display_name', '')}")
     print(f"  {card.get('description', '')}")
     print(f"  Ejecutar: {card.get('run_with', '')}")
     print("  Parametros:")
@@ -48,9 +53,46 @@ def tools_remove(args) -> None:
 
     card = tool_registry.find(args.nombre, args.server)
     if card is None:
-        raise SystemExit(ux.err(f"No existe la tool '{args.nombre}' (atlasgeo tools list)."))
+        raise SystemExit(f"No existe la tool '{args.nombre}' (atlasgeo tools list).")
     if not args.yes and not ux.confirm(f"Quitar {card['tool_id']} del toolbox AtlasGeo-AI?"):
         print(ux.dim("  Cancelado."))
         return
     res = tool_registry.remove(card["tool_id"], card.get("server"))
     print(ux.ok(f"  Quitada {res['removed']}; su codigo quedo archivado en {res['archived']}"))
+
+
+def tools_import(args) -> None:
+    """Importa una tool a la caja AtlasGeo-AI de su programa: el gateway la prueba con --test y solo la guarda si
+    funciona (mismo guardado que cuando la crea el LLM)."""
+    import asyncio
+    import json
+
+    from atlasgeo_ai.tools import tool_import
+    from atlasgeo_ai.views.cli import ux
+
+    info = tool_import.prepare(args.archivo, args.server)
+    test, test_problem = tool_import.parse_test_parameters(args.test)
+    problem = info.get("error") or test_problem
+    if problem:
+        raise SystemExit(problem)
+
+    print(f"  Tool: {info['name']}  [{info['server']}]")
+    print(f"  Clases: {', '.join(info['classes']) or '-'}   Lineas: {info['lines']}")
+    print(f"  Importa: {', '.join(info['imports']) or '-'}")
+    print(f"  Datos de prueba: {test or '-'}")
+    print(ux.dim(f"  {tool_import.TRUST_NOTICE}"))
+    if not args.yes and not ux.confirm("Probarla y guardarla en la caja AtlasGeo-AI?"):
+        print(ux.dim("  Cancelado."))
+        return
+    print(ux.dim("  Probando la tool en su programa (puede tardar)..."))
+    res = asyncio.run(tool_import.request_import(info["name"], info["code"], info["server"], test, args.overwrite))
+    if res is None:
+        raise SystemExit(tool_import.NO_GATEWAY)
+    if not res.get("saved"):
+        raise SystemExit(f"No se guardo: {res.get('error') or res}")
+    card = res.get("card") or {}
+    print(ux.ok(f"  Guardada {res.get('tool_id')} [{_place(card)}]"))
+    print(f"  Prueba: {json.dumps(res.get('test_result'), ensure_ascii=False, default=str)[:600]}")
+    print(f"  Ejecutar: {card.get('run_with', '')}")
+    if res.get("rustgis_notice"):
+        print(ux.dim(f"  {res['rustgis_notice']}"))

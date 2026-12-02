@@ -435,22 +435,43 @@ programa, dentro del grupo **AtlasGeo-AI**, y AtlasGeo la revisa antes de progra
 | QGIS | *Caja de herramientas de Processing → AtlasGeo-AI* | `run_processing('atlasgeoai:<nombre>', {...})` |
 | ArcGIS Pro | *Catálogo → Cajas de herramientas → AtlasGeo-AI.pyt* (el add-in la añade a cada proyecto que abres) | `run_arcpy_tool(toolbox='atlasgeoai', tool_name='<nombre>', params={...})` |
 | Metashape | Menú *AtlasGeo-AI → Tools* (Metashape no tiene caja de herramientas; pide los parámetros al usarla) | `run_metashape_tool(tool='<nombre>', params={...}, project=..., chunk=...)` |
+| RustGIS | *Caja de herramientas → Plugins → AtlasGeo-AI* (una tool nueva aparece al reiniciar RustGIS; plugin: `atlasgeo rustgis install-plugin`) | `run_rustgis_tool(tool='<nombre>', params={...}, output_dir=...)` |
 
 Con el programa abierto la tool corre dentro de él y su resultado aparece en el mapa; con el programa cerrado corre
 sin ventana. El código vive en `~/.atlasgeo/tools/<programa>/` junto a su ficha `<nombre>.json` (descripción,
 parámetros y cómo ejecutarla); en el cerebro queda la ficha, no el código. Las tools de un paso van aquí; los
 modelos y flujos de varios pasos, a **Workflows**.
 
+Una tool puede ir en un **grupo** dentro de AtlasGeo-AI, de un solo nivel (*AtlasGeo-AI › Tema*): en QGIS con
+`group()` y `groupId()` del algoritmo; en ArcGIS Pro y Metashape con el atributo `group = "Tema"` (conjunto de
+herramientas en ArcGIS Pro, submenú en Metashape). RustGIS no anida grupos en la caja de un plugin: sus tools van
+todas en *Plugins › AtlasGeo-AI*. Sin grupo, la tool va directamente bajo AtlasGeo-AI. `atlasgeo tools list` muestra
+el grupo de cada tool.
+
 ```bash
 atlasgeo tools list [--server qgis]              # tools instaladas
 atlasgeo tools show <nombre> [--server qgis]     # qué hace, parámetros y cómo ejecutarla
 atlasgeo tools remove <nombre> [--server qgis] [--yes]   # la quita del toolbox (pide confirmación)
+atlasgeo tools import <archivo.py> --test clave=valor [--test ...] [--server rustgis] [--overwrite] [--yes]
+                                                  # importa una tool que te pasaron o que escribiste
 ```
 
 - **`tools remove`** no borra el código: lo archiva en `~/.atlasgeo/tools/<programa>/_versions/` y elimina la
   ficha. El programa deja de mostrarla al recargar su toolbox (en QGIS, al reiniciarlo o cuando AtlasGeo guarde otra).
 - Crear o corregir una tool se hace desde el chat (`validate_script(save=true)`): AtlasGeo la ejecuta con datos de
   prueba antes de instalarla, y una que falla no se instala.
+- **Estándar de parámetros:** AtlasGeo lee los parámetros del código sin ejecutarlo (QGIS: `QgsProcessingParameterX`
+  en `initAlgorithm` con el nombre como texto o constante; ArcGIS Pro: `arcpy.Parameter(name=...)` en
+  `getParameterInfo`; Metashape y RustGIS: la lista literal `parameters`). Una tool que no lo sigue no se guarda.
+- **`tools import`** hace lo mismo sin el LLM: reconoce el programa por la forma del código (o `--server`), toma el
+  nombre del archivo (`area_por_clase.py` -> tool `area_por_clase`), muestra sus clases e imports, pide confirmación
+  y el gateway la prueba con los `--test` (una capa = la ruta de un archivo) antes de guardarla. El valor de
+  `--test` se lee como JSON si lo es (`--test n=2`, `--test ok=true`). Necesita el gateway en marcha (`atlasgeo
+  gateway start`); el programa se usa abierto o sin ventana, como al crearla desde el chat. Es código que corre
+  en tu PC: importa solo tools de confianza.
+- En la **WebUI**, *Sistema › Tools AtlasGeo-AI* hace lo mismo: lista las tools por programa y grupo (con sus
+  parámetros y cómo ejecutarlas), importa un `.py` (lo eliges con el selector de archivos; en Metashape y RustGIS
+  propone sus parámetros como datos de prueba) y quita tools.
 
 ### Workflows (`workflow`)
 
@@ -848,6 +869,20 @@ linea: `if c then begin & a = 1 & endif`). La extension se distribuye compilada;
 Variables opcionales del `.env`: `ENVI_HOME`, `ENVI_IDL_EXE` (cualquier ejecutable de `IDL88\bin\bin.x86_64`),
 `ENVI_USER_EXTENSIONS_DIR` (si tu ENVI usa otra carpeta de extensiones) y `ENVI_PERSISTENT=0` (sin ventana, un ENVI
 por llamada).
+
+## RustGIS: plugin AtlasGeo-AI
+
+```
+atlasgeo rustgis install-plugin      # registra el plugin AtlasGeo-AI en RustGIS (una vez)
+atlasgeo rustgis status              # instalado, desde que carpeta y con que tools
+atlasgeo rustgis uninstall-plugin    # lo quita de RustGIS (tus tools siguen en su carpeta)
+```
+
+El plugin es la carpeta `~/.atlasgeo/tools/rustgis/`: un `main.py` que corre con el Python de AtlasGeo, el
+`plugin.json` que AtlasGeo regenera y un `.py` por tool. Las tools aparecen en la caja de herramientas de RustGIS,
+grupo Plugins > AtlasGeo-AI. RustGIS carga sus plugins al arrancar: una tool nueva aparece al reiniciar RustGIS
+(el cambio de codigo de una tool existente se aplica al momento). Sin ventana, `rustgis-cli` siempre usa el
+`plugin.json` actual.
 
 ## Metashape: puente en vivo y catalogo de la API
 

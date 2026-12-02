@@ -930,6 +930,7 @@ def validate_atlasgeo_tool(arcpy_module: Any, params: dict) -> dict:
     tool = tool_class()
     return {
         "status": "ok", "name": name, "display_name": getattr(tool, "label", name),
+        "group": getattr(tool, "group", "") or "",
         "description": getattr(tool, "description", "") or getattr(tool, "label", name),
         "parameters": [_describe_parameter(d) for d in inputs],
         "outputs": [_describe_parameter(d) for d in definitions if d.direction == "Output"],
