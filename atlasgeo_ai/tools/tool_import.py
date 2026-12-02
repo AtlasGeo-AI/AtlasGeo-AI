@@ -20,12 +20,17 @@ import re
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.tools import tool_parameters
+
 NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{2,62}$")
 # Metashape y RustGIS comparten execute(self, ctx, params): RustGIS declara cada parametro con `kind`, Metashape con
 # `type`.
 _RUSTGIS_KIND = re.compile(r"""["']kind["']\s*:""")
 # El gateway corta la espera del cliente; la validacion de una tool (p. ej. Metashape sin ventana) puede ser larga.
 IMPORT_TIMEOUT_S = 1900.0
+MAX_TOOL_BYTES = 1024 * 1024             # una tool es un solo .py; algo mayor no es una tool
+TRUST_NOTICE = "Es codigo que correra en tu PC con tus permisos: importa solo tools de fuentes de confianza."
+NO_GATEWAY = "El gateway no esta en marcha: inicialo con `atlasgeo gateway start` y repite."
 
 
 def toolbox_servers() -> dict[str, Any]:
@@ -83,6 +88,49 @@ def summary(code: str) -> dict[str, Any]:
                         if isinstance(node, ast.ImportFrom) and node.module})
     classes = [node.name for node in tree.body if isinstance(node, ast.ClassDef)]
     return {"classes": classes, "imports": imports, "lines": len(code.splitlines())}
+
+
+def prepare(path: str | Path, server: str | None = None) -> dict[str, Any]:
+    """Todo lo que se muestra antes de importar: nombre, programa, resumen del codigo y parametros declarados; o el
+    motivo por el que el archivo no se puede importar."""
+    path = Path(path)
+    if not path.is_file():
+        return {"error": f"No existe el archivo {path}."}
+    if path.stat().st_size > MAX_TOOL_BYTES:
+        return {"error": f"El archivo pesa mas de {MAX_TOOL_BYTES // 1024} KB: una tool es un solo .py."}
+    name, problem = tool_name(path)
+    if problem:
+        return {"error": problem}
+    code = path.read_text(encoding="utf-8")
+    if server not in (None, ""):
+        if server not in toolbox_servers():
+            return {"error": f"Programa no valido: {server!r} (usa {', '.join(toolbox_servers())})."}
+    else:
+        server, problem = detect_server(code)
+        if problem:
+            return {"error": problem}
+    info = summary(code)
+    if "error" in info:
+        return info
+    mismatch = tool_parameters.name_problem(code, name, server)
+    if mismatch:
+        return {"error": mismatch}
+    try:
+        parameters = tool_parameters.read(code, name)
+    except tool_parameters.Unreadable:
+        return {"error": tool_parameters.standard_problem(code, name, server)}
+    return {"path": str(path), "name": name, "server": server, "label": toolbox_servers()[server].label,
+            "code": code, **info, "parameters": parameters}
+
+
+async def request_import(name: str, code: str, server: str, test_parameters: dict[str, Any],
+                         overwrite: bool) -> dict[str, Any] | None:
+    """Pide al daemon del gateway que pruebe y guarde la tool; None si el gateway no esta en marcha."""
+    from atlasgeo_ai.gateway import daemon
+
+    return await daemon.send_control_command(daemon.daemon_port(), {"cmd": "tool_import", "args": {
+        "code": code, "name": name, "server": server, "test_parameters": test_parameters, "overwrite": overwrite}},
+        timeout=IMPORT_TIMEOUT_S)
 
 
 def _result(res: Any) -> dict[str, Any]:

@@ -316,9 +316,14 @@ async def _save_toolbox_tool(router, vault, server: str, script: str, script_id:
                              job) -> dict[str, Any]:
     """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su ficha en el
     cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en la caja."""
-    from atlasgeo_ai.tools import script_registry
+    from atlasgeo_ai.tools import script_registry, tool_parameters
 
     spec = TOOLBOX_SERVERS[server]
+    nonstandard = tool_parameters.standard_problem(script, script_id, server)
+    if nonstandard:                      # sin los parametros a la vista nadie podria probarla ni reutilizarla
+        report = {"saved": False, "error": nonstandard,
+                  "feedback": f"Corrige la declaracion de los parametros (plantilla: {spec.template_tool}) y repite."}
+        return {"isError": True, "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}]}
     st = await _jbegin(orch, job, f"Validar tool de {spec.label}")
     res = await router.call_tool(spec.save_tool, {
         "code": script, "tool_name": script_id, "test_parameters": args.get("test_parameters") or {},

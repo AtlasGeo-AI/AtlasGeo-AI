@@ -460,12 +460,18 @@ atlasgeo tools import <archivo.py> --test clave=valor [--test ...] [--server rus
   ficha. El programa deja de mostrarla al recargar su toolbox (en QGIS, al reiniciarlo o cuando AtlasGeo guarde otra).
 - Crear o corregir una tool se hace desde el chat (`validate_script(save=true)`): AtlasGeo la ejecuta con datos de
   prueba antes de instalarla, y una que falla no se instala.
+- **Estándar de parámetros:** AtlasGeo lee los parámetros del código sin ejecutarlo (QGIS: `QgsProcessingParameterX`
+  en `initAlgorithm` con el nombre como texto o constante; ArcGIS Pro: `arcpy.Parameter(name=...)` en
+  `getParameterInfo`; Metashape y RustGIS: la lista literal `parameters`). Una tool que no lo sigue no se guarda.
 - **`tools import`** hace lo mismo sin el LLM: reconoce el programa por la forma del código (o `--server`), toma el
   nombre del archivo (`area_por_clase.py` -> tool `area_por_clase`), muestra sus clases e imports, pide confirmación
   y el gateway la prueba con los `--test` (una capa = la ruta de un archivo) antes de guardarla. El valor de
   `--test` se lee como JSON si lo es (`--test n=2`, `--test ok=true`). Necesita el gateway en marcha (`atlasgeo
   gateway start`); el programa se usa abierto o sin ventana, como al crearla desde el chat. Es código que corre
   en tu PC: importa solo tools de confianza.
+- En la **WebUI**, *Sistema › Tools AtlasGeo-AI* hace lo mismo: lista las tools por programa y grupo (con sus
+  parámetros y cómo ejecutarlas), importa un `.py` (lo eliges con el selector de archivos; en Metashape y RustGIS
+  propone sus parámetros como datos de prueba) y quita tools.
 
 ### Workflows (`workflow`)
 

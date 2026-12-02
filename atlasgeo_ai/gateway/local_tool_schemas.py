@@ -70,7 +70,8 @@ VALIDATE_SCRIPT_SCHEMA = {
                 "reutiliza con run_metashape_tool(tool='<script_id>'). RustGIS: clase llamada `script_id` con "
                 "parameters (cada uno con su kind) y execute(self, ctx, params) (plantilla: "
                 "atlasgeo_tool_template_rustgis), se reutiliza con run_rustgis_tool(tool='<script_id>'). El codigo "
-                "suelto no se guarda. Grupo opcional, un solo nivel (AtlasGeo-AI > Tema): QGIS con group()/groupId(); "
+                "suelto no se guarda. Los parametros se declaran con la forma estandar de la plantilla (AtlasGeo los lee "
+                "del codigo sin ejecutarlo; si no puede, no se guarda). Grupo opcional, un solo nivel (AtlasGeo-AI > Tema): QGIS con group()/groupId(); "
                 "ArcGIS Pro y Metashape con el atributo group = 'Tema' (RustGIS no admite grupos). Otros "
                 "servidores: si exit_code == 0 persiste el script en generated_scripts/<server>/."
             ),

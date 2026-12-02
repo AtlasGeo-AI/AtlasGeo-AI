@@ -66,38 +66,28 @@ def tools_import(args) -> None:
     funciona (mismo guardado que cuando la crea el LLM)."""
     import asyncio
     import json
-    from pathlib import Path
 
-    from atlasgeo_ai.gateway import daemon
     from atlasgeo_ai.tools import tool_import
     from atlasgeo_ai.views.cli import ux
 
-    path = Path(args.archivo)
-    if not path.is_file():
-        raise SystemExit(f"No existe el archivo {path}.")
-    name, problem = tool_import.tool_name(path)
-    code = path.read_text(encoding="utf-8") if name else ""
-    server, detect_problem = (args.server, None) if args.server else tool_import.detect_server(code)
+    info = tool_import.prepare(args.archivo, args.server)
     test, test_problem = tool_import.parse_test_parameters(args.test)
-    info = tool_import.summary(code) if name else {}
-    problem = problem or detect_problem or test_problem or info.get("error")
+    problem = info.get("error") or test_problem
     if problem:
         raise SystemExit(problem)
 
-    print(f"  Tool: {name}  [{server}]")
+    print(f"  Tool: {info['name']}  [{info['server']}]")
     print(f"  Clases: {', '.join(info['classes']) or '-'}   Lineas: {info['lines']}")
     print(f"  Importa: {', '.join(info['imports']) or '-'}")
     print(f"  Datos de prueba: {test or '-'}")
-    print(ux.dim("  Es codigo que correra en tu PC con tus permisos: importa solo tools de fuentes de confianza."))
+    print(ux.dim(f"  {tool_import.TRUST_NOTICE}"))
     if not args.yes and not ux.confirm("Probarla y guardarla en la caja AtlasGeo-AI?"):
         print(ux.dim("  Cancelado."))
         return
     print(ux.dim("  Probando la tool en su programa (puede tardar)..."))
-    res = asyncio.run(daemon.send_control_command(daemon.daemon_port(), {"cmd": "tool_import", "args": {
-        "code": code, "name": name, "server": server, "test_parameters": test, "overwrite": args.overwrite}},
-        timeout=tool_import.IMPORT_TIMEOUT_S))
+    res = asyncio.run(tool_import.request_import(info["name"], info["code"], info["server"], test, args.overwrite))
     if res is None:
-        raise SystemExit("El gateway no esta en marcha: inicialo con `atlasgeo gateway start` y repite.")
+        raise SystemExit(tool_import.NO_GATEWAY)
     if not res.get("saved"):
         raise SystemExit(f"No se guardo: {res.get('error') or res}")
     card = res.get("card") or {}

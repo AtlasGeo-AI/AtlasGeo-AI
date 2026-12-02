@@ -491,6 +491,30 @@ Pídele a tu LLM: *«migra mis distritos a Supabase»*, *«valida las geometría
 - **QGIS**: carga la tabla de PostGIS o Supabase directamente, sin exportar archivos, usando la conexión guardada en QGIS.
 - **ArcGIS Pro**: exporta a GeoPackage con `atlasgeo migrate` y ábrelo en Pro.
 
+## Tools AtlasGeo-AI
+
+> **Un proceso que se repite, guardado con sus parámetros.** Cuando algo se va a volver a hacer, Atlas lo guarda como
+> tool en la caja **AtlasGeo-AI** de su programa y, la próxima vez, la ejecuta sin volver a programar.
+
+Cada tool vive en la caja de herramientas de su programa (en Metashape, en el menú AtlasGeo-AI), opcionalmente dentro
+de un grupo de un nivel (*AtlasGeo-AI › Tema*; RustGIS no admite grupos). Antes de guardarse, AtlasGeo la ejecuta una vez con datos de prueba y
+solo la instala si funciona. Las creas desde el chat, o importas un `.py` desde la WebUI (*Sistema › Tools
+AtlasGeo-AI*) o con `atlasgeo tools import`; ahí mismo las consultas y las quitas.
+
+**Estándar de parámetros (obligatorio).** AtlasGeo lee los parámetros del código **sin ejecutarlo**: así propone los
+datos de prueba y sabe cómo reutilizar la tool. Una tool cuyos parámetros no se declaran de esta forma no se guarda:
+
+| Programa | Cómo se declaran los parámetros |
+|---|---|
+| **QGIS** | En `initAlgorithm`, `self.addParameter(QgsProcessingParameterX("INPUT", "Capa de polígonos"))`, con el nombre como texto o como constante de la clase (`INPUT = "INPUT"`) |
+| **ArcGIS Pro** | En `getParameterInfo`, `arcpy.Parameter(name="in_features", displayName="...", datatype="...", parameterType="Required", direction="Input")`, con `name` como texto |
+| **Metashape** | La lista literal `parameters = [{"name": "umbral", "type": "float", "description": "..."}]` |
+| **RustGIS** | La lista literal `parameters = [{"name": "capa", "kind": "layer", "label": "..."}]` |
+
+Las salidas no se piden al probarla: se escriben en una capa temporal. Cada programa trae su plantilla con esta forma
+(`atlasgeo_tool_template`, `atlasgeo_tool_template_arcgis`, `atlasgeo_tool_template_metashape` y
+`atlasgeo_tool_template_rustgis`). Comandos: [COMANDOS.md](COMANDOS.md#tools-del-toolbox-atlasgeo-ai-tools).
+
 ## Workflows
 
 > **Lo que ya te salió bien, repetido siempre igual y sin gastar tokens.** Un workflow es una receta de procesamiento:
