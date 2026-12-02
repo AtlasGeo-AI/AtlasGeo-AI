@@ -1,5 +1,5 @@
-"""Logica de gee_run_code: ejecuta codigo GEE sin guardarlo en local. Lo reutilizable son las recetas de fabrica y
-los scripts del repositorio del Code Editor del usuario (se leen de ahi con su ruta, como en el editor de la WebUI)."""
+"""Logica de gee_run_code: ejecuta codigo GEE sin guardarlo en local. Lo reutilizable son los scripts del
+repositorio del Code Editor del usuario (se leen de ahi con su ruta, como en el editor de la WebUI)."""
 
 from __future__ import annotations
 
@@ -11,16 +11,12 @@ from atlasgeo_ai.tools import gee_auth, gee_brain, gee_lib, gee_recipes, gee_run
 
 
 def _stored_code(ee: Any, script_id: str) -> tuple[dict[str, Any] | None, str | None]:
-    """Codigo ya guardado por su id: receta de fabrica (local, versionada) o script de uno de tus repositorios del
-    Code Editor (`<repo>/<carpeta>/<nombre>`)."""
-    factory = gee_recipes.load_factory(script_id)
-    if factory is not None:
-        return factory, None
+    """Codigo ya guardado por su id: script de uno de tus repositorios del Code Editor (`<repo>/<carpeta>/<nombre>`)."""
     try:
         repo, rel = gee_scripts_repo.resolve_ref(ee, script_id)
         code = gee_scripts_repo.read_file(ee, repo, rel)
     except Exception as exc:  # noqa: BLE001 - referencia invalida o sin red: se explica
-        return None, f"{exc} (gee_list_recipes y gee_list_code_editor_scripts listan lo que hay)"
+        return None, f"{exc} (gee_list_code_editor_scripts lista lo que hay)"
     if code is None:
         return None, (f"No existe {rel} en {repo} (gee_list_code_editor_scripts('{script_id.rsplit('/', 1)[0]}') "
                       "lista sus scripts).")
@@ -44,7 +40,7 @@ def _run_code_impl(
     export: dict[str, Any] | None = None,
     script_name: str = "",
 ) -> dict[str, Any]:
-    """Ejecuta codigo GEE sin guardarlo en local. `script_id` ejecuta una receta de fabrica o un script del repositorio
+    """Ejecuta codigo GEE sin guardarlo en local. `script_id` ejecuta un script del repositorio
     del Code Editor (sin reenviar el codigo); con `code` y edit=true, si corre bien, se sube corregido a esa ruta del
     repositorio. `capture`: variables que se devuelven como objetos en `res['captured']` (Python: cualquiera;
     JavaScript: solo EXPORT), sin serializar. `export`: si trae `destination`, al terminar se exporta lo que el script
@@ -60,8 +56,6 @@ def _run_code_impl(
             return {"error": "pasa `code` o `script_id`, no los dos. Para cambiar el area, fechas, nubes o umbrales "
                              "reutiliza el script con `params` y `region`. Solo si el PROCESO tiene un error, repite "
                              "con edit=true: si corre bien se sube corregido a tu Code Editor."}
-        if gee_recipes.is_factory(sid):
-            return {"error": f"'{sid}' es una receta de fabrica y no se edita: usala con `params`."}
         edit_target, sid, lang = sid, "", "js"
     ee, err = ee_session._get_ee()
     if err:

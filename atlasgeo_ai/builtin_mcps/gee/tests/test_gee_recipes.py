@@ -207,11 +207,11 @@ def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
     assert client.get("/api/gee/context?workspace=demo").json()["aoi"] is None
 
 
-def test_vista_incluye_mapa_codigo_y_recetas(client):
+def test_vista_incluye_mapa_codigo_y_scripts(client):
     html = client.get("/api/view/gee").json()["html"]
-    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
+    for needle in ("gee-map", "gee-code-pre", "gee-repo-list", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
         assert needle in html
-    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-cloud" not in html and "gee-recipes" not in html
+    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-cloud" not in html and "gee-recipes" not in html and "gee-scripts\"" not in html   # sin recetas de fabrica
     assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace
     # la conexion (cuenta, proyecto, cliente JS y repositorio) ya no esta aqui: vive en Sistema > Configuración
     assert "gee-install-js" not in html and 'id="gee-login"' not in html and 'data-goto="config"' in html

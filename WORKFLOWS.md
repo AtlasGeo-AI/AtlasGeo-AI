@@ -342,7 +342,7 @@ código sale de **una sola fuente**:
 |---|---|---|
 | Escrito en la caja | `code` | Un proceso corto o propio de esta receta |
 | Archivo de tu PC | `code_file` | Un script que mantienes aparte o te pasó un colega; se lee al ejecutar, así siempre se usa su versión actual |
-| Script guardado (solo Earth Engine) | `script_id` | Tus scripts de AtlasGeo o una receta de fábrica (`gee_index_composite`, `gee_rgb_composite`, `gee_water_mask`, `gee_annual_series`) con sus `params` |
+| Script guardado (solo Earth Engine) | `script_id` | Un script de tu Code Editor (`<repo>/<carpeta>/<nombre>`) con sus `params` |
 
 ### Plantilla: entradas y salida del script
 
@@ -499,9 +499,9 @@ lo vectoriza y guarda los polígonos en el workspace.
   },
   "steps": [
     {"id": "ndvi", "tool": "gee_run_code", "server": "gee", "timeout_min": 30,
-     "arguments": {"script_id": "gee_index_composite", "region": "${inputs.aoi}",
-                   "params": {"index": "ndvi", "date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
-                              "max_cloud": "${inputs.max_cloud_cover}"},
+     "arguments": {"script_id": "MiRepo/Analisis/ndvi_compuesto", "region": "${inputs.aoi}",
+                   "params": {"date_start": "${inputs.date_start}", "date_end": "${inputs.date_end}",
+                              "cloud_max": "${inputs.max_cloud_cover}"},
                    "export_name": "ndvi_agosto", "export_destination": "local", "export_scale": 10,
                    "export_crs": "EPSG:4326"}},
     {"id": "load", "tool": "rustgis_run_command", "server": "rustgis",
@@ -526,7 +526,8 @@ lo vectoriza y guarda los polígonos en el workspace.
 }
 ```
 
-- **`ndvi`**: la receta de fábrica `gee_index_composite` (compuesto sin nubes, mediana del periodo) con estos `params`;
+- **`ndvi`**: tu script del Code Editor `MiRepo/Analisis/ndvi_compuesto` (compuesto sin nubes del periodo, con el NDVI en
+  `EXPORT`) con estos `params`, que el script lee de `PARAMS`;
   su sección Exportar (`export_*`) baja el GeoTIFF a `outputs/gee/`. Se exporta en longitud/latitud porque la
   vectorización de RustGIS lo necesita ([sección 10](#10-errores-frecuentes)).
 - **`load`**: en RustGIS las herramientas reciben **capas por nombre**, así que primero se carga el archivo; la capa

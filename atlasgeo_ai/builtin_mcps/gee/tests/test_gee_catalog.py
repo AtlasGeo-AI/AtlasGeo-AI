@@ -140,7 +140,7 @@ def test_asset_propio_tiene_ficha_minima():
     ee = MagicMock()
     ee.data.getAsset.return_value = {"type": "IMAGE", "bands": [{"id": "b1"}, {"id": "b2"}]}
     card, err = dataset.resolve_card(ee, "users/ana/mi_imagen")
-    assert err is None and card["type"] == "image" and dataset.band_names(card) == ["b1", "b2"] and not card["roles"]
+    assert err is None and card["type"] == "image" and [b["name"] for b in card["bands"]] == ["b1", "b2"] and not card["roles"]
 
 
 def test_tabla_se_rechaza_en_tools_de_imagen():
@@ -149,14 +149,6 @@ def test_tabla_se_rechaza_en_tools_de_imagen():
         assert "imagenes" in dataset.resolve_card(None, "X/TABLA")[1]
     finally:
         del sf.STACS["X/TABLA"]
-
-
-def test_indices_validan_bandas_de_la_coleccion():
-    assert dataset.index_error(_card(sf.L9_ID), "evi") is None
-    assert dataset.index_error(_card(sf.L9_ID), "ndvi") is None
-    assert "nir" in dataset.index_error(_card(sf.S1_ID), "ndvi")
-    assert "no soportado" in dataset.index_error(_card(sf.S2_ID), "foo")
-
 
 def test_orbita_solo_en_colecciones_que_la_tienen():
     assert dataset.check_orbit(_card(sf.S1_ID), "ASCENDING") is None

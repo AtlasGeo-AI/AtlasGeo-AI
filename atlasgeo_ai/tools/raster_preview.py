@@ -3,7 +3,7 @@
 # DESCRIPTION: Vista previa de un raster local para un mapa web: lo lee REDUCIDO al tamano de pantalla (usa las
 #   piramides si las tiene), lo reproyecta a Web Mercator y lo colorea con una simbologia simple (una banda con
 #   paleta y min/max, o RGB con tres bandas). Devuelve un PNG en memoria y su extension en WGS84: no escribe nada y
-#   la memoria no depende del tamano del archivo.
+#   la memoria no depende del tamano del archivo. `sample` da el valor de cada banda en un punto (inspector).
 # INPUTS: {"path": "str ruta del raster", "bands": "list[int] 1 (paleta) o 3 (RGB)", "vmin": "float|None",
 #          "vmax": "float|None", "palette": "str nombre de PALETTES", "max_side": "int pixeles del lado mayor"}
 # OUTPUTS: {"image": "str data:image/png;base64", "bounds": "[[sur, oeste], [norte, este]]", "band_count": "int",
@@ -161,3 +161,28 @@ def render(path: str | Path, bands: list[int] | None = None, vmin: float | None 
             "bounds": [[bounds[0], bounds[1]], [bounds[2], bounds[3]]], "band_count": band_count, "bands": bands,
             "vmin": round(lo, 6), "vmax": round(hi, 6), "palette": palette, "palettes": list(PALETTES),
             "size": [int(valid.shape[1]), int(valid.shape[0])]}
+
+
+def sample(path: str | Path, lon: float, lat: float) -> dict[str, Any]:
+    """Valor de cada banda en el punto (lon, lat WGS84), leido del archivo a su resolucion original (inspector del
+    mapa). Fuera del raster o sin dato: `inside`=False o el valor None."""
+    from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
+
+    use_bundled_geo_data()
+    import numpy as np
+    import rasterio
+    from rasterio.warp import transform
+    from rasterio.windows import Window
+
+    with rasterio.open(path) as src:
+        if src.crs is None:
+            raise PreviewError("el raster no tiene sistema de coordenadas: no se puede ubicar el punto.")
+        xs, ys = transform("EPSG:4326", src.crs, [lon], [lat])
+        row, col = src.index(xs[0], ys[0])
+        if not (0 <= row < src.height and 0 <= col < src.width):
+            return {"inside": False, "values": {}}
+        pixel = src.read(window=Window(col, row, 1, 1), masked=True)
+        nodata = np.ma.getmaskarray(pixel)              # sin nodata la mascara es un escalar: se expande por banda
+        names = [d or f"b{i}" for i, d in enumerate(src.descriptions, start=1)]
+        values = {name: (None if nodata[i].any() else float(pixel[i, 0, 0])) for i, name in enumerate(names)}
+        return {"inside": True, "values": values, "pixel": [int(row), int(col)]}

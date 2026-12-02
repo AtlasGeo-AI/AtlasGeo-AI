@@ -61,3 +61,99 @@ def test_simbologia_del_script_en_la_forma_de_la_vista_previa():
     assert op_preview._script_vis({"min": -0.2, "max": 0.9, "palette": ["a50026", "#fee08b", "1a9850", "red"],
                                    "bands": "red,green , blue"}) == {
         "min": -0.2, "max": 0.9, "palette": ["#a50026", "#fee08b", "#1a9850", "red"], "bands": ["red", "green", "blue"]}
+
+
+def test_params_de_la_cabecera_del_code_editor():
+    from atlasgeo_ai.tools import gee_running
+
+    code = gee_running.portable("var EXPORT = ee.Image(1);", {"date_start": "2026-05-01", "scale": 10})
+    assert gee_running.portable_params(code) == {"date_start": "2026-05-01", "scale": 10}
+    assert gee_running.portable_params("var EXPORT = ee.Image(1);") is None
+    with pytest.raises(ValueError, match="JSON"):
+        gee_running.portable_params(code.replace('"date_start"', "date_start"))
+
+
+def test_run_del_editor_una_vista_previa_por_imagen(ws, monkeypatch):
+    """Una sola corrida; cada imagen de EXPORT va al visor con su Map.addLayer, un vector se salta."""
+    import ee
+
+    image = object.__new__(ee.Image)
+    run = {"stdout": "12", "captured": {"EXPORT": {"ndvi": image, "zonas": object()}},
+           "export_vis": {"ndvi": {"min": -0.2, "max": 0.9, "palette": ["a50026", "1a9850"]}}}
+    calls = []
+    monkeypatch.setattr(op_preview, "_resolve_region", lambda *a: ({"name": "aoi"}, None))
+    monkeypatch.setattr(op_preview.ee_session, "_get_ee", lambda: (ee, None))
+    monkeypatch.setattr(op_preview, "_run_code_impl", lambda *a, **k: calls.append(a) or run)
+    monkeypatch.setattr(op_preview, "_render", lambda ee_, img, r, bands, vis, scale: ({**PREVIEW, "vis": vis}, img, None))
+    monkeypatch.setattr(op_preview, "_graph", lambda img: '{"grafo": 1}')
+    out = op_preview._preview_code_impl("var EXPORT = {};", "js", {"scale": 10}, "aoi.geojson", "", "ws",
+                                        "KriptomGis/Analisis/indices")
+    assert len(calls) == 1 and out["stdout"] == "12"
+    assert [layer["name"] for layer in out["layers"]] == ["ndvi · indices", "zonas · indices"]
+    assert out["layers"][0]["vis"]["palette"] == ["#a50026", "#1a9850"] and "skipped" in out["layers"][1]
+    assert [p["name"] for p in gee_previews.list_previews("ws")] == ["ndvi · indices"]
+
+
+def test_ruta_run_exige_workspace_area_y_params_validos(ws, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.tools import gee_recipes, gee_running
+    from atlasgeo_ai.views.webui import server
+    from atlasgeo_ai.views.webui.routes import gee as gee_routes
+
+    client = TestClient(server.app)
+    code = gee_running.portable("var EXPORT = ee.Image(1);", {"scale": 10})
+    monkeypatch.setattr(gee_routes, "workspace_roots", lambda **k: {"ws": ws})
+    body = {"workspace": "ws", "code": code, "mode": "preview"}
+    assert client.post("/api/gee/run", json={**body, "workspace": "otro"}).status_code == 400
+    monkeypatch.setattr(gee_recipes, "load_context", lambda w: {"aoi": None})
+    assert "area activa" in client.post("/api/gee/run", json=body).json()["error"]
+    monkeypatch.setattr(gee_recipes, "load_context", lambda w: {"aoi": {"path": "aoi.geojson", "region_filter": ""}})
+    got = {}
+    monkeypatch.setattr(op_preview, "_preview_code_impl", lambda *a: got.setdefault("args", a) and {"status": "ok"})
+    assert client.post("/api/gee/run", json=body).json() == {"status": "ok"}
+    assert got["args"][2] == {"scale": 10} and got["args"][3] == "aoi.geojson"          # PARAMS de la cabecera
+    bad = client.post("/api/gee/run", json={**body, "code": code.replace('"scale"', "scale")})
+    assert bad.status_code == 400 and "JSON" in bad.json()["error"]
+
+
+def test_la_misma_capa_corrida_otra_vez_reemplaza_a_la_anterior(ws):
+    first = gee_previews.add("ws", {**PREVIEW, "name": "ndvi · indices"})
+    other = gee_previews.add("ws", {**PREVIEW, "name": "ndwi · indices"})
+    again = gee_previews.add("ws", {**PREVIEW, "name": "ndvi · indices"})
+    assert [p["id"] for p in gee_previews.list_previews("ws")] == [again, other] and first != again
+
+
+def test_ruta_run_exportar_descarga_el_export_al_workspace(ws, monkeypatch):
+    """Exportar del editor: una corrida con la seccion Exportar en 'auto' (outputs/gee o Drive si no cabe), con el
+    nombre del script y los PARAMS de su cabecera; solo vuelve lo que el editor muestra."""
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_run_code
+    from atlasgeo_ai.tools import gee_recipes, gee_running
+    from atlasgeo_ai.views.webui import server
+    from atlasgeo_ai.views.webui.routes import gee as gee_routes
+
+    monkeypatch.setattr(gee_routes, "workspace_roots", lambda **k: {"ws": ws})
+    monkeypatch.setattr(gee_recipes, "load_context", lambda w: {"aoi": {"path": "aoi.geojson", "region_filter": ""}})
+    got = {}
+
+    def fake_run(*args, **kwargs):
+        got.update(args=args, kwargs=kwargs)
+        return {"stdout": "ok", "export": {"files": {"ndvi": {"path": "outputs/gee/indices_ndvi.tif"}}}, "lang": "js"}
+
+    monkeypatch.setattr(op_run_code, "_run_code_impl", fake_run)
+    code = gee_running.portable("var EXPORT = {ndvi: ee.Image(1)};", {"scale": 10})
+    res = TestClient(server.app).post("/api/gee/run", json={"workspace": "ws", "code": code, "mode": "export",
+                                                            "name": "KriptomGis/Analisis/indices"}).json()
+    assert res == {"stdout": "ok", "export": {"files": {"ndvi": {"path": "outputs/gee/indices_ndvi.tif"}}}}
+    assert got["kwargs"]["export"] == {"destination": "auto", "name": "indices"} and got["args"][8] == {"scale": 10}
+
+
+def test_el_grafo_queda_para_el_inspector_y_se_va_con_su_vista_previa(ws):
+    pid = gee_previews.add("ws", {**PREVIEW, "name": "ndvi"}, graph='{"grafo": 1}')
+    entry, graph = gee_previews.find("ws", pid)
+    assert entry["inspectable"] is True and graph == '{"grafo": 1}'
+    assert gee_previews.find("ws", "otro") == (None, None)
+    gee_previews.add("ws", {**PREVIEW, "name": "ndvi"})                    # reemplaza: su grafo se borra
+    assert not list((ws / ".atlasgeo" / gee_previews.GRAPHS_DIR).glob("*.json"))

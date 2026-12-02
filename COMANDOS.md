@@ -889,11 +889,11 @@ var EXPORT = {ndvi: img.normalizedDifference(['nir', 'red']).rename('ndvi')};
 
 Herramientas del LLM: `gee_status`, `gee_catalog` (busca en todo el catálogo de
 GEE y da la ficha de cada colección), `gee_search`, `gee_run_code` (con los helpers `gee.*`: colección, máscara de
-nubes, índices y exportación), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
-workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…), `gee_timeseries`, `gee_list_recipes`,
+nubes y exportación; los índices y análisis se escriben en el script), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
+workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…),
 `gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
-un GeoTIFF o un vector). Recetas de fábrica (`gee_list_recipes`): `gee_index_composite`, `gee_rgb_composite`,
-`gee_water_mask` y `gee_annual_series`; se ejecutan con `gee_run_code` (`script_id` y `params`; su sección `export_*` baja el resultado) y se previsualizan con `gee_preview`.
+un GeoTIFF o un vector). Un script de tu Code Editor se vuelve a correr con `gee_run_code` (`script_id` y `params`; su
+sección `export_*` baja el resultado) y se previsualiza con `gee_preview`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

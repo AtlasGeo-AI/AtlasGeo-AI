@@ -147,6 +147,9 @@ def render(state: dict[str, Any]) -> str:
 .gee-mpbox select,.gee-mpbox input{width:100%;font-size:12px;padding:3px 6px;min-height:0}
 .gee-mpbox .btn.sm{font-size:11px;padding:3px 6px}
 .ml-panel{width:250px;max-height:50vh;overflow:auto;gap:4px}
+.ml-inspect,.ml-inspect .leaflet-interactive{cursor:crosshair!important}
+.ml-inspector{font-size:12px;line-height:1.45}.ml-inspector>div{margin-top:6px}
+#gee-inspect.on{outline:2px solid var(--accent,#58a6ff)}
 .ml-pixel,.ml-pixel img{image-rendering:pixelated;image-rendering:crisp-edges}
 .ml-row{border-bottom:1px solid var(--line,#30363d);padding-bottom:3px}
 .ml-row:last-child{border-bottom:0}
@@ -208,15 +211,31 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
 .gee-edhead input{flex:1;min-width:120px}
 .gee-actions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .gee-actions .sp{flex:1}
-.gee-edfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
-.gee-edfoot select{font-size:12px;padding:2px 6px;display:inline-block;width:auto;margin-left:6px}
-#gee-map{height:640px}
+.ce{display:flex;position:relative;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:4px;
+  background:var(--card)}
+.ce-gutter{margin:0;padding:8px 8px 8px 6px;min-width:2.6em;text-align:right;color:var(--muted,#8b949e);
+  user-select:none;overflow:hidden;border-right:1px solid var(--line);background:rgba(127,127,127,.06);font:inherit}
+.ce-body{position:relative;flex:1;min-width:0}
+.ce-hl,.ce-input{position:absolute;inset:0;margin:0;padding:8px 10px;border:0;border-radius:0;box-sizing:border-box;
+  font:inherit;tab-size:2;white-space:pre;letter-spacing:normal;width:100%;height:100%}
+.ce-hl{overflow:hidden;pointer-events:none;color:var(--ink)}
+.ce-input{overflow:auto;resize:none;outline:none;background:transparent;color:transparent;caret-color:var(--ink)}
+.ce-input::selection{background:rgba(88,166,255,.3)}
+.ce-keyword{color:#708;font-weight:600}.ce-string{color:#a11}.ce-number{color:#164}
+.ce-comment{color:#a50;font-style:italic}.ce-builtin{color:#05a}
+:root[data-theme="dark"] .ce-keyword{color:#c586c0}:root[data-theme="dark"] .ce-string{color:#ce9178}
+:root[data-theme="dark"] .ce-number{color:#b5cea8}:root[data-theme="dark"] .ce-comment{color:#6a9955}
+:root[data-theme="dark"] .ce-builtin{color:#4fc1ff}
+.gee-runout{margin:0;flex:1;min-height:0;overflow:auto;font:11px/1.4 ui-monospace,Consolas,monospace;
+  background:var(--bg2,rgba(127,127,127,.08));border-radius:6px;padding:6px 8px;white-space:pre-wrap}
+#gee-map{height:640px;border-radius:0}
 .gee-ide3{display:grid;grid-template-columns:minmax(270px,320px) minmax(0,1fr) minmax(250px,320px);gap:12px;
   align-items:stretch;margin:0 -16px}
 .gee-ide3>.card{margin:0;min-width:0}
 .gee-c3 .gee-tabs .btn{padding-left:9px;padding-right:9px}
 .gee-c3{height:450px;overflow:auto;display:flex;flex-direction:column}
-.gee-map-card{grid-column:1/-1}
+.gee-map-card{grid-column:1/-1;padding:0;overflow:hidden}
+.gee-mapinfo{padding:8px 12px}
 .gee-editor{flex:1;min-height:150px;max-height:none;resize:none}
 #gee-exports{flex:1;overflow:auto;font-size:12px}
 @media(max-width:1200px){.gee-ide3{grid-template-columns:minmax(240px,300px) minmax(0,1fr)}.gee-c3:nth-child(3){grid-column:1/-1;height:auto;max-height:300px}}
@@ -277,16 +296,7 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
   </div>
 
   <div id="gee-left-scripts" class="hidden">
-    <div class="gee-tabs" style="margin-bottom:6px">
-      <button class="btn sm" data-gee-sside="local">Fábrica</button>
-      <button class="btn sm" data-gee-sside="gee">GEE</button>
-    </div>
-    <div id="gee-sside-local">
-      <div class="gee-path"><code>Recetas de fábrica (solo lectura)</code>
-        <button class="btn sm" id="gee-scripts-refresh" title="Actualizar">↻</button></div>
-      <div id="gee-scripts" class="gee-list"><div class="empty">Cargando…</div></div>
-    </div>
-    <div id="gee-sside-gee" class="hidden">
+    <div>
       <div class="gee-path"><code id="gee-repo-name">Code Editor de Google</code>
         <button class="btn sm" id="gee-repo-refresh" title="Actualizar">↻</button></div>
       <div id="gee-repo-list" class="gee-list"><div class="empty">Configura tu repositorio en ⚙ Conexión.</div></div>
@@ -304,31 +314,31 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
     <input id="gee-script-name" placeholder="repo/carpeta/nombre">
   </div>
   <div class="gee-actions">
-    <button class="btn sm" id="gee-script-push" title="Sube este JS a tu repositorio del Code Editor de Google">Subir al Code Editor</button>
+    <button class="btn sm primary" id="gee-run" title="Corre el código sobre el área activa del workspace del visor y muestra cada resultado de EXPORT en el mapa (vista previa temporal: no se descarga nada)">▶ Run</button>
+    <button class="btn sm" id="gee-script-save" title="Guarda el script en tu repositorio del Code Editor (repo/carpeta/nombre); si ya existe lo reemplaza, como Save en GEE. Atajo: Ctrl+S">Guardar</button>
+    <button class="btn sm" id="gee-run-export" title="Corre el código y descarga lo que deja en EXPORT a outputs/gee del workspace (si no cabe, a tu Google Drive)">⬇ Exportar</button>
     <button class="btn sm" id="gee-copy">Copiar</button>
     <span class="sp"></span>
     <button class="btn sm" id="gee-script-clear" title="Vacía el editor">Limpiar</button>
   </div>
   <textarea id="gee-code-pre" class="gee-editor" spellcheck="false"
     placeholder="Abre un script de tu Code Editor o una receta. Estándar: var aoi = AOI; PARAMS (fechas, nubes...) y EXPORT."></textarea>
-  <div class="gee-edfoot">
-    <span class="sub" id="gee-code-hint"></span>
-  </div>
 </div>
 
 <div class="card gee-c3" style="margin-top:0">
   <div class="gee-path" style="margin-bottom:8px">
     <div class="gee-tabs" style="flex:1">
+      <button class="btn sm" data-gee-xtab="console" title="Lo que imprime el script al pulsar Run en el editor">Consola</button>
       <button class="btn sm" data-gee-xtab="tasks">Tareas</button>
       <button class="btn sm" data-gee-xtab="drive">Drive</button>
     </div>
     <button class="btn sm" id="gee-exports-refresh" title="Actualizar">↻</button>
   </div>
   <div id="gee-exports"><div class="empty">Cargando…</div></div>
+  <pre id="gee-run-out" class="gee-runout" hidden>Pulsa ▶ Run en el editor: aquí sale lo que imprime el script.</pre>
 </div>
 
 <div class="card gee-map-card" style="margin-top:0">
-  <div id="gee-draw-hint" class="sub hidden" style="margin-bottom:8px"></div>
   <div class="gee-mapwrap">
     <div id="gee-map"></div>
     <div class="gee-mappanel">
@@ -337,6 +347,7 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
       <div class="gee-mpbtns">
         <button class="btn sm" id="gee-mp-toggle" title="Workspace, área y asset activo">⚙ <span id="gee-mp-sum">Workspace</span></button>
         <button class="btn sm" id="gee-db-open" title="Agregar una capa de un workspace (vector o raster) o de una base de datos">＋ Capa</button>
+        <button class="btn sm" id="gee-inspect" title="Inspector: clic en el mapa para ver el valor de cada capa visible en ese punto">ⓘ</button>
       </div>
       <div class="gee-mpbox hidden" id="gee-mp-box">
         <label>Workspace *<select id="gee-ws-target"><option value="">Ninguno</option></select></label>
@@ -357,8 +368,8 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
       <div class="gee-mpbox ml-panel hidden" id="gee-layers"></div>
     </div>
   </div>
-  <div class="sub" style="margin-top:8px"><span id="gee-asset-layer-info"></span></div>
-  <div id="gee-region-info" class="sub" style="margin-top:4px">Aún no hay área activa.</div>
+  <div class="gee-mapinfo sub"><span id="gee-asset-layer-info"></span>
+    <div id="gee-region-info">Aún no hay área activa.</div></div>
 </div>
 </div>
 """

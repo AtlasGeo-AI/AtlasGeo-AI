@@ -98,10 +98,6 @@ def test_nombres_reservados_de_windows_no_son_ruta_de_dispositivo():
     assert gee_recipes.slug("ndvi_v1.2") == "ndvi_v1.2"
 
 
-def test_receta_de_fabrica_con_ruta_no_escapa_de_su_carpeta():
-    assert gee_recipes.load_factory("../../../tools/gee_recipes") is None
-
-
 # ---- parametros extremos --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("scale", [float("nan"), float("inf"), -3.0, 0.0, "diez"])

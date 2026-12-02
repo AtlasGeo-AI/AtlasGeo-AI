@@ -1,12 +1,12 @@
 """De donde sale lo que se exporta o se previsualiza: un id de imagen/tabla (catalogo o asset propio) o el EXPORT de
-una receta de fabrica o de un script del Code Editor. gee_export usa solo el id; gee_preview, los dos."""
+un script del Code Editor. gee_export usa solo el id; gee_preview, los dos."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import _run_code_impl
-from atlasgeo_ai.tools import gee_catalog, gee_recipes
+from atlasgeo_ai.tools import gee_catalog
 
 DEFAULT_VARIABLE = "EXPORT"
 _ASSET_KINDS = {"IMAGE": "image", "TABLE": "table", "FEATURE_COLLECTION": "table", "IMAGE_COLLECTION": "image_collection"}
@@ -33,12 +33,11 @@ def script_object(
     script_id: str, variable: str, params: dict[str, Any] | None, bbox: Any, region: str, region_filter: str,
     timeout: float, workspace: str,
 ) -> tuple[Any, dict[str, Any] | None, str | None]:
-    """(objeto, salida del script, error): ejecuta la receta de fabrica o el script del Code Editor y toma su
-    variable `variable`. Si es un diccionario {nombre: resultado}, `variable='EXPORT.<nombre>'` elige la entrada (sin
+    """(objeto, salida del script, error): ejecuta el script del Code Editor y toma su variable `variable`. Si es un diccionario {nombre: resultado}, `variable='EXPORT.<nombre>'` elige la entrada (sin
     nombre, la primera). Un script del Code Editor (JavaScript) solo entrega EXPORT; si dibuja ese resultado con
     Map.addLayer, su simbologia vuelve en `run['vis']`."""
     variable, _, key = variable.partition(".")
-    if variable != DEFAULT_VARIABLE and not gee_recipes.is_factory(script_id):
+    if variable != DEFAULT_VARIABLE:
         return None, None, (f"Un script del Code Editor entrega su resultado en {DEFAULT_VARIABLE}: usa variable="
                             f"'{DEFAULT_VARIABLE}' o '{DEFAULT_VARIABLE}.<clave>'.")
     run = _run_code_impl("", "", bbox, region, region_filter, timeout, workspace, script_id, params,

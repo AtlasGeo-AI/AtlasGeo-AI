@@ -11,6 +11,8 @@
  *   layers.addVector(nombre, geojson, { label, fit });
  *   layers.addRaster(nombre, datos, fuente);          // datos = respuesta de /api/map/raster
  *   layers.addTiles(clave, nombre, url, bounds, leyenda, { onRemove, nativeScale });   // teselas (vista previa de GEE)
+ *   layers.inspectables();   // rasters y teselas visibles (de arriba abajo), para el inspector
+ *   layers.takeHits();       // poligonos/puntos tocados por el ultimo clic: [{ name, node() }]
  */
 (function () {
   'use strict';
@@ -22,6 +24,7 @@
   const DEFAULT_COLORS = ['#a371f7', '#3fb950', '#f0883e', '#58a6ff', '#db61a2', '#d29922'];
   const POLYGONAL = ['Polygon', 'MultiPolygon'];
   const MAX_TILE_ZOOM = 19;
+  const HIT_WINDOW_MS = 500;       // el clic en un vector llega justo antes que el del mapa
   const ZOOM0_M_PER_PX = 156543.03392;  // metros por pixel de una tesela a zoom 0 en el ecuador (Web Mercator)
   const PALETTE_CSS = {            // gradiente de la leyenda (mismos tramos que tools/raster_preview.py)
     gris: ['#000000', '#ffffff'],
@@ -43,6 +46,7 @@
     opts = opts || {};
     const layers = [];               // [0] = la de arriba
     let seq = 0;
+    let hits = [];
 
     const pane = id => {
       const name = 'ml-' + id;
@@ -105,7 +109,10 @@
       l.leaflet = L.geoJSON(geojson, {
         pane: l.pane,
         pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 4, pane: l.pane }),
-        onEachFeature: (f, lyr) => lyr.bindPopup(() => popupFor(l, f)),
+        onEachFeature: (f, lyr) => {
+          lyr.bindPopup(() => popupFor(l, f));
+          lyr.on('click', () => hits.push({ t: Date.now(), name: l.label, node: () => popupFor(l, f) }));
+        },
       }).addTo(map);
       restyle(l);
       layers.unshift(l);
@@ -280,7 +287,16 @@
       on('[data-r="apply"]', 'click', () => rerender(l, sym(false)));
     }
 
-    return { addVector, addRaster, addTiles, remove, count: () => layers.length, has: key => layers.some(l => l.key === key) };
+    const inspectables = () => layers.filter(l => l.visible && (l.kind === 'raster' || l.kind === 'tiles'))
+      .map(l => ({ kind: l.kind, key: l.key, name: l.label, source: l.source }));
+    const takeHits = () => {
+      const now = Date.now(), out = hits.filter(h => now - h.t < HIT_WINDOW_MS);
+      hits = [];
+      return out;
+    };
+
+    return { addVector, addRaster, addTiles, remove, inspectables, takeHits, count: () => layers.length,
+             has: key => layers.some(l => l.key === key) };
   }
 
   window.AtlasLayers = { create };

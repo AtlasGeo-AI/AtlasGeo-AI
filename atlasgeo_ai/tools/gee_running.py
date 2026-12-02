@@ -29,6 +29,7 @@ RUNNING_FOLDER = "en_curso"
 NO_DESTINATION = ("No se subio: indica donde guardarlo con script_name='<repo>/<carpeta>/<nombre>' (pregunta al usuario; "
                   "gee_list_code_editor_scripts lista sus repositorios y carpetas).")
 PORTABLE_MARK = "// Valores para el Code Editor"
+_PORTABLE_PARAMS = re.compile(r"^var PARAMS = \(typeof PARAMS !== 'undefined'\) \? PARAMS : (\{.*\});\s*$", re.MULTILINE)
 _HELPERS_CALL = re.compile(r"(?<![\w.])gee\s*\.\s*[A-Za-z_]\w*\s*\(")
 
 
@@ -86,6 +87,22 @@ def portable(code: str, params: dict[str, Any] | None) -> str:
         f"var PARAMS = (typeof PARAMS !== 'undefined') ? PARAMS : {json.dumps(params or {}, ensure_ascii=False)};",
     ]
     return "\n".join(head) + "\n\n" + code
+
+
+def portable_params(code: str) -> dict[str, Any] | None:
+    """PARAMS escritos en la cabecera del script para el Code Editor (los mismos valores con que corre alla);
+    None si no tiene cabecera. ValueError si la linea existe pero no es un objeto JSON."""
+    match = _PORTABLE_PARAMS.search(code or "")
+    if match is None:
+        return None
+    try:
+        value = json.loads(match.group(1))
+    except ValueError as exc:
+        raise ValueError("la linea `var PARAMS = ...` de la cabecera debe ser un objeto JSON (llaves y textos entre "
+                         "comillas dobles)") from exc
+    if not isinstance(value, dict):
+        raise ValueError("PARAMS de la cabecera debe ser un objeto {nombre: valor}")
+    return value
 
 
 def push_in_background(ee: Any, ref: str, code: str, params: dict[str, Any] | None) -> dict[str, Any]:

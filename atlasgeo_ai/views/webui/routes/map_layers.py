@@ -130,3 +130,17 @@ async def api_map_raster(payload: dict[str, Any]) -> JSONResponse:
     except (raster_preview.PreviewError, ValueError, TypeError, OSError) as exc:
         return _bad(str(exc))
     return JSONResponse(out)
+
+
+@router.post("/api/map/inspect")
+async def api_map_inspect(payload: dict[str, Any]) -> JSONResponse:
+    """Inspector del visor: valor de cada banda de un raster del workspace en el punto clicado (`lat`, `lon` WGS84)."""
+    from atlasgeo_ai.tools import raster_preview
+
+    try:
+        target = _inside(str(payload.get("workspace") or ""), str(payload.get("path") or ""),
+                         raster_preview.RASTER_EXTS)
+        out = await asyncio.to_thread(raster_preview.sample, target, float(payload["lon"]), float(payload["lat"]))
+    except (raster_preview.PreviewError, ValueError, TypeError, KeyError, OSError) as exc:
+        return _bad(str(exc))
+    return JSONResponse(out)

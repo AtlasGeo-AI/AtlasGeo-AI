@@ -387,6 +387,91 @@ async def api_gee_previews(workspace: str = "") -> JSONResponse:
     return JSONResponse({"previews": await asyncio.to_thread(gee_previews.list_previews, workspace)})
 
 
+INSPECT_DEFAULT_SCALE_M = 10.0          # sin la resolucion del producto, el pixel se consulta a 10 m
+
+
+@router.post("/api/gee/inspect")
+async def api_gee_inspect(payload: dict[str, Any]) -> JSONResponse:
+    """Inspector del visor: valor de cada banda de las vistas previas `ids` del workspace en el punto (`lat`, `lon`),
+    consultado a Google a la resolucion del producto (una sola llamada). Nada se descarga."""
+    from atlasgeo_ai.tools import gee_previews
+
+    ws = str(payload.get("workspace") or "")
+    try:
+        lon, lat = float(payload["lon"]), float(payload["lat"])
+    except (KeyError, TypeError, ValueError):
+        return JSONResponse({"error": "faltan lat y lon del punto"}, status_code=400)
+    ids = [str(i) for i in payload.get("ids") or []]
+
+    def _go() -> dict[str, Any]:
+        found = {i: gee_previews.find(ws, i) for i in ids}
+        missing = {i: "caduco o ya no esta en el workspace" for i, (entry, _) in found.items() if entry is None}
+        missing |= {i: "vuelve a generar la vista previa para poder inspeccionarla"
+                    for i, (entry, graph) in found.items() if entry is not None and not graph}
+        ready = {i: (entry, graph) for i, (entry, graph) in found.items() if entry is not None and graph}
+        if not ready:
+            return {"values": {}, "missing": missing}
+        ee, _project, err = _ee_project()
+        if ee is None:
+            return {"error": err or "Earth Engine no esta listo"}
+        point = ee.Geometry.Point([lon, lat])
+        queries = {i: ee.Image(ee.deserializer.fromJSON(graph)).reduceRegion(
+            ee.Reducer.first(), point, float(entry.get("native_scale_m") or INSPECT_DEFAULT_SCALE_M))
+            for i, (entry, graph) in ready.items()}
+        try:
+            values = ee.Dictionary(queries).getInfo() or {}
+        except Exception as exc:  # noqa: BLE001
+            from atlasgeo_ai.tools import gee_auth
+
+            return {"error": gee_auth._explain(str(exc))}
+        return {"values": values, "missing": missing}
+
+    return _reply(await asyncio.to_thread(_go))
+
+
+RUN_MODES = ("preview", "export")
+RUN_TIMEOUT_S = 600.0                   # tope de una corrida del editor en Google
+
+
+@router.post("/api/gee/run")
+async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
+    """Run del editor: corre el codigo sobre el area activa del workspace con los PARAMS de su cabecera.
+    `mode='preview'`: una vista previa por imagen de EXPORT en el visor (temporal, nada se descarga);
+    `mode='export'`: descarga EXPORT a `<workspace>/outputs/gee/` (o a Drive si no cabe en la descarga directa)."""
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_preview, op_run_code
+    from atlasgeo_ai.tools import gee_recipes, gee_running
+
+    ws = str(payload.get("workspace") or "")
+    code = str(payload.get("code") or "")
+    lang = "py" if payload.get("lang") == "py" else "js"
+    mode = str(payload.get("mode") or "preview")
+    name = str(payload.get("name") or "").strip()
+    if mode not in RUN_MODES:
+        return JSONResponse({"error": f"mode debe ser uno de {', '.join(RUN_MODES)}"}, status_code=400)
+    if ws not in workspace_roots():
+        return JSONResponse({"error": "elige un workspace ACTIVO en el visor del mapa"}, status_code=400)
+    if not code.strip():
+        return JSONResponse({"error": "el editor esta vacio"}, status_code=400)
+    aoi = gee_recipes.load_context(ws).get("aoi") or {}
+    if not aoi.get("path"):
+        return JSONResponse({"error": f"el workspace {ws} no tiene area activa: elige o dibuja una en el visor "
+                                      "(Área) o usa 'Usar como área' en una capa"}, status_code=400)
+    try:
+        params = gee_running.portable_params(code) if lang == "js" else None
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    region, region_filter = aoi["path"], aoi.get("region_filter") or ""
+    if mode == "preview":
+        res = await asyncio.to_thread(op_preview._preview_code_impl, code, lang, params, region, region_filter, ws,
+                                      name, RUN_TIMEOUT_S)
+    else:
+        export = {"destination": "auto", "name": name.rsplit("/", 1)[-1] if name else ""}
+        res = await asyncio.to_thread(op_run_code._run_code_impl, code, lang, None, region, region_filter, RUN_TIMEOUT_S, ws,
+                                      "", params, export=export)
+        res = {k: res[k] for k in ("error", "stdout", "export", "task_ids") if k in res}
+    return _reply(res)
+
+
 @router.delete("/api/gee/previews")
 async def api_gee_preview_remove(workspace: str = "", id: str = "") -> JSONResponse:  # noqa: A002 - nombre del parametro HTTP
     from atlasgeo_ai.tools import gee_previews
@@ -465,7 +550,7 @@ async def api_gee_asset(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-# ------------------------------- codigo GEE (lenguaje del LLM y recetas de fabrica) -------------------------------
+# -------------------------------------- codigo GEE (lenguaje del LLM) --------------------------------------
 
 @router.get("/api/gee/prefs")
 async def api_gee_prefs() -> JSONResponse:
@@ -485,13 +570,6 @@ async def api_gee_prefs_set(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-@router.get("/api/gee/scripts")
-async def api_gee_scripts() -> JSONResponse:
-    """Recetas de fabrica (los scripts del usuario estan en su Code Editor: /api/gee/scripts-repo/list)."""
-    from atlasgeo_ai.tools import gee_recipes
-
-    return JSONResponse({"scripts": gee_recipes.list_recipes()})
-
 
 @router.get("/api/gee/running")
 async def api_gee_running() -> JSONResponse:
@@ -499,13 +577,3 @@ async def api_gee_running() -> JSONResponse:
     from atlasgeo_ai.tools import gee_running
 
     return JSONResponse({"running": gee_running.current()})
-
-
-@router.get("/api/gee/scripts/{name}")
-async def api_gee_script_get(name: str) -> JSONResponse:
-    from atlasgeo_ai.tools import gee_recipes
-
-    recipe = gee_recipes.load_factory(name)
-    if recipe is None:
-        return JSONResponse({"error": f"no existe la receta '{name}'"}, status_code=404)
-    return JSONResponse(recipe)

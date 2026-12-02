@@ -335,9 +335,7 @@ Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **
 - **Recortar al área de interés (AOI) dentro de GEE**, antes de procesar: no hace falta volver a recortar fuera.
 - **Reproyectar según tu workspace:** WGS84, el EPSG UTM de tu workspace (para medir áreas y distancias) o el EPSG que indiques.
 - **Máscara de nubes de cualquier sensor** con la banda de calidad de la colección, o Cloud Score+ en Sentinel-2; si una colección no tiene máscara, el resultado lo avisa.
-- **Índices** (`ndvi`, `ndwi`, `mndwi`, `ndmi`, `nbr`, `savi`, `evi`) en cualquier colección óptica: las bandas se eligen por longitud de onda.
-- **Código del LLM** (`gee_run_code`) con helpers `gee.*` para cualquier análisis: compuestos, umbrales, SAR, clasificación, vectorizado y áreas.
-- **Recetas de fábrica** listas para cualquier colección óptica, sin escribir código: compuesto de índice (`gee_index_composite`), compuesto RGB o falso color (`gee_rgb_composite`), superficie de agua en ráster o polígonos con su área (`gee_water_mask`) y serie anual de un índice, una banda por año (`gee_annual_series`). Se ejecutan con `gee_run_code` (`script_id` + `params`, y su sección Exportar para bajar el resultado), se previsualizan con `gee_preview` y se eligen como "Script guardado" en el editor de workflows.
+- **Código del LLM** (`gee_run_code`) para cualquier análisis: índices, compuestos, series de tiempo, umbrales, SAR, clasificación, vectorizado y áreas. AtlasGeo no trae fórmulas ni análisis predefinidos: cada análisis se escribe en el script (en el editor o en tu Code Editor) y se reutiliza desde ahí.
 - **Exportar en cualquier formato** (`gee_export`): imagen (tif, COG, npy, TFRecord) o tabla (GeoJSON, CSV, KML/KMZ, shapefile, GeoPackage) al workspace, a Drive, a Cloud Storage o como asset; si no cabe en la descarga directa, sigue por Drive.
 - **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999`, nunca ceros falsos.
 - **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
@@ -352,9 +350,22 @@ Ver el resultado antes de bajarlo es opcional. Hay dos caminos:
 | **Con vista previa** (`gee_preview`) | El resultado aparece solo como capa en el visor del panel web (*Teledetección → Earth Engine*) del workspace, con la simbología del `Map.addLayer` del script (mínimo, máximo y paleta), igual que en el Code Editor. Si te sirve, se exporta después. |
 | **Sin vista previa** | GEE procesa y AtlasGeo descarga el producto final directo al destino que elijas: el workspace (`outputs/gee/`), Google Drive, Cloud Storage o un asset. |
 
-- **Es temporal y vive en la nube:** las teselas las genera Google y caducan en unas horas. No se descarga ningún píxel ni se guarda nada en tu equipo; el workspace solo anota la dirección temporal de cada capa y su leyenda para que el visor la muestre, y se olvidan al caducar.
+- **Es temporal y vive en la nube:** las teselas las genera Google y caducan en unas horas. No se descarga ningún píxel ni se guarda nada en tu equipo; el workspace solo anota la dirección temporal de cada capa, su leyenda y el grafo de su imagen (para el inspector), y se borran al caducar.
 - **Al acercar:** el visor pide las teselas hasta el tamaño de píxel del producto (10 m ≈ zoom 14) y desde ahí las amplía con píxeles nítidos; más cerca no hay información nueva.
 - **Al alejar,** Google promedia los píxeles de la vista previa; el archivo exportado conserva la resolución pedida.
+- **Inspector (ⓘ en el mapa):** con él activo, un clic muestra el valor de cada capa visible en ese punto. Las vistas previas se consultan a Google a la resolución del producto (por eso, junto a cada una, el workspace guarda también el grafo de su imagen: la receta del cálculo, no píxeles); los rasters del workspace se leen del archivo y los vectores muestran sus atributos.
+
+**Correr tu código desde el editor (sin pedírselo al LLM)**
+
+En la tarjeta *Editor* abre un script de tu repositorio (o escribe uno) y usa:
+
+| Botón | Qué hace |
+|---|---|
+| **▶ Run** | Corre el código en Google sobre el **área activa** del workspace elegido en el visor, con los `PARAMS` de la cabecera del script (los mismos valores que usa en el Code Editor). Cada resultado de `EXPORT` aparece como capa en el mapa, con la simbología de su `Map.addLayer`; lo que imprime con `print` sale en la pestaña **Consola** (junto a *Tareas* y *Drive*). Es una vista previa temporal: no se descarga nada. Correrlo otra vez reemplaza las capas anteriores. |
+| **⬇ Exportar** | Corre el código y **descarga** cada resultado de `EXPORT` a `<workspace>/outputs/gee/` (un archivo por entrada, con el nombre del script); si uno no cabe en la descarga directa, sigue por tu Google Drive y se ve en *Exportaciones*. |
+
+- **`EXPORT` es lo que AtlasGeo ve y descarga:** `Map.addLayer` solo da la simbología; los resultados que quieras en el mapa o en tu equipo van en `var EXPORT = {ndvi: ndvi, rgb: rgb};` (o un solo resultado: `var EXPORT = ndvi;`).
+- **Fechas, nubes y resolución** se cambian en la línea `var PARAMS = ...` de la cabecera (objeto JSON: llaves y textos entre comillas dobles).
 
 **Exportar y sincronizar con tu cuenta**
 
@@ -377,14 +388,12 @@ La **API de Python** (`earthengine-api`) viene instalada por defecto y es la que
 
 1. Abre [code.earthengine.google.com](https://code.earthengine.google.com) → pestaña **Scripts** → **New → Repository** y ponle un nombre (por ejemplo `AtlasGeo`). Anota su ruta: `users/<tu_usuario>/<repositorio>`.
 2. En AtlasGeo: *⚙ Conexión → Repositorio* → pega la ruta (o el enlace `accept_repo` que te da el Code Editor) → **Guardar repositorio**.
-3. Para **exportar**: en la tarjeta *Editor* pulsa **Subir al Code Editor** (o pídeselo al LLM con `gee_push_script`; basta el `script_id` de uno ya guardado). Recarga la pestaña Scripts del Code Editor para verlo.
+3. Para **guardar**: en la tarjeta *Editor* escribe la ruta `repo/carpeta/nombre` y pulsa **💾 Guardar** (o Ctrl+S); si el script ya existe se reemplaza, como Save en el Code Editor. También puedes pedírselo al LLM con `gee_push_script` (basta el `script_id` de uno ya guardado). Recarga la pestaña Scripts del Code Editor para verlo.
 4. Para **importar**: el panel lista los scripts de tu repositorio y los abre en el editor (`gee_list_code_editor_scripts`).
 
 Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesión de Earth Engine; AtlasGeo solo escribe en su carpeta `atlasgeo/` y no toca el resto del repo.
 
-**Herramientas:** `gee_status` · `gee_catalog` · `gee_search` · `gee_run_code` · `gee_preview` · `gee_export` · `gee_timeseries` · `gee_validate_output` · `gee_list_recipes` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
-
-> **A tener en cuenta:** `gee_timeseries` promedia los tiles de un mismo día y usa una resolución más gruesa por defecto (10× la nativa); revisa los valores atípicos, pueden ser nubes que la máscara no atrapó.
+**Herramientas:** `gee_status` · `gee_catalog` · `gee_search` · `gee_run_code` · `gee_preview` · `gee_export` · `gee_validate_output` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
 
 ### Remote sensing (catálogos STAC)
 

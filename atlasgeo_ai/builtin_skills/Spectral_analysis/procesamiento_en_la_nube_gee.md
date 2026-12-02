@@ -37,11 +37,9 @@ areas: [teledeteccion, nube]
    subir la tolerancia de nubes.
 3. **Reutiliza antes de programar:** `find_tool_for_task('<la tarea>')` responde directo si ya hay un análisis que la resuelve en los
    repositorios del usuario, en los que sigue (de colegas) o en lo que subió a mano (AtlasGeo los rastrea solo): úsalo tal cual con su
-   `script_id`; si no hay, da la ruta de las tools para importarlas. Luego `gee_list_recipes(query=...)`. Hay recetas de fábrica para cualquier colección óptica:
-   `gee_index_composite` (compuesto de un índice), `gee_rgb_composite` (color verdadero o falso color), `gee_water_mask` (agua en
-   ráster o polígonos con su área) y `gee_annual_series` (una banda por año). `gee_list_recipes(name=...)` da sus `params`; se usan
-   con `gee_run_code(script_id=..., params={...})` y se previsualizan con `gee_preview(script_id=...)`. Un script de los repositorios del
-   usuario (`gee_list_code_editor_scripts`; el usuario dice cuál: `<repo>/<carpeta>/<nombre>`) se vuelve a correr igual, cambiando
+   `script_id`; si no hay, da la ruta de las tools para importarlas. No hay análisis ni fórmulas de índices predefinidos: un script
+   ya escrito se usa con `gee_run_code(script_id=..., params={...})` y se previsualiza con `gee_preview(script_id=...)`. Un script de
+   los repositorios del usuario (`gee_list_code_editor_scripts`; el usuario dice cuál: `<repo>/<carpeta>/<nombre>`) se vuelve a correr igual, cambiando
    solo zona, fechas, nubes o umbrales.
 4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`). En JavaScript, completo con
    `ee` explícito para que el mismo script corra abierto en el Code Editor, e importando las tools del repositorio de tools de
@@ -52,7 +50,7 @@ areas: [teledeteccion, nube]
    usuario lo pide; reporta `fecha_base`, `cobertura_pct` y `composicion_pct`; `cobertura.mediana` solo si la fecha no importa). En
    Python puedes usar los helpers `gee.*`:
    `gee.collection(id, date_start, date_end, max_cloud=...)` (filtra por el AOI, enmascara nubes y agrega las bandas de rol en
-   reflectancia), `gee.index(img, 'ndvi')`, `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Estándar: `var aoi = AOI;` para el
+   reflectancia), `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Estándar: `var aoi = AOI;` para el
    área, lo que cambia entre corridas en el diccionario `PARAMS` (también la resolución de los productos, `PARAMS.scale` en metros, que
    decide el usuario; pásala a la lib con `{scale: PARAMS.scale}`) y el resultado final en la variable `EXPORT` (uno, o
    `{nombre: resultado}`). Encabezado: primera línea `// <qué hace>` y segunda `// tags: <palabras clave>` (así el script se
@@ -68,7 +66,8 @@ areas: [teledeteccion, nube]
    asset tal cual (sin script). Con destino `auto`, si no cabe en la descarga directa sigue por Drive;
    luego `gee_task_status` y `gee_download_export(task_id)` para bajarlo al workspace. El exterior del área y las nubes salen como
    **nodata** (-9999), no como 0.
-7. Para una **tendencia o estacionalidad** basta `gee_timeseries(collection=<id>, index=...)` (tabla fecha-valor, sin imágenes).
+7. Una **tendencia o estacionalidad** (serie de tiempo) también se escribe en el script: el índice por escena y su media en el área
+   (`reduceRegion`), con la tabla fecha-valor en `EXPORT` (o en `print`), sin descargar imágenes.
 8. Comprueba el resultado con `gee_validate_output(path, region=<AOI>)` (raster: recorte, huecos, nodata, CRS; vector: geometrías
    inválidas, elementos fuera del área) y cárgalo en el programa de trabajo del usuario para revisarlo antes de seguir.
 9. Registra colección, periodo, escenas usadas, reductor, escala y el `script_id` (trazabilidad).
@@ -111,7 +110,7 @@ Colección, periodo, número de escenas combinadas, reductor, máscara usada, es
 AtlasGeo: `gee_status`, `gee_catalog(query | collection)`, `gee_search(collection, bbox|region, date_start, date_end,
 max_cloud_cover, cloud_scope)`, `gee_run_code(code | script_id, params, region, export_destination, export_format, export_scale,
 export_crs)` con los helpers `gee.*`, `gee_preview(source | script_id, params, region, bands, vis)`, `gee_export(source, destination,
-format, scale, crs)`, `gee_timeseries(collection, index | band, ...)`, `gee_list_recipes(name)`, `gee_task_status(task_id)`,
+format, scale, crs)`, `gee_task_status(task_id)`,
 `gee_download_export(task_id)` y `gee_validate_output(path, region)`. Casi todas aceptan `bbox` o `region` (ruta de un archivo de
 polígonos) con `region_filter` (texto del polígono, p. ej. el distrito). Un asset propio del usuario se usa igual que una colección
 del catálogo, por su id. Un ráster local no se puede subir a GEE sin un bucket de Cloud Storage; un polígono local sí sirve como región.

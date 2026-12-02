@@ -30,12 +30,10 @@ from atlasgeo_ai.builtin_mcps.gee.engine.op_exports import _download_export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_preview import _preview_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import _run_code_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_search import _search_impl
-from atlasgeo_ai.builtin_mcps.gee.engine.op_timeseries import _timeseries_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_catalog import _catalog_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_export import _export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_validate import _validate_impl
 from atlasgeo_ai.tools import gee_auth, gee_lib, gee_recipes, gee_scripts_repo, gee_tracker
-from atlasgeo_ai.tools.gee_recipes import INDICES
 
 mcp = FastMCP("GEE-Server")
 
@@ -62,8 +60,6 @@ async def gee_status(workspace: str = "") -> dict[str, Any]:
     return {
         **gee_auth.status(),
         "collections": "Cualquier coleccion del catalogo de GEE o asset propio: buscala con gee_catalog.",
-        "indices": sorted(INDICES),
-        "recipes": len(gee_recipes.list_recipes()),
         "script_lang": gee_recipes.script_lang(),  # py | js | both: lenguaje en el que se escribe el codigo
         # tools JavaScript del repositorio de tools de AtlasGeo-AI (mascara por sensor, escenas, cobertura y las que
         # agregue el usuario): como importarlas con require
@@ -79,7 +75,7 @@ async def gee_catalog(query: str = "", collection: str = "", kind: str = "", lim
     """Catalogo publico de Earth Engine (mas de mil colecciones). Con `query` (palabras en INGLES, p. ej.
     'landsat 7 surface reflectance', 'precipitation daily', 'land cover') lista colecciones: id, titulo, tipo y
     fechas. Con `collection` (un id) devuelve su ficha: bandas con longitud de onda, escala y offset, roles
-    espectrales (red, nir, swir... que usan los indices), banda de calidad para la mascara de nubes y la propiedad
+    espectrales (red, nir, swir...), banda de calidad para la mascara de nubes y la propiedad
     de % de nubes; `cloud_mask_summary` dice que se enmascara y con que metodo (qa o cloudscore). `kind`: image |
     image_collection | table. Usala ANTES de escribir codigo para no adivinar ids ni
     bandas. La primera busqueda arma el indice local (cerca de un minuto); luego es inmediata."""
@@ -140,7 +136,7 @@ async def gee_preview(
 ) -> dict[str, Any]:
     """Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadisticas del area (media, min, max, p2, p98)
     de una imagen de GEE, para que el usuario apruebe el resultado antes de exportarlo con gee_export. Que pintar:
-    `source` = id de una imagen (catalogo o asset propio) o `script_id` = receta de fabrica o script del Code Editor
+    `source` = id de una imagen (catalogo o asset propio) o `script_id` = script del Code Editor
     que deja la imagen en `variable` (por defecto EXPORT; si es un diccionario, 'EXPORT.<clave>'; `params` va al
     script). Area obligatoria (`region`/`bbox`).
     `bands`: 1 banda (con paleta si es un indice) o 3 (RGB); sin `bands`, RGB si la imagen tiene red/green/blue y
@@ -150,48 +146,6 @@ async def gee_preview(
         _preview_impl, source, script_id, variable, params, bands, vis, scale, bbox, region, region_filter, workspace,
     )
 
-
-@mcp.tool()
-async def gee_timeseries(
-    bbox: list[float] | None = None,
-    date_start: str = "",
-    date_end: str = "",
-    collection: str = "",
-    index: str = "",
-    band: str = "",
-    max_cloud_cover: float | None = 30.0,
-    mask_clouds: bool = True,
-    scale: float = 0.0,
-    limit: int = 500,
-    region: str = "",
-    region_filter: str = "",
-    orbit_pass: str = "",
-) -> dict[str, Any]:
-    """Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena,
-    calculada en Google. Devuelve una tabla pequeña (fecha, valor): ideal para tendencias de
-    vegetación o agua sin descargar imágenes. Área: `bbox` o `region`/`region_filter` (polígono de
-    un archivo). `collection`: id de cualquier coleccion de GEE o asset tuyo (gee_catalog). `index` (ndvi, ndwi,
-    mndwi, ndmi, nbr, savi, evi) funciona en cualquier coleccion optica: las bandas se eligen por longitud de onda.
-    `band`: una banda de la coleccion (se le aplica la escala del catalogo). Vacíos los dos = NDVI en ópticas.
-    La máscara de nubes usa la banda de calidad de la colección. `scale` en metros (0 = 10x la resolución nativa).
-    Una fila por fecha: si ese día hay varios tiles se promedian (`scenes` = cuántos).
-    `orbit_pass` (radar): ASCENDING | DESCENDING."""
-    return await asyncio.to_thread(
-        _timeseries_impl,
-        bbox,
-        date_start,
-        date_end,
-        collection,
-        index,
-        band,
-        max_cloud_cover,
-        mask_clouds,
-        scale,
-        limit,
-        region,
-        region_filter,
-        orbit_pass,
-    )
 
 
 @mcp.tool()
@@ -244,9 +198,9 @@ async def gee_run_code(
     archivos: EXPORT = {'ndvi': ndvi, 'agua': agua}). REUTILIZAR: ANTES de escribir, find_tool_for_task('<la tarea>') responde
     directo: si ya existe un analisis que la resuelve te da su script_id y como ejecutarlo (usalo tal cual); si no, la
     ruta de las tools para importarlas. No listes los repositorios para buscar; empieza el script con un comentario `// <que hace>`, que es su
-    descripcion en el cerebro, y al terminar pasa su ruta como script_id a log_execution. Las recetas de fabrica (gee_list_recipes) y los
-    scripts de los repositorios del usuario (gee_list_code_editor_scripts) se ejecutan con `script_id` (receta, o
-    <repo>/<carpeta>/<nombre> como lo diga el usuario: 'KriptomGis/Analisis/ndvi') sin reenviar el codigo, con
+    descripcion en el cerebro, y al terminar pasa su ruta como script_id a log_execution. Los scripts de los
+    repositorios del usuario (gee_list_code_editor_scripts) se ejecutan con `script_id`
+    (<repo>/<carpeta>/<nombre> como lo diga el usuario: 'KriptomGis/Analisis/ndvi') sin reenviar el codigo, con
     `params` y `region`/`bbox` nuevos. GUARDAR un script sin correrlo: gee_push_script; mover o borrar:
     gee_move_script / gee_delete_script. CORREGIR un script del Code Editor
     (solo si el PROCESO tiene un error): `script_id` + `code` + edit=true; si corre bien, se sube corregido.
@@ -258,13 +212,13 @@ async def gee_run_code(
     para cualquier coleccion del catalogo):
     `gee.collection(id, date_start, date_end, region=AOI, max_cloud=None, mask_clouds=True, cloud_method='auto')`
     devuelve la coleccion filtrada, sin nubes
-    y con las bandas de rol red/nir/swir... en reflectancia; `gee.index(img, 'ndvi')`,
+    y con las bandas de rol red/nir/swir... en reflectancia;
     `gee.mask_clouds(img, id, method='auto'|'qa'|'cloudscore', threshold=None)` ('qa' = banda de calidad de la
     coleccion, 'cloudscore' = Cloud Score+ en Sentinel-2; si la coleccion no tiene mascara, `warnings` lo avisa),
     `gee.to_reflectance(img, id)`, `gee.add_roles(img, id)` y `gee.card(id)`. Usalos en vez de escribir a mano
     mascaras, escalas o nombres de banda. JS: `Map`, `print`, `Export.*` y `ui` son adaptados (Map/ui no hacen
-    nada). Es la forma de hacer cualquier analisis (compuestos, indices, umbrales, SAR, clases, vectorizado); para
-    una serie de un indice o banda basta gee_timeseries. EXPORTAR: deja el resultado en EXPORT y llena
+    nada). Es la forma de hacer cualquier analisis (compuestos, indices, series de tiempo, umbrales, SAR, clases,
+    vectorizado): AtlasGeo no trae formulas ni analisis predefinidos, se escriben en el script. EXPORTAR: deja el resultado en EXPORT y llena
     `export_destination` (auto | local | drive | gcs | asset) con `export_format` (imagen: tif, cog, tif_zip, npy,
     tfrecord; tabla: geojson, csv, kml, kmz, shp, gpkg, tfrecord), `export_scale` (m; vacio = PARAMS.scale; obligatorio en imagenes),
     `export_crs` ('workspace' = su EPSG), `export_name` (con un diccionario sale un archivo por entrada,
@@ -321,8 +275,8 @@ async def gee_export(
 async def gee_list_assets(parent: str = "", limit: int = 200) -> dict[str, Any]:
     """Lista los assets que el usuario tiene en su proyecto/cuenta de Earth Engine (imagenes, colecciones,
     tablas, carpetas). Sin `parent` recorre sus raices (2 niveles); con `parent` (id de una carpeta o
-    coleccion) lista solo ese nivel. Los marcados `usable` se pasan tal cual: `collection=<id>` en gee_search y
-    gee_timeseries, `source=<id>` en gee_preview y gee_export, o dentro de un script. Solo lee metadatos."""
+    coleccion) lista solo ese nivel. Los marcados `usable` se pasan tal cual: `collection=<id>` en gee_search,
+    `source=<id>` en gee_preview y gee_export, o dentro de un script. Solo lee metadatos."""
     return await asyncio.to_thread(_list_assets_impl, parent, limit)
 
 
@@ -388,22 +342,6 @@ async def gee_delete_asset(asset_id: str) -> dict[str, Any]:
     irreversible: pide confirmacion al usuario con el ID exacto antes de llamarla."""
     return await asyncio.to_thread(_delete_asset_impl, asset_id)
 
-
-@mcp.tool()
-async def gee_list_recipes(name: str = "", query: str = "") -> dict[str, Any]:
-    """Recetas de FABRICA de GEE para reutilizar sin programar (gee_index_composite, gee_rgb_composite,
-    gee_water_mask, gee_annual_series: compuestos de indice o RGB, agua y series anuales para cualquier coleccion
-    optica). `query` filtra por nombre o descripcion. Con `name` devuelve su codigo y sus `params` (nombre, tipo,
-    valor por defecto). Para usarla no reenvies el codigo: gee_run_code(script_id=<name>, params={...}, region=...) o
-    gee_preview(script_id=<name>, ...). No se editan. Los scripts del usuario estan en su Code Editor
-    (gee_list_code_editor_scripts).
-    """
-    if name:
-        try:
-            return gee_recipes.load_recipe(name)
-        except ValueError as exc:
-            return {"error": str(exc)}
-    return {"recipes": gee_recipes.list_recipes(query), "tools_repo": gee_scripts_repo.tools_repo()}
 
 
 @mcp.tool()

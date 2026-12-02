@@ -669,8 +669,8 @@ async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
 
 _GEE_TEMPLATE_HINT = (
     "Los analisis de Earth Engine se ejecutan con sus tools, no con run_generated_script: gee_run_code(script_id, "
-    "params) vuelve a correr un script del Code Editor o una receta de fabrica; si deja la imagen en EXPORT, gee_preview la "
-    "muestra en el mapa y la seccion Exportar de gee_run_code la descarga; gee_timeseries da la serie por fecha"
+    "params) vuelve a correr un script del Code Editor; si deja la imagen en EXPORT, gee_preview la "
+    "muestra en el mapa y la seccion Exportar de gee_run_code la descarga"
 )
 
 

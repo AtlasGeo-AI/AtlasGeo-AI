@@ -92,3 +92,15 @@ def test_rutas_del_visor_solo_dentro_del_workspace(ws):
     antes = sorted(p.name for p in (root / "outputs").iterdir())
     client.post("/api/map/raster", json={"workspace": "ws", "path": "outputs/rgb.tif"})
     assert sorted(p.name for p in (root / "outputs").iterdir()) == antes                  # no escribe nada
+
+
+def test_inspector_lee_el_pixel_del_archivo(ws):
+    """El valor sale del archivo a su resolucion original; fuera del raster o sin dato no inventa nada."""
+    root, client = ws
+    ramp = raster_preview.sample(root / "outputs" / "ndvi.tif", -75.44, -10.405)      # dentro de la rampa sintetica
+    assert ramp["inside"] is True and -1 <= ramp["values"]["b1"] <= 1
+    assert raster_preview.sample(root / "outputs" / "ndvi.tif", -60, -10) == {"inside": False, "values": {}}
+    rgb = client.post("/api/map/inspect", json={"workspace": "ws", "path": "outputs/rgb.tif", "lat": -10.405,
+                                                "lon": -75.44}).json()
+    assert list(rgb["values"]) == ["b1", "b2", "b3"]
+    assert client.post("/api/map/inspect", json={"workspace": "ws", "path": "../x.tif", "lat": 0, "lon": 0}).status_code == 400

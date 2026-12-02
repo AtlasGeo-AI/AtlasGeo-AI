@@ -20,16 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_search, op_timeseries, regions  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, op_search, regions  # noqa: E402
 from atlasgeo_ai.tools import gee_assets  # noqa: E402
 from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-
-
-def test_serie_una_fila_por_fecha():
-    rows = op_timeseries._per_date([("2026-08-14", 0.8), ("2026-08-07", 0.7), ("2026-08-14", 0.6)])
-    assert [r["date"] for r in rows] == ["2026-08-07", "2026-08-14"]
-    assert rows[1] == {"date": "2026-08-14", "value": 0.7, "scenes": 2}
-
 
 def test_workspace_target_usa_el_de_la_sesion_y_nunca_uno_global(tmp_path, monkeypatch):
     root = tmp_path / "Prueba2"

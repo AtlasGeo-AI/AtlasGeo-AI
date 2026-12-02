@@ -1,11 +1,11 @@
 # ==============================================================================
 # SCRIPT_ID: tools_gee_recipes
-# DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: formulas de los indices,
-#   carga de una region poligonal desde un archivo del usuario (GeoJSON/SHP/GPKG/KML, con filtro
-#   por atributo) y las recetas de fabrica. No guarda codigo GEE en local (los scripts del usuario viven en el
-#   repositorio de su Code Editor). Tambien guarda el area activa y el asset de la WebUI.
+# DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: carga de una region poligonal
+#   desde un archivo del usuario (GeoJSON/SHP/GPKG/KML, con filtro por atributo), lectura de PARAMS y EXPORT de
+#   un script y el area activa y el asset de la WebUI. No guarda codigo GEE en local (los scripts del usuario
+#   viven en el repositorio de su Code Editor).
 # INPUTS: {"source": "ruta o GeoJSON de la region", "code": "str (script GEE)"}
-# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "recipes": "recetas de fabrica"}
+# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "params": "parametros de un script"}
 # DEPENDENCIES: [shapely, geopandas (lectura de vectores)]
 # EPSG_TARGET: EPSG:4326
 # ==============================================================================
@@ -23,19 +23,8 @@ from typing import Any
 from atlasgeo_ai.paths import user_home
 
 # ------------------------------------------------------------------------------
-# Indices espectrales y mascara SCL
+# Mascara SCL
 # ------------------------------------------------------------------------------
-
-# indice -> bandas necesarias. FUENTE UNICA de las formulas: `index_image` del servidor (engine/dataset.py) usa estos
-# mismos pares y constantes; no repitas una formula en otro sitio.
-SAVI_L = 0.5                                                # factor de ajuste de suelo
-EVI_G, EVI_C1, EVI_C2, EVI_L = 2.5, 6, 7.5, 1               # coeficientes estandar de EVI
-INDICES: dict[str, tuple[str, ...]] = {
-    "ndvi": ("nir", "red"), "ndwi": ("green", "nir"), "mndwi": ("green", "swir"), "ndmi": ("nir", "swir"),
-    "nbr": ("nir", "swir2"), "savi": ("nir", "red"), "evi": ("nir", "red", "blue"),
-}
-
-
 
 # Clases de la capa SCL (Sentinel-2 L2A) que se enmascaran: sombra, nube media/alta y cirro. UNICA fuente de
 # verdad: la usan el servidor GEE, el codigo generado (JS/Python) y apply_cloud_mask de remote_sensing.
@@ -173,32 +162,10 @@ def slug(text: str) -> str:
 
 
 # ------------------------------------------------------------------------------
-# Codigo GEE reutilizable. AtlasGeo NO guarda codigo GEE en local: lo reutilizable son las RECETAS DE FABRICA
-# (Python, versionadas con AtlasGeo, solo lectura) y los scripts del usuario en el repositorio de su Code Editor
-# (tools/gee_scripts_repo.py). Nunca se guardan resultados. Se ejecutan con gee_run_code(script_id) y `params`.
+# Codigo GEE reutilizable. AtlasGeo NO guarda codigo GEE en local: lo reutilizable son los scripts del usuario en
+# el repositorio de su Code Editor (tools/gee_scripts_repo.py). Nunca se guardan resultados. Se ejecutan con
+# gee_run_code(script_id) y `params`.
 # ------------------------------------------------------------------------------
-
-def factory_dir() -> Path:
-    """Recetas de fabrica (Python, versionadas con AtlasGeo, solo lectura): compuestos, agua, series anuales."""
-    return Path(__file__).resolve().parents[1] / "builtin_mcps" / "gee" / "recipes"
-
-
-def _factory_path(script_id: str) -> Path | None:
-    p = factory_dir() / f"{slug(str(script_id).strip())}.py"
-    return p if p.is_file() else None
-
-
-def is_factory(script_id: str) -> bool:
-    return _factory_path(str(script_id or "")) is not None
-
-
-def load_factory(script_id: str) -> dict[str, Any] | None:
-    """Codigo de una receta de fabrica (None si no lo es)."""
-    p = _factory_path(str(script_id or ""))
-    if p is None:
-        return None
-    return {"name": p.stem, "lang": "py", "code": p.read_text(encoding="utf-8"), "factory": True}
-
 
 _PARAMS_HEAD = re.compile(r"^\s*(#|//)\s*PARAMS:\s?(.*)$")
 _PARAMS_MORE = re.compile(r"^\s*(#|//)\s{2,}(.*)$")
@@ -232,7 +199,7 @@ def _kind(value: Any) -> str:
 
 
 def recipe_params(code: str) -> list[dict[str, Any]]:
-    """Parametros de un script GEE: la cabecera `PARAMS:` (JSON, recetas de fabrica) o, si no la trae, las lecturas
+    """Parametros de un script GEE: la cabecera `PARAMS:` (JSON) o, si no la trae, las lecturas
     de PARAMS en el codigo con su valor por defecto y su tipo. [{name, type, default?, required, description}]."""
     lines = (code or "").splitlines()
     for i, line in enumerate(lines[:80]):
@@ -339,35 +306,6 @@ def set_script_lang(lang: str) -> str:
         raise ValueError("lang debe ser py, js o both")
     gee_auth.update_config(script_lang=v)
     return v
-
-
-def _description(code: str) -> str:
-    from atlasgeo_ai.executor.sandbox import parse_contract_header
-
-    return str(parse_contract_header(code).get("DESCRIPTION") or "")
-
-
-def list_recipes(query: str = "") -> list[dict[str, Any]]:
-    """Recetas de fabrica: [{name, origin, langs, description}]. `query` filtra por nombre o descripcion. Los scripts
-    del usuario viven en su repositorio del Code Editor (gee_list_code_editor_scripts)."""
-    words = [w for w in str(query or "").lower().split() if w]
-    rows = []
-    if factory_dir().is_dir():
-        rows = [{"name": p.stem, "origin": "factory", "langs": ["py"],
-                 "description": _description(p.read_text(encoding="utf-8"))[:200]}
-                for p in sorted(factory_dir().glob("*.py"))]
-    if words:
-        rows = [r for r in rows if all(w in f"{r['name']} {r['description']}".lower() for w in words)]
-    return rows
-
-
-def load_recipe(name: str) -> dict[str, Any]:
-    """Codigo, descripcion y parametros de una receta de fabrica."""
-    factory = load_factory(name)
-    if factory is None:
-        raise ValueError(f"no existe la receta de fabrica '{name}' (gee_list_recipes)")
-    return {"name": factory["name"], "origin": "factory", "lang": "py", "py": factory["code"],
-            "description": _description(factory["code"]), "params": recipe_params(factory["code"])}
 
 
 # ------------------------------------------------------------------------------
