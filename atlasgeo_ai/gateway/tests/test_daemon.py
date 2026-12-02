@@ -123,6 +123,33 @@ def test_run_daemon_loser_fails_fast_without_starting_backends(
     asyncio.run(_run())
 
 
+def test_stop_cierra_las_sesiones_abiertas(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regresion del 2026-12-02: tras `gateway restart` el daemon viejo seguia vivo atendiendo a las ventanas ya
+    conectadas (server.wait_closed() espera a que se cierren), con su codigo viejo. `stop` debe cortarlas y apagarse."""
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path))
+
+    async def _run() -> None:
+        probe = await asyncio.start_server(lambda r, w: None, "127.0.0.1", 0)
+        port = probe.sockets[0].getsockname()[1]
+        probe.close()
+        await probe.wait_closed()
+
+        gw = _FakeGateway()
+        task = asyncio.create_task(daemon.run_daemon(gw, port))
+        deadline = asyncio.get_running_loop().time() + 5
+        while gw.start_backends_calls == 0 and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.02)
+        reader, writer = await daemon._open_session(port)              # una ventana conectada
+
+        assert (await daemon.send_control_command(port, {"cmd": "stop"}))["stopping"] is True
+        await asyncio.wait_for(task, timeout=5)                         # no queda colgado esperando a la ventana
+        assert gw.shutdown_calls == 1
+        assert await asyncio.wait_for(reader.read(), timeout=5) == b""   # la ventana ve el corte
+        writer.close()
+
+    asyncio.run(_run())
+
+
 # ------------------------------------------------------- Exclusividad del bind
 
 

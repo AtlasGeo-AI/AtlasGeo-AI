@@ -23,7 +23,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, inputs, op_search, op_timeseries, regions, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, inputs, op_search, regions, transfer  # noqa: E402
 import time  # noqa: E402
 import urllib.request  # noqa: E402
 from atlasgeo_ai.tools import gee_auth  # noqa: E402
@@ -159,16 +159,6 @@ def _urlopen(payload):
             return out
 
     return lambda url, timeout=0: R()
-
-
-def test_timeseries_ordena_y_resume(monkeypatch):
-    ee, col = _patch_ee(monkeypatch)
-    feats = [{"properties": {"date": "2024-02-01", "value": 0.6}}, {"properties": {"date": "2024-01-01", "value": 0.4}}]
-    ee.FeatureCollection.return_value.filter.return_value.limit.return_value.getInfo.return_value = {"features": feats}
-    res = op_timeseries._timeseries_impl(BBOX, "2024-01-01", "2024-03-01", sf.S2_ID, "ndvi", "", 30, True, 0, 100)
-    assert [r["date"] for r in res["series"]] == ["2024-01-01", "2024-02-01"]
-    assert res["mean"] == 0.5 and res["min"] == 0.4 and res["max"] == 0.6 and res["scale_m"] == 100
-
 
 def test_search_formatea_escenas(monkeypatch):
     ee, col = _patch_ee(monkeypatch, n=2)

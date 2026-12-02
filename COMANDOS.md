@@ -823,17 +823,77 @@ Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasG
 | `atlasgeo gee verify [--project <id>]` | Comprueba la conexión con una operación mínima en los servidores de Google |
 | `atlasgeo gee logout` | Borra el token local (no toca tu cuenta de Google) |
 | `atlasgeo gee install-js` | Instala el cliente JavaScript (`@google/earthengine`) para las recetas en JS; requiere Node |
+| `atlasgeo gee tools` | Sube o actualiza las tools de AtlasGeo-AI en tu repositorio de tools del Code Editor y muestra cómo importarlas con `require` |
+| `atlasgeo gee scripts [ruta]` | Sin ruta, tus repositorios; con `<repo>` o `<repo>/<carpeta>`, sus scripts; con un script, su código |
+| `atlasgeo gee move <origen> <destino> [--overwrite]` | Mueve o renombra un script (`<repo>/<carpeta>/<nombre>`), también a otra carpeta o repositorio |
+| `atlasgeo gee delete <ruta> [--yes]` | Borra un script del Code Editor (queda en el historial git; pide confirmación) |
+| `atlasgeo gee sync [--force]` | Rastrea tus repositorios (y los que sigues) y registra en el cerebro los scripts y tools nuevos o cambiados; corre solo cada 10 min mientras el servidor de GEE está activo |
+| `atlasgeo gee follow [repo] [--write]` | Registra un repositorio que un colega te compartió (`users/<u>/<repo>` o el enlace `accept_repo`) con su modo: lectura, o escritura con `--write` (AtlasGeo puede guardar ahí); sin argumento, lista los registrados. También en *Sistema › Configuración › Earth Engine* |
+| `atlasgeo gee unfollow <repo>` | Lo quita y borra sus referencias del cerebro |
 
 En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, área de interés, assets, editor de scripts y
 exportaciones). La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con
-filtro por nombre). El código que escribe el LLM queda guardado en `~/.atlasgeo/generated_scripts/gee/` y se vuelve a
-ejecutar cambiando solo sus parámetros. Herramientas del LLM: `gee_status`, `gee_catalog` (busca en todo el catálogo de
+filtro por nombre). El código que escribe el LLM no se guarda en local: se sube a tus repositorios del Code Editor,
+donde tú digas (`<repo>/<carpeta>/<nombre>`; la carpeta se crea si no existe), y se vuelve a ejecutar desde ahí
+cambiando solo el área, las fechas, las nubes o los umbrales.
+
+**Repositorios.** En *Sistema › Configuración › Earth Engine* solo se indica tu usuario del Code Editor
+(`users/<usuario>`): con él AtlasGeo lista todos tus repositorios y lo que contienen. Crea una vez en el Code Editor
+(*Scripts › NEW › Repository*) un repositorio llamado **`AtlasGeo-AI`**, solo para las tools: ahí van únicamente tools reutilizables,
+agrupadas en carpetas de primer nivel (`preproceso/nubes`, `escenas/buscar`, `mosaicos/cobertura`; puedes agregar
+grupos o tools tuyas y AtlasGeo las usa). Tus análisis y procesos van en tus demás repositorios, ordenados como
+quieras; AtlasGeo los lista, los ejecuta, los guarda, los mueve y los borra (con confirmación) por su ruta
+`<repo>/<carpeta>/<nombre>`. Los repositorios son de tu cuenta, no de un proyecto: sirven con cualquier proyecto. Cada tool y análisis queda
+referenciado en el cerebro (ruta, descripción —el primer comentario `//` del script—, `PARAMS`, salidas y tools que usa;
+nunca el código), así AtlasGeo encuentra lo que ya existe con una búsqueda en el cerebro sin recorrer tus repositorios.
+Se actualiza al guardar, mover, borrar o listar desde AtlasGeo y, además, solo: mientras el servidor de GEE está
+activo, AtlasGeo revisa tus repositorios cada 10 minutos (un pedido por repositorio, sin gastar tokens) y lee únicamente
+lo nuevo o cambiado, así un script que subiste a mano o que te pasó un colega también se encuentra (`atlasgeo gee sync`
+lo hace en el momento). Descripción y palabras clave: las escribes tú en el encabezado y mandan; si faltan, AtlasGeo
+las deduce del código (sensor por la colección, índices por su nombre, operación por la función: clasificación,
+vectorizado, tendencia…):
+
+```javascript
+// Clasificación supervisada de cobertura con Random Forest
+// tags: clasificacion, cobertura, uso de suelo
+```
+
+Un módulo con `exports.` y sin `EXPORT` se reconoce como tool, esté en el repositorio que esté. Los repositorios que un
+colega te comparte no aparecen solos (Google no permite listarlos): registra una vez su ruta exacta con el modo que
+te dieron (*Sistema › Configuración › Earth Engine* o `atlasgeo gee follow <enlace> [--write]`) y AtlasGeo los rastrea y
+usa como los tuyos (`users/<u>/<repo>:<ruta>`); solo guarda en los de escritura. Estándar de todo script: `var aoi = AOI;` (el área; en el Code Editor
+cámbiala por tu geometría o capa), lo que cambia entre corridas en el diccionario `PARAMS` y el resultado en `EXPORT`
+(uno, o `{nombre: resultado}` para varios archivos), que AtlasGeo exporta a Drive o descarga al workspace.
+La resolución de los productos va en `PARAMS.scale` (metros): la lib lleva las bandas a esa resolución (bilineal si es
+más fina que la nativa, promedio si es más gruesa) y, si no indicas otra al exportar, se exporta a esa misma.
+
+En JavaScript, la máscara de nubes, la búsqueda de escenas y el mosaico no se reescriben en cada script: se importan
+del repositorio de tools (AtlasGeo las sube solas al guardar un script que las usa, o con `atlasgeo gee tools`):
+
+| Módulo | Qué hace |
+|---|---|
+| `preproceso/nubes` | Una función por sensor (`sentinel2`, `landsat89`, `landsat457`): `preparar(img)` quita nubes, sombras y cirros con su banda de calidad, pasa a reflectancia y nombra las bandas `blue`, `green`, `red`, `nir`, `swir`, `swir2`; `preparar_estricto(img)` además quita un margen alrededor de cada nube (60 m en Sentinel-2, 90 m en Landsat) |
+| `escenas/buscar` | `escenas(sensor, aoi, inicio, fin, max_nubes)`: filtra por las nubes de la escena y, si no queda ninguna, por las nubes sobre tu área |
+| `mosaicos/cobertura` | `mosaico(escenas, sensor, aoi)`: imagen de UNA fecha, la escena con menos nubes sobre el área; si no la cubre entera, rellena solo con tiles del mismo día (máscara estricta). Si el hueco que queda es menor al 15 % del área se completa con la escena base sin máscara (queda su nube); si no, queda sin dato. Relleno con fechas anteriores solo si lo pides: `{fechas_anteriores: true, max_dias: 5, inicio: PARAMS.date_start}`. Trae las bandas `calidad` (0 base, 1 mismo día, 2 fecha anterior, 3 nube que se dejó) y `fecha` por píxel, y `cobertura_pct` y `composicion_pct`. `mediana(...)` para un compuesto del periodo |
+
+```javascript
+var nubes = require('users/<usuario>/<repo de tools>:preproceso/nubes');
+var buscar = require('users/<usuario>/<repo de tools>:escenas/buscar');
+var cobertura = require('users/<usuario>/<repo de tools>:mosaicos/cobertura');
+var aoi = AOI;
+var s2 = nubes.sentinel2;
+var escenas = buscar.escenas(s2, aoi, PARAMS.date_start, PARAMS.date_end, PARAMS.cloud_max);
+var img = cobertura.mosaico(escenas, s2, aoi, {scale: PARAMS.scale});      // resolucion de tus productos (m)
+var EXPORT = {ndvi: img.normalizedDifference(['nir', 'red']).rename('ndvi')};
+```
+
+Herramientas del LLM: `gee_status`, `gee_catalog` (busca en todo el catálogo de
 GEE y da la ficha de cada colección), `gee_search`, `gee_run_code` (con los helpers `gee.*`: colección, máscara de
-nubes, índices y exportación), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
-workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…), `gee_timeseries`, `gee_list_recipes`,
+nubes y exportación; los índices y análisis se escriben en el script), `gee_preview` (mapa y estadísticas antes de exportar), `gee_export` (imagen o tabla al
+workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg…),
 `gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
-un GeoTIFF o un vector). Recetas de fábrica (`gee_list_recipes`): `gee_index_composite`, `gee_rgb_composite`,
-`gee_water_mask` y `gee_annual_series`; se ejecutan con `gee_run_code` (`script_id` y `params`; su sección `export_*` baja el resultado) y se previsualizan con `gee_preview`.
+un GeoTIFF o un vector). Un script de tu Code Editor se vuelve a correr con `gee_run_code` (`script_id` y `params`; su
+sección `export_*` baja el resultado) y se previsualiza con `gee_preview`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## ArcGIS Pro: puente en vivo

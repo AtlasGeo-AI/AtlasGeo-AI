@@ -303,7 +303,9 @@ def _cmd_gee(args) -> None:
 
     {"status": gee_cmd.cmd_status, "login": gee_cmd.cmd_login, "project": gee_cmd.cmd_project,
      "verify": gee_cmd.cmd_verify, "logout": gee_cmd.cmd_logout,
-     "install-js": gee_cmd.cmd_install_js}[args.action](args)
+     "install-js": gee_cmd.cmd_install_js, "tools": gee_cmd.cmd_tools, "scripts": gee_cmd.cmd_scripts,
+     "move": gee_cmd.cmd_move, "delete": gee_cmd.cmd_delete, "sync": gee_cmd.cmd_sync, "follow": gee_cmd.cmd_follow,
+     "unfollow": gee_cmd.cmd_unfollow}[args.action](args)
 
 
 def _cmd_supabase(args) -> None:

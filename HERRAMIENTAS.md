@@ -954,31 +954,9 @@ Cuenta y lista las escenas disponibles (fecha y % de nubes) de cualquier colecci
 
 **Devuelve:** `scenes` (lista; cada escena con su `id`), `count`. Enlace a `params` de un script (p. ej. `scene_id`): `${steps.<id>.scenes.0.id}`
 
-### `gee_timeseries`
-
-Serie de tiempo del valor medio de un índice (o banda) dentro del área, escena por escena, calculada en Google, para cualquier colección de GEE (`collection` = id del catálogo o asset propio). Los índices eligen las bandas por longitud de onda.
-
-| Parámetro | Tipo | Obligatorio | Por defecto |
-|---|---|---|---|
-| `bbox` | array de number |  | `null` |
-| `date_start` | string |  | `""` |
-| `date_end` | string |  | `""` |
-| `collection` | string |  | `""` |
-| `index` | string |  | `""` |
-| `band` | string |  | `""` |
-| `max_cloud_cover` | number |  | `30.0` |
-| `mask_clouds` | boolean |  | `true` |
-| `scale` | number |  | `0.0` |
-| `limit` | integer |  | `500` |
-| `region` | string |  | `""` |
-| `region_filter` | string |  | `""` |
-| `orbit_pass` | string |  | `""` |
-
-**Devuelve:** `series` (lista de fecha y valor), `mean`, `min`, `max`, `count`
-
 ### `gee_preview`
 
-Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del área de una imagen de GEE, para aprobar el resultado antes de exportarlo. Qué pintar: `source` (id de una imagen del catálogo o asset propio) o `script_id` (receta de fábrica o script Python guardado de `gee_run_code` que deja la imagen en `variable`). Sin `vis`, se pinta un RGB si la imagen tiene red/green/blue (o la primera banda, con paleta si es un índice) estirado entre los percentiles 2 y 98.
+Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del área de una imagen de GEE, para aprobar el resultado antes de exportarlo. Qué pintar: `source` (id de una imagen del catálogo o asset propio) o `script_id` (script de tu Code Editor que deja la imagen en `variable`: `EXPORT` o `EXPORT.<clave>`). Sin `vis`, se pinta un RGB si la imagen tiene red/green/blue (o la primera banda, con paleta si es un índice) estirado entre los percentiles 2 y 98.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -998,7 +976,7 @@ Vista previa SIN descargar: teselas de mapa (`tile_url`) y estadísticas del ár
 
 ### `gee_run_code`
 
-Ejecuta tu propio proceso de Earth Engine, en Python o JavaScript. El código sale de una sola fuente: escrito en la caja (`code`), un archivo de tu PC (`code_file`, `.py` o `.js`, se lee al ejecutar) o un script guardado o receta de fábrica (`script_id`: `gee_index_composite`, `gee_rgb_composite`, `gee_water_mask`, `gee_annual_series`; `params` cambia fechas, índices o umbrales sin reescribirlo). El script recibe `AOI` (la geometría de `region`) y `PARAMS`.
+Ejecuta tu propio proceso de Earth Engine, en Python o JavaScript. El código sale de una sola fuente: escrito en la caja (`code`), un archivo de tu PC (`code_file`, `.py` o `.js`, se lee al ejecutar) o un script de tu Code Editor (`script_id`: la ruta del script en tus repositorios, `<repo>/<carpeta>/<nombre>`; `params` cambia fechas, nubes o umbrales sin reescribirlo). El script recibe `AOI` (la geometría de `region`; estándar: `var aoi = AOI;`) y `PARAMS`. El código no se guarda en local.
 
 **Exportar el resultado (opcional):** deja el producto final en la variable `EXPORT` (o varios en un diccionario: `EXPORT = {"ndvi": ndvi, "ndwi": ndwi, "rgb": rgb}`, un archivo por entrada llamado como su clave, con `export_name` como prefijo; si una entrada es una tabla y el formato elegido es de imagen, sale en geojson) y llena `export_destination` (`auto`, `local`, `drive`, `gcs`, `asset`). Al terminar se exporta en la misma corrida, sin escribir la exportación en el código y sin calcular dos veces; vale también para JavaScript con destino local. Formatos de imagen: tif, cog, tif_zip, npy, tfrecord; de tabla: geojson, csv, kml, kmz, shp, gpkg (solo local), tfrecord. En imágenes `export_scale` (m) es obligatorio. Vacío = el script exporta por su cuenta (`gee.export`) o no exporta.
 

@@ -29,6 +29,7 @@ DISCOVERY_TOOLS = frozenset({
     "search_geoprocessing_tools", "get_algorithm_details", "search_envi_tasks", "get_envi_task_details",
     "search_arcpy_tools", "list_arcpy_toolboxes", "buscar_en_cerebro", "search_memory", "list_components", "envi_check",
     "search_metashape_api", "get_metashape_api_details", "metashape_check",
+    "gee_list_code_editor_scripts",
 })
 
 DEFAULT_TTL = 900.0   # 15 min (criterio practico: una tarea suele resolverse en esa ventana)
@@ -91,7 +92,7 @@ class CheckFirst:
             return (
                 "[CHECK-FIRST] Paso de consulta (no es un rechazo definitivo). Haz UNA consulta barata y VUELVE A LLAMAR "
                 "gee_run_code de inmediato: find_tool_for_task(query='<la tarea>') o list_generated_scripts(query='gee ...') "
-                "(si ya hay un script gee_run_*, ejecutalo con gee_run_code(script_id=...) sin reescribirlo; para otro AOI/fechas/nubes/umbrales, gee_run_code(script_id=..., params={...}) sin reescribir; edit=true solo para corregir un error del proceso). "
+                "o gee_list_code_editor_scripts (si ya hay un script del Code Editor, ejecutalo con gee_run_code(script_id=...) sin reescribirlo; para otro AOI/fechas/nubes/umbrales, gee_run_code(script_id=..., params={...}); edit=true solo para corregir un error del proceso). "
                 "Si nada lo cubre, gee_run_code ES la herramienta correcta para umbrales (Otsu, dB), SAR, clasificacion, "
                 "vectorizado (reduceToVectors) y areas: NO cambies a QGIS/ENVI por este bloqueo; todo el calculo y el "
                 f"vectorizado se hacen en GEE y se descarga solo el resultado final. (Ventana abierta {int(_ttl() // 60)} min tras consultar.)"

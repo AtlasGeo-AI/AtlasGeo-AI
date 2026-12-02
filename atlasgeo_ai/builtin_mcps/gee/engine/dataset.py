@@ -1,19 +1,16 @@
 """Colecciones de cualquier id de Earth Engine a partir de su ficha del catalogo (gee_catalog): filtro, mascara de
-nubes, reflectancia, bandas por rol espectral e indices. Es la base comun de gee_search, gee_timeseries y de los
-helpers `gee.*` de gee_run_code."""
+nubes, reflectancia y bandas por rol espectral. Es la base comun de gee_search y de los helpers `gee.*` de
+gee_run_code. Los indices y analisis no estan aqui: se escriben en el script."""
 
 from __future__ import annotations
 
-import re
 from types import SimpleNamespace
 from typing import Any
 
-from atlasgeo_ai.tools import gee_catalog, gee_recipes
-from atlasgeo_ai.tools.gee_recipes import INDICES
+from atlasgeo_ai.tools import gee_catalog
 
 ORBIT_PROPERTY = "orbitProperties_pass"
 IMAGE_TYPES = ("image", "image_collection")
-_ID_LITERAL = re.compile(r"['\"]([A-Za-z0-9_\-]+(?:/[A-Za-z0-9_.\-]+)+)['\"]")  # 'COPERNICUS/S2_SR_HARMONIZED'
 
 
 def geometry(ee: Any, geojson: dict[str, Any]) -> Any:
@@ -43,40 +40,6 @@ def check_orbit(card: dict[str, Any], orbit_pass: str) -> str | None:
     if orbit_pass and ORBIT_PROPERTY not in card.get("properties", []):
         return f"orbit_pass no aplica a {card['id']}: la coleccion no tiene la propiedad {ORBIT_PROPERTY}."
     return None
-
-
-def index_image(ee: Any, img: Any, name: str) -> Any:
-    """Indice `name` sobre una imagen con bandas de rol (blue, green, red, nir, swir, swir2) en reflectancia."""
-    b = img.select
-    if name == "savi":
-        return (
-            b("nir").subtract(b("red")).divide(b("nir").add(b("red")).add(gee_recipes.SAVI_L))
-            .multiply(1 + gee_recipes.SAVI_L).rename("savi")
-        )
-    if name == "evi":
-        num = b("nir").subtract(b("red")).multiply(gee_recipes.EVI_G)
-        den = (
-            b("nir").add(b("red").multiply(gee_recipes.EVI_C1))
-            .subtract(b("blue").multiply(gee_recipes.EVI_C2)).add(gee_recipes.EVI_L)
-        )
-        return num.divide(den).rename("evi")
-    if name in INDICES:
-        a, c = INDICES[name]
-        return img.normalizedDifference([a, c]).rename(name)
-    raise ValueError(f"Indice '{name}' no soportado. Disponibles: {', '.join(sorted(INDICES))}.")
-
-
-def index_error(card: dict[str, Any], name: str) -> str | None:
-    if name not in INDICES:
-        return f"Indice '{name}' no soportado. Disponibles: {', '.join(sorted(INDICES))}."
-    missing = [r for r in INDICES[name] if r not in card.get("roles", {})]
-    if missing:
-        return f"{card['id']} no tiene bandas para {missing} (las necesita {name}); bandas: {band_names(card)}."
-    return None
-
-
-def band_names(card: dict[str, Any]) -> list[str]:
-    return [str(b["name"]) for b in card.get("bands", []) if b.get("name")]
 
 
 def cloud_bad(ee: Any, img: Any, rule: dict[str, Any]) -> Any:
@@ -223,7 +186,7 @@ def with_aoi_cloud(ee: Any, card: dict[str, Any], col: Any, geom: Any, max_cloud
     return out
 
 
-HELPER_NAMES = ("card", "collection", "mask_clouds", "add_roles", "to_reflectance", "index", "export", "warnings")
+HELPER_NAMES = ("card", "collection", "mask_clouds", "add_roles", "to_reflectance", "export", "warnings")
 
 
 class GeeHelpers(SimpleNamespace):
@@ -285,49 +248,5 @@ def helpers(ee: Any, aoi: Any, export: Any = None) -> GeeHelpers:
         mask_clouds=masked,
         add_roles=lambda img, collection_id: add_roles(ee, img, card(collection_id)),
         to_reflectance=lambda img, collection_id: to_reflectance(ee, img, card(collection_id)),
-        index=lambda img, name: index_image(ee, img, name),
         export=export,
     )
-
-
-def _js_card(card: dict[str, Any]) -> dict[str, Any]:
-    """Ficha reducida para Node (viaja por variable de entorno: solo lo que usan los helpers)."""
-    rule = card.get("cloud_mask")
-    if rule:
-        rule = {k: v for k, v in rule.items() if k not in ("description", "unreliable")}
-        rule["parts"] = [{k: v for k, v in p.items() if k != "description"} for p in rule.get("parts", [])]
-        rule["classes"] = [{"value": c["value"]} for c in rule.get("classes", [])]
-    return {
-        "id": card["id"],
-        "type": card.get("type"),
-        "roles": card.get("roles", {}),
-        "role_scale": card.get("role_scale", {}),
-        "optical": bool(card.get("optical")),
-        "cloud_mask": rule,
-        "cloud_methods": card.get("cloud_methods", []),
-        "cloud_method_default": card.get("cloud_method_default"),
-        "cloud_score": gee_catalog.CLOUD_SCORE_PLUS if "cloudscore" in card.get("cloud_methods", []) else None,
-        "cloud_property": card.get("cloud_property"),
-        "bands": [
-            {k: b[k] for k in ("name", "scale", "offset") if k in b} for b in card.get("bands", [])
-            if "scale" in b or "offset" in b
-        ],
-    }
-
-
-def run_code_cards(ee: Any, code: str, params: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Fichas reducidas de los ids de coleccion que aparecen como texto en el codigo o en `params`: el JavaScript
-    corre en Node y no puede consultar el catalogo."""
-    found = set(_ID_LITERAL.findall(code or ""))
-    found |= {v for v in (params or {}).values() if isinstance(v, str) and "/" in v}
-    cards = {}
-    for cid in sorted(found):
-        card, _ = resolve_card(ee, cid)
-        if card:
-            cards[cid] = _js_card(card)
-    return cards
-
-
-def index_expressions() -> dict[str, str]:
-    """Expresion de cada indice (la misma sintaxis vale en JS y en Python) para los helpers de Node."""
-    return {name: gee_recipes.index_expr(name) for name in INDICES}

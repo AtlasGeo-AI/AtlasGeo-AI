@@ -208,4 +208,4 @@ def test_ejecutar_plantilla_gee_indica_la_tool_a_usar(env, tmp_path):
     )
     res, _ = _run(_sandbox(tmp_path), {"script_id": "gee_sentinel2_nbr"})
     msg = res["content"][0]["text"]
-    assert res["isError"] and "gee_run_code" in msg and "gee_timeseries" in msg
+    assert res["isError"] and "gee_run_code" in msg

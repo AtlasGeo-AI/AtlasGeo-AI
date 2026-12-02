@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway import workflow_fields
+from atlasgeo_ai.tools.gee_recipes import export_dict_keys
 from atlasgeo_ai.tools.recipe_data import CRS_ARGS
 from atlasgeo_ai.tools.recipes import BAND_FILTER_KEY, BAND_FILTER_TOOLS, CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
@@ -32,24 +33,19 @@ from atlasgeo_ai.tools.workflow_formats import WORKFLOW_EXTS
 
 # Herramientas que ejecutan un algoritmo/tarea/comando de su programa: argumento con su nombre (`id_arg`, en arcpy
 # junto con `group_arg`) y argumento-objeto con sus parametros. El nombre se elige de una lista y debe ser texto fijo.
-# `optional`: el nombre puede quedar vacio (gee_export/gee_preview tambien aceptan `source` en vez de una receta).
 ALGORITHM_ARGS: dict[str, dict[str, Any]] = {
     "run_processing": {"id_arg": "algorithm", "object_arg": "parameter"},
     "run_envi_task": {"id_arg": "task_name", "object_arg": "params"},
     "rustgis_run_tool": {"id_arg": "tool", "object_arg": "params"},
     "rustgis_run_command": {"id_arg": "command", "object_arg": "params"},
     "run_arcpy_tool": {"id_arg": "tool_name", "group_arg": "toolbox", "object_arg": "params"},
-    "gee_preview": {"id_arg": "script_id", "object_arg": "params", "optional": True},
 }
-# Recetas GEE (de fabrica y del usuario): se listan y se describen con la misma tool del servidor GEE.
-_GEE_RECIPE_TOOLS = ("gee_preview",)
 # tool de la receta -> (tool que describe los parametros de su algoritmo, argumento con el nombre)
 DESCRIBERS = {
     "run_processing": ("get_algorithm_details", "alg_id"),
     "run_envi_task": ("get_envi_task_details", "task_name"),
     "rustgis_run_tool": ("rustgis_describe_tool", "tool"),
     "rustgis_run_command": ("rustgis_search_commands", "query"),
-    **{tool: ("gee_list_recipes", "name") for tool in _GEE_RECIPE_TOOLS},
 }
 # tool de la receta -> (tool que busca sus algoritmos, argumento de la busqueda)
 SEARCHERS = {
@@ -58,7 +54,6 @@ SEARCHERS = {
     "rustgis_run_tool": ("rustgis_search_tools", "query"),
     "rustgis_run_command": ("rustgis_search_commands", "query"),
     "run_arcpy_tool": ("search_arcpy_tools", "query"),
-    **{tool: ("gee_list_recipes", "query") for tool in _GEE_RECIPE_TOOLS},
 }
 # Listas de objetos cuyo esquema no dice sus campos (`list[dict]`): campos de cada elemento para el editor.
 LIST_ITEMS: dict[str, dict[str, list[str]]] = {
@@ -74,7 +69,7 @@ _QGIS_OUTPUTS = {"sink", "vectordestination", "rasterdestination", "filedestinat
 
 
 # Campos de GEE que se eligen de una lista: fija (`enum`) o buscada en el catalogo publico (`lookup`, ver lookup()).
-LOOKUP_COLLECTION, LOOKUP_SOURCE, LOOKUP_BAND, LOOKUP_RECIPE = "gee_collection", "gee_source", "gee_band", "gee_recipe"
+LOOKUP_COLLECTION, LOOKUP_SOURCE, LOOKUP_BAND = "gee_collection", "gee_source", "gee_band"
 LOOKUP_STAC, LOOKUP_STAC_ASSET = "stac_collection", "stac_asset"
 LOOKUP_POSTGIS_CONN, LOOKUP_POSTGIS_TABLE = "postgis_conn", "postgis_table"
 LOOKUP_ASPRS, LOOKUP_LIDAR_MODEL = "asprs_class", "lidar_model"
@@ -97,7 +92,6 @@ def _gee_field_hints() -> dict[str, dict[str, dict[str, Any]]]:
     from atlasgeo_ai.builtin_mcps.gee.engine import exporter
     from atlasgeo_ai.builtin_mcps.gee.engine.op_search import CLOUD_SCOPES
     from atlasgeo_ai.builtin_mcps.gee.engine.settings import ORBIT_PASSES
-    from atlasgeo_ai.tools.gee_recipes import INDICES
 
     orbit = {"enum": list(ORBIT_PASSES)}
     collection = {"lookup": LOOKUP_COLLECTION}
@@ -105,12 +99,9 @@ def _gee_field_hints() -> dict[str, dict[str, dict[str, Any]]]:
     formats = {"enum": sorted(set(exporter.IMAGE_FORMATS) | set(exporter.TABLE_FORMATS))}
     return {
         "gee_search": {"collection": collection, "cloud_scope": {"enum": list(CLOUD_SCOPES)}, "orbit_pass": orbit},
-        "gee_timeseries": {"collection": collection, "band": {"lookup": LOOKUP_BAND}, "index": {"enum": sorted(INDICES)},
-                           "orbit_pass": orbit},
         "gee_export": {"source": {"lookup": LOOKUP_SOURCE}, "destination": destinations, "format": formats},
         "gee_preview": {"source": {"lookup": LOOKUP_SOURCE}},
-        "gee_run_code": {"script_id": {"lookup": LOOKUP_RECIPE}, "export_destination": destinations,
-                         "export_format": formats},
+        "gee_run_code": {"export_destination": destinations, "export_format": formats},
     }
 
 
@@ -121,70 +112,27 @@ def _whole_words(query: str, entry: dict[str, Any]) -> int:
     return sum(1 for w in str(query or "").lower().split() if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text))
 
 
-_EXPORT_DICT = re.compile(r"(?:\bvar\s+|\blet\s+|\bconst\s+|^\s*)EXPORT\s*=\s*\{", re.M)
-_KEY = re.compile(r"""\s*(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))\s*:""")
-_OPEN, _CLOSE = "{[(", "}])"
+def _stored_gee_code(script_id: str) -> str:
+    """Codigo de un script del Code Editor (`<repo>/<carpeta>/<nombre>`)."""
+    from atlasgeo_ai.tools import gee_exports, gee_scripts_repo
 
-
-def export_dict_keys(code: str) -> list[str]:
-    """Claves del diccionario que el script deja en EXPORT (`EXPORT = {ndvi: ..., 'agua': ...}`, JS o Python): solo
-    las del primer nivel. Vacio si EXPORT es un solo resultado o no se puede leer sin ejecutar el codigo."""
-    match = None
-    for match in _EXPORT_DICT.finditer(code or ""):
-        pass                                             # la ultima asignacion es la que vale al terminar
-    if not match:
-        return []
-    keys: list[str] = []
-    depth, i, expect_key, quote = 1, match.end(), True, ""
-    while i < len(code) and depth:
-        ch = code[i]
-        if quote:
-            if ch == "\\":
-                i += 1
-            elif ch == quote:
-                quote = ""
-        elif ch == "#" or code.startswith("//", i):            # comentario de linea (Python / JS)
-            end = code.find("\n", i)
-            i = len(code) if end < 0 else end
-            continue
-        elif code.startswith("/*", i):
-            end = code.find("*/", i + 2)
-            i = len(code) if end < 0 else end + 2
-            continue
-        elif ch in "\"'`":
-            if depth == 1 and expect_key:
-                hit = _KEY.match(code, i)
-                if hit:
-                    keys.append(next(g for g in hit.groups() if g))
-                    i, expect_key = hit.end(), False
-                    continue
-            quote = ch
-        elif ch in _OPEN:
-            depth += 1
-        elif ch in _CLOSE:
-            depth -= 1
-        elif ch == "," and depth == 1:
-            expect_key = True
-        elif depth == 1 and expect_key and not ch.isspace():
-            hit = _KEY.match(code, i)
-            if hit:
-                keys.append(next(g for g in hit.groups() if g))
-                i, expect_key = hit.end(), False
-                continue
-            expect_key = False
-        i += 1
-    return list(dict.fromkeys(keys))
+    ee, err = gee_exports.init_ee()
+    if err:
+        raise ValueError(err)
+    repo, rel = gee_scripts_repo.resolve_ref(ee, script_id)
+    code = gee_scripts_repo.read_file(ee, repo, rel)
+    if code is None:
+        raise ValueError(f"no existe {rel} en {repo}")
+    return code
 
 
 def export_keys(code: str = "", code_file: str = "", script_id: str = "") -> dict[str, Any]:
     """Nombres de los archivos que exportara una caja de codigo (las claves de su EXPORT), para enlazar cada uno."""
-    from atlasgeo_ai.tools import gee_recipes
-
     try:
         if code_file.strip():
             code = Path(code_file.strip()).read_text(encoding="utf-8")
         elif script_id.strip():
-            code = gee_recipes.load_saved_code(script_id.strip())["code"]
+            code = _stored_gee_code(script_id.strip())
     except (OSError, ValueError, KeyError) as exc:
         return {"keys": [], "message": f"No se pudo leer el codigo: {exc}"}
     return {"keys": export_dict_keys(code)}
@@ -218,7 +166,7 @@ def _workflow_by_file(path: str) -> dict[str, Any]:
 def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
     """Opciones de un campo con buscador: colecciones o imagenes/tablas del catalogo de GEE, o las bandas de una
     coleccion. Usa el catalogo publico local (sin sesion de Google). {items: [{id, title, description, group}]}."""
-    from atlasgeo_ai.tools import gee_catalog, gee_recipes, stac_collections
+    from atlasgeo_ai.tools import gee_catalog, stac_collections
 
     if kind == LOOKUP_STAC:
         return stac_collections.lookup(query)
@@ -282,10 +230,6 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
         names = [n for n in sorted(postgis.registered_conns()) if all(w in n.lower() for w in words)]
         return {"items": [{"id": n, "title": n, "description": "", "group": ""} for n in names[:LOOKUP_LIMIT]],
                 **({} if names else {"message": "No hay conexiones PostGIS registradas (WebUI > Bases de datos)."})}
-    if kind == LOOKUP_RECIPE:                    # scripts guardados en AtlasGeo y recetas de fabrica
-        return {"items": [{"id": r["name"], "title": r["name"], "description": r.get("description") or "",
-                           "group": "Receta de fabrica" if r["origin"] == "factory" else "Mi script"}
-                          for r in gee_recipes.list_recipes(query)[:LOOKUP_LIMIT]]}
     if kind == LOOKUP_BAND:
         card = gee_catalog.get_card(collection) if str(collection or "").strip() else None
         if card is None:
@@ -508,19 +452,6 @@ def normalize_details(tool: str, payload: dict[str, Any], ident: str = "") -> li
     elif tool == "rustgis_run_command":
         command = next((c for c in payload.get("commands") or [] if c.get("id") == ident), None)
         out = _command_params(ident, (command or {}).get("params") or "")
-    elif tool in _GEE_RECIPE_TOOLS:
-        for p in payload.get("params") or []:
-            kind = str(p.get("type") or "string")
-            item = {"name": p.get("name"), "type": kind if kind in ("string", "number", "integer", "boolean") else "string",
-                    "required": bool(p.get("required")), "description": str(p.get("description") or ""),
-                    "output": False, "input": False, "crs": False}
-            if p.get("default") is not None:
-                item["default"] = p["default"]
-            if isinstance(p.get("choices"), list):
-                item["choices"] = p["choices"]
-            if p.get("name") == "collection":            # el id de GEE se busca en el catalogo, no se recuerda
-                item["lookup"] = LOOKUP_COLLECTION
-            out.append(item)
     elif tool == "rustgis_run_tool":
         for p in payload.get("params") or []:
             kind = p.get("kind")
@@ -576,8 +507,6 @@ def normalize_search(tool: str, payload: Any) -> list[dict[str, Any]]:
                                         or item.get("description") or "")[:200]}
             if item.get("toolbox"):
                 entry["group"] = str(item["toolbox"])
-            elif tool in _GEE_RECIPE_TOOLS and item.get("origin"):
-                entry["group"] = "Recetas de fabrica" if item["origin"] == "factory" else "Mis scripts"
         out.append(entry)
     return out
 

@@ -88,7 +88,6 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "download_outputs": _t("odm", "output_dir", "files", "files_extracted", "task_id"),
     # Google Earth Engine
     "gee_search": _t("gee", "scenes.0.id", "scenes", "count"),
-    "gee_timeseries": _t("gee", "series", "mean", "min", "max", "count"),
     "gee_preview": _t("gee", "tile_url", "stats", "bounds", "vis"),
     "gee_export": _t("gee", "output_path", "task_id", "asset_id", "output_dir", "files", "status", "destination"),
     "gee_run_code": _t("gee", "export.output_path", "export.task_id", "export.asset_id", "export.files", "result", "stdout",

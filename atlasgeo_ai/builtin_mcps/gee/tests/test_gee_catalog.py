@@ -140,7 +140,7 @@ def test_asset_propio_tiene_ficha_minima():
     ee = MagicMock()
     ee.data.getAsset.return_value = {"type": "IMAGE", "bands": [{"id": "b1"}, {"id": "b2"}]}
     card, err = dataset.resolve_card(ee, "users/ana/mi_imagen")
-    assert err is None and card["type"] == "image" and dataset.band_names(card) == ["b1", "b2"] and not card["roles"]
+    assert err is None and card["type"] == "image" and [b["name"] for b in card["bands"]] == ["b1", "b2"] and not card["roles"]
 
 
 def test_tabla_se_rechaza_en_tools_de_imagen():
@@ -149,14 +149,6 @@ def test_tabla_se_rechaza_en_tools_de_imagen():
         assert "imagenes" in dataset.resolve_card(None, "X/TABLA")[1]
     finally:
         del sf.STACS["X/TABLA"]
-
-
-def test_indices_validan_bandas_de_la_coleccion():
-    assert dataset.index_error(_card(sf.L9_ID), "evi") is None
-    assert dataset.index_error(_card(sf.L9_ID), "ndvi") is None
-    assert "nir" in dataset.index_error(_card(sf.S1_ID), "ndvi")
-    assert "no soportado" in dataset.index_error(_card(sf.S2_ID), "foo")
-
 
 def test_orbita_solo_en_colecciones_que_la_tienen():
     assert dataset.check_orbit(_card(sf.S1_ID), "ASCENDING") is None
@@ -180,52 +172,14 @@ def test_helpers_python_y_fichas_para_js():
         gee.card("NO/EXISTE")
     gee.collection(sf.S2_ID, "2024-01-01", "2024-02-01", max_cloud=20)
     ee.ImageCollection.return_value.filterBounds.assert_called_once_with("AOI")
-    code = "var c = ee.ImageCollection('LANDSAT/LC09/C02/T1_L2'); var x = PARAMS.col;"
-    cards = dataset.run_code_cards(ee, code, {"col": sf.S2_ID, "n": 3})
-    assert set(cards) == {sf.L9_ID, sf.S2_ID}
-    assert "description" not in cards[sf.L9_ID]["cloud_mask"]["parts"][0]     # ficha reducida para el entorno
-    assert dataset.index_expressions()["ndvi"].startswith("img.normalizedDifference")
 
 
-def test_runner_js_expone_gee():
-    assert "'PARAMS', 'gee', body" in gee_runner._JS_RUNNER and "GEE_CARDS_JSON" in gee_runner._JS_RUNNER
+def test_runner_js_importa_modulos_y_no_expone_gee():
+    assert "'PARAMS', 'require', body" in gee_runner._JS_RUNNER and "GEE_MODULES_JSON" in gee_runner._JS_RUNNER
+    assert "GEE_CARDS_JSON" not in gee_runner._JS_RUNNER
 
 
 def test_nombre_desconocido_en_gee_orienta_hacia_ee():
     gee = dataset.helpers(MagicMock(), None)
     with pytest.raises(AttributeError, match="usa ee.Image"):
         gee.Image("x")
-
-
-def test_formula_de_indices_es_unica_entre_python_y_js():
-    """La expresion que usa el JavaScript (index_expr) y el calculo en Python (index_image) dan el mismo numero."""
-    import numpy as np
-
-    from atlasgeo_ai.tools import gee_recipes
-
-    class Img:
-        def __init__(self, bands, cur=None):
-            self.bands, self.cur = bands, cur
-
-        def select(self, n):
-            return Img(self.bands, self.bands[n])
-
-        def _o(self, o):
-            return o.cur if isinstance(o, Img) else o
-
-        def subtract(self, o): return Img(self.bands, self.cur - self._o(o))
-        def add(self, o): return Img(self.bands, self.cur + self._o(o))
-        def multiply(self, o): return Img(self.bands, self.cur * self._o(o))
-        def divide(self, o): return Img(self.bands, self.cur / self._o(o))
-        def rename(self, n): return self
-
-        def normalizedDifference(self, pair):
-            a, b = self.bands[pair[0]], self.bands[pair[1]]
-            return Img(self.bands, (a - b) / (a + b))
-
-    bands = {k: np.array([0.31, 0.12, 0.45]) + i / 20 for i, k in enumerate(("nir", "red", "green", "blue", "swir", "swir2"))}
-    for name in gee_recipes.INDICES:
-        js = eval(gee_recipes.index_expr(name), {"img": Img(bands)})          # noqa: S307 - expresion propia del modulo
-        assert np.allclose(js.cur, dataset.index_image(None, Img(bands), name).cur), name
-    with pytest.raises(ValueError):
-        gee_recipes.index_expr("nada")

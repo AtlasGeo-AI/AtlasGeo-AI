@@ -201,7 +201,7 @@ _PSX = {"title": "Proyecto (.psx)", "description": "Se toma de la caja de Metash
 _PHOTO_OPTS = {"crs_epsg": {"suggest": WORKSPACE_EPSG, "title": "Sistema de coordenadas (EPSG)"},
                "geoide": METASHAPE_GEOIDS, "altura_fotos": METASHAPE_PHOTO_HEIGHT}
 # Earth Engine: `region` ya recibe el poligono del usuario; el bbox extra solo confunde.
-GEE_REGION_TOOLS = ("gee_search", "gee_timeseries", "gee_preview", "gee_run_code", "gee_export", "gee_validate_output")
+GEE_REGION_TOOLS = ("gee_search", "gee_preview", "gee_run_code", "gee_export", "gee_validate_output")
 _GEE_REGION = {"bbox": {"ui": UI_HIDDEN},
                "region_filter": {"title": "Polígono a usar (si el archivo tiene varios)",
                                  "description": "Texto del polígono, p. ej. el nombre del distrito."}}

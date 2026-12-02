@@ -4,7 +4,8 @@
 #   JavaScript del Code Editor via Node + @google/earthengine). El calculo ocurre en los servidores
 #   de Google: aqui solo se arma el grafo y se piden resultados. Python corre en el proceso del
 #   servidor GEE (ee ya inicializado) con inspeccion AST, imports de lista blanca y timeout.
-#   JS corre en un subproceso Node con un adaptador de Map/print/Export/ui y un token de acceso.
+#   JS corre en un subproceso Node con un adaptador de Map/print/Export/ui, require de modulos del
+#   repositorio del Code Editor (atlasgeo/lib) y un token de acceso.
 # INPUTS: {"code": "str", "lang": "py|js", "aoi_geojson": "dict|None", "output_dir": "str"}
 # OUTPUTS: {"dict": "stdout, valor de `result`, task_ids, archivos escritos o error"}
 # DEPENDENCIES: [earthengine-api, node (solo JS), @google/earthengine (solo JS)]
@@ -220,127 +221,8 @@ const token = process.env.GEE_ACCESS_TOKEN || '';
 const aoiJson = process.env.GEE_AOI_JSON || '';
 const outDir = process.env.GEE_OUTPUT_DIR || '';
 const PARAMS = JSON.parse(process.env.GEE_PARAMS_JSON || '{}');
-const CARDS = JSON.parse(process.env.GEE_CARDS_JSON || '{}');
-const INDEX_EXPR = JSON.parse(process.env.GEE_INDEX_EXPR_JSON || '{}');
-const EXPORT_CFG = JSON.parse(process.env.GEE_EXPORT_JSON || '{}');
-const logs = []; const pending = []; const taskIds = []; const warnings = []; let failed = null;
-
-// gee.*: mismas operaciones que el helper de Python, a partir de la ficha del catalogo que manda AtlasGeo.
-function card(id) {
-  const c = CARDS[id];
-  if (!c) throw new Error("No tengo la ficha de '" + id + "': escribe el id de la coleccion como texto en el codigo o pasalo en PARAMS.");
-  return c;
-}
-function cloudBad(img, rule) {
-  const qa = img.select(rule.band); let bad = ee.Image.constant(0);
-  if (rule.kind === 'classes') { rule.classes.forEach((c) => { bad = bad.or(qa.eq(c.value)); }); return bad; }
-  rule.parts.forEach((p) => {
-    const field = qa.rightShift(p.first_bit).bitwiseAnd((1 << p.bit_count) - 1);
-    p.bad.forEach((v) => { bad = bad.or(field.eq(v)); });
-  });
-  return bad;
-}
-function scaleBands(img, names, gains, offsets, renamed) {
-  if (!names.length) return img;
-  const scaled = img.select(names).multiply(ee.Image.constant(gains)).add(ee.Image.constant(offsets)).rename(renamed);
-  return img.addBands(scaled, null, true);
-}
-const CLOUD_METHODS = ['auto', 'qa', 'cloudscore'];
-function cloudMethod(c, method) {
-  const m = String(method || 'auto').toLowerCase();
-  if (!CLOUD_METHODS.includes(m)) throw new Error('method debe ser uno de ' + CLOUD_METHODS.join(', '));
-  if (m === 'auto') return c.cloud_method_default || null;
-  if (!c.cloud_methods.includes(m)) throw new Error("El metodo '" + m + "' no esta disponible para " + c.id + '; disponibles: ' + (c.cloud_methods.join(', ') || 'ninguno'));
-  return m;
-}
-function maskWith(img, c, method, threshold) {
-  const m = cloudMethod(c, method);
-  if (m === 'qa') return img.updateMask(cloudBad(img, c.cloud_mask).not());
-  if (m === 'cloudscore') {
-    const cs = c.cloud_score; const limit = threshold == null ? cs.clear_threshold : threshold;
-    return img.updateMask(img.linkCollection(ee.ImageCollection(cs.collection), [cs.band]).select(cs.band).gte(limit));
-  }
-  const msg = c.id + ' no tiene banda de calidad de nubes: la imagen se uso SIN enmascarar.';
-  if (c.optical && !warnings.includes(msg)) warnings.push(msg);
-  return img;
-}
-function exportTo(obj, name, o) {
-  o = o || {};
-  const dest = String(o.destination || 'drive').toLowerCase();
-  if (dest === 'auto' || dest === 'local') throw new Error('En JavaScript no hay descarga directa al workspace: usa destination drive, gcs o asset (o escribe el script en Python).');
-  if (!['drive', 'gcs', 'asset'].includes(dest)) throw new Error('destination debe ser drive, gcs o asset.');
-  if (!name) throw new Error('Indica el nombre de la exportacion.');
-  let kind = null;
-  if (obj instanceof ee.Image) kind = 'image';
-  else if (obj instanceof ee.FeatureCollection) kind = 'table';
-  else if (obj instanceof ee.Feature) { kind = 'table'; obj = ee.FeatureCollection([obj]); }
-  else if (obj instanceof ee.Geometry) { kind = 'table'; obj = ee.FeatureCollection([ee.Feature(obj)]); }
-  else throw new Error('Exporta un ee.Image, ee.FeatureCollection, ee.Feature o ee.Geometry (una coleccion de imagenes, reducela antes).');
-  const cfg = { description: name };
-  if (kind === 'image') {
-    const region = o.region || AOI_GEOM;
-    if (!region) throw new Error('Falta la region: pasa {region: ...} o define el AOI de la sesion.');
-    if (!(o.scale > 0)) throw new Error('Indica {scale: <metros>}.');
-    const crs = o.crs === 'workspace' ? EXPORT_CFG.workspace_crs : (o.crs || 'EPSG:4326');
-    if (!crs) throw new Error("crs 'workspace' necesita el AOI de la sesion.");
-    Object.assign(cfg, { region: region, scale: o.scale, crs: crs, maxPixels: EXPORT_CFG.max_pixels });
-  }
-  if (dest === 'asset') {
-    const raw = o.asset_id || name;
-    cfg.assetId = /^(projects|users)\//.test(raw) ? raw : 'projects/' + EXPORT_CFG.project + '/assets/' + raw;
-    if (kind === 'image') { cfg.image = obj; return ExportShim.image.toAsset(cfg); }
-    cfg.collection = obj; return ExportShim.table.toAsset(cfg);
-  }
-  const fmt = String(o.format || EXPORT_CFG.default_format[kind]).toLowerCase();
-  const table = EXPORT_CFG[kind][fmt];
-  if (!table || !table[dest]) throw new Error("Formato '" + fmt + "' no disponible hacia " + dest + ' para ' + kind + '. Validos: ' + Object.keys(EXPORT_CFG[kind]).join(', '));
-  cfg.fileNamePrefix = name; cfg.fileFormat = table[dest];
-  if (dest === 'drive') cfg.folder = o.drive_folder || EXPORT_CFG.folder;
-  else { if (!o.bucket) throw new Error('Indica {bucket: ...} para Cloud Storage.'); cfg.bucket = o.bucket; }
-  const group = kind === 'image' ? ExportShim.image : ExportShim.table;
-  if (kind === 'image') {
-    cfg.image = obj.toFloat().unmask(EXPORT_CFG.nodata, false);
-    if (fmt !== 'tfrecord') cfg.formatOptions = Object.assign({ noData: EXPORT_CFG.nodata }, fmt === 'cog' ? { cloudOptimized: true } : {});
-  } else cfg.collection = obj;
-  return dest === 'drive' ? group.toDrive(cfg) : group.toCloudStorage(cfg);
-}
-const geeHelpers = {
-  card: card,
-  export: exportTo,
-  mask_clouds: (img, id, method, threshold) => maskWith(img, card(id), method, threshold),
-  add_roles: (img, id) => {
-    const c = card(id); const roles = Object.keys(c.roles); const real = roles.map((r) => c.roles[r]);
-    return scaleBands(img, real, real.map((b) => c.role_scale[b][0]), real.map((b) => c.role_scale[b][1]), roles);
-  },
-  to_reflectance: (img, id) => {
-    const b = card(id).bands; const names = b.map((x) => x.name);
-    return scaleBands(img, names, b.map((x) => x.scale ?? 1), b.map((x) => x.offset ?? 0), names);
-  },
-  index: (img, name) => {
-    const expr = INDEX_EXPR[name];
-    if (!expr) throw new Error("Indice '" + name + "' no soportado. Disponibles: " + Object.keys(INDEX_EXPR).join(', '));
-    return (new Function('img', 'return ' + expr))(img);
-  },
-  collection: (id, o) => {
-    o = o || {}; const c = card(id); const region = o.region || AOI_GEOM;
-    let col = c.type === 'image' ? ee.ImageCollection([ee.Image(id)]) : ee.ImageCollection(id);
-    if (c.type !== 'image') {
-      if (region) col = col.filterBounds(region);
-      if (o.date_start && o.date_end) col = col.filterDate(o.date_start, o.date_end);
-      if (o.max_cloud != null && c.cloud_property && !o.scene_ids) col = col.filter(ee.Filter.lt(c.cloud_property, o.max_cloud));
-      if (o.scene_ids) col = col.filter(ee.Filter.inList('system:index', o.scene_ids));
-    }
-    const masked = o.mask_clouds !== false;
-    if (masked) cloudMethod(c, o.cloud_method);
-    return col.map((im) => geeHelpers.add_roles(masked ? maskWith(ee.Image(im), c, o.cloud_method, o.clear_threshold) : ee.Image(im), id));
-  },
-};
-// `gee` solo tiene los helpers: un nombre desconocido (p. ej. gee.Image, confusion con `ee`) explica cual usar.
-const gee = new Proxy(geeHelpers, { get: (t, p) => {
-  if (p in t || typeof p === 'symbol') return t[p];
-  throw new Error('gee.' + String(p) + ' no existe: `gee` solo tiene ' + Object.keys(t).join(', ') + '. Para la API de Earth Engine usa ee.' + String(p) + '.');
-} });
-let AOI_GEOM = null;
+const MODULES = JSON.parse(process.env.GEE_MODULES_JSON || '{}');
+const logs = []; const pending = []; const taskIds = []; let failed = null;
 
 function fmt(v) {
   if (v && typeof v.evaluate === 'function') {
@@ -355,7 +237,31 @@ const print = (...a) => { logs.push(a.map(fmt).join(' ')); };
 
 const noop = () => stub;
 const stub = new Proxy(function () {}, { get: (t, p) => (p === 'then' ? undefined : stub), apply: () => stub });
-const MapShim = new Proxy({}, { get: (t, p) => (p === 'getCenter' ? () => ee.Geometry.Point([0, 0]) : noop) });
+// Map.addLayer no dibuja nada, pero guarda la simbologia de cada capa: la vista previa de un resultado de EXPORT
+// la usa para verse igual que en el Code Editor.
+const layers = [];
+const VIS_KEYS = ['bands', 'min', 'max', 'palette', 'gamma'];
+function plainVis(vis) {
+  const out = {};
+  VIS_KEYS.forEach((k) => {
+    const v = vis && vis[k];
+    if (typeof v === 'number' || typeof v === 'string') out[k] = v;
+    else if (Array.isArray(v) && v.every((x) => typeof x === 'number' || typeof x === 'string')) out[k] = v;
+  });
+  return out;
+}
+const MapShim = new Proxy({}, { get: (t, p) => {
+  if (p === 'getCenter') return () => ee.Geometry.Point([0, 0]);
+  if (p === 'addLayer') return (obj, vis, name) => { layers.push({ obj: obj, vis: plainVis(vis), name: String(name || '') }); return stub; };
+  return noop;
+} });
+// Simbologia de un resultado: la capa que pinta ese mismo objeto o, si no, la que se llama como su clave de EXPORT.
+function visFor(value, key) {
+  const same = layers.filter((l) => l.obj === value);
+  const named = layers.filter((l) => key && l.name.toLowerCase() === key.toLowerCase());
+  const hit = (same.length ? same : named).slice(-1)[0];
+  return hit && Object.keys(hit.vis).length ? hit.vis : null;
+}
 
 function wrapExport(group) {
   return new Proxy({}, { get: (t, kind) => (cfg) => {
@@ -369,9 +275,22 @@ function wrapExport(group) {
 }
 const ExportShim = { image: wrapExport('image'), table: wrapExport('table'), map: wrapExport('map'), video: wrapExport('video') };
 
+// require('users/<u>/<repo>:<ruta>') como en el Code Editor: AtlasGeo manda el codigo de cada modulo que usa el script
+// (atlasgeo/lib desde AtlasGeo, los demas desde el repositorio). Cada modulo se evalua una vez y comparte `ee`.
+const loaded = {};
+function requireModule(path) {
+  if (Object.prototype.hasOwnProperty.call(loaded, path)) return loaded[path];
+  if (!Object.prototype.hasOwnProperty.call(MODULES, path)) throw new Error("No encuentro el modulo '" + path + "'.");
+  const exports = {}; loaded[path] = exports;
+  new Function('ee', 'exports', 'require', 'Map', 'print', 'Export', 'ui', 'Chart', MODULES[path])(
+    ee, exports, requireModule, MapShim, print, ExportShim, stub, stub);
+  return exports;
+}
+
 // EXPORT del script (si AtlasGeo debe exportarlo): viaja como el grafo serializado de Earth Engine, no como pixeles.
 // Un objeto plano {nombre: resultado} exporta cada entrada como su propio archivo.
 let exportObject = null;
+const exportVis = {};
 function packExport(value) {
   if (value === undefined || value === null) return null;
   if (Object.getPrototypeOf(value) === Object.prototype) {
@@ -389,23 +308,24 @@ function packOne(value, key) {
   else if (value instanceof ee.Feature) { kind = 'table'; value = ee.FeatureCollection([value]); }
   else if (value instanceof ee.Geometry) { kind = 'table'; value = ee.FeatureCollection([ee.Feature(value)]); }
   else throw new Error(where + ' debe ser un ee.Image, ee.FeatureCollection, ee.Feature o ee.Geometry.');
+  const vis = kind === 'image' ? visFor(value, key) : null;
+  if (vis) exportVis[key] = vis;
   return { kind: kind, json: ee.Serializer.toJSON(value) };
 }
 
 function run() {
   let AOI = null;
   if (aoiJson) { AOI = ee.Geometry(JSON.parse(aoiJson), null, false); }
-  AOI_GEOM = AOI;
   const body = code + "\n;return (typeof EXPORT !== 'undefined') ? EXPORT : undefined;";
-  const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', 'gee', body);
-  const value = fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS, gee);
+  const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', 'require', body);
+  const value = fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS, requireModule);
   if (process.env.GEE_CAPTURE_EXPORT === '1') exportObject = packExport(value);
 }
 
 function finish() {
   Promise.allSettled(pending).then(() => {
-    process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, warnings: warnings, error: failed,
-                                          export_object: exportObject }));
+    process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, error: failed,
+                                          export_object: exportObject, export_vis: exportVis }));
     process.exit(failed ? 1 : 0);
   });
 }
@@ -430,14 +350,13 @@ def run_js(
     aoi_geojson: dict[str, Any] | None = None,
     output_dir: str = "",
     params: dict[str, Any] | None = None,
-    cards: dict[str, Any] | None = None,
-    index_exprs: dict[str, str] | None = None,
-    export_config: dict[str, Any] | None = None,
+    modules: dict[str, str] | None = None,
     capture_export: bool = False,
 ) -> dict[str, Any]:
-    """Ejecuta JS del Code Editor con Node + @google/earthengine (calculo en Google). `cards` e `index_exprs`
-    alimentan el objeto `gee` (fichas de las colecciones del codigo y expresiones de los indices).
-    `capture_export`: devuelve en `export_object` lo que el script dejo en EXPORT, serializado ({kind, json})."""
+    """Ejecuta JS del Code Editor con Node + @google/earthengine (calculo en Google). `modules`: codigo de cada modulo
+    que el script importa con require('users/<u>/<repo>:<ruta>') ({ruta: codigo}).
+    `capture_export`: devuelve en `export_object` lo que el script dejo en EXPORT, serializado ({kind, json}), y en
+    `export_vis` la simbologia de su Map.addLayer ({clave de EXPORT ('' si es uno solo): {min, max, palette...}})."""
     ok, msg = node_ready()
     if not ok:
         return {"error": msg}
@@ -452,9 +371,7 @@ def run_js(
             "GEE_AOI_JSON": json.dumps(aoi_geojson) if aoi_geojson else "",
             "GEE_OUTPUT_DIR": output_dir,
             "GEE_PARAMS_JSON": json.dumps(params or {}),
-            "GEE_CARDS_JSON": json.dumps(cards or {}),
-            "GEE_INDEX_EXPR_JSON": json.dumps(index_exprs or {}),
-            "GEE_EXPORT_JSON": json.dumps(export_config or {}),
+            "GEE_MODULES_JSON": json.dumps(modules or {}),
             "GEE_CAPTURE_EXPORT": "1" if capture_export else "",
             "NODE_PATH": str(node_dir() / "node_modules"),
         }
@@ -479,9 +396,8 @@ def run_js(
         data["error"] = (proc.stderr or "node fallo sin mensaje")[-2000:]
     if not data.get("error"):
         data.pop("error", None)
-    if not data.get("warnings"):
-        data.pop("warnings", None)
-    if not data.get("export_object"):
-        data.pop("export_object", None)
+    for key in ("export_object", "export_vis"):
+        if not data.get(key):
+            data.pop(key, None)
     data["stdout"] = str(data.get("stdout", ""))[-MAX_OUTPUT_CHARS:]
     return data

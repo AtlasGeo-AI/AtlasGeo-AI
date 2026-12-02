@@ -151,6 +151,7 @@ class VaultManager:
         duration_seconds: float | None = None,
         tags: list[str] | None = None,
         memory_note: str | None = None,
+        script_id: str | None = None,      # sin grafo no hay nodo de script al que enlazar (lo usa el cerebro)
     ) -> str:
         """Escribe una nota de ejecución en AtlasGeo AI/Logs/ y la indexa.
 

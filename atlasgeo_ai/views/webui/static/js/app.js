@@ -1124,10 +1124,11 @@ function initDropzone(dz) {
 
 /* ----------------------- Google Earth Engine (procesar en la nube) --------- */
 let _geeTimer = null;
+let _geePreviewTimer = null;                          // sondeo de las vistas previas del LLM
 let _geeAoi = null;                                   // selector de area (static/js/aoi_picker.js)
-let _geeScriptsTimer = null;
 // Estado del editor GEE: vive fuera de la vista para que al ir a Inicio y volver no se recargue ni se pierda nada.
-const _geeEd = { tab: 'js', buf: { js: '', py: '' }, name: '', dirty: false, lastTop: '', started: false };
+let _geeRunningTimer = null;
+const _geeEd = { tab: 'js', buf: { js: '', py: '' }, name: '', dirty: false, started: false, lastRun: '' };
 let _geeExportsTimer = null;
 function loadWorkflowEditor() {                       // modulo autonomo; carga Drawflow al abrir el Editor
   if (window.AtlasWfe) return Promise.resolve();
@@ -1140,15 +1141,19 @@ function loadWorkflowEditor() {                       // modulo autonomo; carga 
   });
 }
 
-function loadAoiPicker() {                            // modulo autonomo; carga Leaflet + leaflet-draw al abrir la vista GEE
-  if (window.AtlasAoi) return Promise.resolve();
+function loadModule(src, global) {                    // modulo autonomo de static/js: se carga una vez, al usarlo
+  if (window[global]) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = '/static/js/aoi_picker.js';
+    s.src = src;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('No se pudo cargar el selector de área'));
+    s.onerror = () => reject(new Error('No se pudo cargar ' + src));
     document.head.appendChild(s);
   });
+}
+
+function loadAoiPicker() {                            // carga Leaflet + leaflet-draw al abrir la vista GEE
+  return loadModule('/static/js/aoi_picker.js', 'AtlasAoi');
 }
 
 /* ----------------------------- Supabase: migrar -------------------------- */
@@ -1875,22 +1880,58 @@ async function initGee() {
   if (!hasMap) {                                      // vista Configuración: no hay mapa ni editor; solo el repositorio
     const rs = q('#gee-repo-status');
     if (rs && q('#gee-repo')) {
-      const note = r => { rs.textContent = r ? 'Repositorio: ' + r : 'Aún no hay repositorio configurado.'; };
-      api('/api/gee/scripts-repo').then(d => { q('#gee-repo').value = d.repo || ''; note(d.repo); }).catch(() => {});
+      const note = d => {
+        if (!d.user) { rs.textContent = 'Aún no configuraste tu usuario del Code Editor.'; return; }
+        const repos = d.repos ? ` · ${d.repos.length} repositorio(s): ${d.repos.join(', ')}` : '';
+        rs.textContent = `Repositorio de tools: ${d.repo}${repos}${d.note ? ' · ' + d.note : ''}`;
+      };
+      api('/api/gee/scripts-repo').then(d => { q('#gee-repo').value = d.user || ''; note(d); }).catch(() => {});
       q('#gee-repo-save').addEventListener('click', async () => {
-        const { ok, d } = await post('/api/gee/scripts-repo', { repo: q('#gee-repo').value });
-        toast(ok ? 'Repositorio guardado' : (d.error || 'No válido'), !ok);
-        if (ok) { q('#gee-repo').value = d.repo; note(d.repo); }
+        const btn = q('#gee-repo-save'), label = btn.textContent;
+        btn.disabled = true; btn.textContent = 'Consultando tus repositorios…';
+        const { ok, d } = await post('/api/gee/scripts-repo', { user: q('#gee-repo').value });
+        btn.disabled = false; btn.textContent = label;
+        toast(ok ? 'Usuario guardado' : (d.error || 'No válido'), !ok);
+        if (ok) { q('#gee-repo').value = d.user; note(d); }
       });
+    }
+    const shared = q('#gee-shared-list');
+    if (shared) {                                     // repositorios que otros te compartieron (con su modo)
+      const paintShared = async () => {
+        let d;
+        try { d = await api('/api/gee/shared-repos'); } catch (e) { shared.textContent = e.message; return; }
+        const repos = d.repos || [];
+        shared.innerHTML = repos.length
+          ? repos.map(r => `<div style="display:flex;gap:8px;align-items:center;margin-top:4px"><code>${esc(r.repo)}</code>` +
+              `<span>${r.write ? 'escritura' : 'lectura'}</span>` +
+              `<button class="btn ghost" data-shared-rm="${esc(r.repo)}">Quitar</button></div>`).join('')
+          : 'Aún no registraste repositorios compartidos.';
+        shared.querySelectorAll('[data-shared-rm]').forEach(b => b.addEventListener('click', async () => {
+          const { ok, d: res } = await post('/api/gee/shared-repos/remove', { repo: b.dataset.sharedRm });
+          toast(ok ? 'Quitado ' + b.dataset.sharedRm : (res.error || 'No se pudo quitar'), !ok);
+          paintShared();
+        }));
+      };
+      q('#gee-shared-add').addEventListener('click', async () => {
+        const btn = q('#gee-shared-add'), label = btn.textContent;
+        btn.disabled = true; btn.textContent = 'Comprobando acceso…';
+        const { ok, d } = await post('/api/gee/shared-repos', { repo: q('#gee-shared-repo').value,
+                                                               write: q('#gee-shared-mode').value === 'write' });
+        btn.disabled = false; btn.textContent = label;
+        toast(ok ? `Registrado ${d.followed} (${d.write ? 'escritura' : 'lectura'}); scripts leídos: ${(d.tracked || {}).read || 0}`
+                 : (d.error || 'No se pudo registrar'), !ok);
+        if (ok) { q('#gee-shared-repo').value = ''; paintShared(); }
+      });
+      paintShared();
     }
     return;
   }
 
   /* ---------------- área de interés (mapa + archivo) + asset ---------------- */
-  let haveAoi = false;
+  let haveAoi = false, aoiName = '';
   const paintAoi = aoi => {
     const info = q('#gee-region-info');
-    haveAoi = !!aoi; paintActive();
+    haveAoi = !!aoi; aoiName = aoi ? (aoi.name || (aoi.kind === 'drawn' ? 'dibujada' : 'archivo')) : ''; paintActive();
     if (!aoi) { info.textContent = 'Aún no hay área activa.'; return; }
     const label = aoi.kind === 'drawn' ? 'Área dibujada' : 'Archivo ' + esc(aoi.name || '');
     const b = aoi.bbox || [];
@@ -1924,6 +1965,9 @@ async function initGee() {
     if (_geeAoi && d.geometry) _geeAoi.setReference(d.geometry);
   };
   let wsFirst = true;
+  const KEEP = { ws: 'gee-map-ws', db: 'gee-map-db' };          // elecciones del mapa: duran la sesion del navegador
+  const kept = key => { try { return JSON.parse(sessionStorage.getItem(key)); } catch (e) { return null; } };
+  const keep = (key, val) => sessionStorage.setItem(key, JSON.stringify(val));
   let wsFiles = [];
   let localShow = 10;
   const paintLocal = () => {
@@ -1962,15 +2006,11 @@ async function initGee() {
     const { ok, d } = await post('/api/gee/aoi/file', { path: f.abs_path, workspace: wsNow() || f.workspace });
     if (ok) { useFile(d, f.abs_path); toast('Área activa: ' + d.name); } else toast(d.error || 'No se pudo leer el archivo', true);
   };
-  let wsRegistered = 0;
+  let wsRegistered = 0, wsActive = [];
   const applyWsGate = () => {                         // sin workspace elegido no se puede dibujar
     const has = !!q('#gee-ws-target').value;
+    q('#gee-mp-sum').textContent = has ? q('#gee-ws-target').value : 'Elige workspace';
     if (_geeAoi) _geeAoi.setEnabled(has);
-    const h = q('#gee-draw-hint');
-    h.classList.toggle('hidden', has);
-    if (!has) {
-      h.innerHTML = '<b>Elige un workspace (*)</b> para poder dibujar y dejar un asset activo.';
-    }
   };
   const loadWorkspaceFiles = async () => {
     try {
@@ -1978,6 +2018,7 @@ async function initGee() {
       const hint = q('#gee-ws-hint');
       const files = d.files || [];
       wsRegistered = d.registered || 0;
+      wsActive = d.workspaces || [];
       wsFiles = files.map(f => ({ ...f, name: f.path.replace(/\\/g, '/').split('/').pop() })); localShow = PAGE_N;
       const lw = q('#gee-local-ws'), lwKeep = lw.value;       // combo: un workspace activo o todos
       lw.innerHTML = '<option value="">Todos los workspaces</option>' +
@@ -1993,10 +2034,11 @@ async function initGee() {
       }
       const tgt = q('#gee-ws-target');
       const keep = tgt.value;
-      tgt.innerHTML = '<option value="">— elige un workspace —</option>' +
+      tgt.innerHTML = '<option value="">Ninguno</option>' +
         (d.workspaces || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-      if (wsFirst) {                                   // por defecto: el de la última área o el workspace activo
-        if ((d.workspaces || []).includes(d.active)) tgt.value = d.active;
+      if (wsFirst) {                                   // empieza en Ninguno salvo que ya se eligiera uno en esta sesion
+        const chosen = kept(KEEP.ws);
+        tgt.value = (d.workspaces || []).includes(chosen) ? chosen : '';
         wsFirst = false;
         applyWsGate();
         await loadCtx();
@@ -2006,6 +2048,7 @@ async function initGee() {
     } catch (e) { /* noop */ }
   };
   q('#gee-ws-target').addEventListener('change', async () => {
+    keep(KEEP.ws, q('#gee-ws-target').value);
     applyWsGate();
     if (_geeAoi) _geeAoi.clear();
     await loadCtx();                                  // cada workspace muestra SU area y SU asset
@@ -2028,21 +2071,20 @@ async function initGee() {
     } catch (e) { /* sin contexto previo */ }
   }
 
-  /* ---------------- código (editable; se guarda, no se ejecuta en AtlasGeo) ---------------- */
+  /* ---------------- código (editable; Run lo corre en Google y lo muestra en el visor) ---------------- */
   const editor = q('#gee-code-pre');
+  let codeView = null;                                // colores y numeros de linea (static/js/code_editor.js)
   let dirty = _geeEd.dirty;                           // el usuario tocó el editor: no lo pisamos con código nuevo del LLM
   const setDirty = v => { dirty = v; _geeEd.dirty = v; };
   const syncBuf = () => { codeBuf[codeTab] = editor.value; _geeEd.tab = codeTab; _geeEd.name = q('#gee-script-name').value; };
   q('#gee-script-name').value = _geeEd.name;
   const paintCode = () => {
     _geeEd.tab = codeTab;
+    if (codeView) codeView.setLang(codeTab);
     editor.value = codeBuf[codeTab] || '';
     root.querySelectorAll('[data-gee-tab]').forEach(b => {
       b.style.outline = b.dataset.geeTab === codeTab ? '2px solid var(--accent,#58a6ff)' : 'none';
     });
-    q('#gee-code-hint').textContent = codeTab === 'js'
-      ? 'JavaScript del Code Editor: pégalo en code.earthengine.google.com y pulsa Run.'
-      : 'Python: requiere earthengine-api y ee.Initialize(project=...) en tu entorno.';
   };
   const openScript = s => {
     syncBuf();
@@ -2051,6 +2093,10 @@ async function initGee() {
     q('#gee-script-name').value = s.name;
     _geeEd.name = s.name; setDirty(false); paintCode();
   };
+  try {
+    await loadModule('/static/js/code_editor.js', 'AtlasCode');
+    codeView = AtlasCode.attach(editor, { lang: codeTab, onSave: () => saveScript() });
+  } catch (e) { /* sin colores: el textarea sigue funcionando */ }
   editor.addEventListener('input', () => { syncBuf(); setDirty(true); });
   q('#gee-script-name').addEventListener('input', syncBuf);
   root.querySelectorAll('[data-gee-tab]').forEach(b => b.addEventListener('click', async () => {
@@ -2063,73 +2109,40 @@ async function initGee() {
     try { await navigator.clipboard.writeText(editor.value); toast('Código copiado'); }
     catch (e) { toast('No se pudo copiar: selecciónalo manualmente', true); }
   });
-  q('#gee-script-save').addEventListener('click', async () => {
-    const name = q('#gee-script-name').value.trim();
-    if (!name) { toast('Ponle un nombre al script', true); return; }
-    const { ok, d } = await post('/api/gee/scripts', { name, lang: codeTab, code: editor.value });
-    toast(ok ? 'Script guardado en tu perfil' : (d.error || 'No se pudo guardar'), !ok);
-    if (ok) { syncBuf(); setDirty(false); loadScripts(false); }
-  });
   q('#gee-script-clear').addEventListener('click', () => {
     codeBuf.js = ''; codeBuf.py = ''; q('#gee-script-name').value = ''; setDirty(false);
     paintCode(); syncBuf();
   });
-  /* ---------------- scripts guardados (incluye el código que escribe el LLM) ---------------- */
-  let scrShow = 10;
-  const loadScripts = async autoOpen => {
-    const box = q('#gee-scripts');
-    if (!box) return;
+  // código que el LLM está ejecutando ahora (temporal): se muestra si el editor no tiene cambios tuyos
+  const showRunning = async () => {
     let d = {};
-    try { d = await api('/api/gee/scripts'); } catch (e) { box.textContent = e.message; return; }
-    const rows = d.scripts || [];
-    if (!rows.length) { box.innerHTML = '<div class="empty">Aún no hay scripts guardados.</div>'; return; }
-    const vis = rows.slice(0, scrShow);
-    box.innerHTML = vis.map(r => `<div class="gee-item" data-s-load="${esc(r.lang)}/${esc(r.name)}" title="${esc(r.name)} · ${esc((r.updated || '').replace('T', ' '))}">` +
-      `<span class="ic" style="font-size:10px;font-weight:700">${r.lang === 'py' ? 'PY' : 'JS'}</span><span class="nm">${esc(r.name)}</span>` +
-      `<button class="x" data-s-del="${esc(r.lang)}/${esc(r.name)}" title="Eliminar de tu perfil">✕</button></div>`).join('') +
-      moreBtn(vis.length, rows.length) + `<p class="sub" style="margin:6px 0 0">${vis.length} de ${rows.length}</p>`;
-    const open = async key => openScript(await api('/api/gee/scripts/' + key.split('/').map(encodeURIComponent).join('/')));
-    box.querySelectorAll('[data-s-load]').forEach(el => el.addEventListener('click', async () => {
-      try { await open(el.dataset.sLoad); selectItem(el); }
-      catch (e) { toast(e.message, true); }
-    }));
-    box.querySelectorAll('[data-s-del]').forEach(b => b.addEventListener('click', async ev => {
-      ev.stopPropagation();
-      if (!window.confirm('¿Eliminar el script ' + b.dataset.sDel + ' de tu perfil?')) return;
-      try {
-        await api('/api/gee/scripts/' + b.dataset.sDel.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE' });
-        loadScripts(false);
-      } catch (e) { toast(e.message, true); }
-    }));
-    const more = box.querySelector('[data-more]');
-    if (more) more.addEventListener('click', () => { scrShow += 10; loadScripts(false); });
-    // código nuevo (p. ej. el que acaba de escribir el LLM): se muestra si el editor no tiene cambios tuyos
-    const top = rows[0], key = top.lang + '/' + top.name + '@' + top.updated;
-    const changed = key !== _geeEd.lastTop;
-    _geeEd.lastTop = key;
-    if ((autoOpen || changed) && (!dirty || !editor.value.trim())) {
-      try { await open(top.lang + '/' + top.name); } catch (e) { /* noop */ }
-    }
+    try { d = await api('/api/gee/running'); } catch (e) { return; }
+    const top = (d.running || [])[0];
+    if (!top || top.name === _geeEd.lastRun || (dirty && editor.value.trim())) return;
+    _geeEd.lastRun = top.name;
+    openScript(top);
   };
-  q('#gee-scripts-refresh').addEventListener('click', () => loadScripts(true));
+  clearInterval(_geeRunningTimer);
+  _geeRunningTimer = setInterval(() => {
+    if (!q('#gee-code-pre')) { clearInterval(_geeRunningTimer); return; }
+    showRunning();
+  }, 3000);
   if (!_geeEd.started) {                               // primera vez: la pestaña refleja el lenguaje que ya tiene el LLM
     api('/api/gee/prefs').then(d => {
       if (d.script_lang === 'py' || d.script_lang === 'js') { codeTab = d.script_lang; paintCode(); }
     }).catch(() => {});
   }
-  clearInterval(_geeScriptsTimer);
-  _geeScriptsTimer = setInterval(() => {              // el LLM puede escribir código mientras miras esta vista
-    if (!q('#gee-scripts')) { clearInterval(_geeScriptsTimer); return; }
-    loadScripts(false);
-  }, 3000);
 
   /* ---------------- assets del usuario en Earth Engine (solo lectura) ---------------- */
   const ICON = { TABLE: '▱', IMAGE: '▦', IMAGE_COLLECTION: '▤', FOLDER: '▸' };
   let shownAsset = '';
   const paintActive = () => {
-    const cur = q('#gee-asset').value.trim();
-    q('#gee-asset-active').textContent = cur ? cur.split('/').pop() : 'ninguno';
-    q('#gee-asset-active').title = cur;
+    const cur = q('#gee-asset').value.trim();              // lo que recibe el LLM: el area y el asset del workspace
+    const parts = [aoiName && ['Área', aoiName], cur && ['Asset', cur.split('/').pop()]].filter(Boolean);
+    q('#gee-asset-active').innerHTML = parts.length
+      ? parts.map(([k, v]) => `<span class="gee-act-row"><span class="sub">${k}:</span> ${esc(v)}</span>`).join('')
+      : 'ninguno';
+    q('#gee-asset-active').title = [aoiName && 'Área: ' + aoiName, cur && 'Asset: ' + cur].filter(Boolean).join(' · ');
     q('#gee-asset-unuse').classList.toggle('hidden', !cur && !shownAsset && !haveAoi);
   };
   const selectItem = el => {
@@ -2200,6 +2213,229 @@ async function initGee() {
     else toast(d.error || 'Asset no válido', true);
     paintActive();
   };
+  // Panel flotante del mapa: botones que despliegan su tarjeta (una a la vez) para no tapar el mapa.
+  const mpCards = { '#gee-mp-toggle': '#gee-mp-box', '#gee-db-open': '#gee-db-pop' };
+  const mpShow = card => Object.entries(mpCards).forEach(([btn, box]) => {
+    const on = box === card && q(box).classList.contains('hidden');
+    q(box).classList.toggle('hidden', !on);
+    q(btn).classList.toggle('on', on);
+  });
+  q('#gee-mp-toggle').addEventListener('click', () => mpShow('#gee-mp-box'));
+
+  // Capas del visor: vectores y rasters de los workspaces y capas de las bases registradas. Solo se ven (en memoria
+  // del navegador); un poligono pasa a ser el AREA ACTIVA del workspace (la que recibe el LLM) solo si se pide.
+  const useArea = async (geometry, label) => {
+    const ws = wsNow();
+    if (!ws) { toast('Elige primero un workspace (⚙) para guardar el área', true); mpShow('#gee-mp-box'); return; }
+    const { ok, d } = await post('/api/gee/aoi', { geometry, workspace: ws, name: label });
+    if (!ok) { toast(d.error || 'No se pudo usar como área', true); return; }
+    _geeAoi.setReference(geometry);
+    q('#gee-aoi-name').value = label;
+    paintAoi({ kind: 'drawn', name: label, bbox: d.bbox, area_km2: d.area_km2, features: d.features, path: d.path });
+    loadWorkspaceFiles();
+    toast(`«${label}» es ahora el área activa de ${d.workspace} (${d.area_km2} km²)`);
+  };
+  const renderRaster = async (source, sym) => {
+    const { ok, d } = await post('/api/map/raster', { ...source, ...sym });
+    if (!ok) { toast(d.error || 'No se pudo dibujar el raster', true); return null; }
+    return d;
+  };
+  let mapLayers = null;
+  try {
+    await loadModule('/static/js/map_layers.js', 'AtlasLayers');
+    if (_geeAoi) mapLayers = AtlasLayers.create(_geeAoi.map, q('#gee-layers'), { onAoi: useArea, renderRaster });
+  } catch (e) { toast(e.message, true); }
+
+  // Vistas previas del LLM (gee_preview): aparecen solas como capas del workspace elegido. Quitar una la borra
+  // del workspace; las que ya se vieron en esta pagina no se vuelven a agregar.
+  const PREVIEW_POLL_MS = 5000;
+  const PREVIEW_KEY = 'gee|';                          // clave de una vista previa en el panel de capas: gee|<id>
+  const previewsSeen = new Set();
+  const syncPreviews = async () => {
+    const ws = wsNow();
+    if (!mapLayers || !ws) return;
+    let d;
+    try { d = await api('/api/gee/previews?workspace=' + encodeURIComponent(ws)); } catch (e) { return; }
+    const live = new Set((d.previews || []).map(p => p.id));
+    previewsSeen.forEach(id => {                       // reemplazada por otra corrida, quitada o caducada
+      if (!live.has(id)) { previewsSeen.delete(id); mapLayers.remove(PREVIEW_KEY + id); }
+    });
+    const fresh = (d.previews || []).filter(p => !previewsSeen.has(p.id)).reverse();   // la mas nueva queda arriba
+    fresh.forEach((p, i) => {
+      previewsSeen.add(p.id);
+      mapLayers.addTiles(PREVIEW_KEY + p.id, p.name, p.tile_url, p.bounds, p.vis, {
+        fit: i === fresh.length - 1,
+        nativeScale: p.native_scale_m,
+        onRemove: () => fetch(`/api/gee/previews?workspace=${encodeURIComponent(ws)}&id=${encodeURIComponent(p.id)}`,
+                              { method: 'DELETE' }),
+      });
+    });
+    if (fresh.length) toast(fresh.length === 1 ? `Vista previa en el mapa: ${fresh[0].name}` : `${fresh.length} vistas previas en el mapa`);
+  };
+  clearInterval(_geePreviewTimer);
+  _geePreviewTimer = setInterval(() => {
+    if (!q('#gee-map')) { clearInterval(_geePreviewTimer); return; }   // se salio de la vista
+    syncPreviews();
+  }, PREVIEW_POLL_MS);
+  syncPreviews();
+  q('#gee-ws-target').addEventListener('change', syncPreviews);   // las vistas previas son de cada workspace
+
+  // Inspector: con ⓘ activo, un clic en el mapa muestra el valor de cada capa visible en ese punto: las vistas
+  // previas se consultan a Google (a la resolucion del producto), los rasters se leen del archivo y los vectores dan
+  // sus atributos. Nada se descarga.
+  let inspecting = false;
+  const fmtValue = v => {                              // enteros exactos (clases, fechas); decimales a 6 cifras
+    if (v == null) return 'sin dato';
+    if (typeof v !== 'number') return esc(String(v));
+    return Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(6)));
+  };
+  const valueRows = values => {                       // una linea si el punto no tiene dato en ninguna banda
+    const rows = Object.entries(values || {});
+    return rows.some(([, v]) => v != null) ? rows.map(([b, v]) => `<b>${esc(b)}</b>: ${fmtValue(v)}`).join('<br>')
+      : '<span class="sub">sin dato</span>';
+  };
+  const inspectAt = async e => {
+    const { lat, lng } = e.latlng;
+    const hits = mapLayers.takeHits(), targets = mapLayers.inspectables();
+    const box = document.createElement('div');
+    box.className = 'ml-inspector';
+    box.innerHTML = `<span class="sub">${lat.toFixed(5)}, ${lng.toFixed(5)}</span>` +
+      (targets.length ? '<div class="ml-pending sub">Consultando…</div>' : '') +
+      (targets.length || hits.length ? '' : '<div class="sub">No hay capas visibles en este punto.</div>');
+    hits.forEach(h => {
+      const s = document.createElement('div');
+      s.innerHTML = `<b>${esc(h.name)}</b><br>`;
+      s.append(h.node());
+      box.append(s);
+    });
+    const popup = L.popup({ maxWidth: 320 }).setLatLng(e.latlng).setContent(box).openOn(_geeAoi.map);
+    if (!targets.length) return;
+    const tiles = targets.filter(t => t.kind === 'tiles'), rasters = targets.filter(t => t.kind === 'raster');
+    const [gee, ...read] = await Promise.all([
+      tiles.length ? post('/api/gee/inspect', { workspace: wsNow(), lat, lon: lng,
+                                                ids: tiles.map(t => t.key.slice(PREVIEW_KEY.length)) }) : null,
+      ...rasters.map(t => post('/api/map/inspect', { ...t.source, lat, lon: lng })),
+    ]);
+    const fromFile = Object.fromEntries(rasters.map((t, i) => [t.key, read[i]]));
+    const section = t => {
+      if (t.kind === 'tiles') {
+        const id = t.key.slice(PREVIEW_KEY.length);
+        if (!gee.ok) return `✗ ${esc(gee.d.error || 'Earth Engine no respondio')}`;
+        const missing = (gee.d.missing || {})[id];
+        return missing ? `<span class="sub">${esc(missing)}</span>` : valueRows((gee.d.values || {})[id]);
+      }
+      const r = fromFile[t.key];
+      if (!r.ok) return `✗ ${esc(r.d.error || 'no se pudo leer')}`;
+      return r.d.inside ? valueRows(r.d.values) : '<span class="sub">fuera del raster</span>';
+    };
+    const pending = box.querySelector('.ml-pending');
+    if (pending) pending.outerHTML = targets.map(t => `<div><b>${esc(t.name)}</b><br>${section(t)}</div>`).join('');
+    popup.update();                                    // crecio con los valores: se reubica para que entre en el mapa
+  };
+  q('#gee-inspect').addEventListener('click', e => {
+    inspecting = !inspecting;
+    e.currentTarget.classList.toggle('on', inspecting);
+    if (_geeAoi) _geeAoi.map.getContainer().classList.toggle('ml-inspect', inspecting);
+  });
+  if (_geeAoi) _geeAoi.map.on('click', e => { if (inspecting && mapLayers) inspectAt(e); });
+
+  // Ventana "+ Capa": origen (un workspace o una base registrada) -> capa. Recuerda la ultima eleccion.
+  const ORIGIN = { ws: 'ws', spatial_db: 'spatial_db', postgis: 'postgis' };
+  const ITEM = { vector: 'v', raster: 'r', table: 't' };
+  const splitVal = v => { const i = v.indexOf('|'); return [v.slice(0, i), v.slice(i + 1)]; };
+  const pickedItem = () => {
+    const [kind, rest] = splitVal(q('#gee-db-table').value || '|');
+    return { kind, rest };
+  };
+  const dbNote = () => {
+    const { kind } = pickedItem(), origin = splitVal(q('#gee-db-src').value || '|')[0];
+    q('#gee-db-where-box').classList.toggle('hidden', kind === ITEM.raster);
+    q('#gee-db-note').textContent = kind === ITEM.raster
+      ? 'Se ve una imagen reducida al tamaño de la pantalla; la simbología se ajusta con 🎨.'
+      : origin === ORIGIN.ws ? 'Se trae el archivo completo (máx. 5000 entidades).'
+        : 'Sin filtro se trae lo visible en el mapa (máx. 5000).';
+  };
+  const dbTables = async () => {
+    const [origin, name] = splitVal(q('#gee-db-src').value || '|'), sel = q('#gee-db-table');
+    sel.innerHTML = '<option value="">Cargando…</option>';
+    try {
+      if (origin === ORIGIN.ws) {
+        const d = await api('/api/map/workspace-layers?workspace=' + encodeURIComponent(name));
+        const group = (label, rows, kind) => rows.length ? `<optgroup label="${label}">` + rows.map(r =>
+          `<option value="${kind}|${esc(JSON.stringify(r))}">${esc(r.label)}</option>`).join('') + '</optgroup>' : '';
+        sel.innerHTML = group('Vectores', d.vectors || [], ITEM.vector) + group('Rasters', d.rasters || [], ITEM.raster)
+          || '<option value="">El workspace no tiene vectores ni rasters</option>';
+      } else {
+        const d = await api(`/api/wfe/layers?source=${encodeURIComponent(origin)}&name=${encodeURIComponent(name)}`);
+        sel.innerHTML = (d.layers || []).map(l => `<option value="${ITEM.table}|${esc(l.table)}">${esc(l.table)}${l.type ? ' · ' + esc(l.type) : ''}</option>`).join('')
+          || '<option value="">Sin capas con geometría</option>';
+      }
+      const last = kept(KEEP.db) || {};
+      if (last.src === q('#gee-db-src').value && [...sel.options].some(o => o.value === last.item)) sel.value = last.item;
+    } catch (e) { sel.innerHTML = `<option value="">${esc(e.message)}</option>`; }
+    dbNote();
+  };
+  q('#gee-db-src').addEventListener('change', dbTables);
+  q('#gee-db-table').addEventListener('change', dbNote);
+  q('#gee-db-cancel').addEventListener('click', () => mpShow(null));
+  q('#gee-db-open').addEventListener('click', async () => {
+    if (!mapLayers) { toast('El mapa aún no está listo', true); return; }
+    if (!q('#gee-db-pop').classList.contains('hidden')) { mpShow(null); return; }
+    const d = await api('/api/wfe/sources').catch(() => ({}));
+    const opt = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+    const wsOpts = wsActive.map(n => opt(`${ORIGIN.ws}|${n}`, n));
+    const dbOpts = [...(d.spatial_db || []).map(n => opt(`${ORIGIN.spatial_db}|${n}`, `${n} (local)`)),
+                    ...(d.postgis || []).map(n => opt(`${ORIGIN.postgis}|${n}`, `${n} (remota)`))];
+    if (!wsOpts.length && !dbOpts.length) { toast('No hay workspaces activos ni bases registradas', true); return; }
+    q('#gee-db-src').innerHTML = (wsOpts.length ? `<optgroup label="Workspaces">${wsOpts.join('')}</optgroup>` : '') +
+      (dbOpts.length ? `<optgroup label="Bases de datos">${dbOpts.join('')}</optgroup>` : '');
+    const last = kept(KEEP.db) || {}, src = q('#gee-db-src');
+    if ([...src.options].some(o => o.value === last.src)) src.value = last.src;
+    else if (wsNow() && [...src.options].some(o => o.value === `${ORIGIN.ws}|${wsNow()}`)) src.value = `${ORIGIN.ws}|${wsNow()}`;
+    q('#gee-db-where').value = last.where || '';
+    mpShow('#gee-db-pop');
+    dbTables();
+  });
+  const addFromDb = async (origin, name, table, where) => {
+    const b = _geeAoi.map.getBounds(), clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
+    const bbox = where ? null : [clamp(b.getWest(), 180), clamp(b.getSouth(), 90), clamp(b.getEast(), 180), clamp(b.getNorth(), 90)];
+    const { ok, d } = await post('/api/db/layer-geojson', { source: origin, name, table, where, bbox });
+    if (!ok) { toast(d.error || 'No se pudo leer la capa', true); return false; }
+    if (!d.features) { toast(where ? `Ninguna entidad de ${table} cumple ${where}` : `No hay entidades de ${table} en la vista actual del mapa`, true); return false; }
+    const label = (where.match(/'([^']+)'/) || [])[1] || table;      // nombre del area: el valor filtrado
+    mapLayers.addVector(table, d.geojson, { key: `${name}|${table}`, label, fit: !!where });
+    toast(`${table}: ${d.features} entidades` + (d.truncated ? ` (se muestran las primeras ${d.limit}; acerca el mapa o filtra)` : ''));
+    return true;
+  };
+  const addFromWorkspace = async (ws, kind, item, where) => {
+    if (kind === ITEM.raster) {
+      const d = await renderRaster({ workspace: ws, path: item.path }, {});
+      if (!d) return false;
+      mapLayers.addRaster(`${ws}|${item.path}`, d, { workspace: ws, path: item.path });
+      return true;
+    }
+    const { ok, d } = await post('/api/map/vector', { workspace: ws, path: item.path, layer: item.layer, where });
+    if (!ok) { toast(d.error || 'No se pudo leer el vector', true); return false; }
+    if (!d.features) { toast('El vector no tiene entidades' + (where ? ` que cumplan ${where}` : ''), true); return false; }
+    const label = (where.match(/'([^']+)'/) || [])[1] || d.table;
+    mapLayers.addVector(item.label, d.geojson, { key: `${ws}|${item.path}|${item.layer}`, label, fit: true });
+    toast(`${d.table}: ${d.features} entidades` + (d.truncated ? ` (se muestran las primeras ${d.limit})` : ''));
+    return true;
+  };
+  q('#gee-db-add').addEventListener('click', async () => {
+    const [origin, name] = splitVal(q('#gee-db-src').value || '|'), { kind, rest } = pickedItem();
+    if (!kind) return;
+    const where = kind === ITEM.raster ? '' : q('#gee-db-where').value.trim(), btn = q('#gee-db-add');
+    btn.disabled = true;
+    try {
+      const done = origin === ORIGIN.ws ? await addFromWorkspace(name, kind, JSON.parse(rest), where)
+                                        : await addFromDb(origin, name, rest, where);
+      if (!done) return;
+      keep(KEEP.db, { src: q('#gee-db-src').value, item: q('#gee-db-table').value, where });
+      mpShow(null);
+    } finally { btn.disabled = false; }
+  });
+
   q('#gee-asset-unuse').addEventListener('click', async () => {
     if (_geeAoi) { _geeAoi.clearAsset(); _geeAoi.clear(); }                    // capa del asset y area dibujada/archivo
     shownAsset = ''; selectItem(null);
@@ -2225,39 +2461,61 @@ async function initGee() {
     root.querySelectorAll('[data-gee-left]').forEach(b => b.classList.toggle('on', b.dataset.geeLeft === which));
     lsSet('gee-left-tab', which);
   };
-  const showSScripts = which => {
-    ['local', 'gee'].forEach(t => q('#gee-sside-' + t).classList.toggle('hidden', t !== which));
-    root.querySelectorAll('[data-gee-sside]').forEach(b => b.classList.toggle('on', b.dataset.geeSside === which));
-  };
   root.querySelectorAll('[data-gee-left]').forEach(b => b.addEventListener('click', () => showLeft(b.dataset.geeLeft)));
-  root.querySelectorAll('[data-gee-sside]').forEach(b => b.addEventListener('click', () => showSScripts(b.dataset.geeSside)));
   showLeft(lsGet('gee-left-tab'));
-  showSScripts('local');
 
   /* ---- scripts del Code Editor de Google (repositorio git; el repositorio se configura en Sistema > Configuración) ---- */
-  let repoShow = 10;
   let repoCurrent = '';
+  const REPO_OPEN_KEY = 'gee-repo-open';
+  // Como en el Code Editor: cada repositorio (users/<u>/<repo>) desplegable con sus scripts; se recuerda cual estaba abierto.
   const loadRepo = async () => {
     const box = q('#gee-repo-list');
     if (!box) return;
-    if (!repoCurrent.trim()) { box.innerHTML = '<div class="empty">Configura tu repositorio en Sistema › Configuración › Earth Engine.</div>'; return; }
+    if (!repoCurrent.trim()) { box.innerHTML = '<div class="empty">Configura tu usuario del Code Editor en Sistema › Configuración › Earth Engine.</div>'; return; }
     box.innerHTML = '<div class="empty">Consultando Google…</div>';
     let d;
     try { d = await api('/api/gee/scripts-repo/list'); } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-    const rows = d.scripts || [];
-    if (!rows.length) { box.innerHTML = '<div class="empty">El repositorio no tiene scripts .js todavía.</div>'; return; }
-    const vis = rows.slice(0, repoShow);
-    box.innerHTML = vis.map(r => `<div class="gee-item" data-r-open="${esc(r.path)}" title="${esc(r.path)} · ${r.bytes} B">` +
-      `<span class="ic" style="font-size:10px;font-weight:700">JS</span><span class="nm">${esc(r.path)}</span></div>`).join('') +
-      moreBtn(vis.length, rows.length) + `<p class="sub" style="margin:6px 0 0">${vis.length} de ${rows.length}</p>`;
-    const moreR = box.querySelector('[data-more]');
-    if (moreR) moreR.addEventListener('click', () => { repoShow += 10; loadRepo(); });
+    const repos = d.repos || [], rows = d.scripts || [];
+    if (!repos.length) { box.innerHTML = '<div class="empty">No tienes repositorios en el Code Editor.</div>'; return; }
+    let open;
+    try { open = new Set(JSON.parse(lsGet(REPO_OPEN_KEY) || '[]')); } catch (e) { open = new Set(); }
+    // Arbol como en el Code Editor: repositorio > carpetas > subcarpetas > scripts, todo desplegable.
+    const tree = paths => {
+      const root = { dirs: {}, files: [] };
+      paths.forEach(s => {
+        const parts = s.path.split('/');
+        let node = root;
+        parts.slice(0, -1).forEach(p => { node = node.dirs[p] = node.dirs[p] || { dirs: {}, files: [] }; });
+        node.files.push({ name: parts[parts.length - 1], ref: s.ref });
+      });
+      return root;
+    };
+    const count = node => node.files.length + Object.values(node.dirs).reduce((n, d) => n + count(d), 0);
+    const branch = (node, key, tools) =>
+      Object.keys(node.dirs).sort().map(name => {
+        const k = key + '/' + name, d = node.dirs[name];
+        return `<details class="fold gee-repo gee-dir" data-repo="${esc(k)}"${open.has(k) ? ' open' : ''}>` +
+          `<summary><span class="nm">${esc(name)}</span><span class="sub">${count(d)}</span></summary>${branch(d, k, tools)}</details>`;
+      }).join('') +
+      node.files.map(f => `<div class="gee-item" data-r-open="${esc(f.ref)}" title="${esc(f.ref)}">` +
+        `<span class="ic tag">${tools ? 'TOOL' : 'JS'}</span><span class="nm">${esc(f.name)}</span></div>`).join('');
+    box.innerHTML = repos.map(r => {
+      const mine = rows.filter(s => s.repo === r.repo);
+      const kind = r.tools ? 'tools de AtlasGeo-AI' : r.followed ? `compartido contigo · ${r.write ? 'escritura' : 'solo lectura'}` : 'tus análisis';
+      const items = mine.length ? branch(tree(mine), r.repo, r.tools) : '<div class="empty">Sin scripts</div>';
+      return `<details class="fold gee-repo" data-repo="${esc(r.repo)}"${open.has(r.repo) ? ' open' : ''}>` +
+        `<summary title="${esc(kind)}"><span class="nm">${esc(r.repo)}</span><span class="sub">${mine.length}</span></summary>${items}</details>`;
+    }).join('');
+    box.querySelectorAll('details.gee-repo').forEach(dt => dt.addEventListener('toggle', () => {
+      dt.open ? open.add(dt.dataset.repo) : open.delete(dt.dataset.repo);
+      lsSet(REPO_OPEN_KEY, JSON.stringify([...open]));
+    }));
     box.querySelectorAll('[data-r-open]').forEach(b => b.addEventListener('click', async () => {
       try {
         selectItem(b);
         const s = await api('/api/gee/scripts-repo/list?path=' + encodeURIComponent(b.dataset.rOpen));
-        openScript({ name: s.path.replace(/\.js$/, '').split('/').pop(), lang: 'js', code: s.code });
-        dirty = true; toast('Abierto en el editor. «Guardar» lo conserva en tu perfil.');
+        openScript({ name: s.ref, lang: 'js', code: s.code });
+        dirty = true; toast('Abierto en el editor. 💾 Guardar (o Ctrl+S) guarda tus cambios en el Code Editor.');
       } catch (e) { toast(e.message, true); }
     }));
   };
@@ -2267,19 +2525,48 @@ async function initGee() {
   };
   api('/api/gee/scripts-repo').then(d => { repoNote(d.repo); if (d.repo) loadRepo(); }).catch(() => {});
   q('#gee-repo-refresh').addEventListener('click', loadRepo);
-  q('#gee-script-push').addEventListener('click', async () => {
-    const name = q('#gee-script-name').value.trim();
-    if (codeTab !== 'js') { toast('Al Code Editor solo se suben scripts JavaScript', true); return; }
-    if (!name || !editor.value.trim()) { toast('Ponle nombre y código al script', true); return; }
-    const btn = q('#gee-script-push'), label = btn.textContent;
-    btn.disabled = true; btn.textContent = 'Subiendo…';
-    toast('Subiendo al Code Editor…');
-    const { ok, d } = await post('/api/gee/scripts-repo/push', { name, code: editor.value });
+  // Run del editor: el codigo corre sobre el area activa del workspace del visor, con los PARAMS de su cabecera.
+  // Vista previa: cada resultado de EXPORT aparece en el mapa (temporal). Exportar: lo descarga a outputs/gee.
+  const runOut = q('#gee-run-out');
+  const runEditor = async (mode, btn) => {
+    syncBuf();
+    if (!wsNow()) { toast('Elige el workspace en el visor del mapa (⚙)', true); return; }
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = mode === 'preview' ? 'Ejecutando…' : 'Exportando…';
+    showXTab('console'); runOut.textContent = 'Corriendo en Google…';
+    const { ok, d } = await post('/api/gee/run', { workspace: wsNow(), code: editor.value, lang: codeTab, mode,
+                                                   name: q('#gee-script-name').value.trim() });
     btn.disabled = false; btn.textContent = label;
-    toast(ok ? '✓ Subido a ' + d.pushed + '. Recarga el Code Editor.' : '✗ ' + (d.error || 'No se pudo subir'), !ok);
-    if (ok) loadRepo();
+    const lines = [d.stdout || ''];
+    (d.layers || []).forEach(l => lines.push(l.error ? `✗ ${l.name}: ${l.error}` : l.skipped ? `– ${l.name}: ${l.skipped}`
+                                                     : `✓ ${l.name} en el mapa`));
+    const files = (d.export || {}).files || (d.export ? { [d.export.name || 'EXPORT']: d.export } : {});
+    Object.entries(files).forEach(([k, f]) => lines.push(f.error ? `✗ ${k}: ${f.error}` : `✓ ${k}: ${f.path || `tarea en ${f.destination} (ver Exportaciones)`}`));
+    if (!ok) lines.push('✗ ' + (d.error || 'No se pudo ejecutar'));
+    runOut.textContent = lines.filter(Boolean).join('\n');
+    if (ok && mode === 'preview') { syncPreviews(); toast('Vista previa en el mapa'); }
+    if (ok && mode === 'export') { toast('Exportado'); loadExports(false); }
+    if (!ok) toast('✗ ' + (d.error || 'No se pudo ejecutar'), true);
+  };
+  q('#gee-run').addEventListener('click', e => runEditor('preview', e.currentTarget));
+  q('#gee-run-export').addEventListener('click', e => runEditor('export', e.currentTarget));
+
+  // Guardar (como Save del Code Editor): crea el script en repo/carpeta/nombre o lo reemplaza si ya existe.
+  const saveScript = async () => {
+    syncBuf();
+    const name = q('#gee-script-name').value.trim(), btn = q('#gee-script-save');
+    if (btn.disabled) return;
+    if (codeTab !== 'js') { toast('Al Code Editor solo se guardan scripts JavaScript', true); return; }
+    if (!name.includes('/') || !editor.value.trim()) { toast('Indica dónde guardarlo (repo/carpeta/nombre) y el código', true); return; }
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Guardando…';
+    const { ok, d } = await post('/api/gee/scripts-repo/push', { name, code: editor.value, overwrite: true });
+    btn.disabled = false; btn.textContent = label;
+    toast(ok ? '✓ Guardado en ' + d.ref : '✗ ' + (d.error || 'No se pudo guardar'), !ok);
+    if (ok) { setDirty(false); loadRepo(); }
     loadExports(false);
-  });
+  };
+  q('#gee-script-save').addEventListener('click', saveScript);
 
   /* ---- subir un asset (vector o GeoTIFF) ---- */
   let picked = [];
@@ -2330,12 +2617,18 @@ async function initGee() {
     const p = n => String(n).padStart(2, '0');
     return `${p(t.getDate())}/${p(t.getMonth() + 1)}/${t.getFullYear()} ${p(t.getHours())}:${p(t.getMinutes())}`;
   };
-  const EXP_PAGE = 6;
+  const EXP_ROW_PX = { tasks: 52, drive: 27 }, EXP_PAGER_PX = 40;   // alto aproximado de cada fila y del paginador
+  const expPageSize = box => Math.max(3, Math.floor((box.clientHeight - EXP_PAGER_PX) / (EXP_ROW_PX[expTab] || EXP_ROW_PX.tasks)));
+  const X_TABS = ['console', 'tasks', 'drive'];        // Consola (salida del Run del editor), Tareas y Drive
   let expPage = 0, expTab = 'tasks', lastExports = {};
   const showXTab = which => {
-    expTab = which === 'drive' ? 'drive' : 'tasks'; expPage = 0;
+    expTab = X_TABS.includes(which) ? which : 'tasks'; expPage = 0;
     root.querySelectorAll('[data-gee-xtab]').forEach(b => b.classList.toggle('on', b.dataset.geeXtab === expTab));
-    drawExports(lastExports);
+    const onConsole = expTab === 'console';
+    q('#gee-exports').hidden = onConsole;
+    q('#gee-run-out').hidden = !onConsole;
+    q('#gee-exports-refresh').hidden = onConsole;
+    if (!onConsole) drawExports(lastExports);
   };
   const drawExports = d => {
     lastExports = d;
@@ -2352,9 +2645,9 @@ async function initGee() {
         : '<p class="empty">Sin tareas. Aquí verás las exportaciones, las subidas de assets y de scripts.</p>');
       return false;
     }
-    const pages = Math.ceil(all.length / EXP_PAGE);
+    const size = expPageSize(box), pages = Math.ceil(all.length / size);
     expPage = Math.min(expPage, pages - 1);
-    const rows = all.slice(expPage * EXP_PAGE, (expPage + 1) * EXP_PAGE);
+    const rows = all.slice(expPage * size, (expPage + 1) * size);
     box.innerHTML = warn + rows.map(e => {
       if (expTab === 'drive') {
         return `<div class="gee-item" style="cursor:default" title="${esc(e.task_id)}"><span class="ic">▤</span>` +
@@ -2402,7 +2695,7 @@ async function initGee() {
     pill.textContent = st.ready ? 'Conectado · ' + st.project : (st.logged_in ? 'Falta verificar' : 'Sin conexión');
     pill.className = 'badge ' + (st.ready ? 'ok' : 'off');
   }
-  loadWorkspaceFiles(); loadScripts(!_geeEd.started); _geeEd.started = true;   // solo la 1.ª vez abre el último script
+  loadWorkspaceFiles(); _geeEd.started = true;
   if (st && st.ready) loadAssets();
   else q('#gee-assets').innerHTML = '<div class="empty">Conecta Google Earth Engine en Sistema › Configuración para ver tus assets.</div>';
 }

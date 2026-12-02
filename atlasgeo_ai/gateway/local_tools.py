@@ -501,11 +501,44 @@ def _atlasgeo_tool_matches(query: str) -> list[dict[str, Any]]:
     return matches
 
 
+GEE_REUSE_NOTE = ("Ya existe este analisis de Earth Engine: ejecutalo tal cual con gee_run_code(script_id=<script_id>, "
+                  "params={...}, region=...) cambiando solo fechas, nubes, resolucion o area. No escribas otro.")
+GEE_TOOLS_NOTE = ("No hay un analisis guardado para esto. Si lo escribes en Earth Engine (JavaScript), importa estas "
+                  "tools con su `importar` en vez de reescribir mascara, busqueda o mosaico.")
+_GEE_HINTS = ("gee earth engine sentinel landsat modis viirs satelite satelital ndvi ndwi mndwi nbr dnbr ndmi evi savi "
+              "ndbi ndsi")
+
+
+def _is_gee_task(query: str) -> bool:
+    """La tarea es de imagenes satelitales (sensor o indice): se comparan las palabras ya normalizadas, igual que la
+    consulta (el normalizador recorta 'sentinel' a 'senti')."""
+    from atlasgeo_ai.tools.capabilities import search_tokens
+
+    hints = search_tokens(_GEE_HINTS)
+    return any(t.startswith(h) for t in search_tokens(query) for h in hints)
+
+
+def _gee_reuse(query: str) -> dict[str, Any]:
+    """Analisis de GEE que ya resuelve la tarea, o las tools disponibles (referencias del cerebro). Nunca rompe."""
+    try:
+        from atlasgeo_ai.tools import gee_brain
+
+        return gee_brain.lookup(query)
+    except Exception:  # noqa: BLE001 - el cerebro es una ayuda: sin el, find_tool_for_task sigue con el catalogo
+        return {}
+
+
 async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]:
     from atlasgeo_ai.gateway import lazy_catalog
     from atlasgeo_ai.tools.capabilities import find_tool_for_task
 
-    matches = _atlasgeo_tool_matches(args["query"]) + find_tool_for_task(args["query"], limit=int(args.get("limit", 5)))
+    query = args["query"]
+    gee = _gee_reuse(query)
+    if gee.get("analisis"):
+        # Ya existe un analisis que resuelve la tarea: respuesta directa, sin catalogo ni esquemas que lo tapen.
+        payload = {"query": query, "reutilizar": {**gee["analisis"], "accion": GEE_REUSE_NOTE}}
+        return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+    matches = _atlasgeo_tool_matches(query) + find_tool_for_task(query, limit=int(args.get("limit", 5)))
     if router is not None:
         # El catalogo estatico dice que tool RESUELVE la tarea; aqui se comprueba que su servidor este CARGADO ahora
         # (antes se anunciaban como available tools de servidores que no arrancaron, y el LLM las buscaba en vano).
@@ -525,19 +558,24 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
     if router is not None and lazy_catalog.is_lazy():
         # En modo lazy el LLM no ve el schema de la tool: se adjunta aqui para que no invente argumentos. Una sola vez
         # por tool (run_processing llegaba a repetirse 4 veces en la misma respuesta).
+        # Solo la primera tool disponible lleva su schema completo; las demas, como pedirlo si de verdad se usan
+        # (antes cada coincidencia traia el suyo: ~10 KB de esquemas que el LLM casi nunca necesitaba).
         schemas = getattr(router, "_schemas", {})
-        described: set[str] = set()
+        described = False
         for m in matches:
             tool = schemas.get(m.get("tool") or "")
             if tool is None or m.get("status") != "available":
                 continue
             m["call"] = "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
-            if m["tool"] in described:
-                m["schema"] = "ver el schema de esta misma tool en la primera coincidencia"
+            if described:
+                m["schema"] = f"atlas_describe(name='{m['tool']}') si la vas a usar"
             else:
-                described.add(m["tool"])
+                described = True
                 m["schema"] = {"description": tool.description or "", "inputSchema": tool.inputSchema}
-    payload: dict[str, Any] = {"query": args["query"], "matches": matches}
+    payload: dict[str, Any] = {"query": query, "matches": matches}
+    if gee.get("tools") and (matches and matches[0].get("mcp") == "gee" or _is_gee_task(query)):
+        # No hay un analisis para esto: lo que se escriba debe importar estas tools (ruta exacta), no reescribirlas.
+        payload["tools_gee"] = {"accion": GEE_TOOLS_NOTE, "tools": gee["tools"]}
     if not matches:
         payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
     elif all(m["status"] == "unavailable" for m in matches):
@@ -575,9 +613,6 @@ async def _handle_run_script(
             f"[gateway] no existe el script '{script_id}'. Usa list_generated_scripts(query=...) "
             "para ver los disponibles; si falta, créalo con validate_script(save=true)."
         )
-    if str(entry["script_id"]).startswith("gee_run_"):
-        await _jend(orch, job, st, "error", "gee_run_code")
-        return _error(f"[gateway] '{script_id}' es codigo de Earth Engine: ejecutalo con gee_run_code(script_id='{script_id}') (sin reenviar el codigo).")
     if str(entry["path"]).lower().endswith(".js"):
         await _jend(orch, job, st, "error", "javascript")
         return _error(
@@ -634,8 +669,8 @@ async def _handle_learning_stats(args: dict[str, Any]) -> dict[str, Any]:
 
 _GEE_TEMPLATE_HINT = (
     "Los analisis de Earth Engine se ejecutan con sus tools, no con run_generated_script: gee_run_code(script_id, "
-    "params) vuelve a correr el script guardado; si deja la imagen en EXPORT, gee_preview la muestra en el mapa y "
-    "gee_export la descarga; gee_timeseries da la serie por fecha"
+    "params) vuelve a correr un script del Code Editor; si deja la imagen en EXPORT, gee_preview la "
+    "muestra en el mapa y la seccion Exportar de gee_run_code la descarga"
 )
 
 
@@ -669,9 +704,7 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
             score = sum(haystack.count(w) for w in words)
             if score == 0:
                 continue
-        if str(e["script_id"]).startswith("gee_run_"):  # codigo propio de gee_run_code: reutilizable tal cual
-            entry["run_with"] = f"gee_run_code(script_id='{e['script_id']}')  (JS o Python, sin reenviar el codigo)"
-        elif _is_gee_template(e):  # plantilla para el Code Editor: la forma de ejecutarlo es la tool de GEE
+        if _is_gee_template(e):  # plantilla para el Code Editor: la forma de ejecutarlo es la tool de GEE
             entry["reference_only"] = True
             entry["run_with"] = "gee_run_code(script_id) | gee_preview | gee_export (no run_generated_script)"
         rows.setdefault(e["server"], []).append((score, entry))
@@ -767,6 +800,7 @@ async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> di
             duration_seconds=args.get("duration_seconds"),
             tags=args.get("tags"),
             memory_note=args.get("memory_note"),
+            script_id=args.get("script_id"),
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] log_execution falló: {exc}")
@@ -870,15 +904,24 @@ def _brain_layers(choice: str) -> tuple[str, ...]:
     return {"base": ("base",), "learning": ("learning",)}.get(choice, ("learning", "base"))
 
 
+# Lo reutilizable pesa mas que la bitacora: un job repite las palabras del script que lo produjo y lo tapaba.
+REUSABLE_TYPES = frozenset({"script", "tool", "workflow"})
+REUSABLE_BOOST = 2.0
+
+
 async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
     from atlasgeo_ai.brain import get_brain
 
+    limit = int(args.get("limit", 10))
     try:
-        results = get_brain().search(
-            args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=int(args.get("limit", 10))
-        )
+        found = get_brain().search(args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=limit * 3,
+                                   types=args.get("tipos") or None)
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
+    for node in found:
+        if node["type"] in REUSABLE_TYPES:
+            node["score"] = round(node["score"] * REUSABLE_BOOST, 2)
+    results = sorted(found, key=lambda n: -n["score"])[:limit]
     payload = {
         "resultados": [
             {"id": n["id"], "tipo": n["type"], "capa": n["layer"], "titulo": n["title"],

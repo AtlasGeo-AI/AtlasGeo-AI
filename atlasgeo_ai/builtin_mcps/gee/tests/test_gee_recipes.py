@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 gpd = pytest.importorskip("geopandas")
 shp = pytest.importorskip("shapely.geometry")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_assets, op_run_code, regions, transfer  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_run_code, regions, transfer  # noqa: E402
 from atlasgeo_ai.tools import gee_runner  # noqa: E402
 from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
 
@@ -33,7 +33,6 @@ def _perfil(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
-    monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
     monkeypatch.setattr(regions, "_workspace_target", lambda *a, **k: ("tws", tmp_path))
     ee_session._state["ee"] = None
     yield
@@ -208,60 +207,16 @@ def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
     assert client.get("/api/gee/context?workspace=demo").json()["aoi"] is None
 
 
-def test_vista_incluye_mapa_codigo_y_recetas(client):
+def test_vista_incluye_mapa_codigo_y_scripts(client):
     html = client.get("/api/view/gee").json()["html"]
-    for needle in ("gee-map", "gee-code-pre", "gee-scripts", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
+    for needle in ("gee-map", "gee-code-pre", "gee-repo-list", "gee-asset", "gee-asset-unuse", "gee-ws-list", "gee-ws-target", "gee-exports", "gee-asset-drop", "gee-left-assets", "gee-left-scripts"):
         assert needle in html
-    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-cloud" not in html and "gee-recipes" not in html
+    assert "Vista previa" not in html and "Instala earthengine" not in html and "gee-cloud" not in html and "gee-recipes" not in html and "gee-scripts\"" not in html   # sin recetas de fabrica
     assert "gee-filter" not in html and "gee-upload" not in html            # el area sale del workspace
     # la conexion (cuenta, proyecto, cliente JS y repositorio) ya no esta aqui: vive en Sistema > Configuración
     assert "gee-install-js" not in html and 'id="gee-login"' not in html and 'data-goto="config"' in html
     cfg = client.get("/api/view/config").json()["html"]
     assert "gee-install-js" in cfg and 'id="gee-login"' in cfg and 'id="gee-repo-save"' in cfg
-
-
-def test_scripts_propios_guardar_editar_y_borrar(client):
-    r = client.post("/api/gee/scripts", json={"name": "mi ndvi", "lang": "py", "code": "import ee\nprint(1)\n"})
-    assert r.status_code == 200 and r.json()["lang"] == "py"
-    name = r.json()["name"]
-    assert client.post("/api/gee/scripts", json={"name": name, "lang": "js", "code": "var a = 1;"}).status_code == 200
-    rows = client.get("/api/gee/scripts").json()["scripts"]
-    assert {(x["name"], x["lang"]) for x in rows} == {(name, "py"), (name, "js")}
-    code = client.get(f"/api/gee/scripts/py/{name}").json()["code"]
-    assert "import ee" in code and "SCRIPT_ID: mi_ndvi" in code            # se le antepone el contrato
-    client.post("/api/gee/scripts", json={"name": name, "lang": "py", "code": "x = 2"})          # editar = reemplazar
-    assert client.get(f"/api/gee/scripts/py/{name}").json()["code"].rstrip().endswith("x = 2")
-    assert client.post("/api/gee/scripts", json={"name": name, "lang": "py", "code": " "}).status_code == 400
-    assert client.delete(f"/api/gee/scripts/py/{name}").status_code == 200
-    assert client.delete(f"/api/gee/scripts/py/{name}").status_code == 404
-    assert client.get("/api/gee/scripts/js/..%2Fsecreto").status_code == 404
-    assert gee_recipes.scripts_dir().parent.name == "generated_scripts"
-
-
-def test_save_run_code_no_duplica_y_sube_arriba():
-    a = gee_recipes.save_run_code("var x = 1;\nprint(x);", "js", workspace="Prueba2")
-    assert a["lang"] == "js" and a["name"].lower().startswith("gee_run_prueba2_")
-    assert "SCRIPT_ID" in Path(a["path"]).read_text(encoding="utf-8")
-    b = gee_recipes.save_run_code("var x = 1;\nprint(x);", "js", workspace="Prueba2")
-    assert b["name"] == a["name"] and b["reused"] is True                    # mismo codigo: no se duplica
-    assert len(gee_recipes.list_scripts()) == 1
-    assert gee_recipes.save_run_code("  ", "py") == {}
-
-
-def test_gee_run_code_guarda_el_script_antes_de_ejecutar(monkeypatch):
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
-    visto = {}
-
-    def _falso_run(code, **kw):
-        visto["en_disco"] = [s["name"] for s in gee_recipes.list_scripts()]   # ya guardado mientras corre
-        return {"ok": True}
-
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gee_runner, "run_js", _falso_run)
-    res = op_run_code._run_code_impl("print(1);", "js", None, "", "", 30.0, "")
-    assert len(visto["en_disco"]) == 1
-    assert res["saved_script"]["name"] == visto["en_disco"][0] and res["lang"] == "js"
 
 
 def test_region_kmz_se_lee(tmp_path):
@@ -280,110 +235,13 @@ def test_region_kmz_se_lee(tmp_path):
     assert info["features"] == 1 and info["bbox"][0] == -75.5
 
 
-def test_script_path_no_corta_versiones_con_punto():
-    assert gee_recipes._script_path("ndvi_v1.2", "py").name == "ndvi_v1.2.py"
-    assert gee_recipes._script_path("ndvi_v1.2.py", "py").name == "ndvi_v1.2.py"
-    assert gee_recipes._script_path("ndvi.js", "js").name == "ndvi.js"
-    a = gee_recipes.save_script("ndvi_v1.2", "py", "print(1)")
-    b = gee_recipes.save_script("ndvi_v1.3", "py", "print(2)")
-    assert a["name"] != b["name"]
-
-
-def test_lang_invalido_da_400(client):
-    r = client.post("/api/gee/scripts", json={"name": "x", "lang": "both", "code": "print(1)"})
-    assert r.status_code == 400 and "lang" in r.json()["error"]
-    assert client.get("/api/gee/scripts/xx/abc").status_code == 400
-    ok = client.post("/api/gee/scripts", json={"name": "bien", "lang": "python", "code": "print(1)"})
-    assert ok.status_code == 200 and ok.json()["lang"] == "py"
-
-
-def test_gee_run_code_reutiliza_script_guardado_sin_reenviar_codigo(monkeypatch):
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
-    guardado = gee_recipes.save_run_code("print('hola');", "js", workspace="ws")
-    llamado = {}
-
-    def _falso_run(code, **kw):
-        llamado["code"] = code
-        return {"ok": True}
-
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gee_runner, "run_js", _falso_run)
-    res = op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"])
-    assert "hola" in llamado["code"] and res["lang"] == "js"
-    assert res["saved_script"]["reused"] is True and len(gee_recipes.list_scripts()) == 1
-    assert "error" in op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id="no_existe")
-
-
-def test_gee_run_code_params_cambian_sin_tocar_el_script(monkeypatch):
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
-    guardado = gee_recipes.save_run_code("print(PARAMS.cloud_max);", "js", workspace="ws")
-    vistos = []
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: vistos.append((code, kw.get("params"))) or {"ok": True})
-    antes = gee_recipes.load_saved_code(guardado["name"])["code"]
-    op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params={"cloud_max": 20})
-    op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params={"cloud_max": 5})
-    assert [v[1] for v in vistos] == [{"cloud_max": 20}, {"cloud_max": 5}]
-    assert gee_recipes.load_saved_code(guardado["name"])["code"] == antes and len(gee_recipes.list_scripts()) == 1
-    assert "error" in op_run_code._run_code_impl("", "", None, "", "", 30.0, "", script_id=guardado["name"], params=[1])
-
-
-def test_gee_run_code_no_sobrescribe_sin_edit(monkeypatch):
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
-    guardado = gee_recipes.save_run_code("print('v1');", "js", workspace="ws")
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
-    res = op_run_code._run_code_impl("print('v2');", "", None, "", "", 30.0, "", script_id=guardado["name"])
-    assert "params" in res["error"] and "v1" in gee_recipes.load_saved_code(guardado["name"])["code"]
-    res = op_run_code._run_code_impl("print('v2');", "", None, "", "", 30.0, "", script_id=guardado["name"], edit=True)
-    assert res["saved_script"]["updated"] and "v2" in gee_recipes.load_saved_code(guardado["name"])["code"]
-    assert len(gee_recipes.list_scripts()) == 1
-    assert gee_recipes.update_run_code("otro", "x = 1", "py")["updated"] is False
-
-
-def test_gee_push_script_por_script_id(monkeypatch):
-    from atlasgeo_ai.tools import gee_scripts_repo
-
-    gs_js = gee_recipes.save_script("gee_sentinel1_vv", "js", "var a = 1;")
-    visto = {}
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(gee_scripts_repo, "push_script", lambda ee, p, c, r, o: visto.update(p=p, c=c) or {"status": "ok"})
-    assert op_assets._scripts_remote_impl("push", "", "", "", False, script_id=gs_js["name"]) == {"status": "ok"}
-    assert visto["p"] == "gee_sentinel1_vv" and "var a = 1;" in visto["c"]
-    assert "error" in op_assets._scripts_remote_impl("push", "", "x", "", False, script_id="gee_sentinel1_vv")
-    assert "error" in op_assets._scripts_remote_impl("push", "", "", "", False, script_id="no_existe")
-
-
-def test_gee_run_code_nombre_nuevo_y_exploracion_sin_guardar(monkeypatch):
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")     # sin preferencia fija: decide el codigo
-    monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
-    monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
-    monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
-    op_run_code._run_code_impl("print(1);", "js", None, "", "", 30.0, "", save=False)
-    assert gee_recipes.list_scripts() == []                            # exploracion: nada en disco
-    r = op_run_code._run_code_impl("print(2);", "js", None, "", "", 30.0, "", script_id="mi_analisis")
-    assert r["saved_script"]["name"] == "mi_analisis" and r["saved_script"]["updated"] is False
-    assert "error" in op_run_code._run_code_impl("print(3);", "js", None, "", "", 30.0, "", script_id="mi_analisis")
-    assert [x["name"] for x in gee_recipes.list_scripts()] == ["mi_analisis"]
-
-
-def test_codigo_distinto_queda_como_archivo_visible_sin_versiones():
-    a = gee_recipes.save_run_code("x = 1", "py", workspace="Prueba2")
-    b = gee_recipes.save_run_code("x = 2", "py", workspace="Prueba2")
-    assert a["name"] != b["name"] and len(gee_recipes.list_scripts()) == 2      # todo a la vista
-    assert not (gee_recipes.scripts_dir() / "_versions").exists()                # nada oculto
-
-
 def test_gee_run_code_respeta_el_lenguaje_elegido_por_el_usuario(monkeypatch):
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
     monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
     monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
     res = op_run_code._run_code_impl("x = 1", "py", None, "", "", 30.0, "")
-    assert res["required_lang"] == "js" and "JavaScript" in res["error"] and gee_recipes.list_scripts() == []
+    assert res["required_lang"] == "js" and "JavaScript" in res["error"]
     assert op_run_code._run_code_impl("print(1);", "", None, "", "", 30.0, "")["lang"] == "js"      # sin lang: el del usuario
     monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")
     assert "error" not in op_run_code._run_code_impl("print(2);", "js", None, "", "", 30.0, "")      # 'both': decide el LLM

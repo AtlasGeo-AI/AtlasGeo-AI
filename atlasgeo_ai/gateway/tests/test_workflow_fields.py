@@ -60,8 +60,6 @@ def test_formulario_dinamico_pregunta_opciones_al_ejecutar():
         {"name": "METHOD", "type": "string", "choice_list": ["a", "b"]}, {"name": "INPUT_RASTER", "type": "ENVIRaster"}]})
     assert {p["name"]: p["link"] for p in params} == {"METHOD": "inputs", "INPUT_RASTER": "all"}
     assert "gee_run_code" not in workflow_catalog.ALGORITHM_ARGS          # su codigo va primero; el script guardado es opcional
-    saved = workflow_catalog.lookup(workflow_catalog.LOOKUP_RECIPE, "agua")["items"]
-    assert any(i["id"] == "gee_water_mask" and i["group"] == "Receta de fabrica" for i in saved)
 
 
 def test_la_paleta_solo_ofrece_herramientas_de_procesamiento():

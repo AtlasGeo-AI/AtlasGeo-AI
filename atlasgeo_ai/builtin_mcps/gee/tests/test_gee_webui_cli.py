@@ -27,9 +27,6 @@ def perfil(tmp_path, monkeypatch):
     monkeypatch.delenv("ATLASGEO_GEE_PROJECT", raising=False)
     monkeypatch.setattr(gee_auth, "credentials_path", lambda: tmp_path / "cred")
     monkeypatch.setattr(gee_auth, "installed", lambda: True)
-    from atlasgeo_ai.tools import gee_recipes
-
-    monkeypatch.setattr(gee_recipes, "_refresh_graph", lambda: None)
     return tmp_path
 
 
@@ -46,7 +43,7 @@ def test_vista_gee_registrada_y_con_el_boton(client):
     assert "gee" in [v["key"] for v in client.get("/api/views").json()]
     frag = client.get("/api/view/gee")
     html = frag.json()["html"]
-    assert frag.status_code == 200 and "Asset activo" in html and "Workspace" in html
+    assert frag.status_code == 200 and "Activo (LLM)" in html and "Workspace" in html
     # el boton «Conectar con Google» ya no esta en el mapa: vive en Sistema > Configuración (y aqui hay un enlace)
     assert "Conectar con Google" not in html and 'data-goto="config"' in html
     assert "Conectar con Google" in client.get("/api/view/config").json()["html"]

@@ -150,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="claude: .claude/agents del repo (project) o ~/.claude/agents (user)")
     ex_inst.add_argument("--only", default=None, help="ids separados por coma")
 
-    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js")
+    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js | tools | scripts | move | delete")
     ge_sub = ge.add_subparsers(dest="action", required=True)
     ge_sub.add_parser("status", help="Estado de la conexion y siguiente paso")
     ge_login = ge_sub.add_parser("login", help="Abre la pagina de Google para iniciar sesion (primera vez)")
@@ -161,6 +161,26 @@ def build_parser() -> argparse.ArgumentParser:
     ge_ver.add_argument("--project", default="", help="ID de proyecto (por defecto el guardado)")
     ge_sub.add_parser("logout", help="Borra la sesion local de Earth Engine")
     ge_sub.add_parser("install-js", help="Instala el cliente JS (@google/earthengine) para lang='js' (requiere Node)")
+    ge_sub.add_parser("tools", help="Sube o actualiza las tools de AtlasGeo-AI en tu repositorio de tools del Code Editor "
+                                    "y muestra como importarlas")
+    ge_scr = ge_sub.add_parser("scripts", help="Tus repositorios del Code Editor; con una ruta, sus scripts o el codigo")
+    ge_scr.add_argument("ruta", nargs="?", default="", help="<repo>, <repo>/<carpeta> o <repo>/<carpeta>/<script>")
+    ge_mv = ge_sub.add_parser("move", help="Mueve o renombra un script (tambien a otra carpeta o repositorio)")
+    ge_mv.add_argument("origen", help="<repo>/<carpeta>/<script>")
+    ge_mv.add_argument("destino", help="<repo>/<carpeta>/<script> (la carpeta se crea si no existe)")
+    ge_mv.add_argument("--overwrite", action="store_true", help="Reemplaza el destino si ya existe")
+    ge_del = ge_sub.add_parser("delete", help="Borra un script del Code Editor (queda en el historial git)")
+    ge_del.add_argument("ruta", help="<repo>/<carpeta>/<script>")
+    ge_del.add_argument("--yes", action="store_true", help="No pedir confirmacion")
+    ge_sync = ge_sub.add_parser("sync", help="Rastrea tus repositorios del Code Editor (y los que sigues) y actualiza "
+                                             "el cerebro con los scripts y tools nuevos o cambiados")
+    ge_sync.add_argument("--force", action="store_true", help="Ignora el intervalo minimo entre revisiones")
+    ge_fol = ge_sub.add_parser("follow", help="Sigue un repositorio que un colega te compartio (solo lectura); sin "
+                                              "argumento, lista los que sigues")
+    ge_fol.add_argument("repo", nargs="?", default="", help="users/<u>/<repo> o el enlace accept_repo del Code Editor")
+    ge_fol.add_argument("--write", action="store_true", help="Te lo compartieron con escritura (AtlasGeo puede guardar ahi)")
+    ge_unf = ge_sub.add_parser("unfollow", help="Deja de seguir un repositorio y quita sus referencias del cerebro")
+    ge_unf.add_argument("repo", help="users/<u>/<repo>")
 
     sp = sub.add_parser("spatialite", help="Gestiona bases en archivo (SpatiaLite/GeoPackage/Geodatabase): add/list/remove/tables")
     sp_sub = sp.add_subparsers(dest="action", required=True)

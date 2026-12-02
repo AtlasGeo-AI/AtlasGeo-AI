@@ -23,6 +23,26 @@ runner = console.JobRunner()
 _within = within_workspace   # alias historico (server.py, routes/lidar.py)
 
 
+VECTOR_EXTS = (".shp", ".geojson", ".json", ".gpkg", ".kml", ".kmz", ".zip")
+
+
+def workspace_roots(*, only_active: bool = True) -> dict[str, Path]:
+    """Workspaces con los que se puede trabajar desde la WebUI: por defecto SOLO los activos."""
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
+    cfg = AtlasConfig()
+    active = set(cfg.get_active_workspaces())
+    out: dict[str, Path] = {}
+    for name, w in cfg.list_workspaces().items():
+        if only_active and name not in active:
+            continue
+        try:
+            out[name] = Path(w["path"]).resolve()
+        except (OSError, KeyError):
+            continue
+    return out
+
+
 def clean_path(value: object) -> str:
     """Ruta recibida en un JSON: siempre str (un numero/lista/dict no debe provocar un 500), sin espacios ni comillas."""
     if value is None or isinstance(value, bool) or not isinstance(value, (str, int, float)):

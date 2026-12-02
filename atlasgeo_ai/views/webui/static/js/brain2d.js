@@ -13,12 +13,12 @@
 const BRAIN_COLORS = {
   script: '#4be277', skill: '#89ceff', lesson: '#ffba61', error: '#ff6b6b', doc: '#c4b5fd',
   job: '#94a3b8', workspace: '#f472b6', mcp: '#38bdf8', tool: '#a3e635', report: '#fbbf24',
-  note: '#fde68a', concept: '#e879f9', external: '#fb923c', workflow: '#2dd4bf',
+  note: '#fde68a', concept: '#e879f9', external: '#fb923c', workflow: '#2dd4bf', folder: '#cbd5e1',
 };
 const BRAIN_LABELS = {
   script: 'Scripts', skill: 'Skills', lesson: 'Lecciones', error: 'Errores', doc: 'Documentos', job: 'Trabajos',
   workspace: 'Workspaces', mcp: 'MCP', tool: 'Tools', report: 'Reportes', note: 'Notas', concept: 'Conceptos',
-  external: 'Externas', workflow: 'Workflows',
+  external: 'Externas', workflow: 'Workflows', folder: 'Carpetas',
 };
 
 let brainTok = 0;       // se invalida al salir de la vista: un arranque asincrono viejo no debe dejar timers vivos
