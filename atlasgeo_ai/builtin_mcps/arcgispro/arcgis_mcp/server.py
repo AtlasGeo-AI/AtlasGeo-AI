@@ -402,9 +402,17 @@ async def search_arcpy_tools(query: str, timeout: float = 60.0) -> dict[str, Any
     """Busca herramientas de geoprocesamiento de arcpy por nombre o por su descripcion, en todos los
     toolboxes (management, analysis, sa, mp, ...). Equivalente a ``search_geoprocessing_tools`` de QGIS.
 
-    Usa el resultado (``toolbox`` + ``tool_name``) como entrada de ``run_arcpy_tool``.
+    Usa el resultado (``toolbox`` + ``tool_name``) en ``get_arcpy_tool_details`` y luego en ``run_arcpy_tool``.
     """
     return await _call_worker("curated:search_tools", {"query": query}, timeout)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+async def get_arcpy_tool_details(toolbox: str, tool_name: str, timeout: float = 60.0) -> dict[str, Any]:
+    """Que hace una herramienta de arcpy y sus parametros (nombre, tipo, entrada/salida, obligatorio y descripcion),
+    leidos de su propia documentacion. Llamala antes de ``run_arcpy_tool`` para pasarle los ``params`` correctos.
+    Equivalente a ``get_algorithm_details`` de QGIS. Ej.: toolbox='analysis', tool_name='PairwiseDissolve'."""
+    return await _call_worker("curated:tool_details", {"toolbox": toolbox, "tool_name": tool_name}, timeout)
 
 
 # ---------------------------------------------------------------------------

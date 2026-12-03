@@ -324,7 +324,7 @@ Remove from the project ALL temporary layers (memory results of intermediate run
 
 ## ArcGIS Pro
 
-`server`: `arcgispro`. Toda respuesta trae `status` (`ok`/`error`) y el resultado dentro de `result`. Los parámetros de cada herramienta de `run_arcpy_tool` se consultan en el chat con `search_arcpy_tools`.
+`server`: `arcgispro`. Toda respuesta trae `status` (`ok`/`error`) y el resultado dentro de `result`. Los parámetros de cada herramienta de `run_arcpy_tool` se consultan en el chat con `search_arcpy_tools` y `get_arcpy_tool_details`.
 
 ### `run_arcpy_tool`
 

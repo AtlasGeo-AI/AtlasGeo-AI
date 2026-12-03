@@ -138,7 +138,11 @@ def test_el_detalle_se_pide_con_el_nombre_que_entiende_cada_programa(perfil):
                                                                       "object_path": "point_cloud"}) ==         ("get_metashape_api_details", {"name": "PointCloud.buildDem"})
     arcpy = {"toolbox": "analysis", "tool_name": "PairwiseDissolve"}
     _run(nr.PROMOTE_AFTER, "run_arcpy_tool", arcpy, "arcgispro")
-    assert nr.details_request("arcgispro", "run_arcpy_tool", arcpy) is None         # ArcGIS Pro no tiene detalle
+    assert nr.details_request("arcgispro", "run_arcpy_tool", arcpy) ==         ("get_arcpy_tool_details", {"toolbox": "analysis", "tool_name": "PairwiseDissolve"})
+    payload = {"status": "ok", "result": {"name": "analysis.PairwiseDissolve", "description": "Aggregates features.",
+                                          "parameters": [{"name": "dissolve_field", "description": "The fields."}]}}
+    nid = nr.record_details("arcgispro", "get_arcpy_tool_details", arcpy, payload)
+    assert perfil.get_node(nid)["summary"].startswith("analysis.PairwiseDissolve: Aggregates features.")
     assert nr.details_request("qgis", "run_processing", DISSOLVE) is None           # aun no esta en el cerebro
 
 

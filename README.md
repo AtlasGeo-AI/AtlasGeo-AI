@@ -164,7 +164,7 @@ AtlasGeo trabaja con ArcGIS Pro de dos maneras que se complementan (solo Windows
 
 **Qué puede hacer**
 
-- **Geoprocesar con cualquier herramienta de `arcpy`:** `list_arcpy_toolboxes` y `search_arcpy_tools` descubren la herramienta; `run_arcpy_tool` la ejecuta con las licencias que necesite (Spatial, 3D, Image Analyst).
+- **Geoprocesar con cualquier herramienta de `arcpy`:** `list_arcpy_toolboxes` y `search_arcpy_tools` descubren la herramienta, `get_arcpy_tool_details` explica qué hace y sus parámetros; `run_arcpy_tool` la ejecuta con las licencias que necesite (Spatial, 3D, Image Analyst).
 - **Operaciones de uso frecuente ya preparadas:** `buffer_features`, `clip_features`, `project_features`, `create_feature_class`, `copy_dataset`, `define_raster_projection`, `georeference_raster`.
 - **Escribir en GeoPackage:** si el `.gpkg` de destino no existe, se crea solo. Los shapefile no admiten los enteros de 64 bits de un GeoPackage; si pasa, el error te dice que uses `.gdb` o `.gpkg`.
 - **Proyectos `.aprx`:** `list_map_layers`, `repair_data_sources` (rutas rotas) y `export_layout` (PDF, PNG, JPEG, TIFF).

@@ -51,16 +51,18 @@ CALLS = {
     "run_processing": _Call("algorithm", "", "", "parameter", "run_processing(algorithm='{name}', parameter={{...}})",
                             "get_algorithm_details"),
     "run_arcpy_tool": _Call("tool_name", "toolbox", "", "params",
-                            "run_arcpy_tool(toolbox='{scope}', tool_name='{name}', params={{...}})"),
+                            "run_arcpy_tool(toolbox='{scope}', tool_name='{name}', params={{...}})",
+                            "get_arcpy_tool_details"),
     "run_envi_task": _Call("task_name", "", "", "params", "run_envi_task(task_name='{name}', params={{...}})",
                            "get_envi_task_details"),
     "call_metashape_method": _Call("method", "object_path", "chunk", "kwargs",
                                    "call_metashape_method(object_path='{scope}', method='{name}', kwargs={{...}})",
                                    "get_metashape_api_details"),
 }
-# Tools de detalles: su respuesta trae el nombre y la descripcion del algoritmo (argumento con su id).
-DETAILS = {"get_algorithm_details": "alg_id", "get_envi_task_details": "task_name",
-           "get_metashape_api_details": "name"}
+# Tools de detalles: su respuesta trae el nombre y la descripcion del algoritmo. Argumentos que forman su id (unidos
+# con '.': ArcGIS Pro lo pide por caja y herramienta, como run_arcpy_tool).
+DETAILS = {"get_algorithm_details": ("alg_id",), "get_envi_task_details": ("task_name",),
+           "get_metashape_api_details": ("name",), "get_arcpy_tool_details": ("toolbox", "tool_name")}
 _OBJECT = re.compile(r"[a-z_]+")   # objeto simple de Metashape (chunk, point_cloud): su clase es Chunk, PointCloud
 _OWN_TOOLBOX = "atlasgeoai"   # las tools de la caja AtlasGeo-AI son del usuario: las registra tool_registry
 
@@ -112,7 +114,10 @@ def _short(text: Any, chars: int) -> str:
 def record_details(server: str, call: str, arguments: dict[str, Any] | None, payload: Any) -> str | None:
     """Guarda el nombre, la descripcion y la de cada parametro (en ingles, los del programa) que trajo la tool de
     detalles; si el algoritmo ya esta en el cerebro, actualiza su ficha. Devuelve el id de su nodo, si lo tiene."""
-    ref = str((arguments or {}).get(DETAILS.get(call, "")) or "").strip()
+    parts = [str((arguments or {}).get(arg) or "").strip() for arg in DETAILS.get(call, ())]
+    ref = ".".join(parts) if parts and all(parts) else ""
+    if isinstance(payload, dict) and isinstance(payload.get("result"), dict):   # envoltura {status, result}
+        payload = payload["result"]
     if not ref or not isinstance(payload, dict) or payload.get("error"):
         return None
     listed = payload.get("parameters") or payload.get("args") or []
@@ -142,7 +147,7 @@ def _promoted(data: dict[str, Any], server: str, ref: str) -> dict[str, Any] | N
 
 def details_request(server: str, call: str, arguments: dict[str, Any] | None) -> tuple[str, dict[str, str]] | None:
     """(tool, argumentos) para pedir el detalle de un algoritmo que ya esta en el cerebro y nadie describio; None si
-    no hace falta o su programa no tiene tool de detalles (ArcGIS Pro)."""
+    no hace falta o su programa no tiene tool de detalles."""
     found = identify(call, arguments)
     spec = CALLS.get(call)
     if found is None or not spec.details_tool:
@@ -150,13 +155,17 @@ def details_request(server: str, call: str, arguments: dict[str, Any] | None) ->
     data = _read()
     if not _promoted(data, server, found[0]) or _details(data, server, found[0]):
         return None
-    name = str((arguments or {}).get(spec.name_arg) or "").strip()
-    if spec.scope_arg:
-        scope = str((arguments or {}).get(spec.scope_arg) or spec.scope_default).strip()
+    args = arguments or {}
+    name = str(args.get(spec.name_arg) or "").strip()
+    scope = str(args.get(spec.scope_arg) or spec.scope_default).strip() if spec.scope_arg else ""
+    wanted = DETAILS[spec.details_tool]
+    if len(wanted) == 2:                                  # caja y herramienta por separado (ArcGIS Pro)
+        return spec.details_tool, {wanted[0]: scope, wanted[1]: name}
+    if scope:                                             # Metashape: Clase.metodo
         if not _OBJECT.fullmatch(scope):
             return None
         name = f"{''.join(part.capitalize() for part in scope.split('_'))}.{name}"
-    return spec.details_tool, {DETAILS[spec.details_tool]: name}
+    return spec.details_tool, {wanted[0]: name}
 
 
 def _details(data: dict[str, Any], server: str, ref: str) -> dict[str, str]:
