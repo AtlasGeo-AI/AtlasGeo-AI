@@ -81,7 +81,7 @@ def _classify_noise_impl(
                 "total_points": total, "noise_points": int(is_noise.sum()),
                 "noise_pct": round(100.0 * float(is_noise.sum()) / total, 3) if total else 0.0}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en classify_noise({input_path}): {exc}")
+        log.error("error en classify_noise(%s): %s", input_path, exc)
         return {"error": f"Falló la clasificación de ruido: {exc}"}
 
 
@@ -139,5 +139,5 @@ def _classify_vegetation_impl(
                 "low_vegetation": hist.get("3", 0), "medium_vegetation": hist.get("4", 0),
                 "high_vegetation": hist.get("5", 0)}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en classify_vegetation({input_path}): {exc}")
+        log.error("error en classify_vegetation(%s): %s", input_path, exc)
         return {"error": f"Falló la clasificación de vegetación: {exc}"}

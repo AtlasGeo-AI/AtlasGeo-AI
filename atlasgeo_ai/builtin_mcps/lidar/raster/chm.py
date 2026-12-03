@@ -61,7 +61,7 @@ def _chm_from_rasters_impl(dsm_path: str, mdt_path: str, output_path: str, max_h
             "vegetation_cover_pct": round(100.0 * veg.size / heights.size, 2) if heights.size else None,
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en CHM desde rasters ({dsm_path}, {mdt_path}): {exc}")
+        log.error("error en CHM desde rasters (%s, %s): %s", dsm_path, mdt_path, exc)
         return {"error": f"Falló el CHM desde MDT/DSM: {exc}"}
 
 
@@ -134,7 +134,7 @@ def _canopy_height_impl(
             if crs is not None:
                 epsg = crs.to_epsg()
         except Exception as exc:  # noqa: BLE001
-            log.warning(f"[lidar] no se pudo parsear CRS para canopy_height_model: {exc}")
+            log.warning("no se pudo parsear CRS para canopy_height_model: %s", exc)
 
         _ensure_parent(output_path)
         with _atomic_out(output_path) as tmp_out:
@@ -161,5 +161,5 @@ def _canopy_height_impl(
             "ground_points": int(ground.sum()),
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en canopy_height_model({input_path}): {exc}")
+        log.error("error en canopy_height_model(%s): %s", input_path, exc)
         return {"error": f"Falló el modelo de altura del dosel: {exc}"}

@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, regions, sources
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import SCALE_PARAM, _run_code_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.sources import DEFAULT_VARIABLE
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
 from atlasgeo_ai.tools import gee_auth, gee_previews
+
+log = logging.getLogger(__name__)
 
 STATS_TARGET_PX = 1_000_000          # sin `scale`, las estadisticas se calculan con ~1 millon de pixeles del AOI
 STATS_MIN_SCALE_M = 10.0
@@ -74,7 +76,7 @@ def _show_in_viewer(workspace: str, out: dict[str, Any], name: str, origin: str,
         if gee_previews.add(workspace, {**out, "name": name, "source": origin}, graph):
             out["visor"] = f"Se ve en el visor de la WebUI (Teledeteccion > Earth Engine) del workspace {workspace}."
     except OSError as exc:
-        log.warning(f"[gee] no se pudo registrar la vista previa para el visor: {exc}")
+        log.warning("no se pudo registrar la vista previa para el visor: %s", exc)
 
 
 def _graph(image: Any) -> str:
@@ -86,7 +88,7 @@ def _graph(image: Any) -> str:
 
         return ee.serializer.toJSON(image)
     except Exception as exc:  # noqa: BLE001 - sin grafo solo falta el inspector
-        log.warning(f"[gee] no se pudo serializar la vista previa para el inspector: {exc}")
+        log.warning("no se pudo serializar la vista previa para el inspector: %s", exc)
         return ""
 
 
@@ -119,7 +121,7 @@ def _render(ee: Any, image: Any, r: dict[str, Any], bands: list[str] | None, vis
             style.setdefault("palette", PALETTES[chosen[0]])
         tile_url = img.getMapId(style)["tile_fetcher"].url_format
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[gee] gee_preview fallo: {exc}")
+        log.error("gee_preview fallo: %s", exc)
         return None, None, gee_auth._explain(str(exc))
     first = chosen[0]
     stats = {k[len(first) + 1:]: round(float(v), 4) for k, v in raw.items() if k.startswith(f"{first}_") and v is not None}

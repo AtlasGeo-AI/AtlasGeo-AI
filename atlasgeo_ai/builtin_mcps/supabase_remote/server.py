@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from typing import Any
 
@@ -22,11 +23,13 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from atlasgeo_ai.builtin_mcps import get_logger
+from atlasgeo_ai.builtin_mcps.server_kit import traced_tools
+from atlasgeo_ai.core.logs import setup_process_logging
 from atlasgeo_ai.tools import supabase_mcp as sm
 
-log = get_logger("supabase-remote-mcp", server_name="supabase")
+log = logging.getLogger(__name__)
 
+SERVER_ID = "supabase_remote"   # carpeta del servidor: su log es supabase_remote.log
 server: Server = Server("supabase-remote")
 
 STATUS_TOOL = "supabase_status"
@@ -65,11 +68,12 @@ async def _list_tools() -> list[Tool]:
     try:
         return [status, *await sm.list_tools(s)]
     except sm.SupabaseMcpError as exc:
-        log.warning(f"supabase: no se listaron tools: {exc}")
+        log.warning("supabase: no se listaron tools: %s", exc)
         return [status]
 
 
 @server.call_tool()
+@traced_tools(SERVER_ID)
 async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[TextContent]:
     s = _settings()
     if name == STATUS_TOOL:
@@ -83,6 +87,7 @@ async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[TextCo
 
 
 async def _main() -> None:
+    setup_process_logging(SERVER_ID)
     async with stdio_server() as (read, write):
         await server.run(read, write, server.create_initialization_options())
 

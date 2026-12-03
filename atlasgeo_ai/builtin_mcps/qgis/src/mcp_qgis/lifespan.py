@@ -1,5 +1,6 @@
 """Ciclo de vida del servidor FastMCP: arranque sin conectar a QGIS y cierre limpio de la conexion."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -8,9 +9,8 @@ from mcp.server.fastmcp import FastMCP
 
 from src.mcp_qgis import connection
 from src.setting.config import HOST, resolve_port
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPServer")
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -24,7 +24,7 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict[str, Any]]:
     On shutdown the persistent ``QgisMCPClient`` connection is closed cleanly.
     """
     logger.info(
-        f"QgisMCPServer starting up (will connect to QGIS at {HOST}:{resolve_port()} on first call)"
+        "QgisMCPServer starting up (will connect to QGIS at %s:%s on first call)", HOST, resolve_port()
     )
     try:
         yield {}

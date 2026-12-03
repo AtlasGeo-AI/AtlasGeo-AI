@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 import socket
@@ -32,12 +33,14 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops as toolbox_ops
+from atlasgeo_ai.builtin_mcps.server_kit import traced_tools
+from atlasgeo_ai.core.logs import setup_process_logging
 
-log = get_logger("rustgis-mcp", server_name="rustgis")
+log = logging.getLogger(__name__)
 
-server: Server = Server("rustgis")
+SERVER_ID = "rustgis"
+server: Server = Server(SERVER_ID)
 
 PREFIX = "rustgis_"
 STATUS_TOOL = "rustgis_status"
@@ -128,7 +131,7 @@ class _Child:
                     await self._stop.wait()
         except Exception as exc:  # noqa: BLE001
             self._error = f"{type(exc).__name__}: {exc}"
-            log.warning(f"rustgis-cli ({mode}) termino con error: {self._error}")
+            log.warning("rustgis-cli (%s) termino con error: %s", mode, self._error)
         finally:
             self.session = None
             self._ready.set()
@@ -165,7 +168,7 @@ class _Child:
                 await self.stop()
                 raise RuntimeError(f"rustgis-cli mcp no arranco ({mode}): {err}")
             self.mode = mode
-            log.info(f"rustgis-cli mcp arrancado en modo {mode}")
+            log.info("rustgis-cli mcp arrancado en modo %s", mode)
             return self.session
 
 
@@ -378,7 +381,7 @@ async def _list_tools() -> list[Tool]:
         session = await _child.ensure()
         tools = (await session.list_tools()).tools
     except Exception as exc:  # noqa: BLE001
-        log.warning(f"rustgis: no se listaron tools: {exc}")
+        log.warning("rustgis: no se listaron tools: %s", exc)
         return out
     for t in tools:
         out.append(Tool(name=PREFIX + t.name, description=(t.description or "") + _NOTE_TOOLS, inputSchema=t.inputSchema))
@@ -386,6 +389,7 @@ async def _list_tools() -> list[Tool]:
 
 
 @server.call_tool()
+@traced_tools(SERVER_ID)
 async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
     if name == STATUS_TOOL:
         return [TextContent(type="text", text=json.dumps(_status(), ensure_ascii=False, indent=2))]
@@ -411,7 +415,7 @@ async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
         except _DEAD_CHILD as exc:
             # El hijo murio o perdio el relay (app cerrada/reabierta, relay reiniciado) pero la sesion seguia "viva":
             # se reinicia y se reintenta UNA vez, para que el usuario no tenga que reiniciar AtlasGeo.
-            log.warning(f"rustgis-cli dejo de responder ({type(exc).__name__}: {exc}); reiniciando (intento {attempt})")
+            log.warning("rustgis-cli dejo de responder (%s: %s); reiniciando (intento %s)", type(exc).__name__, exc, attempt)
             await _child.stop()
             if attempt == 2:
                 raise RuntimeError(
@@ -460,6 +464,7 @@ def _geometry_lost(content: list[Any]) -> str | None:
 
 
 async def _main() -> None:
+    setup_process_logging(SERVER_ID)
     try:
         async with stdio_server() as (read, write):
             await server.run(read, write, server.create_initialization_options())

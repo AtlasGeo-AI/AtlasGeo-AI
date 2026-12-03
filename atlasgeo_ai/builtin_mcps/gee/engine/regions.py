@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_bbox
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import MAX_ASSET_REGION_FEATURES, _EE_ASSET_RE
 from atlasgeo_ai.tools import gee_auth, gee_recipes
+
+log = logging.getLogger(__name__)
 
 
 def _is_ee_asset_id(region: Any) -> bool:
@@ -87,5 +89,5 @@ def _workspace_target(region: str, workspace: str = "") -> tuple[str, Path] | No
         raw = str((entry or {}).get("path") or "").strip()
         return (name, Path(raw)) if raw else None
     except Exception as exc:  # noqa: BLE001 - sin workspace se usa la carpeta del perfil
-        log.warning(f"[gee] no se pudo resolver el workspace de salida: {exc}")
+        log.warning("no se pudo resolver el workspace de salida: %s", exc)
         return None

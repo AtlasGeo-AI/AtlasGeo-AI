@@ -285,7 +285,7 @@ async def run_daemon(gw: Any, port: int) -> None:
     write_lock_file(pid=os.getpid(), port=port, token=state.token)
     atexit.register(remove_lock_file, os.getpid())
     gw.logger.info(
-        f"[gateway] daemon compartido escuchando en 127.0.0.1:{port}; arrancando backends..."
+        "[gateway] daemon compartido escuchando en 127.0.0.1:%s; arrancando backends...", port
     )
 
     await _publish_event(gw, "daemon_started", {})     # el Workflow descarta las sesiones de un daemon anterior
@@ -294,7 +294,7 @@ async def run_daemon(gw: Any, port: int) -> None:
     try:
         await gw.start_backends()
         gw.logger.info(
-            f"[gateway] daemon compartido listo (idle_timeout={idle_timeout_s():.0f}s)"
+            "[gateway] daemon compartido listo (idle_timeout=%.0fs)", idle_timeout_s()
         )
         await state.serve_task
     except asyncio.CancelledError:
@@ -319,7 +319,7 @@ async def _idle_watchdog(state: _DaemonState, gw: Any) -> None:
         if state.clients == 0 and state.idle_since is not None:
             if time.monotonic() - state.idle_since >= timeout:
                 gw.logger.info(
-                    f"[gateway] {timeout:.0f}s sin clientes conectados; apagando daemon"
+                    "[gateway] %.0fs sin clientes conectados; apagando daemon", timeout
                 )
                 state.request_shutdown()
                 return

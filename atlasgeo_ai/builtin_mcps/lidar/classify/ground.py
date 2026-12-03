@@ -87,7 +87,7 @@ def _classify_ground_laspy_impl(
             "ground_pct": round(100.0 * ground_count / total, 2) if total else 0.0,
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en classify_ground(laspy, {input_path}): {exc}")
+        log.error("error en classify_ground(laspy, %s): %s", input_path, exc)
         return {"error": f"Falló la clasificación de suelo: {exc}"}
 
 
@@ -211,7 +211,7 @@ def _classify_ground_pdal_impl(
     except pdal_cli.PipelineCancelled:
         raise
     except Exception as exc:  # noqa: BLE001
-        log.exception(f"[lidar] error en classify_ground(pdal, {input_path}): {exc}")
+        log.exception("error en classify_ground(pdal, %s): %s", input_path, exc)
         return {"error": f"Falló la clasificación de suelo con PDAL: {exc}"}
 
 

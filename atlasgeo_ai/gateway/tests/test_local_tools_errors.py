@@ -198,6 +198,37 @@ def test_router_excepcion_generica_publica_tool_called_y_falla_circuito():
     assert r.circuit._failures.get("fake") == 1
 
 
+class _ClientRespuesta(_Client):
+    async def call_tool(self, name, arguments):
+        return self.exc
+
+
+def test_router_error_dentro_del_json_cuenta_como_fallo_con_su_motivo():
+    from mcp.types import CallToolResult, TextContent
+
+    bus = _Bus()
+    r = Router(logging.getLogger("t"), event_bus=bus)
+    texto = '{"error": "Tarea \'X\' no encontrada"}'
+    r.register(_ClientRespuesta(CallToolResult(content=[TextContent(type="text", text=texto)])))
+    asyncio.run(r.call_tool("boom", {}))
+    called = bus.events[-1][1]
+    assert called["success"] is False and "no encontrada" in called["error"]
+    assert r.circuit._failures.get("fake") is None   # el backend respondio: no es una caida
+
+
+def test_router_handler_local_con_error_publica_su_motivo():
+    bus = _Bus()
+    r = Router(logging.getLogger("t"), event_bus=bus)
+
+    async def handler(args):
+        return {"isError": True, "content": [{"type": "text", "text": "no such table: t"}]}
+
+    r.register_local(Tool(name="loc", description="d", inputSchema={"type": "object"}), handler)
+    asyncio.run(r.call_tool("loc", {}))
+    called = bus.events[-1][1]
+    assert called["success"] is False and called["error"] == "no such table: t"
+
+
 def test_router_cancelled_publica_y_relanza():
     r, bus = _router_con_cliente(asyncio.CancelledError())
     with pytest.raises(asyncio.CancelledError):

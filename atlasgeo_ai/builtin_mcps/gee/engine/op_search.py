@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_dates, _check_orbit, _clamp_limit
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
 from atlasgeo_ai.tools import gee_auth
+
+log = logging.getLogger(__name__)
 
 CLOUD_SCOPES = ("auto", "tile", "aoi")
 
@@ -73,7 +75,7 @@ def _search_impl(
             .getInfo()
         )
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[gee] gee_search fallo: {exc}")
+        log.error("gee_search fallo: %s", exc)
         return {"error": gee_auth._explain(str(exc))}
     scenes = []
     for f in feats[:limit]:

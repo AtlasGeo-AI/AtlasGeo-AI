@@ -306,7 +306,7 @@ def test_error_sql_se_loguea_sin_literales(monkeypatch):
         return P()
 
     monkeypatch.setattr(pg, "get_pool", fake_pool)
-    monkeypatch.setattr(pg.log, "error", lambda m, *a, **k: mensajes.append(m))
+    monkeypatch.setattr(pg.log, "error", lambda m, *a, **k: mensajes.append(m % a))
     with pytest.raises(pg.PgError):
         run(pg.pg_execute("SELECT * FROM t WHERE dni = '99999999'", (), "all"))
     assert mensajes and "99999999" not in mensajes[0] and "'?'" in mensajes[0]

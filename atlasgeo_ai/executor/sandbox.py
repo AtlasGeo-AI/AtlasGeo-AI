@@ -312,8 +312,7 @@ if os.name == "nt":  # pragma: no cover - específico de Windows
             return h_job
         except Exception as exc:  # noqa: BLE001 - degradar a "sin límite", nunca romper
             logger.warning(
-                f"[sandbox] no se pudo crear/configurar el Job Object de Windows "
-                f"(sin límite de memoria/CPU para este proceso): {exc}"
+                "[sandbox] no se pudo crear/configurar el Job Object de Windows (sin límite de memoria/CPU para este proceso): %s", exc
             )
             return None
 
@@ -334,13 +333,13 @@ if os.name == "nt":  # pragma: no cover - específico de Windows
             if not ok:
                 raise ctypes.WinError(ctypes.get_last_error())
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[sandbox] no se pudo asignar el proceso al Job Object: {exc}")
+            logger.warning("[sandbox] no se pudo asignar el proceso al Job Object: %s", exc)
         finally:
             if resume and h_process:
                 try:
                     resumed = ctypes.WinDLL("ntdll").NtResumeProcess(h_process) == 0
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning(f"[sandbox] no se pudo reanudar el proceso suspendido: {exc}")
+                    logger.warning("[sandbox] no se pudo reanudar el proceso suspendido: %s", exc)
                     resumed = False
             if h_process:
                 with contextlib.suppress(Exception):
@@ -516,8 +515,8 @@ class Sandbox:
             subprocess_kwargs["start_new_session"] = True
 
         self.logger.info(
-            f"[sandbox] '{script_id}' -> {' '.join(command)} "
-            f"(timeout={timeout}s, cpu={limits.cpu_seconds}s, mem={limits.memory_mb}MB)"
+            "[sandbox] '%s' -> %s (timeout=%ss, cpu=%ss, mem=%sMB)",
+            script_id, ' '.join(command), timeout, limits.cpu_seconds, limits.memory_mb
         )
         started = time.monotonic()
         try:
@@ -533,7 +532,7 @@ class Sandbox:
                     **subprocess_kwargs,
                 )
             except Exception as exc:  # noqa: BLE001
-                self.logger.error(f"[sandbox] '{script_id}' no se pudo lanzar: {exc}")
+                self.logger.error("[sandbox] '%s' no se pudo lanzar: %s", script_id, exc)
                 return SandboxResult(
                     script_id=script_id,
                     success=False,
@@ -571,7 +570,7 @@ class Sandbox:
                 self._kill_process_tree(proc)
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(proc.wait(), timeout=10)
-                self.logger.warning(f"[sandbox] '{script_id}' excedió {timeout}s; matado")
+                self.logger.warning("[sandbox] '%s' excedió %ss; matado", script_id, timeout)
             except asyncio.CancelledError:
                 # Cancelacion de la llamada: sin esto el script seguia vivo en POSIX (solo Windows tiene job).
                 self._kill_process_tree(proc)
@@ -580,7 +579,7 @@ class Sandbox:
                 raise
             except Exception as exc:  # noqa: BLE001
                 self._kill_process_tree(proc)
-                self.logger.error(f"[sandbox] '{script_id}' error de ejecución: {exc}")
+                self.logger.error("[sandbox] '%s' error de ejecución: %s", script_id, exc)
             # Drenar lo que quede en las tuberías (un nieto huérfano podría
             # mantenerlas abiertas: espera acotada y se cancela).
             with contextlib.suppress(Exception):

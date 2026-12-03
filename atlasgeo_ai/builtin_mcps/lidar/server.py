@@ -20,8 +20,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-
 from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
 from atlasgeo_ai.builtin_mcps.lidar.classify import ml
 from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl
@@ -29,8 +27,9 @@ from atlasgeo_ai.builtin_mcps.lidar.points.edit import _clip_points_impl, _filte
 from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl, _las_preview_impl, _point_density_impl
 from atlasgeo_ai.builtin_mcps.lidar.raster.chm import _canopy_height_impl
 from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 
-mcp = FastMCP("LiDAR-Server")
+mcp = AtlasGeoFastMCP("lidar", "LiDAR-Server")
 
 
 @mcp.tool()

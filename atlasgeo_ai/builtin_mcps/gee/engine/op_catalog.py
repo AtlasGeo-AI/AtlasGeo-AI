@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import urllib.error
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.tools import gee_catalog
+
+log = logging.getLogger(__name__)
 
 KINDS = ("image", "image_collection", "table")
 
@@ -30,7 +32,7 @@ def _catalog_impl(query: str, collection: str, kind: str, limit: int) -> dict[st
     try:
         found = gee_catalog.search(query, kind=kind, limit=limit)
     except (OSError, ValueError, urllib.error.URLError) as exc:
-        log.error(f"[gee] gee_catalog fallo: {exc}")
+        log.error("gee_catalog fallo: %s", exc)
         return {"error": f"No pude leer el catalogo publico de Earth Engine ({exc}). Revisa la conexion a internet."}
     return {
         "query": query,

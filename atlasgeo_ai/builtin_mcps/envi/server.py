@@ -26,7 +26,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from atlasgeo_ai.builtin_mcps.envi.core.catalog import details_impl, search_impl
@@ -36,8 +35,9 @@ from atlasgeo_ai.builtin_mcps.envi.ops import models
 from atlasgeo_ai.builtin_mcps.envi.ops.landsat import prepare_landsat_impl
 from atlasgeo_ai.builtin_mcps.envi.ops.session_ops import check_impl, close_session_impl, open_session_impl
 from atlasgeo_ai.builtin_mcps.envi.ops.tasks import run_task_impl
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 
-mcp = FastMCP("ENVI-Server")
+mcp = AtlasGeoFastMCP("envi", "ENVI-Server")
 
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))

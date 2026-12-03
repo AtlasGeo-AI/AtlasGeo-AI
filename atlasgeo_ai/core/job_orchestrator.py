@@ -242,7 +242,7 @@ class JobOrchestrator:
             job.status = "error"
             job.error = f"{type(exc).__name__}: {exc}"
             if self.logger is not None:
-                self.logger.error(f"[job_orchestrator] '{job.name}' ({job.id}) falló: {exc}")
+                self.logger.error("[job_orchestrator] '%s' (%s) falló: %s", job.name, job.id, exc)
         finally:
             job.finished_at = datetime.now().isoformat(timespec="seconds")
             duration = asyncio.get_running_loop().time() - started
@@ -265,7 +265,7 @@ class JobOrchestrator:
         except Exception as exc:  # noqa: BLE001
             if self.logger is not None:
                 with contextlib.suppress(Exception):
-                    self.logger.error(f"[job_orchestrator] no se pudo publicar '{name}': {exc}")
+                    self.logger.error("[job_orchestrator] no se pudo publicar '%s': %s", name, exc)
 
     def _log_lineage(
         self, job: Job, sources: list[str], params: dict[str, Any], duration: float

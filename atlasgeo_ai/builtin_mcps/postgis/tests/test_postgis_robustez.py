@@ -257,7 +257,7 @@ def test_error_de_consulta_no_filtra_password_en_el_log(monkeypatch):
 
     monkeypatch.setattr(pg, "get_pool", fake_pool)
     monkeypatch.setattr(pg, "DB_PASSWORD", "S3cr3t-Pa$$w0rd")
-    monkeypatch.setattr(pg.log, "error", lambda m, *a, **k: mensajes.append(m))
+    monkeypatch.setattr(pg.log, "error", lambda m, *a, **k: mensajes.append(m % a))
     res = run(pg.execute_read_query("SELECT 1"))
     assert res.startswith("Error SQL")
     assert all("S3cr3t-Pa$$w0rd" not in m for m in mensajes)

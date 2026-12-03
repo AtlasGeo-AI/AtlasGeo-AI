@@ -187,7 +187,7 @@ class ManagedProcess:
         env = {**os.environ.copy(), **self.spec.env}
 
         self.logger.info(
-            f"[gateway] starting '{self.spec.name}' -> {self.spec.command} {' '.join(self.spec.args)}"
+            "[gateway] starting '%s' -> %s %s", self.spec.name, self.spec.command, ' '.join(self.spec.args)
         )
         self.process = await asyncio.create_subprocess_exec(
             self.spec.command,
@@ -203,7 +203,7 @@ class ManagedProcess:
         self._started_at = time.monotonic()
         self._attach_job()
         self._register_software_pid()
-        self.logger.info(f"[gateway] '{self.spec.name}' up (pid={self.pid})")
+        self.logger.info("[gateway] '%s' up (pid=%s)", self.spec.name, self.pid)
 
     def _attach_job(self) -> None:
         """Asigna el hijo a un Job Object (cierre de TODO el arbol en Windows)."""
@@ -228,7 +228,7 @@ class ManagedProcess:
 
             register_pid(name, int(self.pid), self.spec.command)
         except Exception as exc:  # noqa: BLE001 - el registro es una ayuda, nunca debe romper el arranque
-            self.logger.debug(f"[gateway] register_pid('{name}') omitido: {exc}")
+            self.logger.debug("[gateway] register_pid('%s') omitido: %s", name, exc)
 
     async def wait(self) -> int:
         """Espera a que el proceso termine; devuelve el código de salida."""
@@ -262,7 +262,7 @@ class ManagedProcess:
             return
 
         timeout = self._termination_timeout()
-        self.logger.info(f"[gateway] stopping '{self.spec.name}' (pid={self.pid})")
+        self.logger.info("[gateway] stopping '%s' (pid=%s)", self.spec.name, self.pid)
         with contextlib.suppress(Exception):
             proc.stdin.close()
         await asyncio.sleep(0.05)  # deja que el child procese el EOF de stdin
@@ -270,7 +270,7 @@ class ManagedProcess:
         try:
             await asyncio.wait_for(proc.wait(), timeout=timeout)
         except (asyncio.TimeoutError, ProcessLookupError, ConnectionResetError):
-            self.logger.warning(f"[gateway] '{self.spec.name}' no salió a tiempo; terminando el árbol")
+            self.logger.warning("[gateway] '%s' no salió a tiempo; terminando el árbol", self.spec.name)
             if os.name == "nt":
                 await self._kill_tree(proc)
             else:
@@ -279,14 +279,14 @@ class ManagedProcess:
             try:
                 await asyncio.wait_for(proc.wait(), timeout=timeout)
             except (asyncio.TimeoutError, ProcessLookupError, ConnectionResetError):
-                self.logger.error(f"[gateway] '{self.spec.name}' colgado; forzando cierre")
+                self.logger.error("[gateway] '%s' colgado; forzando cierre", self.spec.name)
                 await self._kill_tree(proc)
                 with contextlib.suppress(Exception):
                     await proc.wait()
         if self._job is not None:  # lo que siga vivo dentro del job muere con el handle
             self._job.close()
             self._job = None
-        self.logger.info(f"[gateway] '{self.spec.name}' detenido (rc={proc.returncode})")
+        self.logger.info("[gateway] '%s' detenido (rc=%s)", self.spec.name, proc.returncode)
 
     # ------------------------------------------------------- Monitorización
 
@@ -304,7 +304,7 @@ class ManagedProcess:
         """Un backend estable el tiempo suficiente 'perdona' sus caidas anteriores."""
         if self.restart_count and self._uptime() >= settings.get_float("ATLASGEO_BACKEND_STABLE_RESET_S"):
             self.logger.info(
-                f"[gateway] '{self.spec.name}' estable {self._uptime():.0f}s: contador de reinicios a 0"
+                "[gateway] '%s' estable %.0fs: contador de reinicios a 0", self.spec.name, self._uptime()
             )
             self.restart_count = 0
 
@@ -345,7 +345,7 @@ class ManagedProcess:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            self.logger.error(f"[gateway] on_exit de '{self.spec.name}' falló: {exc}")
+            self.logger.error("[gateway] on_exit de '%s' falló: %s", self.spec.name, exc)
 
     async def _restart_with_backoff(self) -> bool:
         """Relanza el proceso con backoff exponencial. Si ``start()`` lanza, lo
@@ -358,7 +358,7 @@ class ManagedProcess:
             delay = self._backoff(self.restart_count)
             if delay > 0:
                 self.logger.info(
-                    f"[gateway] '{self.spec.name}' reinicio {self.restart_count}/{limit} en {delay:.1f}s"
+                    "[gateway] '%s' reinicio %s/%s en %.1fs", self.spec.name, self.restart_count, limit, delay
                 )
                 await asyncio.sleep(delay)
             if self._stopped:
@@ -370,8 +370,7 @@ class ManagedProcess:
                 raise
             except Exception as exc:  # noqa: BLE001
                 self.logger.error(
-                    f"[gateway] '{self.spec.name}' no pudo relanzarse "
-                    f"({self.restart_count}/{limit}): {type(exc).__name__}: {exc}"
+                    "[gateway] '%s' no pudo relanzarse (%s/%s): %s: %s", self.spec.name, self.restart_count, limit, type(exc).__name__, exc
                 )
                 self.process = None
         return False
@@ -400,8 +399,8 @@ class ManagedProcess:
 
                 if unhealthy:
                     self.logger.warning(
-                        f"[gateway] '{self.spec.name}': la sesión MCP murió con el proceso vivo "
-                        f"(pid={self.pid}); se reinicia el backend"
+                        "[gateway] '%s': la sesión MCP murió con el proceso vivo (pid=%s); se reinicia el backend",
+                        self.spec.name, self.pid
                     )
                     proc = self.process
                     if proc is not None and proc.returncode is None:
@@ -410,7 +409,7 @@ class ManagedProcess:
                             rc = await asyncio.wait_for(proc.wait(), timeout=self._termination_timeout())
                 else:
                     self.logger.warning(
-                        f"[gateway] '{self.spec.name}' terminó (rc={rc}, reinicios={self.restart_count})"
+                        "[gateway] '%s' terminó (rc=%s, reinicios=%s)", self.spec.name, rc, self.restart_count
                     )
 
                 # Una reconexion anterior aun en curso apunta al proceso muerto.
@@ -421,7 +420,7 @@ class ManagedProcess:
                     return
                 if not restarted:
                     self.logger.error(
-                        f"[gateway] '{self.spec.name}' excedió {self._max_restarts()} reinicios. Se detiene."
+                        "[gateway] '%s' excedió %s reinicios. Se detiene.", self.spec.name, self._max_restarts()
                     )
                     self._stopped = True
                     self.process = None

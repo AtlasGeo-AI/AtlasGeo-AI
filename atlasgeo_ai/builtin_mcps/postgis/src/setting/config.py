@@ -1,7 +1,6 @@
 import os
-from pathlib import Path
 
-from atlasgeo_ai.paths import logs_dir, repo_root
+from atlasgeo_ai.paths import repo_root
 
 # Cargar el .env de la raiz del repo (AGENTS.md: los MCP resuelven su configuracion con python-dotenv).
 try:
@@ -10,10 +9,6 @@ try:
     load_dotenv(repo_root() / ".env")
 except ImportError:  # python-dotenv es opcional: las variables de entorno del proceso siguen valiendo
     pass
-
-# Logs centralizados en el perfil del usuario (~/.atlasgeo/logs).
-# Nunca se escriben dentro de la carpeta del propio MCP (norma AGENTS.md).
-DIR_LOG = Path(os.getenv("LOGS_PATH", str(logs_dir())))
 
 # Credenciales de conexión a PostGIS (configurables vía .env).
 DB_USER = os.getenv("POSTGRES_USER", "postgres")

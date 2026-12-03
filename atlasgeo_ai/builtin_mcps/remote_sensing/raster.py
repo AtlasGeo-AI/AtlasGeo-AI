@@ -13,11 +13,11 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import math
 import os
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
 from atlasgeo_ai.builtin_mcps.remote_sensing.catalog import _download_pool, _remote_error, _sign_pc_href
 from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES
@@ -38,7 +38,7 @@ if not (os.environ.get("AWS_ACCESS_KEY_ID") or os.environ.get("AWS_PROFILE")
         or os.path.isfile(os.path.join(os.path.expanduser("~"), ".aws", "credentials"))):
     os.environ.setdefault("AWS_NO_SIGN_REQUEST", "YES")
 
-log = get_logger("remote-sensing-mcp", server_name="remote_sensing")
+log = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------------------
 # Degradación elegante: dependencias pesadas opcionales.
@@ -196,7 +196,7 @@ def _clip_raster_impl(
         return {"input_path": input_path, "bbox": bbox, "bbox_crs": bbox_crs,
                 **_clip_to_bbox(input_path, output_path, bbox, bbox_crs)}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[remote_sensing] error en clip_raster({input_path}): {exc}")
+        log.error("error en clip_raster(%s): %s", input_path, exc)
         return {"error": f"Falló el recorte: {_remote_error(exc, input_path)}"}
 
 
@@ -224,7 +224,7 @@ def _download_assets_impl(
         try:
             return name, {"status": "ok", **_clip_to_bbox(href, out_path, bbox, bbox_crs)}
         except Exception as exc:  # noqa: BLE001
-            log.error(f"[remote_sensing] descarga de '{name}' falló: {exc}")
+            log.error("descarga de '%s' falló: %s", name, exc)
             return name, {"status": "error", "error": _remote_error(exc, href)}
 
     # Las bandas son independientes y casi todo el tiempo es red: unas pocas en paralelo.
@@ -281,7 +281,7 @@ def _merge_rasters_impl(input_paths: list[str], output_path: str) -> dict[str, A
         return {"output_path": output_path, "inputs": len(input_paths), "reprojected_inputs": reprojected,
                 "crs": crs, "shape": [int(mosaic.shape[1]), int(mosaic.shape[2])]}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[remote_sensing] error en merge_rasters: {exc}")
+        log.error("error en merge_rasters: %s", exc)
         return {"error": f"Falló la unión: {exc}"}
 
 
@@ -352,7 +352,7 @@ def _apply_cloud_mask_impl(
             "shape": list(out.shape),
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[remote_sensing] error en apply_cloud_mask: {exc}")
+        log.error("error en apply_cloud_mask: %s", exc)
         return {"error": f"Falló la máscara de nubes: {exc}"}
 
 

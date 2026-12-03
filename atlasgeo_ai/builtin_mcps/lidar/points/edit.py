@@ -131,7 +131,7 @@ def _filter_points_impl(
             "statistical_outlier_removal": sor_info,
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en filter_points({input_path}): {exc}")
+        log.error("error en filter_points(%s): %s", input_path, exc)
         return {"error": f"Falló el filtrado de puntos: {exc}"}
 
 
@@ -168,5 +168,5 @@ def _clip_points_impl(input_path: str, output_path: str, bbox: list[float]) -> d
                 "total_points": total, "kept_points": kept,
                 "kept_pct": round(100.0 * kept / total, 2)}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en clip_points({input_path}): {exc}")
+        log.error("error en clip_points(%s): %s", input_path, exc)
         return {"error": f"Falló el recorte de la nube: {exc}"}

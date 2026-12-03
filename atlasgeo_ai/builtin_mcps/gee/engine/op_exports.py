@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, regions, transfer
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import MAX_DRIVE_BYTES
 from atlasgeo_ai.builtin_mcps.gee.engine.transfer import _drive_q
 from atlasgeo_ai.tools import gee_auth, gee_exports
+
+log = logging.getLogger(__name__)
 
 
 def _download_export_impl(
@@ -83,7 +85,7 @@ def _download_export_impl(
             dest = transfer._drive_download(svc, f["id"], dest) or dest
             files.append({"name": fname, "output_path": str(dest), "size_bytes": dest.stat().st_size})
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[gee] gee_download_export fallo: {exc}")
+        log.error("gee_download_export fallo: %s", exc)
         msg = str(exc)
         if "insufficient" in msg.lower() or "403" in msg or "accessNotConfigured" in msg or "has not been used" in msg:
             return {

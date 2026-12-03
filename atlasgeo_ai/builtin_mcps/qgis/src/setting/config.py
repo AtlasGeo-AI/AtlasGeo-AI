@@ -4,8 +4,8 @@ import os
 import struct
 from pathlib import Path
 
+from atlasgeo_ai.core.logs import log_dir
 from atlasgeo_ai.paths import (
-    logs_dir,
     repo_root,
     tools_dir,
     user_home,
@@ -22,7 +22,7 @@ except ImportError:
     _repo_root = repo_root()
 
 # Logs centralizados en el perfil del usuario (~/.atlasgeo/logs)
-DIR_LOG = Path(os.getenv("LOGS_PATH", str(logs_dir())))
+DIR_LOG = log_dir()
 # Tools reutilizables de QGIS: las carga el grupo AtlasGeo-AI de la Caja de herramientas (plugin y modo sin ventana)
 QGIS_TOOLS_PATH = Path(os.getenv("QGIS_TOOLS_PATH", str(tools_dir("qgis"))))
 # Skills base (inmutables, dentro del paquete atlasgeo_ai/builtin_skills)
@@ -39,7 +39,7 @@ def _env_number(name: str, default, cast=int):
     try:
         return cast(str(raw).strip())
     except ValueError:
-        logging.getLogger("qgis.config").warning(
+        logging.getLogger(__name__).warning(
             "%s=%r no es un numero valido; se usa %r", name, raw, default
         )
         return default

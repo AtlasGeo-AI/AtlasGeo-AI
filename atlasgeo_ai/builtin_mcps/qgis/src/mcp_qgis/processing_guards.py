@@ -2,13 +2,13 @@
 
 Son ayudas: si no se puede calcular una estimacion (CRS, tamano), el algoritmo sigue."""
 
+import logging
 import os
 from typing import Any
 
 from src.mcp_qgis import connection, headless, snippet_runner
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPServer")
+logger = logging.getLogger(__name__)
 
 
 _LOADABLE_EXT = {".tif", ".tiff", ".gpkg", ".shp", ".geojson", ".json", ".vrt", ".img", ".dat", ".jp2", ".nc", ".asc", ".kml", ".csv"}

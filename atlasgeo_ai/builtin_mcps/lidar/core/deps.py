@@ -10,9 +10,9 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
 
 # PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios ANTES de importarlo.
@@ -21,7 +21,7 @@ use_bundled_geo_data()
 from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli  # noqa: E402
 
 # Logging centralizado en ~/.atlasgeo/logs/lidar.log (nunca dentro de builtin_mcps/).
-log = get_logger("lidar-mcp", server_name="lidar")
+log = logging.getLogger(__name__)
 
 try:
     import laspy

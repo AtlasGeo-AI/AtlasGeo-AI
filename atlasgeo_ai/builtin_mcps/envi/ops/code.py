@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results
 from atlasgeo_ai.builtin_mcps.envi.ops import display
 from atlasgeo_ai.builtin_mcps.envi.session import manager
 
-log = get_logger("envi-mcp", server_name="envi")
+log = logging.getLogger(__name__)
 
 HINT_AFTER_CALLS = 4     # tras tantas llamadas seguidas de codigo libre se recuerda buscar una tarea nativa
 _CODE_CALLS = {"n": 0}   # llamadas seguidas de codigo libre (vuelve a 0 al usar una tarea nativa)

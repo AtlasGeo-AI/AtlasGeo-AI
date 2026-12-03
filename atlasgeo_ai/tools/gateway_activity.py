@@ -29,7 +29,7 @@ _LINE_RE = re.compile(
 _UP_RE = re.compile(r"^'(?P<server>[\w.-]+)' up \((?P<tools>\d+) herramientas\)$")
 _DOWN_RE = re.compile(r"^'(?P<server>[\w.-]+)' down \(rc=(?P<rc>[^)]*)\)(?::\s*(?P<reason>.*))?$")
 _CALL_RE = re.compile(
-    r"^call_tool '(?P<tool>[^']+)' -> '(?P<server>[\w.-]+)' \((?P<state>ok|fail|circuito abierto), (?P<ms>[\d.]+)ms\)$"
+    r"^call_tool '(?P<tool>[^']+)' -> '(?P<server>[\w.-]+)' \((?P<state>ok|fail|circuito abierto), (?P<ms>[\d.]+)ms\)(?::\s*(?P<error>.*))?$"
 )
 
 _MAX_ACTIVITY = 30

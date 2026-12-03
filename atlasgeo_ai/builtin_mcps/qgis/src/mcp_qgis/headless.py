@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 from pathlib import Path
@@ -20,9 +21,8 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
 from src.setting.config import QGIS_TOOLS_PATH
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPServer")
+logger = logging.getLogger(__name__)
 
 # Comando que ejecuta PyQGIS (en el plugin y sin ventana): el de la tool `run_qgis_code`; los fragmentos fijos
 # (modelos, guardas de run_processing) tambien van por el.
@@ -95,7 +95,7 @@ async def run(command: str, params: dict | None, timeout: float) -> Any:
     except asyncio.TimeoutError:
         _kill(proc)
         raise TimeoutError(f"{command}: QGIS sin ventana no termino en {timeout:.0f}s.") from None
-    logger.info(f"{command}: ejecutado en QGIS sin ventana")
+    logger.info("%s: ejecutado en QGIS sin ventana", command)
     response = _parse(stdout.decode("utf-8", "replace"))
     if response.get("status") == "error":
         raise RuntimeError(response.get("message", "Command failed"))

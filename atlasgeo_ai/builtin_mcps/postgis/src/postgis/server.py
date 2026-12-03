@@ -1,11 +1,12 @@
 import asyncio
 import json
+import logging
 import re
 from typing import Any, Dict, List, Literal, NamedTuple, Optional
 
 import asyncpg
-from mcp.server.fastmcp import FastMCP
 
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 from atlasgeo_ai.executor.sql_guard import (
     SQLConfirmationRequired,
     SQLGuardError,
@@ -22,12 +23,11 @@ from src.setting.config import (
     STATEMENT_TIMEOUT_MS,
     require_password,
 )
-from src.setting.logger import get_logger
 
 # Logging centralizado en ~/.atlasgeo/logs/postgis.log
-log = get_logger("postgis-mcp")
+log = logging.getLogger(__name__)
 
-mcp = FastMCP("PostGIS-Async-Server")
+mcp = AtlasGeoFastMCP("postgis", "PostGIS-Async-Server")
 
 pool: Optional[asyncpg.Pool] = None
 _pool_key: Optional[tuple] = None
@@ -124,7 +124,7 @@ async def _close_pool() -> None:
         try:
             await old.close()
         except Exception as exc:  # noqa: BLE001 - cerrar es best-effort
-            log.warning(f"[postgis] error cerrando el pool: {exc}")
+            log.warning("error cerrando el pool: %s", exc)
 
 
 async def get_pool() -> asyncpg.Pool:
@@ -138,7 +138,7 @@ async def get_pool() -> asyncpg.Pool:
         if pool is None:
             password = require_password(DB_PASSWORD)   # sin contraseña por defecto: error claro
             log.info(
-                f"[postgis] creando pool -> {DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+                "creando pool -> %s@%s:%s/%s", DB_USER, DB_HOST, DB_PORT, DB_NAME
             )
             pool = await asyncpg.create_pool(
                 user=DB_USER,
@@ -191,7 +191,7 @@ async def pg_execute(
             raise
         except Exception as e:
             # Sin literales en el log: el SQL se reduce a su forma y el mensaje se trunca.
-            log.error(f"[postgis] error en consulta SQL: {str(e)[:200]} | Query: {redact_sql(query)}")
+            log.error("error en consulta SQL: %s | Query: %s", str(e)[:200], redact_sql(query))
             raise PgError(str(e)) from e
 
 

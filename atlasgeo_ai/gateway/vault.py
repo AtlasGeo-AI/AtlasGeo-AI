@@ -118,8 +118,7 @@ class VaultManager:
                 created_notes.append(str(index))
         if created_dirs or created_notes:
             self.logger.info(
-                f"[vault] estructura asegurada en {self.vault} "
-                f"(dirs: {len(created_dirs)}, índices: {len(created_notes)})"
+                "[vault] estructura asegurada en %s (dirs: %s, índices: %s)", self.vault, len(created_dirs), len(created_notes)
             )
         return {
             "vault": str(self.vault),
@@ -196,7 +195,7 @@ class VaultManager:
             "logs",
             f"- [[{stem}]] — {task} ({status}) · {_now()}",
         )
-        self.logger.info(f"[vault] ejecución registrada en {note_path}")
+        self.logger.info("[vault] ejecución registrada en %s", note_path)
 
         if memory_note:
             self._append_memory(task, memory_note, tags)
@@ -251,7 +250,7 @@ class VaultManager:
         self._append_index(
             "scripts", f"- [[{server}/{script_id}]] — {script_id} ({server})"
         )
-        self.logger.info(f"[vault] ficha de script '{script_id}' en {ficha}")
+        self.logger.info("[vault] ficha de script '%s' en %s", script_id, ficha)
         return str(ficha)
 
     # ------------------------------------------------- Ingesta de documentos
@@ -311,7 +310,7 @@ class VaultManager:
 
         if update_index:
             self._append_index("docs", f"- [[{stem}/_indice]] — {stem} ({len(sections)} notas)")
-        self.logger.info(f"[vault] documento '{stem}' ingerido ({len(sections)} secciones) en {doc_dir}")
+        self.logger.info("[vault] documento '%s' ingerido (%s secciones) en %s", stem, len(sections), doc_dir)
         return {
             "doc_name": stem,
             "source": source,
@@ -366,13 +365,13 @@ class VaultManager:
 
         # Nunca borrar sin antes confirmar que el zip quedó íntegro.
         if not zipfile.is_zipfile(zip_path):
-            self.logger.error(f"[vault] archivado abortado: zip inválido en {zip_path}")
+            self.logger.error("[vault] archivado abortado: zip inválido en %s", zip_path)
             return 0
         with zipfile.ZipFile(zip_path) as zf:
             bad_entry = zf.testzip()
             archived_names = set(zf.namelist())
         if bad_entry is not None:
-            self.logger.error(f"[vault] archivado abortado: entrada corrupta '{bad_entry}' en {zip_path}")
+            self.logger.error("[vault] archivado abortado: entrada corrupta '%s' en %s", bad_entry, zip_path)
             return 0
 
         archived_stems: list[str] = []
@@ -384,7 +383,7 @@ class VaultManager:
         if archived_stems:
             self._prune_log_index(archived_stems, zip_path)
             self.logger.info(
-                f"[vault] archivado {len(archived_stems)} logs (> {older_than_days} días) en {zip_path}"
+                "[vault] archivado %s logs (> %s días) en %s", len(archived_stems), older_than_days, zip_path
             )
         return len(archived_stems)
 

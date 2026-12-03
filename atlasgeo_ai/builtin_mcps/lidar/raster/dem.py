@@ -65,7 +65,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
                 post = _clean_dem_file(input_path, tmp_tif, classes, resolution, clean_max_slope, clean_objects, fill_gaps)
             except ImportError as exc:           # sin scipy: se entrega el TIN sin retoques (no se descarta)
                 post = {"object_traces": {"skipped": f"retoques del MDT omitidos: falta scipy ({exc})"}}
-                log.warning(f"[lidar] {post['object_traces']['skipped']}")
+                log.warning("%s", post['object_traces']['skipped'])
         traces = post.get("object_traces")
         with rasterio.open(tmp_tif) as ds:
             band = ds.read(1, masked=True)
@@ -152,7 +152,7 @@ def _generate_dem_impl(
                                    clean_max_slope, fill_gaps)
             if "error" not in tin or method == "tin":
                 return tin
-            log.warning(f"[lidar] {tin['error']}; se usa el promedio por celda")
+            log.warning("%s; se usa el promedio por celda", tin['error'])
 
     try:
         pdal_cli.check_cancel()
@@ -172,8 +172,7 @@ def _generate_dem_impl(
             ground_mask = np.asarray(las.classification) == 2
             if not ground_mask.any():
                 log.warning(
-                    f"[lidar] {input_path} no tiene puntos clase 2 (ground); "
-                    "usando todos los puntos para el DTM. Corre classify_ground primero."
+                    "%s no tiene puntos clase 2 (ground); usando todos los puntos para el DTM. Corre classify_ground primero.", input_path
                 )
                 ground_mask = np.ones_like(x_all, dtype=bool)
             x, y, z = x_all[ground_mask], y_all[ground_mask], z_all[ground_mask]
@@ -211,7 +210,7 @@ def _generate_dem_impl(
             if crs is not None:
                 epsg = crs.to_epsg()
         except Exception as exc:  # noqa: BLE001
-            log.warning(f"[lidar] no se pudo parsear CRS para generate_dem: {exc}")
+            log.warning("no se pudo parsear CRS para generate_dem: %s", exc)
 
         transform = from_origin(minx, maxy, resolution, resolution)
         _ensure_parent(output_path)
@@ -246,5 +245,5 @@ def _generate_dem_impl(
     except pdal_cli.PipelineCancelled:
         raise
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en generate_dem({input_path}): {exc}")
+        log.error("error en generate_dem(%s): %s", input_path, exc)
         return {"error": f"Falló la generación del DEM: {exc}"}

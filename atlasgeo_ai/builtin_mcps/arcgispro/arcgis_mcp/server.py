@@ -63,7 +63,17 @@ from arcgis_mcp.bridge import (
 from arcgis_mcp import atlasgeo_tools, live_bridge
 from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
-mcp = FastMCP(
+
+def _create_server(**settings: Any) -> FastMCP:
+    """Servidor con cada tool registrada en arcgispro.log; sin el paquete atlasgeo_ai funciona igual, sin ese log."""
+    try:
+        from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
+    except ImportError:
+        return FastMCP(**settings)
+    return AtlasGeoFastMCP("arcgispro", **settings)
+
+
+mcp = _create_server(
     name="ArcGISPro_mcp",
     instructions=(
         "ArcGIS Pro (arcpy) geoprocessing through the Model Context Protocol. "
