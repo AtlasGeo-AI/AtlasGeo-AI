@@ -42,6 +42,8 @@ from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las
 from atlasgeo_ai.views.webui.helpers import icons_svg
 
 HOST = "127.0.0.1"
+# Bucle de la WebUI: no imprime el corte inocuo de Windows cuando el navegador cancela una peticion.
+WEB_EVENT_LOOP = "atlasgeo_ai.core.event_loop:new_event_loop"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="AtlasGeo AI Console", version=__version__)
@@ -528,4 +530,4 @@ def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) ->
             webbrowser.open(url)
         except Exception:  # noqa: BLE001
             pass
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning", loop=WEB_EVENT_LOOP)
