@@ -21,7 +21,7 @@ def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
             ee, gee_auth.status().get("project") or "", parent, limit
         )
     except Exception as exc:  # noqa: BLE001
-        log.error(f"gee_list_assets fallo: {exc}")
+        log.error("gee_list_assets fallo: %s", exc)
         return {"error": gee_auth._explain(str(exc))}
 
 

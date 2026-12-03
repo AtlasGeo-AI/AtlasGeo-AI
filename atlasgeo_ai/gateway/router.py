@@ -257,21 +257,19 @@ class Router:
             current = self.routes.get(tool.name)
             if current == LOCAL:
                 self.logger.warning(
-                    f"[gateway] la herramienta '{tool.name}' de '{client.name}' "
-                    "se ignora: ya existe una herramienta local con ese nombre."
+                    "[gateway] la herramienta '%s' de '%s' se ignora: ya existe una herramienta local con ese nombre.",
+                    tool.name, client.name
                 )
                 continue
             if current is not None and current != client.name:
                 self.logger.warning(
-                    f"[gateway] herramienta duplicada '{tool.name}': "
-                    f"la expone '{current}' y '{client.name}'. "
-                    "Gana la última registrada."
+                    "[gateway] herramienta duplicada '%s': la expone '%s' y '%s'. Gana la última registrada.",
+                    tool.name, current, client.name
                 )
             self.routes[tool.name] = client.name
             self._schemas[tool.name] = self._with_last_resort_notice(tool)
         self.logger.info(
-            f"[gateway] router: {len(self.routes)} herramientas totales "
-            f"({len(self._clients)} servidores)"
+            "[gateway] router: %s herramientas totales (%s servidores)", len(self.routes), len(self._clients)
         )
         self._notify_changed()
 
@@ -303,12 +301,12 @@ class Router:
         """Registra una herramienta propia del gateway (no de un backend)."""
         if tool.name in self.routes:
             self.logger.warning(
-                f"[gateway] herramienta local '{tool.name}' sobreescribe la ruta existente"
+                "[gateway] herramienta local '%s' sobreescribe la ruta existente", tool.name
             )
         self.routes[tool.name] = LOCAL
         self._schemas[tool.name] = self._with_last_resort_notice(tool)
         self._local_handlers[tool.name] = handler
-        self.logger.info(f"[gateway] herramienta local registrada: '{tool.name}'")
+        self.logger.info("[gateway] herramienta local registrada: '%s'", tool.name)
 
     async def call_local(self, name: str, arguments: dict[str, Any]) -> Any:
         """Ejecuta una herramienta local por una accion que lanza el USUARIO desde la CLI o la WebUI (p. ej. importar
@@ -360,17 +358,17 @@ class Router:
         self.check_first.note(name)
         blocked = self.check_first.block_message(name)
         if blocked:
-            self.logger.warning(f"[gateway] check-first: '{name}' rechazada (sin consulta previa de lo existente)")
+            self.logger.warning("[gateway] check-first: '%s' rechazada (sin consulta previa de lo existente)", name)
             await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="check-first", call_id=call_id)
             return {"isError": True, "content": [{"type": "text", "text": blocked}]}
         no_ws = workspace_gate.block_message(name)
         if no_ws:
-            self.logger.warning(f"[gateway] workspace: '{name}' rechazada (sesión sin workspace elegido)")
+            self.logger.warning("[gateway] workspace: '%s' rechazada (sesión sin workspace elegido)", name)
             await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="sin-workspace", call_id=call_id)
             return {"isError": True, "content": [{"type": "text", "text": no_ws}]}
         blocked_write, arguments = write_guard.check(name, arguments)
         if blocked_write:
-            self.logger.warning(f"[gateway] write-guard: '{name}' rechazada (operacion destructiva sin confirmacion)")
+            self.logger.warning("[gateway] write-guard: '%s' rechazada (operacion destructiva sin confirmacion)", name)
             await self._publish_call(LOCAL, name, time.monotonic(), success=False, error="write-guard", call_id=call_id)
             return {"isError": True, "content": [{"type": "text", "text": blocked_write}]}
         handler = self._local_handlers.get(name)
@@ -387,8 +385,8 @@ class Router:
                     LOCAL, name, started, success=False, error=str(exc) or type(exc).__name__, call_id=call_id
                 )
                 raise
-            failed = isinstance(result, dict) and bool(result.get("isError"))
-            await self._publish_call(LOCAL, name, started, success=not failed, call_id=call_id)
+            failure = tool_results.failure(result)
+            await self._publish_call(LOCAL, name, started, success=failure is None, error=failure, call_id=call_id)
             return result
         client = self.resolve(name, arguments)
         if client is None:
@@ -398,7 +396,7 @@ class Router:
             }
         if self.circuit.is_open(client.name):
             self.logger.warning(
-                f"[gateway] circuito abierto para '{client.name}'; se omite '{name}' sin reintentar"
+                "[gateway] circuito abierto para '%s'; se omite '%s' sin reintentar", client.name, name
             )
             await self._publish_call(
                 client.name, name, time.monotonic(), success=False, circuit_open=True,
@@ -413,7 +411,7 @@ class Router:
             result = await client.call_tool(name, arguments)
         except BackendDownError as exc:
             self.circuit.record_failure(exc.server)
-            self.logger.warning(f"[gateway] backend caído al llamar '{name}': {exc}")
+            self.logger.warning("[gateway] backend caído al llamar '%s': %s", name, exc)
             await self._publish_call(
                 client.name, name, started, success=False, error=str(exc), call_id=call_id
             )
@@ -427,14 +425,14 @@ class Router:
         except TimeoutError as exc:
             # Tope de tiempo de UNA llamada (ATLASGEO_BACKEND_CALL_TIMEOUT_S): el backend
             # sigue vivo, asi que no cuenta para el circuito.
-            self.logger.warning(f"[gateway] timeout al llamar '{name}': {exc}")
+            self.logger.warning("[gateway] timeout al llamar '%s': %s", name, exc)
             await self._publish_call(
                 client.name, name, started, success=False, error=str(exc), call_id=call_id
             )
             return {"isError": True, "content": [{"type": "text", "text": f"[gateway] {exc}"}]}
         except Exception as exc:  # noqa: BLE001 - McpError, crash del backend...
             self.circuit.record_failure(client.name)
-            self.logger.warning(f"[gateway] fallo inesperado al llamar '{name}': {exc!r}")
+            self.logger.warning("[gateway] fallo inesperado al llamar '%s': %r", name, exc)
             await self._publish_call(
                 client.name, name, started, success=False,
                 error=str(exc) or type(exc).__name__, call_id=call_id,
@@ -447,11 +445,10 @@ class Router:
                 )}],
             }
         self.circuit.record_success(client.name)
-        failed = bool(getattr(result, "isError", False))
-        await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
+        # failure() tambien lee el error que algunos backends (ArcGIS Pro, ENVI) dejan en el JSON sin marcar isError.
+        failure = tool_results.failure(result)
+        await self._publish_call(client.name, name, started, success=failure is None, error=failure, call_id=call_id)
         if name in tool_registry.RUN_ARGS:
-            # failure() tambien lee el error que algunos backends (ArcGIS Pro) dejan en el JSON sin marcar isError.
-            failure = tool_results.failure(result)
             with contextlib.suppress(Exception):     # uso y linaje son ayudas del cerebro: nunca cambian la respuesta
                 await asyncio.to_thread(tool_registry.record_use, name, arguments, error=failure,
                                         duration_s=time.monotonic() - started)
@@ -508,7 +505,7 @@ class Router:
                  "detail": _call_detail(arguments), **_caller()},
             )
         except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada
-            self.logger.debug(f"[gateway] tool_started no publicado: {exc!r}")
+            self.logger.debug("[gateway] tool_started no publicado: %r", exc)
 
     async def _publish_call(
         self,
@@ -543,7 +540,7 @@ class Router:
                 },
             )
         except Exception as exc:  # noqa: BLE001 - la telemetria nunca rompe una llamada
-            self.logger.debug(f"[gateway] tool_called no publicado: {exc!r}")
+            self.logger.debug("[gateway] tool_called no publicado: %r", exc)
 
     # --------------------------------------------------------------- Extras
 

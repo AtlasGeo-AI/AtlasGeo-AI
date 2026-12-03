@@ -147,13 +147,13 @@ def _request_json(
             return json.loads(raw) if raw else {}
     except urlerror.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace") if hasattr(exc, "read") else ""
-        log.error(f"HTTPError {exc.code} en {shown}: {body}")
+        log.error("HTTPError %s en %s: %s", exc.code, shown, body)
         return {"error": f"NodeODM respondió {exc.code} para {shown}: {body or exc.reason}"}
     except urlerror.URLError as exc:
-        log.error(f"no se pudo conectar a {shown}: {exc}")
+        log.error("no se pudo conectar a %s: %s", shown, exc)
         return _conn_error(odm_url, exc)
     except Exception as exc:  # noqa: BLE001
-        log.error(f"error inesperado en {shown}: {exc}")
+        log.error("error inesperado en %s: %s", shown, exc)
         return {"error": f"Error inesperado llamando a NodeODM: {exc}"}
 
 
@@ -207,13 +207,13 @@ async def start_reconstruction(
     try:
         result = await asyncio.to_thread(_upload_task, _url(odm_url, "/task/new"), fields, files, odm_url)
     except OSError as exc:  # foto ilegible/borrada a mitad de la subida, disco temporal lleno...
-        log.error(f"no se pudo preparar la subida: {exc}")
+        log.error("no se pudo preparar la subida: %s", exc)
         return {"error": f"No se pudieron leer/preparar las fotos para subir: {exc}"}
     if "error" in result:
         return result
 
     task_id = result.get("uuid")
-    log.info(f"tarea creada en {_base_url(odm_url)}: {task_id} ({len(files)} imágenes)")
+    log.info("tarea creada en %s: %s (%s imágenes)", _base_url(odm_url), task_id, len(files))
     return {"task_id": task_id, "images_uploaded": len(files), "raw_response": result}
 
 
@@ -241,7 +241,7 @@ async def cancel_task(task_id: str, odm_url: str = "") -> dict[str, Any]:
     en el servidor hasta que la elimines con remove_task."""
     res = await asyncio.to_thread(_post_form, odm_url, "/task/cancel", {"uuid": task_id})
     if "error" not in res:
-        log.info(f"tarea {task_id} cancelada")
+        log.info("tarea %s cancelada", task_id)
     return res
 
 
@@ -251,7 +251,7 @@ async def remove_task(task_id: str, odm_url: str = "") -> dict[str, Any]:
     Descarga antes los resultados con download_outputs: es irreversible."""
     res = await asyncio.to_thread(_post_form, odm_url, "/task/remove", {"uuid": task_id})
     if "error" not in res:
-        log.info(f"tarea {task_id} eliminada")
+        log.info("tarea %s eliminada", task_id)
     return res
 
 
@@ -265,7 +265,7 @@ def _get_text(url: str, odm_url: str) -> dict[str, Any]:
     except urlerror.URLError as exc:
         return _conn_error(odm_url, exc)
     except Exception as exc:  # noqa: BLE001 - timeout de lectura, conexion cortada a mitad...
-        log.error(f"error leyendo {_safe_url(url)}: {exc}")
+        log.error("error leyendo %s: %s", _safe_url(url), exc)
         return {"error": f"Error inesperado llamando a NodeODM: {exc}"}
 
 
@@ -300,13 +300,13 @@ def _download_zip(url: str, odm_url: str, output_dir: str) -> dict[str, Any]:
                 shutil.copyfileobj(resp, tmp, 1024 * 1024)
         except urlerror.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace") if hasattr(exc, "read") else ""
-            log.error(f"HTTPError {exc.code} descargando {shown}: {body}")
+            log.error("HTTPError %s descargando %s: %s", exc.code, shown, body)
             return {"error": f"NodeODM respondió {exc.code} descargando resultados: {body or exc.reason}"}
         except urlerror.URLError as exc:
-            log.error(f"no se pudo conectar a {shown}: {exc}")
+            log.error("no se pudo conectar a %s: %s", shown, exc)
             return _conn_error(odm_url, exc)
         except Exception as exc:  # noqa: BLE001
-            log.error(f"error inesperado descargando {shown}: {exc}")
+            log.error("error inesperado descargando %s: %s", shown, exc)
             return {"error": f"Error inesperado descargando resultados: {exc}"}
 
         tmp.seek(0)
@@ -340,7 +340,7 @@ async def download_outputs(task_id: str, output_dir: str, odm_url: str = "") -> 
     if "error" in res:
         return res
     names = res["names"]
-    log.info(f"descargados {len(names)} archivos de la tarea {task_id} en {output_dir}")
+    log.info("descargados %s archivos de la tarea %s en %s", len(names), task_id, output_dir)
     return {"task_id": task_id, "output_dir": output_dir, "files_extracted": len(names), "files": names}
 
 

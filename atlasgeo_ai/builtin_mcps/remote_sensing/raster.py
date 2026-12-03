@@ -196,7 +196,7 @@ def _clip_raster_impl(
         return {"input_path": input_path, "bbox": bbox, "bbox_crs": bbox_crs,
                 **_clip_to_bbox(input_path, output_path, bbox, bbox_crs)}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"error en clip_raster({input_path}): {exc}")
+        log.error("error en clip_raster(%s): %s", input_path, exc)
         return {"error": f"Falló el recorte: {_remote_error(exc, input_path)}"}
 
 
@@ -224,7 +224,7 @@ def _download_assets_impl(
         try:
             return name, {"status": "ok", **_clip_to_bbox(href, out_path, bbox, bbox_crs)}
         except Exception as exc:  # noqa: BLE001
-            log.error(f"descarga de '{name}' falló: {exc}")
+            log.error("descarga de '%s' falló: %s", name, exc)
             return name, {"status": "error", "error": _remote_error(exc, href)}
 
     # Las bandas son independientes y casi todo el tiempo es red: unas pocas en paralelo.
@@ -281,7 +281,7 @@ def _merge_rasters_impl(input_paths: list[str], output_path: str) -> dict[str, A
         return {"output_path": output_path, "inputs": len(input_paths), "reprojected_inputs": reprojected,
                 "crs": crs, "shape": [int(mosaic.shape[1]), int(mosaic.shape[2])]}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"error en merge_rasters: {exc}")
+        log.error("error en merge_rasters: %s", exc)
         return {"error": f"Falló la unión: {exc}"}
 
 
@@ -352,7 +352,7 @@ def _apply_cloud_mask_impl(
             "shape": list(out.shape),
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"error en apply_cloud_mask: {exc}")
+        log.error("error en apply_cloud_mask: %s", exc)
         return {"error": f"Falló la máscara de nubes: {exc}"}
 
 

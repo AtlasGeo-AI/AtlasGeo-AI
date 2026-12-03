@@ -95,7 +95,7 @@ async def run(command: str, params: dict | None, timeout: float) -> Any:
     except asyncio.TimeoutError:
         _kill(proc)
         raise TimeoutError(f"{command}: QGIS sin ventana no termino en {timeout:.0f}s.") from None
-    logger.info(f"{command}: ejecutado en QGIS sin ventana")
+    logger.info("%s: ejecutado en QGIS sin ventana", command)
     response = _parse(stdout.decode("utf-8", "replace"))
     if response.get("status") == "error":
         raise RuntimeError(response.get("message", "Command failed"))

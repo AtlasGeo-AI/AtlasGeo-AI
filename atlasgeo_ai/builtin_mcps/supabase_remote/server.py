@@ -68,7 +68,7 @@ async def _list_tools() -> list[Tool]:
     try:
         return [status, *await sm.list_tools(s)]
     except sm.SupabaseMcpError as exc:
-        log.warning(f"supabase: no se listaron tools: {exc}")
+        log.warning("supabase: no se listaron tools: %s", exc)
         return [status]
 
 

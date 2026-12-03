@@ -89,5 +89,5 @@ def _workspace_target(region: str, workspace: str = "") -> tuple[str, Path] | No
         raw = str((entry or {}).get("path") or "").strip()
         return (name, Path(raw)) if raw else None
     except Exception as exc:  # noqa: BLE001 - sin workspace se usa la carpeta del perfil
-        log.warning(f"no se pudo resolver el workspace de salida: {exc}")
+        log.warning("no se pudo resolver el workspace de salida: %s", exc)
         return None

@@ -91,3 +91,26 @@ def test_job_orchestrator_no_acumula_tasks_y_lineage_va_a_hilo() -> None:
         assert seen_threads and all(t != threading.main_thread().name for t in seen_threads)
 
     asyncio.run(_run())
+
+
+def test_call_tool_fallido_deja_su_motivo_y_el_panel_lo_sigue_leyendo():
+    import logging
+
+    from atlasgeo_ai.tools import gateway_activity
+
+    lineas: list[str] = []
+
+    class _Log(logging.Handler):
+        def emit(self, record):
+            lineas.append(record.getMessage())
+
+    logger = logging.getLogger("t_event_bus_motivo")
+    logger.addHandler(_Log())
+    logger.setLevel(logging.INFO)
+    bus = EventBus(logger=logger)
+    payload = {"tool": "spatial_db_query", "server": "__local__", "success": False, "duration_ms": 141.0,
+               "error": "no such table:\n tabla_x"}
+    asyncio.run(bus.publish("tool_called", payload))
+    assert lineas == ["[gateway] call_tool 'spatial_db_query' -> '__local__' (fail, 141.0ms): no such table: tabla_x"]
+    m = gateway_activity._CALL_RE.match(lineas[0].removeprefix("[gateway] "))
+    assert m and m.group("state") == "fail" and m.group("error") == "no such table: tabla_x"

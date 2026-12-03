@@ -120,7 +120,7 @@ def _validate_impl(
         try:
             return _validate_vector(pth, aoi)
         except Exception as exc:  # noqa: BLE001
-            log.error(f"gee_validate_output (vector) fallo: {exc}")
+            log.error("gee_validate_output (vector) fallo: %s", exc)
             return {"error": f"No pude leer el vector: {exc}"}
     try:
         import numpy as np
@@ -202,7 +202,7 @@ def _validate_impl(
                 for i in range(ds.count)
             ]
     except Exception as exc:  # noqa: BLE001
-        log.error(f"gee_validate_output fallo: {exc}")
+        log.error("gee_validate_output fallo: %s", exc)
         return {"error": f"No pude leer el raster: {exc}"}
     info["ok"] = not issues
     info["issues"] = issues

@@ -54,7 +54,7 @@ def _get_ee() -> tuple[Any, str | None]:
                 API_DEADLINE_MS
             )  # sin esto una llamada colgada bloquea el hilo para siempre
         except Exception as exc:  # noqa: BLE001 - versiones sin setDeadline
-            log.warning(f"no se pudo fijar el deadline: {exc}")
+            log.warning("no se pudo fijar el deadline: %s", exc)
     except Exception as exc:  # noqa: BLE001
         _state["ee"], _state["key"] = None, None
         return None, "No se pudo inicializar Earth Engine: " + gee_auth._explain(

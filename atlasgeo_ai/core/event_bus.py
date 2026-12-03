@@ -72,18 +72,20 @@ class EventBus:
         p = evt.payload
         if evt.name == "tool_called":
             state = "ok" if p.get("success") else ("circuito abierto" if p.get("circuit_open") else "fail")
-            self.logger.info(
-                f"[gateway] call_tool '{p.get('tool')}' -> '{p.get('server')}' "
-                f"({state}, {p.get('duration_ms')}ms)"
-            )
+            line = "[gateway] call_tool '%s' -> '%s' (%s, %sms)"
+            args = [p.get('tool'), p.get('server'), state, p.get('duration_ms')]
+            if p.get("error"):
+                line += ": %s"
+                args.append(" ".join(str(p["error"]).split()))   # en una sola linea: el log se lee linea a linea
+            self.logger.info(line, *args)
         elif evt.name == "tool_started":
-            self.logger.info(f"[gateway] tool_started '{p.get('tool')}' -> '{p.get('server')}'")
+            self.logger.info("[gateway] tool_started '%s' -> '%s'", p.get('tool'), p.get('server'))
         elif evt.name == "backend_up":
-            self.logger.info(f"[gateway] '{p.get('server')}' up ({p.get('tools')} herramientas)")
+            self.logger.info("[gateway] '%s' up (%s herramientas)", p.get('server'), p.get('tools'))
         elif evt.name == "backend_down":
-            self.logger.warning(f"[gateway] '{p.get('server')}' down (rc={p.get('rc')}): {p.get('reason', '')}")
+            self.logger.warning("[gateway] '%s' down (rc=%s): %s", p.get('server'), p.get('rc'), p.get('reason', ''))
         else:
-            self.logger.info(f"[event] {evt.name} {p}")
+            self.logger.info("[event] %s %s", evt.name, p)
 
     @contextlib.asynccontextmanager
     async def subscribe(self, pattern: str = "*"):

@@ -75,7 +75,7 @@ def _search_impl(
             .getInfo()
         )
     except Exception as exc:  # noqa: BLE001
-        log.error(f"gee_search fallo: {exc}")
+        log.error("gee_search fallo: %s", exc)
         return {"error": gee_auth._explain(str(exc))}
     scenes = []
     for f in feats[:limit]:

@@ -195,11 +195,11 @@ def _persist_script(
         saved["replaced_version"] = str(previous)
     with contextlib.suppress(Exception):
         script_registry.record_created(script_id, server, replaced=previous is not None)
-    logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
+    logger.info("[sandbox] script '%s' persistido en %s", script_id, dest)
     try:
         saved["brain"] = script_registry.remember(dest, server)
     except Exception as exc:  # noqa: BLE001 - el script ya quedo en disco; se avisa, no se oculta
-        logger.warning(f"[sandbox] no se pudo registrar '{script_id}' en el cerebro: {exc}")
+        logger.warning("[sandbox] no se pudo registrar '%s' en el cerebro: %s", script_id, exc)
         saved["brain_error"] = str(exc)
     return saved
 

@@ -85,7 +85,7 @@ def _download_export_impl(
             dest = transfer._drive_download(svc, f["id"], dest) or dest
             files.append({"name": fname, "output_path": str(dest), "size_bytes": dest.stat().st_size})
     except Exception as exc:  # noqa: BLE001
-        log.error(f"gee_download_export fallo: {exc}")
+        log.error("gee_download_export fallo: %s", exc)
         msg = str(exc)
         if "insufficient" in msg.lower() or "403" in msg or "accessNotConfigured" in msg or "has not been used" in msg:
             return {

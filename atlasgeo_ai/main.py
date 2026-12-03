@@ -116,7 +116,7 @@ class Gateway:
                 await asyncio.shield(mp.stop())
             raise
         except Exception as exc:  # noqa: BLE001
-            self.logger.error(f"[gateway] fallo al conectar '{spec.name}': {exc}")
+            self.logger.error("[gateway] fallo al conectar '%s': %s", spec.name, exc)
             with contextlib.suppress(Exception):
                 await mp.stop()
             await self.event_bus.publish("backend_down", {"server": spec.name, "reason": str(exc)})
@@ -130,7 +130,7 @@ class Gateway:
             self._supervise(spec.name, client), name=f"supervise-{spec.name}"
         )
         self.logger.info(
-            f"[gateway] backend '{spec.name}' listo ({len(client.tools)} herramientas)"
+            "[gateway] backend '%s' listo (%s herramientas)", spec.name, len(client.tools)
         )
         await self.event_bus.publish("backend_up", {"server": spec.name, "tools": len(client.tools)})
         return None
@@ -155,8 +155,7 @@ class Gateway:
             except asyncio.TimeoutError:
                 pendientes = [s.name for s in specs if s.name not in self.managed]
                 self.logger.error(
-                    f"[gateway] arranque de backends superó {timeout:.0f}s; sin arrancar: {pendientes} "
-                    "(reintenta con atlasgeo_reload)"
+                    "[gateway] arranque de backends superó %.0fs; sin arrancar: %s (reintenta con atlasgeo_reload)", timeout, pendientes
                 )
             finally:
                 self.router.mark_backends_ready()
@@ -173,9 +172,9 @@ class Gateway:
         try:
             from atlasgeo_ai.tools import brain_sync
 
-            self.logger.info(f"[gateway] cerebro sincronizado: {brain_sync.sync_all()}")
+            self.logger.info("[gateway] cerebro sincronizado: %s", brain_sync.sync_all())
         except Exception as exc:  # noqa: BLE001
-            self.logger.warning(f"[gateway] no se pudo sincronizar el cerebro: {exc}")
+            self.logger.warning("[gateway] no se pudo sincronizar el cerebro: %s", exc)
 
     def _ensure_self_describing_config(self) -> None:
         """Persiste en atlasgeo_config.json la ruta física de la bóveda y de los
@@ -268,8 +267,8 @@ class Gateway:
             stopped.append(name)
 
         self.logger.info(
-            f"[gateway] reload: iniciados={started} reiniciados={restarted} "
-            f"detenidos={stopped} mantenidos={kept} errores={len(errors)}"
+            "[gateway] reload: iniciados=%s reiniciados=%s detenidos=%s mantenidos=%s errores=%s",
+            started, restarted, stopped, kept, len(errors)
         )
         return {
             "estado": "ok",
@@ -307,12 +306,11 @@ class Gateway:
             await self.event_bus.publish("backend_down", {"server": name, "rc": rc, "restarted": restarted})
             if not restarted:
                 self.logger.error(
-                    f"[gateway] '{name}' salió (rc={rc}) y agotó los reinicios; "
-                    "queda desconectado hasta un reload manual"
+                    "[gateway] '%s' salió (rc=%s) y agotó los reinicios; queda desconectado hasta un reload manual", name, rc
                 )
                 return
             self.logger.warning(
-                f"[gateway] '{name}' salió (rc={rc}); proceso reiniciado, reconectando session"
+                "[gateway] '%s' salió (rc=%s); proceso reiniciado, reconectando session", name, rc
             )
             try:
                 await client.connect()
@@ -320,11 +318,11 @@ class Gateway:
                 await self.event_bus.publish("backend_up", {"server": name, "tools": len(client.tools)})
             except Exception as exc:  # noqa: BLE001
                 self.logger.error(
-                    f"[gateway] no se pudo reconectar '{name}' tras el reinicio: {exc}"
+                    "[gateway] no se pudo reconectar '%s' tras el reinicio: %s", name, exc
                 )
 
         await self.managed[name].supervise(on_exit=on_exit)
-        self.logger.warning(f"[gateway] supervisor de '{name}' finalizado")
+        self.logger.warning("[gateway] supervisor de '%s' finalizado", name)
 
     # ------------------------------------------------------ Servidor MCP
 
@@ -335,8 +333,7 @@ class Gateway:
         ATLASGEO_GATEWAY_NO_DAEMON=1 (ver main())."""
         mcp = GatewayFastMCP(self.router)
         self.logger.info(
-            f"[gateway] AtlasGeo AI Gateway listo: {len(self.router.routes)} herramientas, "
-            f"{len(self.clients)} backends"
+            "[gateway] AtlasGeo AI Gateway listo: %s herramientas, %s backends", len(self.router.routes), len(self.clients)
         )
         await mcp.run_stdio_async()
 
@@ -430,7 +427,7 @@ async def _run_daemon_process(port: int) -> None:
     if daemon_task in done and not daemon_task.cancelled() and daemon_task.exception() is not None:
         exc = daemon_task.exception()
         if isinstance(exc, daemon.DaemonPortTaken):
-            gw.logger.info(f"[gateway] {exc}; este proceso sigue como relay")
+            gw.logger.info("[gateway] %s; este proceso sigue como relay", exc)
             await _run_relay_process(port, allow_spawn=False)
             return
         raise exc
@@ -472,7 +469,7 @@ def main() -> None:
         # que el proceso muera, y se relanza para que main() imprima el
         # traceback normal en stderr si hay consola (rol relay).
         with contextlib.suppress(Exception):
-            logger.exception(f"[gateway] proceso terminó con error (rol daemon={is_daemon_role})")
+            logger.exception("[gateway] proceso terminó con error (rol daemon=%s)", is_daemon_role)
         raise
 
 

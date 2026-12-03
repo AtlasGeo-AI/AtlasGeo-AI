@@ -103,8 +103,8 @@ class BackendClient:
                 if attempt == max_attempts:
                     break
                 self.logger.warning(
-                    f"[gateway] '{self.name}' intento {attempt}/{max_attempts} de "
-                    f"conexión falló ({exc}); reintentando en {delay:.1f}s"
+                    "[gateway] '%s' intento %s/%s de conexión falló (%s); reintentando en %.1fs",
+                    self.name, attempt, max_attempts, exc, delay
                 )
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, backoff_cap)
@@ -154,7 +154,7 @@ class BackendClient:
             raise RuntimeError(f"[gateway] '{self.name}' no quedó conectado")
 
         self.logger.info(
-            f"[gateway] '{self.name}': {len(self.tools)} herramientas registradas"
+            "[gateway] '%s': %s herramientas registradas", self.name, len(self.tools)
         )
         return self.tools
 
@@ -293,7 +293,7 @@ class BackendClient:
             raise
         except Exception as exc:  # noqa: BLE001
             self.logger.error(
-                f"[gateway] session runner de '{self.name}' terminó con error: {exc}"
+                "[gateway] session runner de '%s' terminó con error: %s", self.name, exc
             )
             self._last_error = exc
             self._connected = False
@@ -319,11 +319,11 @@ class BackendClient:
                 "Para trabajos largos usa la variante asíncrona (start_*/get_task_status) o sube "
                 f"ATLASGEO_BACKEND_CALL_TIMEOUT_S / ATLASGEO_{self.name.upper()}_CALL_TIMEOUT_S."
             )
-            self.logger.error(f"[gateway] {msg}")
+            self.logger.error("[gateway] %s", msg)
             if not fut.done():
                 fut.set_exception(TimeoutError(msg))
         except Exception as exc:  # noqa: BLE001
-            self.logger.error(f"[gateway] '{self.name}' call_tool('{name}') falló: {exc}")
+            self.logger.error("[gateway] '%s' call_tool('%s') falló: %s", self.name, name, exc)
             if not fut.done():
                 fut.set_exception(exc)
         else:
@@ -349,7 +349,7 @@ class BackendClient:
                         message = JSONRPCMessage.model_validate_json(line)
                     except Exception as exc:  # noqa: BLE001
                         self.logger.debug(
-                            f"[gateway] '{self.name}' línea no JSON-RPC: {line[:80]!r}"
+                            "[gateway] '%s' línea no JSON-RPC: %r", self.name, line[:80]
                         )
                         await read_writer.send(exc)
                         continue
@@ -357,7 +357,7 @@ class BackendClient:
         except (anyio.ClosedResourceError, asyncio.CancelledError):
             await anyio.lowlevel.checkpoint()
         except Exception as exc:  # noqa: BLE001
-            self.logger.warning(f"[gateway] '{self.name}' stdout reader: {exc}")
+            self.logger.warning("[gateway] '%s' stdout reader: %s", self.name, exc)
         finally:
             # EOF/ruptura de stdout sin que nadie pidiera el cierre: el backend murio.
             self._mark_dead("el proceso cerró su salida estándar")
@@ -376,7 +376,7 @@ class BackendClient:
         except (anyio.ClosedResourceError, asyncio.CancelledError, BrokenPipeError):
             await anyio.lowlevel.checkpoint()
         except Exception as exc:  # noqa: BLE001
-            self.logger.warning(f"[gateway] '{self.name}' stdin writer: {exc}")
+            self.logger.warning("[gateway] '%s' stdin writer: %s", self.name, exc)
 
     async def _stderr_reader(self, process: asyncio.subprocess.Process) -> None:
         """Reenvía stderr del subproceso al logger (evita llenar el pipe)."""
@@ -388,8 +388,8 @@ class BackendClient:
                     break
                 text = raw.decode(_ENCODING, errors="replace").rstrip()
                 if text:
-                    self.logger.debug(f"[gateway] [{self.name} stderr] {text}")
+                    self.logger.debug("[gateway] [%s stderr] %s", self.name, text)
         except asyncio.CancelledError:
             await anyio.lowlevel.checkpoint()
         except Exception as exc:  # noqa: BLE001
-            self.logger.warning(f"[gateway] '{self.name}' stderr reader: {exc}")
+            self.logger.warning("[gateway] '%s' stderr reader: %s", self.name, exc)

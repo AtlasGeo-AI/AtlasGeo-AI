@@ -55,7 +55,7 @@ def _export_impl(
     except exporter.ExportError as exc:
         return {"error": str(exc)}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"gee_export fallo: {exc}")
+        log.error("gee_export fallo: %s", exc)
         return {"error": gee_auth._explain(str(exc))}
     if out.get("destination") == "local":
         out["next_step"] = "Comprueba el resultado con gee_validate_output (pasa region=<AOI> para verificar el recorte)."

@@ -53,7 +53,7 @@ class QgisMCPClient:
                     return False
                 return True
             except Exception as exc:
-                logger.warning(f"No se pudo conectar a QGIS en {self.host}:{self.port}: {exc}")
+                logger.warning("No se pudo conectar a QGIS en %s:%s: %s", self.host, self.port, exc)
                 return False
 
     async def _handshake(self) -> bool:
@@ -77,10 +77,10 @@ class QgisMCPClient:
                     raise ValueError(f"respuesta de handshake de {length} bytes")
                 reply = json.loads((await self.reader.readexactly(length)).decode("utf-8"))
         except Exception as exc:  # noqa: BLE001 - cierre del plugin, timeout o respuesta rara
-            logger.warning(f"Handshake con QGIS fallido ({type(exc).__name__}: {exc}); token invalido o plugin sin autenticacion")
+            logger.warning("Handshake con QGIS fallido (%s: %s); token invalido o plugin sin autenticacion", type(exc).__name__, exc)
             return False
         if not isinstance(reply, dict) or reply.get("status") != "success":
-            logger.warning(f"QGIS rechazo el token: {reply}")
+            logger.warning("QGIS rechazo el token: %s", reply)
             return False
         return True
 
@@ -123,7 +123,7 @@ class QgisMCPClient:
 
             except TimeoutError:
                 # La respuesta tardia llegaria al siguiente comando: se invalida el socket.
-                logger.warning(f"{command_type}: sin respuesta de QGIS tras {timeout}s; se cierra la conexion")
+                logger.warning("%s: sin respuesta de QGIS tras %ss; se cierra la conexion", command_type, timeout)
                 await self._drop()
                 raise TimeoutError(
                     f"QGIS no respondio a '{command_type}' en {timeout:g}s (se cerro la conexion). "
@@ -136,6 +136,6 @@ class QgisMCPClient:
                 await self._drop()
                 raise  # el llamador decide si reintenta
             except Exception as exc:
-                logger.warning(f"Error enviando '{command_type}': {exc}")
+                logger.warning("Error enviando '%s': %s", command_type, exc)
                 await self._drop()
                 raise RuntimeError(f"Respuesta invalida de QGIS: {exc}") from exc

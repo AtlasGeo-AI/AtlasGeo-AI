@@ -56,5 +56,5 @@ def _dem_preview_impl(path: str, max_side: int = 300) -> dict[str, Any]:
             "extent": {"x": right - left, "y": top - bottom, "z": zmax - zmin, "z_min": zmin, "z_max": zmax},
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"error en dem_preview({path}): {exc}")
+        log.error("error en dem_preview(%s): %s", path, exc)
         return {"error": f"No se pudo leer el raster '{path}': {exc}"}

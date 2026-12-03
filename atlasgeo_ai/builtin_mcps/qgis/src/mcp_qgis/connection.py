@@ -79,7 +79,7 @@ async def get_qgis_connection() -> QgisMCPClient:
             )
         _qgis_connection = client
         _connection_validated_at = time.monotonic()
-        logger.info(f"Created new persistent connection to QGIS at {HOST}:{port}")
+        logger.info("Created new persistent connection to QGIS at %s:%s", HOST, port)
         return client
 
 
@@ -135,7 +135,7 @@ async def send(command_type: str, params: dict | None = None) -> dict:
     except QgisNotRunning:
         if not headless.handles(command_type):
             raise
-        logger.info(f"{command_type}: QGIS no esta abierto, se procesa sin la ventana")
+        logger.info("%s: QGIS no esta abierto, se procesa sin la ventana", command_type)
         return await headless.run(command_type, params, _timeout_for(command_type))
 
 
@@ -192,22 +192,22 @@ async def _send_live(command_type: str, params: dict | None = None) -> dict:
             break
         except TimeoutError as exc:
             await invalidate_connection(qgis)
-            logger.warning(f"{command_type}: {exc}")
+            logger.warning("%s: %s", command_type, exc)
             raise
         except _CONNECTION_ERRORS as exc:
             last_exc = exc
             await invalidate_connection(qgis)
             if sent and not idempotent:
-                logger.warning(f"{command_type}: conexion perdida tras enviarlo; no se reenvia ({exc})")
+                logger.warning("%s: conexion perdida tras enviarlo; no se reenvia (%s)", command_type, exc)
                 raise
             if attempt < max_retries - 1:
                 delay = delays[min(attempt, len(delays) - 1)]
                 logger.warning(
-                    f"Connection error {exc}, retrying in {delay}s (attempt {attempt + 1}/{max_retries})"
+                    "Connection error %s, retrying in %ss (attempt %s/%s)", exc, delay, attempt + 1, max_retries
                 )
                 await asyncio.sleep(delay)
             else:
-                logger.warning(f"Connection failed after {max_retries} attempts: {exc}")
+                logger.warning("Connection failed after %s attempts: %s", max_retries, exc)
                 raise
     else:
         raise last_exc  # type: ignore

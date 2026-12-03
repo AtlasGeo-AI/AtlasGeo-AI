@@ -32,7 +32,7 @@ def _catalog_impl(query: str, collection: str, kind: str, limit: int) -> dict[st
     try:
         found = gee_catalog.search(query, kind=kind, limit=limit)
     except (OSError, ValueError, urllib.error.URLError) as exc:
-        log.error(f"gee_catalog fallo: {exc}")
+        log.error("gee_catalog fallo: %s", exc)
         return {"error": f"No pude leer el catalogo publico de Earth Engine ({exc}). Revisa la conexion a internet."}
     return {
         "query": query,

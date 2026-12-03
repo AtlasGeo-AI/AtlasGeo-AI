@@ -404,7 +404,7 @@ def _preload_native() -> None:
         except (
             Exception
         ) as exc:  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
-            log.warning(f"no se pudo precargar {mod}: {exc}")
+            log.warning("no se pudo precargar %s: %s", mod, exc)
     try:
         __import__("fiona")  # motor alternativo de geopandas (si esta instalado)
     except Exception:  # noqa: BLE001
@@ -435,7 +435,7 @@ def _preload_native() -> None:
                 )
             gpd.read_file(probe)
     except Exception as exc:  # noqa: BLE001
-        log.warning(f"no se pudo precargar la lectura de vectores: {exc}")
+        log.warning("no se pudo precargar la lectura de vectores: %s", exc)
 
 
 if __name__ == "__main__":
