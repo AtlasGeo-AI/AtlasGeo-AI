@@ -169,7 +169,7 @@ AtlasGeo trabaja con ArcGIS Pro de dos maneras que se complementan (solo Windows
 - **Escribir en GeoPackage:** si el `.gpkg` de destino no existe, se crea solo. Los shapefile no admiten los enteros de 64 bits de un GeoPackage; si pasa, el error te dice que uses `.gdb` o `.gpkg`.
 - **Proyectos `.aprx`:** `list_map_layers`, `repair_data_sources` (rutas rotas) y `export_layout` (PDF, PNG, JPEG, TIFF).
 - **Cargar capas en tu mapa abierto** (`load_layers_in_arcgis`): shapefile, clases de entidad, rásteres y nubes LAS/LAZ. Quedan **encima del mapa base** (puntos, líneas, polígonos y, debajo, los rásteres). Sin el puente, escribe un `.aprx` y lo abre.
-- **Dar formato:** `set_layer_symbology` (color único o por categorías), `set_layer_labels` y `zoom_to_layer_arcgis`. Las etiquetas llevan **máscara (halo) blanca** por defecto para leerse sobre cualquier fondo; `halo_color`, `halo_size` o `halo=false` la ajustan.
+- **Dar formato:** `set_layer_symbology` (vectores: color único, valores únicos o colores graduados por clases), `set_raster_symbology` (rásteres: estirado con rampa, clasificado, valores únicos o composición RGB), `set_layer_labels` y `zoom_to_layer_arcgis`. Las etiquetas llevan **máscara (halo) blanca** por defecto para leerse sobre cualquier fondo; `halo_color`, `halo_size` o `halo=false` la ajustan.
 - **Armar el mapa impreso:** `create_arcgis_layout`, `add_map_surround` (leyenda, norte, escala, tabla), `add_layout_text` (con la misma máscara), `add_map_grid` y `export_layout`.
 - **Guardar y cerrar:** `save_arcgis_project` guarda en la carpeta de tu workspace activo sin abrir diálogos; `close_arcgis_pro` cierra Pro y pide confirmación.
 - **Diagnóstico:** `health_check`, `ping_arcpy` y `arcgis_bridge_status`.

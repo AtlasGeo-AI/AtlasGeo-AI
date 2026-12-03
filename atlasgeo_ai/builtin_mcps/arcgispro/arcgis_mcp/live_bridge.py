@@ -147,7 +147,7 @@ def submit_action(action: str, payload: dict[str, Any], pid: int | None = None, 
     """Encola una peticion generica ``{"action": ..., ...payload}`` para el add-in.
 
     El add-in (``Module1.HandleAsync``) despacha por ``action``: ``load_layers`` (compat, ver
-    ``submit``), ``set_symbology``, ``set_labels``, ``save_project``, ``create_layout``, ``close_pro``.
+    ``submit``), ``set_symbology``, ``set_raster_symbology``, ``set_labels``, ``save_project``, ``create_layout``, ``close_pro``.
     """
     folder = bridge_dir() / "queue"
     folder.mkdir(parents=True, exist_ok=True)

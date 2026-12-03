@@ -1,6 +1,6 @@
 # Herramientas de AtlasGeo para armar workflows
 
-Las herramientas de **procesamiento** de cada servidor (108 en esta versión): qué parámetros recibe cada una
+Las herramientas de **procesamiento** de cada servidor (109 en esta versión): qué parámetros recibe cada una
 (tomados de sus esquemas reales) y **qué devuelve**, para pasar su resultado al paso siguiente. Qué es una receta,
 sus llaves fijas y un ejemplo completo: [WORKFLOWS.md](WORKFLOWS.md). En la WebUI, la pestaña **Workflows** usa
 esta misma lista para armar la receta arrastrando cajas.
@@ -508,7 +508,7 @@ Carga shapefiles, feature classes (.gdb), rasters o nubes LAS/LAZ en ArcGIS Pro.
 
 ### `set_layer_symbology`
 
-Fija la simbologia de una capa en el mapa activo de la sesion EN VIVO de ArcGIS Pro.
+Simbología de una capa vectorial en la sesión EN VIVO de ArcGIS Pro: símbolo único, valores únicos o colores graduados.
 
 | Parámetro | Tipo | Obligatorio | Por defecto |
 |---|---|---|---|
@@ -518,6 +518,40 @@ Fija la simbologia de una capa en el mapa activo de la sesion EN VIVO de ArcGIS 
 | `outline_width` | number |  | `null` |
 | `field` | string |  | `null` |
 | `field_colors` | object |  | `null` |
+| `map_name` | string |  | `null` |
+| `session_pid` | integer |  | `null` |
+| `timeout` | number |  | `60.0` |
+| `mode` | string |  | `null` |
+| `color_ramp` | string |  | `null` |
+| `colors` | array de array de integer |  | `null` |
+| `invert` | boolean |  | `false` |
+| `classes` | integer |  | `5` |
+| `method` | string |  | `"natural_breaks"` |
+| `breaks` | array de number |  | `null` |
+
+**Devuelve:** `status`, `message`
+
+### `set_raster_symbology`
+
+Simbología de una capa raster en la sesión EN VIVO de ArcGIS Pro: estirada, clasificada, valores únicos o composición RGB.
+
+| Parámetro | Tipo | Obligatorio | Por defecto |
+|---|---|---|---|
+| `layer` | string | sí |  |
+| `mode` | string |  | `"stretch"` |
+| `bands` | array de integer |  | `null` |
+| `stretch_type` | string |  | `null` |
+| `min_percent` | number |  | `null` |
+| `max_percent` | number |  | `null` |
+| `std_devs` | number |  | `null` |
+| `color_ramp` | string |  | `null` |
+| `colors` | array de array de integer |  | `null` |
+| `invert` | boolean |  | `false` |
+| `field` | string |  | `null` |
+| `classes` | integer |  | `5` |
+| `method` | string |  | `"natural_breaks"` |
+| `breaks` | array de number |  | `null` |
+| `value_colors` | object |  | `null` |
 | `map_name` | string |  | `null` |
 | `session_pid` | integer |  | `null` |
 | `timeout` | number |  | `60.0` |

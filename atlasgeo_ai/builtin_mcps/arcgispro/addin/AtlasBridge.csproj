@@ -6,7 +6,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>AtlasBridge</AssemblyName>
     <!-- Debe coincidir con bridge_version de variants.json y con AddInInfo version de Config.daml. -->
-    <Version>1.9.0</Version>
+    <Version>1.10.0</Version>
     <RootNamespace>AtlasBridge</RootNamespace>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

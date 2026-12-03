@@ -56,6 +56,7 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "export_layout": _t("arcgispro", "result.exported_to", "result.format", "status"),
     "load_layers_in_arcgis": _t("arcgispro", "status", "message", "mode"),
     "set_layer_symbology": _t("arcgispro", *_STATUS),
+    "set_raster_symbology": _t("arcgispro", *_STATUS),
     "set_layer_labels": _t("arcgispro", *_STATUS),
     "zoom_to_layer_arcgis": _t("arcgispro", *_STATUS),
     "create_arcgis_layout": _t("arcgispro", *_STATUS),
