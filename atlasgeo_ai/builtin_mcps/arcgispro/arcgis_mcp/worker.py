@@ -619,9 +619,10 @@ def curated_search_tools(arcpy_module: Any, params: dict) -> dict:
     return {"query": params.get("query"), "total": len(matches), "matches": matches[:50]}
 
 
-# Docstring de una herramienta de arcpy: "Tool_toolbox(params)\n\ndescripcion\n\nINPUTS:\n param (Tipo):\n     texto..."
+# Docstring de una herramienta de arcpy: "Tool_toolbox(params)\n\n  descripcion\n\n INPUTS:\n  param (Tipo):\n      texto"
+# (obligatorio entre parentesis, opcional entre llaves: "dissolve_field {Field}:"); el texto va mas indentado.
 _DOC_SECTION = re.compile(r"^\s*(INPUTS|OUTPUTS|DERIVED OUTPUTS)\s*:\s*$", re.I)
-_DOC_PARAM = re.compile(r"^\s{0,3}(\{?[A-Za-z]\w*\}?)\s*\(([^)]*)\)\s*:\s*$")
+_DOC_PARAM = re.compile(r"^(\s*)([A-Za-z]\w*)\s*(?:\(([^)]*)\)|\{([^}]*)\})\s*:\s*$")
 TOOL_DESCRIPTION_CHARS = 800
 PARAM_DESCRIPTION_CHARS = 300
 
@@ -633,16 +634,17 @@ def parse_tool_doc(doc: str) -> dict[str, Any]:
     description: list[str] = []
     params: list[dict[str, Any]] = []
     section = ""
+    indent = -1                                       # sangria de los parametros (la del primero)
     for line in lines[1:]:
         header = _DOC_SECTION.match(line)
         if header:
             section = "OUTPUT" if "OUTPUT" in header.group(1).upper() else "INPUT"
             continue
         param = _DOC_PARAM.match(line) if section else None
-        if param:
-            name = param.group(1)
-            params.append({"name": name.strip("{}"), "type": param.group(2).strip(), "direction": section,
-                           "required": not name.startswith("{"), "description": ""})
+        if param and indent in (-1, len(param.group(1))):
+            indent = len(param.group(1))
+            params.append({"name": param.group(2), "type": (param.group(3) or param.group(4) or "").strip(),
+                           "direction": section, "required": param.group(3) is not None, "description": ""})
         elif section and params and line.strip():
             params[-1]["description"] = f"{params[-1]['description']} {line.strip()}".strip()
         elif not section and line.strip():

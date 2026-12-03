@@ -622,22 +622,25 @@ def test_worker_de_un_solo_job_no_llama_a_check_in(monkeypatch):
 
 DOC_BUFFER = """Buffer_analysis(in_features, out_feature_class, buffer_distance_or_field, {line_side})
 
-Creates buffer polygons around input features to a specified
-distance.
+        Creates buffer polygons around input features to a specified
+        distance.
 
-INPUTS:
- in_features (Feature Layer):
-     The input point, line, or polygon features to be buffered.
- buffer_distance_or_field (Linear Unit / Field):
-     The distance around the input features.
- {line_side} (String):
-     Specifies the sides of the input features.
-OUTPUTS:
- out_feature_class (Feature Class):
-     The feature class containing the output buffers."""
+     INPUTS:
+      in_features (Feature Layer):
+          The input point, line, or polygon features to be buffered.
+      buffer_distance_or_field (Linear Unit / Field):
+          The distance around the input features. Units (Meters):
+          as a linear unit.
+      line_side {String}:
+          Specifies the sides of the input features.
+
+     OUTPUTS:
+      out_feature_class (Feature Class):
+          The feature class containing the output buffers."""
 
 
 def test_detalle_de_una_herramienta_desde_su_documentacion():
+    """Formato real de arcpy: obligatorios entre parentesis, opcionales entre llaves, texto mas indentado."""
     from types import SimpleNamespace
 
     def Buffer(**kwargs):
