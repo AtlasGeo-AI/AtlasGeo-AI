@@ -15,8 +15,8 @@ Catalogo de tools (32):
    clip_features, project_features, define_raster_projection, georeference_raster, repair_data_sources,
    list_map_layers, export_layout.
 3. Puente en vivo con el add-in (sesion abierta de Pro): load_layers_in_arcgis, arcgis_bridge_status,
-   zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout,
-   add_map_surround, add_layout_text, add_map_grid, close_arcgis_pro.
+   zoom_to_layer_arcgis, set_layer_symbology, set_raster_symbology, set_layer_labels, save_arcgis_project,
+   create_arcgis_layout, add_map_surround, add_layout_text, add_map_grid, close_arcgis_pro.
 3d. ``run_arcpy_code`` (ULTIMO recurso): Python con arcpy dentro de la sesion abierta (como run_qgis_code de QGIS)
    o sin ventana; revisado antes de ejecutarse (code_runner.py, AtlasGeoCode.pyt).
 3e. Caja AtlasGeo-AI (``atlasgeo_tools.py``, ``AtlasGeo-AI.pyt``): tools reutilizables que guarda validate_script
@@ -60,7 +60,7 @@ from arcgis_mcp.bridge import (
     arcpy_python_path,
     run_job,
 )
-from arcgis_mcp import atlasgeo_tools, live_bridge
+from arcgis_mcp import atlasgeo_tools, live_bridge, symbology
 from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
 
@@ -84,7 +84,8 @@ mcp = _create_server(
         "load_layers_in_arcgis (live session via the add-in, or an .aprx opened in Pro) (adds to the live Pro session when the AtlasGeo AI Bridge add-in is active). "
         "For zoom, symbology, labeling, saving, print layouts (with legend/north arrow/scale bar/attribute "
         "tables via add_map_surround, and free text via add_layout_text) or closing the open session use "
-        "zoom_to_layer_arcgis, set_layer_symbology, set_layer_labels, save_arcgis_project, create_arcgis_layout, "
+        "zoom_to_layer_arcgis, set_layer_symbology (vector), set_raster_symbology, set_layer_labels, save_arcgis_project, "
+        "create_arcgis_layout, "
         "add_map_surround, add_layout_text, add_map_grid and close_arcgis_pro -- these touch arcpy.mp of "
         "the LIVE session and require the AtlasGeo AI Bridge add-in active (see arcgis_bridge_status). "
         "Reusable tools saved by AtlasGeo live in the AtlasGeo-AI toolbox: run them with "
@@ -894,11 +895,18 @@ async def arcgis_bridge_status() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-async def _run_live_action(action: str, payload: dict[str, Any], session_pid: int | None, timeout: float) -> dict[str, Any]:
+async def _run_live_action(action: str, payload: dict[str, Any], session_pid: int | None, timeout: float,
+                           min_bridge: str | None = None) -> dict[str, Any]:
+    """Envia una accion al add-in de la sesion abierta y espera su resultado. ``min_bridge``: version del add-in que
+    la introdujo (con uno anterior se avisa en vez de mandar una peticion que no entenderia)."""
     target = live_bridge.heartbeat(session_pid)
     if target is None:
         return {"status": "error", "error_type": "BridgeNotActive",
                 "message": "No hay un ArcGIS Pro abierto con el puente activo. " + _INSTALL_HINT}
+    if min_bridge and live_bridge.is_outdated(target.get("bridge_version"), min_bridge):
+        return {"status": "error", "error_type": "BridgeOutdated",
+                "message": f"El puente de ArcGIS Pro ({target.get('bridge_version') or 'sin version'}) no tiene esta "
+                           f"funcion: necesita la {min_bridge}. " + _INSTALL_HINT}
     wait = _live_wait(timeout)
     request_id = live_bridge.submit_action(action, payload, pid=target["pid"], ttl=wait)
     result = await asyncio.to_thread(live_bridge.wait_result, request_id, wait)
@@ -939,23 +947,82 @@ async def set_layer_symbology(
     map_name: str | None = None,
     session_pid: int | None = None,
     timeout: float = 60.0,
+    mode: str | None = None,
+    color_ramp: str | None = None,
+    colors: list[list[int]] | None = None,
+    invert: bool = False,
+    classes: int = 5,
+    method: str = "natural_breaks",
+    breaks: list[float] | None = None,
 ) -> dict[str, Any]:
-    """Fija la simbologia de una capa en el mapa activo de la sesion EN VIVO de ArcGIS Pro.
-
-    Requiere el puente activo (ver ``arcgis_bridge_status``); no aplica a proyectos ``.aprx`` cerrados.
+    """Simbologia de una capa VECTORIAL en el mapa activo de la sesion EN VIVO de ArcGIS Pro (rasters:
+    ``set_raster_symbology``). Requiere el puente activo (ver ``arcgis_bridge_status``).
 
     * ``layer``: nombre exacto de la capa en la tabla de contenido.
-    * Sin ``field``: relleno solido de un color. ``fill_color``/``outline_color``: [r,g,b] o [r,g,b,a]
-      (0-255 cada canal); por defecto gris con borde negro de 1pt.
-    * Con ``field``: valores unicos por categoria; obligatorio pasar ``field_colors`` (valor exacto del
-      campo -> color [r,g,b]).
+    * ``mode``='single': un solo simbolo de ``fill_color``. Es el modo por defecto sin ``field``.
+    * ``mode``='unique_values': un color por cada valor de ``field``, tomados de la rampa; ``field_colors`` fija
+      colores concretos ({"Bosque": [46,125,50]}). Es el modo por defecto con ``field``.
+    * ``mode``='graduated': colores graduados de un ``field`` NUMERICO en ``classes`` clases (2-32) por ``method`` =
+      natural_breaks, quantile, equal_interval, geometrical_interval o standard_deviation; ``breaks`` = limites
+      superiores propios (clasificacion manual, reemplaza classes y method).
+    * Rampa: ``color_ramp`` = nombre de una rampa de los estilos de Pro (p. ej. "Yellow to Red", "Greens (5 Classes)")
+      o ``colors`` = 2 o mas colores [r,g,b] de inicio a fin; ``invert`` la invierte. Sin ninguno, la de Pro.
+    * Colores [r,g,b] o [r,g,b,a] (0-255). ``fill_color`` es el relleno del modo single; ``outline_color`` y
+      ``outline_width`` (pt) se aplican a todas las clases (en lineas, ``outline_width`` es el grosor).
     """
-    return await _run_live_action(
-        "set_symbology",
-        {"layer": layer, "map": map_name, "fill_color": fill_color, "outline_color": outline_color,
-         "outline_width": outline_width, "field": field, "field_colors": field_colors},
-        session_pid, timeout,
-    )
+    try:
+        request = symbology.vector_request(layer, mode, field, field_colors, fill_color, outline_color, outline_width,
+                                           color_ramp, colors, invert, classes, method, breaks)
+    except symbology.SymbologyError as exc:
+        return {"status": "error", "error_type": "InvalidSymbology", "message": str(exc)}
+    min_bridge = symbology.SYMBOLOGY_MIN_BRIDGE if symbology.needs_new_bridge(request) else None
+    return await _run_live_action("set_symbology", {"layer": layer, "map": map_name, **request},
+                                  session_pid, timeout, min_bridge)
+
+
+@mcp.tool()
+async def set_raster_symbology(
+    layer: str,
+    mode: str = "stretch",
+    bands: list[int] | None = None,
+    stretch_type: str | None = None,
+    min_percent: float | None = None,
+    max_percent: float | None = None,
+    std_devs: float | None = None,
+    color_ramp: str | None = None,
+    colors: list[list[int]] | None = None,
+    invert: bool = False,
+    field: str | None = None,
+    classes: int = 5,
+    method: str = "natural_breaks",
+    breaks: list[float] | None = None,
+    value_colors: dict[str, list[int]] | None = None,
+    map_name: str | None = None,
+    session_pid: int | None = None,
+    timeout: float = 60.0,
+) -> dict[str, Any]:
+    """Simbologia de una capa RASTER en el mapa activo de la sesion EN VIVO de ArcGIS Pro (vectores:
+    ``set_layer_symbology``). Requiere el puente activo (ver ``arcgis_bridge_status``).
+
+    * ``mode``='stretch': una banda estirada sobre una rampa (DEM, NDVI, pendientes...). ``bands``=[B] (desde 1,
+      por defecto la 1). ``stretch_type`` = percent_clip (``min_percent``/``max_percent`` recortados en cada
+      extremo), minimum_maximum, standard_deviation (``std_devs``), histogram_equalize o none.
+    * ``mode``='rgb': composicion de bandas, ``bands``=[R,G,B] (por defecto [1,2,3]); admite los mismos estiramientos.
+    * ``mode``='classify': clases de los valores en ``classes`` (2-32) por ``method`` = natural_breaks, quantile,
+      equal_interval, geometrical_interval o standard_deviation; ``breaks`` = limites superiores propios.
+    * ``mode``='unique_values': un color por valor (rasters de clases o coberturas); ``value_colors`` fija colores
+      concretos ({"1": [0,100,0]}). ``field``: campo de la tabla del raster que se usa (por defecto Value).
+    * Rampa (stretch, classify, unique_values): ``color_ramp`` = nombre de una rampa de los estilos de Pro
+      (p. ej. "Elevation #1", "Red-Yellow-Green (Continuous)") o ``colors`` = 2 o mas colores [r,g,b] de inicio a
+      fin; ``invert`` la invierte. Sin ninguno, la de Pro (gris en stretch).
+    """
+    try:
+        request = symbology.raster_request(mode, bands, stretch_type, min_percent, max_percent, std_devs, color_ramp,
+                                           colors, invert, field, classes, method, breaks, value_colors)
+    except symbology.SymbologyError as exc:
+        return {"status": "error", "error_type": "InvalidSymbology", "message": str(exc)}
+    return await _run_live_action("set_raster_symbology", {"layer": layer, "map": map_name, **request},
+                                  session_pid, timeout, symbology.SYMBOLOGY_MIN_BRIDGE)
 
 
 @mcp.tool()

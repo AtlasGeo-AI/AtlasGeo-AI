@@ -3,7 +3,7 @@
 // AtlasGeo (proceso externo) deja peticiones JSON en <ATLASGEO_HOME o ~/.atlasgeo>/arcgis/queue/<id>.json:
 //   { "action": "load_layers", "paths": [...], "map": null | "Nombre", "layer_names": [...], "zoom": true }
 // "action" despacha entre: load_layers (por defecto, compat con el protocolo original), set_symbology,
-// set_labels, save_project, create_layout, close_pro y run_code (Python de AtlasGeo dentro de Pro: run_arcpy_code). Este modulo las lee cada ~1.5 s, las aplica sobre la
+// set_raster_symbology, set_labels, save_project, create_layout, close_pro y run_code (Python de AtlasGeo dentro de Pro: run_arcpy_code). Este modulo las lee cada ~1.5 s, las aplica sobre la
 // sesion ACTIVA de Pro y escribe results/<id>.json. Cada peticion se reclama con un rename atomico a .processing,
 // respeta expires_at (descarta lo caducado) y corre bajo un watchdog con CancellationToken. Ademas mantiene heartbeat.json para que AtlasGeo sepa que
 // el puente esta vivo. No hace falta crear ni elegir un proyecto: se usa el que el usuario tenga abierto.
@@ -59,6 +59,26 @@ namespace AtlasBridge
         [JsonPropertyName("outline_width")] public double? OutlineWidth { get; set; }
         [JsonPropertyName("field")] public string Field { get; set; }
         [JsonPropertyName("field_colors")] public Dictionary<string, List<int>> FieldColors { get; set; }
+        // Vectores: single | unique_values | graduated (null = unique_values si hay field, si no single).
+        // Rasters: stretch | classify | unique_values | rgb.
+        [JsonPropertyName("mode")] public string Mode { get; set; }
+
+        // set_symbology / set_raster_symbology: rampa de color (nombre de un estilo del proyecto, o colores [r,g,b]
+        // de inicio a fin) y clasificacion. method y stretch_type llegan con el nombre del enum del SDK.
+        [JsonPropertyName("color_ramp")] public string ColorRamp { get; set; }
+        [JsonPropertyName("colors")] public List<List<int>> Colors { get; set; }
+        [JsonPropertyName("invert")] public bool Invert { get; set; }
+        [JsonPropertyName("classes")] public int? Classes { get; set; }
+        [JsonPropertyName("method")] public string Method { get; set; }
+        [JsonPropertyName("breaks")] public List<double> Breaks { get; set; }
+
+        // set_raster_symbology (bandas numeradas desde 1, como en el resto de AtlasGeo)
+        [JsonPropertyName("bands")] public List<int> Bands { get; set; }
+        [JsonPropertyName("stretch_type")] public string StretchType { get; set; }
+        [JsonPropertyName("min_percent")] public double? MinPercent { get; set; }
+        [JsonPropertyName("max_percent")] public double? MaxPercent { get; set; }
+        [JsonPropertyName("std_devs")] public double? StdDevs { get; set; }
+        [JsonPropertyName("value_colors")] public Dictionary<string, List<int>> ValueColors { get; set; }
 
         // set_labels
         [JsonPropertyName("enabled")] public bool Enabled { get; set; } = true;
@@ -363,6 +383,7 @@ namespace AtlasBridge
                     case "load_layers": await HandleLoadLayersAsync(req, result); break;
                     case "zoom_to_layer": await HandleZoomToLayerAsync(req, result); break;
                     case "set_symbology": await HandleSetSymbologyAsync(req, result); break;
+                    case "set_raster_symbology": await HandleSetRasterSymbologyAsync(req, result); break;
                     case "set_labels": await HandleSetLabelsAsync(req, result); break;
                     case "save_project": await HandleSaveProjectAsync(req, result); break;
                     case "create_layout": await HandleCreateLayoutAsync(req, result); break;
@@ -550,7 +571,7 @@ namespace AtlasBridge
         }
 
         // -----------------------------------------------------------------
-        // set_symbology: relleno solido, o valores unicos por campo (field + field_colors).
+        // set_symbology: simbolo unico, valores unicos por campo o colores graduados por clases de un campo numerico.
         // -----------------------------------------------------------------
 
         private static async Task HandleSetSymbologyAsync(Request req, Result result)
@@ -560,17 +581,193 @@ namespace AtlasBridge
             result.Map = map.Name;
             var layer = await FindFeatureLayerAsync(map, req.Layer);
             result.Layer = layer.Name;
+            var field = string.IsNullOrWhiteSpace(req.Field) ? null : req.Field;
+            var mode = string.IsNullOrWhiteSpace(req.Mode) ? (field != null ? "unique_values" : "single") : req.Mode;
             await QueuedTask.Run(() =>
             {
                 var geomType = layer.ShapeType;
-                var field = string.IsNullOrWhiteSpace(req.Field) ? null : ResolveFieldName(layer, req.Field);
-                CIMRenderer renderer = field != null
-                    ? BuildUniqueValueRenderer(geomType, field, req.FieldColors, req.OutlineColor, req.OutlineWidth)
-                    : new CIMSimpleRenderer { Symbol = BuildFillSymbol(geomType, req.FillColor, req.OutlineColor, req.OutlineWidth).MakeSymbolReference() };
+                var template = BuildFillSymbol(geomType, req.FillColor, req.OutlineColor, req.OutlineWidth).MakeSymbolReference();
+                CIMRenderer renderer = mode switch
+                {
+                    "single" => new CIMSimpleRenderer { Symbol = template },
+                    "unique_values" => BuildUniqueValueRenderer(layer, RequireField(layer, field, mode), template, req),
+                    "graduated" => BuildGraduatedRenderer(layer, RequireField(layer, field, mode), template, req),
+                    _ => throw new InvalidOperationException($"Modo de simbologia desconocido: '{mode}'."),
+                };
                 layer.SetRenderer(renderer);
             });
             result.Ok = true;
-            result.Message = "Simbologia aplicada a " + layer.Name;
+            result.Message = $"Simbologia ({mode}) aplicada a {layer.Name}";
+        }
+
+        private static string RequireField(FeatureLayer layer, string field, string mode) =>
+            field != null ? ResolveFieldName(layer, field)
+                          : throw new InvalidOperationException($"El modo '{mode}' necesita el campo (field) que lo clasifica.");
+
+        // -----------------------------------------------------------------
+        // set_raster_symbology: estiramiento, clasificacion, valores unicos o composicion RGB de una capa raster.
+        // -----------------------------------------------------------------
+
+        private static async Task HandleSetRasterSymbologyAsync(Request req, Result result)
+        {
+            RequireProject();
+            var map = await ResolveMapAsync(req.Map, req.Cancel);
+            result.Map = map.Name;
+            var layer = await FindRasterLayerAsync(map, req.Layer);
+            result.Layer = layer.Name;
+            await QueuedTask.Run(() =>
+            {
+                var definition = BuildColorizerDefinition(layer, req, ResolveColorRamp(req));
+                if (!layer.CanCreateColorizer(definition))
+                    throw new InvalidOperationException(
+                        $"La capa '{layer.Name}' no admite la simbologia '{req.Mode}' (revisa las bandas, el tipo de pixel o el campo).");
+                var colorizer = layer.CreateColorizer(definition);
+                ApplyRasterOverrides(colorizer, req);
+                layer.SetColorizer(colorizer);
+            });
+            result.Ok = true;
+            result.Message = $"Simbologia raster ({req.Mode}) aplicada a {layer.Name}";
+        }
+
+        // Definicion del colorizer segun el modo. Llamar dentro de QueuedTask.
+        private static RasterColorizerDefinition BuildColorizerDefinition(BasicRasterLayer layer, Request req, CIMColorRamp ramp)
+        {
+            var bandCount = layer.GetRaster().GetBandCount();
+            switch (req.Mode)
+            {
+                case "stretch":
+                {
+                    var definition = new StretchColorizerDefinition
+                    {
+                        BandIndex = BandIndex(req.Bands?.FirstOrDefault() ?? 1, bandCount),
+                        ColorRamp = ramp,
+                    };
+                    if (!string.IsNullOrWhiteSpace(req.StretchType))
+                        definition.StretchType = ParseOption<RasterStretchType>(req.StretchType, "stretch_type");
+                    if (req.MinPercent.HasValue) definition.MinPercent = req.MinPercent;
+                    if (req.MaxPercent.HasValue) definition.MaxPercent = req.MaxPercent;
+                    if (req.StdDevs.HasValue) definition.StandardDeviationsParam = req.StdDevs;
+                    return definition;
+                }
+                case "rgb":
+                {
+                    var bands = req.Bands is { Count: 3 } ? req.Bands : new List<int> { 1, 2, 3 };
+                    var definition = new RGBColorizerDefinition
+                    {
+                        RedBandIndex = BandIndex(bands[0], bandCount),
+                        GreenBandIndex = BandIndex(bands[1], bandCount),
+                        BlueBandIndex = BandIndex(bands[2], bandCount),
+                    };
+                    if (!string.IsNullOrWhiteSpace(req.StretchType))
+                        definition.StretchType = ParseOption<RasterStretchType>(req.StretchType, "stretch_type");
+                    if (req.MinPercent.HasValue) definition.MinPercent = req.MinPercent;
+                    if (req.MaxPercent.HasValue) definition.MaxPercent = req.MaxPercent;
+                    if (req.StdDevs.HasValue) definition.StandardDeviationsParam = req.StdDevs;
+                    return definition;
+                }
+                case "classify":
+                    return new ClassifyColorizerDefinition
+                    {
+                        FieldName = RasterField(req),
+                        NumberOfClasses = req.Breaks?.Count ?? req.Classes ?? DefaultClasses,
+                        ClassificationType = ParseOption<ClassificationMethod>(req.Method ?? DefaultMethod, "method"),
+                        ColorRamp = ramp,
+                    };
+                case "unique_values":
+                    return new UniqueValueColorizerDefinition { FieldName = RasterField(req), ColorRamp = ramp };
+                default:
+                    throw new InvalidOperationException($"Modo de simbologia raster desconocido: '{req.Mode}'.");
+            }
+        }
+
+        // Cortes manuales (classify) y colores fijos por valor (unique_values) sobre el colorizer que genero Pro.
+        private static void ApplyRasterOverrides(CIMRasterColorizer colorizer, Request req)
+        {
+            if (colorizer is CIMRasterClassifyColorizer classify && req.Breaks is { Count: > 0 })
+            {
+                var labels = BreakLabels(classify.MinimumBreak, req.Breaks);
+                for (var i = 0; i < classify.ClassBreaks.Length && i < req.Breaks.Count; i++)
+                {
+                    classify.ClassBreaks[i].UpperBound = req.Breaks[i];
+                    classify.ClassBreaks[i].Label = labels[i];
+                }
+                classify.ClassificationMethod = ClassificationMethod.Manual;
+            }
+            if (colorizer is CIMRasterUniqueValueColorizer unique && req.ValueColors is { Count: > 0 })
+            {
+                foreach (var cls in unique.Groups?.SelectMany(g => g.Classes ?? Array.Empty<CIMRasterUniqueValueClass>())
+                                    ?? Enumerable.Empty<CIMRasterUniqueValueClass>())
+                {
+                    var key = cls.Values?.FirstOrDefault(v => req.ValueColors.ContainsKey(v));
+                    if (key != null) cls.Color = ToColor(req.ValueColors[key], cls.Color);
+                }
+            }
+        }
+
+        private const int DefaultClasses = 5;
+        private const string DefaultMethod = "NaturalBreaks";
+        private const string DefaultRasterField = "Value";
+
+        private static string RasterField(Request req) => string.IsNullOrWhiteSpace(req.Field) ? DefaultRasterField : req.Field;
+
+        // Banda numerada desde 1 (como la escribe el usuario) al indice desde 0 del SDK, validada contra el raster.
+        private static int BandIndex(int band, int bandCount) =>
+            band >= 1 && band <= bandCount ? band - 1
+                : throw new InvalidOperationException($"La banda {band} no existe: el raster tiene {bandCount} banda(s).");
+
+        private static T ParseOption<T>(string value, string option) where T : struct, Enum =>
+            Enum.TryParse<T>(value, true, out var parsed) ? parsed
+                : throw new InvalidOperationException($"Valor de {option} desconocido: '{value}'.");
+
+        // Etiquetas "desde - hasta" de cortes manuales; el primer tramo parte del minimo de los datos.
+        private static string[] BreakLabels(double minimum, IList<double> breaks)
+        {
+            var labels = new string[breaks.Count];
+            var lower = minimum;
+            for (var i = 0; i < breaks.Count; i++)
+            {
+                labels[i] = $"{lower:G6} - {breaks[i]:G6}";
+                lower = breaks[i];
+            }
+            return labels;
+        }
+
+        // Rampa pedida: colores [r,g,b] de inicio a fin, o el nombre de una rampa de los estilos del proyecto
+        // (ArcGIS Colors y demas). null = la de Pro por defecto. Llamar dentro de QueuedTask.
+        private static CIMColorRamp ResolveColorRamp(Request req)
+        {
+            CIMColorRamp ramp = null;
+            if (req.Colors is { Count: >= 2 })
+                ramp = BuildColorRamp(req.Colors);
+            else if (!string.IsNullOrWhiteSpace(req.ColorRamp))
+                ramp = FindStyleColorRamp(req.ColorRamp);
+            return ramp != null && req.Invert ? ColorFactory.Instance.ReverseColorRamp(ramp) : ramp;
+        }
+
+        private static CIMColorRamp BuildColorRamp(List<List<int>> colors)
+        {
+            var parts = colors.Zip(colors.Skip(1), (from, to) => ColorFactory.Instance.ConstructColorRamp(
+                ColorRampAlgorithm.LinearContinuous, ToColor(from, ColorFactory.Instance.BlackRGB),
+                ToColor(to, ColorFactory.Instance.BlackRGB))).ToArray();
+            if (parts.Length == 1) return parts[0];
+            return new CIMMultipartColorRamp
+            {
+                ColorRamps = parts,
+                Weights = Enumerable.Repeat(1.0 / parts.Length, parts.Length).ToArray(),
+            };
+        }
+
+        private static CIMColorRamp FindStyleColorRamp(string name)
+        {
+            var found = Project.Current.GetItems<StyleProjectItem>()
+                .SelectMany(style => style.SearchColorRamps(name))
+                .ToList();
+            var hit = found.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))
+                      ?? (found.Count == 1 ? found[0] : null);
+            if (hit != null) return hit.ColorRamp;
+            throw new InvalidOperationException(found.Count == 0
+                ? $"No hay ninguna rampa de color '{name}' en los estilos del proyecto (ArcGIS Colors y demas)."
+                : $"La rampa '{name}' no es exacta; parecidas: {string.Join(", ", found.Select(r => r.Name).Distinct().Take(15))}.");
         }
 
         // Cualquier capa del mapa por nombre (sin distinguir mayusculas).
@@ -591,7 +788,15 @@ namespace AtlasBridge
             if (layer is FeatureLayer fl) return fl;
             throw new InvalidOperationException(
                 $"La capa '{layer.Name}' es de tipo {layer.GetType().Name}, no vectorial: la simbologia por campo, las etiquetas y las tablas "
-                + "solo aplican a capas de entidades. zoom_to_layer si funciona con rasters/LAS.");
+                + "solo aplican a capas de entidades. Para un raster usa set_raster_symbology; zoom_to_layer funciona con rasters/LAS.");
+        }
+
+        private static async Task<BasicRasterLayer> FindRasterLayerAsync(Map map, string name)
+        {
+            var layer = await FindLayerAsync(map, name);
+            if (layer is BasicRasterLayer raster) return raster;
+            throw new InvalidOperationException(
+                $"La capa '{layer.Name}' es de tipo {layer.GetType().Name}, no raster: para capas vectoriales usa set_layer_symbology.");
         }
 
         // Nombre real del campo (sin distinguir mayusculas) validado contra los campos de la capa. Llamar dentro de QueuedTask.
@@ -659,27 +864,58 @@ namespace AtlasBridge
             }
         }
 
-        private static CIMRenderer BuildUniqueValueRenderer(esriGeometryType geomType, string field,
-            Dictionary<string, List<int>> fieldColors, List<int> outlineRgba, double? outlineWidth)
+        // Una clase por cada valor del campo con colores de la rampa; field_colors fija el color de valores concretos.
+        // Llamar dentro de QueuedTask.
+        private static CIMRenderer BuildUniqueValueRenderer(FeatureLayer layer, string field, CIMSymbolReference template, Request req)
         {
-            if (fieldColors == null || fieldColors.Count == 0)
-                throw new InvalidOperationException("field_colors es obligatorio junto con field (mapa valor -> [r,g,b] por categoria).");
-            var classes = fieldColors.Select(kv => new CIMUniqueValueClass
+            var definition = new UniqueValueRendererDefinition
             {
-                Values = new[] { new CIMUniqueValue { FieldValues = new[] { kv.Key } } },
-                Label = kv.Key,
-                Visible = true,
-                Symbol = BuildFillSymbol(geomType, kv.Value, outlineRgba, outlineWidth).MakeSymbolReference(),
-            }).ToArray();
-            // Valores que no estan en field_colors: simbolo neutro (sin esto quedan sin dibujar).
-            return new CIMUniqueValueRenderer
-            {
-                Fields = new[] { field },
-                Groups = new[] { new CIMUniqueValueGroup { Classes = classes } },
+                ValueFields = new List<string> { field },
+                SymbolTemplate = template,
+                ColorRamp = ResolveColorRamp(req),
                 UseDefaultSymbol = true,
-                DefaultLabel = "Otros",
-                DefaultSymbol = BuildFillSymbol(geomType, null, outlineRgba, outlineWidth).MakeSymbolReference(),
+                DefaultSymbol = template,
             };
+            var renderer = (CIMUniqueValueRenderer)layer.CreateRenderer(definition);
+            if (req.FieldColors is { Count: > 0 })
+            {
+                var geomType = layer.ShapeType;
+                foreach (var cls in renderer.Groups?.SelectMany(g => g.Classes ?? Array.Empty<CIMUniqueValueClass>())
+                                    ?? Enumerable.Empty<CIMUniqueValueClass>())
+                {
+                    var key = cls.Values?.SelectMany(v => v.FieldValues ?? Array.Empty<string>())
+                                         .FirstOrDefault(v => req.FieldColors.ContainsKey(v));
+                    if (key != null)
+                        cls.Symbol = BuildFillSymbol(geomType, req.FieldColors[key], req.OutlineColor, req.OutlineWidth).MakeSymbolReference();
+                }
+            }
+            return renderer;
+        }
+
+        // Colores graduados: clases de un campo numerico por metodo (o cortes manuales) coloreadas con la rampa.
+        // Llamar dentro de QueuedTask.
+        private static CIMRenderer BuildGraduatedRenderer(FeatureLayer layer, string field, CIMSymbolReference template, Request req)
+        {
+            var definition = new GraduatedColorsRendererDefinition
+            {
+                ClassificationField = field,
+                ClassificationMethod = ParseOption<ClassificationMethod>(req.Method ?? DefaultMethod, "method"),
+                BreakCount = req.Breaks?.Count ?? req.Classes ?? DefaultClasses,
+                SymbolTemplate = template,
+                ColorRamp = ResolveColorRamp(req),
+            };
+            var renderer = (CIMClassBreaksRenderer)layer.CreateRenderer(definition);
+            if (req.Breaks is { Count: > 0 })
+            {
+                var labels = BreakLabels(renderer.MinimumBreak, req.Breaks);
+                for (var i = 0; i < renderer.Breaks.Length && i < req.Breaks.Count; i++)
+                {
+                    renderer.Breaks[i].UpperBound = req.Breaks[i];
+                    renderer.Breaks[i].Label = labels[i];
+                }
+                renderer.ClassificationMethod = ClassificationMethod.Manual;
+            }
+            return renderer;
         }
 
         // -----------------------------------------------------------------

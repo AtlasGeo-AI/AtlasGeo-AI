@@ -411,8 +411,9 @@ def test_set_layer_symbology_envia_accion_al_puente_y_reporta_ok(monkeypatch, tm
     monkeypatch.setattr(server.live_bridge, "wait_result", lambda rid, t: {"ok": True, "layer": "Zona", "errors": []})
     out = asyncio.run(server.set_layer_symbology(layer="Zona", fill_color=[255, 0, 0]))
     assert out == {"status": "ok", "result": {"ok": True, "layer": "Zona", "errors": []}}
-    assert sent == [("set_symbology", {"layer": "Zona", "map": None, "fill_color": [255, 0, 0], "outline_color": None,
-                                        "outline_width": None, "field": None, "field_colors": None}, 111)]
+    assert sent == [("set_symbology", {"layer": "Zona", "map": None, "mode": "single", "field": None, "field_colors": None,
+                                        "fill_color": [255, 0, 0], "outline_color": None, "outline_width": None,
+                                        "color_ramp": None, "colors": None, "invert": False}, 111)]
 
 
 def test_set_layer_labels_reporta_error_si_el_add_in_devuelve_uno(monkeypatch, tmp_path):

@@ -51,6 +51,11 @@ _METASHAPE_TOOLS = (
     "run_metashape_code",
 )
 
+ARC_CLASSIFICATION = {"enum": ["natural_breaks", "quantile", "equal_interval", "geometrical_interval", "standard_deviation"],
+                      "labels": {"natural_breaks": "Cortes naturales (Jenks)", "quantile": "Cuantiles",
+                                 "equal_interval": "Intervalos iguales", "geometrical_interval": "Intervalo geométrico",
+                                 "standard_deviation": "Desviación estándar"}}
+
 # Opciones cerradas que el esquema de la tool solo declara como texto. Cada lista repite la validacion o la
 # documentacion de su servidor (servidor entre parentesis); un test comprueba que cada valor siga apareciendo ahi.
 FIELD_CHOICES: dict[str, dict[str, dict[str, Any]]] = {
@@ -70,6 +75,21 @@ FIELD_CHOICES: dict[str, dict[str, dict[str, Any]]] = {
                                         "labels": {"quantile": "Cuantiles", "jenks": "Cortes naturales (Jenks)",
                                                    "equal": "Intervalos iguales", "pretty": "Cortes redondeados",
                                                    "stddev": "Desviación estándar"}}},
+    "set_layer_symbology": {"mode": {"enum": ["single", "unique_values", "graduated"],                    # (arcgispro)
+                                     "labels": {"single": "Símbolo único", "unique_values": "Valores únicos",
+                                                "graduated": "Colores graduados"}},
+                            "method": ARC_CLASSIFICATION},
+    "set_raster_symbology": {"mode": {"enum": ["stretch", "classify", "unique_values", "rgb"],
+                                      "labels": {"stretch": "Estirado (una banda)", "classify": "Clasificado",
+                                                 "unique_values": "Valores únicos", "rgb": "Composición RGB"}},
+                             "method": ARC_CLASSIFICATION,
+                             "stretch_type": {"enum": ["percent_clip", "minimum_maximum", "standard_deviation",
+                                                       "histogram_equalize", "none"],
+                                              "labels": {"percent_clip": "Recorte por porcentaje",
+                                                         "minimum_maximum": "Mínimo-máximo",
+                                                         "standard_deviation": "Desviación estándar",
+                                                         "histogram_equalize": "Ecualizar histograma",
+                                                         "none": "Sin estirar"}}},
     "add_qgis_layout_item": {"item_type": {"enum": ["legend", "north_arrow", "scale_bar", "text", "table"],
                                            "labels": {"legend": "Leyenda", "north_arrow": "Flecha de norte",
                                                       "scale_bar": "Barra de escala", "text": "Texto",
@@ -344,7 +364,11 @@ FIELD_HINTS: dict[str, dict[str, dict[str, Any]]] = {
     "load_layers_in_arcgis": {"data_paths": {"title": "Capas a cargar"}, "layer_names": {"title": "Nombres en el mapa"},
                               "project_path": _ADV, "map_name": _ADV, "open_in_pro": _ADV},
     "set_layer_symbology": {"layer": ARC_LAYER, "fill_color": {**_COLOR, "title": "Relleno"},
-                            "outline_color": {**_COLOR, "title": "Borde"}, "map_name": _ADV},
+                            "outline_color": {**_COLOR, "title": "Borde"}, "map_name": _ADV,
+                            "field_colors": {**_ADV, "title": "Colores por valor"}, "breaks": _ADV, "invert": _ADV},
+    "set_raster_symbology": {"layer": ARC_LAYER, "map_name": _ADV, "min_percent": _ADV, "max_percent": _ADV,
+                             "std_devs": _ADV, "breaks": _ADV, "invert": _ADV,
+                             "value_colors": {**_ADV, "title": "Colores por valor"}},
     "set_layer_labels": {"layer": ARC_LAYER, "text_color": {**_COLOR, "title": "Color del texto"},
                          "halo_color": {**_COLOR, **_ADV}, "halo_size": _ADV, "map_name": _ADV},
     "zoom_to_layer_arcgis": {"layer": ARC_LAYER, "map_name": _ADV},
