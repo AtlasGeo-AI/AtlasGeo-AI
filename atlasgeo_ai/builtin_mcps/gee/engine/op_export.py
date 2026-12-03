@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, exporter, regions, sources
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
 from atlasgeo_ai.tools import gee_auth
+
+log = logging.getLogger(__name__)
 
 def _export_impl(
     source: str,
@@ -53,7 +55,7 @@ def _export_impl(
     except exporter.ExportError as exc:
         return {"error": str(exc)}
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[gee] gee_export fallo: {exc}")
+        log.error(f"gee_export fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
     if out.get("destination") == "local":
         out["next_step"] = "Comprueba el resultado con gee_validate_output (pasa region=<AOI> para verificar el recorte)."

@@ -27,12 +27,15 @@ Modulos de apoyo
 """
 
 import json
+import logging
 import os
 import re
 from typing import Any
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
+
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 
 from src.mcp_qgis import (
     atlasgeo_tools,
@@ -47,7 +50,10 @@ from src.mcp_qgis import (
 from src.mcp_qgis import connection as qgis_conn   # alias: `load_postgis_layer` tiene un parametro llamado `connection`
 from src.mcp_qgis.lifespan import server_lifespan
 
-mcp = FastMCP(
+log = logging.getLogger(__name__)
+
+mcp = AtlasGeoFastMCP(
+    "qgis",
     name="Qgis_mcp",
     instructions="""QGIS integration through the Model Context Protocol.
         Use tools for actions, resources for read-only data, prompts for workflows.
@@ -662,6 +668,7 @@ async def resource_project() -> str:
         data = await qgis_conn.send("get_project_context", {})
         return json.dumps(data, ensure_ascii=False, indent=2)
     except Exception as exc:
+        log.warning("recurso qgis://project no disponible: %s", exc)
         return json.dumps({"error": str(exc)})
 
 
@@ -680,6 +687,7 @@ async def resource_selection(layer_id: str) -> str:
         data = await qgis_conn.send("get_selection", {"layer_id": layer_id})
         return json.dumps(data, ensure_ascii=False, indent=2)
     except Exception as exc:
+        log.warning("recurso qgis://selection/%s no disponible: %s", layer_id, exc)
         return json.dumps({"error": str(exc)})
 
 

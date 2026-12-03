@@ -13,6 +13,7 @@ Todo pedido corre en el hilo de la ventana de ENVI (IDL tiene uno solo): mientra
 from __future__ import annotations
 
 import atexit
+import logging
 import os
 import subprocess
 import time
@@ -20,13 +21,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.envi.core import install
 from atlasgeo_ai.builtin_mcps.envi.idl.codegen import request_text
 from atlasgeo_ai.builtin_mcps.envi.session import bridge, headless, procs
 from atlasgeo_ai.tools.process_control import register_pid
 
-log = get_logger("envi-mcp", server_name="envi")
+log = logging.getLogger(__name__)
 
 MODE_CONNECTED = "conectado"   # tu ENVI con AtlasGeo Bridge
 MODE_LAUNCHED = "lanzado"      # ENVI abierto por AtlasGeo

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import os
 import time
 import urllib.error
@@ -12,8 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import settings
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import DOWNLOAD_ATTEMPTS, DOWNLOAD_DEADLINE_S, NODATA, RETRY_HTTP
+
+log = logging.getLogger(__name__)
 
 
 def _fetch(
@@ -83,7 +85,7 @@ def _replace_unlocked(tmp: str, path: str) -> str:
             if os.path.exists(alt):
                 continue
             os.replace(tmp, alt)
-            log.warning(f"[gee] {path} esta en uso por otro programa: guardado como {alt}")
+            log.warning(f"{path} esta en uso por otro programa: guardado como {alt}")
             return alt
         raise
 
@@ -114,7 +116,7 @@ def _finalize_tif(path: str, nodata: float, epsg: int | None) -> bool:
                 ds.crs = CRS.from_epsg(epsg)
         return True
     except Exception as exc:  # noqa: BLE001 - sin rasterio el tif sirve igual, solo sin la etiqueta
-        log.warning(f"[gee] no se pudo finalizar {path}: {exc}")
+        log.warning(f"no se pudo finalizar {path}: {exc}")
         return False
 
 

@@ -1,0 +1,91 @@
+"""Registro central: cada registro llega al archivo de su servidor, sin duplicarse y sin romper si no hay disco."""
+
+import logging
+
+import pytest
+
+from atlasgeo_ai.core import logs
+from atlasgeo_ai.paths import builtin_mcps_dir, repo_root
+
+
+@pytest.fixture
+def log_folder(tmp_path, monkeypatch):
+    """Carpeta de logs temporal, cache de archivos limpia y logger raiz restaurado al terminar."""
+    monkeypatch.setenv(logs.ENV_LOGS_PATH, str(tmp_path))
+    monkeypatch.setattr(logs, "_files", {})
+    root = logging.getLogger()
+    handlers, level = list(root.handlers), root.level
+    yield tmp_path
+    for handler in logs._files.values():
+        if handler is not None:
+            handler.close()
+    root.handlers[:] = handlers
+    root.setLevel(level)
+
+
+def _record(pathname, level=logging.INFO, msg="mensaje", **extra):
+    record = logging.LogRecord("prueba", level, str(pathname), 1, msg, None, None)
+    record.__dict__.update(extra)
+    return record
+
+
+def _read(folder, server):
+    path = folder / f"{server}.log"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def test_el_servidor_sale_de_la_carpeta_del_modulo(log_folder):
+    router = logs.ServerLogRouter()
+    router.handle(_record(builtin_mcps_dir() / "lidar" / "classify" / "ground.py", msg="suelo listo"))
+    assert "suelo listo" in _read(log_folder, "lidar")
+
+
+def test_el_servidor_explicito_manda_sobre_la_ruta(log_folder):
+    router = logs.ServerLogRouter()
+    router.handle(_record(builtin_mcps_dir() / "server_kit.py", msg="tool ok", server="odm"))
+    assert "tool ok" in _read(log_folder, "odm")
+
+
+def test_terceros_solo_dejan_avisos_en_el_servidor_por_defecto(log_folder, tmp_path):
+    router = logs.ServerLogRouter(default_server="gateway")
+    tercero = tmp_path / "site-packages" / "httpx" / "client.py"
+    router.handle(_record(tercero, msg="peticion normal"))
+    router.handle(_record(tercero, level=logging.WARNING, msg="peticion lenta"))
+    contenido = _read(log_folder, "gateway")
+    assert "peticion lenta" in contenido and "peticion normal" not in contenido
+
+
+def test_codigo_propio_fuera_de_un_servidor_va_al_servidor_por_defecto(log_folder):
+    router = logs.ServerLogRouter(default_server="gateway")
+    router.handle(_record(repo_root() / "atlasgeo_ai" / "gateway" / "router.py", msg="ruta lista"))
+    assert "ruta lista" in _read(log_folder, "gateway")
+
+
+def test_sin_servidor_por_defecto_no_se_escribe_archivo(log_folder):
+    logs.ServerLogRouter().handle(_record(repo_root() / "atlasgeo_ai" / "tools" / "ingest.py"))
+    assert not any(log_folder.iterdir())
+
+
+def test_handler_del_paquete_y_raiz_no_duplican(log_folder):
+    logs.setup_process_logging("gateway")
+    logging.getLogger("atlasgeo_ai.builtin_mcps.odm.server").info("una sola vez", extra={"server": "odm"})
+    assert _read(log_folder, "odm").count("una sola vez") == 1
+    assert "una sola vez" not in _read(log_folder, "gateway")
+
+
+def test_setup_es_idempotente(log_folder):
+    logs.setup_process_logging("gateway")
+    logs.setup_process_logging("gateway")
+    routers = [h for h in logging.getLogger().handlers if isinstance(h, logs.ServerLogRouter)]
+    assert len(routers) == 1
+
+
+def test_perfil_sin_escritura_no_revienta(log_folder, monkeypatch, capsys):
+    def boom(*a, **k):
+        raise PermissionError("solo lectura")
+
+    monkeypatch.setattr(logs.Path, "mkdir", boom)
+    router = logs.ServerLogRouter()
+    router.handle(_record(builtin_mcps_dir() / "odm" / "server.py", level=logging.ERROR, msg="fallo de red"))
+    err = capsys.readouterr().err
+    assert "sin log en archivo" in err and "fallo de red" in err

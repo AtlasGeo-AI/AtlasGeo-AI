@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 import socket
@@ -32,12 +33,14 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops as toolbox_ops
+from atlasgeo_ai.builtin_mcps.server_kit import traced_tools
+from atlasgeo_ai.core.logs import setup_process_logging
 
-log = get_logger("rustgis-mcp", server_name="rustgis")
+log = logging.getLogger(__name__)
 
-server: Server = Server("rustgis")
+SERVER_ID = "rustgis"
+server: Server = Server(SERVER_ID)
 
 PREFIX = "rustgis_"
 STATUS_TOOL = "rustgis_status"
@@ -386,6 +389,7 @@ async def _list_tools() -> list[Tool]:
 
 
 @server.call_tool()
+@traced_tools(SERVER_ID)
 async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
     if name == STATUS_TOOL:
         return [TextContent(type="text", text=json.dumps(_status(), ensure_ascii=False, indent=2))]
@@ -460,6 +464,7 @@ def _geometry_lost(content: list[Any]) -> str | None:
 
 
 async def _main() -> None:
+    setup_process_logging(SERVER_ID)
     try:
         async with stdio_server() as (read, write):
             await server.run(read, write, server.create_initialization_options())

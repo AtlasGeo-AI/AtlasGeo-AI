@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from atlasgeo_ai.builtin_mcps.metashape.ops import api, gcp, processing, setup
@@ -33,8 +32,9 @@ from atlasgeo_ai.builtin_mcps.metashape.ops import multispectral as multispectra
 from atlasgeo_ai.builtin_mcps.metashape.ops import project as project_ops
 from atlasgeo_ai.builtin_mcps.metashape.ops import tools as tools_ops
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 
-mcp = FastMCP("Metashape-Server")
+mcp = AtlasGeoFastMCP("metashape", "Metashape-Server")
 READ = ToolAnnotations(readOnlyHint=True)
 
 

@@ -5,11 +5,11 @@ Los nodos de vista se muestran al terminar; iteradores y agregadores no se ejecu
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results
 from atlasgeo_ai.builtin_mcps.envi.idl.codegen import RASTER_LIKE, norm_type
@@ -18,7 +18,7 @@ from atlasgeo_ai.builtin_mcps.envi.ops.tasks import OUTPUTS_SUBDIR, _direction, 
 from atlasgeo_ai.builtin_mcps.envi.session import manager
 from atlasgeo_ai.tools import workflow_formats as formats
 
-log = get_logger("envi-mcp", server_name="envi")
+log = logging.getLogger(__name__)
 
 
 def _input_nodes(nodes: dict[str, dict[str, Any]]) -> set[str]:

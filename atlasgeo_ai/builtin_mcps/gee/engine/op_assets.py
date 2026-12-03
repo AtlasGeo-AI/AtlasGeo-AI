@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports
+
+log = logging.getLogger(__name__)
 
 
 def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
@@ -19,7 +21,7 @@ def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
             ee, gee_auth.status().get("project") or "", parent, limit
         )
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[gee] gee_list_assets fallo: {exc}")
+        log.error(f"gee_list_assets fallo: {exc}")
         return {"error": gee_auth._explain(str(exc))}
 
 

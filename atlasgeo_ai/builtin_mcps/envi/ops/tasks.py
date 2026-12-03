@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results
 from atlasgeo_ai.builtin_mcps.envi.idl.codegen import PATH_TYPES, RASTER_LIKE, URI_TYPES, norm_type
 from atlasgeo_ai.builtin_mcps.envi.ops import code, display
 from atlasgeo_ai.builtin_mcps.envi.session import manager
 
-log = get_logger("envi-mcp", server_name="envi")
+log = logging.getLogger(__name__)
 
 OUTPUTS_SUBDIR = "envi_outputs"          # salidas por defecto: <carpeta de la primera entrada>/envi_outputs
 _FALLBACK_OUTPUTS = "atlasgeo_envi"      # ...o <temp>/atlasgeo_envi si la tarea no tiene entradas de archivo

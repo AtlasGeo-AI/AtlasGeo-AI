@@ -1,5 +1,6 @@
 """Ciclo de vida del servidor FastMCP: arranque sin conectar a QGIS y cierre limpio de la conexion."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -8,9 +9,8 @@ from mcp.server.fastmcp import FastMCP
 
 from src.mcp_qgis import connection
 from src.setting.config import HOST, resolve_port
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPServer")
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager

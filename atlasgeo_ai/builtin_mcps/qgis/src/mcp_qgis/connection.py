@@ -7,15 +7,15 @@ corte de conexion (pudieron ejecutarse ya); los idempotentes si. ``send`` es el 
 
 import asyncio
 import contextlib
+import logging
 import time
 from typing import Any
 
 from src.mcp_qgis import headless
 from src.mcp_qgis.client import QgisMCPClient
 from src.setting.config import HOST, TIMEOUT_DEFAULT, TIMEOUT_LONG, resolve_port
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPServer")
+logger = logging.getLogger(__name__)
 
 
 class QgisNotRunning(ConnectionError):

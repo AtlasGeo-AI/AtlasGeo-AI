@@ -1,10 +1,10 @@
 """Confirmacion de acciones destructivas por elicitation MCP (con respaldo `confirm=True` explicito)."""
 
+import logging
 from mcp.server.fastmcp import Context
 
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPServer")
+logger = logging.getLogger(__name__)
 
 
 async def confirm_destructive(ctx: Context, message: str, confirm: bool = False) -> bool:

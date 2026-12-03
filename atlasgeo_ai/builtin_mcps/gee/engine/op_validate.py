@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.regions import _resolve_region
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import MAX_VALIDATE_PX, OUTSIDE_PCT_MAX, VALID_PCT_MIN, ZERO_PCT_MAX
+
+log = logging.getLogger(__name__)
 
 
 def _grow(mask: Any, n: int = 1) -> Any:
@@ -118,7 +120,7 @@ def _validate_impl(
         try:
             return _validate_vector(pth, aoi)
         except Exception as exc:  # noqa: BLE001
-            log.error(f"[gee] gee_validate_output (vector) fallo: {exc}")
+            log.error(f"gee_validate_output (vector) fallo: {exc}")
             return {"error": f"No pude leer el vector: {exc}"}
     try:
         import numpy as np
@@ -200,7 +202,7 @@ def _validate_impl(
                 for i in range(ds.count)
             ]
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[gee] gee_validate_output fallo: {exc}")
+        log.error(f"gee_validate_output fallo: {exc}")
         return {"error": f"No pude leer el raster: {exc}"}
     info["ok"] = not issues
     info["issues"] = issues

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import API_DEADLINE_MS
 from atlasgeo_ai.tools import gee_auth
+
+log = logging.getLogger(__name__)
 
 
 _state: dict[str, Any] = {"ee": None, "key": None}
@@ -52,7 +54,7 @@ def _get_ee() -> tuple[Any, str | None]:
                 API_DEADLINE_MS
             )  # sin esto una llamada colgada bloquea el hilo para siempre
         except Exception as exc:  # noqa: BLE001 - versiones sin setDeadline
-            log.warning(f"[gee] no se pudo fijar el deadline: {exc}")
+            log.warning(f"no se pudo fijar el deadline: {exc}")
     except Exception as exc:  # noqa: BLE001
         _state["ee"], _state["key"] = None, None
         return None, "No se pudo inicializar Earth Engine: " + gee_auth._explain(

@@ -18,13 +18,11 @@ Solo registra las tools; la logica vive en el paquete `engine/` (un modulo por r
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
-from atlasgeo_ai.builtin_mcps.gee.engine.logger import log
 from atlasgeo_ai.builtin_mcps.gee.engine.op_assets import _delete_asset_impl, _follow_impl, _list_assets_impl, _scripts_remote_impl, _task_status_impl, _upload_asset_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_exports import _download_export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_preview import _preview_impl
@@ -33,9 +31,12 @@ from atlasgeo_ai.builtin_mcps.gee.engine.op_search import _search_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_catalog import _catalog_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_export import _export_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_validate import _validate_impl
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 from atlasgeo_ai.tools import gee_auth, gee_lib, gee_recipes, gee_scripts_repo, gee_tracker
 
-mcp = FastMCP("GEE-Server")
+log = logging.getLogger(__name__)
+
+mcp = AtlasGeoFastMCP("gee", "GEE-Server")
 
 
 def _tools_summary() -> dict[str, Any]:
@@ -403,7 +404,7 @@ def _preload_native() -> None:
         except (
             Exception
         ) as exc:  # noqa: BLE001 - opcional: sin ellas la herramienta devuelve su error normal
-            log.warning(f"[gee] no se pudo precargar {mod}: {exc}")
+            log.warning(f"no se pudo precargar {mod}: {exc}")
     try:
         __import__("fiona")  # motor alternativo de geopandas (si esta instalado)
     except Exception:  # noqa: BLE001
@@ -434,7 +435,7 @@ def _preload_native() -> None:
                 )
             gpd.read_file(probe)
     except Exception as exc:  # noqa: BLE001
-        log.warning(f"[gee] no se pudo precargar la lectura de vectores: {exc}")
+        log.warning(f"no se pudo precargar la lectura de vectores: {exc}")
 
 
 if __name__ == "__main__":

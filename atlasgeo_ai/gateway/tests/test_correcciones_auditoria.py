@@ -83,19 +83,6 @@ def test_odm_rechaza_zip_bomb(tmp_path, monkeypatch):
     assert "zip bomb" in res["error"] and not (tmp_path / "out" / "grande.bin").exists()
 
 
-def test_logger_sin_perfil_escribible_no_revienta(monkeypatch):
-    import logging
-
-    from atlasgeo_ai import builtin_mcps
-
-    def boom(*a, **k):
-        raise PermissionError("solo lectura")
-
-    monkeypatch.setattr(builtin_mcps.os, "makedirs", boom)
-    logging.getLogger("t_sin_log").handlers.clear()
-    assert builtin_mcps.get_logger("t_sin_log", server_name="x") is not None
-
-
 def test_migracion_notas_conectadas_se_limpia_y_avisa(tmp_path, monkeypatch):
     from atlasgeo_ai.tools import config_store, knowledge
 

@@ -60,7 +60,7 @@ def _las_info_impl(path: str) -> dict[str, Any]:
                 crs_wkt = crs.to_wkt()
                 crs_geographic = bool(crs.is_geographic)
         except Exception as exc:  # noqa: BLE001
-            log.warning(f"[lidar] no se pudo parsear CRS de {path}: {exc}")
+            log.warning(f"no se pudo parsear CRS de {path}: {exc}")
 
         return {
             "path": path,
@@ -78,7 +78,7 @@ def _las_info_impl(path: str) -> dict[str, Any]:
             "classification_histogram": class_histogram,
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en las_info({path}): {exc}")
+        log.error(f"error en las_info({path}): {exc}")
         return {"error": f"No se pudo leer '{path}': {exc}"}
 
 
@@ -122,7 +122,7 @@ def _point_density_impl(path: str, cell_size: float = 1.0, allow_geographic: boo
             },
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en point_density({path}): {exc}")
+        log.error(f"error en point_density({path}): {exc}")
         return {"error": f"Falló el cálculo de densidad: {exc}"}
 
 
@@ -215,5 +215,5 @@ def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None =
             "extent": {"x": range_x, "y": range_y, "z": maxz - minz, "z_min": minz, "z_max": maxz},
         }
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en las_preview({path}): {exc}")
+        log.error(f"error en las_preview({path}): {exc}")
         return {"error": f"No se pudo generar la previsualización de '{path}': {exc}"}

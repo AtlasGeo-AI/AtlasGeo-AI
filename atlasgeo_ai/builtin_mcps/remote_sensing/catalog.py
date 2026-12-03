@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import posixpath
 import shutil
@@ -23,9 +24,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 
-log = get_logger("remote-sensing-mcp", server_name="remote_sensing")
+log = logging.getLogger(__name__)
 
 try:
     from pystac_client import Client as _StacClient
@@ -104,7 +104,7 @@ def _pc_token_for(href: str) -> str | None:
     try:
         token = _http_get_json(f"{_PC_API}/sas/v1/token/{key}").get("token")
     except Exception as exc:  # noqa: BLE001
-        log.warning(f"[remote_sensing] no se pudo obtener token de Planetary Computer ({key}): {exc}")
+        log.warning(f"no se pudo obtener token de Planetary Computer ({key}): {exc}")
         return None
     if token:
         _pc_token_cache[key] = (time.time(), token)
@@ -281,7 +281,7 @@ def _search_stac_impl(
             if len(items) >= limit:
                 break
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[remote_sensing] error consultando STAC ({stac_url}): {exc}")
+        log.error(f"error consultando STAC ({stac_url}): {exc}")
         return [{"error": f"No se pudo consultar el catálogo STAC en '{stac_url}': {exc}"}]
 
     wanted = {a.lower() for a in assets} if assets else None
@@ -320,7 +320,7 @@ def _search_stac_impl(
                 "asset_info": asset_info,
             }
         )
-    log.info(f"[remote_sensing] search_stac({collection}, {stac_url}) -> {len(results)} items (limite {limit})")
+    log.info(f"search_stac({collection}, {stac_url}) -> {len(results)} items (limite {limit})")
     return results
 
 
@@ -332,7 +332,7 @@ def _list_stac_collections_impl(stac_url: str = DEFAULT_STAC_URL, query: str = "
     try:
         cols = list(_open_stac(stac_url).get_collections())
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[remote_sensing] error listando colecciones STAC ({stac_url}): {exc}")
+        log.error(f"error listando colecciones STAC ({stac_url}): {exc}")
         return [{"error": f"No se pudo consultar el catálogo STAC en '{stac_url}': {exc}"}]
     return [{"id": c.id, "title": c.title, "description": (c.description or "")[:160]}
             for c in cols if not needle or needle in f"{c.id} {c.title or ''}".lower()]
@@ -473,7 +473,7 @@ def _download_scene_impl(
         try:
             return name, {"status": "ok", "path": dest, "mb": mb(_fetch_file(urls[name], dest))}
         except Exception as exc:  # noqa: BLE001
-            log.error(f"[remote_sensing] download_scene '{name}' falló: {exc}")
+            log.error(f"download_scene '{name}' falló: {exc}")
             return name, {"status": "error", "error": _remote_error(exc, chosen[name].href)}
 
     files = dict(_download_pool().map(_one, chosen))

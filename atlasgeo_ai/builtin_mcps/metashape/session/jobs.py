@@ -7,20 +7,20 @@ Cada job tiene su carpeta (`<salida>/_atlasgeo_jobs/<id>/`) con `progress.json` 
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import write_json
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless, manager
 from atlasgeo_ai.paths import metashape_dir
 from atlasgeo_ai.tools import workflows
 
-log = get_logger("metashape-mcp", server_name="metashape")
+log = logging.getLogger(__name__)
 
 STALL_SECONDS = 600
 PROCS: dict[str, subprocess.Popen] = {}
@@ -99,7 +99,7 @@ def start(op: str, params: dict[str, Any], job_root: Path, *, project: str | Non
     idx = load_index()
     idx[job_id] = entry
     save_index(idx)
-    log.info("[metashape] job %s (%s, %s) en %s", job_id, op, where, job_dir)
+    log.info("job %s (%s, %s) en %s", job_id, op, where, job_dir)
     return {"job_id": job_id, "target": where, "job_dir": str(job_dir),
             "next_step": "consulta el avance con get_job_status(job_id); puede tardar de minutos a horas."}
 

@@ -65,7 +65,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
                 post = _clean_dem_file(input_path, tmp_tif, classes, resolution, clean_max_slope, clean_objects, fill_gaps)
             except ImportError as exc:           # sin scipy: se entrega el TIN sin retoques (no se descarta)
                 post = {"object_traces": {"skipped": f"retoques del MDT omitidos: falta scipy ({exc})"}}
-                log.warning(f"[lidar] {post['object_traces']['skipped']}")
+                log.warning(f"{post['object_traces']['skipped']}")
         traces = post.get("object_traces")
         with rasterio.open(tmp_tif) as ds:
             band = ds.read(1, masked=True)
@@ -152,7 +152,7 @@ def _generate_dem_impl(
                                    clean_max_slope, fill_gaps)
             if "error" not in tin or method == "tin":
                 return tin
-            log.warning(f"[lidar] {tin['error']}; se usa el promedio por celda")
+            log.warning(f"{tin['error']}; se usa el promedio por celda")
 
     try:
         pdal_cli.check_cancel()
@@ -211,7 +211,7 @@ def _generate_dem_impl(
             if crs is not None:
                 epsg = crs.to_epsg()
         except Exception as exc:  # noqa: BLE001
-            log.warning(f"[lidar] no se pudo parsear CRS para generate_dem: {exc}")
+            log.warning(f"no se pudo parsear CRS para generate_dem: {exc}")
 
         transform = from_origin(minx, maxy, resolution, resolution)
         _ensure_parent(output_path)
@@ -246,5 +246,5 @@ def _generate_dem_impl(
     except pdal_cli.PipelineCancelled:
         raise
     except Exception as exc:  # noqa: BLE001
-        log.error(f"[lidar] error en generate_dem({input_path}): {exc}")
+        log.error(f"error en generate_dem({input_path}): {exc}")
         return {"error": f"Falló la generación del DEM: {exc}"}

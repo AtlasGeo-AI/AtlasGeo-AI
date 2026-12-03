@@ -21,8 +21,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
-
 from atlasgeo_ai.builtin_mcps.remote_sensing.catalog import (
     DEFAULT_STAC_LIMIT,
     DEFAULT_STAC_URL,
@@ -39,8 +37,9 @@ from atlasgeo_ai.builtin_mcps.remote_sensing.raster import (
     _download_assets_impl,
     _merge_rasters_impl,
 )
+from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 
-mcp = FastMCP("Remote-Sensing-Server")
+mcp = AtlasGeoFastMCP("remote_sensing", "Remote-Sensing-Server")
 
 
 @mcp.tool()

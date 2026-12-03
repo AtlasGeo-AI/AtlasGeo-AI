@@ -10,6 +10,7 @@ Destinos (`target`):
 from __future__ import annotations
 
 import atexit
+import logging
 import os
 import subprocess
 import threading
@@ -18,7 +19,6 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.envi.session.procs import kill_tree, running
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
@@ -26,7 +26,7 @@ from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless
 from atlasgeo_ai.tools.process_control import register_pid
 
-log = get_logger("metashape-mcp", server_name="metashape")
+log = logging.getLogger(__name__)
 
 TARGETS = ("auto", "live", "headless")
 MODE_CONNECTED = "conectado"   # tu Metashape con AtlasGeo Bridge

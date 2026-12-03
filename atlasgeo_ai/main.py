@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 import signal
 from typing import Any
@@ -32,9 +33,10 @@ from atlasgeo_ai.gateway.router import LOCAL, Router
 from atlasgeo_ai.executor.sandbox import Sandbox
 from atlasgeo_ai.gateway.server import GatewayFastMCP
 from atlasgeo_ai.brain.vault_adapter import BrainVault
-from atlasgeo_ai.builtin_mcps import get_logger
+from atlasgeo_ai.core.logs import setup_process_logging
 
-logger = get_logger("atlasgeo.supervisor", server_name="gateway")
+SERVER_ID = "gateway"
+logger = logging.getLogger("atlasgeo.supervisor")
 
 ENV_BACKEND_START_TIMEOUT = "ATLASGEO_BACKEND_START_TIMEOUT_S"
 DEFAULT_BACKEND_START_TIMEOUT_S = 180.0
@@ -451,6 +453,7 @@ async def _run_relay_process(port: int, *, allow_spawn: bool = True) -> None:
 
 
 def main() -> None:
+    setup_process_logging(SERVER_ID)
     if daemon.no_daemon_mode():
         _run_single_process()
         return

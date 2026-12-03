@@ -6,6 +6,7 @@ El puente en vivo no arranca en estos procesos (ATLASGEO_METASHAPE_HEADLESS=1)."
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import shutil
 import subprocess
@@ -13,14 +14,13 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps import get_logger
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.paths import metashape_dir
 from atlasgeo_ai.tools.process_control import register_pid
 
-log = get_logger("metashape-mcp", server_name="metashape")
+log = logging.getLogger(__name__)
 
 ENTRY = Path(__file__).resolve().parents[1] / "run_in_metashape.py"
 OWN_PIDS: set[int] = set()   # procesos headless vivos de AtlasGeo (no cuentan como "otro Metashape abierto")

@@ -12,6 +12,7 @@ respuesta tardia como si fuera la del comando siguiente.
 
 import asyncio
 import json
+import logging
 import socket
 
 from src.setting.config import (
@@ -22,9 +23,8 @@ from src.setting.config import (
     PORT,
     TIMEOUT_DEFAULT,
 )
-from src.setting.logger import get_logger
 
-logger = get_logger("QgisMCPClient")
+logger = logging.getLogger(__name__)
 
 AUTH_TIMEOUT = 5.0  # segundos para el handshake de autenticacion
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024  # tope de una respuesta: un prefijo de longitud absurdo no agota la memoria
