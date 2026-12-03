@@ -70,7 +70,7 @@ Densidad de la nube, método de interpolación, resolución y por qué, estadís
 
 ## Herramientas
 Herramientas de AtlasGeo (LiDAR): `las_info`, `point_density`, `filter_points`, `classify_ground`, `generate_dem(input, output, resolution, surface="dtm"|"dsm")`, `canopy_height_model(input, output, resolution, vegetation_threshold)`, `clip_points(input, output, bbox)`.
-El flujo es siempre dentro de un workspace; cierra con `log_execution`. Si `classify_ground` usó la heurística en vez de un filtro completo, dilo.
+El flujo es siempre dentro de un workspace; si dejó una lección, guárdala con `log_execution` (`memory_note`). Si `classify_ground` usó la heurística en vez de un filtro completo, dilo.
 
 ## Fuentes
 - [F1] USGS (2025). Lidar Base Specification 2025 rev. A: densidad nominal y niveles de calidad. https://www.usgs.gov/ngp-standards-and-specifications/lidar-base-specification-tables — verificado: 2026-10-10 — tipo: estandar

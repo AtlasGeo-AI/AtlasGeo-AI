@@ -2,7 +2,7 @@
 # SCRIPT_ID: views_webui_registry
 # DESCRIPTION: Registro de vistas de la WebUI de AtlasGeo AI. Cada herramienta de
 #   la interfaz (dashboard, skills, mcps, databases, workspaces, projects,
-#   graphify, system) se define como un modulo que se auto-registra con
+#   system) se define como un modulo que se auto-registra con
 #   `@view(...)`. Anadir una herramienta nueva = crear un modulo en
 #   atlasgeo_ai/views/webui/views/ y decorarlo. Sin LLM.
 # INPUTS: {"key": "str", "render": "fn(state)->html"}

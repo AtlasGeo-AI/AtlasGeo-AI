@@ -18,7 +18,6 @@ from pathlib import Path
 
 from atlasgeo_ai.paths import (
     generated_scripts_dir,
-    graphify_out_dir,
     logs_dir,
     obsidian_vault_dir,
     repo_root,
@@ -82,7 +81,6 @@ def _obsidian_vault_path() -> str:
 SKILLS_PATH = str(repo_root() / "atlasgeo_ai" / "builtin_skills")
 SCRIPTS_PATH = str(generated_scripts_dir())
 OBSIDIAN_VAULT_PATH = _obsidian_vault_path()
-GRAPHIFY_OUT_PATH = str(graphify_out_dir())
 LOGS_PATH = str(logs_dir())
 
 
@@ -90,7 +88,6 @@ def _base_env() -> dict[str, str]:
     return {
         "SKILLS_PATH": SKILLS_PATH,
         "SCRIPTS_PATH": SCRIPTS_PATH,
-        "GRAPHIFY_OUT_PATH": GRAPHIFY_OUT_PATH,
         "LOGS_PATH": LOGS_PATH,
         "PYTHONPATH": str(BASE_DIR),
     }
@@ -237,7 +234,7 @@ def _obsidian_creds() -> tuple[str, str]:
 def get_server_registry() -> list[ServerSpec]:
     """Devuelve la tabla de servidores MCP disponibles (segÃºn rutas resueltas).
 
-    Ampliar aquÃ­ cuando se instalen nuevos MCPs (postgis, graphify, executor, ...).
+    Ampliar aquÃ­ cuando se instalen nuevos MCPs (postgis, executor, ...).
     """
     python = _python()
     base_env = _base_env()

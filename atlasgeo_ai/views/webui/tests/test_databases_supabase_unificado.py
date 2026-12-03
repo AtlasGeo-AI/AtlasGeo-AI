@@ -85,7 +85,7 @@ def test_configuracion_trae_cada_servicio_con_los_ids_que_usa_el_js():
                  "gee-install-js", "gee-js-status", "gee-repo", "gee-repo-save", "gee-repo-status", "cfg-supabase", "cfg-gee",
                  "cfg-desktop", "cfg-clients", "cfg-notes"):
         assert f'id="{need}"' in html, need
-    for hook in ('data-job="install-qgis-plugin"', 'data-job="install-arcgis"', 'data-kind="graphify-install"',
+    for hook in ('data-job="install-qgis-plugin"', 'data-job="install-arcgis"',
                  'data-kind="import-notes"', 'data-kind="set-obsidian"'):
         assert hook in html, hook
     for guide in ("g-token", "g-json"):
@@ -98,7 +98,6 @@ def test_las_pestanas_de_origen_ya_no_traen_su_configuracion():
     assert 'data-goto="config"' in gee
     assert "data-kind=\"set-obsidian\"" not in registry.render("system", STATE)
     assert "install-qgis-plugin" not in registry.render("system", STATE)
-    assert "graphify-install" not in registry.render("graphify", STATE)
 
 
 def test_ya_no_hay_pestana_supabase_y_hay_grupo_teledeteccion():

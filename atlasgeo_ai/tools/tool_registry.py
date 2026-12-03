@@ -22,6 +22,7 @@ from typing import Any
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
 from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.tools import tool_metadata
 from atlasgeo_ai.tools.capabilities import search_tokens
 
 CARD_SUFFIX = ".json"
@@ -150,21 +151,50 @@ def _refresh_toolbox(server: str | None, folder: Path) -> dict[str, Any] | None:
 
 
 # ---- cerebro: una referencia por tool ------------------------------------------------------------------------
+def _declared(card: dict[str, Any]) -> dict[str, Any]:
+    """Descripcion, tags y version que la tool declara en su codigo (lo que el usuario puede mejorar a mano), mas sus
+    operaciones nativas; vacio si el codigo no se puede leer."""
+    try:
+        code = Path(card["path"]).read_text(encoding="utf-8")
+    except OSError:
+        return {"description": "", "tags": [], "version": "", "operations": []}
+    return {**tool_metadata.read(code, card["name"]), "operations": tool_metadata.operations(code)}
+
+
+def _parameter_line(p: dict[str, Any]) -> str:
+    text = str(p.get("description") or p.get("label") or "").strip()
+    return f"{p['name']} ({text})" if text and text != p["name"] else p["name"]
+
+
 def brain_reference(card: dict[str, Any]) -> Reference:
-    """La ficha como referencia del cerebro: que hace, entradas, salidas y como ejecutarla; el codigo queda en la caja."""
+    """La ficha como referencia del cerebro: que hace, tags, entradas (y que es cada una), salidas y como ejecutarla;
+    el codigo queda en la caja. Lo que declara el codigo manda sobre la ficha .json (una edicion a mano se toma al
+    sincronizar); AtlasGeo solo completa: sin tags del usuario, los algoritmos nativos que llama, marcados deducidos."""
     server, name = card["server"], card["name"]
     folders = [Folder(TOOLBOX_NAME, TOOLBOX_NAME, summary=f"Caja {TOOLBOX_NAME} de {server}", tags=("caja",), keep=True)]
     group = str(card.get("group") or "").strip()
     if group:
         folders.append(Folder(f"{TOOLBOX_NAME}/{group}", group, summary=f"Grupo {group} de la caja {TOOLBOX_NAME}",
                               tags=("grupo",)))
+    declared = _declared(card)
     display = card.get("display_name") or ""
+    tags = declared["tags"] or declared["operations"]
+    details = [("Nombre", display)] if display and display != name else []
+    described = [_parameter_line(p) for p in card.get("parameters", [])]
+    if described != [p["name"] for p in card.get("parameters", [])]:
+        details.append(("Parametros", "; ".join(described)))
+    if declared["version"]:
+        details.append(("Version", declared["version"]))
+    if tags and not declared["tags"]:
+        details.append(("Tags", "deducidos del codigo (agrega `tags` en la tool para precisarlos)"))
     return Reference(
-        server=server, ref=name, kind="tool", summary=card.get("description") or display or name,
+        server=server, ref=name, kind="tool",
+        summary=declared["description"] or card.get("description") or display or name,
         run_with=card.get("run_with", ""), params=tuple(p["name"] for p in card.get("parameters", [])),
-        outputs=tuple(o["name"] for o in card.get("outputs", [])), keywords=tuple(card.get("keywords") or ()),
-        folders=tuple(folders), details=(("Nombre", display),) if display and display != name else (),
-        source=card["path"], meta={"tool_id": card["tool_id"]})
+        outputs=tuple(o["name"] for o in card.get("outputs", [])), keywords=tuple(tags),
+        folders=tuple(folders), details=tuple(details), source=card["path"],
+        meta={"tool_id": card["tool_id"], "version": declared["version"],
+              "tags_source": "usuario" if declared["tags"] else ("codigo" if tags else "")})
 
 
 def remember(name: str, server: str) -> str | None:
@@ -203,13 +233,16 @@ def card_for_call(call: str, arguments: dict[str, Any] | None) -> dict[str, Any]
     return next((c for c in iter_tools() if c.get("run_tool") == call and value in (c["name"], c["tool_id"])), None)
 
 
-def record_use(call: str, arguments: dict[str, Any] | None, *, success: bool) -> None:
-    """Una tool de la caja se ejecuto: suma su uso en el cerebro (si funciono) y en la metrica de reutilizacion."""
+def record_use(call: str, arguments: dict[str, Any] | None, *, error: str | None = None,
+               duration_s: float | None = None) -> None:
+    """Una tool de la caja se ejecuto (`error` None = funciono): su uso y su trabajo en el cerebro y la metrica de
+    reutilizacion."""
     card = card_for_call(call, arguments)
     if card is None:
         return
     from atlasgeo_ai.tools import script_registry
 
-    if success:
-        references.used(card["server"], card["name"])
-    script_registry.record_run(card["name"], card["server"], success=success)
+    params = {k: v for k, v in (arguments or {}).items() if k not in (RUN_ARGS[call], "toolbox")}
+    references.record_run(card["server"], card["name"], ok=error is None, params=params, error=error,
+                          duration_s=duration_s)
+    script_registry.record_run(card["name"], card["server"], success=error is None)

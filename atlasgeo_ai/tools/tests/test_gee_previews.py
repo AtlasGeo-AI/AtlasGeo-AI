@@ -157,3 +157,14 @@ def test_el_grafo_queda_para_el_inspector_y_se_va_con_su_vista_previa(ws):
     assert gee_previews.find("ws", "otro") == (None, None)
     gee_previews.add("ws", {**PREVIEW, "name": "ndvi"})                    # reemplaza: su grafo se borra
     assert not list((ws / ".atlasgeo" / gee_previews.GRAPHS_DIR).glob("*.json"))
+
+
+def test_el_editor_ve_la_ultima_corrida_aunque_ya_termino(tmp_path, monkeypatch):
+    """Una corrida de segundos terminaba antes de que el editor (cada 3 s) la leyera: ahora queda la ultima."""
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
+    gee_running.finish(gee_running.start("print(1);", "js", "uno"))
+    assert gee_running.current() == [{"name": "uno", "lang": "js", "running": False, "code": "print(1);"}]
+    gee_running.start("print(2);", "js", "dos")                      # empieza otra: la terminada se va
+    assert [(r["name"], r["running"]) for r in gee_running.current()] == [("dos", True)]

@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.tools import graphify_mgr, projects, resources  # noqa: E402
+from atlasgeo_ai.tools import projects, resources  # noqa: E402
 from atlasgeo_ai.tools.clients import autoconfigure, detect  # noqa: E402
 from atlasgeo_ai.tools.config_store import AtlasConfig  # noqa: E402
 from atlasgeo_ai.views.cli import ux  # noqa: E402
@@ -550,54 +550,6 @@ def _cmd_ui(args) -> None:
     from atlasgeo_ai.views.webui import run_server
 
     run_server(port=args.port)
-
-
-def _cmd_update(args) -> None:
-    target = getattr(args, "path", None) or "."
-    if target in (".", ""):
-        target = None  # default: indexa ~/.atlasgeo y escribe en graphify-out del perfil
-    rep = graphify_mgr.update(target)
-    if rep.get("code", -1) == -1:
-        print(ux.err(rep.get("error", "graphify no disponible")))
-        return
-    if rep.get("code") == 0:
-        print(ux.ok("Grafo del usuario actualizado en ~/.atlasgeo/graphify/graphify-out/"))
-        print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
-    else:
-        print(ux.warn(f"Graphify update con código {rep.get('code')}"))
-        print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
-
-
-def _cmd_graphify(args) -> None:
-    if args.action == "list":
-        _print(graphify_mgr.status())
-        return
-    if args.action == "update":
-        rep = graphify_mgr.update()
-        if rep.get("code", -1) == -1:
-            print(ux.err(rep.get("error", "graphify no disponible")))
-        elif rep.get("code") == 0:
-            print(ux.ok("Grafo del usuario actualizado en ~/.atlasgeo/graphify/graphify-out/"))
-        else:
-            print(ux.warn(f"Graphify update con código {rep.get('code')}"))
-            print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
-        return
-    plats = getattr(args, "platforms", None) or graphify_mgr.DEFAULT_PLATFORMS
-    if args.action == "install":
-        rep = graphify_mgr.install(plats)
-    else:
-        rep = graphify_mgr.uninstall(plats)
-    if "error" in rep:
-        print(ux.err(rep["error"]))
-        return
-    for res in rep.get("results", []):
-        estado = "ok" if res.get("code") == 0 else "fallo"
-        fn = ux.ok if res.get("code") == 0 else ux.err
-        print(fn(f"graphify {args.action} '{res['platform']}': {estado}"))
-        salida = (res.get("salida") or "").strip()
-        if salida:
-            print(f"  {ux.dim(salida[:400])}")
-    print()
 
 
 def _cmd_add_workspace(args) -> None:

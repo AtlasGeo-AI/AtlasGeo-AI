@@ -1,12 +1,12 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_config
 # DESCRIPTION: Vista «Configuración» (grupo Sistema): UN solo sitio para configurar cada servicio, una sección por
-#   cosa. Antes estas tarjetas estaban repartidas por las pestañas de cada funcion (Supabase, Earth Engine, Sistema,
-#   Grafo). Aqui solo se REUBICAN: las tarjetas son las mismas, con los mismos IDs, formularios (`data-kind`) y botones
+#   cosa. Antes estas tarjetas estaban repartidas por las pestañas de cada funcion (Supabase, Earth Engine,
+#   Sistema). Aqui solo se REUBICAN: las tarjetas son las mismas, con los mismos IDs, formularios (`data-kind`) y botones
 #   (`data-job`), asi que cada una sigue funcionando igual. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry, views.gee, views.graphify, views.supabase, views.system]
+# DEPENDENCIES: [views.webui.registry, views.gee, views.supabase, views.system]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
@@ -17,7 +17,6 @@ from typing import Any
 from atlasgeo_ai.views.webui.helpers import esc
 from atlasgeo_ai.views.webui.registry import view
 from atlasgeo_ai.views.webui.views import gee as _gee
-from atlasgeo_ai.views.webui.views import graphify as _graphify
 from atlasgeo_ai.views.webui.views import supabase as _sb
 from atlasgeo_ai.views.webui.views import system as _system
 
@@ -50,8 +49,8 @@ def render(state: dict[str, Any]) -> str:
          _gee.CONNECTION_CARD),
         ("desktop", "QGIS, ArcGIS Pro, ENVI y Metashape", "Plugins y puentes que conectan tus programas de escritorio con el gateway.",
          _system.desktop_card()),
-        ("clients", "Clientes LLM y skill de graphify", "Cómo se instala AtlasGeo y en qué clientes LLM está disponible.",
-         _system.install_card() + _graphify.skill_card(state)),
+        ("clients", "Clientes LLM", "Cómo se instala AtlasGeo y en qué clientes LLM está disponible.",
+         _system.install_card()),
         ("notes", "Notas y Obsidian", "Importar tus apuntes al cerebro de aprendizaje y, opcionalmente, conectar Obsidian.",
          _system.integrations_card(state)),
     ]

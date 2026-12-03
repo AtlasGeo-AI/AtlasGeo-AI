@@ -73,7 +73,7 @@ Operación realizada y con qué parámetros (distancia con unidad), CRS usado, n
 
 ## Herramientas
 Usa los algoritmos nativos del motor de geoproceso (búsqueda con `find_tool_for_task`) o SQL espacial en la base de datos (`ST_Intersection`, `ST_Buffer`, `ST_Intersects`); evita escribir
-código si existe el algoritmo; en Python, Shapely implementa las mismas operaciones [F3]. Registra el proceso con `log_execution`.
+código si existe el algoritmo; en Python, Shapely implementa las mismas operaciones [F3]. El linaje de cada herramienta guardada lo registra AtlasGeo; si dejó una lección, guárdala con `log_execution` (`memory_note`).
 
 ## Fuentes
 - [F1] OGC (vigente). Simple Feature Access: predicados espaciales y relaciones entre geometrías. https://www.ogc.org/standards/sfa/ — verificado: 2026-10-10 — tipo: estandar

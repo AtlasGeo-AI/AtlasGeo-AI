@@ -64,8 +64,11 @@ def test_listar_marca_lo_que_falta_y_registra_lo_nuevo(cerebro):
 
 def test_olvidar_y_contar_usos(cerebro):
     gee_brain.register("Mios/Analisis/ndvi", ANALISIS, tool=False)
-    gee_brain.used("Mios/Analisis/ndvi")
+    assert gee_brain.record_run("Mios/Analisis/ndvi", ok=True, params={"inicio": "2026-05-01", "code": "x"})
     assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["uses"] == 1
+    job = cerebro.write_store.nodes(type="job")[0]
+    assert "inicio: 2026-05-01" in job["body"] and "code" not in job["body"]           # el codigo nunca entra
+    assert gee_brain.record_run("Mios/Analisis/no_esta", ok=True) is None               # sin referencia: nada
     gee_brain.forget("Mios/Analisis/ndvi")
     assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi")) is None
 
@@ -133,11 +136,11 @@ def test_find_tool_responde_directo_con_uno_solo_del_cerebro(monkeypatch):
 
     hit = {"ref": "Mios/Analisis/ndvi", "server": "gee", "kind": "analisis", "que_hace": "NDVI",
            "ejecutar": "gee_run_code(...)", "entradas": [], "salidas": ["ndvi"]}
-    monkeypatch.setattr(lt.references, "lookup", lambda q: hit)
+    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": hit, "parecidas": []})
     out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi sentinel"}))["content"][0]["text"])
     assert out["reutilizar"]["ref"] == "Mios/Analisis/ndvi" and "matches" not in out
     tools = [{"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "nubes", "importar": "require(...)"}]
-    monkeypatch.setattr(lt.references, "lookup", lambda q: None)
+    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
     monkeypatch.setattr(gee_brain, "import_tools", lambda q: tools)
     out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi con landsat"}))["content"][0]["text"])
     assert out["tools_gee"]["tools"] == tools and "matches" in out and "No existe en el cerebro" in out["cerebro"]

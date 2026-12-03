@@ -1625,7 +1625,7 @@ REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra token
 | Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
 |---|---|---|---|---|
 | `script_id` | string | sí |  | Id del script guardado (ver list_generated_scripts). |
-| `server` | `qgis` \| `spatialite` \| `postgis` \| `obsidian` \| `graphify` \| `executor` |  |  | Opcional: servidor donde se guardó. |
+| `server` | `qgis` \| `spatialite` \| `postgis` \| `obsidian` \| `executor` |  |  | Opcional: servidor donde se guardó. |
 | `args` | array de string |  |  | Argumentos de línea de comandos del script. |
 | `timeout` | number |  |  | Segundos máximos (default del sandbox, máx. 300). |
 | `env` | object |  |  | Variables de entorno extra (sin secretos). |

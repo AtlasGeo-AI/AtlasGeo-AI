@@ -106,8 +106,9 @@ class BrainVault:
     # ------------------------------------------------------------ lectura
 
     def read_recent(self, limit: int = 10) -> dict[str, list[dict[str, Any]]]:
-        """Últimos nodos por familia (lo que antes devolvían los índices de Memoria/Logs/Scripts)."""
-        groups = {"memoria": ("lesson", "error", "note"), "logs": ("job",), "scripts": ("script",)}
+        """Últimos nodos por familia: lecciones/errores y scripts. Los trabajos (linaje) no entran: son historial, no
+        contexto para empezar, y cargarlos en cada sesion gastaria tokens; se consultan con buscar_en_cerebro."""
+        groups = {"memoria": ("lesson", "error", "note"), "scripts": ("script",)}
         b = self.brain
         out: dict[str, list[dict[str, Any]]] = {}
         for key, types in groups.items():

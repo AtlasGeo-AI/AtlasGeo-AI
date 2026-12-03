@@ -130,11 +130,7 @@ def test_versionado_al_reemplazar(env, tmp_path):
     assert old.parent.name == "_versions"
 
 
-def test_persist_script_versiona_y_cuenta(env, tmp_path, monkeypatch):
-    import atlasgeo_ai.tools.graphify_mgr as gm
-
-    monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
-
+def test_persist_script_versiona_y_cuenta(env, tmp_path):
     class R:
         produced_files: list = []
         workdir = None
@@ -159,10 +155,7 @@ def test_find_similar_detecta_duplicados(env):
     assert reg.find_similar("otra_cosa_total", "geometrias raras", env) == []
 
 
-def test_validate_script_advierte_de_similares(env, tmp_path, monkeypatch):
-    import atlasgeo_ai.tools.graphify_mgr as gm
-
-    monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
+def test_validate_script_advierte_de_similares(env, tmp_path):
     (env / "executor" / "calcular_ndvi_sentinel.py").write_text(
         _script("calcular_ndvi_sentinel", "Calcula el NDVI de una escena Sentinel-2"), encoding="utf-8"
     )
@@ -173,17 +166,6 @@ def test_validate_script_advierte_de_similares(env, tmp_path, monkeypatch):
     payload = json.loads(res["content"][0]["text"])
     assert payload["similar_existing"][0]["script_id"] == "calcular_ndvi_sentinel"
     assert "run_generated_script" in payload["similar_hint"]
-
-
-def test_graphify_del_perfil_indexa_los_scripts_generados(tmp_path, monkeypatch):
-    """En producción el grafo rastrea generated_scripts (+ mcps y skills), nada más."""
-    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    from atlasgeo_ai.paths import ensure_user_environment, user_home
-
-    ensure_user_environment()
-    ignore = (user_home() / ".graphifyignore").read_text(encoding="utf-8")
-    assert "!generated_scripts/" in ignore and "!skills/" in ignore and "!mcps/" in ignore
-    assert ignore.splitlines().count("/*") == 1  # ignora todo lo demás del perfil
 
 
 def test_plantilla_gee_se_marca_como_referencia_y_apunta_a_la_tool(env, tmp_path):

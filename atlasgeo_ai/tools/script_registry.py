@@ -300,12 +300,6 @@ def persist_reusable(
     if register:
         with contextlib.suppress(Exception):     # el cerebro es un indice: el script ya quedo guardado
             out["brain"] = remember(dest, server)
-        try:
-            from atlasgeo_ai.tools.graphify_mgr import schedule_update
-
-            schedule_update()
-        except Exception:  # noqa: BLE001
-            pass
     return out
 
 

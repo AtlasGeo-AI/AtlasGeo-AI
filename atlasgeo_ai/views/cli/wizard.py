@@ -24,7 +24,6 @@ from atlasgeo_ai.views.cli import ux
 
 # clave, nombre, descripcion (el valor por defecto lo decide la deteccion)
 COMPONENTS: list[tuple[str, str, str]] = [
-    ("graphify", "Graphify", "grafo de conocimiento del código y los scripts"),
     ("spatialite", "SpatiaLite", "SQL espacial sobre SQLite / GeoPackage"),
     ("postgis", "PostGIS local", "PostgreSQL espacial (pide usuario y contraseña)"),
     ("qgis", "Plugin de QGIS", "puente en vivo con QGIS Desktop"),
@@ -37,7 +36,7 @@ COMPONENTS: list[tuple[str, str, str]] = [
 ]
 NAMES = {k: n for k, n, _d in COMPONENTS}
 # con --default solo se instala lo que no necesita datos del usuario (y lo detectado en el equipo)
-DEFAULT_SELECTION = ("graphify", "spatialite")
+DEFAULT_SELECTION = ("spatialite",)
 AUTO_IF_DETECTED = ("qgis", "arcgis", "envi", "metashape", "rustgis")
 
 LATER = {
@@ -49,7 +48,6 @@ LATER = {
     "rustgis": "instala RustGIS y ejecuta: atlasgeo install rustgis   (opcional)",
     "supabase": "atlasgeo supabase connect --project-ref <ID>   (o WebUI → Supabase)",
     "gee": "atlasgeo gee login && atlasgeo gee project <ID>   (o WebUI → GEE)",
-    "graphify": "atlasgeo install graphify",
     "spatialite": "atlasgeo install spatialite",
 }
 
@@ -149,7 +147,6 @@ def _scan() -> dict[str, Any]:
         "python": sys.version.split()[0],
         "uv": shutil.which("uv"),
         "git": shutil.which("git"),
-        "graphify": shutil.which("graphify"),
         "clients": _safe(detect, {}),
         "postgres": _safe(_detect_postgres, {"instalado": False}),
         "qgis": qgis_lvl == "ok" or bool(_safe(_detect_qgis_profile_dirs, [])),
@@ -215,7 +212,6 @@ def show_scan(sc: dict[str, Any]) -> None:
         ("Python", sc["python"], "ok"),
         _row("uv", bool(sc["uv"]), "instalado", "falta (astral.sh/uv)"),
         _row("git", bool(sc["git"]), "instalado", "falta (git-scm.com)", True),
-        _row("Graphify", bool(sc["graphify"]), "instalado · grafo de conocimiento", "se instalará"),
         _row("SpatiaLite", sc["spatialite"], "instalado · SQL espacial local", "se instalará"),
         _row("Earth Engine API", sc["gee_pkg"], "instalada", "falta: uv sync"),
         _row("Conversor de documentos", sc["docs"], "markitdown listo", "opcional (ingesta de PDF/DOCX)", True),
@@ -251,7 +247,7 @@ def _llm_candidates(sc: dict[str, Any]) -> list[str]:
 
 def _detected(sc: dict[str, Any]) -> dict[str, bool]:
     return {
-        "graphify": True, "spatialite": True,
+        "spatialite": True,
         "postgis": bool(sc["postgres"].get("instalado")),
         "qgis": bool(sc["qgis"]), "arcgis": bool(sc["arcgis"].get("instalado")), "envi": bool(sc["envi"]),
         "metashape": bool(sc["metashape"]), "rustgis": bool(sc["rustgis"].get("instalado")),
@@ -356,23 +352,6 @@ def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
     ux.sub("Lo aprendido va a ~/.atlasgeo/brain_learning/; el BASE (skills y documentos) viene con el paquete")
     knowledge.config_brains()
     AtlasConfig().save(AtlasConfig().load())
-
-
-def _graphify(res: Result, plan: Plan) -> None:
-    from atlasgeo_ai.tools import graphify_mgr
-    from atlasgeo_ai.tools.installer import _install_graphify_tool
-
-    if not shutil.which("graphify"):
-        ok, _out = ux.step_run("Instalando graphify", lambda: _install_graphify_tool(shutil.which("uv")), pause=0.1)
-        if not ok:
-            res.add("Graphify", "no se pudo instalar", "err")
-            res.later("graphify", "Graphify")
-            return
-    targets = [p for p in plan.clients if p in graphify_mgr.VALID_PLATFORMS] or list(graphify_mgr.DEFAULT_PLATFORMS)
-    ux.step_run("Registrando graphify en tus clientes", lambda: graphify_mgr.install(targets), pause=0.08)
-    upd = ux.step_run("Generando el grafo inicial", graphify_mgr.update, pause=0.1)
-    ok = upd.get("code") == 0
-    res.add("Graphify", "listo" if ok else "instalado (grafo pendiente)", "ok" if ok else "warn")
 
 
 def _spatialite(res: Result) -> None:
@@ -555,7 +534,6 @@ def execute(plan: Plan, sc: dict[str, Any]) -> Result:
     res = Result()
     _base(res, plan, sc)
     runners = {
-        "graphify": lambda: _graphify(res, plan),
         "spatialite": lambda: _spatialite(res),
         "postgis": lambda: _postgis(res, plan, sc),
         "qgis": lambda: _qgis(res),

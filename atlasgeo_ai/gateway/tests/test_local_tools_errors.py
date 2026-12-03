@@ -20,6 +20,7 @@ import pytest
 from mcp.types import Tool
 
 from atlasgeo_ai.gateway import local_tools as lt
+from atlasgeo_ai.gateway import tool_results
 from atlasgeo_ai.gateway.router import Router
 
 _QGIS_CODE = "x = 1\nprint(x)\n"
@@ -42,12 +43,11 @@ def _sandbox():
 @pytest.fixture()
 def scripts_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(lt, "SCRIPTS_PATH", str(tmp_path))
-    from atlasgeo_ai.tools import graphify_mgr, script_registry, tool_registry
+    from atlasgeo_ai.tools import script_registry, tool_registry
 
     monkeypatch.setattr(script_registry, "remember", lambda path, server: f"script:{server}_{Path(path).stem}")
     monkeypatch.setattr(tool_registry, "remember", lambda name, server: f"script:{server}_{name}")
 
-    monkeypatch.setattr(graphify_mgr, "schedule_update", lambda logger: None)
     monkeypatch.setattr(script_registry, "record_created", lambda *a, **k: None)
     monkeypatch.setattr(script_registry, "record_run", lambda *a, **k: None)
     return tmp_path
@@ -63,10 +63,10 @@ def _validate(router, **args):
 
 def test_helpers_leen_dict_y_objeto():
     d = {"isError": True, "content": [{"type": "text", "text": "backend caido"}]}
-    assert lt._result_is_error(d) and lt._result_text(d) == "backend caido"
+    assert tool_results.is_error(d) and tool_results.text(d) == "backend caido"
     obj = SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text="ok")])
-    assert not lt._result_is_error(obj) and lt._result_text(obj) == "ok"
-    assert lt._result_is_error(None)
+    assert not tool_results.is_error(obj) and tool_results.text(obj) == "ok"
+    assert tool_results.is_error(None)
 
 
 def test_validate_qgis_dict_error_no_persiste(scripts_dir):

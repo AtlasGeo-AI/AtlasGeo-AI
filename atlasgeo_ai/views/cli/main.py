@@ -36,7 +36,6 @@ from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_gateway,
     _cmd_uninstall,
     _cmd_capabilities,
-    _cmd_graphify,
     _cmd_ingest,
     _cmd_install,
     _cmd_lidar,
@@ -58,7 +57,6 @@ from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_skill,
     _cmd_spatialite,
     _cmd_ui,
-    _cmd_update,
     _cmd_workspace,
 )
 from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
@@ -75,7 +73,6 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "skill": _cmd_skill,
         "spatialite": _cmd_spatialite,
         "postgis": _cmd_postgis,
-        "graphify": _cmd_graphify,
         "add-workspace": _cmd_add_workspace,
         "list-workspaces": _cmd_list_workspaces,
         "rescan-workspace": _cmd_rescan_workspace,
@@ -97,7 +94,6 @@ def _run_command(name: str, args: argparse.Namespace) -> None:
         "migrate": _cmd_migrate,
         "preflight": _cmd_preflight,
         "supabase": _cmd_supabase,
-        "update": _cmd_update,
         "ui": _cmd_ui,
         "memory": _cmd_memory,
         "doctor": _cmd_doctor,

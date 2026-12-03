@@ -74,7 +74,7 @@ def test_brain_vault_interfaz_compatible(brain):
     assert {jid, doc["full_doc"]} <= ids
     assert doc["section_count"] == 1 and doc["layer"] == "learning"
     recent = v.read_recent(5)
-    assert recent["logs"][0]["id"] == jid
+    assert "logs" not in recent                     # los trabajos no se cargan al iniciar: solo lecciones y scripts
     assert any(r["title"].startswith("Lección") for r in recent["memoria"])
 
 
@@ -84,11 +84,26 @@ def test_brain_vault_interfaz_compatible(brain):
 def test_read_memory_y_search_memory(brain):
     v = BrainVault(None, brain)
     v.log_execution(task="Reproyección de capas", status="ok", summary="usé UTM 18S", memory_note="Siempre UTM.")
-    assert _text(_run(local_tools._handle_read_memory(v, {"limit": 3})))["logs"]
+    assert _text(_run(local_tools._handle_read_memory(v, {"limit": 3})))["memoria"]
     res = _text(_run(local_tools._handle_memory_search({"query": "reproyeccion utm"})))
     assert res and res[0]["layer"] == "learning" and "id" in res[0]
     only_docs = _text(_run(local_tools._handle_memory_search({"query": "utm", "sources": ["docs"]})))
     assert only_docs == []
+
+
+def test_los_trabajos_no_entran_en_las_busquedas_salvo_que_se_pidan(brain):
+    """Son historial: sin pedirlos no tapan a las lecciones ni gastan contexto."""
+    v = BrainVault(None, brain)
+    v.log_execution(task="NDVI Landsat Oxapampa", status="ok", summary="ndvi landsat oxapampa listo",
+                    memory_note="En Landsat el ndvi usa nir y red en reflectancia.")
+    tipos = lambda res: {r["source"] for r in res}                                       # noqa: E731
+    assert tipos(_text(_run(local_tools._handle_memory_search({"query": "ndvi landsat"})))) == {"lesson"}
+    assert "job" in tipos(_text(_run(local_tools._handle_memory_search({"query": "ndvi landsat",
+                                                                          "sources": ["logs"]}))))
+    found = _text(_run(local_tools._handle_brain_search({"query": "ndvi landsat"})))["resultados"]
+    assert {r["tipo"] for r in found} == {"lesson"}
+    found = _text(_run(local_tools._handle_brain_search({"query": "ndvi landsat", "tipos": ["job"]})))["resultados"]
+    assert {r["tipo"] for r in found} == {"job"}
 
 
 def test_tools_del_cerebro_buscar_leer_listar(brain):
@@ -112,9 +127,6 @@ def test_tools_del_cerebro_buscar_leer_listar(brain):
 
 
 def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
-    import atlasgeo_ai.tools.graphify_mgr as gm
-
-    monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
     runtime = tmp_path / "gen"
     monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(runtime))
     monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])

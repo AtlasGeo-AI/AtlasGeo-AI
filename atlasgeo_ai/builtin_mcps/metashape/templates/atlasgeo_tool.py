@@ -6,6 +6,9 @@
 #   run_metashape_tool(tool='<nombre>', params={...}, project=..., chunk=...).
 # * `parameters`: todo lo que cambia entre usos (umbrales, rutas de salida, etiquetas...), cada uno con name, type
 #   (str, path, int, float, bool), description y, si es opcional, default. Nada escrito a mano en el codigo.
+# * Ficha: description (que hace, en una o dos frases), tags (palabras para encontrarla) y la description de cada
+#   parametro: es lo que AtlasGeo compara con la tarea para reutilizarla. El usuario puede mejorarlos; al corregir la
+#   tool se conservan sus textos. version es opcional.
 # * `execute(self, ctx, params)`: ctx.Metashape (el modulo), ctx.doc, ctx.chunk (el chunk del pedido o el activo) y
 #   ctx.progress(pct) para informar el avance. Devuelve un dict con el resultado. Un error se lanza con raise.
 # * Guardar: validate_script(server='metashape', script_id='<nombre>', script=<codigo>, save=true,
@@ -17,6 +20,8 @@ class nombre_de_la_tool(object):
     label = "Nombre legible de la tool"
     group = "Tema"   # opcional: submenu AtlasGeo-AI > Tools > Tema (un solo nivel)
     description = "Que hace, con que entradas y que devuelve (lo lee AtlasGeo para decidir si la reutiliza)."
+    tags = ["palabra", "clave"]   # lo que la tool hace, sin nombres de proyectos ni lugares
+    version = "1.0"               # opcional
     writes = False      # True si la tool modifica el proyecto: solo entonces se guarda al terminar
     parameters = [
         {"name": "min_aligned_pct", "type": "float", "default": 80.0,

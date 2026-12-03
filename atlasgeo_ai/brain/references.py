@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -29,6 +30,11 @@ MISSING_DESCRIPTION = ("Sin descripcion: agrega una frase corta que diga que hac
                        "el cerebro para decidir si lo reutiliza.")
 MIN_COVERAGE = 0.75          # fraccion de las palabras que definen la tarea que el reutilizable debe cubrir
 MIN_MATCHED = 2              # y al menos dos (una sola palabra en comun no es "lo mismo")
+SIMILAR_MIN_COVERAGE = 0.6   # piso de las parecidas (medido: con menos entran tools ajenas que solo comparten "campo")
+SIMILAR_LIMIT = 5            # cuantas parecidas se ofrecen como maximo
+RUN_VALUE_CHARS = 200        # largo de cada parametro en el trabajo de una corrida
+RUN_ERROR_CHARS = 300        # largo del error en su resumen
+RUN_SKIP_PARAMS = frozenset({"code", "reason", "confirm_token"})   # no son parametros del proceso
 # Palabras que no definen QUE se hace (pedidos, conectores, fechas, nombres de programa): son la peticion o sus
 # parametros, no el contenido del proceso.
 _NOT_CONTENT = search_tokens(
@@ -36,6 +42,7 @@ _NOT_CONTENT = search_tokens(
     "ejecutar corre correr usa usar usando analisis analizar imagen imagenes area zona capa fecha fechas periodo mes "
     "dia anio año enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre "
     "del las los por para con sin sobre cada una uno unos unas que como entre desde hasta este esta esto mis "
+    "dos tres varios varias todo todos todas "
     "the and for with from into tool herramienta script flujo workflow proceso "
     "qgis arcgis pro arcpy metashape rustgis envi earth engine gee")
 
@@ -188,9 +195,41 @@ def forget(server: str, ref: str, kind: str = "") -> bool:
     return gone
 
 
+def _run_params(params: dict[str, Any] | None) -> dict[str, str]:
+    """Parametros de una corrida en una linea cada uno: los anidados ({'parameter': {...}}) se aplanan un nivel y
+    cada valor se acorta; nunca entra el codigo."""
+    flat: dict[str, Any] = {}
+    for key, value in (params or {}).items():
+        if isinstance(value, dict):
+            flat.update(value)
+        elif key not in RUN_SKIP_PARAMS:
+            flat[key] = value
+    return {str(k): (v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))[:RUN_VALUE_CHARS]
+            for k, v in flat.items() if v not in (None, "", [], {}) and k not in RUN_SKIP_PARAMS}
+
+
 def used(server: str, ref: str, kind: str = "") -> None:
     """Se reutilizo: sube su contador (desempata la consulta y el nodo crece en la vista)."""
     _brain().write_store.touch(node_id(server, ref, kind))
+
+
+def record_run(server: str, ref: str, *, ok: bool, params: dict[str, Any] | None = None,
+               error: str | None = None, duration_s: float | None = None) -> str | None:
+    """Se ejecuto una tool, script o analisis del cerebro: si funciono sube su contador y, en todo caso, deja su
+    trabajo (linaje) enlazado a el. Lo escribe el gateway, no el LLM: no cuesta tokens. Devuelve el id del trabajo
+    (None si la referencia no esta en el cerebro). Los workflows no pasan por aqui: su corrida ya queda en su registro."""
+    brain = _brain()
+    target = node_id(server, ref)
+    if brain.write_store.get_node(target) is None:
+        return None
+    if ok:
+        used(server, ref)
+    status = "ok" if ok else "error"
+    summary = f"{ref} ({server}): " + (status if ok else f"error: {str(error or 'sin detalle')[:RUN_ERROR_CHARS]}")
+    job = brain.add_job(f"{server}_{ref}", status, summary, params=_run_params(params), duration_seconds=duration_s,
+                        tags=(server,))
+    brain.link(job["id"], target, "uses", accumulate=False)
+    return job["id"]
 
 
 def nodes(server: str | None = None, *, kind: str | None = None, include_missing: bool = False,
@@ -220,35 +259,73 @@ def reconcile(server: str, present: Iterable[str], *, where: Callable[[dict[str,
     return [ref for ref in present if ref not in known]
 
 
-def _wanted(query: str) -> set[str]:
+def wanted_tokens(query: str) -> set[str]:
+    """Las palabras que definen QUE se hace (sin pedidos, conectores, fechas, numeros ni nombres de programa)."""
     return {t for t in search_tokens(query) - _NOT_CONTENT if not t.isdigit()}
 
 
-def lookup(query: str, *, server: str | None = None) -> dict[str, Any] | None:
-    """El UNICO reutilizable ejecutable que resuelve la tarea (cubre MIN_COVERAGE de las palabras que la definen, al
-    menos MIN_MATCHED; empate: el mas usado), o None. Sin red ni LLM: solo lee las referencias."""
-    wanted = _wanted(query)
+def coverage(wanted: set[str], text: str) -> tuple[float, int]:
+    """(fraccion de `wanted` que aparece en `text`, cuantas aparecen)."""
+    matched = len(wanted & search_tokens(text))
+    return (matched / len(wanted) if wanted else 0.0), matched
+
+
+def _searchable(node: dict[str, Any]) -> str:
+    """Texto en que se busca una referencia. El nombre va con sus partes separadas (`densidad_por_km2`,
+    `Carpeta/analisis`): el tokenizador no corta en `_` y una palabra como `km2` solo aparece ahi."""
+    name = re.sub(r"[_/\\]+", " ", f"{node['title']} {node['meta'].get('ref', '')}")
+    return f"{name} {node['summary']} {node['body']}"
+
+
+def rank(query: str, *, server: str | None = None,
+         floor: float = SIMILAR_MIN_COVERAGE) -> list[tuple[float, dict[str, Any]]]:
+    """Reutilizables ejecutables que se parecen a la tarea, de mas a menos: [(cobertura, nodo)]. Entra el que cubre al
+    menos `floor` de las palabras que la definen y al menos MIN_MATCHED; empate: el mas usado. Sin red ni LLM."""
+    wanted = wanted_tokens(query)
     if not wanted:
-        return None
+        return []
     need = min(MIN_MATCHED, len(wanted))
-    best, best_key = None, (0.0, 0)
+    scored = []
     for node in nodes(server, where=lambda n: bool(n["meta"].get("runnable", True))):
-        have = search_tokens(f"{node['title']} {node['summary']} {node['body']}")
-        matched = len(wanted & have)
-        key = (matched / len(wanted), int(node.get("uses", 0)))
-        if matched >= need and key[0] >= MIN_COVERAGE and key > best_key:
-            best, best_key = node, key
-    if best is None:
-        return None
-    meta = best["meta"]
-    return {"ref": meta["ref"], "server": meta["server"], "kind": meta["kind"], "que_hace": best["summary"],
+        share, matched = coverage(wanted, _searchable(node))
+        if matched >= need and share >= floor:
+            scored.append((share, node))
+    return sorted(scored, key=lambda pair: (-pair[0], -int(pair[1].get("uses", 0)), pair[1]["title"]))
+
+
+def card(node: dict[str, Any]) -> dict[str, Any]:
+    """Lo necesario para ejecutar el reutilizable sin abrir su codigo."""
+    meta = node["meta"]
+    return {"ref": meta["ref"], "server": meta["server"], "kind": meta["kind"], "que_hace": node["summary"],
             "ejecutar": meta.get("run_with", ""), "entradas": meta.get("params", []),
             "salidas": meta.get("outputs", [])}
 
 
+def brief(share: float, node: dict[str, Any]) -> dict[str, Any]:
+    """Una parecida en pocas palabras: que es, de que programa, cuanto se parece y como ejecutarla."""
+    meta = node["meta"]
+    return {"ref": meta["ref"], "server": meta["server"], "kind": meta["kind"], "relacion": f"{round(share * 100)}%",
+            "que_hace": node["summary"], "ejecutar": meta.get("run_with", "")}
+
+
+def lookup(query: str, *, server: str | None = None) -> dict[str, Any] | None:
+    """El UNICO reutilizable que resuelve la tarea (cubre MIN_COVERAGE de las palabras que la definen), o None."""
+    ranked = rank(query, server=server, floor=MIN_COVERAGE)
+    return card(ranked[0][1]) if ranked else None
+
+
+def candidates(query: str, *, server: str | None = None, limit: int = SIMILAR_LIMIT) -> dict[str, Any]:
+    """Lo del cerebro para la tarea: `reutilizar` (el que la resuelve, o None) y hasta `limit` `parecidas` (sobre el
+    piso, sin el anterior). Con `server`, solo de ese programa."""
+    ranked = rank(query, server=server)
+    hit = card(ranked[0][1]) if ranked and ranked[0][0] >= MIN_COVERAGE else None
+    rest = ranked[1:] if hit else ranked
+    return {"reutilizar": hit, "parecidas": [brief(share, node) for share, node in rest[:limit]]}
+
+
 def related(query: str, *, server: str, kind: str, limit: int) -> list[dict[str, Any]]:
     """Referencias de un tipo ordenadas por parecido con la tarea (p. ej. las tools que se importan al escribir)."""
-    wanted = _wanted(query)
+    wanted = wanted_tokens(query)
     ranked = sorted(nodes(server, kind=kind),
                     key=lambda n: (-len(wanted & search_tokens(f"{n['summary']} {n['body']}")), n["title"]))
     return ranked[:limit]

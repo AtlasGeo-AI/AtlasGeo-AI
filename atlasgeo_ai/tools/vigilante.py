@@ -80,7 +80,7 @@ def _pid_alive(job_dir: Path) -> bool | None:
 
 def _accion(tipo: str, politica: str, data: dict[str, Any]) -> str:
     if tipo == "fin":
-        return "Verifica el resultado (metashape_quality, productos, reporte) y cierra con log_execution."
+        return "Verifica el resultado (metashape_quality, productos, reporte); si dejo una leccion, guardala con log_execution."
     if tipo == "cancelado":
         return "El usuario cancelo el job: no lo relances sin que lo pida."
     paso = data.get("paso_fallido")

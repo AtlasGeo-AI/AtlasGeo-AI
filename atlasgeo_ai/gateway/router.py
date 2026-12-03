@@ -23,7 +23,7 @@ from mcp.types import Tool
 from atlasgeo_ai.core.metrics import MetricsCollector
 from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.gateway import settings
+from atlasgeo_ai.gateway import settings, tool_results
 from atlasgeo_ai.gateway import workspace_gate, write_guard
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
 from atlasgeo_ai.tools import tool_registry
@@ -100,7 +100,6 @@ _FRIENDLY = {
     "odm": "el servicio de fotogrametría ODM/WebODM",
     "metashape": "Agisoft Metashape",
     "envi": "ENVI/IDL",
-    "graphify": "el grafo de conocimiento",
     "executor": "el ejecutor de scripts",
 }
 
@@ -449,8 +448,11 @@ class Router:
         failed = bool(getattr(result, "isError", False))
         await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
         if name in tool_registry.RUN_ARGS:
-            with contextlib.suppress(Exception):     # el uso es una ayuda del cerebro: nunca cambia la respuesta
-                await asyncio.to_thread(tool_registry.record_use, name, arguments, success=not failed)
+            # failure() tambien lee el error que algunos backends (ArcGIS Pro) dejan en el JSON sin marcar isError.
+            failure = tool_results.failure(result)
+            with contextlib.suppress(Exception):     # uso y linaje son ayudas del cerebro: nunca cambian la respuesta
+                await asyncio.to_thread(tool_registry.record_use, name, arguments, error=failure,
+                                        duration_s=time.monotonic() - started)
         return result
 
     def _description(self, server: str) -> str:

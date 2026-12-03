@@ -537,6 +537,25 @@ Las salidas no se piden al probarla: se escriben en una capa temporal. Cada prog
 (`atlasgeo_tool_template`, `atlasgeo_tool_template_arcgis`, `atlasgeo_tool_template_metashape` y
 `atlasgeo_tool_template_rustgis`). Comandos: [COMANDOS.md](COMANDOS.md#tools-del-toolbox-atlasgeo-ai-tools).
 
+**Ficha de la tool (lo que el cerebro compara con tu pedido).** Atlas reutiliza una tool solo si lo que dice de sí
+misma cubre al menos el 75 % de la tarea. Si cubre al menos el 60 %, la muestra entre las parecidas (hasta 5). Por eso
+cada tool declara:
+
+| Programa | Descripción | Tags | Versión (opcional) |
+|---|---|---|---|
+| **QGIS** | `shortHelpString()` | `tags()` | `VERSION = "1.0"` |
+| **ArcGIS Pro** | `self.description` | `self.tags = [...]` | `self.version` |
+| **Metashape / RustGIS** | `description` | `tags = [...]` | `version` |
+
+- **Descripción:** qué hace, en una o dos frases.
+- **Tags:** la operación y sus sinónimos (`polígono`, `entidad`; `valor`, `campo numérico`; `bbox`, `rectángulo
+  envolvente`). Sin nombres de capas, lugares ni valores.
+- **Parámetros:** cada uno con su descripción ("Capa de polígonos"). También se busca en ellas.
+
+Lo que escribes manda: si mejoras la descripción o los tags a mano, el cerebro los toma al sincronizar, y Atlas no los
+reescribe al corregir la tool. Si no hay tags, AtlasGeo deduce los algoritmos que llama la tool y los marca como
+deducidos.
+
 ## Workflows
 
 > **Lo que ya te salió bien, repetido siempre igual y sin gastar tokens.** Un workflow es una receta de procesamiento:
@@ -605,8 +624,7 @@ atlasgeo setup --manual [cliente]     # solo muestra el JSON para pegarlo a mano
 atlasgeo setup --remove <cliente>   # quita AtlasGeo de ese cliente
 atlasgeo setup --remove --all       # quita AtlasGeo de TODOS los clientes a la vez
 atlasgeo uninstall                  # setup --remove --all + gateway stop --all + uv tool uninstall
-atlasgeo install deps|graphify|spatialite|postgis|qgis|arcgis|rustgis|all   # un componente suelto
-atlasgeo update                     # refresca el grafo de conocimiento del código
+atlasgeo install deps|spatialite|postgis|qgis|arcgis|rustgis|all   # un componente suelto
 ```
 </details>
 
@@ -668,7 +686,6 @@ atlasgeo skill validate                     # fuentes, fechas y cifras citadas d
 atlasgeo skill sync-brain                   # (mantenedores) sube las skills válidas al cerebro BASE
 atlasgeo ingest <archivo> --base            # (mantenedores) guarda un documento en el cerebro BASE
 atlasgeo experts list|show|install          # agentes expertos por software
-atlasgeo graphify install|rm|list|update    # grafo de conocimiento del código
 atlasgeo capabilities [consulta] [--gaps]   # qué tareas GIS cubren las herramientas y cuáles faltan
 ```
 </details>

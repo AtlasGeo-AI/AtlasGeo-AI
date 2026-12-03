@@ -34,10 +34,25 @@ def load_tool(path):
     missing = [m for m in REQUIRED_METHODS if not callable(getattr(tool, m, None))]
     if missing:
         return None, "a la clase {} le falta: {}".format(path.stem, ", ".join(missing))
+    _group_as_toolset(tool)
+    return tool, None
+
+
+def _group_as_toolset(tool):
+    """`group` de la tool -> conjunto de herramientas de la caja (`category` de Pro). La plantilla lo pone en
+    __init__ (self.group): Pro lee la categoria de la instancia, asi que se copia al crearla."""
     group = getattr(tool, "group", "")
     if group and not getattr(tool, "category", None):
-        tool.category = group.strip()       # `group` de la tool -> conjunto de herramientas de la caja
-    return tool, None
+        tool.category = group.strip()
+    init = tool.__init__
+
+    def __init__(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        own = getattr(self, "group", "")
+        if own and not getattr(self, "category", None):
+            self.category = own.strip()
+
+    tool.__init__ = __init__
 
 
 def load_tools(folder):

@@ -198,7 +198,7 @@ async def gee_run_code(
     archivos: EXPORT = {'ndvi': ndvi, 'agua': agua}). REUTILIZAR: ANTES de escribir, find_tool_for_task('<la tarea>') responde
     directo: si ya existe un analisis que la resuelve te da su script_id y como ejecutarlo (usalo tal cual); si no, la
     ruta de las tools para importarlas. No listes los repositorios para buscar; empieza el script con un comentario `// <que hace>`, que es su
-    descripcion en el cerebro, y al terminar pasa su ruta como script_id a log_execution. Los scripts de los
+    descripcion en el cerebro (cada corrida con script_id queda sola en su historial). Los scripts de los
     repositorios del usuario (gee_list_code_editor_scripts) se ejecutan con `script_id`
     (<repo>/<carpeta>/<nombre> como lo diga el usuario: 'KriptomGis/Analisis/ndvi') sin reenviar el codigo, con
     `params` y `region`/`bbox` nuevos. GUARDAR un script sin correrlo: gee_push_script; mover o borrar:
@@ -235,7 +235,7 @@ async def gee_run_code(
     } if str(export_destination or "").strip() else None
     return await asyncio.to_thread(
         _run_code_impl, code, lang, bbox, region, region_filter, timeout, workspace, script_id, params, edit, (),
-        export, script_name,
+        export, script_name, True,
     )
 
 

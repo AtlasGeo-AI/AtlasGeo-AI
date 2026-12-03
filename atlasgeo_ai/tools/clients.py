@@ -795,7 +795,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
 def _write_opencode(path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """JSON con clave mcp: (esquema propio de opencode: type local + command array +
     environment + enabled). Solo agrega atlasgeo-gateway; no reformatea ni modifica
-    las demás entradas (graphify, supabase, ...)."""
+    las demás entradas (supabase, ...)."""
     text = _read_text(path) if path.exists() else ""
     server = _json_payload_server(payload)
     new_text = _json_upsert(text, "mcp", server, render=_render_opencode_block)

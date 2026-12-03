@@ -18,6 +18,7 @@ import ast
 import re
 import unicodedata
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 # (dominio, tarea, palabras clave, mcp, tool, pista de uso)
@@ -222,10 +223,16 @@ def search_tokens(text: str) -> set[str]:
     return {_stem(w) for w in re.split(r"\W+", _norm(text)) if len(w) > 2}
 
 
+def entry_text(entry: dict[str, Any]) -> str:
+    """Todo lo que describe una tarea del catalogo (con lo que se mide cuanto se parece a una consulta)."""
+    return f"{' '.join(entry['keywords'])} {entry['task']} {entry['domain']} {entry['tool'] or ''} {entry['hint'] or ''}"
+
+
 def find_tool_for_task(
-    query: str, *, limit: int = 5, tools: dict[str, list[str]] | None = None
+    query: str, *, limit: int = 5, tools: dict[str, list[str]] | None = None,
+    accept: Callable[[dict[str, Any]], bool] | None = None,
 ) -> list[dict[str, Any]]:
-    """Tareas del catálogo más parecidas a `query`, con la tool que las resuelve.
+    """Tareas del catálogo más parecidas a `query`, con la tool que las resuelve (solo las que `accept` admite).
 
     Puntuación: cada palabra de la consulta suma 3 si coincide con una palabra clave de la
     entrada, 2 si coincide con el título de la tarea y 1 con dominio/tool; además +4 por
@@ -236,6 +243,8 @@ def find_tool_for_task(
         return []
     scored: list[tuple[int, dict[str, Any]]] = []
     for e in all_entries(tools):
+        if accept is not None and not accept(e):
+            continue
         kw_tokens = search_tokens(" ".join(e["keywords"]))
         task_tokens = search_tokens(e["task"])
         other_tokens = search_tokens(f"{e['domain']} {e['tool'] or ''} {e['mcp'] or ''}")

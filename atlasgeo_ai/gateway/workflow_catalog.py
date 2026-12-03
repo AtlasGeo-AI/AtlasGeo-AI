@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.gateway import workflow_fields
+from atlasgeo_ai.gateway import tool_results, workflow_fields
 from atlasgeo_ai.tools.gee_recipes import export_dict_keys
 from atlasgeo_ai.tools.recipe_data import CRS_ARGS
 from atlasgeo_ai.tools.recipes import BAND_FILTER_KEY, BAND_FILTER_TOOLS, CODE_FILE_KEY, CODE_TOOLS, FORBIDDEN_TOOLS
@@ -521,7 +521,7 @@ async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
         return {"error": f"'{tool}' no tiene una lista de algoritmos."}
     searcher, arg = SEARCHERS[tool]
     res = await router.call_tool(searcher, {arg: str(query or "")})
-    failure = local_tools._tool_failure(res)
+    failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
     return {"tool": tool, "query": query, "items": normalize_search(tool, local_tools._recipe_payload(res))}
@@ -537,7 +537,7 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
         return {"error": "Indica primero el algoritmo, tarea o herramienta."}
     describer, arg = DESCRIBERS[tool]
     res = await router.call_tool(describer, {arg: ident})
-    failure = local_tools._tool_failure(res)
+    failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
     payload = local_tools._recipe_payload(res)
@@ -564,8 +564,8 @@ async def run_recipe(router: Any, args: dict[str, Any]) -> dict[str, Any]:
             res = await local_tools._handle_workflow_run(router, call)
     finally:
         recipe_runner.USER_LAUNCH.reset(token)
-    text = local_tools._result_text(res)
-    if local_tools._result_is_error(res):
+    text = tool_results.text(res)
+    if tool_results.is_error(res):
         return {"error": text}
     try:
         return json.loads(text)

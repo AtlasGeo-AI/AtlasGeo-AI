@@ -29,8 +29,9 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 def test_all_views_registered():
     keys = [v["key"] for v in registry.all_views()]
     for expected in ("dashboard", "skills", "databases", "files",
-                     "workspaces", "graphify", "system"):
+                     "workspaces", "system"):
         assert expected in keys
+    assert "graphify" not in keys
 
 
 def test_views_render_fragments():
@@ -727,7 +728,7 @@ def test_dashboard_no_ofrece_perfil_de_mcps_ni_duplica_acciones(monkeypatch):
                         lambda: {"backends": {"qgis": {"status": "up"}, "envi": {"status": "down"}}})
     html = registry.render("dashboard", {"skills": [], "mcps": []})
     assert 'data-kind="use-mcps"' not in html and "mcp-profile" not in html
-    assert "graphify-update" not in html and "install-deps" not in html        # sin acciones repetidas
+    assert "install-deps" not in html        # sin acciones repetidas
     assert "Proyectos" not in html
 
 

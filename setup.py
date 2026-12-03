@@ -11,16 +11,13 @@
 # RUNNER uv: command = uv (run atlasgeo_ai/main.py), resuelve el entorno del proyecto.
 # ==============================================================================
 
-import os
 import sys
 import json
 import shutil
 import argparse
-from pathlib import Path
 
 from atlasgeo_ai.paths import (
     generated_scripts_dir,
-    graphify_out_dir,
     logs_dir,
     repo_root,
 )
@@ -38,7 +35,6 @@ except ImportError:
 SKILLS_PATH = str(REPO_ROOT / "atlasgeo_ai" / "builtin_skills")
 SCRIPTS_PATH = str(generated_scripts_dir())
 OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
-GRAPHIFY_OUT_PATH = str(graphify_out_dir())
 LOGS_PATH = str(logs_dir())
 
 BUILTIN = REPO_ROOT / "atlasgeo_ai" / "builtin_mcps"
@@ -66,7 +62,6 @@ def _mcp_server_entry(server_name, server_info):
             "SKILLS_PATH": SKILLS_PATH,
             "SCRIPTS_PATH": SCRIPTS_PATH,
             "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
-            "GRAPHIFY_OUT_PATH": GRAPHIFY_OUT_PATH,
             "LOGS_PATH": LOGS_PATH,
             "PYTHONPATH": str(REPO_ROOT),
         },
@@ -101,7 +96,6 @@ def _gateway_config(runner="venv"):
                     "SKILLS_PATH": SKILLS_PATH,
                     "SCRIPTS_PATH": SCRIPTS_PATH,
                     "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
-                    "GRAPHIFY_OUT_PATH": GRAPHIFY_OUT_PATH,
                     "LOGS_PATH": LOGS_PATH,
                     "PYTHONPATH": str(REPO_ROOT),
                 },
@@ -226,7 +220,6 @@ def main():
     print(f"    SKILLS   : {SKILLS_PATH}")
     print(f"    SCRIPTS  : {SCRIPTS_PATH}")
     print(f"    OBSIDIAN : {OBSIDIAN_VAULT_PATH}")
-    print(f"    GRAPHIFY : {GRAPHIFY_OUT_PATH}")
     print(f"    LOGS     : {LOGS_PATH}")
     print("=" * 70)
 

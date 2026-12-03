@@ -161,8 +161,13 @@ def test_el_grupo_es_un_conjunto_de_herramientas_de_dos_niveles(tmp_path, perfil
     (tmp_path / "agrupada.py").write_text(
         "class agrupada(object):\n    group = 'Hidrologia'\n    def getParameterInfo(self):\n"
         "        return []\n    def execute(self, parameters, messages):\n        pass\n", encoding="utf-8")
+    (tmp_path / "en_init.py").write_text(
+        "class en_init(object):\n    def __init__(self):\n        self.label = 'x'\n        self.group = 'Medicion'\n"
+        "    def getParameterInfo(self):\n        return []\n    def execute(self, parameters, messages):\n"
+        "        pass\n", encoding="utf-8")
     loaded = runpy.run_path(str(tmp_path / "AtlasGeo-AI.pyt"))
     assert loaded["agrupada"].category == "Hidrologia"                   # conjunto de herramientas de Pro
+    assert loaded["en_init"]().category == "Medicion"                    # como la plantilla: self.group en __init__
 
     calls = []
     out = asyncio.run(T.save("copia_conteo", CODE, {}, _worker(calls, {"status": "ok",

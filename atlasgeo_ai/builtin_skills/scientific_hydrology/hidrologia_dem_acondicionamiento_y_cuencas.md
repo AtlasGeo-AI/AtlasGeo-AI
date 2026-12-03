@@ -92,7 +92,7 @@ ajustado, red de drenaje y limitaciones (resolución, MDT con árboles).
 | Buscar algoritmos | `search_geoprocessing_tools("fill sinks")`, `("watershed")`, `("flow accumulation")` y `get_algorithm_details` (o `find_tool_for_task`) |
 | Ejecución | `run_processing` con algoritmos hidrológicos nativos del motor disponible |
 | Terreno de entrada | `generate_dem` (LiDAR, MDT por suelo) |
-| Evidencia | `log_execution` |
+| Lecciones y errores | `log_execution` |
 
 ## Fuentes
 - [F1] Wang, L. y Liu, H. (2006). An efficient method for identifying and filling surface depressions in digital elevation models for hydrologic analysis and modelling. International Journal of Geographical Information Science 20(2):193–213. https://saga-gis.sourceforge.io/saga_tool_doc/9.3.0/ta_preprocessor_4.html — verificado: 2026-10-10 — tipo: paper

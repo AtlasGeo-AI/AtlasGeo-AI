@@ -197,7 +197,6 @@ def render(state: dict[str, Any]) -> str:
         f"<tr><td>Python</td><td>{code(s.get('python'))}</td></tr>"
         f"<tr><td>uv</td><td>{badge(bool(s.get('uv')))} <code>{esc(s.get('uv') or '-')}</code></td></tr>"
         f"<tr><td>git</td><td>{badge(bool(s.get('git')))} <code>{esc(s.get('git') or '-')}</code></td></tr>"
-        f"<tr><td>Resultados graphify</td><td>{code(str(s.get('graphify_out', '-')))}</td></tr>"
     )
 
     return f"""
@@ -208,8 +207,7 @@ def render(state: dict[str, Any]) -> str:
   <div class="card"><h3>Entorno</h3><table>{env_rows}</table></div>
 </div>
 <div class="card" style="margin-top:16px"><h3>Mantenimiento</h3>
-  <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+  <div class="grid" style="grid-template-columns:1fr;gap:12px">
     <button class="primary" data-job="install-deps">Instalar dependencias (uv sync)</button>
-    <button class="ghost" data-job="graphify-update">Actualizar grafo (graphify)</button>
   </div></div>
 """

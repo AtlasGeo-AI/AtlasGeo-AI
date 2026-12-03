@@ -167,8 +167,9 @@ def forget_repo(repo_label: str) -> None:
     _brain().write_store.delete_node(folder_id(repo_label))
 
 
-def used(ref: str) -> None:
-    references.used(SERVER, ref)
+def record_run(ref: str, **run: Any) -> str | None:
+    """Corrida de un analisis del Code Editor: su uso y su trabajo en el cerebro (ver references.record_run)."""
+    return references.record_run(SERVER, ref, **run)
 
 
 def reconcile(repo_label: str, present: list[str], *, tools: bool) -> None:

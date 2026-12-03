@@ -90,7 +90,7 @@ def test_reconciliar_marca_missing_y_devuelve_lo_nuevo(cerebro):
 def test_consulta_devuelve_uno_solo_el_mas_usado_en_empate(cerebro):
     refs.register(_tool("qgis"))
     refs.register(_tool("arcgispro"))
-    refs.used("arcgispro", "area_por_clase")
+    refs.record_run("arcgispro", "area_por_clase", ok=True)
     hit = refs.lookup("calcula el area por clase de cobertura de mi capa")
     assert hit["server"] == "arcgispro" and hit["ejecutar"] == "run_arcgispro('area_por_clase')"
     assert hit["entradas"] == ["INPUT", "CLASS_FIELD"]
@@ -119,3 +119,26 @@ def test_el_nodo_guarda_la_primera_frase_y_la_ficha_el_texto_completo(cerebro):
 def test_aviso_si_falta_la_descripcion():
     assert refs.description_notice("Calcula el NDVI", "x") is None
     assert "Sin descripcion" in refs.description_notice("  ", "linea `# DESCRIPTION:`")
+
+
+def test_la_consulta_encuentra_palabras_que_solo_estan_en_el_nombre(cerebro):
+    refs.register(_tool("qgis", "densidad_por_km2", "Densidad de un campo numerico por kilometro cuadrado"))
+    assert refs.lookup("densidad por km2")["ref"] == "densidad_por_km2"
+
+
+def test_reutilizar_y_hasta_cinco_parecidas_sobre_el_piso(cerebro):
+    refs.register(_tool("qgis", "densidad_por_km2", "Densidad de un campo numerico por kilometro cuadrado"))
+    refs.register(_tool("qgis", "ranking_por_campo", "Ranking de los elementos por un campo numerico"))
+    refs.register(_tool("qgis", "centroides", "Centroide de cada entidad"))
+    found = refs.candidates("densidad de un campo numerico")
+    assert found["reutilizar"]["ref"] == "densidad_por_km2"
+    assert [p["ref"] for p in found["parecidas"]] == ["ranking_por_campo"]           # comparte 'campo numerico'
+    assert found["parecidas"][0]["relacion"] == "67%" and "ejecutar" in found["parecidas"][0]
+    vacio = refs.candidates("buffer de una capa de rios")
+    assert vacio == {"reutilizar": None, "parecidas": []}                           # nada sobre el piso: nada
+
+
+def test_filtrar_por_programa(cerebro):
+    refs.register(_tool("arcgispro", "area_hectareas", "Area en hectareas de cada poligono"))
+    assert refs.candidates("hectareas de cada poligono", server="qgis")["reutilizar"] is None
+    assert refs.candidates("hectareas de cada poligono", server="arcgispro")["reutilizar"]["server"] == "arcgispro"

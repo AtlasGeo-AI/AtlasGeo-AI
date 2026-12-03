@@ -7,6 +7,9 @@
 #   nada de rutas, fechas ni ids de capas escritos en el codigo.
 # * Las salidas son parametros de destino (FeatureSink, RasterDestination, FileDestination...): asi run_processing
 #   las escribe donde se le pida y las carga en el mapa.
+# * Ficha: shortHelpString() (que hace, en una o dos frases), tags() (palabras para encontrarla)
+#   y la descripcion de cada parametro: es lo que AtlasGeo compara con la tarea para reutilizarla. El usuario puede
+#   mejorarlos; al corregir la tool se conservan sus textos. VERSION es opcional.
 # * Informa el avance con feedback y respeta feedback.isCanceled() en los bucles.
 # * Guardar: validate_script(server='qgis', script_id='<nombre>', script=<codigo>, save=true,
 #   test_parameters={...}). Reutilizar: run_processing(algorithm='atlasgeoai:<nombre>', parameter={...}).
@@ -20,6 +23,7 @@ from qgis.core import (
 
 
 class NombreDeLaTool(QgsProcessingAlgorithm):
+    VERSION = "1.0"           # opcional
     INPUT = "INPUT"
     OUTPUT = "OUTPUT"
 
@@ -37,6 +41,9 @@ class NombreDeLaTool(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return "Que hace, con que entradas y que devuelve (lo lee AtlasGeo para decidir si la reutiliza)."
+
+    def tags(self):
+        return ["palabra", "clave"]   # lo que la tool hace, sin nombres de capas ni lugares
 
     def createInstance(self):
         return NombreDeLaTool()

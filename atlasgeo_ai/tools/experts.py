@@ -289,8 +289,8 @@ def _body(expert: Expert, skills_root: Path | None = None) -> str:
         "1. Consulta el cerebro antes de actuar: `search_memory` / `buscar_en_cerebro` con el tema.",
         "2. Reutiliza antes de crear: `find_tool_for_task`, `list_skills`/`read_skill`, `list_generated_scripts` y las tools nativas de tu software. Programar (`run_qgis_code`, `run_arcpy_code`, `run_idl_code`, `validate_script`) es el ÚLTIMO recurso y el gateway lo rechaza si no consultaste antes.",
         "3. Trabaja dentro de un workspace; nunca sobrescribas datos originales (salidas en una carpeta nueva).",
-        "4. Si falla, corrige y reintenta (máx. 3) y registra el patrón en el cerebro (`log_execution` con `status=error`).",
-        "5. Cierra registrando el trabajo con `log_execution` y devuelve **rutas de salida, parámetros y métricas**, no logs.",
+        "4. Si falla, corrige y reintenta (máx. 3) y, si persiste, registra el patrón en el cerebro (`log_execution` con `status=error` y `memory_note`).",
+        "5. Devuelve **rutas de salida, parámetros y métricas**, no logs (el trabajo lo registra el gateway; `log_execution` solo si queda una lección).",
         "",
     ]
     if expert.exclusivos:

@@ -48,8 +48,7 @@ CSP = "; ".join([
     "form-action 'self'",
     "frame-ancestors 'self'",
 ])
-# HTML ajeno (grafo de graphify, reportes): sin origen propio ni acceso a la API.
-CSP_GRAPH = "sandbox allow-scripts"
+# HTML ajeno (reportes): sin origen propio ni acceso a la API.
 CSP_REPORT = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",

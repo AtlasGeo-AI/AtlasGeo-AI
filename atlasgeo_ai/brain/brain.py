@@ -141,12 +141,11 @@ class Brain:
                     return node["id"]
         return None
 
-    def record_execution(
+    def add_job(
         self, task: str, status: str, summary: str, *, sources: Iterable[str] = (), params: dict[str, Any] | None = None,
         script: str | None = None, duration_seconds: float | None = None, tags: Iterable[str] = (),
-        memory_note: str | None = None, script_id: str | None = None,
     ) -> dict[str, Any]:
-        """Linaje de una tarea (antes AtlasGeo AI/Logs/) como nodo `job`; su leccion, como nodo `lesson`."""
+        """Nodo `job` (linaje de una tarea): estado, resumen, fuentes, parametros, duracion y script."""
         stamp = time.strftime("%Y%m%d_%H%M%S")
         job_id = f"job:{stamp}_{slugify(task)[:40]}"
         # Dos ejecuciones de la misma tarea en el mismo segundo no deben pisarse.
@@ -163,10 +162,19 @@ class Brain:
             lines.append(f"**Duración:** {duration_seconds:.2f} s")
         if script:
             lines += ["", "```", script.rstrip(), "```"]
-        job = self.add(
+        return self.add(
             "job", task, node_id=job_id, summary=summary, body="\n".join(lines),
             tags=[status, *tags], meta={"status": status, "duration_s": duration_seconds},
         )
+
+    def record_execution(
+        self, task: str, status: str, summary: str, *, sources: Iterable[str] = (), params: dict[str, Any] | None = None,
+        script: str | None = None, duration_seconds: float | None = None, tags: Iterable[str] = (),
+        memory_note: str | None = None, script_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Linaje de una tarea (antes AtlasGeo AI/Logs/) como nodo `job`; su leccion, como nodo `lesson`."""
+        job = self.add_job(task, status, summary, sources=sources, params=params, script=script,
+                           duration_seconds=duration_seconds, tags=tags)
         used = self.reusable_id(script_id) if script_id else None
         if used:
             self.link(job["id"], used, "uses", accumulate=False)
