@@ -6,15 +6,17 @@
 #   su programa. Con una CARPETA DE WORKFLOWS (la elige el usuario, ver tools/workflow_folder.py) lo que se deja en
 #   sus subcarpetas por programa se registra solo y ahi guarda el LLM sus recetas. AtlasGeo guarda el software,
 #   los pasos leidos y un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y
-#   dependencias antes de ejecutar, mantiene la ficha `workflow` en el cerebro y registra cada corrida.
+#   dependencias antes de ejecutar y mantiene un nodo por flujo en el cerebro (que hace, que necesita, que
+#   produce, pasos y ultima corrida), sin nodos por paso ni por corrida.
 # INPUTS: {"archivo": "str ruta del workflow", "nombre": "str alias"}
 # OUTPUTS: {"dict": "registro, pasos del workflow"}
-# DEPENDENCIES: [tools.config_store, xml.etree]
+# DEPENDENCIES: [tools.config_store, brain.references, xml.etree]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import shutil
@@ -22,6 +24,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.brain import references
+from atlasgeo_ai.brain.references import Folder, Reference
 from atlasgeo_ai.paths import workflows_dir
 from atlasgeo_ai.tools import recipes
 from atlasgeo_ai.tools import workflow_formats as formats
@@ -141,8 +145,14 @@ def add(archivo: str, nombre: str = "", copiar: bool = False) -> dict[str, Any]:
         reg["ignorados"] = [i for i in reg.get("ignorados") or [] if i != str(path)]
         _save(reg)
     sync_brain(nombre)
-    return {"estado": "ok", "nombre": nombre, "software": software, "pasos": [s["paso"] for s in info["pasos"]],
-            "path": str(path), **{k: v for k, v in placement(path, software).items() if v}}
+    out = {"estado": "ok", "nombre": nombre, "software": software, "pasos": [s["paso"] for s in info["pasos"]],
+           "path": str(path), **{k: v for k, v in placement(path, software).items() if v}}
+    return _with_description_notice(out, info["descripcion"]) if "descripcion" in info else out
+
+
+def _with_description_notice(out: dict[str, Any], description: str) -> dict[str, Any]:
+    notice = references.description_notice(description, WORKFLOW_DESCRIPTION_WHERE)
+    return {**out, "aviso_descripcion": notice} if notice else out
 
 
 def free_alias(base: str) -> str:
@@ -176,6 +186,11 @@ def _refresh(nombre: str, item: dict[str, Any]) -> str:
         item.update(current)
     sync_brain(nombre)
     return "actualizado"
+
+
+def names() -> list[str]:
+    """Alias de los workflows registrados."""
+    return sorted(_load()["workflows"])
 
 
 def registered_paths(software: str | None = None) -> list[str]:
@@ -309,8 +324,10 @@ def save_recipe(nombre: str, recipe: dict[str, Any], sobrescribir: bool = False)
     if current is None:
         return add(str(path), nombre)
     estado = _refresh(nombre, current)
-    return {"estado": "ok", "nombre": nombre, "software": "atlas", "path": str(path), "version": current.get("version"),
-            "actualizado": estado == "actualizado", "pasos": [s["paso"] for s in current.get("pasos", [])]}
+    return _with_description_notice(
+        {"estado": "ok", "nombre": nombre, "software": "atlas", "path": str(path), "version": current.get("version"),
+         "actualizado": estado == "actualizado", "pasos": [s["paso"] for s in current.get("pasos", [])]},
+        recipe.get("description", ""))
 
 
 def open_recipe_file(archivo: str) -> dict[str, Any]:
@@ -417,60 +434,86 @@ def last_run(nombre: str) -> dict[str, Any] | None:
     return item.get("ultima_corrida")
 
 
-# ---- cerebro: ficha del workflow e historial de corridas -----------------------------------------------------
-def _brain_id(nombre: str) -> str:
-    from atlasgeo_ai.brain import slugify
+# ---- cerebro: un nodo por flujo (workflows -> subcarpeta -> flujo), sin nodos por paso ni por corrida -------------
+BRAIN_SERVER = "workflows"
+# Solo las recetas de AtlasGeo tienen donde decir que hacen; en los demas formatos el nodo resume sus pasos.
+WORKFLOW_DESCRIPTION_WHERE = "campo `description` de la receta"
+BRAIN_MAX_STEPS = 12          # pasos que se listan en la ficha (el flujo completo esta en su archivo)
+_DONE = "done"
 
-    return f"workflow:{slugify(nombre)}"
+
+def _subfolder(item: dict[str, Any]) -> str:
+    """Subcarpeta del flujo dentro de la carpeta de workflows (o la de su programa si esta fuera de ella)."""
+    base = folder()
+    if base is not None:
+        try:
+            rel = Path(item["path"]).resolve().relative_to(base.resolve())
+            if len(rel.parts) > 1:
+                return rel.parts[0]
+        except ValueError:
+            pass
+    return SOFTWARE_DIRS.get(item.get("software") or "", item.get("software") or "otros")
+
+
+def brain_reference(nombre: str, item: dict[str, Any]) -> Reference:
+    """Todo lo del flujo dentro de su nodo: que hace, que necesita, que produce, pasos y servidores que usa."""
+    software = item.get("software") or ""
+    pasos = [s["paso"] for s in item.get("pasos", [])]
+    servidores = list(dict.fromkeys(s["servidor"] for s in item.get("pasos", []) if s.get("servidor")))
+    shown = " -> ".join(pasos[:BRAIN_MAX_STEPS]) + (" -> ..." if len(pasos) > BRAIN_MAX_STEPS else "")
+    programa = SOFTWARE_NAMES.get(software, software)
+    sub = _subfolder(item)
+    last = item.get("ultima_corrida") or {}
+    details = [("Programa", programa), ("Pasos", shown or "-")]
+    if servidores:
+        details.append(("Servidores", ", ".join(servidores)))
+    if last.get("estado"):
+        details.append(("Ultima corrida", f"{last['estado']} ({last.get('at', '')})"))
+    return Reference(
+        server=BRAIN_SERVER, ref=nombre, kind="workflow", under_mcp=False,
+        summary=item.get("descripcion") or f"Workflow de {programa}: {shown or 'sin pasos'}",
+        run_with=f"workflow_run(name='{nombre}', parameters={{...}})",
+        params=tuple(e["nombre"] for e in item.get("entradas") or [] if e.get("nombre")),
+        outputs=tuple(o["nombre"] for o in item.get("salidas") or [] if o.get("nombre")),
+        keywords=tuple(dict.fromkeys([software, *servidores])),
+        folders=(Folder(BRAIN_SERVER, "workflows", summary="Workflows del usuario", keep=True),
+                 Folder(f"{BRAIN_SERVER}/{sub}", sub, summary=f"Workflows en la subcarpeta {sub}")),
+        details=tuple(details), title=nombre, source=item["path"],
+        meta={"path": item["path"], "software": software, "version": item.get("version", 1)})
 
 
 def sync_brain(nombre: str) -> str | None:
-    """Crea/actualiza la ficha `workflow` en el cerebro de APRENDIZAJE (apunta al archivo; no lo guarda)."""
+    """Crea/actualiza el nodo del workflow en el cerebro de APRENDIZAJE (apunta al archivo; no lo guarda)."""
     item = _load()["workflows"].get(nombre)
     if item is None:
         return None
     try:
-        from atlasgeo_ai.brain import get_brain
-
-        pasos = [s["paso"] for s in item.get("pasos", [])]
-        node = get_brain().add("workflow", nombre, node_id=_brain_id(nombre), source=item["path"],
-                               summary=f"{item['software']} v{item.get('version', 1)}: " + " -> ".join(pasos),
-                               tags=["workflow", item["software"]],
-                               meta={"path": item["path"], "software": item["software"],
-                                     "version": item.get("version", 1), "pasos": pasos})
-        return node["id"]
+        return references.register(brain_reference(nombre, item))
     except Exception:  # noqa: BLE001 - el cerebro es una ayuda: nunca impide registrar o ejecutar
         return None
 
 
+def sync_all_brain() -> dict[str, Any]:
+    """Pone el cerebro al dia con el registro: registra los flujos y marca `missing` los que perdieron su archivo."""
+    present = []
+    for nombre, item in _load()["workflows"].items():
+        if Path(item["path"]).is_file():
+            references.register(brain_reference(nombre, item))
+            present.append(nombre)
+    references.reconcile(BRAIN_SERVER, present)
+    return {"workflows": len(present)}
+
+
 def record_run(nombre: str, job: dict[str, Any]) -> str | None:
-    """Nodo `job` de una corrida enlazado a la ficha del workflow (para saber que receta funciona en que caso) y
-    `ultima_corrida` en el registro."""
+    """Guarda la ultima corrida en el registro y en el nodo del flujo; si termino bien, suma un uso. No crea nodos:
+    el linaje de la tarea lo deja log_execution."""
     set_last_run(nombre, {"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
                           "paso_fallido": job.get("paso_fallido"), "project": job.get("project")})
-    try:
-        from atlasgeo_ai.brain import get_brain
-
-        wf_id = sync_brain(nombre) or _brain_id(nombre)
-        brain = get_brain()
-        software = (_load()["workflows"].get(nombre) or {}).get("software") or "?"
-        calidad = (job.get("products") or {}).get("calidad") or {}
-        summary = f"{job.get('state')}: workflow '{nombre}' ({SOFTWARE_NAMES.get(software, software)})"
-        if job.get("project") or (job.get("products") or {}).get("project"):
-            summary += f" en {job.get('project') or job['products']['project']}"
-        if calidad:
-            summary += f" · alineadas {calidad.get('aligned')}/{calidad.get('cameras')}"
-        if job.get("error"):
-            summary += f" · error: {str(job['error'])[:160]}"
-        node = brain.add("job", f"workflow {nombre} {job.get('job_id')}", summary=summary,
-                         tags=["workflow", software, str(job.get("state"))],
-                         meta={"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
-                               "paso_fallido": job.get("paso_fallido"), "calidad": calidad,
-                               "reporte": (job.get("products") or {}).get("reporte_atlasgeo")})
-        brain.link(node["id"], wf_id, "uses")
-        return node["id"]
-    except Exception:  # noqa: BLE001
-        return None
+    node = sync_brain(nombre)
+    if node is not None and job.get("state") == _DONE:
+        with contextlib.suppress(Exception):
+            references.used(BRAIN_SERVER, nombre, "workflow")
+    return node
 
 
 def remove(nombre: str) -> dict[str, Any]:
@@ -486,4 +529,6 @@ def remove(nombre: str) -> dict[str, Any]:
             nota += (" Sigue en tu carpeta de workflows y no se volvera a registrar solo: borralo o muevelo si ya no "
                      "lo quieres, o registralo de nuevo con workflow add.")
         _save(reg)
+    with contextlib.suppress(Exception):     # quitado con AtlasGeo: su nodo se borra
+        references.forget(BRAIN_SERVER, nombre, "workflow")
     return {"estado": "ok", "nombre": nombre, "nota": nota}

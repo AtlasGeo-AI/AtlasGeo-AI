@@ -105,8 +105,10 @@ def test_ejecuta_fase_por_fase_con_reporte_y_cerebro(receta):
     from atlasgeo_ai.brain import get_brain
 
     brain = get_brain()
-    assert brain.learning.get_node("workflow:dem_y_orto")["meta"]["software"] == "metashape"
-    assert any(e["rel"] == "uses" and e["dst"] == "workflow:dem_y_orto" for e in brain.learning.edges())
+    node = brain.learning.get_node("workflow:dem_y_orto")
+    assert node["meta"]["software"] == "metashape" and node["uses"] == 1          # la corrida suma un uso
+    assert "Ultima corrida:** done" in node["body"]                               # y queda dentro del mismo nodo
+    assert not brain.learning.nodes(type="job")                                   # sin un nodo por corrida
 
 
 def test_paso_fallido_y_retomar_desde_ahi(receta, monkeypatch):

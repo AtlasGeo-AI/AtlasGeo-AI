@@ -3,10 +3,12 @@
 # DESCRIPTION: Registro de las tools reutilizables de AtlasGeo (~/.atlasgeo/tools/<servidor>/): las lee de sus
 #   fichas <nombre>.json (las escribe el servidor al validar la tool), para listarlas y buscarlas sin abrir el
 #   programa. Cada tool vive en el toolbox "AtlasGeo-AI" de su programa y se ejecuta con la herramienta nativa
-#   que indica su ficha (`run_with`).
+#   que indica su ficha (`run_with`). En el cerebro cada tool es una referencia (nodo sin codigo) bajo
+#   mcp:<programa> -> AtlasGeo-AI -> grupo: se registra al guardarla, se borra al quitarla, queda `missing` si su
+#   archivo desaparece por fuera y suma un uso cada vez que se ejecuta.
 # INPUTS: {"server": "str|None", "query": "str"}
 # OUTPUTS: {"list[dict]": "fichas de tools con su servidor"}
-# DEPENDENCIES: [paths, tools.capabilities]
+# DEPENDENCIES: [paths, tools.capabilities, brain.references]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
@@ -17,6 +19,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.brain import references
+from atlasgeo_ai.brain.references import Folder, Reference
 from atlasgeo_ai.paths import user_home
 from atlasgeo_ai.tools.capabilities import search_tokens
 
@@ -32,6 +36,10 @@ _SEARCH_WEIGHTS = (("name", 3), ("display_name", 3), ("description", 2), ("param
 STOPWORDS = search_tokens("del las los por para con sin sobre cada una uno unos unas que como entre desde hasta "
                            "the and for with from into")
 MIN_COVERAGE = 0.5      # fraccion de las palabras de la consulta que deben aparecer en la ficha de la tool
+TOOLBOX_NAME = "AtlasGeo-AI"
+# Herramienta nativa que ejecuta una tool de la caja y el argumento que la nombra (para contar sus usos).
+RUN_ARGS = {"run_processing": "algorithm", "run_arcpy_tool": "tool_name", "run_metashape_tool": "tool",
+            "run_rustgis_tool": "tool"}
 
 
 def tools_root() -> Path:
@@ -123,6 +131,7 @@ def remove(name_or_id: str, server: str | None = None) -> dict[str, Any]:
     archived = archive_previous(code, "")
     code.unlink()
     code.with_suffix(CARD_SUFFIX).unlink(missing_ok=True)
+    references.forget(card["server"], card["name"])
     out = {"removed": card["tool_id"], "server": card.get("server"), "archived": str(archived)}
     refreshed = _refresh_toolbox(card.get("server"), code.parent)
     if refreshed is not None:
@@ -138,3 +147,69 @@ def _refresh_toolbox(server: str | None, folder: Path) -> dict[str, Any] | None:
 
         return plugin.write_plugin_isolated(folder)
     return None
+
+
+# ---- cerebro: una referencia por tool ------------------------------------------------------------------------
+def brain_reference(card: dict[str, Any]) -> Reference:
+    """La ficha como referencia del cerebro: que hace, entradas, salidas y como ejecutarla; el codigo queda en la caja."""
+    server, name = card["server"], card["name"]
+    folders = [Folder(TOOLBOX_NAME, TOOLBOX_NAME, summary=f"Caja {TOOLBOX_NAME} de {server}", tags=("caja",), keep=True)]
+    group = str(card.get("group") or "").strip()
+    if group:
+        folders.append(Folder(f"{TOOLBOX_NAME}/{group}", group, summary=f"Grupo {group} de la caja {TOOLBOX_NAME}",
+                              tags=("grupo",)))
+    display = card.get("display_name") or ""
+    return Reference(
+        server=server, ref=name, kind="tool", summary=card.get("description") or display or name,
+        run_with=card.get("run_with", ""), params=tuple(p["name"] for p in card.get("parameters", [])),
+        outputs=tuple(o["name"] for o in card.get("outputs", [])), keywords=tuple(card.get("keywords") or ()),
+        folders=tuple(folders), details=(("Nombre", display),) if display and display != name else (),
+        source=card["path"], meta={"tool_id": card["tool_id"]})
+
+
+def remember(name: str, server: str) -> str | None:
+    """Registra (o actualiza) en el cerebro la tool recien guardada; None si su ficha no esta instalada."""
+    card = find(name, server)
+    return references.register(brain_reference(card)) if card else None
+
+
+def _is_toolbox_node(node: dict[str, Any]) -> bool:
+    return "tool_id" in node["meta"]
+
+
+def sync_brain() -> dict[str, Any]:
+    """Pone el cerebro al dia con las cajas: registra todas las tools instaladas y marca `missing` las que ya no estan
+    (borradas por fuera de AtlasGeo)."""
+    cards = iter_tools()
+    for card in cards:
+        references.register(brain_reference(card))
+    servers = {c["server"] for c in cards} | {n["meta"]["server"] for n in references.nodes(
+        kind="tool", include_missing=True, where=_is_toolbox_node)}
+    missing = 0
+    for server in sorted(servers):
+        references.reconcile(server, [c["name"] for c in cards if c["server"] == server], where=_is_toolbox_node)
+        missing += len(references.nodes(server, kind="tool", include_missing=True,
+                                        where=lambda n: _is_toolbox_node(n) and n["meta"].get("missing")))
+    return {"tools": len(cards), "missing": missing}
+
+
+def card_for_call(call: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:
+    """La tool de la caja que ejecuta esta llamada nativa (run_processing('atlasgeoai:x'), run_arcpy_tool...)."""
+    key = RUN_ARGS.get(call)
+    args = arguments or {}
+    if key is None or str(args.get("toolbox") or "atlasgeoai").lower() != "atlasgeoai":
+        return None
+    value = str(args.get(key) or "")
+    return next((c for c in iter_tools() if c.get("run_tool") == call and value in (c["name"], c["tool_id"])), None)
+
+
+def record_use(call: str, arguments: dict[str, Any] | None, *, success: bool) -> None:
+    """Una tool de la caja se ejecuto: suma su uso en el cerebro (si funciono) y en la metrica de reutilizacion."""
+    card = card_for_call(call, arguments)
+    if card is None:
+        return
+    from atlasgeo_ai.tools import script_registry
+
+    if success:
+        references.used(card["server"], card["name"])
+    script_registry.record_run(card["name"], card["server"], success=success)

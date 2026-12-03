@@ -150,27 +150,15 @@ def test_lo_aprendido_va_siempre_a_aprendizaje_y_el_base_solo_guarda_skills_y_do
     assert dev.record_document("Norma", "# Norma\ntexto", layer="base")["layer"] == "base"
 
 
-def test_learn_script_enlaza_mcp_y_similares(tmp_path):
-    b = _brain(tmp_path)
-    b.learn_script("ndvi_a", "executor", description="Calcula NDVI", inputs="{}", code="print(1)")
-    n = b.learn_script("ndvi_b", "executor", description="NDVI otra vez", similar=["ndvi_a", "no_existe"])
-    rels = {(e["src"], e["dst"], e["rel"]) for e in b.learning.edges()}
-    assert ("script:ndvi_b", "mcp:executor", "part_of") in rels
-    assert ("script:ndvi_b", "script:ndvi_a", "similar_to") in rels and len(rels) == 3
-    assert "print(1)" in b.learning.get_node("script:ndvi_a")["body"] and n["meta"]["server"] == "executor"
-    used = b.script_used("ndvi_a")
-    assert used["uses"] == 1
-
-
 def test_record_execution_crea_job_error_y_leccion(tmp_path):
     b = _brain(tmp_path)
-    b.learn_script("mi_script", "qgis", description="algo")
+    b.add("script", "mi_script", node_id="script:qgis_mi_script", meta={"server": "qgis", "ref": "mi_script"})
     job = b.record_execution("Análisis NDVI", "error", "falló el CRS", sources=["a.tif"], params={"epsg": 32718},
                              duration_seconds=2.5, memory_note="Reproyectar antes.", script_id="mi_script")
     types = {n["type"] for n in b.learning.nodes()}
-    assert {"job", "error", "lesson", "script", "mcp"} <= types
+    assert {"job", "error", "lesson", "script"} <= types
     rels = {(e["src"], e["rel"], e["dst"]) for e in b.learning.edges()}
-    assert (job["id"], "uses", "script:mi_script") in rels
+    assert (job["id"], "uses", "script:qgis_mi_script") in rels      # el job se enlaza a la referencia por su nombre
     assert any(r == "learned_from" and d == job["id"] for _, r, d in rels)
     assert "a.tif" in job["body"] and "epsg: 32718" in job["body"]
 

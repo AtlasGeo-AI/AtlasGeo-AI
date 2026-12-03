@@ -498,8 +498,12 @@ def build_parser() -> argparse.ArgumentParser:
     br = sub.add_parser("brains", help="Gestiona los dos cerebros: base (dev) y aprendizaje (usuario)")
     br_sub = br.add_subparsers(dest="action", required=True)
     br_sub.add_parser("status", help="Estado de ambos cerebros")
-    br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
+    br_sub.add_parser("list", help="Lista las tools, scripts, analisis y workflows que el cerebro conoce")
     br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
+    br_sub.add_parser("sync", help="Pone el cerebro al dia con las tools, scripts y workflows del equipo")
+    br_re = br_sub.add_parser("reindex", help="Migra el cerebro viejo a referencias (sin --aplicar solo informa)")
+    br_re.add_argument("--aplicar", action="store_true",
+                       help="Quita los nodos viejos y las copias de codigo de brain_learning/scripts")
     br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")
     br_io.add_argument("ruta", help="Carpeta con las notas .md")
     br_io.add_argument("--capa", choices=["learning", "base"], default="learning",

@@ -140,6 +140,7 @@ class Gateway:
             self.logger.warning("[gateway] no hay servidores MCP registrados")
 
         self._register_local_tools()
+        self._brain_sync = asyncio.create_task(asyncio.to_thread(self._sync_brain))
 
         if specs:
             self.router.expect_backends()   # list_tools espera a que los backends publiquen sus tools
@@ -162,6 +163,16 @@ class Gateway:
         for tool, handler in self._local_tools:
             if self.router.routes.get(tool.name) != LOCAL:
                 self.router.register_local(tool, handler)
+
+    def _sync_brain(self) -> None:
+        """Pone las referencias del cerebro al dia con las tools, scripts y workflows del equipo (lo borrado por fuera
+        queda `missing`). Es un indice: si falla, el gateway sigue."""
+        try:
+            from atlasgeo_ai.tools import brain_sync
+
+            self.logger.info(f"[gateway] cerebro sincronizado: {brain_sync.sync_all()}")
+        except Exception as exc:  # noqa: BLE001
+            self.logger.warning(f"[gateway] no se pudo sincronizar el cerebro: {exc}")
 
     def _ensure_self_describing_config(self) -> None:
         """Persiste en atlasgeo_config.json la ruta física de la bóveda y de los

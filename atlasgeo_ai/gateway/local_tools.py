@@ -30,6 +30,7 @@ from typing import Any
 
 from mcp.types import Tool
 
+from atlasgeo_ai.brain import references
 from atlasgeo_ai.gateway.config import SCRIPTS_PATH
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
@@ -40,7 +41,6 @@ from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.gateway import workspace_gate
 from atlasgeo_ai.gateway.vault import VaultManager
 from atlasgeo_ai.tools.script_registry import style_only_reason
-from atlasgeo_ai.tools.knowledge import register_validated
 
 from atlasgeo_ai.tools import internal_call, workflow_args
 from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
@@ -189,10 +189,9 @@ def _persist_script(
     server: str,
     result,
     logger: Any,
-    vault: VaultManager | None = None,
-    similar: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Guarda el script validado, sus salidas y la ficha en el vault."""
+    """Guarda el script validado y sus salidas en generated_scripts/<server>/ y deja su referencia en el cerebro (el
+    codigo no se copia: vive en su archivo)."""
     dest_dir = Path(SCRIPTS_PATH) / server
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{script_id}.py"
@@ -219,42 +218,11 @@ def _persist_script(
     with contextlib.suppress(Exception):
         script_registry.record_created(script_id, server, replaced=previous is not None)
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
-
-    contract = parse_contract_header(code)
-    description = contract.get("DESCRIPTION") or f"Script '{script_id}' validado en el sandbox ({server})."
-
-    # El script validado se registra SIEMPRE en el cerebro de APRENDIZAJE
-    # (~/.atlasgeo/brain_learning/scripts/), tambien en modo desarrollo: el BASE solo guarda skills y documentos.
     try:
-        saved["learning"] = register_validated(
-            script_id,
-            dest,
-            metadata={
-                "server": server,
-                "descripcion": description,
-                "inputs": contract.get("INPUTS", ""),
-                "outputs": contract.get("OUTPUTS", ""),
-                "dependencias": contract.get("DEPENDENCIES", ""),
-                "epsg_target": contract.get("EPSG_TARGET", ""),
-            },
-        )
+        saved["brain"] = script_registry.remember(dest, server)
     except Exception as exc:  # noqa: BLE001 - el script ya quedo en disco; se avisa, no se oculta
         logger.warning(f"[sandbox] no se pudo registrar '{script_id}' en el cerebro: {exc}")
-        saved["learning_error"] = str(exc)
-
-    if vault is not None:
-        with contextlib.suppress(Exception):
-            saved["ficha"] = vault.log_script(
-                script_id=script_id,
-                server=server,
-                script_path=str(dest),
-                description=description,
-                dependencies=[contract["DEPENDENCIES"]] if contract.get("DEPENDENCIES") else [],
-                code=code,
-                inputs=contract.get("INPUTS", ""),
-                outputs=contract.get("OUTPUTS", ""),
-                similar=similar,
-            )
+        saved["brain_error"] = str(exc)
 
     # Regla 4.2: el script nuevo debe quedar en el grafo (sin bloquear la respuesta).
     with contextlib.suppress(Exception):
@@ -263,9 +231,6 @@ def _persist_script(
         saved["graphify"] = schedule_update(logger)
 
     return saved
-
-
-ATLASGEO_TOOL_MATCHES = 3          # tools propias que find_tool_for_task antepone al catalogo
 
 
 @dataclass(frozen=True)
@@ -281,13 +246,15 @@ class ToolboxServer:
     template_tool: str
     run_code_tool: str | None
     code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
+    description_hint: str = "atributo `description` de la clase"   # donde declara la tool que hace
 
 
 TOOLBOX_SERVERS = {
     "qgis": ToolboxServer("QGIS", "QgsProcessingAlgorithm", "una clase QgsProcessingAlgorithm", "save_atlasgeo_tool",
-                          "atlasgeo_tool_template", "run_qgis_code"),
+                          "atlasgeo_tool_template", "run_qgis_code", description_hint="`shortHelpString()` de la tool"),
     "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
-                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code"),
+                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code",
+                               description_hint="`self.description` en `__init__`"),
     "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
                                "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
                                "run_metashape_code", code_takes_reason=False),
@@ -314,9 +281,9 @@ def _code_failed(res: Any) -> bool:
 
 async def _save_toolbox_tool(router, vault, server: str, script: str, script_id: str, args: dict[str, Any], orch,
                              job) -> dict[str, Any]:
-    """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su ficha en el
+    """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su referencia en el
     cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en la caja."""
-    from atlasgeo_ai.tools import script_registry, tool_parameters
+    from atlasgeo_ai.tools import script_registry, tool_parameters, tool_registry
 
     spec = TOOLBOX_SERVERS[server]
     nonstandard = tool_parameters.standard_problem(script, script_id, server)
@@ -340,14 +307,11 @@ async def _save_toolbox_tool(router, vault, server: str, script: str, script_id:
         card = report.get("card") or {}
         with contextlib.suppress(Exception):
             script_registry.record_created(card.get("name", script_id), server, replaced="replaced_version" in report)
-        if vault is not None:
-            with contextlib.suppress(Exception):
-                report["brain"] = vault.log_script(
-                    script_id=card.get("name", script_id), server=server, script_path=report.get("path", ""),
-                    description=card.get("description", ""), tool_id=card.get("tool_id", ""),
-                    inputs=", ".join(p["name"] for p in card.get("parameters", [])),
-                    outputs=", ".join(o["name"] for o in card.get("outputs", [])),
-                )
+        with contextlib.suppress(Exception):
+            report["brain"] = tool_registry.remember(card.get("name", script_id), server)
+        notice = references.description_notice(card.get("description", ""), spec.description_hint)
+        if notice:
+            report["aviso_descripcion"] = notice
         report["feedback"] = f"Tool guardada: reutilizala con {card.get('run_with', '')}"
     else:
         report["feedback"] = ("PILAR 1 (autocorreccion): corrige la tool segun el error (o completa test_parameters) y "
@@ -453,10 +417,11 @@ async def _handle_validate_script(
                     "Ya existen scripts parecidos: la próxima vez reutilízalos con "
                     "run_generated_script(script_id) en vez de reescribir."
                 )
-        payload["saved"] = _persist_script(
-            script, script_id, server, result, sandbox.logger, vault=vault,
-            similar=[s["script_id"] for s in payload.get("similar_existing", [])],
-        )
+        payload["saved"] = _persist_script(script, script_id, server, result, sandbox.logger)
+        notice = references.description_notice(parse_contract_header(script).get("DESCRIPTION", ""),
+                                               "linea `# DESCRIPTION:` de la cabecera")
+        if notice:
+            payload["aviso_descripcion"] = notice
         await _jend(orch, job, st, "success", payload["saved"]["path"])
 
     if vault is not None:
@@ -486,25 +451,12 @@ async def _handle_validate_script(
     }
 
 
-def _atlasgeo_tool_matches(query: str) -> list[dict[str, Any]]:
-    """Tools propias del toolbox AtlasGeo-AI que encajan con la tarea: van ANTES que el catalogo (ya resuelven un
-    proceso concreto del usuario y se ejecutan con la herramienta nativa de su programa)."""
-    from atlasgeo_ai.tools import tool_registry
-
-    matches = []
-    for _, card in tool_registry.search(query)[:ATLASGEO_TOOL_MATCHES]:
-        info = tool_registry.summary(card)
-        matches.append({"task": info["description"] or info["display_name"], "domain": "toolbox AtlasGeo-AI",
-                        "mcp": info["server"], "tool": info["run_tool"],
-                        "status": "available", "atlasgeo_tool": info,
-                        "hint": f"Tool propia del toolbox AtlasGeo-AI: {info['run_with']}"})
-    return matches
-
-
-GEE_REUSE_NOTE = ("Ya existe este analisis de Earth Engine: ejecutalo tal cual con gee_run_code(script_id=<script_id>, "
-                  "params={...}, region=...) cambiando solo fechas, nubes, resolucion o area. No escribas otro.")
-GEE_TOOLS_NOTE = ("No hay un analisis guardado para esto. Si lo escribes en Earth Engine (JavaScript), importa estas "
-                  "tools con su `importar` en vez de reescribir mascara, busqueda o mosaico.")
+BRAIN_REUSE_NOTE = ("Ya existe en el cerebro: ejecutalo de frente con `ejecutar`, pasando solo sus `entradas` (rutas, "
+                    "fechas, area, umbrales...). No busques en el catalogo ni escribas otro.")
+NOT_IN_BRAIN_NOTE = ("No existe en el cerebro. Busca con la herramienta nativa de su programa (matches); si tampoco hay, "
+                     "escribelo y, si se va a repetir, guardalo con validate_script(save=true): quedara en el cerebro.")
+GEE_TOOLS_NOTE = ("Si lo escribes en Earth Engine (JavaScript), importa estas tools con su `importar` en vez de "
+                  "reescribir mascara, busqueda o mosaico.")
 _GEE_HINTS = ("gee earth engine sentinel landsat modis viirs satelite satelital ndvi ndwi mndwi nbr dnbr ndmi evi savi "
               "ndbi ndsi")
 
@@ -518,14 +470,21 @@ def _is_gee_task(query: str) -> bool:
     return any(t.startswith(h) for t in search_tokens(query) for h in hints)
 
 
-def _gee_reuse(query: str) -> dict[str, Any]:
-    """Analisis de GEE que ya resuelve la tarea, o las tools disponibles (referencias del cerebro). Nunca rompe."""
+def _brain_reuse(query: str) -> dict[str, Any] | None:
+    """El unico reutilizable del cerebro que resuelve la tarea (tool, script, analisis o workflow). Nunca rompe."""
+    try:
+        return references.lookup(query)
+    except Exception:  # noqa: BLE001 - el cerebro es una ayuda: sin el, find_tool_for_task sigue con el catalogo
+        return None
+
+
+def _gee_import_tools(query: str) -> list[dict[str, Any]]:
     try:
         from atlasgeo_ai.tools import gee_brain
 
-        return gee_brain.lookup(query)
-    except Exception:  # noqa: BLE001 - el cerebro es una ayuda: sin el, find_tool_for_task sigue con el catalogo
-        return {}
+        return gee_brain.import_tools(query)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]:
@@ -533,12 +492,13 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
     from atlasgeo_ai.tools.capabilities import find_tool_for_task
 
     query = args["query"]
-    gee = _gee_reuse(query)
-    if gee.get("analisis"):
-        # Ya existe un analisis que resuelve la tarea: respuesta directa, sin catalogo ni esquemas que lo tapen.
-        payload = {"query": query, "reutilizar": {**gee["analisis"], "accion": GEE_REUSE_NOTE}}
+    hit = _brain_reuse(query)
+    if hit is not None:
+        # Paso 1, el cerebro: ya existe lo que resuelve la tarea. Uno solo, sin catalogo ni esquemas que lo tapen.
+        payload = {"query": query, "reutilizar": {**hit, "accion": BRAIN_REUSE_NOTE}}
         return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
-    matches = _atlasgeo_tool_matches(query) + find_tool_for_task(query, limit=int(args.get("limit", 5)))
+    # Paso 2, la busqueda nativa de cada programa (catalogo); paso 3, escribirlo.
+    matches = find_tool_for_task(query, limit=int(args.get("limit", 5)))
     if router is not None:
         # El catalogo estatico dice que tool RESUELVE la tarea; aqui se comprueba que su servidor este CARGADO ahora
         # (antes se anunciaban como available tools de servidores que no arrancaron, y el LLM las buscaba en vano).
@@ -572,10 +532,11 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
             else:
                 described = True
                 m["schema"] = {"description": tool.description or "", "inputSchema": tool.inputSchema}
-    payload: dict[str, Any] = {"query": query, "matches": matches}
-    if gee.get("tools") and (matches and matches[0].get("mcp") == "gee" or _is_gee_task(query)):
-        # No hay un analisis para esto: lo que se escriba debe importar estas tools (ruta exacta), no reescribirlas.
-        payload["tools_gee"] = {"accion": GEE_TOOLS_NOTE, "tools": gee["tools"]}
+    payload: dict[str, Any] = {"query": query, "cerebro": NOT_IN_BRAIN_NOTE, "matches": matches}
+    gee_tools = _gee_import_tools(query) if (matches and matches[0].get("mcp") == "gee") or _is_gee_task(query) else []
+    if gee_tools:
+        # Lo que se escriba en Earth Engine debe importar estas tools (ruta exacta), no reescribirlas.
+        payload["tools_gee"] = {"accion": GEE_TOOLS_NOTE, "tools": gee_tools}
     if not matches:
         payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
     elif all(m["status"] == "unavailable" for m in matches):
@@ -653,9 +614,9 @@ async def _handle_run_script(
             payload["workdir"] = "(sandbox limpio)"
     with contextlib.suppress(Exception):
         script_registry.record_run(script_id, server, success=ok)
-    with contextlib.suppress(Exception):
-        if vault is not None and hasattr(vault, "script_used"):
-            vault.script_used(script_id)  # el nodo del script late en el cerebro
+    if ok:
+        with contextlib.suppress(Exception):
+            references.used(entry["server"], entry["script_id"])  # el nodo del script late en el cerebro
     payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
     # Sandbox: el fallo viaja en payload["success"] (bucle de autocorreccion); el error del backend QGIS es isError.
     return {"isError": server == "qgis" and not ok, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
@@ -2266,11 +2227,12 @@ def build_local_tools(
             Tool(
                 name="find_tool_for_task",
                 description=(
-                    "PRIMER PASO antes de programar: dado una tarea GIS/teledetección en lenguaje natural "
-                    "devuelve la tool MCP que ya la resuelve (con el algoritmo/parámetro a usar). Ej. "
+                    "PRIMER PASO antes de programar: dada una tarea GIS/teledetección en lenguaje natural mira "
+                    "primero el CEREBRO: si ya existe una tool, script, analisis o workflow que la resuelve devuelve "
+                    "solo ese en `reutilizar`, con `ejecutar` y sus `entradas`: ejecutalo de frente. Si no existe, "
+                    "devuelve la tool MCP nativa que la resuelve (con el algoritmo/parámetro a usar). Ej. "
                     "'buscar escenas Sentinel-2' -> remote_sensing.search_stac; 'buffer' -> qgis.run_processing "
-                    "(native:buffer). Las tools propias del toolbox AtlasGeo-AI que encajan van primero "
-                    "(`atlasgeo_tool`). Si status='gap' aún no existe herramienta y sí conviene programarla."
+                    "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."
                 ),
                 inputSchema=FIND_TOOL_SCHEMA,
             ),

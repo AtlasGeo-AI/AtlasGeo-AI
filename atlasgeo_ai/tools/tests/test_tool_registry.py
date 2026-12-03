@@ -30,7 +30,10 @@ CARD = {
 
 @pytest.fixture()
 def perfil(tmp_path, monkeypatch):
+    from atlasgeo_ai.brain import brain as brain_mod
+
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path))
+    brain_mod.clear_brain_cache()
     folder = tmp_path / "tools" / "qgis"
     folder.mkdir(parents=True)
     (folder / "area_poligonos.py").write_text("class A: pass\n", encoding="utf-8")
@@ -56,12 +59,13 @@ def test_busca_sin_acentos_y_por_raiz(perfil):
     assert info["run_tool"] == "run_processing" and info["parameters"][0]["name"] == "INPUT"
 
 
-def test_el_gateway_antepone_lista_y_desvia_las_tools(perfil):
+def test_el_gateway_la_responde_del_cerebro_lista_y_desvia_las_tools(perfil):
     from atlasgeo_ai.gateway import local_tools
 
-    found = asyncio.run(local_tools._handle_find_tool({"query": "area de poligonos en hectareas"}))
-    first = json.loads(found["content"][0]["text"])["matches"][0]
-    assert first["tool"] == "run_processing" and first["atlasgeo_tool"]["tool_id"] == "atlasgeoai:area_poligonos"
+    tool_registry.sync_brain()
+    found = asyncio.run(local_tools._handle_find_tool({"query": "agrega el campo area_ha a una capa de poligonos"}))
+    hit = json.loads(found["content"][0]["text"])["reutilizar"]
+    assert hit["server"] == "qgis" and hit["ejecutar"] == CARD["run_with"] and hit["entradas"] == ["INPUT"]
 
     listing = asyncio.run(local_tools._handle_list_scripts({"query": "poligonos"}))
     data = json.loads(listing["content"][0]["text"])
@@ -108,3 +112,45 @@ def test_regla_del_grupo_de_una_tool():
         assert "un solo nivel" in tool_registry.group_problem(anidado)
     assert "un nombre" in tool_registry.group_problem("   ")
     assert "40 caracteres" in tool_registry.group_problem("x" * 41)
+
+
+# ---- cerebro: una referencia por tool, sin codigo ------------------------------------------------------------
+def _nodo(nombre="area_poligonos", server="qgis"):
+    from atlasgeo_ai.brain import get_brain, references
+
+    return get_brain().write_store.get_node(references.node_id(server, nombre))
+
+
+def test_guardar_quitar_y_sincronizar_la_referencia(perfil):
+    assert tool_registry.remember("area_poligonos", "qgis") == "script:qgis_area_poligonos"
+    nodo = _nodo()
+    assert nodo["meta"]["run_with"] == CARD["run_with"] and nodo["meta"]["params"] == ["INPUT"]
+    assert "class A" not in nodo["body"] and nodo["meta"]["tool_id"] == "atlasgeoai:area_poligonos"
+    (perfil / "tools" / "qgis" / "area_poligonos.py").unlink()          # borrada por fuera de AtlasGeo
+    assert tool_registry.sync_brain() == {"tools": 0, "missing": 1}
+    assert _nodo()["meta"]["missing"] is True
+
+
+def test_quitar_con_atlasgeo_borra_el_nodo(perfil):
+    tool_registry.remember("area_poligonos", "qgis")
+    tool_registry.remove("area_poligonos")
+    assert _nodo() is None
+
+
+def test_el_grupo_ordena_la_tool_dentro_de_la_caja(perfil):
+    from atlasgeo_ai.brain import get_brain, references
+
+    card = {**CARD, "group": "Vectores", "path": "x.py"}
+    nid = references.register(tool_registry.brain_reference(card))
+    grupo, caja = references.folder_id("qgis", "AtlasGeo-AI/Vectores"), references.folder_id("qgis", "AtlasGeo-AI")
+    part_of = {(e["src"], e["dst"]) for e in get_brain().write_store.edges() if e["rel"] == "part_of"}
+    assert {(nid, grupo), (grupo, caja), (caja, "mcp:qgis")} <= part_of
+
+
+def test_ejecutar_la_tool_con_su_herramienta_nativa_suma_un_uso(perfil):
+    tool_registry.remember("area_poligonos", "qgis")
+    tool_registry.record_use("run_processing", {"algorithm": "atlasgeoai:area_poligonos"}, success=True)
+    tool_registry.record_use("run_processing", {"algorithm": "native:buffer"}, success=True)       # no es de la caja
+    tool_registry.record_use("run_arcpy_tool", {"toolbox": "analysis", "tool_name": "area_poligonos"}, success=True)
+    assert _nodo()["uses"] == 1
+    assert set(tool_registry.RUN_ARGS) == {"run_processing", "run_arcpy_tool", "run_metashape_tool", "run_rustgis_tool"}

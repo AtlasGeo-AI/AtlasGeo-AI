@@ -201,12 +201,14 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay bases registradas."})}
     if kind == LOOKUP_SCRIPT and str(query or "").lower().endswith(".py"):   # archivo elegido -> su script validado
         return _script_by_file(query)
-    if kind == LOOKUP_SCRIPT:                         # scripts validados del cerebro (run_generated_script)
-        from atlasgeo_ai.tools import knowledge
+    if kind == LOOKUP_SCRIPT:                         # scripts validados (run_generated_script)
+        from atlasgeo_ai.paths import generated_scripts_dir
+        from atlasgeo_ai.tools import script_registry
 
-        rows = [{"id": sid, "title": sid, "description": str(meta.get("descripcion") or "")[:120],
-                 "group": str(meta.get("server") or "")}
-                for sid, meta in sorted(knowledge.list_scripts().items()) if match(sid, meta.get("descripcion"))]
+        rows = [{"id": e["script_id"], "title": e["script_id"],
+                 "description": str(e["contract"].get("DESCRIPTION") or "")[:120], "group": e["server"]}
+                for e in sorted(script_registry.iter_scripts(generated_scripts_dir()), key=lambda e: e["script_id"])
+                if match(e["script_id"], e["contract"].get("DESCRIPTION"))]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay scripts validados."})}
     if kind == LOOKUP_BIBLIOTECA_FOLDER:              # carpetas registradas de la Biblioteca (biblioteca_find)
         from atlasgeo_ai.tools import biblioteca

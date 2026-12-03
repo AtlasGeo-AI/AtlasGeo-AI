@@ -124,14 +124,18 @@ def _cmd_brains(args) -> None:
         print()
         return
     if args.action == "list":
-        scripts = knowledge.list_scripts()
-        brain = knowledge.writable_brain()
-        print(ux.rule(f"Scripts guardados (cerebro {brain.upper()})"))
-        if not scripts:
-            print(ux.dim("  Sin scripts guardados todavía."))
-        else:
-            for sid, meta in sorted(scripts.items()):
-                print(f"  {ux.bold(sid):<28} {ux.dim(str(meta.get('destino') or meta.get('origen', '')))}")
+        from atlasgeo_ai.brain import references
+
+        nodes = sorted(references.nodes(include_missing=True),
+                       key=lambda n: (n["meta"]["server"], n["meta"]["kind"], n["meta"]["ref"]))
+        print(ux.rule("Reutilizables en el cerebro (referencias, sin codigo)"))
+        if not nodes:
+            print(ux.dim("  Todavia no hay tools, scripts, analisis ni workflows registrados."))
+        for n in nodes:
+            meta = n["meta"]
+            gone = ux.warn(" (ya no existe)") if meta.get("missing") else ""
+            print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}{gone}")
+            print(ux.dim(f"  {'':<20} {meta.get('run_with', '')}"))
         print()
         return
     if args.action == "import-obsidian":
@@ -143,6 +147,29 @@ def _cmd_brains(args) -> None:
         else:
             print(ux.ok(f"Importados {rep['nodos']} nodos y {rep['aristas']} enlaces a la capa {rep['layer']}"))
             print(ux.dim("  " + ", ".join(f"{k}={v}" for k, v in sorted(rep["por_tipo"].items()))))
+        print()
+        return
+    if args.action == "sync":
+        from atlasgeo_ai.tools import brain_sync
+
+        rep = brain_sync.sync_all()
+        print(ux.ok(f"Cerebro al dia: {rep['tools']['tools']} tools ({rep['tools']['missing']} ya no existen), "
+                    f"{rep['scripts']['scripts']} scripts y {rep['workflows']['workflows']} workflows."))
+        print(ux.dim("  Earth Engine se mantiene con su rastreo: atlasgeo gee sync"))
+        print()
+        return
+    if args.action == "reindex":
+        from atlasgeo_ai.tools import brain_sync
+
+        rep = brain_sync.reindex(aplicar=args.aplicar)
+        verbo = "Se quitaron" if rep["aplicado"] else "Se quitarian"
+        print(ux.rule("Migracion del cerebro a referencias"))
+        print(f"  {verbo} {len(rep['nodos_viejos'])} nodos viejos (scripts con codigo o id sin servidor)")
+        print(f"  {verbo} {len(rep['copias_de_codigo'])} copias de codigo de {rep['carpeta_copias']}")
+        if not rep["aplicado"]:
+            print(ux.dim("  Nada cambio. Para aplicarlo: atlasgeo brains reindex --aplicar"))
+        else:
+            print(ux.dim("  Earth Engine vuelve a registrar sus scripts en su siguiente rastreo (o atlasgeo gee sync)."))
         print()
         return
     if args.action == "stats":

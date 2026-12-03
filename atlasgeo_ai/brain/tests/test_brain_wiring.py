@@ -68,26 +68,14 @@ def test_split_markdown_ignora_secciones_vacias():
 def test_brain_vault_interfaz_compatible(brain):
     v = BrainVault(logging.getLogger("t"), brain)
     assert v.ensure_structure()["estado"] == "ok"
-    v.log_script(script_id="ndvi", server="executor", script_path="/x/ndvi.py", description="Calcula NDVI",
-                 dependencies=["rasterio"], code="print(1)", inputs="{}", outputs="{}")
-    jid = v.log_execution(task="Análisis", status="ok", summary="listo", sources=["a.tif"], memory_note="Usa UTM.",
-                          script_id="ndvi")
+    jid = v.log_execution(task="Análisis", status="ok", summary="listo", sources=["a.tif"], memory_note="Usa UTM.")
     doc = v.ingest_text("# Norma\n\n## Alcance\nTexto del alcance de la norma técnica.\n", "Norma", source="n.docx")
     ids = {n["id"] for n in brain.learning.nodes()}
-    assert {"script:ndvi", "mcp:executor", jid, doc["full_doc"]} <= ids
+    assert {jid, doc["full_doc"]} <= ids
     assert doc["section_count"] == 1 and doc["layer"] == "learning"
     recent = v.read_recent(5)
-    assert recent["scripts"][0]["id"] == "script:ndvi" and recent["logs"][0]["id"] == jid
+    assert recent["logs"][0]["id"] == jid
     assert any(r["title"].startswith("Lección") for r in recent["memoria"])
-
-
-def test_script_used_hace_latir_el_nodo(brain):
-    v = BrainVault(None, brain)
-    v.log_script(script_id="s1", server="qgis", script_path="", description="d")
-    before = brain.learning.get_node("script:s1")
-    v.script_used("s1")
-    after = brain.learning.get_node("script:s1")
-    assert after["uses"] == 1 and after["seq"] > before["seq"]
 
 
 # ------------------------------------------------------------------ tools MCP
@@ -105,7 +93,8 @@ def test_read_memory_y_search_memory(brain):
 
 def test_tools_del_cerebro_buscar_leer_listar(brain):
     n = brain.note("Trampa de CRS", "Nunca mezcles EPSG 4326 con métrico.", tags=["crs"])
-    brain.learn_script("buffer_utm", "executor", description="Buffer en UTM")
+    brain.add("script", "buffer_utm", node_id="script:buffer_utm", summary="Buffer en UTM")
+    brain.link("script:buffer_utm", brain._ensure("mcp:executor", "mcp", "executor"), "part_of")
     found = _text(_run(local_tools._handle_brain_search({"query": "crs", "brain": "learning"})))
     assert found["resultados"][0]["id"] == n["id"] and "_nota" in found
     read = _text(_run(local_tools._handle_brain_read({"nota": n["id"]})))
@@ -126,7 +115,6 @@ def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
     import atlasgeo_ai.tools.graphify_mgr as gm
 
     monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
-    monkeypatch.setattr(local_tools, "register_validated", lambda *a, **k: {"estado": "ok"})
     runtime = tmp_path / "gen"
     monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(runtime))
     monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
@@ -137,12 +125,13 @@ def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
     res = _run(local_tools._handle_validate_script(None, sandbox, vault,
                                                    {"script": code, "script_id": "hola_mundo", "save": True}))
     assert _text(res)["success"] is True
-    node = brain.learning.get_node("script:hola_mundo")
-    assert node and "hola" in node["body"] and node["meta"]["server"] == "executor"
+    node = brain.learning.get_node("script:executor_hola_mundo")
+    assert node["summary"] == "Imprime hola" and node["meta"]["server"] == "executor"
+    assert "print(" not in node["body"] and "run_generated_script(script_id='hola_mundo'" in node["body"]
 
     run = _run(local_tools._handle_run_script(None, sandbox, vault, {"script_id": "hola_mundo"}))
     assert _text(run)["success"] is True
-    assert brain.learning.get_node("script:hola_mundo")["uses"] == 1
+    assert brain.learning.get_node("script:executor_hola_mundo")["uses"] == 1
 
 
 # ------------------------------------------------------------------ orquestador

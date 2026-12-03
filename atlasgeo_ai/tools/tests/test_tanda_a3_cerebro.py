@@ -1,7 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: tools_tanda_a3_cerebro_tests
-# DESCRIPTION: Tests de la TANDA A3: indice de scripts en BASE (modo development),
-#   uso de scripts atomico/por servidor/podado, contrato en .js y skill_kb.
+# DESCRIPTION: Tests de la TANDA A3: uso de scripts atomico/por servidor/podado, contrato en .js y skill_kb.
 # INPUTS: {}
 # OUTPUTS: {"asserts": "knowledge, script_registry, sandbox, skill_kb"}
 # DEPENDENCIES: [pytest]
@@ -19,35 +18,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.executor.sandbox import check_contract_header  # noqa: E402
-from atlasgeo_ai.tools import knowledge, script_registry as reg, skill_kb  # noqa: E402
+from atlasgeo_ai.tools import script_registry as reg, skill_kb  # noqa: E402
 
 
 @pytest.fixture()
 def perfil(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     return tmp_path
-
-
-def test_register_validated_en_development_indexa_en_aprendizaje(perfil, monkeypatch):
-    base = perfil / "base"
-    monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
-    src = perfil / "mi_script.py"
-    src.write_text("print('hola')\n", encoding="utf-8")
-    rep = knowledge.register_validated("mi_script", src, {"server": "executor"})
-    assert rep["estado"] == "guardado" and rep["cerebro"] == "learning"      # el BASE no recibe scripts ni en desarrollo
-    assert Path(rep["destino"]).is_file() and not (base / "Scripts" / "mi_script.py").exists()
-    assert "mi_script" in knowledge.list_scripts("learning") and knowledge.list_scripts("base") == {}
-
-
-def test_indice_corrupto_se_conserva_como_corrupt(perfil, monkeypatch):
-    base = perfil / "base"
-    monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
-    idx = base / "Scripts" / "_indice_scripts.json"
-    idx.parent.mkdir(parents=True)
-    idx.write_text("{roto", encoding="utf-8")
-    knowledge._register_script_index("base", "x", "p", {"a": 1})  # noqa: SLF001
-    assert (idx.parent / "_indice_scripts.json.corrupt").read_text(encoding="utf-8") == "{roto"
-    assert list(json.loads(idx.read_text(encoding="utf-8"))) == ["x"]
 
 
 def test_uso_json_corrupto_se_renombra_y_no_se_pierde(perfil):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from atlasgeo_ai.brain import brain as brain_mod
+from atlasgeo_ai.brain import references
 from atlasgeo_ai.tools import gee_brain, gee_keywords, gee_scripts_repo as sr, gee_tracker
 
 TOOLS, MIOS, COLEGA = "users/u/AtlasGeo-AI", "users/u/Mios", "users/colega/Compartido"
@@ -56,7 +57,7 @@ def test_lo_subido_a_mano_llega_al_cerebro_y_solo_se_relee_lo_que_cambia(repos, 
     node = _node("Mios/Analisis/clasificacion")
     assert node["summary"] == "Clasificacion supervisada de cobertura" and node["meta"]["description"] == "usuario"
     assert "uso de suelo" in node["tags"] and "random forest" in node["body"]
-    assert gee_brain.lookup("clasificacion de cobertura con sentinel-2")["analisis"]["script_id"] == "Mios/Analisis/clasificacion"
+    assert references.lookup("clasificacion de cobertura con sentinel-2")["ref"] == "Mios/Analisis/clasificacion"
     assert gee_tracker.track(None)["status"] == "reciente"                        # dentro del intervalo no pregunta
     assert gee_tracker.track(None, force=True)["read"] == 0                        # nada cambio: no se lee nada
     monkeypatch.setattr(gee_keywords, "RULES_VERSION", gee_keywords.RULES_VERSION + 1)
@@ -80,7 +81,7 @@ def test_seguir_un_repositorio_de_un_colega_solo_lectura(repos):
     tool = _node(f"{COLEGA}:indices/nbr")
     assert tool["meta"]["kind"] == "tool"                                            # exports sin EXPORT: es una tool
     assert tool["meta"]["run_with"] == f"require('{COLEGA}:indices/nbr')"
-    assert gee_brain.lookup("indice de quema nbr con landsat")["tools"][0]["tool"] == f"{COLEGA}:indices/nbr"
+    assert gee_brain.import_tools("indice de quema nbr con landsat")[0]["tool"] == f"{COLEGA}:indices/nbr"
     assert "solo lectura" in sr.push_script(None, f"{COLEGA}:indices/otro", "var EXPORT = 1;")["error"]
     assert "solo lectura" in sr.delete_script(None, f"{COLEGA}:indices/nbr")["error"]
     assert sr.unfollow_repo(COLEGA)["unfollowed"] == COLEGA

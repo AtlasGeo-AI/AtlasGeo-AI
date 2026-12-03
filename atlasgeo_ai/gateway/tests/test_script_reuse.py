@@ -134,7 +134,6 @@ def test_persist_script_versiona_y_cuenta(env, tmp_path, monkeypatch):
     import atlasgeo_ai.tools.graphify_mgr as gm
 
     monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
-    monkeypatch.setattr(local_tools, "register_validated", lambda *a, **k: {"estado": "ok"})
 
     class R:
         produced_files: list = []
@@ -164,7 +163,6 @@ def test_validate_script_advierte_de_similares(env, tmp_path, monkeypatch):
     import atlasgeo_ai.tools.graphify_mgr as gm
 
     monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
-    monkeypatch.setattr(local_tools, "register_validated", lambda *a, **k: {"estado": "ok"})
     (env / "executor" / "calcular_ndvi_sentinel.py").write_text(
         _script("calcular_ndvi_sentinel", "Calcula el NDVI de una escena Sentinel-2"), encoding="utf-8"
     )

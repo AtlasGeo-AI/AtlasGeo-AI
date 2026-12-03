@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import time
@@ -25,6 +26,7 @@ from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import settings
 from atlasgeo_ai.gateway import workspace_gate, write_guard
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
+from atlasgeo_ai.tools import tool_registry
 
 
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
@@ -446,6 +448,9 @@ class Router:
         self.circuit.record_success(client.name)
         failed = bool(getattr(result, "isError", False))
         await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
+        if name in tool_registry.RUN_ARGS:
+            with contextlib.suppress(Exception):     # el uso es una ayuda del cerebro: nunca cambia la respuesta
+                await asyncio.to_thread(tool_registry.record_use, name, arguments, success=not failed)
         return result
 
     def _description(self, server: str) -> str:

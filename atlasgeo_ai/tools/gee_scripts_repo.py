@@ -464,8 +464,9 @@ def push_script(ee: Any, ref: str, code: str, overwrite: bool = False, tool: boo
         return {"error": str(exc)}
     _note(rel, repo_hint=repo)
     remember(lambda: _gee_brain().register(ref_of(repo, rel), code, tool=tool, repo=repo))
-    return {**out, "pushed": rel, "ref": ref_of(repo, rel),
-            "note": "Recarga la pestaña Scripts del Code Editor para verlo."}
+    out = {**out, "pushed": rel, "ref": ref_of(repo, rel), "note": "Recarga la pestaña Scripts del Code Editor para verlo."}
+    notice = _gee_brain().description_notice(code)
+    return {**out, "aviso_descripcion": notice} if notice else out
 
 
 def move_script(ee: Any, source: str, target: str, overwrite: bool = False, tool: bool = False) -> dict[str, Any]:

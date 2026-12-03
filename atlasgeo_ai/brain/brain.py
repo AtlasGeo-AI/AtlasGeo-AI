@@ -133,34 +133,13 @@ class Brain:
                 self.link(node["id"], target, "related", accumulate=False)
         return node
 
-    def learn_script(
-        self, script_id: str, server: str, *, description: str = "", inputs: str = "", outputs: str = "",
-        dependencies: str = "", code: str = "", path: str = "", similar: Iterable[str] = (), tool_id: str = "",
-        meta: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Script o tool aprendida. Con `tool_id` es una tool del toolbox AtlasGeo-AI de su programa: el nodo guarda
-        como ejecutarla (`tool_id`), no su codigo, que vive en el toolbox. `meta`: datos extra del nodo."""
-        body = f"{description}\n\n**Entradas:** {inputs}\n**Salidas:** {outputs}\n**Dependencias:** {dependencies}\n"
-        if tool_id:
-            body += f"**Tool:** `{tool_id}` (toolbox AtlasGeo-AI de {server})\n"
-        if code:
-            body += f"\n```python\n{code.rstrip()}\n```\n"
-        node = self.add(
-            "script", script_id, node_id=f"script:{slugify(script_id)}", summary=description, body=body,
-            tags=[server, "tool" if tool_id else "script"], source=path,
-            meta={"server": server, "path": path, **({"tool_id": tool_id} if tool_id else {}), **(meta or {})},
-        )
-        mcp = self._ensure(f"mcp:{slugify(server)}", "mcp", server)
-        self.link(node["id"], mcp, "part_of", accumulate=False)
-        for other in similar:
-            oid = f"script:{slugify(other)}"
-            if oid != node["id"] and self.write_store.get_node(oid) is not None:
-                self.link(node["id"], oid, "similar_to", accumulate=False)
-        return node
-
-    def script_used(self, script_id: str) -> dict[str, Any] | None:
-        """Un script se reutilizo: sube su contador (el nodo crece/late en la vista)."""
-        return self.write_store.touch(f"script:{slugify(script_id)}")
+    def reusable_id(self, ref: str) -> str | None:
+        """Id del nodo de un reutilizable (tool, script, analisis o workflow) por su nombre o ruta."""
+        for type_ in ("script", "workflow"):
+            for node in self.write_store.nodes(type=type_):
+                if (node.get("meta") or {}).get("ref") == ref:
+                    return node["id"]
+        return None
 
     def record_execution(
         self, task: str, status: str, summary: str, *, sources: Iterable[str] = (), params: dict[str, Any] | None = None,
@@ -188,8 +167,9 @@ class Brain:
             "job", task, node_id=job_id, summary=summary, body="\n".join(lines),
             tags=[status, *tags], meta={"status": status, "duration_s": duration_seconds},
         )
-        if script_id and self.write_store.get_node(f"script:{slugify(script_id)}"):
-            self.link(job["id"], f"script:{slugify(script_id)}", "uses", accumulate=False)
+        used = self.reusable_id(script_id) if script_id else None
+        if used:
+            self.link(job["id"], used, "uses", accumulate=False)
         if status == "error":
             err_title = f"Fallo: {task}"
             err_meta = self._history_meta(f"error:{slugify(err_title)}", summary, status)

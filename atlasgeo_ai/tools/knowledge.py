@@ -9,21 +9,15 @@
 #   recibe skills y documentos, de forma explicita y desde un checkout del repo;
 #   en una instalacion del paquete es SOLO LECTURA.
 #   `export`/`import` mueven el cerebro BASE entrenado entre entornos.
-# INPUTS: {"script_id": "str", "path": "str", "metadata": "dict"}
-# OUTPUTS: {"dict": "reporte de cerebros / script guardado"}
-# DEPENDENCIES: [shutil, json, zipfile, paths, config_store]
+# INPUTS: {"destino": "str zip de export/import"}
+# OUTPUTS: {"dict": "reporte de cerebros"}
+# DEPENDENCIES: [zipfile, paths, config_store]
 # EPSG_TARGET: dynamic
 # ==============================================================================
 
 from __future__ import annotations
 
-import contextlib
-import json
-import os
-import re
-import shutil
 import zipfile
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +26,6 @@ from atlasgeo_ai.tools.config_store import AtlasConfig
 
 # Subcarpetas del cerebro de aprendizaje y su propósito.
 LEARNING_SUBDIRS: tuple[tuple[str, str], ...] = (
-    ("scripts", "Scripts validados en el sandbox y promovidos por el LLM"),
     ("memoria", "Lecciones aprendidas, errores frecuentes y reglas del usuario"),
     ("docs", "Documentos ingeridos (MarkItDown) y síntesis de conocimiento"),
 )
@@ -87,8 +80,6 @@ def _brain_scripts_dir(brain: str) -> Path:
     return _brain_subdirs(brain)["scripts"]
 
 
-def _brain_index(brain: str) -> Path:
-    return _brain_subdirs(brain)["scripts"] / "_indice_scripts.json"
 
 
 
@@ -121,81 +112,6 @@ def ensure_brains() -> dict[str, Any]:
         "learning_subdirs": {n: str(root / n) for n, _ in LEARNING_SUBDIRS},
         "created": created,
     }
-
-
-def _safe_id(script_id: str) -> str:
-    return re.sub(r"[^\w\-]", "_", script_id.strip().lower()) or "script"
-
-
-def _save_script(brain: str, script_id: str, src: Path, metadata: dict[str, Any] | None) -> dict[str, Any]:
-    """Copia el script al cerebro indicado y lo registra en su índice."""
-    ensure_brains()
-    safe_id = _safe_id(script_id)
-    dest_dir = _brain_scripts_dir(brain)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{safe_id}{src.suffix if src.suffix.lower() in ('.py', '.js') else '.py'}"
-    if src.exists():
-        shutil.copy2(src, dest)
-    meta = dict(metadata or {})
-    meta.setdefault("script_id", safe_id)
-    meta.setdefault("origen", str(src))
-    meta.setdefault("guardado_en", brain)
-    meta.setdefault("guardado", datetime.now().isoformat(timespec="seconds"))
-    index = _register_script_index(brain, safe_id, str(dest), meta)
-    return {"estado": "guardado", "cerebro": brain, "script_id": safe_id, "destino": str(dest), "indice": index}
-
-
-def register_validated(
-    script_id: str,
-    path: str | Path,
-    metadata: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Registra un script ya validado en el cerebro de escritura según el modo.
-
-    Siempre se copia al cerebro de APRENDIZAJE (el BASE solo guarda skills y documentos).
-    """
-    src = Path(path)
-    if not src.exists():
-        return {"estado": "no_encontrado", "path": str(src)}
-    brain = writable_brain()
-    return _save_script(brain, script_id, src, metadata)
-
-
-def _register_script_index(brain: str, script_id: str, path: str, meta: dict[str, Any]) -> str:
-    """Registra la ficha del script en el índice del cerebro indicado."""
-    index_path = _brain_index(brain)
-    data: dict[str, Any] = {}
-    if index_path.exists():
-        try:
-            data = json.loads(index_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            # No se descarta en silencio: se conserva el original para poder recuperarlo.
-            with contextlib.suppress(OSError):
-                os.replace(index_path, index_path.with_name(index_path.name + ".corrupt"))
-            data = {}
-        except OSError:
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-    data[script_id] = meta
-    index_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = index_path.with_name(index_path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, index_path)
-    return str(index_path)
-
-
-def list_scripts(brain: str | None = None) -> dict[str, dict[str, Any]]:
-    """Lista los scripts del cerebro indicado (default: el de escritura)."""
-    brain = brain or writable_brain()
-    index_path = _brain_index(brain)
-    if not index_path.exists():
-        return {}
-    try:
-        data = json.loads(index_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -351,8 +267,6 @@ __all__ = [
     "brain_base_dir",
     "ensure_brains",
     "status",
-    "register_validated",
-    "list_scripts",
     "config_brains",
     "base_writable",
     "writable_brain",
