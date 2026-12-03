@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: cli_console
 # DESCRIPTION: Motor async de trabajos para la UI FastAPI de AtlasGeo AI. Cada
-#   accion (skill, dependencias, graphify, escanear workspace)
+#   accion (skill, dependencias, escanear workspace)
 #   se ejecuta como un Job con salida por streaming: las lineas van a un buffer
 #   (snapshot) y a un queue async que alimenta un endpoint SSE. Sin LLM.
 # INPUTS: {"kind": "nombre del handler + params"}
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from atlasgeo_ai.tools import graphify_mgr, lidar_stage, projects, resources
+from atlasgeo_ai.tools import lidar_stage, projects, resources
 from atlasgeo_ai.tools.config_store import AtlasConfig
 from atlasgeo_ai.paths import logs_dir
 
@@ -207,61 +207,6 @@ async def h_install_metashape_bridge(job: "Job", p: dict[str, Any]) -> None:
         raise SystemExit(res.get("error", "no se pudo instalar el puente"))
     job.emit("ok", f"Puente {res.get('bridge_version')} instalado en {res.get('installed_to')}")
     job.emit("sys", "Abre (o reinicia) Metashape: aparece el menú «AtlasGeo» (Conectar / Desconectar / Estado).")
-
-
-async def h_graphify_install(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.paths import graphify_dir
-
-    raw = p.get("platforms", "")
-    plats = [x.strip() for x in (raw.split(",") if isinstance(raw, str) else raw) if x.strip()]
-    plats = plats or graphify_mgr.DEFAULT_PLATFORMS
-    valid = set(graphify_mgr.VALID_PLATFORMS)
-    unknown = [x for x in plats if x not in valid]
-    if unknown:
-        raise SystemExit(f"plataformas no soportadas: {unknown}")
-    bin_path = shutil.which("graphify")
-    if not bin_path:
-        raise SystemExit("graphify no está en el PATH (uv tool install graphifyy)")
-    for pl in plats:
-        job.emit("sys", f"Instalando skill graphify en {pl} (perfil)...")
-        code = await _exec([bin_path, "install", "--project", "--platform", pl], graphify_dir(), job)
-        if code != 0:
-            raise SystemExit(f"graphify install {pl} falló")
-        job.emit("ok", f"graphify instalado en {pl}")
-
-
-async def h_graphify_uninstall(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.paths import graphify_dir
-
-    pl = (p.get("platform") or p.get("platforms") or "").strip()
-    if not pl:
-        raise SystemExit("plataforma requerida")
-    bin_path = shutil.which("graphify")
-    if not bin_path:
-        raise SystemExit("graphify no está en el PATH")
-    job.emit("sys", f"Desinstalando graphify de {pl} (perfil)...")
-    code = await _exec([bin_path, "uninstall", "--project", "--platform", pl], graphify_dir(), job)
-    if code != 0:
-        raise SystemExit(f"graphify rm {pl} falló")
-    job.emit("ok", f"graphify quitado de {pl}")
-
-
-async def h_graphify_update(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.paths import graphify_out_dir, user_home
-
-    bin_path = shutil.which("graphify")
-    if not bin_path:
-        raise SystemExit("graphify no está en el PATH")
-    job.emit("sys", "Actualizando grafo de conocimiento (AST)...")
-    code = await _exec(
-        [bin_path, "update", str(user_home())],
-        None,
-        job,
-        env={"GRAPHIFY_OUT": str(graphify_out_dir())},
-    )
-    if code != 0:
-        raise SystemExit("graphify update falló")
-    job.emit("ok", f"Grafo actualizado en {graphify_out_dir()}/")
 
 
 async def h_add_workspace(job: "Job", p: dict[str, Any]) -> None:
@@ -1446,9 +1391,6 @@ HANDLERS: dict[str, Any] = {
     "install-arcgis-addin": h_install_arcgis_addin,
     "install-envi-extension": h_install_envi_extension,
     "install-metashape-bridge": h_install_metashape_bridge,
-    "graphify-install": h_graphify_install,
-    "graphify-uninstall": h_graphify_uninstall,
-    "graphify-update": h_graphify_update,
     "add-workspace": h_add_workspace,
     "rescan-workspace": h_rescan_workspace,
     "add-biblioteca": h_add_biblioteca,
@@ -1505,9 +1447,6 @@ TITLES: dict[str, str] = {
     "install-arcgis-addin": "Instalar add-in de ArcGIS Pro",
     "install-envi-extension": "Instalar extensión de ENVI",
     "install-metashape-bridge": "Instalar puente de Metashape",
-    "graphify-install": "Instalar graphify",
-    "graphify-uninstall": "Desinstalar graphify",
-    "graphify-update": "Actualizar grafo (graphify)",
     "add-workspace": "Cargar workspace",
     "rescan-workspace": "Rescanear workspace",
     "add-biblioteca": "Agregar carpeta a la Biblioteca",
@@ -1805,12 +1744,10 @@ def state() -> dict[str, Any]:
              "password_set": bool(v.get("password", ""))}
             for k, v in resources.list_postgis_conns(config).items()
         ],
-        "graphify": graphify_mgr.status(),
         "projects": projects.list(),
         "system": {
             "python": sys.executable,
             "uv": shutil.which("uv"),
-            "graphify_bin": shutil.which("graphify"),
             "git": shutil.which("git"),
         },
     }

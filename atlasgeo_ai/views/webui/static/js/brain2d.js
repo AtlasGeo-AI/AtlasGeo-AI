@@ -12,11 +12,11 @@
 
 const BRAIN_COLORS = {
   script: '#4be277', skill: '#89ceff', lesson: '#ffba61', error: '#ff6b6b', doc: '#c4b5fd',
-  job: '#94a3b8', workspace: '#f472b6', mcp: '#38bdf8', tool: '#a3e635', report: '#fbbf24',
+  native: '#94a3b8', workspace: '#f472b6', mcp: '#38bdf8', tool: '#a3e635', report: '#fbbf24',
   note: '#fde68a', concept: '#e879f9', external: '#fb923c', workflow: '#2dd4bf', folder: '#cbd5e1',
 };
 const BRAIN_LABELS = {
-  script: 'Scripts', skill: 'Skills', lesson: 'Lecciones', error: 'Errores', doc: 'Documentos', job: 'Trabajos',
+  script: 'Scripts', skill: 'Skills', lesson: 'Lecciones', error: 'Errores', doc: 'Documentos', native: 'Nativos',
   workspace: 'Workspaces', mcp: 'MCP', tool: 'Tools', report: 'Reportes', note: 'Notas', concept: 'Conceptos',
   external: 'Externas', workflow: 'Workflows', folder: 'Carpetas',
 };
@@ -30,7 +30,7 @@ const BRAIN_BIRTH_MS = 1100;          // el nodo nuevo nace como burbuja: crece 
 const BRAIN_LINK_GROW_MS = 700;       // el enlace nuevo crece desde el nodo recien nacido hasta su vecino
 
 function brainSize(n) {
-  return 1.5 + Math.min(n.uses || 0, 20) * 0.6 + Math.min(n.degree || 0, 12) * 0.35;
+  return 1.5 + Math.min(n.degree || 0, 12) * 0.5;   // crece con sus conexiones (errores, lecciones, lo que usa)
 }
 
 // Paleta por tema: el grafo sigue el tema claro/oscuro de la WebUI (data-theme en <html>; claro por defecto).
@@ -613,7 +613,7 @@ async function brainSelect(n) {
       `<span>${l.dir === 'out' ? '→' : '←'} ${esc(l.rel)}</span> ${esc(l.title)}</button>`).join('');
     panel.innerHTML =
       `<div class="brain-detail-head"><span class="brain-badge" style="background:${BRAIN_COLORS[d.type] || '#94a3b8'}">${esc(BRAIN_LABELS[d.type] || d.type)}</span>` +
-      `<h3>${esc(d.title)}</h3><p class="sub">${esc(d.updated || '')}${d.uses ? ' · ' + esc(d.uses) + ' uso(s)' : ''}</p></div>` +
+      `<h3>${esc(d.title)}</h3><p class="sub">${esc(d.updated || '')}</p></div>` +
       ((d.tags || []).length ? `<div class="brain-tags">${d.tags.map(t => '<span>' + esc(t) + '</span>').join('')}</div>` : '') +
       `<pre class="brain-body">${esc((d.body || d.summary || '').slice(0, 6000))}</pre>` +
       (links ? `<h4>Conexiones</h4><div class="brain-links">${links}</div>` : '');

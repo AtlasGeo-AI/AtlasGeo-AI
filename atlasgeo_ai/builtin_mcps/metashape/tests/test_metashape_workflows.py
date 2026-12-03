@@ -105,8 +105,10 @@ def test_ejecuta_fase_por_fase_con_reporte_y_cerebro(receta):
     from atlasgeo_ai.brain import get_brain
 
     brain = get_brain()
-    assert brain.learning.get_node("workflow:dem_y_orto")["meta"]["software"] == "metashape"
-    assert any(e["rel"] == "uses" and e["dst"] == "workflow:dem_y_orto" for e in brain.learning.edges())
+    node = brain.learning.get_node("workflow:dem_y_orto")
+    assert node["meta"]["software"] == "metashape"
+    assert "Ultima corrida:** done" in node["body"]                               # y queda dentro del mismo nodo
+    assert not brain.learning.nodes(type="job")                                   # sin un nodo por corrida
 
 
 def test_paso_fallido_y_retomar_desde_ahi(receta, monkeypatch):
@@ -406,7 +408,7 @@ def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
     """El router real devuelve CallToolResult (pydantic), no dict: no debe romper y debe leer job_id y errores."""
     from mcp.types import CallToolResult, TextContent
 
-    from atlasgeo_ai.gateway import local_tools, workspace
+    from atlasgeo_ai.gateway import local_tools, tool_results, workspace
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")
@@ -424,10 +426,10 @@ def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
     assert asyncio.run(local_tools._handle_workflow_run(Router(ok), {"nombre": "Receta"})) is ok
     assert asyncio.run(local_tools._handle_workflow_run(Router(ok), {"nombre": "Receta", "solo_validar": True})) is ok
     falla = CallToolResult(isError=True, content=[TextContent(type="text", text="sin proyecto")])
-    assert local_tools._tool_failure(falla) == "sin proyecto"
+    assert tool_results.failure(falla) == "sin proyecto"
     rechazo = CallToolResult(content=[TextContent(type="text", text=json.dumps({"error": "paso 3 sin DEM"}))])
-    assert local_tools._tool_failure(rechazo) == "paso 3 sin DEM"
-    assert local_tools._tool_failure(ok) is None
+    assert tool_results.failure(rechazo) == "paso 3 sin DEM"
+    assert tool_results.failure(ok) is None
 
 
 def test_cli_y_webui_de_confirmaciones(ws, tmp_path, capsys):

@@ -67,7 +67,7 @@ Si faltan datos de demanda, **no inventes**: propón un proxy (población, comer
 Formulación, datos y supuestos, método y tiempo de resolución, indicadores, mapa de rutas/asignaciones, demanda no atendida y sensibilidad.
 
 ## Herramientas
-Ruteo y redes con extensiones de base de datos espacial o bibliotecas de optimización (`find_tool_for_task`); solvers de rutas disponibles [F3]. Registra parámetros con `log_execution`.
+Ruteo y redes con extensiones de base de datos espacial o bibliotecas de optimización (`find_tool_for_task`); solvers de rutas disponibles [F3]. Reporta los parámetros usados; si dejó una lección, guárdala con `log_execution` (`memory_note`).
 
 ## Fuentes
 - [F1] Toth, P. y Vigo, D. (eds.) (2014). Vehicle Routing: Problems, Methods, and Applications, 2.ª ed. SIAM. https://doi.org/10.1137/1.9781611973594 — verificado: 2026-10-10 — tipo: libro

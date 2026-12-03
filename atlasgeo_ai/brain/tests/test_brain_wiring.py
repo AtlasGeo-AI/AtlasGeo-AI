@@ -68,26 +68,14 @@ def test_split_markdown_ignora_secciones_vacias():
 def test_brain_vault_interfaz_compatible(brain):
     v = BrainVault(logging.getLogger("t"), brain)
     assert v.ensure_structure()["estado"] == "ok"
-    v.log_script(script_id="ndvi", server="executor", script_path="/x/ndvi.py", description="Calcula NDVI",
-                 dependencies=["rasterio"], code="print(1)", inputs="{}", outputs="{}")
-    jid = v.log_execution(task="Análisis", status="ok", summary="listo", sources=["a.tif"], memory_note="Usa UTM.",
-                          script_id="ndvi")
+    jid = v.log_execution(task="Análisis", status="ok", summary="listo", sources=["a.tif"], memory_note="Usa UTM.")
     doc = v.ingest_text("# Norma\n\n## Alcance\nTexto del alcance de la norma técnica.\n", "Norma", source="n.docx")
     ids = {n["id"] for n in brain.learning.nodes()}
-    assert {"script:ndvi", "mcp:executor", jid, doc["full_doc"]} <= ids
+    assert {jid, doc["full_doc"]} <= ids
     assert doc["section_count"] == 1 and doc["layer"] == "learning"
     recent = v.read_recent(5)
-    assert recent["scripts"][0]["id"] == "script:ndvi" and recent["logs"][0]["id"] == jid
+    assert "logs" not in recent                     # los trabajos no se cargan al iniciar: solo lecciones y scripts
     assert any(r["title"].startswith("Lección") for r in recent["memoria"])
-
-
-def test_script_used_hace_latir_el_nodo(brain):
-    v = BrainVault(None, brain)
-    v.log_script(script_id="s1", server="qgis", script_path="", description="d")
-    before = brain.learning.get_node("script:s1")
-    v.script_used("s1")
-    after = brain.learning.get_node("script:s1")
-    assert after["uses"] == 1 and after["seq"] > before["seq"]
 
 
 # ------------------------------------------------------------------ tools MCP
@@ -96,16 +84,26 @@ def test_script_used_hace_latir_el_nodo(brain):
 def test_read_memory_y_search_memory(brain):
     v = BrainVault(None, brain)
     v.log_execution(task="Reproyección de capas", status="ok", summary="usé UTM 18S", memory_note="Siempre UTM.")
-    assert _text(_run(local_tools._handle_read_memory(v, {"limit": 3})))["logs"]
+    assert _text(_run(local_tools._handle_read_memory(v, {"limit": 3})))["memoria"]
     res = _text(_run(local_tools._handle_memory_search({"query": "reproyeccion utm"})))
     assert res and res[0]["layer"] == "learning" and "id" in res[0]
     only_docs = _text(_run(local_tools._handle_memory_search({"query": "utm", "sources": ["docs"]})))
     assert only_docs == []
 
 
+def test_log_execution_no_crea_trabajos_y_la_leccion_se_encuentra(brain):
+    v = BrainVault(None, brain)
+    v.log_execution(task="NDVI Landsat Oxapampa", status="ok", summary="ndvi landsat oxapampa listo",
+                    memory_note="En Landsat el ndvi usa nir y red en reflectancia.")
+    assert not brain.learning.nodes(type="job")
+    found = _text(_run(local_tools._handle_brain_search({"query": "ndvi landsat"})))["resultados"]
+    assert {r["tipo"] for r in found} == {"lesson"}
+
+
 def test_tools_del_cerebro_buscar_leer_listar(brain):
     n = brain.note("Trampa de CRS", "Nunca mezcles EPSG 4326 con métrico.", tags=["crs"])
-    brain.learn_script("buffer_utm", "executor", description="Buffer en UTM")
+    brain.add("script", "buffer_utm", node_id="script:buffer_utm", summary="Buffer en UTM")
+    brain.link("script:buffer_utm", brain._ensure("mcp:executor", "mcp", "executor"), "part_of")
     found = _text(_run(local_tools._handle_brain_search({"query": "crs", "brain": "learning"})))
     assert found["resultados"][0]["id"] == n["id"] and "_nota" in found
     read = _text(_run(local_tools._handle_brain_read({"nota": n["id"]})))
@@ -123,10 +121,6 @@ def test_tools_del_cerebro_buscar_leer_listar(brain):
 
 
 def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
-    import atlasgeo_ai.tools.graphify_mgr as gm
-
-    monkeypatch.setattr(gm, "schedule_update", lambda logger=None: {"estado": "programado"})
-    monkeypatch.setattr(local_tools, "register_validated", lambda *a, **k: {"estado": "ok"})
     runtime = tmp_path / "gen"
     monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(runtime))
     monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
@@ -137,18 +131,21 @@ def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
     res = _run(local_tools._handle_validate_script(None, sandbox, vault,
                                                    {"script": code, "script_id": "hola_mundo", "save": True}))
     assert _text(res)["success"] is True
-    node = brain.learning.get_node("script:hola_mundo")
-    assert node and "hola" in node["body"] and node["meta"]["server"] == "executor"
+    node = brain.learning.get_node("script:executor_hola_mundo")
+    assert node["summary"] == "Imprime hola" and node["meta"]["server"] == "executor"
+    assert "print(" not in node["body"] and "run_generated_script(script_id='hola_mundo'" in node["body"]
 
     run = _run(local_tools._handle_run_script(None, sandbox, vault, {"script_id": "hola_mundo"}))
     assert _text(run)["success"] is True
-    assert brain.learning.get_node("script:hola_mundo")["uses"] == 1
+    assert not brain.learning.nodes(type="job") and not brain.learning.nodes(type="error")   # funciono: nada nuevo
 
 
 # ------------------------------------------------------------------ orquestador
 
 
-def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
+def test_lineage_del_job_va_al_registro_y_no_al_cerebro(brain, tmp_path):
+    from atlasgeo_ai.brain import lineage
+
     vault = BrainVault(None, brain)
     out = tmp_path / "o.png"
     out.write_bytes(b"png")
@@ -158,8 +155,9 @@ def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
         return {"isError": False, "output_files": [str(out)], "content": []}
 
     _run(orch.track("analisis_dem", fn, lineage=True, params={"epsg": 32718}))
-    job = next(n for n in brain.learning.nodes(type="job"))
-    assert "epsg: 32718" in job["body"] and "o.png" in job["summary"]
+    run = lineage.recent()[-1]
+    assert run["params"]["epsg"] == 32718 and "o.png" in run["summary"]
+    assert not brain.learning.nodes(type="job")
 
 
 # ------------------------------------------------------------------ ingesta e instalaciones

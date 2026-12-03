@@ -6,6 +6,9 @@
 # * Todo lo que cambia entre usos es un parametro de getParameterInfo (capas, campos, distancias, salidas): nada de
 #   rutas, fechas ni nombres de capas escritos en el codigo. El `name` de cada parametro es la clave en `params`.
 # * Las salidas son parametros con direction="Output" (DEFeatureClass, DERasterDataset, DEFile...).
+# * Ficha: self.description (que hace, en una o dos frases), self.tags (palabras para encontrarla) y el
+#   displayName de cada parametro: es lo que AtlasGeo compara con la tarea para reutilizarla. El usuario puede
+#   mejorarlos; al corregir la tool se conservan sus textos. self.version es opcional.
 # * Mensajes con arcpy.AddMessage / AddWarning / AddError; un error se lanza con arcpy.ExecuteError o raise.
 # * Guardar: validate_script(server='arcgispro', script_id='<nombre>', script=<codigo>, save=true,
 #   test_parameters={...}). Una salida obligatoria sin valor en la prueba se escribe en memory.
@@ -17,6 +20,8 @@ class nombre_de_la_tool(object):
         self.label = "Nombre legible de la tool"
         self.group = "Tema"   # opcional: conjunto de herramientas AtlasGeo-AI > Tema (un solo nivel)
         self.description = "Que hace, con que entradas y que devuelve (lo lee AtlasGeo para decidir si la reutiliza)."
+        self.tags = ["palabra", "clave"]   # lo que la tool hace, sin nombres de capas ni lugares
+        self.version = "1.0"               # opcional
         self.canRunInBackground = False
 
     def getParameterInfo(self):

@@ -178,5 +178,5 @@ def test_job_de_la_webui_importa_notas_al_cerebro(cfg, monkeypatch):
 def test_ya_no_se_exige_obsidian_en_las_alertas():
     from atlasgeo_ai.views.webui.helpers import pending_alerts
 
-    keys = {a["key"] for a in pending_alerts({"system": {"git": "x"}, "obsidian": {}, "graphify": {"available": True}})}
+    keys = {a["key"] for a in pending_alerts({"system": {"git": "x"}, "obsidian": {}})}
     assert "obsidian" not in keys

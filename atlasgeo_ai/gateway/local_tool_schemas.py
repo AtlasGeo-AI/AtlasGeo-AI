@@ -14,7 +14,7 @@ from __future__ import annotations
 from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.tools import recipes
 
-ALLOWED_SERVERS = ("qgis", "arcgispro", "metashape", "rustgis", "spatialite", "postgis", "obsidian", "graphify", "executor")
+ALLOWED_SERVERS = ("qgis", "arcgispro", "metashape", "rustgis", "spatialite", "postgis", "obsidian", "executor")
 
 # ---------------------------------------------------------------------------
 # Schemas JSON de las herramientas locales
@@ -115,7 +115,22 @@ FIND_TOOL_SCHEMA = {
     "properties": {
         "query": {
             "type": "string",
-            "description": "La tarea en lenguaje natural (ej. 'calcular NDVI', 'recortar nube LiDAR', 'buffer').",
+            "description": ("La OPERACION en lenguaje natural y en terminos genericos: que se calcula y sobre que tipo "
+                            "de dato, sin nombres de tus capas, campos ni lugares y sin valores (distancias, EPSG, "
+                            "fechas: son parametros) (ej. 'ranking por un campo numerico', no 'ranking de los "
+                            "distritos por poblacion'; 'buffer', no 'buffer de 500 m'; 'calcular NDVI', 'recortar nube "
+                            "LiDAR')."),
+        },
+        "nativo": {
+            "type": "string",
+            "description": ("Opcional, EN INGLES: el algoritmo nativo que harias servir, como lo llama su programa "
+                            "(ej. 'dissolve', 'pairwise dissolve', 'zonal statistics', 'build dem'). Busca entre los "
+                            "nativos que ya usaste y devuelve en `nativos` como ejecutarlos sin volver a buscarlos."),
+        },
+        "programa": {
+            "type": "string",
+            "description": ("Opcional: solo lo de ese programa (qgis, arcgispro, rustgis, metashape, gee, workflows...). "
+                            "Si alli no existe pero si en otro, lo indica en `en_otro_programa`."),
         },
         "limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 5},
     },
@@ -220,12 +235,16 @@ LOG_EXECUTION_SCHEMA = {
         },
         "memory_note": {
             "type": "string",
-            "description": "Lección/contexto a recordar entre sesiones (se guarda en AtlasGeo AI/Memoria/).",
+            "description": "Lección a recordar entre sesiones (1-3 frases, sin código).",
         },
         "script_id": {
             "type": "string",
-            "description": "Script o tool que se ejecuto (p. ej. el script_id de gee_run_code: "
-                           "'KriptomGis/Analisis/ndvi'): el trabajo queda enlazado a su referencia en el cerebro.",
+            "description": "De qué trata la lección o el error: la tool, script, análisis o workflow (p. ej. "
+                           "'KriptomGis/Analisis/ndvi') y queda conectado a él en el cerebro.",
+        },
+        "server": {
+            "type": "string",
+            "description": "Programa del que trata (gee, qgis, arcgispro...) si no es de una tool o script concreto.",
         },
     },
     "required": ["task", "summary"],
@@ -309,7 +328,8 @@ MEMORY_SEARCH_SCHEMA = {
         "sources": {
             "type": "array",
             "items": {"type": "string", "enum": ["scripts", "logs", "memoria", "docs", "skills", "learning"]},
-            "description": "Subconjunto de fuentes donde buscar. Omite el campo para buscar en todas.",
+            "description": ("Subconjunto de fuentes donde buscar. Omitelo para buscar en todas menos 'logs' (los "
+                            "trabajos anteriores, que son historial): pidelos con ['logs'] solo si hace falta."),
         },
         "limit": {
             "type": "integer",
@@ -346,7 +366,8 @@ BRAIN_SEARCH_SCHEMA = {
             "type": "array",
             "items": {"type": "string", "enum": ["script", "tool", "skill", "lesson", "error", "doc", "job", "note",
                                                   "workflow", "folder", "concept"]},
-            "description": "Opcional: solo estos tipos de nodo (p. ej. ['script'] para scripts y tools reutilizables).",
+            "description": ("Opcional: solo estos tipos de nodo (p. ej. ['script'] para scripts y tools reutilizables). "
+                            "Sin el, todos menos 'job' (trabajos anteriores): pidelos con ['job'] solo si hace falta."),
         },
     },
     "required": ["query"],

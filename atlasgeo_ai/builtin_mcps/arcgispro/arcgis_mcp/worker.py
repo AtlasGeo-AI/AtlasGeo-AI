@@ -619,6 +619,52 @@ def curated_search_tools(arcpy_module: Any, params: dict) -> dict:
     return {"query": params.get("query"), "total": len(matches), "matches": matches[:50]}
 
 
+# Docstring de una herramienta de arcpy: "Tool_toolbox(params)\n\n  descripcion\n\n INPUTS:\n  param (Tipo):\n      texto"
+# (obligatorio entre parentesis, opcional entre llaves: "dissolve_field {Field}:"); el texto va mas indentado.
+_DOC_SECTION = re.compile(r"^\s*(INPUTS|OUTPUTS|DERIVED OUTPUTS)\s*:\s*$", re.I)
+_DOC_PARAM = re.compile(r"^(\s*)([A-Za-z]\w*)\s*(?:\(([^)]*)\)|\{([^}]*)\})\s*:\s*$")
+TOOL_DESCRIPTION_CHARS = 800
+PARAM_DESCRIPTION_CHARS = 300
+
+
+def parse_tool_doc(doc: str) -> dict[str, Any]:
+    """Firma, descripcion y parametros (nombre, tipo, si es entrada o salida y descripcion) del docstring de arcpy."""
+    lines = (doc or "").strip().splitlines()
+    usage = lines[0].strip() if lines else ""
+    description: list[str] = []
+    params: list[dict[str, Any]] = []
+    section = ""
+    indent = -1                                       # sangria de los parametros (la del primero)
+    for line in lines[1:]:
+        header = _DOC_SECTION.match(line)
+        if header:
+            section = "OUTPUT" if "OUTPUT" in header.group(1).upper() else "INPUT"
+            continue
+        param = _DOC_PARAM.match(line) if section else None
+        if param and indent in (-1, len(param.group(1))):
+            indent = len(param.group(1))
+            params.append({"name": param.group(2), "type": (param.group(3) or param.group(4) or "").strip(),
+                           "direction": section, "required": param.group(3) is not None, "description": ""})
+        elif section and params and line.strip():
+            params[-1]["description"] = f"{params[-1]['description']} {line.strip()}".strip()
+        elif not section and line.strip():
+            description.append(line.strip())
+    for p in params:
+        p["description"] = p["description"][:PARAM_DESCRIPTION_CHARS]
+    return {"usage": usage, "description": " ".join(description)[:TOOL_DESCRIPTION_CHARS], "parameters": params}
+
+
+def curated_tool_details(arcpy_module: Any, params: dict) -> dict:
+    """Que hace una herramienta de arcpy y sus parametros (de su propia documentacion), para llamarla bien con
+    run_arcpy_tool (equivalente a ``get_algorithm_details`` del MCP de QGIS)."""
+    toolbox = params.get("toolbox")
+    tool_name = params.get("tool_name")
+    fn = _resolve_tool(_resolve_toolbox(arcpy_module, toolbox), toolbox, tool_name)
+    details = parse_tool_doc(getattr(fn, "__doc__", "") or "")
+    return {"toolbox": toolbox, "tool_name": tool_name, "name": f"{toolbox}.{tool_name}", **details,
+            "run_with": f"run_arcpy_tool(toolbox='{toolbox}', tool_name='{tool_name}', params={{...}})"}
+
+
 def _layer_sources(project: Any) -> dict[str, str]:
     """{mapa/capa: dataSource} de las capas/tablas del proyecto (para detectar si el reemplazo cambio algo)."""
     sources: dict[str, str] = {}
@@ -968,6 +1014,7 @@ _ACTIONS: dict[str, Callable[[Any, dict], Any]] = {
     "curated:add_layers_to_project": curated_add_layers_to_project,
     "curated:resolve_datasets": curated_resolve_datasets,
     "curated:search_tools": curated_search_tools,
+    "curated:tool_details": curated_tool_details,
     "curated:repair_data_sources": curated_repair_data_sources,
     "curated:define_raster_projection": curated_define_raster_projection,
     "curated:georeference_raster": curated_georeference_raster,

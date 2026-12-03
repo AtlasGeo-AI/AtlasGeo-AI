@@ -165,3 +165,14 @@ def test_require_de_un_modulo_propio_y_encadenado(node_home):
 def test_gee_ya_no_existe_en_javascript(node_home):
     out = gee_runner.run_js("gee.collection('X', {});", access_token="tok", project="p", timeout=60)
     assert "gee is not defined" in out["error"]
+
+
+def test_un_print_que_google_no_evalua_queda_en_eval_errors(node_home):
+    """El script sigue corriendo (como en el Code Editor), pero el error se informa aparte: con el, no se sube."""
+    def run(code):
+        return gee_runner.run_js(code, access_token="tok", project="p", timeout=60)
+
+    mal = run("print('n', {evaluate: function (cb) { cb(null, \"No band named 'swir1'\"); }});")
+    assert not mal.get("error") and mal["eval_errors"] == ["No band named 'swir1'"]
+    bien = run("print('n', {evaluate: function (cb) { cb(13, null); }});")
+    assert "eval_errors" not in bien and "13" in bien["stdout"].splitlines()

@@ -23,7 +23,6 @@ from atlasgeo_ai.views.webui.views import (  # noqa: F401
     documents,
     files,
     gee,
-    graphify,
     lidar,
     skills,
     supabase,
@@ -34,4 +33,4 @@ from atlasgeo_ai.views.webui.views import (  # noqa: F401
 )
 
 __all__ = ["registry", "biblioteca", "dashboard", "skills", "databases", "files",
-           "workspaces", "graphify", "system", "tools", "workflow", "lidar", "brain", "documents", "gee", "supabase", "config"]
+           "workspaces", "system", "tools", "workflow", "lidar", "brain", "documents", "gee", "supabase", "config"]

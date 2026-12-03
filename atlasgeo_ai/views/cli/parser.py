@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (deps|extras|graphify|obsidian|spatialite|postgis|qgis|arcgis|rustgis|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (deps|extras|obsidian|spatialite|postgis|qgis|arcgis|rustgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
     inst.add_argument("--no-obsidian", action="store_true",
@@ -57,7 +57,6 @@ def build_parser() -> argparse.ArgumentParser:
     inst_sub = inst.add_subparsers(dest="action", required=False)
     for _name, _help in (
         ("deps", "Instala las dependencias del repo (uv sync / pip install -e .)"),
-        ("graphify", "Instala graphify (binario + skill en clientes LLM)"),
         ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
         ("spatialite", "Instala/activa mod_spatialite (SpatiaLite) para SQLite"),
         ("postgis", "Activa PostGIS en un PostgreSQL local (pide credenciales)"),
@@ -88,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Asistente de instalación: revisa tu equipo, eliges componentes y datos opcionales (Enter omite)",
     )
     init.add_argument("--default", action="store_true", dest="default_flag",
-                      help="Sin preguntas: perfil, cerebros, clientes LLM detectados, graphify y "
+                      help="Sin preguntas: perfil, cerebros, clientes LLM detectados y "
                            "spatialite; lo demás queda pendiente con su comando")
 
     setup = sub.add_parser("setup", help="Gestiona clientes LLM: list | --auto escribe | --remove quita | muestra JSON")
@@ -368,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Dato de prueba de un parametro (repetible), p. ej. --test capa=C:/datos/distritos.gpkg")
     tl_imp.add_argument("--overwrite", action="store_true", help="Reemplaza una tool con ese nombre (se archiva)")
     tl_imp.add_argument("--yes", action="store_true", help="No pedir confirmacion")
+    tl_nat = tl_sub.add_parser("nativos", help="Algoritmos nativos de cada programa que usas: los que funcionaron varias "
+                                               "veces estan en el cerebro, listos para ejecutar sin buscarlos")
+    tl_nat.add_argument("--server", default=None, help="Solo los de un programa (p. ej. qgis)")
+    tl_nat.add_argument("--quitar", default=None, metavar="ID",
+                        help="Quita uno de la lista y del cerebro (p. ej. native:dissolve; requiere --server)")
 
     wf = sub.add_parser("workflow", help="Workflows: recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI y "
                                          "recetas de AtlasGeo)")
@@ -483,23 +487,15 @@ def build_parser() -> argparse.ArgumentParser:
     prj_rm = prj_sub.add_parser("rm", help="Quita un proyecto del registro maestro")
     prj_rm.add_argument("name")
 
-    gf = sub.add_parser(
-        "graphify",
-        help="Gestiona el frontend de conocimiento graphify: install/uninstall/list/update",
-    )
-    gf_sub = gf.add_subparsers(dest="action", required=True)
-    gf_inst = gf_sub.add_parser("install", help="Instala el skill de graphify en clientes LLM")
-    gf_inst.add_argument("platforms", nargs="*", help="claude, antigravity, opencode, kimi, ... (default: todos)")
-    gf_rm = gf_sub.add_parser("rm", help="Desinstala el skill de graphify de clientes LLM")
-    gf_rm.add_argument("platforms", nargs="*", help="claude, antigravity, opencode, kimi, ...")
-    gf_sub.add_parser("list", help="Lista plataformas con graphify instalado")
-    gf_sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
-
     br = sub.add_parser("brains", help="Gestiona los dos cerebros: base (dev) y aprendizaje (usuario)")
     br_sub = br.add_subparsers(dest="action", required=True)
     br_sub.add_parser("status", help="Estado de ambos cerebros")
-    br_sub.add_parser("list", help="Lista los scripts guardados en el cerebro de escritura")
+    br_sub.add_parser("list", help="Lista las tools, scripts, analisis y workflows que el cerebro conoce")
     br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
+    br_sub.add_parser("sync", help="Pone el cerebro al dia con las tools, scripts y workflows del equipo")
+    br_re = br_sub.add_parser("reindex", help="Migra el cerebro viejo a referencias (sin --aplicar solo informa)")
+    br_re.add_argument("--aplicar", action="store_true",
+                       help="Quita los nodos viejos y las copias de codigo de brain_learning/scripts")
     br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")
     br_io.add_argument("ruta", help="Carpeta con las notas .md")
     br_io.add_argument("--capa", choices=["learning", "base"], default="learning",
@@ -512,9 +508,6 @@ def build_parser() -> argparse.ArgumentParser:
     ui = sub.add_parser("ui", help="Abre el panel FastAPI de administración (dashboard + consola en vivo)")
     ui.add_argument("--port", type=_port, default=8787)
 
-    upd = sub.add_parser("update", help="Actualiza el grafo de conocimiento (graphify update .)")
-    upd.add_argument("path", nargs="?", default=".", help="Carpeta a indexar (default: repo raíz)")
-
     mem = sub.add_parser("memory", help="Busca y guarda notas en el cerebro de AtlasGeo AI")
     mem_sub = mem.add_subparsers(dest="action", required=True)
     mem_search = mem_sub.add_parser("search", help="Busca en la memoria (scripts/logs/memoria/docs/skills/learning)")
@@ -522,11 +515,13 @@ def build_parser() -> argparse.ArgumentParser:
     mem_search.add_argument("--sources", default=None,
                             help="Fuentes separadas por coma: scripts,logs,memoria,docs,skills,learning (default: todas)")
     mem_search.add_argument("--limit", type=_positive_int, default=10, help="Número máximo de resultados (default 10)")
-    mem_save = mem_sub.add_parser("save", help="Guarda una nota libre en AtlasGeo AI/Memoria/ del vault activo")
+    mem_save = mem_sub.add_parser("save", help="Guarda una leccion en el cerebro de aprendizaje")
     mem_save.add_argument("nota", help="Texto de la nota")
     mem_save.add_argument("--topic", default=None,
                           help="Tema/título de la nota (default: primeras palabras de la nota)")
     mem_save.add_argument("--tags", default=None, help="Tags separados por coma")
+    mem_save.add_argument("--sobre", default=None,
+                          help="Tool, script, analisis, workflow o programa (gee, qgis...) del que trata: queda conectada a el")
 
     sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
 

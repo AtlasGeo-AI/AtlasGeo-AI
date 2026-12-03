@@ -10,6 +10,9 @@ Reglas:
 - Devuelve {"layers": [{"name", "geojson"}], "tables": [...], "messages": [...]} (RustGIS anade las capas al
   mapa) o un texto. Solo biblioteca estandar de Python: las coordenadas estan en grados; para medir distancias o
   areas usa una formula geodesica o proyecta a UTM.
+- Ficha: `description` (que hace, en una o dos frases), `tags` (palabras para encontrarla) y la description de
+  cada parametro: es lo que AtlasGeo compara con la tarea para reutilizarla. El usuario puede mejorarlos; al
+  corregir la tool se conservan sus textos. `version` es opcional.
 - Nada escrito a mano dentro (rutas, nombres de capa, umbrales): todo lo variable es un parametro.
 - Todas las tools van en Plugins > AtlasGeo-AI: la caja de plugins de RustGIS no admite grupos.
 """
@@ -18,6 +21,8 @@ Reglas:
 class nombre_de_la_tool:
     label = "Nombre visible de la tool"
     description = "Que hace la tool en una frase."
+    tags = ["palabra", "clave"]   # lo que la tool hace, sin nombres de capas ni lugares
+    version = "1.0"               # opcional
     parameters = [
         {"name": "capa", "kind": "vectorLayer", "label": "Capa de entrada", "description": "Capa a resumir"},
         {"name": "campo", "kind": "field", "label": "Campo", "description": "Campo por el que se agrupa"},

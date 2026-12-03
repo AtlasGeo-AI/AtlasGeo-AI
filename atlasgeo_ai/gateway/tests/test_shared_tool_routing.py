@@ -45,13 +45,15 @@ def test_resolve_usa_el_servidor_elegido():
 def test_error_anidado_en_la_respuesta_cuenta_como_fallo():
     import json
 
-    from atlasgeo_ai.gateway.local_tools import _tool_failure
+    from atlasgeo_ai.gateway.tool_results import failure
 
     def res(payload):
         return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload)}]}
 
     anidado = {"status": "ok", "result": {"status": "error", "layers": [], "errors": [{"item": "a", "error": "000732"}]}}
-    assert "000732" in _tool_failure(res(anidado))
-    assert "000732" in _tool_failure(res({"gpkg": "x.gpkg", "layers": [], "errors": [{"error": "000732"}]}))
-    assert _tool_failure(res({"gpkg": "x.gpkg", "layers": ["a"], "errors": [{"error": "b"}]})) is None
-    assert _tool_failure(res({"status": "ok", "result": {"layers": [1]}})) is None
+    assert "000732" in failure(res(anidado))
+    assert "000732" in failure(res({"gpkg": "x.gpkg", "layers": [], "errors": [{"error": "000732"}]}))
+    assert failure(res({"gpkg": "x.gpkg", "layers": ["a"], "errors": [{"error": "b"}]})) is None
+    assert failure(res({"status": "ok", "result": {"layers": [1]}})) is None
+    arcgis = {"status": "error", "error_type": "PathAccessError", "message": "Ruta fuera de las raices permitidas"}
+    assert "raices permitidas" in failure(res(arcgis))           # sin isError: tampoco cuenta como uso de la tool

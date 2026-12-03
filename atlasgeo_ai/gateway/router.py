@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import time
@@ -22,12 +23,14 @@ from mcp.types import Tool
 from atlasgeo_ai.core.metrics import MetricsCollector
 from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.gateway import settings
+from atlasgeo_ai.gateway import settings, tool_results
 from atlasgeo_ai.gateway import workspace_gate, write_guard
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
+from atlasgeo_ai.tools import native_registry, tool_registry
 
 
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
+NATIVE_DETAILS_TIMEOUT_S = 30.0   # tope para pedir el detalle de un algoritmo nativo (en segundo plano)
 
 
 def _pick_export_layers_to_gpkg(arguments: dict[str, Any]) -> str | None:
@@ -98,7 +101,6 @@ _FRIENDLY = {
     "odm": "el servicio de fotogrametría ODM/WebODM",
     "metashape": "Agisoft Metashape",
     "envi": "ENVI/IDL",
-    "graphify": "el grafo de conocimiento",
     "executor": "el ejecutor de scripts",
 }
 
@@ -214,6 +216,7 @@ class Router:
         self._ready = asyncio.Event()
         self._ready.set()
         self._on_change: list[Any] = []   # callbacks sin args: el catalogo cambio (list_changed)
+        self._background: set[asyncio.Task] = set()   # ayudas del cerebro que no hacen esperar la respuesta
 
     # ------------------------------------------------------------- Registro
 
@@ -446,7 +449,44 @@ class Router:
         self.circuit.record_success(client.name)
         failed = bool(getattr(result, "isError", False))
         await self._publish_call(client.name, name, started, success=not failed, call_id=call_id)
+        if name in tool_registry.RUN_ARGS:
+            # failure() tambien lee el error que algunos backends (ArcGIS Pro) dejan en el JSON sin marcar isError.
+            failure = tool_results.failure(result)
+            with contextlib.suppress(Exception):     # uso y linaje son ayudas del cerebro: nunca cambian la respuesta
+                await asyncio.to_thread(tool_registry.record_use, name, arguments, error=failure,
+                                        duration_s=time.monotonic() - started)
+        await self._remember_native(client, name, arguments, result, time.monotonic() - started)
         return result
+
+    async def _remember_native(self, client: BackendClient, name: str, arguments: dict[str, Any] | None,
+                               result: Any, duration_s: float) -> None:
+        """Algoritmos nativos que se usan de verdad: el detalle que trajo su busqueda y cada corrida (los que funcionan
+        suben al cerebro y, si nadie los describio, se pide su detalle en segundo plano). Ayuda del cerebro: nunca
+        cambia ni demora la respuesta."""
+        if name not in native_registry.CALLS and name not in native_registry.DETAILS:
+            return
+        with contextlib.suppress(Exception):
+            if name in native_registry.DETAILS:
+                await asyncio.to_thread(native_registry.record_details, client.name, name, arguments,
+                                        tool_results.payload(result))
+                return
+            failure = tool_results.failure(result)
+            await asyncio.to_thread(native_registry.record_call, client.name, name, arguments, error=failure,
+                                    duration_s=duration_s)
+            request = None if failure else await asyncio.to_thread(native_registry.details_request, client.name,
+                                                                   name, arguments)
+            if request is not None:
+                task = asyncio.create_task(self._describe_native(client, *request))
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
+
+    @staticmethod
+    async def _describe_native(client: BackendClient, tool: str, arguments: dict[str, Any]) -> None:
+        """Pide al programa el detalle de un algoritmo nativo recien subido al cerebro y completa su ficha."""
+        with contextlib.suppress(Exception):
+            result = await asyncio.wait_for(client.call_tool(tool, arguments), NATIVE_DETAILS_TIMEOUT_S)
+            await asyncio.to_thread(native_registry.record_details, client.name, tool, arguments,
+                                    tool_results.payload(result))
 
     def _description(self, server: str) -> str:
         client = self._clients.get(server)

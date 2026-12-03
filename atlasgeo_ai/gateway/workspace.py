@@ -46,7 +46,7 @@ CATEGORIES: dict[str, set[str]] = {
 }
 
 EXCLUDED_DIRS = {".git", ".venv", "node_modules", "__pycache__",
-                 ".atlasgeo", "workspace_index", "graphify-out"}
+                 ".atlasgeo", "workspace_index"}
 
 CATEGORY_ORDER = [
     "bases_datos_espaciales",

@@ -8,9 +8,9 @@
 #   - list_generated_scripts: lista los scripts persistidos por servidor.
 #   Fase 3 (Memoria en Obsidian):
 #   - ensure_vault_structure: crea la estructura AtlasGeo AI/{Logs,Scripts,Memoria,Docs}.
-#   - log_execution: registra el resumen de una tarea (lineage) + nota de memoria.
+#   - log_execution: linaje de una tarea al registro + su leccion o error al cerebro.
 #   - ingest_document: convierte un archivo a markdown y lo parte en notas pequeñas.
-#   - read_memory: devuelve memoria/lecciones y ejecuciones recientes del vault.
+#   - read_memory: devuelve las lecciones, errores y scripts recientes del cerebro (los trabajos no).
 #   validate_script con save=True también crea la ficha del script en el vault.
 # INPUTS: {"router": "Router", "sandbox": "Sandbox", "vault": "VaultManager", "logger": "Logger"}
 # OUTPUTS: {"list[(Tool, handler)]": "tools locales para router.register_local"}
@@ -30,9 +30,11 @@ from typing import Any
 
 from mcp.types import Tool
 
+from atlasgeo_ai.brain import references
 from atlasgeo_ai.gateway.config import SCRIPTS_PATH
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
+from atlasgeo_ai.gateway import tool_results
 from atlasgeo_ai.gateway import lazy_catalog
 from atlasgeo_ai.gateway import global_guard, postgis
 from atlasgeo_ai.gateway import spatial
@@ -40,7 +42,6 @@ from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.gateway import workspace_gate
 from atlasgeo_ai.gateway.vault import VaultManager
 from atlasgeo_ai.tools.script_registry import style_only_reason
-from atlasgeo_ai.tools.knowledge import register_validated
 
 from atlasgeo_ai.tools import internal_call, workflow_args
 from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
@@ -135,30 +136,7 @@ def _internal_reason(code: str, text: str) -> str:
     return internal_call.sign(code, text)
 
 
-def _result_is_error(res: Any) -> bool:
-    """``router.call_tool`` devuelve un CallToolResult o un dict (backend caido,
-    check-first, herramienta desconocida). Ambas formas se leen igual; None = error."""
-    if res is None:
-        return True
-    if isinstance(res, dict):
-        return bool(res.get("isError"))
-    return bool(getattr(res, "isError", False))
 
-
-def _result_text(res: Any) -> str:
-    """Texto concatenado del contenido de un CallToolResult o de un dict equivalente."""
-    if res is None:
-        return ""
-    content = res.get("content") if isinstance(res, dict) else getattr(res, "content", None)
-    parts: list[str] = []
-    for c in content or []:
-        if isinstance(c, dict):
-            kind, text = c.get("type", ""), c.get("text", "")
-        else:
-            kind, text = getattr(c, "type", ""), getattr(c, "text", "")
-        if kind == "text" and text:
-            parts.append(str(text))
-    return "\n".join(parts)
 
 
 async def _jbegin(orch, job, name: str):
@@ -189,10 +167,9 @@ def _persist_script(
     server: str,
     result,
     logger: Any,
-    vault: VaultManager | None = None,
-    similar: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Guarda el script validado, sus salidas y la ficha en el vault."""
+    """Guarda el script validado y sus salidas en generated_scripts/<server>/ y deja su referencia en el cerebro (el
+    codigo no se copia: vive en su archivo)."""
     dest_dir = Path(SCRIPTS_PATH) / server
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{script_id}.py"
@@ -219,53 +196,12 @@ def _persist_script(
     with contextlib.suppress(Exception):
         script_registry.record_created(script_id, server, replaced=previous is not None)
     logger.info(f"[sandbox] script '{script_id}' persistido en {dest}")
-
-    contract = parse_contract_header(code)
-    description = contract.get("DESCRIPTION") or f"Script '{script_id}' validado en el sandbox ({server})."
-
-    # El script validado se registra SIEMPRE en el cerebro de APRENDIZAJE
-    # (~/.atlasgeo/brain_learning/scripts/), tambien en modo desarrollo: el BASE solo guarda skills y documentos.
     try:
-        saved["learning"] = register_validated(
-            script_id,
-            dest,
-            metadata={
-                "server": server,
-                "descripcion": description,
-                "inputs": contract.get("INPUTS", ""),
-                "outputs": contract.get("OUTPUTS", ""),
-                "dependencias": contract.get("DEPENDENCIES", ""),
-                "epsg_target": contract.get("EPSG_TARGET", ""),
-            },
-        )
+        saved["brain"] = script_registry.remember(dest, server)
     except Exception as exc:  # noqa: BLE001 - el script ya quedo en disco; se avisa, no se oculta
         logger.warning(f"[sandbox] no se pudo registrar '{script_id}' en el cerebro: {exc}")
-        saved["learning_error"] = str(exc)
-
-    if vault is not None:
-        with contextlib.suppress(Exception):
-            saved["ficha"] = vault.log_script(
-                script_id=script_id,
-                server=server,
-                script_path=str(dest),
-                description=description,
-                dependencies=[contract["DEPENDENCIES"]] if contract.get("DEPENDENCIES") else [],
-                code=code,
-                inputs=contract.get("INPUTS", ""),
-                outputs=contract.get("OUTPUTS", ""),
-                similar=similar,
-            )
-
-    # Regla 4.2: el script nuevo debe quedar en el grafo (sin bloquear la respuesta).
-    with contextlib.suppress(Exception):
-        from atlasgeo_ai.tools.graphify_mgr import schedule_update
-
-        saved["graphify"] = schedule_update(logger)
-
+        saved["brain_error"] = str(exc)
     return saved
-
-
-ATLASGEO_TOOL_MATCHES = 3          # tools propias que find_tool_for_task antepone al catalogo
 
 
 @dataclass(frozen=True)
@@ -281,13 +217,15 @@ class ToolboxServer:
     template_tool: str
     run_code_tool: str | None
     code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
+    description_hint: str = "atributo `description` de la clase"   # donde declara la tool que hace
 
 
 TOOLBOX_SERVERS = {
     "qgis": ToolboxServer("QGIS", "QgsProcessingAlgorithm", "una clase QgsProcessingAlgorithm", "save_atlasgeo_tool",
-                          "atlasgeo_tool_template", "run_qgis_code"),
+                          "atlasgeo_tool_template", "run_qgis_code", description_hint="`shortHelpString()` de la tool"),
     "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
-                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code"),
+                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code",
+                               description_hint="`self.description` en `__init__`"),
     "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
                                "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
                                "run_metashape_code", code_takes_reason=False),
@@ -305,18 +243,18 @@ def _not_a_tool(spec: ToolboxServer) -> str:
 
 def _code_failed(res: Any) -> bool:
     """Error del router o del servidor (algunos responden {status: error|rejected} sin marcar isError)."""
-    if _result_is_error(res):
+    if tool_results.is_error(res):
         return True
     with contextlib.suppress(json.JSONDecodeError, TypeError):
-        return json.loads(_result_text(res) or "{}").get("status") in ("error", "rejected")
+        return json.loads(tool_results.text(res) or "{}").get("status") in ("error", "rejected")
     return False
 
 
 async def _save_toolbox_tool(router, vault, server: str, script: str, script_id: str, args: dict[str, Any], orch,
                              job) -> dict[str, Any]:
-    """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su ficha en el
+    """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su referencia en el
     cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en la caja."""
-    from atlasgeo_ai.tools import script_registry, tool_parameters
+    from atlasgeo_ai.tools import script_registry, tool_parameters, tool_registry
 
     spec = TOOLBOX_SERVERS[server]
     nonstandard = tool_parameters.standard_problem(script, script_id, server)
@@ -331,23 +269,20 @@ async def _save_toolbox_tool(router, vault, server: str, script: str, script_id:
         "reason": _internal_reason(script, "validate_script guarda una tool de la caja AtlasGeo-AI"),
     })
     try:
-        report = json.loads(_result_text(res) or "{}")
+        report = json.loads(tool_results.text(res) or "{}")
     except json.JSONDecodeError:
-        report = {"saved": False, "error": _result_text(res)}
-    saved = bool(report.get("saved")) and not _result_is_error(res)
+        report = {"saved": False, "error": tool_results.text(res)}
+    saved = bool(report.get("saved")) and not tool_results.is_error(res)
     await _jend(orch, job, st, "success" if saved else "error", report.get("tool_id") or str(report.get("error", ""))[:200])
     if saved:
         card = report.get("card") or {}
         with contextlib.suppress(Exception):
             script_registry.record_created(card.get("name", script_id), server, replaced="replaced_version" in report)
-        if vault is not None:
-            with contextlib.suppress(Exception):
-                report["brain"] = vault.log_script(
-                    script_id=card.get("name", script_id), server=server, script_path=report.get("path", ""),
-                    description=card.get("description", ""), tool_id=card.get("tool_id", ""),
-                    inputs=", ".join(p["name"] for p in card.get("parameters", [])),
-                    outputs=", ".join(o["name"] for o in card.get("outputs", [])),
-                )
+        with contextlib.suppress(Exception):
+            report["brain"] = tool_registry.remember(card.get("name", script_id), server)
+        notice = references.description_notice(card.get("description", ""), spec.description_hint)
+        if notice:
+            report["aviso_descripcion"] = notice
         report["feedback"] = f"Tool guardada: reutilizala con {card.get('run_with', '')}"
     else:
         report["feedback"] = ("PILAR 1 (autocorreccion): corrige la tool segun el error (o completa test_parameters) y "
@@ -404,7 +339,7 @@ async def _handle_validate_script(
             code_args["reason"] = _internal_reason(script, f"validate_script ejecuta el script en {spec.label}")
         code_result = await router.call_tool(spec.run_code_tool, code_args)
         is_error = _code_failed(code_result)
-        text = _result_text(code_result)
+        text = tool_results.text(code_result)
         await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
         payload: dict[str, Any] = {
             "success": not is_error,
@@ -453,10 +388,11 @@ async def _handle_validate_script(
                     "Ya existen scripts parecidos: la próxima vez reutilízalos con "
                     "run_generated_script(script_id) en vez de reescribir."
                 )
-        payload["saved"] = _persist_script(
-            script, script_id, server, result, sandbox.logger, vault=vault,
-            similar=[s["script_id"] for s in payload.get("similar_existing", [])],
-        )
+        payload["saved"] = _persist_script(script, script_id, server, result, sandbox.logger)
+        notice = references.description_notice(parse_contract_header(script).get("DESCRIPTION", ""),
+                                               "linea `# DESCRIPTION:` de la cabecera")
+        if notice:
+            payload["aviso_descripcion"] = notice
         await _jend(orch, job, st, "success", payload["saved"]["path"])
 
     if vault is not None:
@@ -472,6 +408,7 @@ async def _handle_validate_script(
                 params={"server": server, "timeout": timeout, "save": save},
                 duration_seconds=getattr(result, "duration", None),
                 tags=["validacion", server],
+                script_id=script_id, server=server,
             )
 
     if not keep_sandbox and result.workdir:
@@ -486,25 +423,23 @@ async def _handle_validate_script(
     }
 
 
-def _atlasgeo_tool_matches(query: str) -> list[dict[str, Any]]:
-    """Tools propias del toolbox AtlasGeo-AI que encajan con la tarea: van ANTES que el catalogo (ya resuelven un
-    proceso concreto del usuario y se ejecutan con la herramienta nativa de su programa)."""
-    from atlasgeo_ai.tools import tool_registry
-
-    matches = []
-    for _, card in tool_registry.search(query)[:ATLASGEO_TOOL_MATCHES]:
-        info = tool_registry.summary(card)
-        matches.append({"task": info["description"] or info["display_name"], "domain": "toolbox AtlasGeo-AI",
-                        "mcp": info["server"], "tool": info["run_tool"],
-                        "status": "available", "atlasgeo_tool": info,
-                        "hint": f"Tool propia del toolbox AtlasGeo-AI: {info['run_with']}"})
-    return matches
-
-
-GEE_REUSE_NOTE = ("Ya existe este analisis de Earth Engine: ejecutalo tal cual con gee_run_code(script_id=<script_id>, "
-                  "params={...}, region=...) cambiando solo fechas, nubes, resolucion o area. No escribas otro.")
-GEE_TOOLS_NOTE = ("No hay un analisis guardado para esto. Si lo escribes en Earth Engine (JavaScript), importa estas "
-                  "tools con su `importar` en vez de reescribir mascara, busqueda o mosaico.")
+BRAIN_REUSE_NOTE = ("Ya existe en el cerebro: ejecutalo de frente con `ejecutar`, pasando solo sus `entradas` (rutas, "
+                    "fechas, area, umbrales...). No busques en el catalogo ni escribas otro.")
+NOT_IN_BRAIN_NOTE = ("No existe en el cerebro. Busca con la herramienta nativa de su programa (matches); si tampoco hay, "
+                     "escribelo y, si se va a repetir, guardalo con validate_script(save=true): quedara en el cerebro.")
+SIMILAR_NOTE = ("Parecidas, no exactas: usa una solo si de verdad hace lo que pide la tarea (revisa `que_hace`); su "
+                "ficha completa con leer_nota_cerebro.")
+OTHER_PROGRAM_NOTE = ("No existe en {programa}, pero si en otro programa: usala alli o tomala como base para escribir la "
+                      "de {programa} (no la escribas desde cero).")
+NO_MATCH_NOTE = ("Nada en el cerebro ni en el catalogo se parece lo suficiente: busca con la herramienta nativa del "
+                 "programa (search_geoprocessing_tools, search_arcpy_tools...); si no existe, escribelo y validalo con "
+                 "validate_script(save=true).")
+NATIVE_NOTE = ("Algoritmos nativos que ya usaste: si uno hace la tarea, ejecutalo con `ejecutar` sin buscarlo en su "
+               "programa.")
+NATIVE_TOOL_NOTE = ("Lo usas seguido: si siempre es con los mismos parametros, ofrece al usuario guardarlo como tool de "
+                    "su caja AtlasGeo-AI.")
+GEE_TOOLS_NOTE = ("Si lo escribes en Earth Engine (JavaScript), importa estas tools con su `importar` en vez de "
+                  "reescribir mascara, busqueda o mosaico.")
 _GEE_HINTS = ("gee earth engine sentinel landsat modis viirs satelite satelital ndvi ndwi mndwi nbr dnbr ndmi evi savi "
               "ndbi ndsi")
 
@@ -518,27 +453,84 @@ def _is_gee_task(query: str) -> bool:
     return any(t.startswith(h) for t in search_tokens(query) for h in hints)
 
 
-def _gee_reuse(query: str) -> dict[str, Any]:
-    """Analisis de GEE que ya resuelve la tarea, o las tools disponibles (referencias del cerebro). Nunca rompe."""
+def _brain_candidates(query: str, programa: str | None) -> dict[str, Any]:
+    """Lo del cerebro para la tarea (reutilizar y parecidas; si se pidio un programa y no esta en el, la de otro
+    programa que la resuelve). Nunca rompe: sin cerebro, find_tool_for_task sigue con el catalogo."""
+    try:
+        found = references.candidates(query, server=programa)
+        if programa and found["reutilizar"] is None:
+            elsewhere = references.lookup(query)
+            if elsewhere is not None and elsewhere["server"] != programa:
+                found["en_otro_programa"] = elsewhere
+        return found
+    except Exception:  # noqa: BLE001 - el cerebro es una ayuda
+        return {"reutilizar": None, "parecidas": []}
+
+
+# Catalogo nativo (tareas genericas: buffer, reproyectar...): basta la mitad de las palabras (y dos, como en el
+# cerebro, si la tarea tiene mas de una), y solo lo que queda cerca de la mejor, para que no entren tools ajenas.
+CATALOG_MIN_COVERAGE = 0.5
+CATALOG_MARGIN = 0.25
+
+
+def _catalog_matches(query: str, programa: str | None, limit: int) -> list[dict[str, Any]]:
+    """Tareas del catalogo que se parecen a la consulta (cubren CATALOG_MIN_COVERAGE de las palabras que la definen,
+    al menos MIN_MATCHED, y quedan a menos de CATALOG_MARGIN de la mejor), cada una con su `relacion`."""
+    from atlasgeo_ai.tools.capabilities import entry_text, find_tool_for_task
+
+    wanted = references.wanted_tokens(query)
+    if not wanted:
+        return []
+    need = min(references.MIN_MATCHED, len(wanted))
+    shares: dict[int, float] = {}
+
+    def accept(entry: dict[str, Any]) -> bool:
+        if programa and entry.get("mcp") != programa:
+            return False
+        share, matched = references.coverage(wanted, entry_text(entry))
+        shares[id(entry)] = share
+        return share >= CATALOG_MIN_COVERAGE and matched >= need
+
+    matches = find_tool_for_task(query, limit=limit, accept=accept)
+    best = max((shares[id(m)] for m in matches), default=0.0)
+    return [{**m, "relacion": f"{round(shares[id(m)] * 100)}%"} for m in matches
+            if shares[id(m)] >= best - CATALOG_MARGIN]
+
+
+def _brain_natives(term: str, programa: str | None) -> list[dict[str, Any]]:
+    """Nativos del cerebro que encajan con el termino (en ingles); los que se usan seguido llevan la sugerencia de
+    guardarlos como tool. Nunca rompe."""
+    try:
+        found = references.natives(term, server=programa)
+    except Exception:  # noqa: BLE001 - el cerebro es una ayuda
+        return []
+    return [{**item, "sugerencia": NATIVE_TOOL_NOTE} if item.pop("frecuente") else item for item in found]
+
+
+def _gee_import_tools(query: str) -> list[dict[str, Any]]:
     try:
         from atlasgeo_ai.tools import gee_brain
 
-        return gee_brain.lookup(query)
-    except Exception:  # noqa: BLE001 - el cerebro es una ayuda: sin el, find_tool_for_task sigue con el catalogo
-        return {}
+        return gee_brain.import_tools(query)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]:
     from atlasgeo_ai.gateway import lazy_catalog
-    from atlasgeo_ai.tools.capabilities import find_tool_for_task
 
     query = args["query"]
-    gee = _gee_reuse(query)
-    if gee.get("analisis"):
-        # Ya existe un analisis que resuelve la tarea: respuesta directa, sin catalogo ni esquemas que lo tapen.
-        payload = {"query": query, "reutilizar": {**gee["analisis"], "accion": GEE_REUSE_NOTE}}
+    programa = (args.get("programa") or "").strip().lower() or None
+    found = _brain_candidates(query, programa)
+    similar = {"accion": SIMILAR_NOTE, "items": found["parecidas"]} if found["parecidas"] else None
+    if found["reutilizar"] is not None:
+        # Paso 1, el cerebro: ya existe lo que resuelve la tarea; sin catalogo ni esquemas que lo tapen.
+        payload = {"query": query, "reutilizar": {**found["reutilizar"], "accion": BRAIN_REUSE_NOTE}}
+        if similar:
+            payload["parecidas"] = similar
         return {"isError": False, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
-    matches = _atlasgeo_tool_matches(query) + find_tool_for_task(query, limit=int(args.get("limit", 5)))
+    # Paso 2, la busqueda nativa de cada programa (catalogo); paso 3, escribirlo.
+    matches = _catalog_matches(query, programa, int(args.get("limit", 5)))
     if router is not None:
         # El catalogo estatico dice que tool RESUELVE la tarea; aqui se comprueba que su servidor este CARGADO ahora
         # (antes se anunciaban como available tools de servidores que no arrancaron, y el LLM las buscaba en vano).
@@ -555,29 +547,28 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
                     (m.get("hint") or "").strip()
                     + " | NO CARGADA: su servidor no esta activo en el gateway ahora; no la llames (atlas_servers dice cuales lo estan)."
                 ).strip(" |")
-    if router is not None and lazy_catalog.is_lazy():
-        # En modo lazy el LLM no ve el schema de la tool: se adjunta aqui para que no invente argumentos. Una sola vez
-        # por tool (run_processing llegaba a repetirse 4 veces en la misma respuesta).
-        # Solo la primera tool disponible lleva su schema completo; las demas, como pedirlo si de verdad se usan
-        # (antes cada coincidencia traia el suyo: ~10 KB de esquemas que el LLM casi nunca necesitaba).
-        schemas = getattr(router, "_schemas", {})
-        described = False
+        # Sin esquemas en la respuesta: el LLM pide el de la tool que vaya a usar.
         for m in matches:
-            tool = schemas.get(m.get("tool") or "")
-            if tool is None or m.get("status") != "available":
-                continue
-            m["call"] = "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
-            if described:
+            if m.get("status") == "available" and lazy_catalog.is_lazy():
+                m["call"] = "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
                 m["schema"] = f"atlas_describe(name='{m['tool']}') si la vas a usar"
-            else:
-                described = True
-                m["schema"] = {"description": tool.description or "", "inputSchema": tool.inputSchema}
-    payload: dict[str, Any] = {"query": query, "matches": matches}
-    if gee.get("tools") and (matches and matches[0].get("mcp") == "gee" or _is_gee_task(query)):
-        # No hay un analisis para esto: lo que se escriba debe importar estas tools (ruta exacta), no reescribirlas.
-        payload["tools_gee"] = {"accion": GEE_TOOLS_NOTE, "tools": gee["tools"]}
+    payload: dict[str, Any] = {"query": query, "cerebro": NOT_IN_BRAIN_NOTE}
+    native = _brain_natives(args["nativo"], programa) if (args.get("nativo") or "").strip() else []
+    if native:
+        payload["nativos"] = {"accion": NATIVE_NOTE, "items": native}
+    if found.get("en_otro_programa"):
+        payload["en_otro_programa"] = {**found["en_otro_programa"],
+                                       "accion": OTHER_PROGRAM_NOTE.format(programa=programa)}
+    if similar:
+        payload["parecidas"] = similar
+    payload["matches"] = matches
+    gee_tools = _gee_import_tools(query) if (matches and matches[0].get("mcp") == "gee") or _is_gee_task(query) else []
+    if gee_tools:
+        # Lo que se escriba en Earth Engine debe importar estas tools (ruta exacta), no reescribirlas.
+        payload["tools_gee"] = {"accion": GEE_TOOLS_NOTE, "tools": gee_tools}
     if not matches:
-        payload["note"] = "Sin coincidencias: revisa list_tools/list_generated_scripts; si no existe, prográmalo y valídalo."
+        if not similar and not found.get("en_otro_programa") and not native:
+            payload["note"] = NO_MATCH_NOTE
     elif all(m["status"] == "unavailable" for m in matches):
         payload["note"] = "La tool que resuelve esto existe pero su servidor NO esta cargado: dilo al usuario (no programes lo que ya existe)."
     elif all(m["status"] in ("gap", "unavailable") for m in matches):
@@ -631,12 +622,14 @@ async def _handle_run_script(
 
     server = entry["server"] if entry["server"] in ALLOWED_SERVERS else "executor"
     timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
+    started = time.monotonic()
     if server == "qgis":
         st = await _jbegin(orch, job, "Ejecución PyQGIS")
         qres = await router.call_tool("run_qgis_code", {"code": code, "reason": _internal_reason(code, "run_generated_script ejecuta un script ya validado")})
-        ok = not _result_is_error(qres)
-        text = _result_text(qres)
-        await _jend(orch, job, st, "success" if ok else "error", "" if ok else text[:200])
+        ok = not tool_results.is_error(qres)
+        text = tool_results.text(qres)
+        failure = "" if ok else text
+        await _jend(orch, job, st, "success" if ok else "error", failure[:200])
         payload: dict[str, Any] = {"success": ok, "output": text}
     else:
         st = await _jbegin(orch, job, "Sandbox")
@@ -645,17 +638,17 @@ async def _handle_run_script(
             env_extra=args.get("env"),
         )
         ok = bool(result.success)
-        await _jend(orch, job, st, "success" if ok else "error",
-                    "" if ok else (result.error or (result.stderr or "")[-200:]))
+        failure = "" if ok else (result.error or (result.stderr or "")[-200:])
+        await _jend(orch, job, st, "success" if ok else "error", failure)
         payload = result.to_dict()
         if result.workdir:
             sandbox.clean_session_dir(Path(result.workdir))
             payload["workdir"] = "(sandbox limpio)"
     with contextlib.suppress(Exception):
         script_registry.record_run(script_id, server, success=ok)
-    with contextlib.suppress(Exception):
-        if vault is not None and hasattr(vault, "script_used"):
-            vault.script_used(script_id)  # el nodo del script late en el cerebro
+    with contextlib.suppress(Exception):       # linaje y, si fallo, su error en el cerebro: nunca cambian la respuesta
+        references.record_run(entry["server"], entry["script_id"], ok=ok, params={"args": args.get("args")},
+                              error=failure or None, duration_s=time.monotonic() - started)
     payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
     # Sandbox: el fallo viaja en payload["success"] (bucle de autocorreccion); el error del backend QGIS es isError.
     return {"isError": server == "qgis" and not ok, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
@@ -801,15 +794,12 @@ async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> di
             tags=args.get("tags"),
             memory_note=args.get("memory_note"),
             script_id=args.get("script_id"),
+            server=args.get("server"),
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] log_execution falló: {exc}")
     text = (
-        "Ejecución registrada (REGLA 3.1 - lineage).\n"
-        f"Nota: {note}\n"
-        "Memoria persistida para próximas sesiones."
-        if args.get("memory_note")
-        else f"Nota: {note}"
+        f"Linaje registrado (REGLA 3.1). Cerebro: {note}."
     )
     # log_execution es lo ULTIMO de cada tarea: aqui se reescanea el workspace para que el catalogo vea lo generado.
     rescan = await asyncio.to_thread(_rescan_focus_workspace_sync)
@@ -911,11 +901,12 @@ REUSABLE_BOOST = 2.0
 
 async def _handle_brain_search(args: dict[str, Any]) -> dict[str, Any]:
     from atlasgeo_ai.brain import get_brain
+    from atlasgeo_ai.brain.hooks import default_search_types
 
     limit = int(args.get("limit", 10))
-    try:
+    try:                                    # sin `tipos`, los trabajos (job) no entran: se piden con tipos=['job']
         found = get_brain().search(args["query"], layers=_brain_layers(args.get("brain", "ambos")), limit=limit * 3,
-                                   types=args.get("tipos") or None)
+                                   types=args.get("tipos") or default_search_types())
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] buscar_en_cerebro falló: {exc}")
     for node in found:
@@ -1472,6 +1463,10 @@ async def _handle_workspace_catalog(args: dict[str, Any]) -> dict[str, Any]:
         actives = workspace.active_workspaces()
         hint = ", ".join(actives) if actives else "(activa uno en la UI Workspaces o define ATLASGEO_WORKSPACE)"
         return _error(f"[gateway] sin workspace: indica 'workspace' o usa un activo: {hint}")
+    from atlasgeo_ai.tools import resources
+
+    with contextlib.suppress(Exception):        # que el catalogo vea lo que dejaron las tareas; si falla, el guardado
+        await asyncio.to_thread(resources.rescan_workspace, name)
     try:
         data = workspace.get_catalog(name)
     except (KeyError, FileNotFoundError) as exc:
@@ -1697,48 +1692,6 @@ def _adapter_call(data: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
             **({"output_dir": args["output_dir"]} if args.get("output_dir") else {})}
 
 
-def _result_payload(res: Any) -> dict[str, Any] | None:
-    """JSON (dict) del texto de un CallToolResult o dict equivalente; None si no es JSON. Algunos backends (RustGIS)
-    anteponen un aviso en texto al JSON: entonces vale el primer objeto JSON que aparece."""
-    text = _result_text(res)
-    try:
-        payload = json.loads(text)
-    except (TypeError, ValueError):
-        start = text.find("{") if isinstance(text, str) else -1
-        if start < 0:
-            return None
-        try:
-            payload, _ = json.JSONDecoder().raw_decode(text[start:])
-        except ValueError:
-            return None
-    return payload if isinstance(payload, dict) else None
-
-
-def _tool_failure(res: Any) -> str | None:
-    """Mensaje de error de la respuesta de una tool MCP (None si fue bien)."""
-    if _result_is_error(res):
-        return (_result_text(res) or "error")[:400]
-    payload = _result_payload(res)
-    # Algunos MCP envuelven la respuesta: {"status": "ok", "result": {"status": "error", ...}}.
-    for data in (payload, (payload or {}).get("result")):
-        failure = _payload_failure(data)
-        if failure:
-            return failure
-    return None
-
-
-def _payload_failure(data: Any) -> str | None:
-    """Error dentro de una respuesta JSON: `error`, `status` error/rejected, o `errors` sin ninguna capa escrita."""
-    if not isinstance(data, dict):
-        return None
-    if data.get("error") or data.get("status") in ("error", "rejected"):
-        detail = data.get("error") or data.get("message") or data.get("errors") or data.get("status")
-        return (detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False))[:400]
-    if isinstance(data.get("errors"), list) and data["errors"] and "layers" in data and not data["layers"]:
-        return json.dumps(data["errors"], ensure_ascii=False)[:400]
-    return None
-
-
 def _workspace_of(project: str | None) -> str | None:
     if project:
         from atlasgeo_ai.gateway.pathguard import workspace_containing
@@ -1776,10 +1729,10 @@ async def _handle_workflow_run(router: Any, args: dict[str, Any]) -> dict[str, A
         if not gate["permitido"]:
             return _error(f"[gateway] {gate['error']}")
     res = await router.call_tool(tool, _adapter_call(data, args))
-    failure = _tool_failure(res)
+    failure = tool_results.failure(res)
     job_id = None
     if software == "metashape":
-        job_id = (_result_payload(res) or {}).get("job_id")
+        job_id = (tool_results.payload(res) or {}).get("job_id")
     elif not args.get("validate_only"):
         # Los adaptadores sincronos responden al terminar: la corrida se registra aqui (Metashape, al cerrar el job).
         await asyncio.to_thread(workflows.record_run, nombre, {
@@ -1815,13 +1768,13 @@ def _recipe_payload(res: Any) -> dict[str, Any]:
         return {"items": parsed[0]}
     if len(parsed) > 1:
         return {"items": parsed}
-    return _result_payload(res) or {"text": _result_text(res)}
+    return tool_results.payload(res) or {"text": tool_results.text(res)}
 
 
 def _recipe_call(router: Any) -> Any:
     async def call(tool: str, arguments: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
         res = await router.call_tool(tool, arguments)
-        return _recipe_payload(res), _tool_failure(res)
+        return _recipe_payload(res), tool_results.failure(res)
     return call
 
 
@@ -2051,7 +2004,6 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
         workspace_dir,
     )
     from atlasgeo_ai.brain import base_root, learning_root
-    from atlasgeo_ai.gateway.config import GRAPHIFY_OUT_PATH
     from atlasgeo_ai.tools.knowledge import brain_base_dir, writable_brain
 
     profile = user_home()
@@ -2072,8 +2024,6 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "brain_base": str(base),
             "brain_base_scripts": str(base / "scripts"),
             "brain_learning": str(learning),
-            "brain_learning_scripts": str(learning / "scripts"),
-            "graphify_out": str(GRAPHIFY_OUT_PATH),
             "binarios": str(spatial.binarios_dir()),
             "mod_spatialite": spatial.ext_path() or "",
         },
@@ -2113,7 +2063,10 @@ def build_local_tools(
                     "(plantillas: atlasgeo_tool_template, atlasgeo_tool_template_arcgis, "
                     "atlasgeo_tool_template_metashape y atlasgeo_tool_template_rustgis; pasa test_parameters), que "
                     "queda en su caja de herramientas (o el menu AtlasGeo-AI de Metashape) y en el cerebro; en los "
-                    "demás servidores el script va a generated_scripts/<server>/."
+                    "demás servidores el script va a generated_scripts/<server>/. La tool declara descripción corta, "
+                    "tags y la descripción de cada parámetro (es lo que el cerebro compara con la tarea); al "
+                    "corregir una tool que ya existe conserva su descripción y sus tags salvo que el usuario pida "
+                    "cambiarlos."
                 ),
                 inputSchema=VALIDATE_SCRIPT_SCHEMA,
             ),
@@ -2168,10 +2121,12 @@ def build_local_tools(
             Tool(
                 name="log_execution",
                 description=(
-                    "Registra un resumen indexado de una tarea completada en AtlasGeo AI/Logs/ "
-                    "(lineage REGLA 3.1): fuentes, parámetros, script exacto y métricas. "
-                    "Con memory_note, guarda la lección en AtlasGeo AI/Memoria/ para recordar "
-                    "contexto entre sesiones. LLÁMALA SIEMPRE tras completar una tarea."
+                    "Guarda en el cerebro una LECCION o un ERROR de la tarea (memory_note corta, 1-3 frases, sin "
+                    "codigo; status=error si fallo) para no repetirlo, conectado a lo que trata: script_id (tool, "
+                    "script, analisis o workflow) o server (programa). El linaje (fuentes, parametros, script) va al "
+                    "registro, no al cerebro. Las corridas de lo guardado y sus fallos los registra el gateway solo: "
+                    "no la llames para eso. Sin leccion ni error, no la llames salvo que el usuario pida dejar "
+                    "constancia de la tarea."
                 ),
                 inputSchema=LOG_EXECUTION_SCHEMA,
             ),
@@ -2219,8 +2174,8 @@ def build_local_tools(
             Tool(
                 name="read_memory",
                 description=(
-                    "Devuelve la memoria del agente entre sesiones: últimas entradas de "
-                    "AtlasGeo AI/Memoria/, AtlasGeo AI/Logs/ y fichas de AtlasGeo AI/Scripts/."
+                    "Devuelve la memoria del agente entre sesiones: las ultimas lecciones y errores del cerebro y "
+                    "las fichas de scripts recientes."
                 ),
                 inputSchema=READ_MEMORY_SCHEMA,
             ),
@@ -2266,11 +2221,16 @@ def build_local_tools(
             Tool(
                 name="find_tool_for_task",
                 description=(
-                    "PRIMER PASO antes de programar: dado una tarea GIS/teledetección en lenguaje natural "
-                    "devuelve la tool MCP que ya la resuelve (con el algoritmo/parámetro a usar). Ej. "
+                    "PRIMER PASO antes de programar: dada una tarea GIS/teledetección en lenguaje natural mira "
+                    "primero el CEREBRO: si ya existe una tool, script, analisis o workflow que la resuelve (cubre "
+                    "el 75% de la tarea) la devuelve en `reutilizar`, con `ejecutar` y sus `entradas`: ejecutala de "
+                    "frente. `parecidas` (hasta 5, con su % de relacion) son candidatas: úsalas solo si hacen lo que "
+                    "pide la tarea. Con `programa` solo busca en ese programa. Los algoritmos nativos se buscan "
+                    "EN INGLES con `nativo` (los que ya usaste vuelven en `nativos`, listos para ejecutar). Si no "
+                    "existe, devuelve la tool MCP "
+                    "nativa que la resuelve (con el algoritmo/parámetro a usar). Ej. "
                     "'buscar escenas Sentinel-2' -> remote_sensing.search_stac; 'buffer' -> qgis.run_processing "
-                    "(native:buffer). Las tools propias del toolbox AtlasGeo-AI que encajan van primero "
-                    "(`atlasgeo_tool`). Si status='gap' aún no existe herramienta y sí conviene programarla."
+                    "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."
                 ),
                 inputSchema=FIND_TOOL_SCHEMA,
             ),
@@ -2593,8 +2553,8 @@ def build_local_tools(
                 description=(
                     "Devuelve las rutas FISICAS en disco de AtlasGeo AI: bóveda de Obsidian "
                     "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
-                    "(~/.atlasgeo), cerebros (BASE y APRENDIZAJE), generated_scripts, logs y "
-                    "graphify_out. Incluye el cerebro de escritura "
+                    "(~/.atlasgeo), cerebros (BASE y APRENDIZAJE), generated_scripts y logs. "
+                    "Incluye el cerebro de escritura "
                     "(siempre learning: el BASE solo guarda skills y documentos). ÚSALA cuando necesites saber "
                     "DÓNDE guardar una nota, script o memoria en el cerebro de AtlasGeo."
                 ),

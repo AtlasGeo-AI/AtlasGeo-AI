@@ -95,7 +95,7 @@ const NAV_GROUPS = [
   { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'documents'] },
   { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows'] },
   { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee'] },
-  { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills', 'graphify'] },
+  { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills'] },
   { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools', 'atlastools'] },
 ];
 const TAB_LABELS = {
@@ -103,7 +103,7 @@ const TAB_LABELS = {
   lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', biblioteca: 'Biblioteca global',
   workflows: 'Workflows',
   gee: 'Earth Engine',
-  brain: 'Cerebro', skills: 'Skills', graphify: 'Grafo',
+  brain: 'Cerebro', skills: 'Skills',
   system: 'Sistema', config: 'Configuración', tools: 'Herramientas', atlastools: 'Tools AtlasGeo-AI',
 };
 let navGroups = [];        // [{id,label,icon,views:[{key,...}]}] ya resueltos contra /api/views
@@ -830,9 +830,6 @@ function bindView() {
   }
   $('#view').querySelectorAll('button[data-reveal]').forEach(b => b.addEventListener('click', async () => {
     await openFile(b.dataset.path, 'explorer');
-  }));
-  $('#view').querySelectorAll('button[data-graph-open]').forEach(b => b.addEventListener('click', () => {
-    window.open('/api/graph', '_blank');
   }));
   // Drag & drop zone de la vista Archivos (subida real de archivos/carpetas)
   const dz = $('#view').querySelector('#dropzone');
@@ -2113,13 +2110,15 @@ async function initGee() {
     codeBuf.js = ''; codeBuf.py = ''; q('#gee-script-name').value = ''; setDirty(false);
     paintCode(); syncBuf();
   });
-  // código que el LLM está ejecutando ahora (temporal): se muestra si el editor no tiene cambios tuyos
+  // código que el LLM ejecuta o ejecutó por última vez (temporal): se muestra si el editor no tiene cambios tuyos
   const showRunning = async () => {
     let d = {};
     try { d = await api('/api/gee/running'); } catch (e) { return; }
     const top = (d.running || [])[0];
-    if (!top || top.name === _geeEd.lastRun || (dirty && editor.value.trim())) return;
-    _geeEd.lastRun = top.name;
+    const seen = top && `${top.name}
+${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
+    if (!top || seen === _geeEd.lastRun || (dirty && editor.value.trim())) return;
+    _geeEd.lastRun = seen;
     openScript(top);
   };
   clearInterval(_geeRunningTimer);
@@ -2251,6 +2250,14 @@ async function initGee() {
   const PREVIEW_POLL_MS = 5000;
   const PREVIEW_KEY = 'gee|';                          // clave de una vista previa en el panel de capas: gee|<id>
   const previewsSeen = new Set();
+  // Compartir: el enlace de teselas se abre en cualquier visor XYZ mientras no caduque; se calcula con tu proyecto.
+  const sharePreview = async p => {
+    const until = new Date(p.expires * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    try {
+      await navigator.clipboard.writeText(p.tile_url);
+      toast(`Enlace copiado · válido hasta las ${until} · se abre como XYZ Tiles · usa tu proyecto de GEE`);
+    } catch (e) { toast('No se pudo copiar el enlace: ' + e.message, true); }
+  };
   const syncPreviews = async () => {
     const ws = wsNow();
     if (!mapLayers || !ws) return;
@@ -2266,6 +2273,7 @@ async function initGee() {
       mapLayers.addTiles(PREVIEW_KEY + p.id, p.name, p.tile_url, p.bounds, p.vis, {
         fit: i === fresh.length - 1,
         nativeScale: p.native_scale_m,
+        onShare: () => sharePreview(p),
         onRemove: () => fetch(`/api/gee/previews?workspace=${encodeURIComponent(ws)}&id=${encodeURIComponent(p.id)}`,
                               { method: 'DELETE' }),
       });
@@ -2805,10 +2813,9 @@ async function refresh() {
 }
 function bindChips() {
   const el = $('#chips'); if (!el) return;
-  const g = state.graphify || {}, s = state.system || {};
+  const s = state.system || {};
   el.innerHTML =
     `<span class="chip ${s.uv ? 'ok' : 'no'}">uv ${s.uv ? 'ok' : 'no'}</span>` +
-    `<span class="chip ${g.available ? 'ok' : 'no'}">graphify ${g.available ? 'ok' : 'no'}</span>` +
     `<span class="chip ${s.git ? 'ok' : 'no'}">git ${s.git ? 'ok' : 'no'}</span>`;
 }
 

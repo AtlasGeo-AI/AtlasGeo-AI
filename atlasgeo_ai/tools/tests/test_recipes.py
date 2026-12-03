@@ -289,13 +289,13 @@ def test_metashape_recibe_sus_propios_argumentos(perfil):
 
 
 def test_respuesta_con_aviso_antes_del_json():
-    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway import tool_results
 
     res = {"isError": False, "content": [
         {"type": "text", "text": "AVISO de RustGIS: sigue sin ventana (proyecto propio en memoria)."},
         {"type": "text", "text": '{"layersAdded": ["Slice Raster"], "result": {"layers": [2]}}'}]}
-    assert local_tools._result_payload(res)["layersAdded"] == ["Slice Raster"]
-    assert local_tools._result_payload({"isError": False, "content": [{"type": "text", "text": "sin json"}]}) is None
+    assert tool_results.payload(res)["layersAdded"] == ["Slice Raster"]
+    assert tool_results.payload({"isError": False, "content": [{"type": "text", "text": "sin json"}]}) is None
 
 
 def test_respuestas_en_lista_quedan_en_items():

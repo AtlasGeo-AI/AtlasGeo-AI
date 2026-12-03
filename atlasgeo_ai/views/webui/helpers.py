@@ -135,7 +135,6 @@ def icons_svg(name: str) -> str:
 def pending_alerts(state: dict[str, Any]) -> list[dict[str, str]]:
     """Calcula la lista de elementos pendientes de configuración o instalación."""
     s = state.get("system") or {}
-    g = state.get("graphify") or {}
     pgs = state.get("postgis_conns") or []
     alerts: list[dict[str, str]] = []
 
@@ -181,19 +180,6 @@ def pending_alerts(state: dict[str, Any]) -> list[dict[str, str]]:
                 ),
                 "level": "warn",
             })
-
-    # 4. Graphify
-    if not g.get("available") and not s.get("graphify_bin"):
-        alerts.append({
-            "key": "graphify",
-            "icon": "hub",
-            "title": "Graphify CLI no instalado",
-            "desc": (
-                'Graphify no está disponible en el PATH. Instálelo con <code>uv tool install graphifyy</code> '
-                'para indexar y consultar el grafo de conocimiento.'
-            ),
-            "level": "info",
-        })
 
     # 5. uv
     if not s.get("uv"):

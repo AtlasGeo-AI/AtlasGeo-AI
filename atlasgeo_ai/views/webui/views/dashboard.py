@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_dashboard
-# DESCRIPTION: Vista Dashboard de la WebUI: KPIs, MCPs activos, graphify y
+# DESCRIPTION: Vista Dashboard de la WebUI: KPIs, MCPs activos y
 #   acciones rapidas. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}

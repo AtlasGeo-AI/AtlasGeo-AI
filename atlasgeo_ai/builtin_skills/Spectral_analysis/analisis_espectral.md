@@ -74,7 +74,7 @@ al contenido de agua y a la mineralogía [F1]. Los rasgos diagnósticos finos re
 Materiales analizados, firmas (gráfico), separabilidad entre ellos, técnica usada y por qué, resultados cartografiados con su incertidumbre y limitaciones del sensor.
 
 ## Herramientas
-Análisis de componentes principales, SAM, desmezcla y extracción de firmas en el motor de análisis de imagen disponible (`find_tool_for_task`); alternativas en bibliotecas científicas abiertas [F7]. Registra el proceso con `log_execution`.
+Análisis de componentes principales, SAM, desmezcla y extracción de firmas en el motor de análisis de imagen disponible (`find_tool_for_task`); alternativas en bibliotecas científicas abiertas [F7]. Si el proceso dejó una lección, guárdala con `log_execution` (`memory_note`).
 
 ## Fuentes
 - [F1] Kokaly, R. F. et al. (2017). USGS Spectral Library Version 7. U.S. Geological Survey Data Series 1035. https://pubs.usgs.gov/publication/ds1035 — verificado: 2026-10-10 — tipo: doc-oficial

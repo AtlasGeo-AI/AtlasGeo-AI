@@ -23,6 +23,12 @@ from fastapi.testclient import TestClient  # noqa: E402
 from atlasgeo_ai.brain import Brain, GraphStore  # noqa: E402
 
 
+def _script(brain, name: str, server: str, body: str = "") -> None:
+    """Un script del cerebro colgado de su servidor (como lo deja brain.references)."""
+    brain.add("script", name, node_id=f"script:{name}", body=body)
+    brain.link(f"script:{name}", brain._ensure(f"mcp:{server}", "mcp", server), "part_of")
+
+
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
     brain = Brain(learning=GraphStore(tmp_path / "learning", "learning"),
@@ -42,7 +48,7 @@ def test_grafo_vacio(api):
 
 def test_grafo_compacto_sin_cuerpo(api):
     client, brain = api
-    brain.learn_script("ndvi", "executor", description="Calcula NDVI", code="x" * 5000)
+    _script(brain, "ndvi", "executor", body="x" * 5000)
     d = client.get("/api/brain/graph").json()
     assert {n["id"] for n in d["nodes"]} == {"script:ndvi", "mcp:executor"}
     assert all("body" not in n for n in d["nodes"])
@@ -57,7 +63,7 @@ def test_changes_entrega_solo_lo_nuevo_en_tiempo_real(api):
     seq = first["seq"]
     assert client.get(f"/api/brain/changes?since={seq}").json()["nodes"] == []
     brain.note("Segunda", "b")
-    brain.learn_script("s", "qgis", description="d")
+    _script(brain, "s", "qgis")
     nxt = client.get(f"/api/brain/changes?since={seq}").json()
     assert {n["title"] for n in nxt["nodes"]} == {"Segunda", "s", "qgis"} and nxt["edges"]
     assert nxt["stats"]["nodes"] == 4
@@ -65,9 +71,9 @@ def test_changes_entrega_solo_lo_nuevo_en_tiempo_real(api):
 
 def test_detalle_de_nodo_con_conexiones(api):
     client, brain = api
-    brain.learn_script("ndvi", "executor", description="Calcula NDVI", code="print(1)")
+    _script(brain, "ndvi", "executor", body="Calcula NDVI")
     d = client.get("/api/brain/node", params={"id": "script:ndvi"}).json()
-    assert "print(1)" in d["body"] and d["links"][0]["title"] == "executor" and d["links"][0]["dir"] == "out"
+    assert "Calcula NDVI" in d["body"] and d["links"][0]["title"] == "executor" and d["links"][0]["dir"] == "out"
     assert client.get("/api/brain/node", params={"id": "nada"}).status_code == 404
 
 

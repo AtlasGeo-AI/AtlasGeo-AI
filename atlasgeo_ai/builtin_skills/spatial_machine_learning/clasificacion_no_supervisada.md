@@ -67,7 +67,7 @@ se tomará. Pregunta: "¿cuántos tipos de cobertura esperas ver?". Si el usuari
 Variables y algoritmo, número de clústeres y por qué, tabla clúster → etiqueta propuesta, mapa, métricas internas y, si existe, exactitud; recomendación de pasar a supervisada si procede.
 
 ## Herramientas
-Clustering en el motor de análisis de imagen disponible (`find_tool_for_task`) o en bibliotecas de aprendizaje automático [F2]; guarda el modelo y la semilla con `log_execution`.
+Clustering en el motor de análisis de imagen disponible (`find_tool_for_task`) o en bibliotecas de aprendizaje automático [F2]; reporta el modelo y la semilla; si dejó una lección, guárdala con `log_execution` (`memory_note`).
 
 ## Fuentes
 - [F1] Richards, J. A. y Jia, X. (2013). Remote Sensing Digital Image Analysis, 5.ª ed. Springer. https://doi.org/10.1007/978-3-642-30062-2 — verificado: 2026-10-10 — tipo: libro

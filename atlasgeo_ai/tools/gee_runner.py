@@ -222,11 +222,12 @@ const aoiJson = process.env.GEE_AOI_JSON || '';
 const outDir = process.env.GEE_OUTPUT_DIR || '';
 const PARAMS = JSON.parse(process.env.GEE_PARAMS_JSON || '{}');
 const MODULES = JSON.parse(process.env.GEE_MODULES_JSON || '{}');
-const logs = []; const pending = []; const taskIds = []; let failed = null;
+const logs = []; const pending = []; const taskIds = []; const evalErrors = []; let failed = null;
 
 function fmt(v) {
   if (v && typeof v.evaluate === 'function') {
     pending.push(new Promise((res) => v.evaluate((val, err) => {
+      if (err) evalErrors.push(String(err));
       logs.push(err ? 'ERROR evaluando: ' + err : JSON.stringify(val)); res();
     })));
     return '(evaluando en Google...)';
@@ -325,7 +326,7 @@ function run() {
 function finish() {
   Promise.allSettled(pending).then(() => {
     process.stdout.write(JSON.stringify({ stdout: logs.join('\n'), task_ids: taskIds, error: failed,
-                                          export_object: exportObject, export_vis: exportVis }));
+                                          eval_errors: evalErrors, export_object: exportObject, export_vis: exportVis }));
     process.exit(failed ? 1 : 0);
   });
 }
@@ -396,6 +397,8 @@ def run_js(
         data["error"] = (proc.stderr or "node fallo sin mensaje")[-2000:]
     if not data.get("error"):
         data.pop("error", None)
+    if not data.get("eval_errors"):
+        data.pop("eval_errors", None)
     for key in ("export_object", "export_vis"):
         if not data.get(key):
             data.pop(key, None)

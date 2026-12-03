@@ -57,11 +57,6 @@ def _is_script(rel: str) -> bool:
     return not rel.lower().endswith(SKIP_SUFFIXES)
 
 
-def _known(ref: str) -> bool:
-    node = gee_brain._brain().write_store.get_node(gee_brain.node_id(ref))
-    return node is not None and "run_with" in (node.get("meta") or {})       # "sin leer" = todavia no se leyo
-
-
 def _track_repo(ee: Any, repo: str, previous: dict[str, str], tools_repo: str) -> tuple[dict[str, str], int]:
     """Lee y registra lo nuevo o cambiado de un repositorio; devuelve (ids actuales, scripts leidos)."""
     blobs = repos._remote_blobs(ee, repo)
@@ -71,7 +66,7 @@ def _track_repo(ee: Any, repo: str, previous: dict[str, str], tools_repo: str) -
     read = 0
     for rel, blob in blobs.items():
         ref = repos.ref_of(repo, rel)
-        if previous.get(rel) == blob and _known(ref):
+        if previous.get(rel) == blob and gee_brain.is_read(ref):
             continue
         code = repos._remote_file(ee, repo, rel)
         if code is None:

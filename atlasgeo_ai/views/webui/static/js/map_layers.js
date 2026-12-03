@@ -10,7 +10,7 @@
  *   });
  *   layers.addVector(nombre, geojson, { label, fit });
  *   layers.addRaster(nombre, datos, fuente);          // datos = respuesta de /api/map/raster
- *   layers.addTiles(clave, nombre, url, bounds, leyenda, { onRemove, nativeScale });   // teselas (vista previa de GEE)
+ *   layers.addTiles(clave, nombre, url, bounds, leyenda, { onRemove, onShare, nativeScale });   // teselas (vista previa de GEE)
  *   layers.inspectables();   // rasters y teselas visibles (de arriba abajo), para el inspector
  *   layers.takeHits();       // poligonos/puntos tocados por el ultimo clic: [{ name, node() }]
  */
@@ -150,7 +150,7 @@
       remove(key);
       const id = ++seq;
       const l = { id, key, name, kind: 'tiles', label: name, pane: pane(id), opacity: 1, visible: true, open: false,
-                  bounds, legend: legend || {}, onRemove: o.onRemove };
+                  bounds, legend: legend || {}, onRemove: o.onRemove, onShare: o.onShare };
       l.leaflet = L.tileLayer(url, { pane: l.pane, maxZoom: MAX_TILE_ZOOM, maxNativeZoom: nativeZoom(o.nativeScale, bounds),
                                      className: 'ml-pixel', attribution: 'Google Earth Engine' }).addTo(map);
       layers.unshift(l);
@@ -240,6 +240,7 @@
             <button class="ml-b" data-a="up" title="Subir"${i === 0 ? ' disabled' : ''}>▲</button>
             <button class="ml-b" data-a="down" title="Bajar"${i === layers.length - 1 ? ' disabled' : ''}>▼</button>
             <button class="ml-b${l.open ? ' on' : ''}" data-a="style" title="Simbología y transparencia">🎨</button>
+            ${l.onShare ? '<button class="ml-b" data-a="share" title="Copiar enlace para compartir (temporal)">🔗</button>' : ''}
             ${l.kind === 'vector' && opts.onAoi && polygonsOf(l.geojson).length
               ? '<button class="ml-b" data-a="aoi" title="Usar sus polígonos como área activa (AOI del LLM)">AOI</button>' : ''}
             <button class="ml-b" data-a="rm" title="Quitar del mapa">✕</button>
@@ -259,6 +260,7 @@
       on('[data-a="down"]', 'click', () => move(l, 1));
       on('[data-a="style"]', 'click', () => { l.open = !l.open; paint(); });
       on('[data-a="rm"]', 'click', () => remove(l.key));
+      on('[data-a="share"]', 'click', () => l.onShare());
       on('[data-a="aoi"]', 'click', () => opts.onAoi(mergePolygons(polygonsOf(l.geojson)), l.label));
       on('[data-a="opacity"]', 'input', el => { l.opacity = Number(el.value); applyPanes(); });
       if (l.kind === 'tiles') return;

@@ -330,8 +330,6 @@ body.console-open main{padding-bottom:340px}
 .alert-link:hover{color:var(--ink)}
 
 /* Vista Mapa · grafo de conocimiento */
-.map-frame-wrap{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg-lowest)}
-.map-frame{width:100%;height:calc(100vh - 340px);min-height:480px;border:none;display:block}
 
 @media(max-width:860px){
   aside{width:64px;flex-basis:0}

@@ -135,7 +135,7 @@ Reglas de decisión previas (elige el insumo y el motor **antes** de procesar):
 
 ## Herramientas
 Localiza primero lo que ya existe: `find_tool_for_task`, `list_generated_scripts`, `list_skills`, `search_memory`. Usa la herramienta nativa de geoproceso del
-motor disponible antes de escribir código; si hay que escribir un script, valídalo con `validate_script` y registra el trabajo con `log_execution`.
+motor disponible antes de escribir código; si hay que escribir un script, valídalo con `validate_script`; si dejó una lección, guárdala con `log_execution` (`memory_note`).
 Antes de operar sobre geometrías de una base espacial usa `geometry_preflight` con el filtro del subconjunto: informa geometrías inválidas e índice espacial y no modifica nada.
 
 ## Fuentes

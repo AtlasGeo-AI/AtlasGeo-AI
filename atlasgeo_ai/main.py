@@ -19,6 +19,7 @@ import signal
 from typing import Any
 
 
+from atlasgeo_ai.core import event_loop
 from atlasgeo_ai.core.activity_store import ActivityStore
 from atlasgeo_ai.core.event_bus import EventBus
 from atlasgeo_ai.core.job_orchestrator import JobOrchestrator
@@ -140,6 +141,7 @@ class Gateway:
             self.logger.warning("[gateway] no hay servidores MCP registrados")
 
         self._register_local_tools()
+        self._brain_sync = asyncio.create_task(asyncio.to_thread(self._sync_brain))
 
         if specs:
             self.router.expect_backends()   # list_tools espera a que los backends publiquen sus tools
@@ -162,6 +164,16 @@ class Gateway:
         for tool, handler in self._local_tools:
             if self.router.routes.get(tool.name) != LOCAL:
                 self.router.register_local(tool, handler)
+
+    def _sync_brain(self) -> None:
+        """Pone las referencias del cerebro al dia con las tools, scripts y workflows del equipo (lo borrado por fuera
+        queda `missing`). Es un indice: si falla, el gateway sigue."""
+        try:
+            from atlasgeo_ai.tools import brain_sync
+
+            self.logger.info(f"[gateway] cerebro sincronizado: {brain_sync.sync_all()}")
+        except Exception as exc:  # noqa: BLE001
+            self.logger.warning(f"[gateway] no se pudo sincronizar el cerebro: {exc}")
 
     def _ensure_self_describing_config(self) -> None:
         """Persiste en atlasgeo_config.json la ruta física de la bóveda y de los
@@ -364,7 +376,7 @@ def _run_single_process() -> None:
     gw = Gateway()
     shutdown_event = asyncio.Event()
 
-    loop = asyncio.new_event_loop()
+    loop = event_loop.new_event_loop()
     asyncio.set_event_loop(loop)
 
     _install_shutdown_signals(loop, shutdown_event)
@@ -447,9 +459,9 @@ def main() -> None:
     is_daemon_role = os.getenv(daemon.ENV_ROLE, "").strip().lower() == "daemon"
     try:
         if is_daemon_role:
-            asyncio.run(_run_daemon_process(port))
+            asyncio.run(_run_daemon_process(port), loop_factory=event_loop.new_event_loop)
         else:
-            asyncio.run(_run_relay_process(port))
+            asyncio.run(_run_relay_process(port), loop_factory=event_loop.new_event_loop)
     except Exception:
         # El rol daemon corre DESACOPLADO (stderr a DEVNULL, ver
         # daemon.spawn_detached_daemon): sin esto, un crash inesperado sería

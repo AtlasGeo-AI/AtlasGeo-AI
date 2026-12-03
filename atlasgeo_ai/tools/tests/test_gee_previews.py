@@ -24,6 +24,7 @@ def test_registro_reciente_y_sin_caducadas(ws, monkeypatch):
     pid = gee_previews.add("ws", {**PREVIEW, "name": "s2 · ndvi"})
     items = gee_previews.list_previews("ws")
     assert [p["id"] for p in items] == [pid] and items[0]["vis"]["palette"] and "note" not in items[0]
+    assert items[0]["expires"] == items[0]["created"] + gee_previews.TTL_S              # hasta cuando vale compartirla
     assert gee_previews.add("otro", PREVIEW) is None and gee_previews.list_previews("otro") == []
     for i in range(gee_previews.MAX_PREVIEWS + 3):
         gee_previews.add("ws", {**PREVIEW, "name": f"p{i}"})
@@ -157,3 +158,14 @@ def test_el_grafo_queda_para_el_inspector_y_se_va_con_su_vista_previa(ws):
     assert gee_previews.find("ws", "otro") == (None, None)
     gee_previews.add("ws", {**PREVIEW, "name": "ndvi"})                    # reemplaza: su grafo se borra
     assert not list((ws / ".atlasgeo" / gee_previews.GRAPHS_DIR).glob("*.json"))
+
+
+def test_el_editor_ve_la_ultima_corrida_aunque_ya_termino(tmp_path, monkeypatch):
+    """Una corrida de segundos terminaba antes de que el editor (cada 3 s) la leyera: ahora queda la ultima."""
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
+    gee_running.finish(gee_running.start("print(1);", "js", "uno"))
+    assert gee_running.current() == [{"name": "uno", "lang": "js", "running": False, "code": "print(1);"}]
+    gee_running.start("print(2);", "js", "dos")                      # empieza otra: la terminada se va
+    assert [(r["name"], r["running"]) for r in gee_running.current()] == [("dos", True)]

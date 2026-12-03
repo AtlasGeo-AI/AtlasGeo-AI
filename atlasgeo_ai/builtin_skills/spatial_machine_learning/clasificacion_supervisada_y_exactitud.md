@@ -90,7 +90,7 @@ Reglas de tamaño de muestra y de proporción entrenamiento/validación: no hay 
 Leyenda, muestras (cuántas, cómo se obtuvieron), predictores, modelo, matriz de errores y exactitudes por clase, áreas por clase **con intervalo**, zonas poco fiables y limitaciones; ruta del mapa y de la capa de incertidumbre.
 
 ## Herramientas
-Clasificación supervisada en el motor de análisis de imagen disponible (`find_tool_for_task`); para nubes de puntos LiDAR, `train_lidar_model` y `classify_ml`. Muestreo con `gis-muestreo-espacial`. Registra diseño y métricas con `log_execution`.
+Clasificación supervisada en el motor de análisis de imagen disponible (`find_tool_for_task`); para nubes de puntos LiDAR, `train_lidar_model` y `classify_ml`. Muestreo con `gis-muestreo-espacial`. Reporta el diseño y las métricas; si dejó una lección, guárdala con `log_execution` (`memory_note`).
 
 ## Fuentes
 - [F1] Olofsson, P., Foody, G. M., Herold, M., Stehman, S. V., Woodcock, C. E. y Wulder, M. A. (2014). Good practices for estimating area and assessing accuracy of land change. Remote Sensing of Environment 148:42–57. https://doi.org/10.1016/j.rse.2014.02.015 — verificado: 2026-10-10 — tipo: paper

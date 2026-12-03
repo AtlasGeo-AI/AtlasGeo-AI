@@ -618,3 +618,43 @@ def test_worker_de_un_solo_job_no_llama_a_check_in(monkeypatch):
     monkeypatch.setattr(worker, "_ONE_SHOT_PROCESS", True)
     worker.run_generic_tool(arcpy, {"toolbox": "sa", "tool_name": "Slope", "params": {"in_raster": "dem"}})
     assert log == [("out", "Spatial")]
+
+
+DOC_BUFFER = """Buffer_analysis(in_features, out_feature_class, buffer_distance_or_field, {line_side})
+
+        Creates buffer polygons around input features to a specified
+        distance.
+
+     INPUTS:
+      in_features (Feature Layer):
+          The input point, line, or polygon features to be buffered.
+      buffer_distance_or_field (Linear Unit / Field):
+          The distance around the input features. Units (Meters):
+          as a linear unit.
+      line_side {String}:
+          Specifies the sides of the input features.
+
+     OUTPUTS:
+      out_feature_class (Feature Class):
+          The feature class containing the output buffers."""
+
+
+def test_detalle_de_una_herramienta_desde_su_documentacion():
+    """Formato real de arcpy: obligatorios entre parentesis, opcionales entre llaves, texto mas indentado."""
+    from types import SimpleNamespace
+
+    def Buffer(**kwargs):
+        return None
+
+    Buffer.__doc__ = DOC_BUFFER
+    Buffer.__module__ = "arcpy.analysis"
+    arcpy = SimpleNamespace(analysis=SimpleNamespace(Buffer=Buffer, __name__="arcpy.analysis"))
+    out = worker.curated_tool_details(arcpy, {"toolbox": "analysis", "tool_name": "Buffer"})
+    assert out["usage"].startswith("Buffer_analysis(") and out["name"] == "analysis.Buffer"
+    assert out["description"] == "Creates buffer polygons around input features to a specified distance."
+    params = {p["name"]: p for p in out["parameters"]}
+    assert list(params) == ["in_features", "buffer_distance_or_field", "line_side", "out_feature_class"]
+    assert params["line_side"]["required"] is False and params["out_feature_class"]["direction"] == "OUTPUT"
+    assert params["in_features"]["description"].startswith("The input point")
+    with pytest.raises(worker.ArcpyDispatchError):
+        worker.curated_tool_details(arcpy, {"toolbox": "analysis", "tool_name": "__class__"})

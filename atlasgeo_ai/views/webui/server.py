@@ -31,18 +31,19 @@ warnings.filterwarnings(
 )
 
 from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from atlasgeo_ai import __version__
-from atlasgeo_ai.paths import graphify_out_dir
 from atlasgeo_ai.tools import console, lidar_stage, projects
 from atlasgeo_ai.views.webui import registry
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlasgeo_ai.views.webui.helpers import icons_svg
 
 HOST = "127.0.0.1"
+# Bucle de la WebUI: no imprime el corte inocuo de Windows cuando el navegador cancela una peticion.
+WEB_EVENT_LOOP = "atlasgeo_ai.core.event_loop:new_event_loop"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="AtlasGeo AI Console", version=__version__)
@@ -103,17 +104,6 @@ async def api_views() -> JSONResponse:
          "title": v["title"], "crumb": v["crumb"]}
         for v in registry.all_views()
     ])
-
-
-@app.get("/api/graph")
-async def api_graph() -> FileResponse:
-    """Sirve el HTML del grafo de conocimiento (graphify-out/graph.html)."""
-    p = graphify_out_dir() / "graph.html"
-    if not p.exists():
-        return JSONResponse({"error": "grafo no generado"}, status_code=404)
-    # Documento ajeno (carga vis-network de un CDN): origen opaco, sin acceso a la API de AtlasGeo.
-    return FileResponse(str(p), media_type="text/html",
-                        headers={"Content-Security-Policy": _security.CSP_GRAPH})
 
 
 @app.get("/api/telemetry")
@@ -540,4 +530,4 @@ def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) ->
             webbrowser.open(url)
         except Exception:  # noqa: BLE001
             pass
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning", loop=WEB_EVENT_LOOP)

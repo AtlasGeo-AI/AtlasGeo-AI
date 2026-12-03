@@ -68,7 +68,7 @@ Estrategia (auto-entrenamiento o modelo nombrado), datos de entrenamiento, conte
 
 ## Herramientas
 AtlasGeo (LiDAR): `classify_ml(input, output, model="auto"|nombre, min_building_height, save_model)` clasifica; `train_lidar_model(training_paths, name, add)` entrena y acumula modelos; `list_lidar_models()` los lista. Requiere scikit-learn.
-`las_preview` ayuda a revisar. Registra con `log_execution`.
+`las_preview` ayuda a revisar. Reporta el modelo y sus métricas; si dejó una lección, guárdala con `log_execution` (`memory_note`).
 
 ## Fuentes
 - [F1] Weinmann, M., Jutzi, B., Hinz, S. y Mallet, C. (2015). Semantic point cloud interpretation based on optimal neighborhoods, relevant features and efficient classifiers. ISPRS Journal of Photogrammetry and Remote Sensing 105:286–304. https://doi.org/10.1016/j.isprsjprs.2015.01.016 — verificado: 2026-10-10 — tipo: paper

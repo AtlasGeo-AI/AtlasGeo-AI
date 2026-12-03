@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: cli_installer
 # DESCRIPTION: Instalador de dependencias del CLI de AtlasGeo AI (Fase 4).
-#   Detecta uv / graphify / dependencias del repo y ofrece instalarlos con
+#   Detecta uv / dependencias del repo y ofrece instalarlos con
 #   confirmacion '[\s/N]' en la terminal. Ejecuta comandos del SO SOLO tras la
 #   confirmacion del usuario. Determinista, sin LLM.
 # INPUTS: {"ask": "bool (pedir confirmacion) | --yes para auto-aceptar"}
@@ -74,86 +74,20 @@ async def _run_async(cmd: list[str], cwd: Path | None = None) -> tuple[int, str]
 
 def status() -> dict[str, Any]:
     uv = shutil.which("uv")
-    graphify = shutil.which("graphify")
     return {
         "uv": str(uv) if uv else None,
-        "graphify": str(graphify) if graphify else None,
         "python": sys.executable or "python",
     }
-
-
-def _install_graphify_tool(uv: str | None) -> tuple[bool, str]:
-    """Instala el binario de graphify via uv tool install.
-
-    El paquete en PyPI se llama `graphifyy` (doble y); `graphify` devuelve 404.
-    """
-    if uv:
-        code, out = _run([uv, "tool", "install", "graphifyy"])
-        return code == 0, out
-    pipx = shutil.which("pipx")
-    if pipx:
-        code, out = _run([pipx, "install", "graphifyy"])
-        return code == 0, out
-    return False, "sin uv ni pipx para instalar graphify"
-
-
-def _install_graphify_skill(yes: bool = False) -> dict[str, Any]:
-    """Instala el skill de graphify en los clientes LLM por defecto (claude, antigravity, opencode)."""
-    from atlasgeo_ai.tools import graphify_mgr
-
-    if not shutil.which("graphify"):
-        return {"estado": "sin_binario"}
-    if yes:
-        return graphify_mgr.install(graphify_mgr.DEFAULT_PLATFORMS)
-    ok = ask_yes(
-        f"¿Instalar el skill de graphify en los clientes LLM "
-        f"({', '.join(graphify_mgr.DEFAULT_PLATFORMS)})? [s/N]",
-        default=False,
-    )
-    if not ok:
-        return {"estado": "omitido"}
-    return graphify_mgr.install(graphify_mgr.DEFAULT_PLATFORMS)
-
-
-def ensure_graphify(ask: bool = True, yes: bool = False) -> dict[str, Any]:
-    """Verifica/inicializa las dependencias de graphify: binario + skill en
-    clientes LLM por defecto. No ejecuta `graphify update .`."""
-    result: dict[str, Any] = {"graphify": "no_instalado", "steps": []}
-    if shutil.which("graphify"):
-        result["graphify"] = "ok"
-        result["steps"].append({"graphify": "ya_instalado", "bin": shutil.which("graphify")})
-    else:
-        uv = shutil.which("uv")
-        ok = yes or (not ask) or ask_yes("¿Instalar graphify (uv tool install)? [s/N]", default=False)
-        if ok:
-            ok_bool, out = _install_graphify_tool(uv)
-            result["graphify"] = "instalado" if ok_bool else "fallo"
-            result["steps"].append({"graphify": result["graphify"], "salida": out[:400]})
-        else:
-            result["graphify"] = "omitido"
-            result["steps"].append({"graphify": "omitido"})
-    if result["graphify"] in ("ok", "instalado"):
-        skill = _install_graphify_skill(yes=yes)
-        if skill.get("estado") == "omitido":
-            result["steps"].append({"graphify_skill": "omitido"})
-        elif skill.get("estado") == "sin_binario":
-            result["steps"].append({"graphify_skill": "sin_binario"})
-        else:
-            code_all = all(r.get("code") == 0 for r in skill.get("results", []))
-            result["steps"].append({"graphify_skill": "instalado" if code_all else "parcial_fallo"})
-    return result
 
 
 def install_deps(
     ask: bool = True,
     yes: bool = False,
-    include_graphify: bool = True,
     setup_obsidian: bool = True,
 ) -> dict[str, Any]:
     """Inicializa AtlasGeo AI por primera vez: crea el perfil ~/.atlasgeo/ con sus
-    subcarpetas y archivos, dependencias del repo, graphify (binario + skill en
-    clientes LLM) y configura Obsidian."""
-    report: dict[str, Any] = {"steps": [], "perfil": None, "graphify": "no_instalado"}
+    subcarpetas y archivos, dependencias del repo y configura Obsidian."""
+    report: dict[str, Any] = {"steps": [], "perfil": None}
 
     # 0. Perfil de usuario (~/.atlasgeo/) + subcarpetas + archivos (idempotente).
     env = ensure_user_environment()
@@ -180,15 +114,7 @@ def install_deps(
             {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
         )
 
-    # 2. graphify (binario + skill en clientes LLM)
-    if include_graphify:
-        gres = ensure_graphify(ask=ask, yes=yes)
-        report["graphify"] = gres["graphify"]
-        report["steps"].extend(gres["steps"])
-    else:
-        report["steps"].append({"graphify": "omitido_por_flag"})
-
-    # 3. Obsidian
+    # 2. Obsidian
     if setup_obsidian:
         report["obsidian"] = _setup_obsidian(ask=ask, yes=yes)
     else:
@@ -1085,7 +1011,7 @@ def install_component(
     """Instala un componente suelto sin repetir el asistente completo de init.
 
     Sirve para completar lo que se omitió al inicializar: `deps`,
-    `graphify`, `obsidian`, `spatialite`, `postgis`, `qgis`, `arcgis`, `git`
+    `obsidian`, `spatialite`, `postgis`, `qgis`, `arcgis`, `git`
     o `all` (todo, equivalente al install clásico).
     """
     component = (component or "all").strip().lower()
@@ -1106,12 +1032,6 @@ def install_component(
             report["steps"].append(
                 {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
             )
-        return report
-
-    if component == "graphify":
-        gres = ensure_graphify(ask=True, yes=yes)
-        report["graphify"] = gres["graphify"]
-        report["steps"].extend(gres["steps"])
         return report
 
     if component == "obsidian":
@@ -1152,7 +1072,7 @@ def install_component(
         return report
 
     report["steps"].append(
-        {"componente": f"desconocido: {component} (usa uv | deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | rustgis | git | all)"}
+        {"componente": f"desconocido: {component} (usa uv | deps | obsidian | spatialite | postgis | qgis | arcgis | rustgis | git | all)"}
     )
     return report
 

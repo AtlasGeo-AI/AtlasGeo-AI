@@ -27,7 +27,7 @@ const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail: ok ? 
 
 // --- navegacion por grupos ---
 vm.runInContext(`views = ${JSON.stringify(
-  ['dashboard', 'workflow', 'brain', 'graphify', 'skills', 'workspaces', 'files', 'documents', 'databases', 'gee', 'lidar', 'system', 'config', 'nuevo_mcp']
+  ['dashboard', 'workflow', 'brain', 'skills', 'workspaces', 'files', 'documents', 'databases', 'gee', 'lidar', 'system', 'config', 'nuevo_mcp']
     .map((key) => ({ key, label: key, icon: '<svg/>', title: key, crumb: '' })))}; resolveGroups();`, ctx);
 const groups = ev('navGroups.map(g => ({id: g.id, views: g.views.map(v => v.key)}))');
 const ids = groups.map((g) => g.id);

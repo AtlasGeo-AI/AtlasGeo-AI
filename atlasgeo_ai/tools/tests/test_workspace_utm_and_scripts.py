@@ -130,11 +130,8 @@ PY = "import os\nprint('hola')\n" + "\n".join(f"v{i} = {i}" for i in range(5)) +
 
 @pytest.fixture()
 def aislado(profile, monkeypatch):
-    from atlasgeo_ai.tools import graphify_mgr, knowledge
-
     registered = []
-    monkeypatch.setattr(knowledge, "register_validated", lambda sid, path, meta=None: registered.append((sid, Path(path).suffix)) or {})
-    monkeypatch.setattr(graphify_mgr, "schedule_update", lambda *a, **k: {})
+    monkeypatch.setattr(reg, "remember", lambda path, server: registered.append((Path(path).stem, Path(path).suffix)) or "")
     # Sin los scripts reales del cerebro BASE del repo (ya se resuelven: antes fallaban con KeyError).
     monkeypatch.setattr(reg, "brain_script_dirs", lambda: [])
     return registered

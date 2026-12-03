@@ -27,7 +27,7 @@ GATED_TOOLS = frozenset({"run_qgis_code", "run_idl_code", "validate_script", "ge
 DISCOVERY_TOOLS = frozenset({
     "find_tool_for_task", "list_skills", "read_skill", "list_generated_scripts",
     "search_geoprocessing_tools", "get_algorithm_details", "search_envi_tasks", "get_envi_task_details",
-    "search_arcpy_tools", "list_arcpy_toolboxes", "buscar_en_cerebro", "search_memory", "list_components", "envi_check",
+    "search_arcpy_tools", "get_arcpy_tool_details", "list_arcpy_toolboxes", "buscar_en_cerebro", "search_memory", "list_components", "envi_check",
     "search_metashape_api", "get_metashape_api_details", "metashape_check",
     "gee_list_code_editor_scripts",
 })

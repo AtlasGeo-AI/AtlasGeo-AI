@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from atlasgeo_ai.views.cli import ux, wizard  # noqa: E402
 
 SC = {
-    "python": "3.12.1", "uv": "uv", "graphify": None,
+    "python": "3.12.1", "uv": "uv",
     "clients": {"claude": {"bin_detected": True, "configured": False},
                 "cursor": {"bin_detected": False}},
     "postgres": {"instalado": False}, "qgis": True, "arcgis": {"instalado": False}, "arcgis_addin": False,
@@ -50,7 +50,7 @@ def test_default_no_pregunta(monkeypatch):
         raise AssertionError("no debe preguntar en --default")
     monkeypatch.setattr(builtins, "input", boom)
     plan = wizard.ask_plan(SC, default=True)
-    assert plan.selected == ["graphify", "spatialite", "qgis"] and plan.clients == ["claude"]
+    assert plan.selected == ["spatialite", "qgis"] and plan.clients == ["claude"]
 
 
 def _n(key):
@@ -98,7 +98,7 @@ def test_escaneo_por_secciones(capsys):
     orden = [out.index(t) for t in ("1 · Software GIS", "2 · Clientes LLM", "3 · Herramientas necesarias",
                                     "4 · Nube y servicios", "5 · Piezas de AtlasGeo")]
     assert orden == sorted(orden)
-    for etiqueta in ("QGIS", "Metashape", "PDAL", "claude", "uv", "Graphify", "Supabase", "Add-in de ArcGIS Pro"):
+    for etiqueta in ("QGIS", "Metashape", "PDAL", "claude", "uv", "Supabase", "Add-in de ArcGIS Pro"):
         assert etiqueta in out
 
 

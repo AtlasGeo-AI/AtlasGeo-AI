@@ -141,7 +141,7 @@ def test_lo_aprendido_va_siempre_a_aprendizaje_y_el_base_solo_guarda_skills_y_do
         prod.add("skill", "x", layer="base")                  # BASE de solo lectura en producción
     dev = _brain(tmp_path / "d", True)
     dev.note("Leccion", "cuerpo")
-    dev.record_execution("tarea", "ok", "resumen")
+    dev.record_execution("tarea", "error", "resumen")
     assert dev.base.nodes() == [] and len(dev.learning.nodes()) >= 2        # también en desarrollo
     for tipo in ("lesson", "error", "job", "script"):
         with pytest.raises(PermissionError):
@@ -150,29 +150,32 @@ def test_lo_aprendido_va_siempre_a_aprendizaje_y_el_base_solo_guarda_skills_y_do
     assert dev.record_document("Norma", "# Norma\ntexto", layer="base")["layer"] == "base"
 
 
-def test_learn_script_enlaza_mcp_y_similares(tmp_path):
-    b = _brain(tmp_path)
-    b.learn_script("ndvi_a", "executor", description="Calcula NDVI", inputs="{}", code="print(1)")
-    n = b.learn_script("ndvi_b", "executor", description="NDVI otra vez", similar=["ndvi_a", "no_existe"])
-    rels = {(e["src"], e["dst"], e["rel"]) for e in b.learning.edges()}
-    assert ("script:ndvi_b", "mcp:executor", "part_of") in rels
-    assert ("script:ndvi_b", "script:ndvi_a", "similar_to") in rels and len(rels) == 3
-    assert "print(1)" in b.learning.get_node("script:ndvi_a")["body"] and n["meta"]["server"] == "executor"
-    used = b.script_used("ndvi_a")
-    assert used["uses"] == 1
+def test_record_execution_conecta_error_y_leccion_a_lo_que_tratan_sin_trabajos(tmp_path, monkeypatch):
+    from atlasgeo_ai.brain import lineage
 
-
-def test_record_execution_crea_job_error_y_leccion(tmp_path):
+    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
     b = _brain(tmp_path)
-    b.learn_script("mi_script", "qgis", description="algo")
-    job = b.record_execution("Análisis NDVI", "error", "falló el CRS", sources=["a.tif"], params={"epsg": 32718},
-                             duration_seconds=2.5, memory_note="Reproyectar antes.", script_id="mi_script")
-    types = {n["type"] for n in b.learning.nodes()}
-    assert {"job", "error", "lesson", "script", "mcp"} <= types
+    b.add("script", "mi_script", node_id="script:qgis_mi_script", meta={"server": "qgis", "ref": "mi_script"})
+    lesson = b.record_execution("Análisis NDVI", "error", "falló el CRS", sources=["a.tif"], params={"epsg": 32718},
+                                duration_seconds=2.5, memory_note="Reproyectar antes.", script_id="mi_script")
+    assert lesson["type"] == "lesson" and not b.learning.nodes(type="job")
     rels = {(e["src"], e["rel"], e["dst"]) for e in b.learning.edges()}
-    assert (job["id"], "uses", "script:mi_script") in rels
-    assert any(r == "learned_from" and d == job["id"] for _, r, d in rels)
-    assert "a.tif" in job["body"] and "epsg: 32718" in job["body"]
+    error = b.learning.nodes(type="error")[0]
+    assert (error["id"], "learned_from", "script:qgis_mi_script") in rels           # el error, a lo que fallo
+    assert (lesson["id"], "learned_from", "script:qgis_mi_script") in rels          # la leccion, a lo mismo
+    assert (lesson["id"], "learned_from", error["id"]) in rels                      # y al error que resuelve
+    run = lineage.recent()[-1]
+    assert run["sources"] == ["a.tif"] and run["params"] == {"epsg": 32718} and run["status"] == "error"
+    assert b.record_execution("Otra", "ok", "bien") is None                         # nada que aprender: nada
+
+
+def test_leccion_de_un_programa_y_sin_tema(tmp_path):
+    b = _brain(tmp_path)
+    b.add("mcp", "gee", node_id="mcp:gee")
+    general = b.learn("lesson", "Bandas de Landsat", "La banda es swir, no swir1.", about="gee")
+    suelta = b.learn("lesson", "Idea", "Algo general.", about="no_existe")
+    rels = {(e["src"], e["dst"]) for e in b.learning.edges()}
+    assert (general["id"], "mcp:gee") in rels and not any(s == suelta["id"] for s, _ in rels)
 
 
 def test_record_document_con_secciones(tmp_path):

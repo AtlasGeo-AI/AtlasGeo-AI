@@ -1,19 +1,22 @@
 # ==============================================================================
 # SCRIPT_ID: tools_script_registry
 # DESCRIPTION: Registro unificado de scripts reutilizables (F5). Une los scripts
-#   del runtime (~/.atlasgeo/generated_scripts/<servidor>/), del cerebro de
-#   APRENDIZAJE y del cerebro BASE (el que el desarrollador entrena y se
-#   distribuye), con su contrato (descripcion/entradas/salidas). Permite
-#   buscarlos, detectar duplicados al guardar, versionar al reemplazar y medir el
-#   uso (scripts creados vs reutilizados): la metrica del ciclo de aprendizaje.
+#   del runtime (~/.atlasgeo/generated_scripts/<servidor>/) y del cerebro BASE
+#   (el que el desarrollador entrena y se distribuye), con su contrato
+#   (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al
+#   guardar, versionar al reemplazar y medir el uso (scripts creados vs
+#   reutilizados): la metrica del ciclo de aprendizaje. En el cerebro de
+#   APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su
+#   archivo en generated_scripts.
 # INPUTS: {"runtime_root": "Path generated_scripts", "script_id": "str"}
 # OUTPUTS: {"list[dict]": "scripts con path/origen/contrato", "stats": "dict de uso"}
-# DEPENDENCIES: [executor.sandbox.parse_contract_header, tools.knowledge, paths]
+# DEPENDENCIES: [executor.sandbox.parse_contract_header, tools.knowledge, brain.references, paths]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import os
@@ -24,9 +27,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.brain import references
+from atlasgeo_ai.brain.references import Reference
 from atlasgeo_ai.executor.sandbox import parse_contract_header
 
-_ORIGIN_PRIORITY = {"runtime": 0, "learning": 1, "base": 2}
+_ORIGIN_PRIORITY = {"runtime": 0, "base": 1}
 _lock = threading.Lock()
 MAX_VERSIONS = 10      # copias en _versions/ que se conservan por script
 
@@ -57,16 +62,14 @@ def style_only_reason(code: str, script_id: str = "", description: str = "") -> 
 
 
 def brain_script_dirs() -> list[tuple[str, Path]]:
-    """Carpetas con copias .py de scripts en cada cerebro: [(origen, ruta)]."""
+    """Carpeta de scripts distribuidos con el cerebro BASE: [(origen, ruta)]. El de APRENDIZAJE no guarda copias:
+    sus scripts son referencias a generated_scripts."""
     from atlasgeo_ai.tools import knowledge
 
-    out: list[tuple[str, Path]] = []
-    for brain in ("learning", "base"):
-        try:
-            out.append((brain, Path(knowledge._brain_scripts_dir(brain))))  # noqa: SLF001
-        except Exception:  # noqa: BLE001 - un cerebro sin inicializar no debe romper el catálogo
-            continue
-    return out
+    try:
+        return [("base", Path(knowledge._brain_scripts_dir("base")))]  # noqa: SLF001
+    except Exception:  # noqa: BLE001 - un cerebro sin inicializar no debe romper el catálogo
+        return []
 
 
 def _read_contract(path: Path) -> dict[str, str]:
@@ -251,13 +254,13 @@ def contract_header(script_id: str, description: str, lang: str, *, inputs: str 
 
 def persist_reusable(
     code: str, script_id: str, server: str, description: str, *, lang: str = "py",
-    metadata: dict[str, Any] | None = None, runtime_root: Path | None = None, register: bool = True,
+    runtime_root: Path | None = None, register: bool = True,
 ) -> dict[str, Any]:
     """Guarda UN script reutilizable: sin duplicados, con contrato, en el cerebro y listo para el grafo.
 
     - Si ya existe uno con el mismo codigo (aunque otro nombre) NO escribe nada: devuelve `duplicate_of`.
     - Mismo `script_id` con codigo distinto: versiona el anterior en `_versions/`.
-    - Lo registra en el cerebro de escritura (indice de scripts) para que AtlasGeo sepa que existe.
+    - Deja su referencia en el cerebro (sin el codigo) para que AtlasGeo sepa que existe.
     """
     from atlasgeo_ai.paths import generated_scripts_dir
 
@@ -295,24 +298,8 @@ def persist_reusable(
     except Exception:  # noqa: BLE001 - la metrica no debe impedir guardar
         pass
     if register:
-        try:
-            from atlasgeo_ai.tools import knowledge
-
-            c = parse_contract_header(text)
-            out["brain"] = knowledge.register_validated(sid, dest, {
-                "server": server, "descripcion": c.get("DESCRIPTION", description),
-                "inputs": c.get("INPUTS", ""), "outputs": c.get("OUTPUTS", ""),
-                "dependencias": c.get("DEPENDENCIES", ""), "epsg_target": c.get("EPSG_TARGET", ""),
-                "lenguaje": lang, **(metadata or {}),
-            })
-        except Exception:  # noqa: BLE001 - el cerebro es un extra
-            pass
-        try:
-            from atlasgeo_ai.tools.graphify_mgr import schedule_update
-
-            schedule_update()
-        except Exception:  # noqa: BLE001
-            pass
+        with contextlib.suppress(Exception):     # el cerebro es un indice: el script ya quedo guardado
+            out["brain"] = remember(dest, server)
     return out
 
 
@@ -418,3 +405,50 @@ def learning_stats() -> dict[str, Any]:
         "reuse_pct": round(100.0 * reused / created, 1) if created else 0.0,
         "top": [t for t in top if t["runs"]],
     }
+
+
+# ------------------------------------------------------------------ Cerebro (referencias, sin codigo)
+
+
+def _contract_names(value: str) -> tuple[str, ...]:
+    """Nombres de un INPUTS/OUTPUTS del contrato (`{"dem": "str ruta"}`); vacio si no es un diccionario."""
+    for parse in (json.loads, ast.literal_eval):
+        with contextlib.suppress(ValueError, SyntaxError, TypeError):
+            data = parse(value or "")
+            if isinstance(data, dict):
+                return tuple(str(k) for k in data)
+    return ()
+
+
+def brain_reference(path: Path, server: str) -> Reference:
+    """El script como referencia del cerebro: su contrato y como ejecutarlo; el codigo queda en su archivo."""
+    contract = _read_contract(path)
+    sid = path.stem
+    deps = contract.get("DEPENDENCIES", "")
+    return Reference(
+        server=server, ref=sid, kind="script",
+        summary=contract.get("DESCRIPTION") or f"Script '{sid}' validado ({server})",
+        run_with=f"run_generated_script(script_id='{sid}', server='{server}')",
+        params=_contract_names(contract.get("INPUTS", "")), outputs=_contract_names(contract.get("OUTPUTS", "")),
+        details=(("Dependencias", deps),) if deps else (), source=str(path))
+
+
+def remember(path: Path, server: str) -> str:
+    """Registra (o actualiza) la referencia del script guardado en generated_scripts/<server>/."""
+    return references.register(brain_reference(Path(path), server))
+
+
+def _is_script_node(node: dict[str, Any]) -> bool:
+    return node["meta"].get("kind") == "script"
+
+
+def sync_brain(runtime_root: Path) -> dict[str, Any]:
+    """Pone el cerebro al dia con generated_scripts: registra los scripts y marca `missing` los borrados por fuera."""
+    entries = [e for e in iter_scripts(runtime_root) if e["origin"] == "runtime"]
+    for entry in entries:
+        remember(Path(entry["path"]), entry["server"])
+    servers = {e["server"] for e in entries} | {n["meta"]["server"] for n in references.nodes(
+        kind="script", include_missing=True)}
+    for server in sorted(servers):
+        references.reconcile(server, [e["script_id"] for e in entries if e["server"] == server], where=_is_script_node)
+    return {"scripts": len(entries)}

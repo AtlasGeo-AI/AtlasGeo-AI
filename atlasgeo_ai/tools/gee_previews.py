@@ -79,9 +79,10 @@ def add(workspace: str, preview: dict[str, Any], graph: str = "") -> str | None:
 
 
 def list_previews(workspace: str) -> list[dict[str, Any]]:
-    """Vistas previas vigentes del workspace (la mas nueva primero)."""
+    """Vistas previas vigentes del workspace (la mas nueva primero), con `expires`: hasta cuando se pintan (epoch)."""
     p = _path(workspace)
-    return _fresh(_read(p), time.time()) if p else []
+    items = _fresh(_read(p), time.time()) if p else []
+    return [{**d, "expires": float(d.get("created") or 0) + TTL_S} for d in items]
 
 
 def find(workspace: str, preview_id: str) -> tuple[dict[str, Any] | None, str | None]:

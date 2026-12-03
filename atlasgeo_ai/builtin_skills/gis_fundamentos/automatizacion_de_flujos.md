@@ -30,7 +30,7 @@ primero una vez paso a paso** y registra cada paso antes de automatizar.
 3. **Reutilizar** herramientas existentes (`find_tool_for_task`, `list_generated_scripts`) antes de programar.
 4. **Encadenar** pasos con validación entre ellos (existencia, CRS, NoData).
 5. **Manejar errores**: continuar con el resto del lote y registrar los fallos; reintentos limitados.
-6. **Registrar** parámetros, versiones y tiempos; guardar el linaje (`log_execution`, `gis-metadatos-y-linaje`) [F1].
+6. **Registrar** parámetros, versiones y tiempos (`gis-metadatos-y-linaje`) [F1]: AtlasGeo guarda solo el linaje de cada herramienta o script guardado que se ejecuta; las lecciones, con `log_execution`.
 7. **Probar** con un subconjunto y comparar con el resultado manual.
 8. **Documentar el uso** y entregar el flujo con un ejemplo.
 
@@ -64,7 +64,7 @@ primero una vez paso a paso** y registra cada paso antes de automatizar.
 Flujo (pasos y parámetros), cuántos elementos se procesaron/fallaron y por qué, tiempo total, dónde están las salidas y cómo repetir.
 
 ## Herramientas
-`list_generated_scripts`, `validate_script`, `run_generated_script` y `log_execution` del gateway; guía de scripts en `gis-scripts-geoespaciales-seguros`; para lotes de archivos, las utilidades de línea de comandos de GDAL [F3].
+`list_generated_scripts`, `validate_script`, `run_generated_script` y `log_execution` (lecciones y errores) del gateway; guía de scripts en `gis-scripts-geoespaciales-seguros`; para lotes de archivos, las utilidades de línea de comandos de GDAL [F3].
 
 ## Fuentes
 - [F1] Sandve, G. K., Nekrutenko, A., Taylor, J. y Hovig, E. (2013). Ten simple rules for reproducible computational research. PLoS Computational Biology 9(10):e1003285. https://doi.org/10.1371/journal.pcbi.1003285 — verificado: 2026-10-10 — tipo: paper

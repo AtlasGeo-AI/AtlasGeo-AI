@@ -147,15 +147,6 @@ def _feed(srv, sock, *messages):
 
 
 # ---- datos de prueba compartidos --------------------------------------------------------------------------------
-def aislar_cerebro(monkeypatch):
-    """El guardado registra en el cerebro y lanza graphify: en tests no se toca el perfil real."""
-    from atlasgeo_ai.tools import graphify_mgr, knowledge, script_registry
-
-    calls = []
-    monkeypatch.setattr(knowledge, "register_validated", lambda sid, path, meta=None: calls.append(sid) or {"estado": "ok"})
-    monkeypatch.setattr(graphify_mgr, "schedule_update", lambda *a, **k: {"estado": "omitido"})
-    monkeypatch.setattr(script_registry, "record_created", lambda *a, **k: None)
-    return calls
 
 
 LARGO = chr(10).join(f"x{i} = {i} * 2" for i in range(25)) + chr(10) + "_result = {'n': x24}"

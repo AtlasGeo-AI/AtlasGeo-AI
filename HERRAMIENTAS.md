@@ -324,7 +324,7 @@ Remove from the project ALL temporary layers (memory results of intermediate run
 
 ## ArcGIS Pro
 
-`server`: `arcgispro`. Toda respuesta trae `status` (`ok`/`error`) y el resultado dentro de `result`. Los parámetros de cada herramienta de `run_arcpy_tool` se consultan en el chat con `search_arcpy_tools`.
+`server`: `arcgispro`. Toda respuesta trae `status` (`ok`/`error`) y el resultado dentro de `result`. Los parámetros de cada herramienta de `run_arcpy_tool` se consultan en el chat con `search_arcpy_tools` y `get_arcpy_tool_details`.
 
 ### `run_arcpy_tool`
 
@@ -1625,7 +1625,7 @@ REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra token
 | Parámetro | Tipo | Obligatorio | Por defecto | Descripción |
 |---|---|---|---|---|
 | `script_id` | string | sí |  | Id del script guardado (ver list_generated_scripts). |
-| `server` | `qgis` \| `spatialite` \| `postgis` \| `obsidian` \| `graphify` \| `executor` |  |  | Opcional: servidor donde se guardó. |
+| `server` | `qgis` \| `spatialite` \| `postgis` \| `obsidian` \| `executor` |  |  | Opcional: servidor donde se guardó. |
 | `args` | array de string |  |  | Argumentos de línea de comandos del script. |
 | `timeout` | number |  |  | Segundos máximos (default del sandbox, máx. 300). |
 | `env` | object |  |  | Variables de entorno extra (sin secretos). |

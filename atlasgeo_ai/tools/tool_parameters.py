@@ -109,7 +109,7 @@ def _arcgis(cls: ast.ClassDef) -> list[dict[str, Any]]:
     return found
 
 
-def _tool_class(tree: ast.Module, name: str) -> ast.ClassDef | None:
+def tool_class(tree: ast.Module, name: str) -> ast.ClassDef | None:
     """La clase de la tool: la que se llama como ella, la que hereda de QgsProcessingAlgorithm o la unica."""
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
     by_name = next((c for c in classes if c.name == name), None)
@@ -124,7 +124,7 @@ def read(code: str, name: str) -> list[dict[str, Any]]:
         tree = ast.parse(code)
     except SyntaxError as exc:
         raise Unreadable(f"el codigo no es Python valido (linea {exc.lineno})") from exc
-    cls = _tool_class(tree, name)
+    cls = tool_class(tree, name)
     if cls is None:
         raise Unreadable(f"no hay una clase llamada {name}")
     for node in cls.body:
@@ -149,7 +149,7 @@ def name_problem(code: str, name: str, server: str) -> str | None:
         found = ", ".join(c.name for c in classes) or "ninguna"
         return (f"La clase de la tool debe llamarse como el archivo ({name}); el archivo define: {found}. Renombra "
                 "la clase o el archivo para que coincidan.")
-    cls = _tool_class(tree, name)
+    cls = tool_class(tree, name)
     method = next((n for n in (cls.body if cls else []) if isinstance(n, ast.FunctionDef) and n.name == "name"), None)
     returned = next((_value(n.value, {}) for n in ast.walk(method) if isinstance(n, ast.Return)), None) if method else None
     if not isinstance(returned, str) or returned == name:

@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +30,7 @@ PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
     ("generated_scripts", "Scripts autogenerados y validados por el agente"),
     ("tools", "Tools reutilizables de AtlasGeo, una subcarpeta por programa (grupo AtlasGeo-AI de su toolbox)"),
     ("skills", "Habilidades y prompts personalizados del usuario"),
-    ("brain_learning", "Cerebro de aprendizaje: scripts validados, memoria y docs del usuario"),
-    ("graphify", "Grafo de conocimiento y skills de graphify (runtime, externo al repo)"),
+    ("brain_learning", "Cerebro de aprendizaje: grafo, memoria y docs del usuario"),
     ("binarios", "Binarios descargados del sistema (mod_spatialite, etc.)"),
 )
 
@@ -53,27 +51,6 @@ def user_home() -> Path:
 def repo_root() -> Path:
     """Raíz del repositorio AtlasGeo AI (código fuente inmutable)."""
     return Path(__file__).resolve().parent.parent
-
-
-def graphify_dir() -> Path:
-    """Raíz de graphify en el perfil (~/.atlasgeo/graphify).
-
-    Contiene el grafo (graphify-out/), los skills por cliente LLM instalados con
-    `graphify install --project` (.claude/, .opencode/, .agents/, ...) y los
-    archivos siempre-activos (CLAUDE.md, AGENTS.md) al mismo nivel.
-    Vive en el perfil (runtime, externo al repo) porque con `uv tool install`
-    AtlasGeo queda como un solo .exe y no hay repo que indexar.
-    """
-    return user_home() / "graphify"
-
-
-def graphify_out_dir() -> Path:
-    """Carpeta de salida del grafo de conocimiento del usuario
-    (~/.atlasgeo/graphify/graphify-out).
-
-    Vive dentro de graphify_dir() junto a los installs de cada cliente LLM.
-    """
-    return graphify_dir() / "graphify-out"
 
 
 def atlasgeo_config_path() -> Path:
@@ -263,36 +240,8 @@ def ensure_user_environment() -> dict[str, Any]:
             created_dirs.append(str(path))
         ensured[name] = str(path)
 
-    # graphify: subcarpeta del grafo + migración del layout antiguo.
-    old_out = root / "graphify-out"
-    new_out = graphify_out_dir()
-    if not new_out.exists():
-        if old_out.exists():
-            new_out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(old_out), str(new_out))
-            created_dirs.append(str(new_out))
-        else:
-            new_out.mkdir(parents=True, exist_ok=True)
-            created_dirs.append(str(new_out))
-    ensured["graphify/graphify-out"] = str(new_out)
-
-    # .graphifyignore: rastrear solo los scripts, MCPs y skills del usuario.
-    gi_path = root / ".graphifyignore"
-    if not gi_path.exists():
-        gi_path.write_text(
-            "# AtlasGeo AI: el grafo de graphify solo indexa el conocimiento del usuario.\n"
-            "# Se ignora todo el resto del perfil (~/.atlasgeo).\n"
-            "/*\n"
-            "!generated_scripts/\n"
-            "!mcps/\n"
-            "!skills/\n",
-            encoding="utf-8",
-        )
-        created_files.append(str(gi_path))
-    ensured[".graphifyignore"] = str(gi_path)
-
-    # Subcarpetas del cerebro de aprendizaje (scripts validados, memoria, docs).
-    for sub in ("scripts", "memoria", "docs"):
+    # Subcarpetas del cerebro de aprendizaje (el cerebro guarda referencias: sin copias de scripts).
+    for sub in ("memoria", "docs"):
         path = root / "brain_learning" / sub
         if not path.exists():
             path.mkdir(parents=True, exist_ok=True)

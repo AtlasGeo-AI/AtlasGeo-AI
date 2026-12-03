@@ -62,10 +62,16 @@ def test_listar_marca_lo_que_falta_y_registra_lo_nuevo(cerebro):
     assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["meta"]["missing"] is False
 
 
-def test_olvidar_y_contar_usos(cerebro):
+def test_la_corrida_va_al_linaje_y_su_fallo_al_cerebro(cerebro):
+    from atlasgeo_ai.brain import lineage
+
     gee_brain.register("Mios/Analisis/ndvi", ANALISIS, tool=False)
-    gee_brain.used("Mios/Analisis/ndvi")
-    assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["uses"] == 1
+    assert gee_brain.record_run("Mios/Analisis/ndvi", ok=True, params={"inicio": "2026-05-01", "code": "x"}) is None
+    run = lineage.recent()[-1]
+    assert run["params"] == {"inicio": "2026-05-01"} and run["server"] == "gee"         # el codigo nunca entra
+    error = gee_brain.record_run("Mios/Analisis/ndvi", ok=False, error="banda swir1 no existe")
+    assert cerebro.write_store.get_node(error)["type"] == "error" and not cerebro.write_store.nodes(type="job")
+    assert gee_brain.record_run("Mios/Analisis/no_esta", ok=False, error="x") is None    # sin referencia: nada
     gee_brain.forget("Mios/Analisis/ndvi")
     assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi")) is None
 
@@ -111,13 +117,42 @@ def test_quitar_una_arista_persiste_al_releer_el_cerebro(cerebro):
 
 
 def test_consulta_directa_un_solo_analisis_o_las_tools(cerebro):
+    from atlasgeo_ai.brain import references
+
     gee_brain.register("AtlasGeo-AI/preproceso/nubes", NUBES, tool=True, repo=TOOLS)
     gee_brain.register("Mios/Analisis/ndvi", ANALISIS, tool=False)
-    hit = gee_brain.lookup("haz un analisis ndvi mensual con sentinel-2 de octubre 2026")
-    assert hit["analisis"]["script_id"] == "Mios/Analisis/ndvi" and "gee_run_code" in hit["analisis"]["ejecutar"]
-    otro_sensor = gee_brain.lookup("ndvi mensual con landsat 9")              # mismo indice, otro sensor: no es el mismo
-    assert "analisis" not in otro_sensor
-    assert otro_sensor["tools"] == [{"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "mascara de nubes por sensor",
-                                     "importar": "require('users/u/AtlasGeo-AI:preproceso/nubes')"}]
+    hit = references.lookup("haz un analisis ndvi mensual con sentinel-2 de octubre 2026")
+    assert hit["ref"] == "Mios/Analisis/ndvi" and "gee_run_code" in hit["ejecutar"] and hit["salidas"] == ["ndvi", "rgb"]
+    assert references.lookup("ndvi mensual con landsat 9") is None            # mismo indice, otro sensor: no es el mismo
+    assert gee_brain.import_tools("ndvi mensual con landsat 9") == [
+        {"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "mascara de nubes por sensor",
+         "importar": "require('users/u/AtlasGeo-AI:preproceso/nubes')"}]
     gee_brain.reconcile("Mios", [], tools=False)                              # borrado a mano: ya no se ofrece
-    assert "analisis" not in gee_brain.lookup("analisis ndvi mensual sentinel")
+    assert references.lookup("analisis ndvi mensual sentinel") is None
+
+
+def test_find_tool_responde_directo_con_uno_solo_del_cerebro(monkeypatch):
+    import asyncio
+    import json as _json
+
+    from atlasgeo_ai.gateway import local_tools as lt
+
+    hit = {"ref": "Mios/Analisis/ndvi", "server": "gee", "kind": "analisis", "que_hace": "NDVI",
+           "ejecutar": "gee_run_code(...)", "entradas": [], "salidas": ["ndvi"]}
+    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": hit, "parecidas": []})
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi sentinel"}))["content"][0]["text"])
+    assert out["reutilizar"]["ref"] == "Mios/Analisis/ndvi" and "matches" not in out
+    tools = [{"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "nubes", "importar": "require(...)"}]
+    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
+    monkeypatch.setattr(gee_brain, "import_tools", lambda q: tools)
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi con landsat"}))["content"][0]["text"])
+    assert out["tools_gee"]["tools"] == tools and "matches" in out and "No existe en el cerebro" in out["cerebro"]
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "severidad de quema dnbr con sentinel-2"}))["content"][0]["text"])
+    assert out["tools_gee"]["tools"] == tools                                # 'sentinel' se normaliza a 'senti': igual se reconoce
+    out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "buffer de 50 m a los rios"}))["content"][0]["text"])
+    assert "tools_gee" not in out                                            # tarea que no es de GEE: sin ruido
+
+
+def test_aviso_si_el_script_no_dice_que_hace():
+    assert gee_brain.description_notice(ANALISIS) is None
+    assert "primer comentario" in gee_brain.description_notice("var EXPORT = ee.Image(1);")

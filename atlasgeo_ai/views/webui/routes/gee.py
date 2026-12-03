@@ -573,7 +573,7 @@ async def api_gee_prefs_set(payload: dict[str, Any]) -> JSONResponse:
 
 @router.get("/api/gee/running")
 async def api_gee_running() -> JSONResponse:
-    """Codigo que gee_run_code esta ejecutando ahora (temporal: desaparece al terminar)."""
+    """Codigo que gee_run_code esta ejecutando o ejecuto por ultima vez (temporal: lo reemplaza la siguiente)."""
     from atlasgeo_ai.tools import gee_running
 
     return JSONResponse({"running": gee_running.current()})

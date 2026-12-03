@@ -2,7 +2,7 @@
 # SCRIPT_ID: gateway_scripts_catalog_tests
 # DESCRIPTION: Tests del ciclo de aprendizaje (F0/F5): parseo del contrato de
 #   scripts, catalogo check-first (list_generated_scripts con query), persistencia
-#   de scripts PyQGIS validados y programacion de graphify update. Sin LLM.
+#   de scripts PyQGIS validados. Sin LLM.
 # INPUTS: {}
 # OUTPUTS: {"asserts": "cobertura de parse_contract_header/_handle_list_scripts"}
 # DEPENDENCIES: [pytest, gateway.local_tools, executor.sandbox]
@@ -87,9 +87,3 @@ def test_list_scripts_query_filtra_y_ordena(tmp_path, monkeypatch):
     res = asyncio.run(local_tools._handle_list_scripts({"query": "inexistente_xyz"}))
     assert json.loads(res["content"][0]["text"]) == {}
 
-
-def test_schedule_update_sin_graphify_no_falla(monkeypatch):
-    import atlasgeo_ai.tools.graphify_mgr as gm
-
-    monkeypatch.setattr(gm, "_graphify_bin", lambda: None)
-    assert gm.schedule_update()["estado"] == "omitido"

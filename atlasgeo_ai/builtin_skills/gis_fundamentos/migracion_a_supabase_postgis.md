@@ -39,7 +39,7 @@ areas: [bases-de-datos, gis-fundamentos]
 5. **Después (si el usuario conectó Supabase en AtlasGeo):** `supabase_get_advisors` para revisar seguridad y
    `supabase_list_tables` para confirmar [F1]. Empieza por `supabase_status`: indica el proyecto fijado y si está en
    solo lectura. Sin esas tools, verifica con `postgis_conn_query`.
-6. Registra el trabajo con `log_execution` (origen, destino, tablas, filas).
+6. Reporta origen, destino, tablas y filas migradas; si algo falló o dejó una lección, guárdalo con `log_execution`.
 
 ## Parámetros y criterios
 - `schema`: por defecto `atlasgeo_<origen>` (nuevo). Los esquemas del sistema (auth, storage, extensions...) están vetados.
@@ -72,7 +72,7 @@ areas: [bases-de-datos, gis-fundamentos]
 - Que las tablas nuevas tienen RLS sin políticas, y qué debe hacer si quiere exponerlas por la API de Supabase.
 
 ## Herramientas
-- `db_migrate` (migración, plan y ejecución), `spatial_db_list`/`spatial_db_schema`, `postgis_conn_list`/`postgis_conn_schema`/`postgis_conn_query`, `log_execution`.
+- `db_migrate` (migración, plan y ejecución), `spatial_db_list`/`spatial_db_schema`, `postgis_conn_list`/`postgis_conn_schema`/`postgis_conn_query`, `log_execution` (lecciones y errores).
 - Supabase a través de AtlasGeo (opcional, solo si el usuario lo conectó en la pestaña Supabase): `supabase_status`,
   `supabase_list_tables`, `supabase_get_advisors`, `supabase_execute_sql`, `supabase_search_docs`. Van limitadas a un
   proyecto y en solo lectura salvo que el usuario habilite escritura; `supabase_apply_migration` solo existe con ese permiso.

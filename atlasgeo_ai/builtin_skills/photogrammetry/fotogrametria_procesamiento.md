@@ -74,7 +74,7 @@ Motor comercial — empieza por `metashape_check` (versión, licencia y si la ve
 - Multiespectral: `metashape_calibrate_reflectance` antes del ortomosaico; `metashape_export_index` / `metashape_export_bands`.
 - Productos que ya existen: `metashape_import_raster`. Lo que no cubra una tool: `search_metashape_api` → `get_metashape_api_details` → `call_metashape_method`.
 - Seguimiento: `get_job_status`, `list_jobs`, `cancel_job`.
-Cierra con `log_execution`.
+Si el proceso dejó una lección o un error que recordar, guárdalo con `log_execution`.
 
 ## Fuentes
 - [F1] OpenDroneMap (vigente). Documentación de procesamiento, argumentos y resolución limitada por el GSD. https://docs.opendronemap.org/arguments/ — verificado: 2026-10-10 — tipo: doc-oficial

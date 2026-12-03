@@ -3,6 +3,7 @@ repositorio del Code Editor del usuario (se leen de ahi con su ruta, como en el 
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, exporter, regions
@@ -20,9 +21,7 @@ def _stored_code(ee: Any, script_id: str) -> tuple[dict[str, Any] | None, str | 
     if code is None:
         return None, (f"No existe {rel} en {repo} (gee_list_code_editor_scripts('{script_id.rsplit('/', 1)[0]}') "
                       "lista sus scripts).")
-    ref = f"{repo.rsplit('/', 1)[1]}/{rel}"
-    gee_scripts_repo.remember(lambda: gee_brain.used(ref))
-    return {"name": ref, "lang": "js", "code": code}, None
+    return {"name": f"{repo.rsplit('/', 1)[1]}/{rel}", "lang": "js", "code": code}, None
 
 
 def _run_code_impl(
@@ -39,13 +38,16 @@ def _run_code_impl(
     capture: tuple[str, ...] = (),
     export: dict[str, Any] | None = None,
     script_name: str = "",
+    record: bool = False,
 ) -> dict[str, Any]:
     """Ejecuta codigo GEE sin guardarlo en local. `script_id` ejecuta un script del repositorio
     del Code Editor (sin reenviar el codigo); con `code` y edit=true, si corre bien, se sube corregido a esa ruta del
     repositorio. `capture`: variables que se devuelven como objetos en `res['captured']` (Python: cualquiera;
     JavaScript: solo EXPORT), sin serializar. `export`: si trae `destination`, al terminar se exporta lo que el script
     dejo en EXPORT (engine/exporter.py), sin calcular dos veces. Codigo nuevo: queda en un temporal mientras corre y, si
-    es JavaScript y corre bien, se sube en segundo plano a `script_name` (<repo>/<carpeta>/<nombre>; sin el no se sube)."""
+    es JavaScript y corre bien, se sube en segundo plano a `script_name` (<repo>/<carpeta>/<nombre>; sin el no se sube).
+    `record`: es una corrida de gee_run_code (no una vista previa ni una exportacion): si el script estaba guardado,
+    deja su linaje y, si falla, su error en el cerebro."""
     if params is not None and not isinstance(params, dict):
         return {"error": "params debe ser un objeto {nombre: valor}."}
     sid = str(script_id or "").strip()
@@ -101,7 +103,8 @@ def _run_code_impl(
     if wants_export and not export.get("scale") and (params or {}).get(SCALE_PARAM):
         export = {**export, "scale": params[SCALE_PARAM]}     # la resolucion que eligio el usuario para sus productos
     wants_capture = EXPORT_VARIABLE in capture
-    # Codigo nuevo: en un temporal mientras corre (lo muestra el editor de la WebUI); se borra al terminar.
+    # Codigo nuevo: en un temporal (lo muestra el editor de la WebUI) hasta que empiece la siguiente corrida.
+    started = time.monotonic()
     running = None if stored else gee_running.start(code, lang, name)
     try:
         if lang == "js":
@@ -178,7 +181,10 @@ def _run_code_impl(
     res["lang"] = lang
     if r and r.get("area_km2") is not None:
         res["aoi_area_km2"] = r["area_km2"]
-    if edit_target and not res.get("error"):
+    if res.get("eval_errors") and (edit_target or not stored):
+        # Un print que Google no pudo evaluar es un error del script aunque el resto corriera: asi no se sube.
+        res["pushed"] = {"status": "skipped", "reason": EVAL_ERRORS_NOT_SAVED}
+    elif edit_target and not res.get("error"):
         problem = gee_running.helpers_problem(code)
         res["pushed"] = ({"status": "skipped", "reason": f"No se subio al Code Editor: {problem}."} if problem else
                          gee_running.upload(ee, edit_target, gee_running.portable(code, params), overwrite=True))
@@ -200,6 +206,12 @@ def _run_code_impl(
             "Las exportaciones siguen en Google tras este turno: su estado se ve en la WebUI "
             "(Google Earth Engine > Exportaciones) o con gee_task_status."
         )
+    if record and stored:
+        failure = res.get("error") or "; ".join(res.get("eval_errors") or []) or None
+        run_params = {**(params or {}), "region": (r or {}).get("name") or region or bbox}
+        duration = time.monotonic() - started
+        gee_scripts_repo.remember(lambda: gee_brain.record_run(saved["name"], ok=failure is None, params=run_params,
+                                                               error=failure, duration_s=duration))
     return res
 
 
@@ -207,6 +219,8 @@ EXPORT_VARIABLE = "EXPORT"
 SCALE_PARAM = "scale"                    # PARAMS.scale: resolucion de los productos (m)
 DEFAULT_EXPORT_NAME = "resultado_gee"
 PY_NOT_SAVED = "Este codigo no se guardo: el Code Editor solo admite JavaScript."
+EVAL_ERRORS_NOT_SAVED = ("No se subio al Code Editor: Google no pudo evaluar parte del script (eval_errors). "
+                         "Corrigelo y vuelve a correrlo.")
 PACKED_DICT = "dict"
 
 

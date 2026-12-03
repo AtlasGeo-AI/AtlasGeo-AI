@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.tools import graphify_mgr, projects, resources  # noqa: E402
+from atlasgeo_ai.tools import projects, resources  # noqa: E402
 from atlasgeo_ai.tools.clients import autoconfigure, detect  # noqa: E402
 from atlasgeo_ai.tools.config_store import AtlasConfig  # noqa: E402
 from atlasgeo_ai.views.cli import ux  # noqa: E402
@@ -124,14 +124,18 @@ def _cmd_brains(args) -> None:
         print()
         return
     if args.action == "list":
-        scripts = knowledge.list_scripts()
-        brain = knowledge.writable_brain()
-        print(ux.rule(f"Scripts guardados (cerebro {brain.upper()})"))
-        if not scripts:
-            print(ux.dim("  Sin scripts guardados todavía."))
-        else:
-            for sid, meta in sorted(scripts.items()):
-                print(f"  {ux.bold(sid):<28} {ux.dim(str(meta.get('destino') or meta.get('origen', '')))}")
+        from atlasgeo_ai.brain import references
+
+        nodes = sorted(references.nodes(include_missing=True),
+                       key=lambda n: (n["meta"]["server"], n["meta"]["kind"], n["meta"]["ref"]))
+        print(ux.rule("Reutilizables en el cerebro (referencias, sin codigo)"))
+        if not nodes:
+            print(ux.dim("  Todavia no hay tools, scripts, analisis ni workflows registrados."))
+        for n in nodes:
+            meta = n["meta"]
+            gone = ux.warn(" (ya no existe)") if meta.get("missing") else ""
+            print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}{gone}")
+            print(ux.dim(f"  {'':<20} {meta.get('run_with', '')}"))
         print()
         return
     if args.action == "import-obsidian":
@@ -143,6 +147,29 @@ def _cmd_brains(args) -> None:
         else:
             print(ux.ok(f"Importados {rep['nodos']} nodos y {rep['aristas']} enlaces a la capa {rep['layer']}"))
             print(ux.dim("  " + ", ".join(f"{k}={v}" for k, v in sorted(rep["por_tipo"].items()))))
+        print()
+        return
+    if args.action == "sync":
+        from atlasgeo_ai.tools import brain_sync
+
+        rep = brain_sync.sync_all()
+        print(ux.ok(f"Cerebro al dia: {rep['tools']['tools']} tools ({rep['tools']['missing']} ya no existen), "
+                    f"{rep['scripts']['scripts']} scripts y {rep['workflows']['workflows']} workflows."))
+        print(ux.dim("  Earth Engine se mantiene con su rastreo: atlasgeo gee sync"))
+        print()
+        return
+    if args.action == "reindex":
+        from atlasgeo_ai.tools import brain_sync
+
+        rep = brain_sync.reindex(aplicar=args.aplicar)
+        verbo = "Se quitaron" if rep["aplicado"] else "Se quitarian"
+        print(ux.rule("Migracion del cerebro a referencias"))
+        print(f"  {verbo} {len(rep['nodos_viejos'])} nodos viejos (scripts con codigo o id sin servidor)")
+        print(f"  {verbo} {len(rep['copias_de_codigo'])} copias de codigo de {rep['carpeta_copias']}")
+        if not rep["aplicado"]:
+            print(ux.dim("  Nada cambio. Para aplicarlo: atlasgeo brains reindex --aplicar"))
+        else:
+            print(ux.dim("  Earth Engine vuelve a registrar sus scripts en su siguiente rastreo (o atlasgeo gee sync)."))
         print()
         return
     if args.action == "stats":
@@ -421,6 +448,7 @@ def _cmd_tools(args) -> None:
         "show": tools_cmd.tools_show,
         "remove": tools_cmd.tools_remove,
         "import": tools_cmd.tools_import,
+        "nativos": tools_cmd.tools_natives,
     }[args.action](args)
 
 
@@ -523,54 +551,6 @@ def _cmd_ui(args) -> None:
     from atlasgeo_ai.views.webui import run_server
 
     run_server(port=args.port)
-
-
-def _cmd_update(args) -> None:
-    target = getattr(args, "path", None) or "."
-    if target in (".", ""):
-        target = None  # default: indexa ~/.atlasgeo y escribe en graphify-out del perfil
-    rep = graphify_mgr.update(target)
-    if rep.get("code", -1) == -1:
-        print(ux.err(rep.get("error", "graphify no disponible")))
-        return
-    if rep.get("code") == 0:
-        print(ux.ok("Grafo del usuario actualizado en ~/.atlasgeo/graphify/graphify-out/"))
-        print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
-    else:
-        print(ux.warn(f"Graphify update con código {rep.get('code')}"))
-        print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
-
-
-def _cmd_graphify(args) -> None:
-    if args.action == "list":
-        _print(graphify_mgr.status())
-        return
-    if args.action == "update":
-        rep = graphify_mgr.update()
-        if rep.get("code", -1) == -1:
-            print(ux.err(rep.get("error", "graphify no disponible")))
-        elif rep.get("code") == 0:
-            print(ux.ok("Grafo del usuario actualizado en ~/.atlasgeo/graphify/graphify-out/"))
-        else:
-            print(ux.warn(f"Graphify update con código {rep.get('code')}"))
-            print(f"  {ux.dim(str(rep.get('salida', ''))[:400])}")
-        return
-    plats = getattr(args, "platforms", None) or graphify_mgr.DEFAULT_PLATFORMS
-    if args.action == "install":
-        rep = graphify_mgr.install(plats)
-    else:
-        rep = graphify_mgr.uninstall(plats)
-    if "error" in rep:
-        print(ux.err(rep["error"]))
-        return
-    for res in rep.get("results", []):
-        estado = "ok" if res.get("code") == 0 else "fallo"
-        fn = ux.ok if res.get("code") == 0 else ux.err
-        print(fn(f"graphify {args.action} '{res['platform']}': {estado}"))
-        salida = (res.get("salida") or "").strip()
-        if salida:
-            print(f"  {ux.dim(salida[:400])}")
-    print()
 
 
 def _cmd_add_workspace(args) -> None:
@@ -697,8 +677,16 @@ def _cmd_memory_save(args) -> None:
 
     topic = getattr(args, "topic", None) or " ".join(args.nota.split()[:6]) or "nota_cli"
     tags = [t.strip() for t in args.tags.split(",") if t.strip()] if getattr(args, "tags", None) else []
+    about = getattr(args, "sobre", None)
     try:
-        node = get_brain().note(topic, args.nota, tags=tags)
+        brain = get_brain()
+        if about and brain.subject_id(about) is None:
+            print(ux.err(f"'{about}' no esta en el cerebro: usa el nombre de una tool, script, analisis, workflow o "
+                         "programa (gee, qgis...)."))
+            print()
+            raise SystemExit(1)
+        node = brain.learn("lesson", topic, args.nota, about=about, tags=tags) if about else brain.note(
+            topic, args.nota, tags=tags)
     except Exception as exc:  # noqa: BLE001
         print(ux.err(f"No se pudo guardar la nota: {exc}"))
         print()

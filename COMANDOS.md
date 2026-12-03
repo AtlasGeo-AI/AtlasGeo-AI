@@ -53,7 +53,6 @@ atlasgeo install extras              # lista las dependencias opcionales y qué 
 atlasgeo install extras lidar geo    # instala uno o varios extras a la vez (también: lidar,geo)
 atlasgeo install extras --list       # solo lista los extras y qué falta (no instala nada)
 atlasgeo install extras --all        # todos los extras, excepto lidar-pdal
-atlasgeo install graphify            # graphify (binario + skill en clientes LLM)
 atlasgeo install obsidian            # configura Obsidian (URL del plugin + API key)
 atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasgeo/binarios/
 atlasgeo install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
@@ -64,7 +63,7 @@ atlasgeo install all --yes           # todo, sin preguntar
 atlasgeo install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`deps | graphify | obsidian | spatialite | postgis | qgis | arcgis | rustgis | all`**: componente a instalar (default `all`). `obsidian` es opcional y heredado: el cerebro de AtlasGeo ya no depende de Obsidian.
+- **`deps | obsidian | spatialite | postgis | qgis | arcgis | rustgis | all`**: componente a instalar (default `all`). `obsidian` es opcional y heredado: el cerebro de AtlasGeo ya no depende de Obsidian.
 - **`--yes`**: auto-aceptar confirmaciones.
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
@@ -74,14 +73,14 @@ Asistente de instalación por primera vez. **Todo lo que pide el usuario es opci
 **Escaneo (solo lectura, por secciones):**
 1. **Software GIS** — QGIS, ArcGIS Pro, ENVI/IDL, Agisoft Metashape, PDAL, PostgreSQL local (qué habilita cada uno).
 2. **Clientes LLM** — cuáles están instalados y cuáles ya tienen AtlasGeo conectado.
-3. **Herramientas necesarias** — Python, uv, git, Graphify, SpatiaLite, `earthengine-api`, conversor de documentos, GPU.
+3. **Herramientas necesarias** — Python, uv, git, SpatiaLite, `earthengine-api`, conversor de documentos, GPU.
 4. **Nube y servicios** — Google Earth Engine y Supabase (si ya hay sesión/proyecto).
 5. **Piezas de AtlasGeo** — perfil `~/.atlasgeo`, add-in de ArcGIS Pro, extensión de ENVI.
 
 Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica cómo) · · opcional / no aplica.
 
 **Luego:**
-- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): Graphify, SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), extensión de ENVI (**puente en vivo**), Metashape, Supabase y Google Earth Engine.
+- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), extensión de ENVI (**puente en vivo**), Metashape, Supabase y Google Earth Engine.
 - **Tus datos (opcional)** — clientes LLM donde inyectar AtlasGeo; PostgreSQL local; Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
 - **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE y la conexión con tus clientes LLM.
 - **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
@@ -93,7 +92,7 @@ atlasgeo init                  # asistente guiado
 atlasgeo init --default        # sin preguntas
 ```
 
-- **`--default`**: instala perfil, cerebros, clientes LLM detectados, Graphify, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in), la extensión de ENVI y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
+- **`--default`**: instala perfil, cerebros, clientes LLM detectados, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in), la extensión de ENVI y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
 - En el **Workflow** de la WebUI todos los backends (incluidos Supabase, PostGIS, Metashape y las herramientas locales) aparecen desde el inicio: los que faltan por configurar figuran como «sin configurar»; no hace falta `atlasgeo gateway start`.
 
 ### `setup`
@@ -452,10 +451,18 @@ el grupo de cada tool.
 atlasgeo tools list [--server qgis]              # tools instaladas
 atlasgeo tools show <nombre> [--server qgis]     # qué hace, parámetros y cómo ejecutarla
 atlasgeo tools remove <nombre> [--server qgis] [--yes]   # la quita del toolbox (pide confirmación)
+atlasgeo tools nativos [--server qgis]           # algoritmos nativos que usas (los frecuentes, en el cerebro)
+atlasgeo tools nativos --server qgis --quitar native:dissolve   # quita uno de la lista y del cerebro
 atlasgeo tools import <archivo.py> --test clave=valor [--test ...] [--server rustgis] [--overwrite] [--yes]
                                                   # importa una tool que te pasaron o que escribiste
 ```
 
+- **`tools nativos`**: AtlasGeo anota solo los algoritmos nativos que funcionan (QGIS `run_processing`, ArcGIS Pro
+  `run_arcpy_tool`, ENVI `run_envi_task`, Metashape `call_metashape_method`). Con 3 corridas exitosas suben al cerebro
+  (programa › Nativos) con su nombre, descripción y parámetros en inglés (AtlasGeo los pide a su programa al subirlo)
+  y cómo ejecutarlo: el LLM los encuentra con
+  `find_tool_for_task(nativo='dissolve')` sin volver a buscarlos, y sus errores y lecciones quedan conectados a ellos.
+  No compiten con tus tools ni salen solos: se quitan con `--quitar`.
 - **`tools remove`** no borra el código: lo archiva en `~/.atlasgeo/tools/<programa>/_versions/` y elimina la
   ficha. El programa deja de mostrarla al recargar su toolbox (en QGIS, al reiniciarlo o cuando AtlasGeo guarde otra).
 - Crear o corregir una tool se hace desde el chat (`validate_script(save=true)`): AtlasGeo la ejecuta con datos de
@@ -463,6 +470,11 @@ atlasgeo tools import <archivo.py> --test clave=valor [--test ...] [--server rus
 - **Estándar de parámetros:** AtlasGeo lee los parámetros del código sin ejecutarlo (QGIS: `QgsProcessingParameterX`
   en `initAlgorithm` con el nombre como texto o constante; ArcGIS Pro: `arcpy.Parameter(name=...)` en
   `getParameterInfo`; Metashape y RustGIS: la lista literal `parameters`). Una tool que no lo sigue no se guarda.
+- **Ficha de la tool:** descripción corta (QGIS `shortHelpString()`; ArcGIS Pro `self.description`; Metashape y
+  RustGIS `description`), tags con la operación y sus sinónimos, sin capas, lugares ni valores (QGIS `tags()`; ArcGIS
+  Pro `self.tags`; Metashape y RustGIS `tags`), versión opcional y la descripción de cada parámetro. El cerebro la
+  reutiliza si cubre el 75 % de la tarea y la muestra como parecida desde el 60 %. Lo que edites a mano se toma al
+  sincronizar y no se reescribe; sin tags, AtlasGeo deduce los algoritmos que llama.
 - **`tools import`** hace lo mismo sin el LLM: reconoce el programa por la forma del código (o `--server`), toma el
   nombre del archivo (`area_por_clase.py` -> tool `area_por_clase`), muestra sus clases e imports, pide confirmación
   y el gateway la prueba con los `--test` (una capa = la ruta de un archivo) antes de guardarla. El valor de
@@ -662,54 +674,27 @@ Gestiona los dos cerebros: BASE (conocimiento del desarrollador, versionado) y A
 
 ```bash
 atlasgeo brains status
-atlasgeo brains list
+atlasgeo brains list                            # tools, scripts, analisis y workflows que conoce el cerebro
 atlasgeo brains stats                           # scripts creados vs reutilizados
+atlasgeo brains sync                            # registra tools, scripts y workflows; marca lo borrado por fuera
+atlasgeo brains reindex                         # muestra que quitaria la migracion a referencias (--aplicar la hace)
 atlasgeo brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro (--capa learning|base)
 atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
 atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
 
 - **`status`**: estado de ambos cerebros (BASE y APRENDIZAJE).
-- **`list`**: scripts guardados en el cerebro de APRENDIZAJE.
+- **`list`**: las tools, scripts, análisis y workflows que conoce el cerebro (son referencias: qué hacen y cómo se ejecutan, sin el código).
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
+- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de `generated_scripts` y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
 - **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
 - **`import <origen.zip>`**: importa un cerebro BASE entrenado.
 
 ---
 
-## 7. Graphify (`graphify`)
-
-Gestiona el frontend de conocimiento graphify (instala el skill en clientes LLM y actualiza el grafo).
-
-El grafo de conocimiento del perfil vive en `~/.atlasgeo/graphify/graphify-out/` (runtime, no versionado); el del repo (`graphify-out/`) es solo para desarrollo. Los skills por cliente LLM (`graphify install`) también se crean en `~/.atlasgeo/graphify/`, al mismo nivel que `graphify-out/`, mediante `graphify install --project` (NO en las carpetas globales de cada LLM). Un `.graphifyignore` en `~/.atlasgeo/` limita el rastreo a `generated_scripts/`, `mcps/` y `skills/`.
-
-```bash
-atlasgeo graphify install                     # instala el skill en todos los clientes
-atlasgeo graphify install claude opencode     # solo estas plataformas
-atlasgeo graphify rm opencode                 # desinstala de una plataforma
-atlasgeo graphify list                        # plataformas con graphify instalado
-atlasgeo graphify update                      # actualiza el grafo del perfil (~/.atlasgeo/graphify/graphify-out)
-```
-
-- **`install [platforms...]`**: instala el skill de graphify (default: todos) en `~/.atlasgeo/graphify/` (alcance del perfil).
-- **`rm [platforms...]`**: desinstala el skill (alcance del perfil).
-- **`list`**: lista plataformas con graphify instalado.
-- **`update`**: actualiza el grafo de conocimiento en `~/.atlasgeo/graphify/graphify-out/` (indexa el perfil `~/.atlasgeo`).
-
-### `update`
-Actualiza el grafo de conocimiento de graphify para la ruta indicada (o el perfil `~/.atlasgeo` por defecto).
-
-```bash
-atlasgeo update                 # grafo del perfil (~/.atlasgeo/graphify/graphify-out) — default, también '.'
-atlasgeo update C:\ruta         # grafo para una ruta/proyecto concreto
-```
-
-- **`path`** (opcional): ruta a indexar (default: `.`/sin path = perfil `~/.atlasgeo`).
-
----
-
-## 8. Interfaz web (`ui`)
+## 7. Interfaz web (`ui`)
 
 Abre el panel FastAPI de administración (dashboard + consola en vivo).
 
@@ -722,7 +707,7 @@ atlasgeo ui --port 9000
 
 ---
 
-## 9. Gateway (servidor MCP)
+## 8. Gateway (servidor MCP)
 
 El gateway es el servidor MCP unificado que expone TODAS las herramientas de los backends (qgis, spatialite, postgis, arcgis, lidar, etc.) a los clientes LLM a través de un solo punto. Normalmente **no lo lanzas a mano**: el cliente LLM lo arranca con el comando `atlasgeo-gateway` que `atlasgeo setup --auto` escribe en su config.
 
@@ -751,12 +736,13 @@ atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérf
 
 ---
 
-## 10. Diagnóstico y utilidades
+## 9. Diagnóstico y utilidades
 
 ```bash
 atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, vault)
 atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlasgeo memory save "nota" --topic titulo --tags gis,crs
+atlasgeo memory save "la banda es swir, no swir1" --sobre gee
 atlasgeo ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
 atlasgeo capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
 atlasgeo experts list                             # plantel de agentes expertos
@@ -767,7 +753,7 @@ atlasgeo workspace files mi_proyecto --categoria rasters
 ```
 
 - **`memory search <consulta>`**: consulta el cerebro. `--limit N` limita los resultados (default 10) y `--sources` filtra las fuentes: `scripts,logs,memoria,docs,skills,learning` (default: todas).
-- **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas.
+- **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas. `--sobre` la conecta a la tool, script, análisis, workflow o programa (`gee`, `qgis`...) del que trata.
 - **`ingest <archivos...>`**: convierte Word/PDF/Excel/PPT/HTML a Markdown. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.
 - **`ingest --base`** (solo mantenedores): guarda el documento en el cerebro BASE, que se distribuye dentro del paquete. Solo funciona desde un checkout del código; en una instalación con `uv tool install` el BASE es de solo lectura y el comando se rechaza. Los usuarios no deben usarlo.
 - **`capabilities [consulta]`**: sin texto muestra el resumen de lo que cubren las herramientas; `--gaps` lista lo que falta.

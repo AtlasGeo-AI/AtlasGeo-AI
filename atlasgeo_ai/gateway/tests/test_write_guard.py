@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 
 import pytest
@@ -135,7 +136,7 @@ def test_find_tool_no_anuncia_available_lo_que_no_esta_cargado():
     assert {m["tool"]: m for m in _find(r, "borrar filas de una tabla postgis")["matches"] if m.get("tool")}["execute_write_query"]["status"] == "available"
 
 
-def test_find_tool_no_repite_el_schema_de_la_misma_tool(monkeypatch):
+def test_find_tool_no_adjunta_esquemas_solo_como_pedirlos(monkeypatch):
     monkeypatch.setenv("ATLASGEO_TOOL_EXPOSURE", "lazy")
     r = Router(logging.getLogger("t"))
 
@@ -145,9 +146,14 @@ def test_find_tool_no_repite_el_schema_de_la_misma_tool(monkeypatch):
     schema = {"type": "object", "properties": {"algorithm": {"type": "string"}}}
     r.register_local(Tool(name="run_processing", description="d", inputSchema=schema), ok)
     out = _find(r, "exportar o convertir un vector a file geodatabase gdb geodatabase")
-    con_schema = [m for m in out["matches"] if m.get("tool") == "run_processing" and isinstance(m.get("schema"), dict)]
-    repetidas = [m for m in out["matches"] if m.get("tool") == "run_processing" and isinstance(m.get("schema"), str)]
-    assert len(con_schema) == 1 and all("atlas_describe" in m["schema"] for m in repetidas)   # solo la 1.a lleva schema
+    usadas = [m for m in out["matches"] if m.get("tool") == "run_processing"]
+    assert usadas and all(m["schema"] == "atlas_describe(name='run_processing') si la vas a usar" for m in usadas)
+    assert all(m["relacion"].endswith("%") for m in out["matches"])
+
+
+def test_find_tool_sin_relacion_suficiente_no_sugiere_nada():
+    out = _find(Router(logging.getLogger("t")), "area en hectareas de poligonos")
+    assert out["matches"] == [] and "parecidas" not in out and "herramienta nativa" in out["note"]
 
 
 # ---- BDs globales remotas (PostGIS / Supabase): toda escritura exige confirm_global_write -------------------------
@@ -177,3 +183,16 @@ def test_esquema_expone_confirm_global_write():
 
     t = wg.with_global_flag(Tool(name="execute_write_query", inputSchema={"type": "object", "properties": {"query": {"type": "string"}}}))
     assert "confirm_global_write" in t.inputSchema["properties"]
+
+
+def test_find_tool_por_programa_avisa_si_existe_en_otro(monkeypatch):
+    from atlasgeo_ai.gateway import local_tools
+
+    hit = {"ref": "compacidad", "server": "arcgispro", "kind": "tool", "que_hace": "x", "ejecutar": "y",
+           "entradas": [], "salidas": []}
+    monkeypatch.setattr(local_tools.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
+    monkeypatch.setattr(local_tools.references, "lookup", lambda q, server=None: hit)
+    out = json.loads(asyncio.run(local_tools._handle_find_tool({"query": "indice de compacidad", "programa": "qgis"}))
+                     ["content"][0]["text"])
+    assert out["en_otro_programa"]["server"] == "arcgispro" and "qgis" in out["en_otro_programa"]["accion"]
+    assert "note" not in out

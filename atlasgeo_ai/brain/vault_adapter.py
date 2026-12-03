@@ -3,7 +3,7 @@
 # DESCRIPTION: BrainVault: sustituto directo de gateway.vault.VaultManager que
 #   guarda en el cerebro propio (grafo) en vez de escribir notas .md en una
 #   boveda de Obsidian. Mantiene la MISMA interfaz que usan el gateway, el
-#   JobOrchestrator y la ingesta (log_execution, log_script, ingest_text,
+#   JobOrchestrator y la ingesta (log_execution, ingest_text,
 #   ensure_structure, ...), asi AtlasGeo deja de depender de Obsidian sin reescribir
 #   a sus llamadores. Cada llamada agrega nodos/aristas en vivo al cerebro.
 # INPUTS: {"logger": "Logger", "brain": "Brain opcional"}
@@ -65,30 +65,16 @@ class BrainVault:
         self, *, task: str, status: str, summary: str, sources: list[str] | None = None,
         params: dict[str, Any] | None = None, script: str | None = None,
         duration_seconds: float | None = None, tags: list[str] | None = None,
-        memory_note: str | None = None, script_id: str | None = None,
+        memory_note: str | None = None, script_id: str | None = None, server: str | None = None,
     ) -> str:
         node = self.brain.record_execution(
             task, status, summary, sources=sources or [], params=params, script=script,
             duration_seconds=duration_seconds, tags=tags or [], memory_note=memory_note, script_id=script_id,
+            server=server,
         )
-        self._log(f"[brain] ejecución registrada: {node['id']}")
-        return node["id"]
-
-    def log_script(
-        self, *, script_id: str, server: str, script_path: str, description: str,
-        dependencies: list[str] | None = None, code: str | None = None,
-        inputs: str = "", outputs: str = "", similar: list[str] | None = None, tool_id: str = "",
-    ) -> str:
-        node = self.brain.learn_script(
-            script_id, server, description=description, inputs=inputs, outputs=outputs,
-            dependencies=", ".join(dependencies or []), code=code or "", path=script_path,
-            similar=similar or [], tool_id=tool_id,
-        )
-        self._log(f"[brain] script aprendido: {node['id']}")
-        return node["id"]
-
-    def script_used(self, script_id: str) -> None:
-        self.brain.script_used(script_id)
+        learned = node["id"] if node else "sin leccion ni error"
+        self._log(f"[brain] ejecución registrada en el linaje; cerebro: {learned}")
+        return learned
 
     def note(self, title: str, body: str, **kw: Any) -> str:
         return self.brain.note(title, body, **kw)["id"]
@@ -122,8 +108,9 @@ class BrainVault:
     # ------------------------------------------------------------ lectura
 
     def read_recent(self, limit: int = 10) -> dict[str, list[dict[str, Any]]]:
-        """Últimos nodos por familia (lo que antes devolvían los índices de Memoria/Logs/Scripts)."""
-        groups = {"memoria": ("lesson", "error", "note"), "logs": ("job",), "scripts": ("script",)}
+        """Últimos nodos por familia: lecciones/errores y scripts. Los trabajos (linaje) no entran: son historial, no
+        contexto para empezar, y cargarlos en cada sesion gastaria tokens; se consultan con buscar_en_cerebro."""
+        groups = {"memoria": ("lesson", "error", "note"), "scripts": ("script",)}
         b = self.brain
         out: dict[str, list[dict[str, Any]]] = {}
         for key, types in groups.items():

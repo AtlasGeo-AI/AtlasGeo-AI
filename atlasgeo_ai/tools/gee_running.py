@@ -1,7 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: tools_gee_running
 # DESCRIPTION: Codigo GEE en curso. Mientras gee_run_code ejecuta codigo nuevo, lo deja en un archivo temporal
-#   (~/.atlasgeo/gee/en_curso/) para que el editor de la WebUI lo muestre, y lo borra al terminar. Si era JavaScript
+#   (~/.atlasgeo/gee/en_curso/) para que el editor de la WebUI lo muestre; al terminar queda solo el de la
+#   ultima corrida (se borra cuando empieza la siguiente). Si era JavaScript
 #   con `ee` explicito (sin los helpers gee.* de AtlasGeo), corrio bien y se indico donde (<repo>/<carpeta>/<nombre>,
 #   nunca el repositorio de tools), lo sube en segundo plano con AOI y PARAMS de esa corrida para que se abra y corra
 #   en el Code Editor (si importa tools de AtlasGeo, antes se actualizan en su repositorio; la subida queda en el
@@ -26,6 +27,7 @@ from atlasgeo_ai.tools import gee_lib, gee_scripts_repo
 from atlasgeo_ai.tools.gee_recipes import slug
 
 RUNNING_FOLDER = "en_curso"
+DONE_MARK = ".terminado"      # sufijo del temporal de una corrida que ya termino
 NO_DESTINATION = ("No se subio: indica donde guardarlo con script_name='<repo>/<carpeta>/<nombre>' (pregunta al usuario; "
                   "gee_list_code_editor_scripts lista sus repositorios y carpetas).")
 PORTABLE_MARK = "// Valores para el Code Editor"
@@ -44,27 +46,32 @@ def temp_name(ref: str, workspace: str) -> str:
 
 
 def start(code: str, lang: str, name: str) -> Path:
-    """Deja el codigo que se va a ejecutar en el temporal (lo lee el editor de la WebUI)."""
+    """Deja el codigo que se va a ejecutar en el temporal (lo lee el editor de la WebUI). La corrida terminada
+    anterior se borra aqui: solo queda la ultima, para que el editor la muestre aunque haya durado segundos."""
     folder = running_dir()
     folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob(f"*{DONE_MARK}.*"):
+        old.unlink(missing_ok=True)
     path = folder / f"{name}.{'js' if lang == 'js' else 'py'}"
     path.write_text(code, encoding="utf-8")
     return path
 
 
 def finish(path: Path | None) -> None:
-    if path is not None:
-        path.unlink(missing_ok=True)
+    """Marca la corrida como terminada; su codigo queda visible en el editor hasta que empiece la siguiente."""
+    if path is not None and path.is_file():
+        path.replace(path.with_name(f"{path.stem}{DONE_MARK}{path.suffix}"))
 
 
 def current() -> list[dict[str, Any]]:
-    """Codigo que se esta ejecutando ahora (el mas reciente primero)."""
+    """Codigo que se esta ejecutando ahora o que se ejecuto por ultima vez (el mas reciente primero)."""
     folder = running_dir()
     if not folder.is_dir():
         return []
     rows = sorted((p for p in folder.iterdir() if p.suffix in (".js", ".py")), key=lambda p: p.stat().st_mtime,
                   reverse=True)
-    return [{"name": p.stem, "lang": p.suffix[1:], "code": p.read_text(encoding="utf-8")} for p in rows]
+    return [{"name": p.stem.removesuffix(DONE_MARK), "lang": p.suffix[1:], "running": not p.stem.endswith(DONE_MARK),
+             "code": p.read_text(encoding="utf-8")} for p in rows]
 
 
 def helpers_problem(code: str) -> str | None:

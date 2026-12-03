@@ -134,14 +134,14 @@ async def request_import(name: str, code: str, server: str, test_parameters: dic
 
 
 def _result(res: Any) -> dict[str, Any]:
-    from atlasgeo_ai.gateway.local_tools import _result_is_error, _result_text
+    from atlasgeo_ai.gateway import tool_results
 
-    text = _result_text(res)
+    text = tool_results.text(res)
     try:
         data = json.loads(text or "{}")
     except ValueError:
         data = {"error": text}
-    if _result_is_error(res) and "error" not in data:
+    if tool_results.is_error(res) and "error" not in data:
         data["error"] = text or "no se pudo importar la tool"
     return data
 
