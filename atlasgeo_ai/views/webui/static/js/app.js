@@ -2250,6 +2250,14 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
   const PREVIEW_POLL_MS = 5000;
   const PREVIEW_KEY = 'gee|';                          // clave de una vista previa en el panel de capas: gee|<id>
   const previewsSeen = new Set();
+  // Compartir: el enlace de teselas se abre en cualquier visor XYZ mientras no caduque; se calcula con tu proyecto.
+  const sharePreview = async p => {
+    const until = new Date(p.expires * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    try {
+      await navigator.clipboard.writeText(p.tile_url);
+      toast(`Enlace copiado · válido hasta las ${until} · se abre como XYZ Tiles · usa tu proyecto de GEE`);
+    } catch (e) { toast('No se pudo copiar el enlace: ' + e.message, true); }
+  };
   const syncPreviews = async () => {
     const ws = wsNow();
     if (!mapLayers || !ws) return;
@@ -2265,6 +2273,7 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
       mapLayers.addTiles(PREVIEW_KEY + p.id, p.name, p.tile_url, p.bounds, p.vis, {
         fit: i === fresh.length - 1,
         nativeScale: p.native_scale_m,
+        onShare: () => sharePreview(p),
         onRemove: () => fetch(`/api/gee/previews?workspace=${encodeURIComponent(ws)}&id=${encodeURIComponent(p.id)}`,
                               { method: 'DELETE' }),
       });

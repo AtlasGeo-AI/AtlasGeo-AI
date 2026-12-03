@@ -24,6 +24,7 @@ def test_registro_reciente_y_sin_caducadas(ws, monkeypatch):
     pid = gee_previews.add("ws", {**PREVIEW, "name": "s2 · ndvi"})
     items = gee_previews.list_previews("ws")
     assert [p["id"] for p in items] == [pid] and items[0]["vis"]["palette"] and "note" not in items[0]
+    assert items[0]["expires"] == items[0]["created"] + gee_previews.TTL_S              # hasta cuando vale compartirla
     assert gee_previews.add("otro", PREVIEW) is None and gee_previews.list_previews("otro") == []
     for i in range(gee_previews.MAX_PREVIEWS + 3):
         gee_previews.add("ws", {**PREVIEW, "name": f"p{i}"})
