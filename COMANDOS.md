@@ -451,10 +451,18 @@ el grupo de cada tool.
 atlasgeo tools list [--server qgis]              # tools instaladas
 atlasgeo tools show <nombre> [--server qgis]     # qué hace, parámetros y cómo ejecutarla
 atlasgeo tools remove <nombre> [--server qgis] [--yes]   # la quita del toolbox (pide confirmación)
+atlasgeo tools nativos [--server qgis]           # algoritmos nativos que usas (los frecuentes, en el cerebro)
+atlasgeo tools nativos --server qgis --quitar native:dissolve   # quita uno de la lista y del cerebro
 atlasgeo tools import <archivo.py> --test clave=valor [--test ...] [--server rustgis] [--overwrite] [--yes]
                                                   # importa una tool que te pasaron o que escribiste
 ```
 
+- **`tools nativos`**: AtlasGeo anota solo los algoritmos nativos que funcionan (QGIS `run_processing`, ArcGIS Pro
+  `run_arcpy_tool`, ENVI `run_envi_task`, Metashape `call_metashape_method`). Con 3 corridas exitosas suben al cerebro
+  (programa › Nativos) con su nombre, descripción y parámetros en inglés (AtlasGeo los pide a su programa al subirlo)
+  y cómo ejecutarlo: el LLM los encuentra con
+  `find_tool_for_task(nativo='dissolve')` sin volver a buscarlos, y sus errores y lecciones quedan conectados a ellos.
+  No compiten con tus tools ni salen solos: se quitan con `--quitar`.
 - **`tools remove`** no borra el código: lo archiva en `~/.atlasgeo/tools/<programa>/_versions/` y elimina la
   ficha. El programa deja de mostrarla al recargar su toolbox (en QGIS, al reiniciarlo o cuando AtlasGeo guarde otra).
 - Crear o corregir una tool se hace desde el chat (`validate_script(save=true)`): AtlasGeo la ejecuta con datos de

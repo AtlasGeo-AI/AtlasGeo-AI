@@ -367,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Dato de prueba de un parametro (repetible), p. ej. --test capa=C:/datos/distritos.gpkg")
     tl_imp.add_argument("--overwrite", action="store_true", help="Reemplaza una tool con ese nombre (se archiva)")
     tl_imp.add_argument("--yes", action="store_true", help="No pedir confirmacion")
+    tl_nat = tl_sub.add_parser("nativos", help="Algoritmos nativos de cada programa que usas: los que funcionaron varias "
+                                               "veces estan en el cerebro, listos para ejecutar sin buscarlos")
+    tl_nat.add_argument("--server", default=None, help="Solo los de un programa (p. ej. qgis)")
+    tl_nat.add_argument("--quitar", default=None, metavar="ID",
+                        help="Quita uno de la lista y del cerebro (p. ej. native:dissolve; requiere --server)")
 
     wf = sub.add_parser("workflow", help="Workflows: recetas de procesamiento (Metashape, QGIS, ArcGIS Pro, ENVI y "
                                          "recetas de AtlasGeo)")

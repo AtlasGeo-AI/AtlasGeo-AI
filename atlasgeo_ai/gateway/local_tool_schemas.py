@@ -121,6 +121,12 @@ FIND_TOOL_SCHEMA = {
                             "distritos por poblacion'; 'buffer', no 'buffer de 500 m'; 'calcular NDVI', 'recortar nube "
                             "LiDAR')."),
         },
+        "nativo": {
+            "type": "string",
+            "description": ("Opcional, EN INGLES: el algoritmo nativo que harias servir, como lo llama su programa "
+                            "(ej. 'dissolve', 'pairwise dissolve', 'zonal statistics', 'build dem'). Busca entre los "
+                            "nativos que ya usaste y devuelve en `nativos` como ejecutarlos sin volver a buscarlos."),
+        },
         "programa": {
             "type": "string",
             "description": ("Opcional: solo lo de ese programa (qgis, arcgispro, rustgis, metashape, gee, workflows...). "

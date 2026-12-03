@@ -434,6 +434,10 @@ OTHER_PROGRAM_NOTE = ("No existe en {programa}, pero si en otro programa: usala 
 NO_MATCH_NOTE = ("Nada en el cerebro ni en el catalogo se parece lo suficiente: busca con la herramienta nativa del "
                  "programa (search_geoprocessing_tools, search_arcpy_tools...); si no existe, escribelo y validalo con "
                  "validate_script(save=true).")
+NATIVE_NOTE = ("Algoritmos nativos que ya usaste: si uno hace la tarea, ejecutalo con `ejecutar` sin buscarlo en su "
+               "programa.")
+NATIVE_TOOL_NOTE = ("Lo usas seguido: si siempre es con los mismos parametros, ofrece al usuario guardarlo como tool de "
+                    "su caja AtlasGeo-AI.")
 GEE_TOOLS_NOTE = ("Si lo escribes en Earth Engine (JavaScript), importa estas tools con su `importar` en vez de "
                   "reescribir mascara, busqueda o mosaico.")
 _GEE_HINTS = ("gee earth engine sentinel landsat modis viirs satelite satelital ndvi ndwi mndwi nbr dnbr ndmi evi savi "
@@ -493,6 +497,16 @@ def _catalog_matches(query: str, programa: str | None, limit: int) -> list[dict[
             if shares[id(m)] >= best - CATALOG_MARGIN]
 
 
+def _brain_natives(term: str, programa: str | None) -> list[dict[str, Any]]:
+    """Nativos del cerebro que encajan con el termino (en ingles); los que se usan seguido llevan la sugerencia de
+    guardarlos como tool. Nunca rompe."""
+    try:
+        found = references.natives(term, server=programa)
+    except Exception:  # noqa: BLE001 - el cerebro es una ayuda
+        return []
+    return [{**item, "sugerencia": NATIVE_TOOL_NOTE} if item.pop("frecuente") else item for item in found]
+
+
 def _gee_import_tools(query: str) -> list[dict[str, Any]]:
     try:
         from atlasgeo_ai.tools import gee_brain
@@ -539,6 +553,9 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
                 m["call"] = "directo" if m["tool"] in lazy_catalog.VISIBLE_IN_LAZY else "atlas_call(name, arguments)"
                 m["schema"] = f"atlas_describe(name='{m['tool']}') si la vas a usar"
     payload: dict[str, Any] = {"query": query, "cerebro": NOT_IN_BRAIN_NOTE}
+    native = _brain_natives(args["nativo"], programa) if (args.get("nativo") or "").strip() else []
+    if native:
+        payload["nativos"] = {"accion": NATIVE_NOTE, "items": native}
     if found.get("en_otro_programa"):
         payload["en_otro_programa"] = {**found["en_otro_programa"],
                                        "accion": OTHER_PROGRAM_NOTE.format(programa=programa)}
@@ -550,7 +567,7 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
         # Lo que se escriba en Earth Engine debe importar estas tools (ruta exacta), no reescribirlas.
         payload["tools_gee"] = {"accion": GEE_TOOLS_NOTE, "tools": gee_tools}
     if not matches:
-        if not similar and not found.get("en_otro_programa"):
+        if not similar and not found.get("en_otro_programa") and not native:
             payload["note"] = NO_MATCH_NOTE
     elif all(m["status"] == "unavailable" for m in matches):
         payload["note"] = "La tool que resuelve esto existe pero su servidor NO esta cargado: dilo al usuario (no programes lo que ya existe)."
@@ -2208,7 +2225,9 @@ def build_local_tools(
                     "primero el CEREBRO: si ya existe una tool, script, analisis o workflow que la resuelve (cubre "
                     "el 75% de la tarea) la devuelve en `reutilizar`, con `ejecutar` y sus `entradas`: ejecutala de "
                     "frente. `parecidas` (hasta 5, con su % de relacion) son candidatas: úsalas solo si hacen lo que "
-                    "pide la tarea. Con `programa` solo busca en ese programa. Si no existe, devuelve la tool MCP "
+                    "pide la tarea. Con `programa` solo busca en ese programa. Los algoritmos nativos se buscan "
+                    "EN INGLES con `nativo` (los que ya usaste vuelven en `nativos`, listos para ejecutar). Si no "
+                    "existe, devuelve la tool MCP "
                     "nativa que la resuelve (con el algoritmo/parámetro a usar). Ej. "
                     "'buscar escenas Sentinel-2' -> remote_sensing.search_stac; 'buffer' -> qgis.run_processing "
                     "(native:buffer). Si status='gap' aún no existe herramienta y sí conviene programarla."

@@ -40,6 +40,7 @@ NODE_TYPES = (
     "script", "skill", "lesson", "error", "doc", "job", "workspace",
     "mcp", "tool", "report", "note", "concept", "external", "workflow",
     "folder",      # contenedor que ordena lo de un servidor: repositorio, carpeta o grupo de su caja de tools
+    "native",      # algoritmo nativo de un programa que el usuario usa (tools/native_registry.py)
 )
 EDGE_RELS = (
     "uses", "produced", "learned_from", "fixes", "mentions", "related",

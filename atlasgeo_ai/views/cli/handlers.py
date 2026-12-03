@@ -448,6 +448,7 @@ def _cmd_tools(args) -> None:
         "show": tools_cmd.tools_show,
         "remove": tools_cmd.tools_remove,
         "import": tools_cmd.tools_import,
+        "nativos": tools_cmd.tools_natives,
     }[args.action](args)
 
 

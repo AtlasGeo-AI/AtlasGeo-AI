@@ -96,3 +96,24 @@ def tools_import(args) -> None:
     print(f"  Ejecutar: {card.get('run_with', '')}")
     if res.get("rustgis_notice"):
         print(ux.dim(f"  {res['rustgis_notice']}"))
+
+
+def tools_natives(args) -> None:
+    from atlasgeo_ai.tools import native_registry
+    from atlasgeo_ai.views.cli import ux
+
+    if args.quitar:
+        if not args.server:
+            raise SystemExit("Indica el programa con --server (p. ej. --server qgis).")
+        if not native_registry.remove(args.server, args.quitar):
+            raise SystemExit(f"'{args.quitar}' no esta en los nativos de {args.server} (atlasgeo tools nativos).")
+        print(ux.ok(f"  Quitado {args.quitar} ({args.server})"))
+        return
+    rows = native_registry.listing(args.server)
+    if not rows:
+        print(ux.dim("  (ninguno: se anotan solos cuando un algoritmo nativo funciona)"))
+        return
+    for row in rows:
+        where = ux.ok("en el cerebro") if row["en_cerebro"] else ux.dim("anotado")
+        print(f"  {row['server']:<10} {ux.bold(row['ref'])}  {where}  {ux.dim('ultimo uso ' + row.get('last', '-'))}")
+        print(ux.dim(f"      {row.get('run_with', '')}"))

@@ -24,6 +24,7 @@ from atlasgeo_ai.brain.store import slugify
 from atlasgeo_ai.tools.capabilities import search_tokens
 
 WORKFLOW_KIND = "workflow"
+NATIVE_KIND = "native"      # algoritmo nativo de un programa: se busca aparte, en ingles, y nunca compite con lo del usuario
 SUMMARY_MAX = 160            # la descripcion que ve el LLM: una frase corta (la completa queda en la ficha)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 MISSING_DESCRIPTION = ("Sin descripcion: agrega una frase corta que diga que hace ({where}). Es lo que el LLM lee en "
@@ -35,6 +36,9 @@ SIMILAR_LIMIT = 5            # cuantas parecidas se ofrecen como maximo
 RUN_VALUE_CHARS = 200        # largo de cada parametro en el trabajo de una corrida
 RUN_ERROR_CHARS = 300        # largo del error en su resumen
 ERROR_TITLE_CHARS = 60       # lo que distingue un error de otro de la misma referencia (el mismo se repite en su nodo)
+# Envolturas que repiten todos los errores de un programa ("Error executing tool run_processing: Processing error:
+# ..."): se saltan al titular el error para que lo distinga lo que de verdad paso (el texto completo queda en su nodo).
+_ERROR_WRAPPERS = re.compile(r"^(?:\s*(?:error executing tool \S+|processing error|error|exception)\s*:\s*)+", re.I)
 RUN_SKIP_PARAMS = frozenset({"code", "reason", "confirm_token"})   # no son parametros del proceso
 # Palabras que no definen QUE se hace (pedidos, conectores, fechas, nombres de programa): son la peticion o sus
 # parametros, no el contenido del proceso.
@@ -64,7 +68,7 @@ class Reference:
     """Lo que el LLM necesita para reutilizar algo sin abrir su codigo."""
     server: str                            # programa o fuente: qgis, arcgispro, gee, workflows...
     ref: str                               # identidad dentro del servidor (nombre, ruta o <repo>/<ruta>)
-    kind: str                              # tool | script | analisis | workflow
+    kind: str                              # tool | script | analisis | workflow | native
     summary: str                           # que hace: el nodo guarda su primera frase; la ficha, el texto completo
     run_with: str                          # como ejecutarlo (o importarlo, si runnable=False)
     runnable: bool = True                  # False: se importa al escribir (no responde una tarea por si solo)
@@ -89,7 +93,7 @@ def _brain() -> Any:
 def node_id(server: str, ref: str, kind: str = "") -> str:
     if kind == WORKFLOW_KIND:
         return f"workflow:{slugify(ref)}"
-    return f"script:{slugify(f'{server}_{ref}')}"
+    return f"{_node_type(kind)}:{slugify(f'{server}_{ref}')}"
 
 
 def folder_id(server: str, path: str) -> str:
@@ -110,7 +114,7 @@ def description_notice(description: str, where: str) -> str | None:
 
 
 def _node_type(kind: str) -> str:
-    return "workflow" if kind == WORKFLOW_KIND else "script"
+    return {WORKFLOW_KIND: "workflow", NATIVE_KIND: "native"}.get(kind, "script")
 
 
 def _card(r: Reference) -> str:
@@ -210,7 +214,7 @@ def _run_params(params: dict[str, Any] | None) -> dict[str, str]:
 
 
 def record_run(server: str, ref: str, *, ok: bool, params: dict[str, Any] | None = None,
-               error: str | None = None, duration_s: float | None = None) -> str | None:
+               error: str | None = None, duration_s: float | None = None, kind: str = "") -> str | None:
     """Se ejecuto una tool, script o analisis del cerebro. Lo escribe el gateway, no el LLM (no cuesta tokens): la
     corrida va al registro de linaje y, si fallo, su error al cerebro conectado a la referencia (el mismo error se
     repite en el mismo nodo). Devuelve el id del error, o None si funciono o no esta en el cerebro."""
@@ -221,17 +225,18 @@ def record_run(server: str, ref: str, *, ok: bool, params: dict[str, Any] | None
     lineage.record(ref, "ok" if ok else "error", server=server, params=run_params, duration_s=duration_s,
                    error=None if ok else detail)
     brain = _brain()
-    if ok or brain.write_store.get_node(node_id(server, ref)) is None:
+    subject = node_id(server, ref, kind)
+    if ok or brain.write_store.get_node(subject) is None:
         return None
-    title = f"Fallo: {ref} ({server}) {detail[:ERROR_TITLE_CHARS]}"
-    return brain.learn("error", title, f"{ref} ({server}): {detail}", about=node_id(server, ref), tags=(server,),
+    title = f"Fallo: {ref} ({server}) {_ERROR_WRAPPERS.sub('', detail)[:ERROR_TITLE_CHARS]}"
+    return brain.learn("error", title, f"{ref} ({server}): {detail}", about=subject, tags=(server,),
                        status="error")["id"]
 
 
 def nodes(server: str | None = None, *, kind: str | None = None, include_missing: bool = False,
           where: Callable[[dict[str, Any]], bool] | None = None) -> list[dict[str, Any]]:
     out = []
-    for type_ in ("script", "workflow"):
+    for type_ in ((_node_type(NATIVE_KIND),) if kind == NATIVE_KIND else ("script", "workflow")):
         for n in _brain().write_store.nodes(type=type_):
             meta = n.get("meta") or {}
             if "ref" not in meta or (server and meta.get("server") != server) or (kind and meta.get("kind") != kind):
@@ -273,16 +278,17 @@ def _searchable(node: dict[str, Any]) -> str:
     return f"{name} {node['summary']} {node['body']}"
 
 
-def rank(query: str, *, server: str | None = None,
-         floor: float = SIMILAR_MIN_COVERAGE) -> list[tuple[float, dict[str, Any]]]:
+def rank(query: str, *, server: str | None = None, floor: float = SIMILAR_MIN_COVERAGE,
+         kind: str | None = None) -> list[tuple[float, dict[str, Any]]]:
     """Reutilizables ejecutables que se parecen a la tarea, de mas a menos: [(cobertura, nodo)]. Entra el que cubre al
-    menos `floor` de las palabras que la definen y al menos MIN_MATCHED; empate: por programa y nombre. Sin red ni LLM."""
+    menos `floor` de las palabras que la definen y al menos MIN_MATCHED; empate: por programa y nombre. Sin red ni LLM.
+    Los nativos solo con kind=NATIVE_KIND (no se mezclan con lo del usuario)."""
     wanted = wanted_tokens(query)
     if not wanted:
         return []
     need = min(MIN_MATCHED, len(wanted))
     scored = []
-    for node in nodes(server, where=lambda n: bool(n["meta"].get("runnable", True))):
+    for node in nodes(server, kind=kind, where=lambda n: bool(n["meta"].get("runnable", True))):
         share, matched = coverage(wanted, _searchable(node))
         if matched >= need and share >= floor:
             scored.append((share, node))
@@ -317,6 +323,12 @@ def candidates(query: str, *, server: str | None = None, limit: int = SIMILAR_LI
     hit = card(ranked[0][1]) if ranked and ranked[0][0] >= MIN_COVERAGE else None
     rest = ranked[1:] if hit else ranked
     return {"reutilizar": hit, "parecidas": [brief(share, node) for share, node in rest[:limit]]}
+
+
+def natives(query: str, *, server: str | None = None, limit: int = SIMILAR_LIMIT) -> list[dict[str, Any]]:
+    """Algoritmos nativos del cerebro que se parecen a la busqueda (en ingles, como se llaman), con como ejecutarlos."""
+    return [{**card(node), "relacion": f"{round(share * 100)}%", "frecuente": bool(node["meta"].get("suggest_tool"))}
+            for share, node in rank(query, server=server, kind=NATIVE_KIND)[:limit]]
 
 
 def related(query: str, *, server: str, kind: str, limit: int) -> list[dict[str, Any]]:

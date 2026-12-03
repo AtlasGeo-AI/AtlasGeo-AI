@@ -59,6 +59,7 @@ def _base_writable() -> bool:
 # El cerebro BASE solo guarda conocimiento de SKILLS y DOCUMENTOS (y sus conceptos/secciones). Lecciones, errores,
 # jobs, scripts y notas de uso van SIEMPRE a APRENDIZAJE, tambien en modo desarrollo.
 BASE_TYPES = frozenset({"skill", "concept", "doc", "note"})
+REFERENCE_TYPES = ("script", "workflow", "native")   # nodos de lo que se ejecuta (references.py)
 
 
 class Brain:
@@ -134,8 +135,8 @@ class Brain:
         return node
 
     def reusable_id(self, ref: str) -> str | None:
-        """Id del nodo de un reutilizable (tool, script, analisis o workflow) por su nombre o ruta."""
-        for type_ in ("script", "workflow"):
+        """Id del nodo de un reutilizable (tool, script, analisis, workflow o nativo) por su nombre o ruta."""
+        for type_ in REFERENCE_TYPES:
             for node in self.write_store.nodes(type=type_):
                 if (node.get("meta") or {}).get("ref") == ref:
                     return node["id"]
