@@ -152,6 +152,7 @@ class VaultManager:
         tags: list[str] | None = None,
         memory_note: str | None = None,
         script_id: str | None = None,      # sin grafo no hay nodo de script al que enlazar (lo usa el cerebro)
+        server: str | None = None,         # idem: programa del que trata la leccion o el error
     ) -> str:
         """Escribe una nota de ejecución en AtlasGeo AI/Logs/ y la indexa.
 

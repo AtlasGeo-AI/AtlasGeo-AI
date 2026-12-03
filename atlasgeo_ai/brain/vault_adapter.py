@@ -65,14 +65,16 @@ class BrainVault:
         self, *, task: str, status: str, summary: str, sources: list[str] | None = None,
         params: dict[str, Any] | None = None, script: str | None = None,
         duration_seconds: float | None = None, tags: list[str] | None = None,
-        memory_note: str | None = None, script_id: str | None = None,
+        memory_note: str | None = None, script_id: str | None = None, server: str | None = None,
     ) -> str:
         node = self.brain.record_execution(
             task, status, summary, sources=sources or [], params=params, script=script,
             duration_seconds=duration_seconds, tags=tags or [], memory_note=memory_note, script_id=script_id,
+            server=server,
         )
-        self._log(f"[brain] ejecución registrada: {node['id']}")
-        return node["id"]
+        learned = node["id"] if node else "sin leccion ni error"
+        self._log(f"[brain] ejecución registrada en el linaje; cerebro: {learned}")
+        return learned
 
     def note(self, title: str, body: str, **kw: Any) -> str:
         return self.brain.note(title, body, **kw)["id"]

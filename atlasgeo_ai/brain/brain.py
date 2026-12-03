@@ -106,13 +106,13 @@ class Brain:
         return store.add_edge(src, dst, rel, weight=weight, accumulate=accumulate)
 
     def _history_meta(self, node_id: str, summary: str, status: str = "") -> dict[str, Any]:
-        """Historial acumulado de un nodo recurrente (leccion/error por tarea): cada repeticion se SUMA
-        en meta en vez de pisar a la anterior. Conserva las ultimas MAX_HISTORY."""
+        """Historial de un nodo recurrente (leccion/error por tarea): cada repeticion se agrega en meta en vez de
+        pisar a la anterior. Conserva las ultimas MAX_HISTORY."""
         prev = self.write_store.get_node(node_id)
         old = (prev or {}).get("meta", {}) or {}
         hist = list(old.get("history") or [])
         hist.append({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "status": status, "summary": summary[:300]})
-        return {"history": hist[-MAX_HISTORY:], "occurrences": int(old.get("occurrences", 0)) + 1}
+        return {"history": hist[-MAX_HISTORY:]}
 
     def _ensure(self, node_id: str, type: str, title: str) -> str:
         """Garantiza que exista un nodo destino (p. ej. el MCP de un script) y devuelve su id."""
@@ -141,54 +141,48 @@ class Brain:
                     return node["id"]
         return None
 
-    def add_job(
-        self, task: str, status: str, summary: str, *, sources: Iterable[str] = (), params: dict[str, Any] | None = None,
-        script: str | None = None, duration_seconds: float | None = None, tags: Iterable[str] = (),
-    ) -> dict[str, Any]:
-        """Nodo `job` (linaje de una tarea): estado, resumen, fuentes, parametros, duracion y script."""
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        job_id = f"job:{stamp}_{slugify(task)[:40]}"
-        # Dos ejecuciones de la misma tarea en el mismo segundo no deben pisarse.
-        n_dup = 1
-        while self.write_store.get_node(job_id) is not None:
-            n_dup += 1
-            job_id = f"job:{stamp}_{slugify(task)[:40]}_{n_dup}"
-        lines = [f"**Estado:** {status}", "", summary, ""]
-        if sources:
-            lines += ["**Fuentes:**", *[f"- {s}" for s in sources], ""]
-        if params:
-            lines += ["**Parámetros:**", *[f"- {k}: {v}" for k, v in params.items()], ""]
-        if duration_seconds is not None:
-            lines.append(f"**Duración:** {duration_seconds:.2f} s")
-        if script:
-            lines += ["", "```", script.rstrip(), "```"]
-        return self.add(
-            "job", task, node_id=job_id, summary=summary, body="\n".join(lines),
-            tags=[status, *tags], meta={"status": status, "duration_s": duration_seconds},
-        )
+    def subject_id(self, about: str | None) -> str | None:
+        """Nodo del que trata una leccion o un error: su id, un reutilizable (tool, script, analisis o workflow, por
+        su nombre o ruta) o un programa (`gee`, `qgis`...) ya presente en el cerebro; None si no hay ninguno."""
+        if not about:
+            return None
+        if self.write_store.get_node(about) is not None:
+            return about
+        program = f"mcp:{slugify(about)}"
+        return self.reusable_id(about) or (program if self.write_store.get_node(program) is not None else None)
+
+    def learn(self, type: str, title: str, text: str, *, about: str | None = None, tags: Iterable[str] = (),
+              status: str = "", resolves: str | None = None) -> dict[str, Any]:
+        """Un error o una leccion, conectado a lo que trata (`about`) y, si es la leccion de un error, a ese error.
+        El mismo titulo se repite en el mismo nodo: su historial guarda cada vez."""
+        node_id = f"{type}:{slugify(title)}"
+        node = self.add(type, title, node_id=node_id, body=text, summary=text.strip().splitlines()[0][:300],
+                        tags=[type, *tags] if type == "error" else list(tags),
+                        meta=self._history_meta(node_id, text, status))
+        for target in (self.subject_id(about), resolves):
+            if target and target != node["id"]:
+                self.link(node["id"], target, "learned_from", accumulate=False)
+        return node
 
     def record_execution(
         self, task: str, status: str, summary: str, *, sources: Iterable[str] = (), params: dict[str, Any] | None = None,
         script: str | None = None, duration_seconds: float | None = None, tags: Iterable[str] = (),
-        memory_note: str | None = None, script_id: str | None = None,
-    ) -> dict[str, Any]:
-        """Linaje de una tarea (antes AtlasGeo AI/Logs/) como nodo `job`; su leccion, como nodo `lesson`."""
-        job = self.add_job(task, status, summary, sources=sources, params=params, script=script,
-                           duration_seconds=duration_seconds, tags=tags)
-        used = self.reusable_id(script_id) if script_id else None
-        if used:
-            self.link(job["id"], used, "uses", accumulate=False)
-        if status == "error":
-            err_title = f"Fallo: {task}"
-            err_meta = self._history_meta(f"error:{slugify(err_title)}", summary, status)
-            err = self.add("error", err_title, body=summary, tags=["error", *tags], meta=err_meta)
-            self.link(err["id"], job["id"], "learned_from", accumulate=False)
-        if memory_note:
-            les_title = f"Lección: {task}"
-            les_meta = self._history_meta(f"lesson:{slugify(les_title)}", memory_note, status)
-            les = self.note(les_title, memory_note, tags=tags, meta=les_meta)
-            self.link(les["id"], job["id"], "learned_from", accumulate=False)
-        return job
+        memory_note: str | None = None, script_id: str | None = None, server: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Una tarea terminada: su linaje va al registro (bitacora, fuera del grafo); al cerebro solo lo que se
+        aprendio: el error (si fallo) y la leccion, conectados a lo que tratan (`script_id`: tool, script, analisis,
+        workflow o programa; si no esta en el cerebro, su programa `server`). Devuelve la leccion, o el error, o
+        None si no hubo nada que aprender."""
+        from atlasgeo_ai.brain import lineage
+
+        lineage.record(task, status, server=server or "", summary=summary, sources=sources, params=params,
+                       script=script, duration_s=duration_seconds, error=summary if status == "error" else None)
+        about = self.subject_id(script_id) or self.subject_id(server)
+        error = self.learn("error", f"Fallo: {task}", summary, about=about, tags=tags,
+                           status=status) if status == "error" else None
+        lesson = self.learn("lesson", f"Lección: {task}", memory_note, about=about, tags=tags, status=status,
+                            resolves=error["id"] if error else None) if memory_note else None
+        return lesson or error
 
     def record_document(
         self, name: str, content: str, *, source: str = "", sections: list[tuple[str, str]] | None = None,

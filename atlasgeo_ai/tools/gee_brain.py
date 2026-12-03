@@ -168,7 +168,8 @@ def forget_repo(repo_label: str) -> None:
 
 
 def record_run(ref: str, **run: Any) -> str | None:
-    """Corrida de un analisis del Code Editor: su uso y su trabajo en el cerebro (ver references.record_run)."""
+    """Corrida de un analisis del Code Editor: linaje al registro y, si fallo, su error al cerebro
+    (ver references.record_run)."""
     return references.record_run(SERVER, ref, **run)
 
 

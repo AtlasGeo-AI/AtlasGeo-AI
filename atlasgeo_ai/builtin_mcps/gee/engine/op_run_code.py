@@ -47,7 +47,7 @@ def _run_code_impl(
     dejo en EXPORT (engine/exporter.py), sin calcular dos veces. Codigo nuevo: queda en un temporal mientras corre y, si
     es JavaScript y corre bien, se sube en segundo plano a `script_name` (<repo>/<carpeta>/<nombre>; sin el no se sube).
     `record`: es una corrida de gee_run_code (no una vista previa ni una exportacion): si el script estaba guardado,
-    deja su uso y su trabajo en el cerebro."""
+    deja su linaje y, si falla, su error en el cerebro."""
     if params is not None and not isinstance(params, dict):
         return {"error": "params debe ser un objeto {nombre: valor}."}
     sid = str(script_id or "").strip()

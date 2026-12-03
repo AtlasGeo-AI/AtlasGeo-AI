@@ -106,7 +106,7 @@ def test_ejecuta_fase_por_fase_con_reporte_y_cerebro(receta):
 
     brain = get_brain()
     node = brain.learning.get_node("workflow:dem_y_orto")
-    assert node["meta"]["software"] == "metashape" and node["uses"] == 1          # la corrida suma un uso
+    assert node["meta"]["software"] == "metashape"
     assert "Ultima corrida:** done" in node["body"]                               # y queda dentro del mismo nodo
     assert not brain.learning.nodes(type="job")                                   # sin un nodo por corrida
 

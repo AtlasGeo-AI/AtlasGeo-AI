@@ -676,8 +676,16 @@ def _cmd_memory_save(args) -> None:
 
     topic = getattr(args, "topic", None) or " ".join(args.nota.split()[:6]) or "nota_cli"
     tags = [t.strip() for t in args.tags.split(",") if t.strip()] if getattr(args, "tags", None) else []
+    about = getattr(args, "sobre", None)
     try:
-        node = get_brain().note(topic, args.nota, tags=tags)
+        brain = get_brain()
+        if about and brain.subject_id(about) is None:
+            print(ux.err(f"'{about}' no esta en el cerebro: usa el nombre de una tool, script, analisis, workflow o "
+                         "programa (gee, qgis...)."))
+            print()
+            raise SystemExit(1)
+        node = brain.learn("lesson", topic, args.nota, about=about, tags=tags) if about else brain.note(
+            topic, args.nota, tags=tags)
     except Exception as exc:  # noqa: BLE001
         print(ux.err(f"No se pudo guardar la nota: {exc}"))
         print()

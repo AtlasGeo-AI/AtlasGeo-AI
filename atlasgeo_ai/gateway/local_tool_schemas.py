@@ -229,12 +229,16 @@ LOG_EXECUTION_SCHEMA = {
         },
         "memory_note": {
             "type": "string",
-            "description": "Lección/contexto a recordar entre sesiones (se guarda en AtlasGeo AI/Memoria/).",
+            "description": "Lección a recordar entre sesiones (1-3 frases, sin código).",
         },
         "script_id": {
             "type": "string",
-            "description": "Script o tool que se ejecuto (p. ej. el script_id de gee_run_code: "
-                           "'KriptomGis/Analisis/ndvi'): el trabajo queda enlazado a su referencia en el cerebro.",
+            "description": "De qué trata la lección o el error: la tool, script, análisis o workflow (p. ej. "
+                           "'KriptomGis/Analisis/ndvi') y queda conectado a él en el cerebro.",
+        },
+        "server": {
+            "type": "string",
+            "description": "Programa del que trata (gee, qgis, arcgispro...) si no es de una tool o script concreto.",
         },
     },
     "required": ["task", "summary"],

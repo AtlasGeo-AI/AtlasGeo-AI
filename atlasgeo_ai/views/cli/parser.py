@@ -510,11 +510,13 @@ def build_parser() -> argparse.ArgumentParser:
     mem_search.add_argument("--sources", default=None,
                             help="Fuentes separadas por coma: scripts,logs,memoria,docs,skills,learning (default: todas)")
     mem_search.add_argument("--limit", type=_positive_int, default=10, help="Número máximo de resultados (default 10)")
-    mem_save = mem_sub.add_parser("save", help="Guarda una nota libre en AtlasGeo AI/Memoria/ del vault activo")
+    mem_save = mem_sub.add_parser("save", help="Guarda una leccion en el cerebro de aprendizaje")
     mem_save.add_argument("nota", help="Texto de la nota")
     mem_save.add_argument("--topic", default=None,
                           help="Tema/título de la nota (default: primeras palabras de la nota)")
     mem_save.add_argument("--tags", default=None, help="Tags separados por coma")
+    mem_save.add_argument("--sobre", default=None,
+                          help="Tool, script, analisis, workflow o programa (gee, qgis...) del que trata: queda conectada a el")
 
     sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
 

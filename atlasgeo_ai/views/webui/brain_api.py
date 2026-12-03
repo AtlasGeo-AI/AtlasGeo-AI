@@ -22,7 +22,7 @@ from atlasgeo_ai.brain import Brain, GraphStore, get_brain
 router = APIRouter(prefix="/api/brain")
 
 MAX_NODES = 4000
-_COMPACT = ("id", "type", "title", "summary", "tags", "uses", "created", "updated", "seq", "layer")
+_COMPACT = ("id", "type", "title", "summary", "tags", "created", "updated", "seq", "layer")
 
 
 def viewed_stores(brain: Brain | None = None) -> list[GraphStore]:

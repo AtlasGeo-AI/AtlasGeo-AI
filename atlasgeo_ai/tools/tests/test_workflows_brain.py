@@ -48,12 +48,12 @@ def test_un_nodo_por_flujo_bajo_workflows_y_su_subcarpeta(flujo):
     assert {n["type"] for n in store.nodes()} == {"workflow", "folder"}
 
 
-def test_la_corrida_suma_un_uso_sin_crear_nodos(flujo):
+def test_la_corrida_queda_en_su_nodo_sin_crear_nodos(flujo):
     store, _ = flujo
     workflows.record_run("Pendiente", {"job_id": "j1", "state": "done"})
     workflows.record_run("Pendiente", {"job_id": "j2", "state": "error", "error": "fallo"})
     node = store.get_node("workflow:pendiente")
-    assert node["uses"] == 1 and "Ultima corrida:** error" in node["body"]
+    assert "Ultima corrida:** error" in node["body"]
     assert not store.nodes(type="job")
 
 

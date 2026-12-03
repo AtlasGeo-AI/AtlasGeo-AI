@@ -34,6 +34,7 @@ SIMILAR_MIN_COVERAGE = 0.6   # piso de las parecidas (medido: con menos entran t
 SIMILAR_LIMIT = 5            # cuantas parecidas se ofrecen como maximo
 RUN_VALUE_CHARS = 200        # largo de cada parametro en el trabajo de una corrida
 RUN_ERROR_CHARS = 300        # largo del error en su resumen
+ERROR_TITLE_CHARS = 60       # lo que distingue un error de otro de la misma referencia (el mismo se repite en su nodo)
 RUN_SKIP_PARAMS = frozenset({"code", "reason", "confirm_token"})   # no son parametros del proceso
 # Palabras que no definen QUE se hace (pedidos, conectores, fechas, nombres de programa): son la peticion o sus
 # parametros, no el contenido del proceso.
@@ -208,28 +209,23 @@ def _run_params(params: dict[str, Any] | None) -> dict[str, str]:
             for k, v in flat.items() if v not in (None, "", [], {}) and k not in RUN_SKIP_PARAMS}
 
 
-def used(server: str, ref: str, kind: str = "") -> None:
-    """Se reutilizo: sube su contador (desempata la consulta y el nodo crece en la vista)."""
-    _brain().write_store.touch(node_id(server, ref, kind))
-
-
 def record_run(server: str, ref: str, *, ok: bool, params: dict[str, Any] | None = None,
                error: str | None = None, duration_s: float | None = None) -> str | None:
-    """Se ejecuto una tool, script o analisis del cerebro: si funciono sube su contador y, en todo caso, deja su
-    trabajo (linaje) enlazado a el. Lo escribe el gateway, no el LLM: no cuesta tokens. Devuelve el id del trabajo
-    (None si la referencia no esta en el cerebro). Los workflows no pasan por aqui: su corrida ya queda en su registro."""
+    """Se ejecuto una tool, script o analisis del cerebro. Lo escribe el gateway, no el LLM (no cuesta tokens): la
+    corrida va al registro de linaje y, si fallo, su error al cerebro conectado a la referencia (el mismo error se
+    repite en el mismo nodo). Devuelve el id del error, o None si funciono o no esta en el cerebro."""
+    from atlasgeo_ai.brain import lineage
+
+    detail = str(error or "sin detalle")[:RUN_ERROR_CHARS]
+    run_params = _run_params(params)
+    lineage.record(ref, "ok" if ok else "error", server=server, params=run_params, duration_s=duration_s,
+                   error=None if ok else detail)
     brain = _brain()
-    target = node_id(server, ref)
-    if brain.write_store.get_node(target) is None:
+    if ok or brain.write_store.get_node(node_id(server, ref)) is None:
         return None
-    if ok:
-        used(server, ref)
-    status = "ok" if ok else "error"
-    summary = f"{ref} ({server}): " + (status if ok else f"error: {str(error or 'sin detalle')[:RUN_ERROR_CHARS]}")
-    job = brain.add_job(f"{server}_{ref}", status, summary, params=_run_params(params), duration_seconds=duration_s,
-                        tags=(server,))
-    brain.link(job["id"], target, "uses", accumulate=False)
-    return job["id"]
+    title = f"Fallo: {ref} ({server}) {detail[:ERROR_TITLE_CHARS]}"
+    return brain.learn("error", title, f"{ref} ({server}): {detail}", about=node_id(server, ref), tags=(server,),
+                       status="error")["id"]
 
 
 def nodes(server: str | None = None, *, kind: str | None = None, include_missing: bool = False,
@@ -280,7 +276,7 @@ def _searchable(node: dict[str, Any]) -> str:
 def rank(query: str, *, server: str | None = None,
          floor: float = SIMILAR_MIN_COVERAGE) -> list[tuple[float, dict[str, Any]]]:
     """Reutilizables ejecutables que se parecen a la tarea, de mas a menos: [(cobertura, nodo)]. Entra el que cubre al
-    menos `floor` de las palabras que la definen y al menos MIN_MATCHED; empate: el mas usado. Sin red ni LLM."""
+    menos `floor` de las palabras que la definen y al menos MIN_MATCHED; empate: por programa y nombre. Sin red ni LLM."""
     wanted = wanted_tokens(query)
     if not wanted:
         return []
@@ -290,7 +286,7 @@ def rank(query: str, *, server: str | None = None,
         share, matched = coverage(wanted, _searchable(node))
         if matched >= need and share >= floor:
             scored.append((share, node))
-    return sorted(scored, key=lambda pair: (-pair[0], -int(pair[1].get("uses", 0)), pair[1]["title"]))
+    return sorted(scored, key=lambda pair: (-pair[0], pair[1]["meta"]["server"], pair[1]["title"]))
 
 
 def card(node: dict[str, Any]) -> dict[str, Any]:

@@ -505,15 +505,11 @@ def sync_all_brain() -> dict[str, Any]:
 
 
 def record_run(nombre: str, job: dict[str, Any]) -> str | None:
-    """Guarda la ultima corrida en el registro y en el nodo del flujo; si termino bien, suma un uso. No crea nodos:
-    el linaje de cada corrida ya queda en el registro del workflow y en la carpeta de su job."""
+    """Guarda la ultima corrida en el registro y en el nodo del flujo. No crea nodos: el linaje de cada corrida ya
+    queda en el registro del workflow y en la carpeta de su job."""
     set_last_run(nombre, {"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
                           "paso_fallido": job.get("paso_fallido"), "project": job.get("project")})
-    node = sync_brain(nombre)
-    if node is not None and job.get("state") == _DONE:
-        with contextlib.suppress(Exception):
-            references.used(BRAIN_SERVER, nombre, "workflow")
-    return node
+    return sync_brain(nombre)
 
 
 def remove(nombre: str) -> dict[str, Any]:

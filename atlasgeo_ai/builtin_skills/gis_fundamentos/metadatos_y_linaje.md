@@ -69,7 +69,7 @@ Conjunto mínimo recomendado de campos:
 La ficha completada (o su ruta), la lista de campos "no declarado" que el usuario debe aportar y el formato elegido.
 
 ## Herramientas
-El cerebro de AtlasGeo conserva el linaje de cada ejecución de una herramienta, script o análisis guardado (nodo `job`, con parámetros, duración y resultado) sin que lo pida el agente; una lección o un error, con `log_execution`. Para
+AtlasGeo registra el linaje de cada ejecución de una herramienta, script o análisis guardado (parámetros, duración y resultado) en su registro de linaje, sin que lo pida el agente; al cerebro solo van una lección o un error, con `log_execution`, conectados a lo que tratan. Para
 metadatos normalizados, produce un archivo hermano del dato.
 
 ## Fuentes

@@ -56,3 +56,14 @@ def test_reindex_aplicado_quita_lo_viejo_y_conserva_el_workflow_registrado(viejo
     assert viejo.get_node("script:ndvi") is None and not brain_sync.legacy_scripts_dir().exists()
     assert viejo.get_node("workflow:pendiente")["meta"]["ref"] == "Pendiente"
     assert brain_sync.reindex()["nodos_viejos"] == []                       # idempotente
+
+
+def test_retira_los_trabajos_y_pasa_sus_lecciones_a_lo_que_usaban(viejo):
+    viejo.upsert_node(type="job", title="corrida", node_id="job:1")
+    viejo.upsert_node(type="job", title="otra", node_id="job:2")
+    viejo.upsert_node(type="lesson", title="Leccion", node_id="lesson:l")
+    viejo.add_edge("job:1", "workflow:pendiente", "uses")
+    viejo.add_edge("lesson:l", "job:1", "learned_from")
+    assert brain_sync.retire_jobs() == 2
+    assert not viejo.nodes(type="job") and brain_sync.retire_jobs() == 0
+    assert {(e["src"], e["rel"], e["dst"]) for e in viejo.edges()} >= {("lesson:l", "learned_from", "workflow:pendiente")}

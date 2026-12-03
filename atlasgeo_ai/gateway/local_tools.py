@@ -8,7 +8,7 @@
 #   - list_generated_scripts: lista los scripts persistidos por servidor.
 #   Fase 3 (Memoria en Obsidian):
 #   - ensure_vault_structure: crea la estructura AtlasGeo AI/{Logs,Scripts,Memoria,Docs}.
-#   - log_execution: registra el resumen de una tarea (lineage) + nota de memoria.
+#   - log_execution: linaje de una tarea al registro + su leccion o error al cerebro.
 #   - ingest_document: convierte un archivo a markdown y lo parte en notas pequeñas.
 #   - read_memory: devuelve las lecciones, errores y scripts recientes del cerebro (los trabajos no).
 #   validate_script con save=True también crea la ficha del script en el vault.
@@ -408,6 +408,7 @@ async def _handle_validate_script(
                 params={"server": server, "timeout": timeout, "save": save},
                 duration_seconds=getattr(result, "duration", None),
                 tags=["validacion", server],
+                script_id=script_id, server=server,
             )
 
     if not keep_sandbox and result.workdir:
@@ -628,7 +629,7 @@ async def _handle_run_script(
             payload["workdir"] = "(sandbox limpio)"
     with contextlib.suppress(Exception):
         script_registry.record_run(script_id, server, success=ok)
-    with contextlib.suppress(Exception):       # su uso y su trabajo en el cerebro: nunca cambian la respuesta
+    with contextlib.suppress(Exception):       # linaje y, si fallo, su error en el cerebro: nunca cambian la respuesta
         references.record_run(entry["server"], entry["script_id"], ok=ok, params={"args": args.get("args")},
                               error=failure or None, duration_s=time.monotonic() - started)
     payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
@@ -776,15 +777,12 @@ async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> di
             tags=args.get("tags"),
             memory_note=args.get("memory_note"),
             script_id=args.get("script_id"),
+            server=args.get("server"),
         )
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] log_execution falló: {exc}")
     text = (
-        "Ejecución registrada (REGLA 3.1 - lineage).\n"
-        f"Nota: {note}\n"
-        "Memoria persistida para próximas sesiones."
-        if args.get("memory_note")
-        else f"Nota: {note}"
+        f"Linaje registrado (REGLA 3.1). Cerebro: {note}."
     )
     # log_execution es lo ULTIMO de cada tarea: aqui se reescanea el workspace para que el catalogo vea lo generado.
     rescan = await asyncio.to_thread(_rescan_focus_workspace_sync)
@@ -2107,10 +2105,11 @@ def build_local_tools(
                 name="log_execution",
                 description=(
                     "Guarda en el cerebro una LECCION o un ERROR de la tarea (memory_note corta, 1-3 frases, sin "
-                    "codigo; status=error si fallo) para no repetirlo, enlazada a su trabajo (linaje: fuentes, "
-                    "parametros, script). El trabajo de cada tool, script, analisis o workflow guardado que se "
-                    "ejecuta lo registra el gateway solo: no la llames para eso. Sin leccion ni error, no la llames "
-                    "salvo que el usuario pida dejar constancia de la tarea."
+                    "codigo; status=error si fallo) para no repetirlo, conectado a lo que trata: script_id (tool, "
+                    "script, analisis o workflow) o server (programa). El linaje (fuentes, parametros, script) va al "
+                    "registro, no al cerebro. Las corridas de lo guardado y sus fallos los registra el gateway solo: "
+                    "no la llames para eso. Sin leccion ni error, no la llames salvo que el usuario pida dejar "
+                    "constancia de la tarea."
                 ),
                 inputSchema=LOG_EXECUTION_SCHEMA,
             ),
@@ -2159,8 +2158,7 @@ def build_local_tools(
                 name="read_memory",
                 description=(
                     "Devuelve la memoria del agente entre sesiones: las ultimas lecciones y errores del cerebro y "
-                    "las fichas de scripts recientes. Los trabajos anteriores (linaje) no: buscalos con "
-                    "buscar_en_cerebro si hace falta."
+                    "las fichas de scripts recientes."
                 ),
                 inputSchema=READ_MEMORY_SCHEMA,
             ),

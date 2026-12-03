@@ -91,19 +91,13 @@ def test_read_memory_y_search_memory(brain):
     assert only_docs == []
 
 
-def test_los_trabajos_no_entran_en_las_busquedas_salvo_que_se_pidan(brain):
-    """Son historial: sin pedirlos no tapan a las lecciones ni gastan contexto."""
+def test_log_execution_no_crea_trabajos_y_la_leccion_se_encuentra(brain):
     v = BrainVault(None, brain)
     v.log_execution(task="NDVI Landsat Oxapampa", status="ok", summary="ndvi landsat oxapampa listo",
                     memory_note="En Landsat el ndvi usa nir y red en reflectancia.")
-    tipos = lambda res: {r["source"] for r in res}                                       # noqa: E731
-    assert tipos(_text(_run(local_tools._handle_memory_search({"query": "ndvi landsat"})))) == {"lesson"}
-    assert "job" in tipos(_text(_run(local_tools._handle_memory_search({"query": "ndvi landsat",
-                                                                          "sources": ["logs"]}))))
+    assert not brain.learning.nodes(type="job")
     found = _text(_run(local_tools._handle_brain_search({"query": "ndvi landsat"})))["resultados"]
     assert {r["tipo"] for r in found} == {"lesson"}
-    found = _text(_run(local_tools._handle_brain_search({"query": "ndvi landsat", "tipos": ["job"]})))["resultados"]
-    assert {r["tipo"] for r in found} == {"job"}
 
 
 def test_tools_del_cerebro_buscar_leer_listar(brain):
@@ -143,13 +137,15 @@ def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
 
     run = _run(local_tools._handle_run_script(None, sandbox, vault, {"script_id": "hola_mundo"}))
     assert _text(run)["success"] is True
-    assert brain.learning.get_node("script:executor_hola_mundo")["uses"] == 1
+    assert not brain.learning.nodes(type="job") and not brain.learning.nodes(type="error")   # funciono: nada nuevo
 
 
 # ------------------------------------------------------------------ orquestador
 
 
-def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
+def test_lineage_del_job_va_al_registro_y_no_al_cerebro(brain, tmp_path):
+    from atlasgeo_ai.brain import lineage
+
     vault = BrainVault(None, brain)
     out = tmp_path / "o.png"
     out.write_bytes(b"png")
@@ -159,8 +155,9 @@ def test_lineage_del_job_queda_en_el_cerebro(brain, tmp_path):
         return {"isError": False, "output_files": [str(out)], "content": []}
 
     _run(orch.track("analisis_dem", fn, lineage=True, params={"epsg": 32718}))
-    job = next(n for n in brain.learning.nodes(type="job"))
-    assert "epsg: 32718" in job["body"] and "o.png" in job["summary"]
+    run = lineage.recent()[-1]
+    assert run["params"]["epsg"] == 32718 and "o.png" in run["summary"]
+    assert not brain.learning.nodes(type="job")
 
 
 # ------------------------------------------------------------------ ingesta e instalaciones

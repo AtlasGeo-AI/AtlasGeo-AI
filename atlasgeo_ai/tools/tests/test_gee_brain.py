@@ -62,13 +62,16 @@ def test_listar_marca_lo_que_falta_y_registra_lo_nuevo(cerebro):
     assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["meta"]["missing"] is False
 
 
-def test_olvidar_y_contar_usos(cerebro):
+def test_la_corrida_va_al_linaje_y_su_fallo_al_cerebro(cerebro):
+    from atlasgeo_ai.brain import lineage
+
     gee_brain.register("Mios/Analisis/ndvi", ANALISIS, tool=False)
-    assert gee_brain.record_run("Mios/Analisis/ndvi", ok=True, params={"inicio": "2026-05-01", "code": "x"})
-    assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["uses"] == 1
-    job = cerebro.write_store.nodes(type="job")[0]
-    assert "inicio: 2026-05-01" in job["body"] and "code" not in job["body"]           # el codigo nunca entra
-    assert gee_brain.record_run("Mios/Analisis/no_esta", ok=True) is None               # sin referencia: nada
+    assert gee_brain.record_run("Mios/Analisis/ndvi", ok=True, params={"inicio": "2026-05-01", "code": "x"}) is None
+    run = lineage.recent()[-1]
+    assert run["params"] == {"inicio": "2026-05-01"} and run["server"] == "gee"         # el codigo nunca entra
+    error = gee_brain.record_run("Mios/Analisis/ndvi", ok=False, error="banda swir1 no existe")
+    assert cerebro.write_store.get_node(error)["type"] == "error" and not cerebro.write_store.nodes(type="job")
+    assert gee_brain.record_run("Mios/Analisis/no_esta", ok=False, error="x") is None    # sin referencia: nada
     gee_brain.forget("Mios/Analisis/ndvi")
     assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi")) is None
 

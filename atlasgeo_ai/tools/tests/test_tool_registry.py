@@ -147,21 +147,22 @@ def test_el_grupo_ordena_la_tool_dentro_de_la_caja(perfil):
     assert {(nid, grupo), (grupo, caja), (caja, "mcp:qgis")} <= part_of
 
 
-def test_ejecutar_la_tool_con_su_herramienta_nativa_suma_un_uso_y_deja_su_trabajo(perfil):
-    from atlasgeo_ai.brain import get_brain
+def test_ejecutar_la_tool_deja_su_linaje_y_su_fallo_queda_conectado_a_ella(perfil):
+    from atlasgeo_ai.brain import get_brain, lineage
 
     tool_registry.remember("area_poligonos", "qgis")
     tool_registry.record_use("run_processing", {"algorithm": "atlasgeoai:area_poligonos",
                                                 "parameter": {"INPUT": "a.gpkg", "OUTPUT": "b.gpkg"}}, duration_s=1.5)
     tool_registry.record_use("run_processing", {"algorithm": "native:buffer"})                     # no es de la caja
     tool_registry.record_use("run_arcpy_tool", {"toolbox": "analysis", "tool_name": "area_poligonos"})
-    tool_registry.record_use("run_processing", {"algorithm": "atlasgeoai:area_poligonos"}, error="capa invalida")
-    assert _nodo()["uses"] == 1                                                      # la que fallo no suma
+    for _ in range(2):                                                  # el mismo fallo, dos veces: un solo nodo
+        tool_registry.record_use("run_processing", {"algorithm": "atlasgeoai:area_poligonos"}, error="capa invalida")
+    runs = [r for r in lineage.recent() if r["name"] == "area_poligonos"]
+    assert [r["status"] for r in runs] == ["ok", "error", "error"]                  # solo las de la caja
+    assert runs[0]["params"] == {"INPUT": "a.gpkg", "OUTPUT": "b.gpkg"} and runs[0]["duration_s"] == 1.5
     store = get_brain().write_store
-    jobs = sorted(store.nodes(type="job"), key=lambda n: n["seq"])
-    assert [j["meta"]["status"] for j in jobs] == ["ok", "error"]                    # solo las de la caja
-    assert "- INPUT: a.gpkg" in jobs[0]["body"] and "1.50 s" in jobs[0]["body"]
-    assert "capa invalida" in jobs[1]["summary"]
-    assert {(e["src"], e["dst"]) for e in store.edges() if e["rel"] == "uses"} == {(j["id"], _nodo()["id"]) for j in jobs}
-    assert not store.nodes(type="error")                    # un fallo no crea nodo error: eso lo decide el LLM
+    errors = store.nodes(type="error")
+    assert len(errors) == 1 and "capa invalida" in errors[0]["summary"] and not store.nodes(type="job")
+    assert {(e["src"], e["dst"]) for e in store.edges() if e["rel"] == "learned_from"} == {(errors[0]["id"], _nodo()["id"])}
+    assert len(errors[0]["meta"]["history"]) == 2 and "occurrences" not in errors[0]["meta"]
     assert set(tool_registry.RUN_ARGS) == {"run_processing", "run_arcpy_tool", "run_metashape_tool", "run_rustgis_tool"}

@@ -734,6 +734,7 @@ atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérf
 atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, vault)
 atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlasgeo memory save "nota" --topic titulo --tags gis,crs
+atlasgeo memory save "la banda es swir, no swir1" --sobre gee
 atlasgeo ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
 atlasgeo capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
 atlasgeo experts list                             # plantel de agentes expertos
@@ -744,7 +745,7 @@ atlasgeo workspace files mi_proyecto --categoria rasters
 ```
 
 - **`memory search <consulta>`**: consulta el cerebro. `--limit N` limita los resultados (default 10) y `--sources` filtra las fuentes: `scripts,logs,memoria,docs,skills,learning` (default: todas).
-- **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas.
+- **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas. `--sobre` la conecta a la tool, script, análisis, workflow o programa (`gee`, `qgis`...) del que trata.
 - **`ingest <archivos...>`**: convierte Word/PDF/Excel/PPT/HTML a Markdown. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.
 - **`ingest --base`** (solo mantenedores): guarda el documento en el cerebro BASE, que se distribuye dentro del paquete. Solo funciona desde un checkout del código; en una instalación con `uv tool install` el BASE es de solo lectura y el comando se rechaza. Los usuarios no deben usarlo.
 - **`capabilities [consulta]`**: sin texto muestra el resumen de lo que cubren las herramientas; `--gaps` lista lo que falta.

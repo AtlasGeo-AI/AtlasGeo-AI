@@ -4,7 +4,8 @@
 #   scripts de generated_scripts y workflows registrados): registra lo que existe y marca `missing` lo que se borro
 #   por fuera. Earth Engine se mantiene solo con su rastreo (gee_tracker / `atlasgeo gee sync`). Tambien migra el
 #   cerebro viejo una sola vez (`reindex`): quita los nodos de scripts y workflows sin referencia (los que guardaban
-#   codigo o tenian el id sin servidor) y las copias de codigo de brain_learning/scripts, que ya no se usan.
+#   codigo o tenian el id sin servidor) y las copias de codigo de brain_learning/scripts, que ya no se usan. Y retira
+#   los nodos `job` (el linaje ya va al registro de logs): sus lecciones y errores pasan a lo que el trabajo usaba.
 # INPUTS: {"aplicar": "bool (reindex: sin el solo informa lo que quitaria)"}
 # OUTPUTS: {"dict": "conteo por fuente / lo que la migracion quita"}
 # DEPENDENCIES: [brain.references, tools.tool_registry, tools.script_registry, tools.workflows, paths]
@@ -23,12 +24,32 @@ from atlasgeo_ai.tools import script_registry, tool_registry, workflows
 
 LEGACY_SCRIPTS_DIR = "scripts"          # copias de codigo que guardaba el cerebro de aprendizaje
 _REFERENCE_TYPES = ("script", "workflow")
+JOB_TYPE = "job"                        # trabajos (linaje) del cerebro viejo: ahora van al registro de logs
 
 
 def sync_all() -> dict[str, Any]:
-    """Registra todo lo reutilizable local en el cerebro y marca `missing` lo borrado por fuera."""
+    """Registra todo lo reutilizable local en el cerebro, marca `missing` lo borrado por fuera y retira los trabajos."""
     return {"tools": tool_registry.sync_brain(), "scripts": script_registry.sync_brain(generated_scripts_dir()),
-            "workflows": workflows.sync_all_brain()}
+            "workflows": workflows.sync_all_brain(), "trabajos_retirados": retire_jobs()}
+
+
+def retire_jobs() -> int:
+    """Quita los nodos `job` del cerebro de aprendizaje. Lo que se aprendio de cada uno (leccion o error enlazados con
+    `learned_from`) queda conectado a lo que el trabajo usaba, para no quedar suelto. Devuelve cuantos quito."""
+    brain = _brain()
+    store = brain.write_store
+    jobs = {n["id"] for n in store.nodes(type=JOB_TYPE)}
+    if not jobs:
+        return 0
+    edges = store.edges()
+    used = {e["src"]: e["dst"] for e in edges if e["src"] in jobs and e["rel"] == "uses"}
+    for e in edges:
+        target = used.get(e["dst"])
+        if e["rel"] == "learned_from" and e["dst"] in jobs and target and store.get_node(target) is not None:
+            brain.link(e["src"], target, "learned_from", accumulate=False)
+    for job in jobs:
+        store.delete_node(job)
+    return len(jobs)
 
 
 def legacy_scripts_dir() -> Path:

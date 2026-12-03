@@ -235,7 +235,7 @@ def card_for_call(call: str, arguments: dict[str, Any] | None) -> dict[str, Any]
 
 def record_use(call: str, arguments: dict[str, Any] | None, *, error: str | None = None,
                duration_s: float | None = None) -> None:
-    """Una tool de la caja se ejecuto (`error` None = funciono): su uso y su trabajo en el cerebro y la metrica de
+    """Una tool de la caja se ejecuto (`error` None = funciono): su linaje, su error (si fallo) en el cerebro y la metrica de
     reutilizacion."""
     card = card_for_call(call, arguments)
     if card is None:

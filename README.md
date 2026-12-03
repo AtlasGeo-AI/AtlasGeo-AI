@@ -583,7 +583,7 @@ frecuentes y comandos): [WORKFLOWS.md](WORKFLOWS.md).
 2. **Reutiliza.** Si hay una herramienta o un script validado, lo invoca con los parámetros.
 3. **Crea solo si hace falta.** Escribe el script con su cabecera de contrato y lo valida en el sandbox.
 4. **Se corrige.** Ante un fallo analiza el error y reintenta hasta 3 veces antes de reportarlo.
-5. **Aprende.** Registra el resultado, el linaje y las lecciones en tu cerebro de aprendizaje.
+5. **Aprende.** El linaje de cada corrida queda en un registro; al cerebro solo van los errores y las lecciones, conectados a la tool, script o programa del que tratan.
 
 ## Arquitectura
 
