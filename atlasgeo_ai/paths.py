@@ -24,6 +24,8 @@ PROFILE_DIR_NAME = ".atlasgeo"
 ENV_ATLASGEO_HOME = "ATLASGEO_HOME"
 # Carpeta de AtlasGeo en "Mi unidad" de Google Drive: Colab (colab/) y Earth Engine (GEE/) guardan dentro.
 DRIVE_ROOT_FOLDER = "AtlasGeo-AI"
+DRIVE_COLAB_FOLDER = "colab"                    # subcarpeta de la raiz de Drive que usa Colab
+DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"   # tipo de las carpetas en la API de Drive
 
 # Subcarpetas del perfil de usuario y su propósito.
 PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (

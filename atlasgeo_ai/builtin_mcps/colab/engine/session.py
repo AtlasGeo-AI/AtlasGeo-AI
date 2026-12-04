@@ -30,6 +30,8 @@ from atlasgeo_ai.builtin_mcps.colab.engine.transfer import Contents
 log = logging.getLogger(__name__)
 
 SOURCES = ("user", "llm", "workflow")
+# Estado de una ejecucion: corriendo, termino sin error, termino con un error de Python, o se perdio la maquina.
+STATUS_RUNNING, STATUS_OK, STATUS_ERROR, STATUS_FAILED = "running", "ok", "error", "failed"
 TOKEN_REFRESH_MARGIN_S = 5 * 60
 LIVE_WRITE_EVERY_S = 0.5
 MAX_EXECUTIONS = 300
@@ -328,7 +330,7 @@ class ColabSession:
             exec_id = execution_id or new_execution_id()
             folder = settings.executions_dir() / exec_id
             folder.mkdir(parents=True, exist_ok=True)
-            record: dict[str, Any] = {"id": exec_id, "source": source, "code": code, "status": "running",
+            record: dict[str, Any] = {"id": exec_id, "source": source, "code": code, "status": STATUS_RUNNING,
                                       "started_at": self._clock(), "accelerator": self._read().get("accelerator"),
                                       "outputs": [], "notice": notice, **({"lineage": lineage} if lineage else {})}
             _write_record(folder, record)
@@ -346,11 +348,11 @@ class ColabSession:
             try:
                 final = kernel.execute(code, on_output, idle_timeout)
                 record["outputs"] = outputs.to_records(final, folder)
-                record["status"] = "error" if outputs.error_of(record["outputs"]) else "ok"
+                record["status"] = status_of(record["outputs"])
                 settings.write_json(folder / RAW_FILE, {"outputs": final})
             except ColabError as exc:
                 record["outputs"] = outputs.to_records(live, folder)
-                record["status"] = "failed"
+                record["status"] = STATUS_FAILED
                 record["message"] = self._explain_lost(str(exc))
             finally:
                 record["ended_at"] = self._clock()
@@ -395,6 +397,11 @@ def record_failure(exec_id: str, code: str, message: str, *, source: str = "user
     return record
 
 
+def status_of(records: list[dict[str, Any]]) -> str:
+    """Estado de una celda terminada segun sus salidas: error si alguna es un error de Python."""
+    return STATUS_ERROR if outputs.error_of(records) else STATUS_OK
+
+
 def record_imported(code: str, raw: list[dict[str, Any]]) -> str:
     """Celda de un cuaderno abierto: queda con sus salidas guardadas (no se ejecuta) para que el cuaderno las muestre
     y, al volver a guardarlo, conserve las originales. No entra al historial de ejecuciones. Devuelve su id."""
@@ -404,7 +411,7 @@ def record_imported(code: str, raw: list[dict[str, Any]]) -> str:
     records = outputs.to_records(raw, folder)
     now = time.time()
     _write_record(folder, {"id": exec_id, "source": "user", "code": code, "imported": True,
-                           "status": "error" if outputs.error_of(records) else "ok",
+                           "status": status_of(records),
                            "started_at": now, "ended_at": now, "outputs": records})
     settings.write_json(folder / RAW_FILE, {"outputs": raw})
     return exec_id
@@ -436,7 +443,7 @@ def list_executions(limit: int = 50, since: float = 0.0) -> list[dict[str, Any]]
         if not record or record.get("imported"):
             continue
         recent = float(record.get("ended_at") or record.get("started_at") or 0) >= since
-        if recent or record.get("status") == "running":
+        if recent or record.get("status") == STATUS_RUNNING:
             records.append(record)
     records.sort(key=lambda r: float(r.get("started_at") or 0), reverse=True)
     return records[:limit]

@@ -223,7 +223,7 @@ def cmd_drive(args) -> None:
 
 def _exec_ids(args: Any) -> list[str]:
     """--ids, o las ultimas N ejecuciones terminadas (de la mas antigua a la mas reciente)."""
-    return args.ids or [r["id"] for r in reversed(session.list_executions(limit=args.ultimas)) if r.get("status") != "running"]
+    return args.ids or [r["id"] for r in reversed(session.list_executions(limit=args.ultimas)) if r.get("status") != session.STATUS_RUNNING]
 
 
 @_guard

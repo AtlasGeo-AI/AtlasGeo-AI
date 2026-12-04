@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.colab.engine.settings import DEFAULT_NOTEBOOK_NAME, DRIVE_FOLDER
+from atlasgeo_ai.builtin_mcps.colab.engine.settings import DEFAULT_NOTEBOOK_NAME, DRIVE_FOLDER, WORKDIR
 from atlasgeo_ai.views.webui.registry import view
 
 DRIVE_FOLDER_LABEL = "Mi unidad/" + "/".join(DRIVE_FOLDER)
@@ -189,7 +189,7 @@ BODY = f"""
         <button type="button" data-side="drive">Drive</button></div><span class="sp"></span>
       <button class="btn sm" id="colab-side-refresh" title="Actualizar">↻</button></div>
     <div data-side-pane="files">
-      <div class="sub cb-crumbs" id="colab-files-path"></div>
+      <div class="sub cb-crumbs" id="colab-files-path" data-root="{WORKDIR}"></div>
       <div id="colab-files" class="cb-files"><div class="empty">Conecta una máquina.</div></div>
       <button class="btn sm ghost" id="colab-drive-save-all" style="margin-top:8px"
         title="Guarda en tu Drive toda la carpeta de trabajo: sobrevive al apagado de la máquina">☁ Guardar todo en Drive</button>

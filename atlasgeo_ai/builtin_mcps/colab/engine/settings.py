@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
-from atlasgeo_ai.paths import DRIVE_ROOT_FOLDER, user_home
+from atlasgeo_ai.paths import DRIVE_COLAB_FOLDER, DRIVE_ROOT_FOLDER, user_home
 from atlasgeo_ai.tools import gee_auth
 from atlasgeo_ai.tools.config_store import atomic_write_text
 
@@ -38,7 +38,7 @@ REMOTE_ROOT = "/content"                        # raiz de archivos de una maquin
 WORKDIR = f"{REMOTE_ROOT}/atlasgeo"             # carpeta de trabajo del kernel (entradas y productos)
 DOWNLOAD_SUBDIR = ("outputs", "colab")          # destino en el workspace de lo que se baja de la maquina
 DEFAULT_NOTEBOOK_NAME = "colab"
-DRIVE_FOLDER = (DRIVE_ROOT_FOLDER, "colab")     # carpeta de Mi unidad donde se guardan los archivos de la maquina
+DRIVE_FOLDER = (DRIVE_ROOT_FOLDER, DRIVE_COLAB_FOLDER)     # carpeta de Mi unidad donde se guardan los archivos de la maquina
 
 
 def colab_dir() -> Path:

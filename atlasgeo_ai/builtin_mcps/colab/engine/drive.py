@@ -22,11 +22,11 @@ from atlasgeo_ai.builtin_mcps.colab.engine import auth, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, raise_for_google
 from atlasgeo_ai.builtin_mcps.colab.engine.machine import RESULT_MARKER, KernelRunner, result_of
 from atlasgeo_ai.builtin_mcps.colab.engine.transfer import clean_remote
+from atlasgeo_ai.paths import DRIVE_FOLDER_MIME as FOLDER_MIME
 from atlasgeo_ai.paths import free_path
 
 DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
-FOLDER_MIME = "application/vnd.google-apps.folder"
 LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
 PAGE_SIZE = 1000
 HTTP_TIMEOUT_S = (30, 600)

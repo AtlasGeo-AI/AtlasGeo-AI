@@ -329,6 +329,20 @@
 
     /* ---------------- cuadernos: nuevo, abrir de Drive */
     const nbName = () => q('#colab-nb-name').value.trim();   // vacio: el servidor usa su nombre por defecto
+    const workspace = () => q('#colab-ws').value;
+    // Workspace de destino o, si falta, aviso y la barra de arriba abierta para elegirlo.
+    const needWorkspace = () => {
+      const ws = workspace();
+      if (!ws) { q('#colab-meta').open = true; h.toast('Elige el workspace de destino en la barra de arriba', true); }
+      return ws;
+    };
+    // Baja a <workspace>/outputs/colab lo que indica `body` (de la maquina o de Drive).
+    const downloadTo = async (url, body) => {
+      const ws = needWorkspace();
+      if (!ws) return;
+      const r = await act(url, { ...body, workspace: ws });
+      if (r) h.toast('Guardado en ' + r.path);
+    };
 
     /* Lo que se guarda del cuaderno, en orden: el texto y las celdas de codigo ya ejecutadas (su ultima ejecucion
      * terminada). Una celda de codigo sin ejecutar no va: un .ipynb guarda codigo con su resultado. */
@@ -427,7 +441,7 @@
     /* Barra plegable de arriba: resume nombre del cuaderno y workspace sin ocupar espacio. */
     function paintMeta() {
       q('#colab-meta-name').textContent = '📓 ' + (nbName() || q('#colab-nb-name').placeholder);
-      const ws = q('#colab-ws').value;
+      const ws = workspace();
       q('#colab-meta-ws').textContent = ws ? '· workspace ' + ws : '· sin workspace (elígelo para bajar resultados)';
     }
 
@@ -448,9 +462,10 @@
     let filesPath = '';
     function paintCrumbs() {
       const parts = filesPath ? filesPath.split('/') : [];
-      q('#colab-files-path').innerHTML = '<a data-cb-dir="">/content/atlasgeo</a>' +
+      const crumbs = q('#colab-files-path');
+      crumbs.innerHTML = `<a data-cb-dir="">${h.esc(crumbs.dataset.root)}</a>` +
         parts.map((p, i) => ` / <a data-cb-dir="${h.esc(parts.slice(0, i + 1).join('/'))}">${h.esc(p)}</a>`).join('');
-      q('#colab-files-path').querySelectorAll('[data-cb-dir]').forEach(a => a.addEventListener('click', () => openDir(a.dataset.cbDir)));
+      crumbs.querySelectorAll('[data-cb-dir]').forEach(a => a.addEventListener('click', () => openDir(a.dataset.cbDir)));
     }
     function openDir(path) { filesPath = path; loadFiles(); }
     async function loadFiles() {
@@ -469,12 +484,8 @@
           '</div>').join('') : '<div class="empty">Carpeta vacía.</div>';
         box.querySelectorAll('[data-cb-dir]').forEach(a => a.addEventListener('click', () => openDir(a.dataset.cbDir)));
         box.querySelectorAll('[data-cb-keep]').forEach(b => b.addEventListener('click', () => saveToDrive([b.dataset.cbKeep])));
-        box.querySelectorAll('[data-cb-get]').forEach(b => b.addEventListener('click', async () => {
-          const ws = q('#colab-ws').value;
-          if (!ws) { h.toast('Elige el workspace de destino', true); return; }
-          const r = await act('/api/colab/download', { remote: b.dataset.cbGet, workspace: ws });
-          if (r) h.toast('Guardado en ' + r.path);
-        }));
+        box.querySelectorAll('[data-cb-get]').forEach(b => b.addEventListener('click',
+          () => downloadTo('/api/colab/download', { remote: b.dataset.cbGet })));
       } catch (e) { box.innerHTML = `<div class="empty">${h.esc(e.message)}</div>`; }
     }
 
@@ -541,12 +552,8 @@
         const d = await act('/api/colab/drive/load', { paths: [b.dataset.cbLoad] });
         if (d) { driveReport(d, 'Copiado a la máquina'); loadFiles(); }
       }));
-      box.querySelectorAll('[data-cb-dget]').forEach(b => b.addEventListener('click', async () => {
-        const ws = q('#colab-ws').value;
-        if (!ws) { h.toast('Elige el workspace de destino (barra de arriba)', true); return; }
-        const r = await act('/api/colab/drive/download', { path: b.dataset.cbDget, workspace: ws });
-        if (r) h.toast('Guardado en ' + r.path);
-      }));
+      box.querySelectorAll('[data-cb-dget]').forEach(b => b.addEventListener('click',
+        () => downloadTo('/api/colab/drive/download', { path: b.dataset.cbDget })));
     }
     async function loadDrive() {
       const box = q('#colab-drive');
@@ -591,7 +598,7 @@
     q('#colab-add-text-bottom').addEventListener('click', () => focusCell(addCell('', null, { type: MARKDOWN })));
     q('#colab-run-all').addEventListener('click', runAll);
     q('#colab-new').addEventListener('click', askNewNotebook);
-    if (window.AtlasColabGeo) AtlasColabGeo.init(root, h, { act, cells: doneCells, name: nbName, workspace: () => q('#colab-ws').value });
+    if (window.AtlasColabGeo) AtlasColabGeo.init(root, h, { act, cells: doneCells, name: nbName, workspace, needWorkspace });
     q('#colab-open-drive').addEventListener('click', askOpenFromDrive);
     q('#colab-nb-name').value = nb.name || '';
     paintMeta();

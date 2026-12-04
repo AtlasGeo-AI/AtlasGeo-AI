@@ -27,7 +27,6 @@
     const field = (label, inner) => `<label class="sub" style="display:block;margin-top:8px">${label}${inner}</label>`;
     const wsSelect = (id, list, blank) => `<select id="${id}" style="width:100%">${blank ? `<option value="">${blank}</option>` : ''}` +
       list.map(w => `<option ${w === nb.workspace() ? 'selected' : ''}>${h.esc(w)}</option>`).join('') + '</select>';
-    const needWorkspace = () => { const ws = nb.workspace(); if (!ws) h.toast('Elige el workspace en el panel de la derecha', true); return ws; };
 
     /* ---------------- 1. enviar una capa a la maquina */
     async function askSendLayer() {
@@ -124,7 +123,7 @@
     }
 
     async function openInGis(target, program) {
-      const ws = needWorkspace();
+      const ws = nb.needWorkspace();
       if (!ws) return;
       h.toast(`Bajando al workspace y abriendo en ${PROGRAMS[program]}…`);
       const { ok, d } = await h.post('/api/colab/layers/open-gis', { ...target, program, workspace: ws });

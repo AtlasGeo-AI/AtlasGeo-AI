@@ -28,7 +28,6 @@ PARAMS_NAME = "PARAMS"
 RUN_TOOL = "colab_run_script"
 TOOL_ID_PREFIX = "atlasgeoai:"           # mismo formato de id que las tools de las cajas de los demas programas
 DEPENDENCIES = "[colab]"
-OK_STATUS = "ok"
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{1,63}$")
 PARAMS_HINT = (f"Pon lo que cambia entre corridas (rutas, fechas, umbrales, nombres de capa) en un diccionario "
                f"{PARAMS_NAME} = {{...}} con valores literales en una celda, y usalo en el codigo como "
@@ -65,7 +64,7 @@ def _cell_codes(cells: list[dict[str, Any]]) -> list[str]:
     codes = []
     for cell in cells:
         record = session.read_execution(str(cell.get("exec") or "")) if isinstance(cell, dict) else None
-        if record and record.get("status") == OK_STATUS and str(record.get("code") or "").strip():
+        if record and record.get("status") == session.STATUS_OK and str(record.get("code") or "").strip():
             codes.append(str(record["code"]).strip())
     if not codes:
         raise ColabError("El cuaderno no tiene celdas de codigo que hayan funcionado.")

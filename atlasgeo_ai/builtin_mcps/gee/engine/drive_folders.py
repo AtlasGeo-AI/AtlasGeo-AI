@@ -11,11 +11,10 @@ from __future__ import annotations
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine.transfer import _drive_q
-from atlasgeo_ai.paths import DRIVE_ROOT_FOLDER
+from atlasgeo_ai.paths import DRIVE_COLAB_FOLDER, DRIVE_ROOT_FOLDER
+from atlasgeo_ai.paths import DRIVE_FOLDER_MIME as FOLDER_MIME
 
 GEE_FOLDER = "GEE"
-COLAB_FOLDER = "colab"                  # subcarpeta que crea Colab: marca la raiz que tambien usa Colab
-FOLDER_MIME = "application/vnd.google-apps.folder"
 MAX_NAME_ATTEMPTS = 50                  # nombre_2 ... nombre_50 antes de rendirse
 
 
@@ -48,7 +47,7 @@ def _root(svc: Any) -> str:
     roots = _folders(svc, f"name='{_drive_q(DRIVE_ROOT_FOLDER)}' and 'root' in parents")
     if not roots:
         return _create(svc, DRIVE_ROOT_FOLDER, "root")
-    shared = next((r for r in roots if _child(svc, r["id"], COLAB_FOLDER, create=False)), None)
+    shared = next((r for r in roots if _child(svc, r["id"], DRIVE_COLAB_FOLDER, create=False)), None)
     return str((shared or roots[0])["id"])
 
 
