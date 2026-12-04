@@ -882,6 +882,50 @@ un GeoTIFF o un vector). Un script de tu Code Editor se vuelve a correr con `gee
 sección `export_*` baja el resultado) y se previsualiza con `gee_preview`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
+## Google Colab (`colab`)
+
+Ejecuta Python en **tu** máquina de Google Colab (la cuenta gratuita basta) en vez de en tu equipo: análisis espacial,
+estadística espacial, entrenamiento de modelos y Earth Engine en Python. Usa la API pública oficial de Colab. La
+máquina y el kernel se comparten entre la CLI, la pestaña **Teledetección › Colab** de la WebUI y el LLM: lo que
+ejecuta cualquiera de los tres aparece en la pestaña con sus gráficos, tablas y mapas. Dependencia incluida en
+AtlasGeo (`google-colab-cli`).
+
+**Primera vez:** `atlasgeo colab login` (con la cuenta dueña de tu proyecto de Google Cloud; es un inicio de sesión
+distinto al de Earth Engine) y `atlasgeo colab enable-api` (habilita sin costo las APIs de Colab y Drive en ese
+proyecto). El proyecto de cuota es el de Earth Engine salvo que indiques otro.
+
+| Comando | Qué hace |
+|---|---|
+| `atlasgeo colab status` | Sesión de Google, proyecto de cuota, máquina encendida, apagado automático y siguiente paso |
+| `atlasgeo colab login [--force]` | Abre la página de Google para iniciar sesión en Colab; `--force` cambia de cuenta |
+| `atlasgeo colab logout` | Revoca el token y lo borra del almacén de credenciales del sistema |
+| `atlasgeo colab enable-api` | Habilita las APIs de Colab y Drive en el proyecto de cuota |
+| `atlasgeo colab config [--project <id>] [--idle-minutes N] [--llm-accelerators si\|no]` | Sin opciones muestra los ajustes; `--project` cambia el proyecto de cuota (vacío = el de Earth Engine), `--idle-minutes` los minutos sin uso antes de apagar la máquina (5–720, por defecto 30) y `--llm-accelerators` si el LLM puede pedir GPU/TPU |
+| `atlasgeo colab machines` | Máquinas que tu cuenta puede usar (CPU, T4, V5E1…) y tu suscripción |
+| `atlasgeo colab connect [--accelerator CPU]` | Enciende la máquina (o reutiliza la encendida); `--accelerator` T4, V5E1… según `colab machines` |
+| `atlasgeo colab stop` | Apaga y borra la máquina: deja de gastar cuota (se pierden variables y archivos no bajados) |
+| `atlasgeo colab interrupt` | Interrumpe la ejecución en curso (las variables se conservan) |
+| `atlasgeo colab restart` | Reinicia el kernel: se pierden todas las variables |
+| `atlasgeo colab run <archivo> [--timeout N]` | Ejecuta un `.py` (o todas las celdas de código de un `.ipynb`) e imprime la salida; `--timeout` = segundos máximos sin mensajes del kernel (0 = sin límite). Las figuras se ven en la pestaña Colab |
+| `atlasgeo colab history [--limit N]` | Últimas ejecuciones: id, quién (tú, el LLM, un workflow), estado y primera línea |
+| `atlasgeo colab files [ruta]` | Lista la carpeta de trabajo de la máquina (`/content/atlasgeo`) o una subcarpeta |
+| `atlasgeo colab upload <archivo> [--remote <ruta>]` | Sube un archivo a la carpeta de trabajo (por trozos si es grande) |
+| `atlasgeo colab download <remoto> --workspace <ws>` | Baja un archivo a `<workspace>/outputs/colab/` sin sobrescribir (hasta 1 GB; las carpetas, comprímelas antes) |
+| `atlasgeo colab notebook <nombre> [--ids …] [--ultimas N] [--workspace <ws>] [--drive]` | Cuaderno `.ipynb` con las ejecuciones elegidas (`--ids`) o las últimas N terminadas (`--ultimas`, 10 por defecto), con sus salidas: con `--workspace` lo guarda en `<workspace>/notebooks/`; con `--drive` lo sube a tu Drive y da el enlace para abrirlo en Colab |
+
+**La máquina.** Una por usuario, compartida. Se apaga sola tras los minutos sin uso configurados (lo revisan el
+servidor MCP y la pestaña abierta) y Google la puede apagar antes por los límites de la cuenta gratuita: AtlasGeo lo
+detecta y lo dice. La carpeta de trabajo es `/content/atlasgeo`. Si tienes Earth Engine configurado, cada kernel nuevo
+trae `ee` inicializado con tu proyecto (solo viaja un token de acceso temporal, se renueva cada 45 min). Los widgets
+(`geemap.Map`, ipyleaflet, ipywidgets) se muestran embebidos: zoom, capas y controles funcionan, los callbacks de
+Python no.
+
+Herramientas del LLM: `colab_status`, `colab_connect` (solo CPU salvo que permitas GPU/TPU), `colab_run_code` (al LLM
+vuelven el texto, el error y las rutas de las figuras), `colab_files`, `colab_upload` (solo archivos de un workspace o
+de la biblioteca global), `colab_download`, `colab_interrupt`, `colab_restart` y `colab_stop`. En un workflow,
+`colab_run_code` es una caja de código con un archivo `.py`.
+Ajustes en `~/.atlasgeo/colab/settings.json`; el token de Google, en el almacén de credenciales del sistema.
+
 ## ArcGIS Pro: puente en vivo
 
 ```

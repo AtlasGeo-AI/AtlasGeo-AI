@@ -146,6 +146,7 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **LiDAR** | Nubes LAS/LAZ: ruido, suelo, vegetación, ML, MDT/MDS/CHM. |
 | **Remote sensing** | Búsqueda y descarga STAC (Sentinel, Landsat, HLS, MODIS, DEM), máscaras de nubes y mosaicos. |
 | **Earth Engine** | Composites, series temporales y recetas en la nube de Google; lista, sube y borra tus assets; lista y sube scripts a tu Code Editor. |
+| **Google Colab** | Python pesado en tu máquina gratuita de Colab (análisis, estadística espacial, modelos) con salidas como en Colab dentro del panel. |
 | **PostGIS · SpatiaLite · GeoPackage** | Esquema, SQL espacial, índices, extents y migraciones. |
 | **Supabase** | Proyecto en la nube (esquema, SQL, migraciones) vía AtlasGeo. |
 | **ODM · Metashape** | Fotogrametría: ortomosaico, MDS/MDT y reportes. |
@@ -394,6 +395,32 @@ La **API de Python** (`earthengine-api`) viene instalada por defecto y es la que
 Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesión de Earth Engine; AtlasGeo solo escribe en su carpeta `atlasgeo/` y no toca el resto del repo.
 
 **Herramientas:** `gee_status` · `gee_catalog` · `gee_search` · `gee_run_code` · `gee_preview` · `gee_export` · `gee_validate_output` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
+
+### Google Colab
+
+Python en **tu** máquina de Google Colab, no en tu equipo: análisis espacial, estadística espacial, entrenamiento de
+modelos y Earth Engine en Python. Basta la cuenta gratuita de Google; AtlasGeo usa la API pública oficial de Colab.
+
+**Qué puede hacer**
+
+- **Una máquina compartida:** tú (panel web), el LLM y los workflows usan la misma máquina y el mismo kernel; las variables siguen vivas entre ejecuciones.
+- **Salidas como en Colab** dentro de *Teledetección → Colab*: texto, errores, gráficos, tablas y mapas (folium, `geemap.Map`, ipyleaflet), de quien haya ejecutado el código. El HTML de una salida corre aislado del panel.
+- **CPU, GPU o TPU** según lo que tu cuenta pueda usar; el LLM usa solo CPU salvo que le permitas más.
+- **Apagado automático** tras los minutos sin uso que elijas (30 por defecto), para no gastar tu cuota.
+- **Archivos:** sube entradas a la carpeta de trabajo de la máquina y baja productos a `<workspace>/outputs/colab/`, sin sobrescribir.
+- **Cuadernos `.ipynb`:** guarda ejecuciones con sus salidas en `<workspace>/notebooks/`, abre un cuaderno en el editor o súbelo a tu Drive para seguir en Colab.
+- **Earth Engine listo:** si tienes Earth Engine configurado, cada kernel trae `ee` inicializado con tu proyecto; solo viaja un token de acceso temporal.
+
+**Conectar con tu cuenta**
+
+1. En el panel web: *Sistema → Configuración → Google Colab → Conectar con Google*, con la cuenta dueña de tu proyecto de Google Cloud (es un inicio de sesión distinto al de Earth Engine).
+2. **Habilitar APIs** (Colab y Drive, sin costo) en ese proyecto. El proyecto de cuota es el de Earth Engine salvo que indiques otro.
+3. En *Teledetección → Colab* elige la máquina y pulsa **Conectar**.
+
+**Límites:** la cuenta gratuita no garantiza GPU y Google puede apagar la máquina por inactividad o por sus límites de
+uso; AtlasGeo lo detecta y lo dice. Los widgets se ven y se manejan (zoom, capas), pero no ejecutan callbacks de Python.
+
+**Herramientas:** `colab_status` · `colab_connect` · `colab_run_code` · `colab_files` · `colab_upload` · `colab_download` · `colab_interrupt` · `colab_restart` · `colab_stop`.
 
 ### Remote sensing (catálogos STAC)
 
