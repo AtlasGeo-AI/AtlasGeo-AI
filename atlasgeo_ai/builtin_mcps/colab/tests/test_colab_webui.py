@@ -83,6 +83,16 @@ def test_html_de_una_salida_se_sirve_aislado(shared):
     assert asyncio.run(r.api_colab_execution_file("..", "out_0.html")).status_code == 404
 
 
+def test_mapa_de_una_salida_no_usa_teselas_de_osm(shared):
+    folder = settings.executions_dir() / "e2"
+    folder.mkdir(parents=True)
+    original = '<script>L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png")</script>'
+    (folder / "out_0.html").write_text(original, encoding="utf-8")
+    body = asyncio.run(r.api_colab_execution_file("e2", "out_0.html")).body.decode()
+    assert "openstreetmap" not in body and r.STREET_TILES in body
+    assert (folder / "out_0.html").read_text(encoding="utf-8") == original     # el archivo queda como vino
+
+
 def test_bajar_exige_un_workspace_registrado(shared):
     code, body = _body(asyncio.run(r.api_colab_download({"remote": "a.tif", "workspace": "otro"})))
     assert code == 400 and "workspace" in body["error"]

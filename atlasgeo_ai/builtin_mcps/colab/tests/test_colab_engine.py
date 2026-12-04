@@ -335,13 +335,21 @@ def test_id_de_ejecucion_invalido_no_sale_de_la_carpeta():
 
 # ---------------------------------------------------------------- widgets (F4)
 
-def _fake_ipywidgets(monkeypatch, fail_embed: bool = False):
+def _fake_ipywidgets(monkeypatch, *, version: int, fail_embed: bool = False):
+    """ipywidgets simulado: la 8 publica el widget con _repr_mimebundle_, la 7 (la de Colab) con _ipython_display_."""
     import sys
     import types
 
-    class DOMWidget:
-        def _repr_mimebundle_(self, **kwargs):
-            return {"text/plain": "Map()", outputs.WIDGET_MIME: {"model_id": "m1"}}
+    shown: list[dict] = []
+
+    class Widget:
+        _view_name = "MapView"
+        _model_id = "m1"
+
+    if version >= 8:
+        Widget._repr_mimebundle_ = lambda self, **kw: {"text/plain": "Map()", outputs.WIDGET_MIME: {"model_id": "m1"}}
+    else:
+        Widget._ipython_display_ = lambda self, **kw: shown.append({"text/plain": "Map()", outputs.WIDGET_MIME: {}})
 
     def embed_snippet(views):
         if fail_embed:
@@ -349,27 +357,45 @@ def _fake_ipywidgets(monkeypatch, fail_embed: bool = False):
         return '<script type="application/vnd.jupyter.widget-state+json">{"m1": {}}</script>'
 
     mod = types.ModuleType("ipywidgets")
-    mod.DOMWidget = DOMWidget
+    mod.Widget = Widget
     mod.embed = types.ModuleType("ipywidgets.embed")
     mod.embed.embed_snippet = embed_snippet
+    display_mod = types.ModuleType("IPython.display")
+    display_mod.display = lambda data, raw=False: shown.append(data)
     monkeypatch.setitem(sys.modules, "ipywidgets", mod)
     monkeypatch.setitem(sys.modules, "ipywidgets.embed", mod.embed)
-    return DOMWidget
+    monkeypatch.setitem(sys.modules, "IPython.display", display_mod)
+    return Widget, shown
 
 
-def test_widget_se_publica_tambien_como_html_embebido(monkeypatch, tmp_path):
-    DOMWidget = _fake_ipywidgets(monkeypatch)
+def test_widget_8_se_publica_tambien_como_html_embebido(monkeypatch, tmp_path):
+    Widget, _ = _fake_ipywidgets(monkeypatch, version=8)
     exec(bootstrap.WIDGETS_SETUP, {})
-    bundle = DOMWidget()._repr_mimebundle_()
+    bundle = Widget()._repr_mimebundle_()
     assert outputs.WIDGET_MIME in bundle and "widget-state+json" in bundle["text/html"]
     recs = outputs.to_records([{"output_type": "display_data", "data": bundle}], tmp_path)
     assert recs[0]["kind"] == "html"
 
 
-def test_widget_sin_estado_queda_como_antes(monkeypatch):
-    DOMWidget = _fake_ipywidgets(monkeypatch, fail_embed=True)
+def test_widget_7_de_colab_se_publica_como_html_embebido(monkeypatch):
+    Widget, shown = _fake_ipywidgets(monkeypatch, version=7)
     exec(bootstrap.WIDGETS_SETUP, {})
-    assert "text/html" not in DOMWidget()._repr_mimebundle_()
+    Widget()._ipython_display_()
+    assert "widget-state+json" in shown[-1]["text/html"] and outputs.WIDGET_MIME in shown[-1]
+
+
+def test_widget_sin_estado_queda_como_antes(monkeypatch):
+    Widget, shown = _fake_ipywidgets(monkeypatch, version=7, fail_embed=True)
+    exec(bootstrap.WIDGETS_SETUP, {})
+    Widget()._ipython_display_()
+    assert "text/html" not in shown[-1]
+
+
+def test_html_que_no_dibuja_nada_no_se_muestra(tmp_path):
+    recs = outputs.to_records([
+        {"output_type": "display_data", "data": {"text/html": "\n <style>.geemap-dark{color:white}</style>\n"}},
+        {"output_type": "display_data", "data": {"text/html": "<div>mapa</div>"}}], tmp_path)
+    assert [r["kind"] for r in recs] == ["html"]
 
 
 def test_preparacion_del_kernel_incluye_widgets():
@@ -391,6 +417,20 @@ def test_cuaderno_con_las_ejecuciones_y_sus_salidas(colab, tmp_path):
     nb = json.loads(Path(out["path"]).read_text(encoding="utf-8"))
     assert ["".join(o["text"]) for o in nb["cells"][0]["outputs"]] == ["hola\n", "mundo\n"]   # salidas originales
     assert notebook.code_cells(Path(out["path"])) == ["print('a')", "x = 1"]
+
+
+def test_cuaderno_acepta_salidas_con_campos_del_kernel(colab, tmp_path):
+    from atlasgeo_ai.builtin_mcps.colab.engine import notebook, session as ses
+
+    rec = colab.run("m")
+    raw = [{"output_type": "display_data", "data": {"text/html": "<b>m</b>"}, "metadata": {}, "transient": {}},
+           {"output_type": "execute_result", "data": {"text/plain": "1"}, "metadata": {}, "transient": {}},
+           {"output_type": "clear_output", "wait": False}]
+    (ses.execution_folder(rec["id"]) / ses.RAW_FILE).write_text(json.dumps({"outputs": raw}), encoding="utf-8")
+    nb = json.loads(Path(notebook.save([rec["id"]], tmp_path / "k.ipynb")["path"]).read_text(encoding="utf-8"))
+    outs = nb["cells"][0]["outputs"]
+    assert [o["output_type"] for o in outs] == ["display_data", "execute_result"]
+    assert all("transient" not in o for o in outs) and outs[1]["execution_count"] == 1
 
 
 def test_cuaderno_sin_ejecuciones_o_con_id_ajeno(colab, tmp_path):

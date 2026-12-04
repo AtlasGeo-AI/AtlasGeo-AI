@@ -67,3 +67,10 @@ def test_history_y_cuaderno_en_el_workspace(shared, tmp_path, capsys):
     assert (tmp_path / "ws" / "notebooks" / "informe.ipynb").is_file()
     with pytest.raises(SystemExit, match="workspace"):
         _run(["notebook", "informe"])
+
+
+def test_el_comando_suelta_el_kernel_al_terminar(shared, tmp_path):
+    script = tmp_path / "a.py"
+    script.write_text("print('x')", encoding="utf-8")
+    _run(["run", str(script)])
+    assert shared._kernel is None                         # sin el, el socket del cliente no deja salir a la CLI

@@ -1,9 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_colab
 # DESCRIPTION: Vista Colab de la WebUI: Python en la maquina gratuita de Google Colab del usuario. Barra de la maquina
-#   (CPU/GPU/TPU que la cuenta puede usar, conectar, detener, apagado automatico), editor Python, salidas como en Colab
-#   (texto, errores, graficos, tablas y mapas) de lo que ejecuta el usuario, el LLM o un workflow, archivos de la
-#   maquina y cuadernos .ipynb (guardar, abrir, abrir en Colab). La cuenta y los ajustes viven en Sistema > Configuracion (CONNECTION_CARD). Sin LLM.
+#   en un menu pequeño (CPU/GPU/TPU, conectar, interrumpir, reiniciar, desconectar) y un cuaderno como el de Colab:
+#   celdas con su propio boton de ejecutar y sus salidas (texto, errores, graficos, tablas y mapas); lo que ejecutan el
+#   LLM o un workflow entra como celda. Archivos de la maquina y cuadernos .ipynb (guardar, abrir, abrir en Colab).
+#   La cuenta y los ajustes viven en Sistema > Configuracion (CONNECTION_CARD). Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.registry]
@@ -19,34 +20,52 @@ from atlasgeo_ai.views.webui.registry import view
 CSS = """
 <style>
 #view .hidden{display:none !important}
-.cb-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.cb-bar .sp{flex:1}
+.cb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.cb-top .sp{flex:1}
+.cb-menu{position:relative}
 .cb-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--line,#30363d);
-  border-radius:999px;font-size:12px;color:var(--muted)}
+  border-radius:999px;font-size:12px;color:var(--muted);background:var(--card);cursor:pointer}
 .cb-chip i{width:8px;height:8px;border-radius:50%;background:var(--muted,#8b949e)}
 .cb-chip.on i{background:var(--ok,#3fb950)}
 .cb-chip.busy i{background:var(--warn,#d29922)}
-.cb-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px;margin-top:14px}
+.cb-drop{position:absolute;top:calc(100% + 6px);right:0;z-index:20;width:260px;padding:10px;border:1px solid var(--line);
+  border-radius:10px;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:8px}
+.cb-drop .row{display:flex;gap:6px;align-items:center}
+.cb-drop .row>*{flex:1}
+.cb-drop hr{border:0;border-top:1px solid var(--line);margin:2px 0;width:100%}
+.cb-drop .item{text-align:left;background:none;border:0;padding:4px 2px;color:inherit;cursor:pointer;font-size:13px}
+.cb-drop .item:hover{color:var(--accent,#58a6ff)}
+.cb-drop .item:disabled{opacity:.45;cursor:default}
+.cb-grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;align-items:start}
 @media (max-width:1100px){.cb-grid{grid-template-columns:1fr}}
-.cb-actions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.cb-actions .sp{flex:1}
-.cb-editor{width:100%;min-height:220px;font-family:var(--mono,monospace);font-size:13px}
-.cb-cells{display:flex;flex-direction:column;gap:10px;margin-top:14px}
-.cb-cell{border:1px solid var(--line,#30363d);border-radius:10px;padding:10px 12px}
-.cb-cell.running{border-color:var(--warn,#d29922)}
-.cb-cell.error,.cb-cell.failed{border-color:var(--err,#f85149)}
-.cb-head{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
-.cb-head .sp{flex:1}
-.cb-src{padding:1px 8px;border-radius:999px;border:1px solid var(--line,#30363d);font-weight:600}
+.cb-nb{display:flex;flex-direction:column;gap:10px}
+.cb-cell{display:grid;grid-template-columns:38px minmax(0,1fr);gap:6px;padding:6px 8px 6px 2px;border:1px solid transparent;
+  border-radius:8px}
+.cb-cell:hover,.cb-cell:focus-within{border-color:var(--line,#30363d)}
+.cb-gut{display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:4px}
+.cb-play{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--card);cursor:pointer;
+  display:grid;place-items:center;font-size:11px;color:var(--ink)}
+.cb-play:hover{border-color:var(--accent,#58a6ff);color:var(--accent,#58a6ff)}
+.cb-cell.running .cb-play{border-color:var(--warn,#d29922);color:var(--warn,#d29922)}
+.cb-n{font:11px ui-monospace,Consolas,monospace;color:var(--muted)}
+.cb-tools{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);min-height:18px}
+.cb-tools .sp{flex:1}
+.cb-tools button{background:none;border:0;color:var(--muted);cursor:pointer;padding:0 3px;font-size:13px;visibility:hidden}
+.cb-cell:hover .cb-tools button,.cb-cell:focus-within .cb-tools button{visibility:visible}
+.cb-tools button:hover{color:var(--ink)}
+.cb-src{padding:1px 7px;border-radius:999px;border:1px solid var(--line,#30363d);font-weight:600}
 .cb-src.llm{color:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff)}
 .cb-src.workflow{color:var(--ok,#3fb950);border-color:var(--ok,#3fb950)}
-.cb-code{margin:8px 0 0;max-height:160px;overflow:auto;font-size:12px;opacity:.85;white-space:pre-wrap}
-.cb-out{margin-top:8px;display:flex;flex-direction:column;gap:8px}
-.cb-out pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:12.5px;max-height:420px;overflow:auto}
+.cb-ed{font:13px/19px ui-monospace,Consolas,monospace}
+.cb-out{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.cb-out:empty{display:none}
+.cb-out pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12.5px/1.45 ui-monospace,Consolas,monospace;
+  max-height:420px;overflow:auto}
 .cb-out pre.stderr{color:var(--warn,#d29922)}
 .cb-out pre.err{color:var(--err,#f85149)}
-.cb-out img{max-width:100%;background:#fff;border-radius:6px}
+.cb-out img{max-width:100%;background:#fff;border-radius:6px;align-self:flex-start}
 .cb-out iframe{width:100%;height:460px;border:1px solid var(--line,#30363d);border-radius:6px;background:#fff}
+.cb-add{display:flex;gap:8px;justify-content:center}
 .cb-files{display:flex;flex-direction:column;gap:4px;max-height:360px;overflow:auto;font-size:12.5px}
 .cb-file{display:flex;align-items:center;gap:6px}
 .cb-file span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -90,40 +109,38 @@ CONNECTION_CARD = """
 
 BODY = """
 <div id="colab-root">
-<div class="card">
-  <div class="cb-bar">
-    <span class="cb-chip" id="colab-chip"><i></i><span id="colab-chip-text">Consultando…</span></span>
-    <select id="colab-acc" title="Máquina que la cuenta puede usar"><option value="CPU">CPU</option></select>
-    <button class="btn sm primary" id="colab-connect">Conectar</button>
-    <button class="btn sm" id="colab-stop" title="Apaga y borra la máquina (deja de gastar cuota)">Detener</button>
-    <span class="sub" id="colab-idle-info"></span>
-    <span class="sp"></span>
-    <button class="btn sm ghost" data-goto="config" title="Sistema › Configuración › Google Colab">⚙ Cuenta y ajustes</button>
+<div class="cb-top">
+  <button class="btn sm" id="colab-add" title="Agrega una celda de código al final">＋ Código</button>
+  <button class="btn sm" id="colab-run-all" title="Ejecuta todas las celdas en orden">▶▶ Ejecutar todo</button>
+  <span class="sp"></span>
+  <label class="btn sm ghost" title="Agrega al cuaderno las celdas de código de un .ipynb de tu equipo">Abrir .ipynb
+    <input type="file" id="colab-nb-open" accept=".ipynb" hidden></label>
+  <button class="btn sm ghost" id="colab-nb-save" title="Guarda el cuaderno (código y salidas) en notebooks/ del workspace elegido">Guardar .ipynb</button>
+  <button class="btn sm ghost" id="colab-nb-drive" title="Sube el cuaderno a tu Drive y lo abre en Colab">Abrir en Colab</button>
+  <button class="btn sm ghost" id="colab-clear" title="Empieza un cuaderno vacío (el historial y el kernel no se tocan)">Vaciar</button>
+  <div class="cb-menu">
+    <button class="cb-chip" id="colab-chip" title="Máquina de Colab"><i></i><span id="colab-chip-text">…</span> ▾</button>
+    <div class="cb-drop hidden" id="colab-drop">
+      <div class="sub" id="colab-drop-info"></div>
+      <div class="row"><select id="colab-acc" title="Máquina que tu cuenta puede usar"><option value="CPU">CPU</option></select>
+        <button class="btn sm primary" id="colab-connect">Conectar</button></div>
+      <button class="item" id="colab-interrupt">■ Interrumpir ejecución</button>
+      <button class="item" id="colab-restart">↻ Reiniciar kernel (borra las variables)</button>
+      <button class="item" id="colab-stop">⏻ Desconectar y borrar la máquina</button>
+      <hr>
+      <button class="item" data-goto="config">⚙ Cuenta y ajustes</button>
+    </div>
   </div>
-  <div id="colab-problem" class="sub hidden" style="margin-top:8px"></div>
 </div>
+<div id="colab-problem" class="sub hidden" style="margin:-4px 0 10px"></div>
 
 <div class="cb-grid">
   <div>
-    <div class="card" style="margin:0">
-      <div class="cb-actions">
-        <button class="btn sm primary" id="colab-run" title="Ejecuta el código en la máquina (Ctrl+Enter)">▶ Ejecutar</button>
-        <button class="btn sm" id="colab-interrupt" title="Detiene la ejecución en curso; las variables se conservan">■ Interrumpir</button>
-        <button class="btn sm" id="colab-restart" title="Reinicia el kernel: se pierden todas las variables">↻ Reiniciar</button>
-        <span class="sp"></span>
-        <label class="btn sm" title="Lleva al editor las celdas de código de un cuaderno de tu equipo">Abrir .ipynb
-          <input type="file" id="colab-nb-open" accept=".ipynb" hidden></label>
-        <button class="btn sm" id="colab-nb-save" title="Guarda las ejecuciones visibles como cuaderno en notebooks/ del workspace elegido">Guardar .ipynb</button>
-        <button class="btn sm" id="colab-nb-drive" title="Sube las ejecuciones visibles a tu Drive como cuaderno y lo abre en Colab">Abrir en Colab</button>
-        <button class="btn sm" id="colab-clear-view" title="Oculta las salidas anteriores (no las borra)">Limpiar vista</button>
-      </div>
-      <textarea id="colab-code" class="cb-editor" spellcheck="false"
-        placeholder="Python en tu máquina de Colab: geopandas, rasterio, pysal, scikit-learn, torch, ee (Earth Engine ya inicializado)…"></textarea>
-    </div>
-    <div class="cb-cells" id="colab-cells"><div class="empty">Aquí salen las ejecuciones: las tuyas, las del LLM y las de los workflows.</div></div>
+    <div class="cb-nb" id="colab-nb"></div>
+    <div class="cb-add" style="margin-top:10px"><button class="btn sm ghost" id="colab-add-bottom">＋ Código</button></div>
   </div>
   <div class="card cb-side" style="margin:0">
-    <div class="cb-bar"><b>Archivos de la máquina</b><span class="sp"></span>
+    <div class="cb-top" style="margin:0"><b>Archivos</b><span class="sp"></span>
       <button class="btn sm" id="colab-files-refresh" title="Actualizar">↻</button></div>
     <div class="sub" style="margin:4px 0 8px"><code>/content/atlasgeo</code></div>
     <div id="colab-files" class="cb-files"><div class="empty">Conecta una máquina.</div></div>

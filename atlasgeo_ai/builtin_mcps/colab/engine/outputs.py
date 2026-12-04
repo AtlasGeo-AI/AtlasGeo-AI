@@ -24,6 +24,8 @@ LLM_TRACEBACK_LINES = 12
 WIDGET_MIME = "application/vnd.jupyter.widget-view+json"
 _IMAGE_MIMES = {"image/png": ".png", "image/jpeg": ".jpg"}
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# HTML que no dibuja nada (solo <style>, comentarios o espacios), como los estilos que publica geemap al importarse.
+_INVISIBLE_HTML = re.compile(r"<style\b[^>]*>.*?</style>|<!--.*?-->|\s+", re.S | re.I)
 
 
 def strip_ansi(text: str) -> str:
@@ -40,7 +42,7 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _rich(data: dict[str, Any], folder: Path, index: int) -> dict[str, Any]:
-    """Registro de un display_data / execute_result con el tipo MIME mas util."""
+    """Registro de un display_data / execute_result con el tipo MIME mas util ({} si no hay nada que mostrar)."""
     for mime, ext in _IMAGE_MIMES.items():
         if mime in data:
             try:
@@ -54,6 +56,8 @@ def _rich(data: dict[str, Any], folder: Path, index: int) -> dict[str, Any]:
         name = f"out_{index}.svg"
         (folder / name).write_text(_text(data["image/svg+xml"]), encoding="utf-8")
         return {"kind": "image", "file": name, "mime": "image/svg+xml"}
+    if "text/html" in data and not _INVISIBLE_HTML.sub("", _text(data["text/html"])):
+        return {}
     if "text/html" in data:
         name = f"out_{index}.html"
         (folder / name).write_text(_text(data["text/html"]), encoding="utf-8")
@@ -81,7 +85,9 @@ def to_records(outputs: list[dict[str, Any]], folder: Path) -> list[dict[str, An
                             "evalue": strip_ansi(str(out.get("evalue") or "")),
                             "traceback": [strip_ansi(line) for line in out.get("traceback") or []]})
         elif kind in ("display_data", "execute_result"):
-            records.append(_rich(out.get("data") or {}, folder, index))
+            rich = _rich(out.get("data") or {}, folder, index)
+            if rich:                                       # {} = salida sin nada que mostrar
+                records.append(rich)
     return records
 
 

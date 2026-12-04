@@ -29,20 +29,39 @@ WIDGETS_SETUP = """
 try:
     import ipywidgets as _atlas_widgets
     from ipywidgets import embed as _atlas_embed
-    _atlas_widget_repr = _atlas_widgets.DOMWidget._repr_mimebundle_
 
-    def _atlas_repr_mimebundle_(self, **kwargs):
-        bundle = _atlas_widget_repr(self, **kwargs)
-        data, meta = bundle if isinstance(bundle, tuple) else (bundle, None)
-        data = dict(data or {})
+    def _atlas_widget_html(widget):
         try:
-            data['text/html'] = ('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0">'
-                                 + _atlas_embed.embed_snippet(views=[self]) + '</body></html>')
+            return ('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0">'
+                    + _atlas_embed.embed_snippet(views=[widget]) + '</body></html>')
         except Exception:
-            pass
-        return (data, meta) if meta is not None else data
+            return None
 
-    _atlas_widgets.DOMWidget._repr_mimebundle_ = _atlas_repr_mimebundle_
+    if hasattr(_atlas_widgets.Widget, '_repr_mimebundle_'):          # ipywidgets 8
+        _atlas_widget_repr = _atlas_widgets.Widget._repr_mimebundle_
+
+        def _atlas_repr_mimebundle_(self, **kwargs):
+            bundle = _atlas_widget_repr(self, **kwargs)
+            data, meta = bundle if isinstance(bundle, tuple) else (bundle, None)
+            html = _atlas_widget_html(self) if data else None
+            if html:
+                data = {**data, 'text/html': html}
+            return (data, meta) if meta is not None else data
+
+        _atlas_widgets.Widget._repr_mimebundle_ = _atlas_repr_mimebundle_
+    else:                                                              # ipywidgets 7 (el de Colab)
+        from IPython.display import display as _atlas_display
+        _atlas_widget_show = _atlas_widgets.Widget._ipython_display_
+
+        def _atlas_ipython_display_(self, **kwargs):
+            html = _atlas_widget_html(self) if getattr(self, '_view_name', None) is not None else None
+            if html is None:
+                return _atlas_widget_show(self, **kwargs)
+            _atlas_display({'text/plain': repr(self)[:110], 'text/html': html,
+                            'application/vnd.jupyter.widget-view+json': {
+                                'version_major': 2, 'version_minor': 0, 'model_id': self._model_id}}, raw=True)
+
+        _atlas_widgets.Widget._ipython_display_ = _atlas_ipython_display_
 except Exception:
     pass
 """

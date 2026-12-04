@@ -27,6 +27,14 @@ COLAB_MIME = "application/vnd.google.colaboratory"
 COLAB_OPEN_URL = "https://colab.research.google.com/drive/{file_id}"
 HTTP_TIMEOUT_S = 120
 _BOUNDARY = "atlasgeo-colab-notebook"
+# Campos que nbformat 4 admite en cada tipo de salida. Los mensajes del kernel traen otros (transient...) que un
+# .ipynb no acepta.
+OUTPUT_FIELDS = {
+    "stream": ("name", "text"),
+    "display_data": ("data", "metadata"),
+    "execute_result": ("data", "metadata", "execution_count"),
+    "error": ("ename", "evalue", "traceback"),
+}
 
 
 def _execution(exec_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -38,6 +46,20 @@ def _execution(exec_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         raise ColabError(f"No existe la ejecucion {exec_id}.")
     raw = settings.read_json(folder / session.RAW_FILE).get("outputs") or []
     return record, raw
+
+
+def _nb_output(out: dict[str, Any], count: int) -> dict[str, Any] | None:
+    """Salida del kernel como salida de .ipynb (None si su tipo no va en un cuaderno)."""
+    kind = out.get("output_type")
+    if kind not in OUTPUT_FIELDS:
+        return None
+    clean = {"output_type": kind, **{k: out[k] for k in OUTPUT_FIELDS[kind] if k in out}}
+    if kind in ("display_data", "execute_result"):
+        clean.setdefault("data", {})
+        clean.setdefault("metadata", {})
+    if kind == "execute_result":
+        clean["execution_count"] = count
+    return clean
 
 
 def build(exec_ids: list[str]) -> Any:
@@ -52,7 +74,7 @@ def build(exec_ids: list[str]) -> Any:
     for count, exec_id in enumerate(exec_ids, start=1):
         record, raw = _execution(exec_id)
         cell = nbformat.v4.new_code_cell(source=record.get("code") or "", execution_count=count)
-        cell.outputs = [nbformat.from_dict(out) for out in raw]
+        cell.outputs = [nbformat.from_dict(clean) for clean in (_nb_output(out, count) for out in raw) if clean]
         nb.cells.append(cell)
     nbformat.validate(nb)
     return nb

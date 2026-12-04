@@ -44,7 +44,9 @@ def _now() -> float:
 
 
 def new_execution_id() -> str:
-    return f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+    """Id que ordena por fecha hasta el milisegundo (dos ejecuciones del mismo segundo no se desordenan)."""
+    now = time.time()
+    return f"{time.strftime('%Y%m%d-%H%M%S', time.localtime(now))}{int(now * 1000) % 1000:03d}-{secrets.token_hex(3)}"
 
 
 class ColabSession:
@@ -352,6 +354,7 @@ def list_executions(limit: int = 50, since: float = 0.0) -> list[dict[str, Any]]
         record = settings.read_json(folder / RECORD_FILE)
         if record and float(record.get("ended_at") or record.get("started_at") or 0) >= since or record.get("status") == "running":
             records.append(record)
+    records.sort(key=lambda r: float(r.get("started_at") or 0), reverse=True)
     return records[:limit]
 
 
@@ -371,3 +374,10 @@ def shared() -> ColabSession:
     if _shared is None:
         _shared = ColabSession()
     return _shared
+
+
+def release_shared() -> None:
+    """Cierra el cliente del kernel de este proceso (la maquina y el kernel siguen para los demas). Lo usa un proceso
+    de vida corta, como la CLI: el socket del cliente no lo dejaria terminar."""
+    if _shared is not None:
+        _shared._drop_kernel()

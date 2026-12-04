@@ -1,9 +1,10 @@
-/* Pestaña Colab: Python en la maquina gratuita de Colab del usuario, con salidas como en Colab.
+/* Pestaña Colab: un cuaderno como el de Colab sobre la maquina gratuita de Colab del usuario.
  *
- * Una sola maquina y un solo kernel por usuario, compartidos con el LLM y los workflows: la pestaña consulta
- * /api/colab/executions cada pocos segundos y dibuja cada ejecucion (de quien sea) como una celda con su codigo y
- * sus salidas. El HTML de una salida (mapas folium, tablas) se muestra en un iframe que el servidor aisla con CSP
- * sandbox: no ve la API ni el token de la WebUI.
+ * Cada celda tiene su codigo, su boton ▶ (■ mientras corre: interrumpe) y sus salidas. Una sola maquina y un solo
+ * kernel por usuario, compartidos con el LLM y los workflows: la pestaña consulta /api/colab/executions cada pocos
+ * segundos; lo que ejecuta otro (el LLM, un workflow, la CLI) entra al cuaderno como una celda nueva con su etiqueta.
+ * El cuaderno (celdas y la ultima ejecucion de cada una) se guarda en el navegador. El HTML de una salida (mapas,
+ * tablas) va en un iframe que el servidor aisla con CSP sandbox: no ve la API ni el token de la WebUI.
  *
  *   AtlasColab.init(root, { api, post, toast, esc })        // pestaña Colab
  *   AtlasColab.initConfig(card, { api, post, toast, esc })  // tarjeta de Sistema > Configuracion
@@ -12,6 +13,9 @@
   'use strict';
   const POLL_MS = 2500;
   const POLL_RUNNING_MS = 800;
+  const STORE_KEY = 'colab-notebook';
+  const LINE_PX = 19;                       // alto de linea del editor (.cb-ed)
+  const EDITOR_PAD_PX = 18;
   const SOURCE_LABEL = { user: 'Tú', llm: 'LLM', workflow: 'Workflow' };
   let timer = null;
 
@@ -38,32 +42,35 @@
     }
   }
 
-  function renderCell(rec, h) {
-    const when = rec.started_at ? new Date(rec.started_at * 1000).toLocaleTimeString() : '';
-    const dur = rec.ended_at && rec.started_at ? ` · ${(rec.ended_at - rec.started_at).toFixed(1)} s` : '';
-    const state = rec.status === 'running' ? 'ejecutando…' : rec.status === 'ok' ? 'listo'
-      : rec.status === 'error' ? 'error' : 'falló';
+  function renderOutputs(rec, h) {
     const outs = (rec.outputs || []).map(o => renderOutput(rec.id, o, h)).join('');
-    const extra = [rec.notice, rec.message].filter(Boolean).map(t => `<pre class="stderr">${h.esc(t)}</pre>`).join('');
-    return `<div class="cb-head"><span class="cb-src ${h.esc(rec.source)}">${h.esc(SOURCE_LABEL[rec.source] || rec.source)}</span>` +
-      `<span>${h.esc(when)}${h.esc(dur)}</span><span class="sp"></span><span>${h.esc(state)}</span>` +
-      `<button class="btn sm ghost" data-cb-reuse title="Copiar el código al editor">↥</button></div>` +
-      `<details><summary class="sub">código</summary><pre class="cb-code">${h.esc(rec.code || '')}</pre></details>` +
-      `<div class="cb-out">${outs}${extra}</div>`;
+    return outs + [rec.notice, rec.message].filter(Boolean).map(t => `<pre class="stderr">${h.esc(t)}</pre>`).join('');
   }
+
+  /* ------------------------------------------------------------ cuaderno guardado en el navegador */
+  function loadNotebook() {
+    try {
+      const nb = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (nb && Array.isArray(nb.cells)) return nb;
+    } catch (e) { /* cuaderno ilegible: se empieza uno nuevo */ }
+    return { since: Date.now() / 1000, count: 0, cells: [] };
+  }
+
+  function saveNotebook(nb) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(nb)); } catch (e) { /* sin almacenamiento: dura la sesion */ }
+  }
+
+  const newCellId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   /* ------------------------------------------------------------ pestaña */
   function init(root, h) {
     stop();
     const q = s => root.querySelector(s);
-    const cells = q('#colab-cells');
-    const editor = q('#colab-code');
-    const seen = new Map();                   // id -> firma del ultimo dibujo (no repinta iframes que no cambiaron)
-    let hiddenBefore = 0;                     // «Limpiar vista»: oculta lo anterior a este instante
+    const nbEl = q('#colab-nb');
+    const nb = loadNotebook();
+    const views = new Map();                  // id de celda -> { el, editor, sig }
+    let records = new Map();                  // id de ejecucion -> registro
     let connected = false;
-
-    if (window.AtlasCode) { try { window.AtlasCode.attach(editor, { lang: 'py' }); } catch (e) { /* textarea simple */ } }
-    editor.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
 
     async function act(url, body, okMsg) {
       const { ok, d } = await h.post(url, body || {});
@@ -72,15 +79,163 @@
       return d;
     }
 
+    /* ---------------- celdas */
+    function fitEditor(view) {
+      const lines = Math.max(1, view.editor.value.split('\n').length);
+      view.el.querySelector('.ce, .cb-ed').style.height = (lines * LINE_PX + EDITOR_PAD_PX) + 'px';
+    }
+
+    function cellView(cell) {
+      let view = views.get(cell.id);
+      if (view) return view;
+      const el = document.createElement('div');
+      el.className = 'cb-cell';
+      el.dataset.cell = cell.id;
+      el.innerHTML = '<div class="cb-gut"><button class="cb-play" title="Ejecutar celda (Ctrl+Enter; Shift+Enter pasa a la siguiente)">▶</button>' +
+        '<span class="cb-n"></span></div><div><div class="cb-tools"><span class="cb-meta"></span><span class="sp"></span>' +
+        '<button data-act="up" title="Subir">↑</button><button data-act="down" title="Bajar">↓</button>' +
+        '<button data-act="add" title="Celda nueva debajo">＋</button><button data-act="del" title="Borrar celda">🗑</button></div>' +
+        '<textarea class="cb-ed" spellcheck="false" placeholder="Python en tu máquina de Colab"></textarea><div class="cb-out"></div></div>';
+      const editor = el.querySelector('textarea');
+      editor.value = cell.code || '';
+      view = { el, editor, sig: '' };
+      views.set(cell.id, view);
+      if (window.AtlasCode) { try { window.AtlasCode.attach(editor, { lang: 'py' }); } catch (e) { /* textarea simple */ } }
+      editor.addEventListener('input', () => { cell.code = editor.value; fitEditor(view); saveNotebook(nb); });
+      editor.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+        e.preventDefault();
+        runCell(cell);
+        if (e.shiftKey) focusNext(cell);
+      });
+      el.querySelector('.cb-play').addEventListener('click', () => (isRunning(cell) ? interrupt() : runCell(cell)));
+      el.querySelector('.cb-tools').addEventListener('click', e => {
+        const b = e.target.closest('button[data-act]');
+        if (b) cellAction(cell, b.dataset.act);
+      });
+      fitEditor(view);
+      return view;
+    }
+
+    function isRunning(cell) {
+      const rec = cell.exec && records.get(cell.exec);
+      return !!(cell.pending || (rec && rec.status === 'running'));
+    }
+
+    function paintCell(cell) {
+      const view = cellView(cell);
+      const rec = cell.exec ? records.get(cell.exec) : null;
+      const running = isRunning(cell);
+      const sig = `${cell.n}|${running}|${rec ? rec.status + (rec.outputs || []).length + JSON.stringify((rec.outputs || []).slice(-1)) + (rec.message || '') : ''}`;
+      if (sig === view.sig) return;
+      view.sig = sig;
+      view.el.classList.toggle('running', running);
+      view.el.classList.toggle('error', !!rec && (rec.status === 'error' || rec.status === 'failed'));
+      view.el.querySelector('.cb-play').textContent = running ? '■' : '▶';
+      view.el.querySelector('.cb-n').textContent = running ? '[*]' : cell.n ? `[${cell.n}]` : '[ ]';
+      const src = rec ? rec.source : cell.source;
+      const when = rec && rec.started_at ? new Date(rec.started_at * 1000).toLocaleTimeString() : '';
+      const dur = rec && rec.ended_at && rec.started_at ? ` · ${(rec.ended_at - rec.started_at).toFixed(1)} s` : '';
+      view.el.querySelector('.cb-meta').innerHTML = (src && src !== 'user'
+        ? `<span class="cb-src ${h.esc(src)}">${h.esc(SOURCE_LABEL[src] || src)}</span> ` : '') + h.esc(when + dur);
+      view.el.querySelector('.cb-out').innerHTML = rec ? renderOutputs(rec, h) : '';
+    }
+
+    function paintAll() {
+      nb.cells.forEach((cell, i) => {
+        const { el } = cellView(cell);
+        if (nbEl.children[i] !== el) nbEl.insertBefore(el, nbEl.children[i] || null);
+        paintCell(cell);
+      });
+      for (const [id, view] of views) {
+        if (!nb.cells.some(c => c.id === id)) { view.el.remove(); views.delete(id); }
+      }
+    }
+
+    function addCell(code, at, extra) {
+      const cell = Object.assign({ id: newCellId(), code: code || '', exec: null, n: 0 }, extra || {});
+      nb.cells.splice(at == null ? nb.cells.length : at, 0, cell);
+      saveNotebook(nb);
+      paintAll();
+      return cell;
+    }
+
+    function focusCell(cell) { const v = views.get(cell.id); if (v) v.editor.focus(); }
+
+    function focusNext(cell) {
+      const i = nb.cells.indexOf(cell);
+      focusCell(nb.cells[i + 1] || addCell('', i + 1));
+    }
+
+    function cellAction(cell, action) {
+      const i = nb.cells.indexOf(cell);
+      if (action === 'del') nb.cells.splice(i, 1);
+      else if (action === 'add') { focusCell(addCell('', i + 1)); return; }
+      else {
+        const j = action === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= nb.cells.length) return;
+        [nb.cells[i], nb.cells[j]] = [nb.cells[j], nb.cells[i]];
+      }
+      saveNotebook(nb);
+      paintAll();
+    }
+
+    async function runCell(cell) {
+      const code = views.get(cell.id).editor.value;
+      if (!code.trim() || isRunning(cell)) return;
+      cell.pending = true;
+      paintCell(cell);
+      const d = await act('/api/colab/run', { code });
+      cell.pending = false;
+      if (d) {
+        nb.count += 1;
+        Object.assign(cell, { exec: d.id, n: nb.count, source: 'user' });
+        records.set(d.id, { id: d.id, status: 'running', source: 'user', outputs: [] });
+        saveNotebook(nb);
+        schedule(POLL_RUNNING_MS);
+      }
+      paintCell(cell);
+    }
+
+    async function runAll() {
+      for (const cell of nb.cells.slice()) {
+        if (!views.get(cell.id).editor.value.trim()) continue;
+        await runCell(cell);
+        while (isRunning(cell)) { await new Promise(r => setTimeout(r, POLL_RUNNING_MS)); await refreshCells(); }
+        const rec = records.get(cell.exec);
+        if (!rec || rec.status !== 'ok') break;            // como Colab: se detiene en la primera celda con error
+      }
+    }
+
+    const interrupt = () => act('/api/colab/interrupt', {}, 'Interrumpido');
+
+    /* ---------------- ejecuciones (propias y ajenas) */
+    async function refreshCells() {
+      let d;
+      try { d = await h.api('/api/colab/executions?limit=60'); } catch (e) { return false; }
+      const recs = d.executions || [];
+      records = new Map([...records].filter(([, r]) => r.status === 'running' && !recs.some(x => x.id === r.id))
+        .concat(recs.map(r => [r.id, r])));
+      const linked = new Set(nb.cells.map(c => c.exec).filter(Boolean));
+      // lo que ejecuto otro (LLM, workflow, CLI) despues de abrir este cuaderno entra como celda nueva
+      recs.filter(r => !linked.has(r.id) && (r.started_at || 0) >= nb.since).reverse().forEach(r => {
+        nb.count += 1;
+        addCell(r.code || '', null, { exec: r.id, n: nb.count, source: r.source });
+      });
+      paintAll();
+      return recs.some(r => r.status === 'running');
+    }
+
+    /* ---------------- maquina (menu) */
     function paintStatus(st) {
-      const chip = q('#colab-chip'), txt = q('#colab-chip-text'), s = st.session || {};
+      const chip = q('#colab-chip'), s = st.session || {};
       connected = !!s.connected;
       chip.className = 'cb-chip' + (connected ? ((s.running || []).length ? ' busy' : ' on') : '');
-      txt.textContent = !st.logged_in ? 'Sin sesión de Google'
-        : connected ? `${s.accelerator} conectada${(s.running || []).length ? ' · ejecutando' : ''}` : 'Sin máquina';
-      q('#colab-idle-info').textContent = connected ? `se apaga en ${fmtClock(s.shutdown_in_s)} sin uso` : '';
+      q('#colab-chip-text').textContent = !st.logged_in ? 'Sin sesión' : connected ? s.accelerator : 'Conectar';
+      q('#colab-drop-info').textContent = !st.logged_in ? (st.next_step || '')
+        : connected ? `${s.accelerator} conectada · se apaga en ${fmtClock(s.shutdown_in_s)} sin uso` : 'Sin máquina encendida';
       q('#colab-connect').disabled = !st.logged_in || connected;
-      q('#colab-stop').disabled = !connected;
+      ['#colab-stop', '#colab-restart', '#colab-interrupt'].forEach(id => { q(id).disabled = !connected; });
       const prob = q('#colab-problem');
       prob.classList.toggle('hidden', !!st.logged_in && !!st.project);
       prob.textContent = st.next_step || '';
@@ -103,36 +258,6 @@
       try { paintStatus(await h.api('/api/colab/status')); } catch (e) { q('#colab-chip-text').textContent = e.message; }
     }
 
-    async function refreshCells() {
-      let d;
-      try { d = await h.api('/api/colab/executions?limit=40'); } catch (e) { return false; }
-      const recs = (d.executions || []).filter(r => (r.started_at || 0) >= hiddenBefore).reverse();
-      if (!recs.length) {
-        cells.innerHTML = '<div class="empty">Aquí salen las ejecuciones: las tuyas, las del LLM y las de los workflows.</div>';
-        seen.clear();
-        return false;
-      }
-      cells.querySelector('.empty')?.remove();
-      for (const rec of recs) {
-        const sig = `${rec.status}:${(rec.outputs || []).length}:${rec.ended_at || ''}:${JSON.stringify((rec.outputs || []).slice(-1))}`;
-        let el = cells.querySelector(`[data-exec="${CSS.escape(rec.id)}"]`);
-        if (!el) {
-          el = document.createElement('div');
-          el.dataset.exec = rec.id;
-          cells.appendChild(el);
-        }
-        if (seen.get(rec.id) !== sig) {
-          const open = el.querySelector('details')?.open;
-          el.className = `cb-cell ${rec.status}`;
-          el.innerHTML = renderCell(rec, h);
-          if (open) el.querySelector('details').open = true;
-          el.querySelector('[data-cb-reuse]').addEventListener('click', () => { editor.value = rec.code || ''; editor.focus(); });
-          seen.set(rec.id, sig);
-        }
-      }
-      return recs.some(r => r.status === 'running');
-    }
-
     async function loadFiles() {
       const box = q('#colab-files');
       if (!connected) { box.innerHTML = '<div class="empty">Conecta una máquina.</div>'; return; }
@@ -152,13 +277,6 @@
       } catch (e) { box.innerHTML = `<div class="empty">${h.esc(e.message)}</div>`; }
     }
 
-    async function run() {
-      const code = editor.value;
-      if (!code.trim()) { h.toast('Escribe código para ejecutar', true); return; }
-      const d = await act('/api/colab/run', { code });
-      if (d) schedule(POLL_RUNNING_MS);
-    }
-
     async function tick() {
       timer = null;
       if (!document.body.contains(root)) return;           // se cambio de pestaña: deja de consultar
@@ -172,42 +290,59 @@
       timer = setTimeout(tick, ms);
     }
 
-    q('#colab-run').addEventListener('click', run);
+    /* ---------------- eventos */
+    const drop = q('#colab-drop');
+    q('#colab-chip').addEventListener('click', e => { e.stopPropagation(); drop.classList.toggle('hidden'); });
+    root.addEventListener('click', e => { if (!drop.contains(e.target)) drop.classList.add('hidden'); });
     q('#colab-connect').addEventListener('click', async () => {
-      q('#colab-chip-text').textContent = 'Encendiendo la máquina (hasta un minuto)…';
+      q('#colab-drop-info').textContent = 'Encendiendo la máquina (hasta un minuto)…';
       q('#colab-connect').disabled = true;
       if (await act('/api/colab/connect', { accelerator: q('#colab-acc').value }, 'Máquina conectada')) await loadFiles();
       await refreshStatus();
     });
     q('#colab-stop').addEventListener('click', async () => {
-      if (await act('/api/colab/stop', {}, 'Máquina detenida')) { await refreshStatus(); await loadFiles(); }
+      if (await act('/api/colab/stop', {}, 'Máquina desconectada')) { await refreshStatus(); await loadFiles(); }
     });
-    q('#colab-interrupt').addEventListener('click', () => act('/api/colab/interrupt', {}, 'Interrumpido'));
+    q('#colab-interrupt').addEventListener('click', interrupt);
     q('#colab-restart').addEventListener('click', async () => {
       if (await act('/api/colab/restart', {}, 'Kernel reiniciado: las variables se borraron')) await refreshStatus();
     });
-    q('#colab-clear-view').addEventListener('click', () => {
-      hiddenBefore = Date.now() / 1000;
-      seen.clear();
-      cells.innerHTML = '';
-      refreshCells();
+    q('#colab-add').addEventListener('click', () => focusCell(addCell('')));
+    q('#colab-add-bottom').addEventListener('click', () => focusCell(addCell('')));
+    q('#colab-run-all').addEventListener('click', runAll);
+    q('#colab-clear').addEventListener('click', () => {
+      Object.assign(nb, { since: Date.now() / 1000, count: 0, cells: [] });
+      addCell('');
     });
     q('#colab-files-refresh').addEventListener('click', loadFiles);
+    q('#colab-upload').addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      h.toast('Subiendo ' + file.name + '…');
+      const r = await fetch('/api/colab/upload', { method: 'POST', body: fd });
+      const d = await r.json().catch(() => ({}));
+      e.target.value = '';
+      if (!r.ok) { h.toast(d.error || 'No se pudo subir', true); return; }
+      h.toast('Subido: ' + d.remote);
+      loadFiles();
+    });
 
-    /* Cuadernos: las ejecuciones visibles, en el orden en que se ven, son las celdas. */
-    const visibleIds = () => [...cells.querySelectorAll('[data-exec]')]
-      .filter(el => !el.classList.contains('running') && !el.classList.contains('failed')).map(el => el.dataset.exec);
+    /* Cuadernos: las celdas ya ejecutadas (con su ultima ejecucion terminada), en el orden del cuaderno. */
+    const doneIds = () => nb.cells.map(c => c.exec && records.get(c.exec))
+      .filter(r => r && r.status !== 'running' && r.status !== 'failed').map(r => r.id);
     const nbName = () => q('#colab-nb-name').value.trim() || 'colab';
     q('#colab-nb-save').addEventListener('click', async () => {
-      const ws = q('#colab-ws').value, ids = visibleIds();
+      const ws = q('#colab-ws').value, ids = doneIds();
       if (!ws) { h.toast('Elige el workspace donde guardarlo', true); return; }
-      if (!ids.length) { h.toast('No hay ejecuciones terminadas para guardar', true); return; }
+      if (!ids.length) { h.toast('No hay celdas ejecutadas para guardar', true); return; }
       const r = await act('/api/colab/notebook/save', { ids, name: nbName(), workspace: ws });
       if (r) h.toast('Cuaderno guardado: ' + r.path);
     });
     q('#colab-nb-drive').addEventListener('click', async () => {
-      const ids = visibleIds();
-      if (!ids.length) { h.toast('No hay ejecuciones terminadas para llevar a Colab', true); return; }
+      const ids = doneIds();
+      if (!ids.length) { h.toast('No hay celdas ejecutadas para llevar a Colab', true); return; }
       const win = window.open('', '_blank');               // se abre ya: tras la espera el navegador la bloquearia
       if (win) win.opener = null;
       const r = await act('/api/colab/notebook/drive', { ids, name: nbName() }, 'Cuaderno subido a tu Drive');
@@ -223,27 +358,16 @@
       const d = await r.json().catch(() => ({}));
       e.target.value = '';
       if (!r.ok) { h.toast(d.error || 'No se pudo leer el cuaderno', true); return; }
-      editor.value = (d.cells || []).join('\n\n# %%\n');
-      h.toast(`${(d.cells || []).length} celdas en el editor`);
-    });
-    q('#colab-upload').addEventListener('change', async e => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append('file', file);
-      h.toast('Subiendo ' + file.name + '…');
-      const r = await fetch('/api/colab/upload', { method: 'POST', body: fd });
-      const d = await r.json().catch(() => ({}));
-      e.target.value = '';
-      if (!r.ok) { h.toast(d.error || 'No se pudo subir', true); return; }
-      h.toast('Subido: ' + d.remote);
-      loadFiles();
+      (d.cells || []).forEach(code => addCell(code));
+      h.toast(`${(d.cells || []).length} celdas agregadas`);
     });
 
     (async () => {
+      if (!nb.cells.length) addCell('');
+      paintAll();
       await refreshStatus();
-      await loadMachines();
       await refreshCells();
+      await loadMachines();
       await loadFiles();
       schedule(POLL_MS);
     })();

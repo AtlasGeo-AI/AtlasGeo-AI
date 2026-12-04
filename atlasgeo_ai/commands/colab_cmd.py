@@ -24,13 +24,15 @@ NOTEBOOK_CELL_SEPARATOR = "\n\n"
 
 
 def _guard(fn: Callable[[Any], None]) -> Callable[[Any], None]:
-    """Un ColabError termina el comando con su mensaje (accionable), sin traceback."""
+    """Un ColabError termina el comando con su mensaje (accionable), sin traceback. Al final suelta el kernel."""
     @functools.wraps(fn)
     def wrapper(args: Any) -> None:
         try:
             fn(args)
         except ColabError as exc:
             raise SystemExit(f"Error: {exc}") from None
+        finally:
+            session.release_shared()
     return wrapper
 
 
