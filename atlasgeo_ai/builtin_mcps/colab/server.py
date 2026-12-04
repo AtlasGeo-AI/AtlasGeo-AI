@@ -159,4 +159,7 @@ def _idle_watch() -> None:
 
 if __name__ == "__main__":
     threading.Thread(target=_idle_watch, name="colab-idle", daemon=True).start()
-    mcp.run()
+    try:
+        mcp.run()
+    finally:
+        session.release_shared()        # sin cerrar el cliente del kernel, sus hilos no dejarian terminar el proceso

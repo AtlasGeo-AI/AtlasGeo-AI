@@ -117,3 +117,32 @@ def test_guardar_cuaderno_en_el_workspace(shared, tmp_path):
     code, out = _body(asyncio.run(r.api_colab_notebook_save({"ids": [body["id"]], "name": "../fuera", "workspace": "ws"})))
     assert code == 200 and out["path"] == str(tmp_path / "ws" / "notebooks" / "fuera.ipynb")
     assert asyncio.run(r.api_colab_notebook_save({"ids": [body["id"]], "workspace": "otro"})).status_code == 400
+
+
+def test_cerrar_la_webui_apaga_la_maquina(shared, fake_runtimes):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.include_router(r.router)
+    shared.run("x = 1")
+    assert shared.status()["connected"] and shared._kernel is not None
+    with TestClient(app):
+        pass                                              # al salir corre el apagado de la app
+    assert not shared.status()["connected"] and fake_runtimes.deleted and shared._kernel is None
+
+
+def test_cerrar_la_webui_sin_red_no_falla(shared, monkeypatch):
+    def sin_red(**kwargs):
+        raise session.ColabError("sin conexion")
+
+    monkeypatch.setattr(shared, "stop", sin_red)
+    r._shutdown()                                         # no levanta: la WebUI termina igual
+
+
+def test_cerrar_la_webui_con_la_maquina_ya_apagada(shared, fake_runtimes):
+    shared.run("x = 1")
+    shared.stop()                                         # el usuario la apago antes de cerrar la WebUI
+    borradas = list(fake_runtimes.deleted)
+    r._shutdown()                                         # no vuelve a pedir el borrado ni falla
+    assert fake_runtimes.deleted == borradas and not shared.status()["connected"]

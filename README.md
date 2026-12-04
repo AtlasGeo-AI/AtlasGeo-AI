@@ -406,7 +406,7 @@ modelos y Earth Engine en Python. Basta la cuenta gratuita de Google; AtlasGeo u
 - **Una máquina compartida:** tú (panel web), el LLM y los workflows usan la misma máquina y el mismo kernel; las variables siguen vivas entre ejecuciones.
 - **Salidas como en Colab** dentro de *Teledetección → Colab*: texto, errores, gráficos, tablas y mapas (folium, `geemap.Map`, ipyleaflet), de quien haya ejecutado el código. El HTML de una salida corre aislado del panel.
 - **CPU, GPU o TPU** según lo que tu cuenta pueda usar; el LLM usa solo CPU salvo que le permitas más.
-- **Apagado automático** tras los minutos sin uso que elijas (30 por defecto), para no gastar tu cuota.
+- **Apagado automático** tras los minutos sin uso que elijas (30 por defecto) y al cerrar el panel web, para no gastar tu cuota.
 - **Archivos:** sube entradas a la carpeta de trabajo de la máquina y baja productos a `<workspace>/outputs/colab/`, sin sobrescribir.
 - **Cuadernos `.ipynb`:** guarda ejecuciones con sus salidas en `<workspace>/notebooks/`, abre un cuaderno en el editor o súbelo a tu Drive para seguir en Colab.
 - **Earth Engine listo:** si tienes Earth Engine configurado, cada kernel trae `ee` inicializado con tu proyecto; solo viaja un token de acceso temporal.

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import mimetypes
 import re
 import shutil
@@ -28,7 +29,22 @@ from atlasgeo_ai.builtin_mcps.colab.engine import auth, notebook, runtimes, sess
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.views.webui.routes.common import workspace_roots
 
-router = APIRouter()
+log = logging.getLogger(__name__)
+SHUTDOWN_REASON = "WebUI cerrada"
+
+
+def _shutdown() -> None:
+    """Al cerrar la WebUI se apaga la maquina de Colab (deja de gastar cuota y no queda una conexion abierta que
+    impida terminar el proceso). Si Google no responde, la apaga despues el limite de inactividad."""
+    try:
+        session.shared().stop(reason=SHUTDOWN_REASON)
+    except Exception as exc:  # noqa: BLE001 - sin red o sin sesion: no debe impedir cerrar la WebUI
+        log.warning("no se pudo apagar la maquina de Colab al cerrar la WebUI: %s", exc)
+    finally:
+        session.release_shared()
+
+
+router = APIRouter(on_shutdown=[_shutdown])
 
 MAX_EXECUTIONS_PAGE = 200
 SPOOL_PREFIX = "atlasgeo-colab-"
