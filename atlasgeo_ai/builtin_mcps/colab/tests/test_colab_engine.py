@@ -1,0 +1,333 @@
+# ==============================================================================
+# SCRIPT_ID: colab_engine_tests
+# DESCRIPTION: Tests offline del motor de Colab: ajustes, errores de Google, runtimes, salidas, archivos, sesion de
+#   Google y sesion compartida (maquina, kernel, bootstrap, ejecuciones, inactividad, politica de aceleradores).
+#   Lo que habla con Google y con la maquina real se verifico en vivo aparte (prueba tecnica y F0).
+# INPUTS: {}
+# OUTPUTS: {"asserts": "comportamiento del motor con dobles de Google y del kernel"}
+# DEPENDENCIES: [pytest]
+# EPSG_TARGET: n/a
+# ==============================================================================
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from atlasgeo_ai.builtin_mcps.colab.engine import auth, bootstrap, outputs, runtimes, session, settings, transfer
+from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, explain_google_error
+from atlasgeo_ai.builtin_mcps.colab.tests.conftest import FakeKernel
+
+
+# ---------------------------------------------------------------- ajustes y errores
+
+def test_ajustes_por_defecto_y_validacion():
+    cfg = settings.read_settings()
+    assert cfg["idle_minutes"] == settings.DEFAULT_IDLE_MINUTES and cfg["llm_accelerators"] is False
+    assert settings.update_settings(idle_minutes="45", llm_accelerators=1)["idle_minutes"] == 45
+    assert settings.read_settings()["llm_accelerators"] is True
+    with pytest.raises(ColabError):
+        settings.update_settings(idle_minutes=1)
+    with pytest.raises(ColabError):
+        settings.update_settings(quota_project="Proyecto Malo")
+
+
+@pytest.mark.parametrize("status,reason,needle", [
+    (403, "SERVICE_DISABLED", "enable-api"),
+    (403, "USER_BLOCKED_BY_ADMIN", "organizacion"),
+    (401, "", "vuelve a iniciar sesion"),
+    (429, "RESOURCE_EXHAUSTED", "cuota"),
+])
+def test_errores_de_google_explican_que_hacer(status, reason, needle):
+    body = {"error": {"message": "x", "details": [{"reason": reason}] if reason else []}}
+    assert needle in explain_google_error(status, body, "p")
+
+
+# ---------------------------------------------------------------- runtimes
+
+def test_spec_y_etiquetas_de_aceleradores():
+    assert runtimes.spec_for("cpu") == {"variant": "VARIANT_CPU", "accelerator": "NONE", "shape": "SHAPE_STANDARD"}
+    assert runtimes.spec_for("T4")["variant"] == "VARIANT_GPU"
+    assert runtimes.spec_for("v5e1")["variant"] == "VARIANT_TPU"
+    assert runtimes.label_of({"accelerator": "NONE"}) == "CPU"
+    assert not runtimes.is_accelerated("CPU") and runtimes.is_accelerated("T4")
+
+
+def test_segundos_restantes_del_token_con_nanosegundos():
+    now = datetime(2026, 12, 4, 3, 0, 0, tzinfo=timezone.utc)
+    rt = {"connectionInfo": {"expireTime": "2026-12-04T03:10:00.793854502Z"}}
+    assert 600 < runtimes.seconds_left(rt, now) < 601
+    assert runtimes.seconds_left({"connectionInfo": {}}, now) == 0
+
+
+class _Resp:
+    def __init__(self, status: int, body: Any) -> None:
+        self.status_code, self._body, self.ok = status, body, 200 <= status < 300
+
+    def json(self) -> Any:
+        return self._body
+
+
+class _Http:
+    def __init__(self, answers: list[_Resp]) -> None:
+        self.answers, self.calls = answers, []
+
+    def request(self, method: str, url: str, **kwargs: Any) -> _Resp:
+        self.calls.append((method, url, kwargs.get("json")))
+        return self.answers.pop(0)
+
+
+def test_crear_maquina_espera_la_operacion_y_lee_connection_info():
+    ready = {"name": "runtimes/r1", "runtimeSpec": {"accelerator": "NONE"},
+             "connectionInfo": {"url": "https://vm", "token": "t", "expireTime": "2999-01-01T00:00:00Z"}}
+    http = _Http([_Resp(200, {"name": "operations/o1", "metadata": {"runtime": "runtimes/r1"}}),
+                  _Resp(200, {"name": "operations/o1", "done": True, "response": ready})])
+    rt = runtimes.Runtimes(http, "p", sleep=lambda s: None).create("CPU")
+    assert rt["connectionInfo"]["url"] == "https://vm"
+    assert http.calls[0][2] == {"runtimeSpec": runtimes.spec_for("CPU")}
+    assert http.calls[1][1].endswith("/v1/operations/o1")
+
+
+def test_api_deshabilitada_da_error_accionable():
+    http = _Http([_Resp(403, {"error": {"message": "x", "details": [{"reason": "SERVICE_DISABLED"}]}})])
+    with pytest.raises(ColabError, match="enable-api"):
+        runtimes.Runtimes(http, "p").list()
+
+
+def test_maquinas_elegibles_solo_forma_estandar():
+    http = _Http([_Resp(200, {"runtimeSpecs": [
+        {"eligible": True, "key": {"variant": "VARIANT_CPU", "accelerator": "NONE", "shape": "SHAPE_STANDARD"}},
+        {"key": {"variant": "VARIANT_GPU", "accelerator": "A100", "shape": "SHAPE_STANDARD"}},
+        {"eligible": True, "key": {"variant": "VARIANT_GPU", "accelerator": "T4", "shape": "SHAPE_STANDARD"}},
+        {"eligible": True, "key": {"variant": "VARIANT_GPU", "accelerator": "T4", "shape": "SHAPE_HIGHMEM"}}]})])
+    assert runtimes.Runtimes(http, "p").eligible() == ["CPU", "T4"]
+
+
+# ---------------------------------------------------------------- salidas
+
+def test_salidas_unen_texto_guardan_imagen_html_y_limpian_el_error(tmp_path):
+    png = base64.b64encode(b"\x89PNGfake").decode()
+    recs = outputs.to_records([
+        {"output_type": "stream", "name": "stdout", "text": "a"},
+        {"output_type": "stream", "name": "stdout", "text": ["b", "c\n"]},
+        {"output_type": "display_data", "data": {"image/png": png, "text/plain": "<Figure>"}},
+        {"output_type": "execute_result", "data": {"text/html": "<table></table>", "text/plain": "df"}},
+        {"output_type": "error", "ename": "ZeroDivisionError", "evalue": "division by zero",
+         "traceback": ["\x1b[0;31mZeroDivisionError\x1b[0m: division by zero"]},
+    ], tmp_path)
+    assert [r["kind"] for r in recs] == ["stream", "image", "html", "error"]
+    assert recs[0]["text"] == "abc\n"
+    assert (tmp_path / recs[1]["file"]).read_bytes() == b"\x89PNGfake"
+    assert (tmp_path / recs[2]["file"]).read_text(encoding="utf-8") == "<table></table>"
+    assert recs[3]["traceback"] == ["ZeroDivisionError: division by zero"]
+    summary = outputs.llm_summary(recs, tmp_path)
+    assert summary["output"] == "abc\n" and summary["error"]["type"] == "ZeroDivisionError"
+    assert len(summary["files"]) == 2 and "base64" not in json.dumps(summary)
+
+
+def test_widget_sin_html_se_anuncia_como_texto(tmp_path):
+    recs = outputs.to_records([{"output_type": "display_data", "data": {outputs.WIDGET_MIME: {"model_id": "x"}}}], tmp_path)
+    assert recs[0]["kind"] == "text" and "widget" in recs[0]["text"]
+
+
+# ---------------------------------------------------------------- archivos
+
+def test_ruta_remota_no_sale_de_la_carpeta_de_trabajo():
+    assert transfer.clean_remote("datos\\a.tif") == "datos/a.tif"
+    assert transfer.clean_remote("/x/../y.csv") == "y.csv"
+    assert transfer.clean_remote("") == ""
+
+
+class _ContentsHttp:
+    """Servidor Jupyter cuya raiz es / (la carpeta de trabajo es content/atlasgeo)."""
+
+    def __init__(self) -> None:
+        self.puts: list[dict[str, Any]] = []
+        self.files = {"content/atlasgeo/res.tif": b"TIF"}
+
+    def request(self, method: str, url: str, **kwargs: Any) -> _Resp:
+        path = url.split("/api/contents/", 1)[1].replace("%2F", "/")
+        params = kwargs.get("params") or {}
+        assert params[transfer.PROXY_PARAM] == "tok"
+        if method == "PUT":
+            self.puts.append(kwargs["json"])
+            return _Resp(201, {})
+        if path == "content/atlasgeo" and params.get("content") == "0":
+            return _Resp(200, {"type": "directory"})
+        if path in self.files:
+            if params.get("content") == "0":
+                return _Resp(200, {"type": "file", "size": len(self.files[path])})
+            return _Resp(200, {"content": base64.b64encode(self.files[path]).decode()})
+        return _Resp(404, {})
+
+
+def test_subida_por_trozos_y_bajada_sin_sobrescribir(tmp_path, monkeypatch):
+    monkeypatch.setattr(transfer, "CHUNK_BYTES", 4)
+    http = _ContentsHttp()
+    contents = transfer.Contents("https://vm", "tok", http=http)
+    src = tmp_path / "datos.csv"
+    src.write_bytes(b"0123456789")
+    out = contents.upload(src, "entrada/datos.csv")
+    files = [p for p in http.puts if p.get("type") == "file"]
+    assert [p["chunk"] for p in files] == [1, 2, -1]
+    assert out["remote"] == "entrada/datos.csv"
+    assert any(p.get("type") == "directory" for p in http.puts)          # crea la subcarpeta remota
+    dest = tmp_path / "out" / "res.tif"
+    dest.parent.mkdir()
+    dest.write_bytes(b"viejo")
+    got = contents.download("res.tif", dest)
+    assert Path(got["path"]).name == "res_2.tif" and Path(got["path"]).read_bytes() == b"TIF"
+    assert dest.read_bytes() == b"viejo"
+
+
+def test_archivo_pequeno_se_sube_sin_trozos(tmp_path):
+    http = _ContentsHttp()
+    src = tmp_path / "a.txt"
+    src.write_text("hola")
+    transfer.Contents("https://vm", "tok", http=http).upload(src)
+    assert "chunk" not in http.puts[-1]
+
+
+# ---------------------------------------------------------------- sesion de Google
+
+def test_sin_token_pide_iniciar_sesion_y_proyecto_por_defecto_es_el_de_gee():
+    with pytest.raises(ColabError, match="login"):
+        auth.credentials()
+    assert auth.quota_project() == "mi-proyecto-1"
+    settings.update_settings(quota_project="otro-proyecto")
+    assert auth.quota_project() == "otro-proyecto"
+    assert auth.status()["logged_in"] is False
+
+
+def test_login_abre_un_proceso_aparte_del_modulo():
+    calls = []
+
+    class _Proc:
+        pid = 7
+
+    res = auth.login(popen=lambda cmd, **kw: calls.append(cmd) or _Proc())
+    assert res["status"] == "started" and calls[0][1:] == ["-m", auth.__name__]
+    assert settings.read_settings()["login_started"]
+
+
+# ---------------------------------------------------------------- sesion compartida
+
+def test_conectar_crea_una_maquina_y_prepara_el_kernel_una_vez(colab, fake_runtimes):
+    st = colab.connect("CPU")
+    assert st["connected"] and st["accelerator"] == "CPU" and fake_runtimes.created == ["CPU"]
+    kernel = FakeKernel.instances[-1]
+    assert kernel.executed == [bootstrap.KERNEL_SETUP]
+    colab.connect("CPU")                                     # reutiliza: ni otra maquina ni otro bootstrap
+    assert fake_runtimes.created == ["CPU"] and kernel.executed == [bootstrap.KERNEL_SETUP]
+    state = json.loads(settings.state_path().read_text(encoding="utf-8"))
+    assert state["kernel_id"] == "k1" and state["bootstrapped_kernel"] == "k1"
+
+
+def test_el_llm_no_pide_gpu_sin_permiso(colab):
+    with pytest.raises(ColabError, match="llm_accelerators"):
+        colab.connect("T4", source="llm")
+    settings.update_settings(llm_accelerators=True)
+    assert colab.connect("T4", source="llm")["accelerator"] == "T4"
+
+
+def test_cambiar_de_acelerador_pide_detener_la_maquina(colab):
+    colab.connect("CPU")
+    with pytest.raises(ColabError, match="detenla"):
+        colab.connect("T4")
+
+
+def test_ejecutar_conecta_si_hace_falta_y_deja_el_registro(colab, fake_runtimes):
+    rec = colab.run("print('hola')", source="llm")
+    assert fake_runtimes.created == ["CPU"]
+    assert rec["status"] == "ok" and rec["outputs"] == [{"kind": "stream", "name": "stdout", "text": "hola\nmundo\n"}]
+    saved = session.read_execution(rec["id"])
+    assert saved["source"] == "llm" and saved["ended_at"] >= saved["started_at"]
+    assert colab.status()["running"] == []
+    assert [r["id"] for r in session.list_executions()] == [rec["id"]]
+
+
+def test_ejecucion_con_error(colab):
+    rec = colab.run("raise ValueError('malo')")
+    assert rec["status"] == "error" and rec["outputs"][0]["ename"] == "ValueError"
+
+
+def test_earth_engine_se_inicializa_y_se_renueva(fake_runtimes, clock):
+    colab = session.ColabSession(http_session=lambda: None, kernel_factory=FakeKernel,
+                                 ee_token=lambda: ("tok-ee", "mi-proyecto-1"), clock=clock)
+    colab.run("x = 1")
+    colab.run("y = 2")
+    kernel = FakeKernel.instances[-1]
+    assert sum("ee.Initialize" in c for c in kernel.executed) == 1
+    clock.now += bootstrap.EE_REFRESH_S + 1
+    colab.run("z = 3")
+    assert sum("ee.Initialize" in c for c in kernel.executed) == 2
+
+
+def test_apagado_por_inactividad(colab, fake_runtimes, clock):
+    colab.connect("CPU")
+    assert colab.enforce_idle() is False
+    clock.now += settings.DEFAULT_IDLE_MINUTES * 60 + 1
+    assert colab.enforce_idle() is True
+    assert fake_runtimes.deleted == ["runtimes/r1"] and colab.status()["connected"] is False
+
+
+def test_ejecucion_colgada_no_impide_el_apagado_para_siempre(colab, fake_runtimes, clock):
+    colab.connect("CPU")
+    colab._mark_running("huerfana", add=True)
+    clock.now += settings.DEFAULT_IDLE_MINUTES * 60 + 1
+    assert colab.enforce_idle() is False
+    clock.now += session.STALE_RUN_S
+    assert colab.enforce_idle() is True
+
+
+def test_maquina_apagada_por_google_se_explica_y_se_limpia(colab, fake_runtimes, monkeypatch):
+    colab.connect("CPU")
+    fake_runtimes.machines.clear()
+    colab._kernel = None
+
+    def falla(self):
+        raise ColabError("socket cerrado")
+
+    monkeypatch.setattr(FakeKernel, "connect", falla)
+    with pytest.raises(ColabError, match="Google apago la maquina"):
+        colab.run("print(1)")
+    assert colab.status()["connected"] is False
+
+
+def test_token_del_proxy_se_renueva_antes_de_caducar(colab, fake_runtimes):
+    fake_runtimes.expire = "2000-01-01T00:00:00Z"
+    colab.connect("CPU")
+    first = json.loads(settings.state_path().read_text(encoding="utf-8"))["token"]
+    colab.run("print(1)")
+    assert json.loads(settings.state_path().read_text(encoding="utf-8"))["token"] != first
+
+
+def test_reiniciar_vuelve_a_preparar_el_kernel(colab):
+    colab.connect("CPU")
+    assert colab.restart()["restarted"] is True
+    state = json.loads(settings.state_path().read_text(encoding="utf-8"))
+    assert state["bootstrapped_kernel"] is None
+    colab.run("print(1)")
+    assert FakeKernel.instances[-1].executed[0] == bootstrap.KERNEL_SETUP
+
+
+def test_interrumpir_usa_la_api_rest_sin_websocket(colab):
+    colab.connect("CPU")
+    assert colab.interrupt() == {"interrupted": True}
+    assert FakeKernel.instances[-1].interrupted is True
+
+
+def test_detener_borra_la_maquina(colab, fake_runtimes):
+    colab.connect("CPU")
+    out = colab.stop()
+    assert out["stopped"] is True and fake_runtimes.deleted == ["runtimes/r1"]
+    assert colab.stop()["stopped"] is False
+
+
+def test_id_de_ejecucion_invalido_no_sale_de_la_carpeta():
+    assert session.execution_folder("../x") is None and session.read_execution("..") is None

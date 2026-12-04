@@ -48,6 +48,9 @@ dependencies = [
     "psycopg[binary]>=3.1",
     "pystac-client>=0.8.0",
     "psutil>=5.9",
+    # Colab: paquete oficial de Google. Aporta su cliente OAuth (scope `colaboratory`), el cliente de kernel Jupyter
+    # (jupyter-kernel-client), google-auth-oauthlib, keyring (token en el almacen del sistema) y nbformat (.ipynb).
+    "google-colab-cli>=0.8,<0.9",
 ]
 
 [project.optional-dependencies]

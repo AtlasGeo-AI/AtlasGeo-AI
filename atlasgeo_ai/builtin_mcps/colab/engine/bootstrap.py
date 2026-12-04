@@ -1,0 +1,69 @@
+# ==============================================================================
+# SCRIPT_ID: colab_bootstrap
+# DESCRIPTION: Codigo que AtlasGeo ejecuta en cada kernel nuevo de Colab antes que el del usuario: carpeta de
+#   trabajo, graficos en linea, secretos de Colab leidos de variables de entorno (fuera de la interfaz web
+#   `google.colab.userdata.get` se queda esperando y rompe geemap) y Earth Engine inicializado con un token de acceso
+#   temporal de la sesion GEE local (nunca la credencial de refresco). No queda en el historial del usuario.
+# INPUTS: {"ee_token": "token de acceso de 1 h", "project": "proyecto de Google Cloud"}
+# OUTPUTS: {"str": "codigo Python para el kernel"}
+# DEPENDENCIES: [stdlib; earthengine-api solo en el proceso que pide el token]
+# EPSG_TARGET: n/a
+# ==============================================================================
+"""Preparacion del kernel de Colab."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+WORKDIR = "/content/atlasgeo"
+EE_REFRESH_S = 45 * 60              # el token de acceso dura 1 h: se renueva antes
+
+KERNEL_SETUP = f"""
+import os as _os
+_os.makedirs({WORKDIR!r}, exist_ok=True)
+_os.chdir({WORKDIR!r})
+try:
+    get_ipython().run_line_magic('matplotlib', 'inline')
+except Exception:
+    pass
+try:
+    from google.colab import userdata as _atlas_userdata
+    _atlas_userdata.get = lambda key, *args, **kwargs: _os.environ.get(key)
+except Exception:
+    pass
+"""
+
+_EE_INIT = """
+import ee as _atlas_ee
+import google.oauth2.credentials as _atlas_gcred
+_atlas_ee.Initialize(credentials=_atlas_gcred.Credentials({token!r}), project={project!r})
+del _atlas_gcred
+"""
+
+
+def ee_init_code(token: str, project: str) -> str:
+    return _EE_INIT.format(token=token, project=project)
+
+
+def local_ee_token() -> tuple[str, str] | None:
+    """(token de acceso, proyecto) de la sesion de Earth Engine de este equipo, o None si GEE no esta listo.
+
+    Solo viaja a la maquina el token de acceso (1 h); la credencial de refresco se queda en el equipo."""
+    from atlasgeo_ai.tools import gee_auth
+
+    project = gee_auth.project_id()
+    if not (gee_auth.installed() and gee_auth.credentials_path().is_file() and project):
+        return None
+    try:
+        import ee
+        from google.auth.transport.requests import Request
+
+        creds: Any = ee.data.get_persistent_credentials()
+        creds.refresh(Request())
+    except Exception as exc:  # noqa: BLE001 - sin sesion GEE valida, Colab funciona igual sin `ee`
+        log.warning("no se pudo obtener el token de Earth Engine para Colab: %s", exc)
+        return None
+    return str(creds.token), project

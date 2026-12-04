@@ -29,6 +29,11 @@ _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
 ENV_PROJECT = "ATLASGEO_GEE_PROJECT"
 
 
+def is_valid_project_id(project: str) -> bool:
+    """ID de proyecto de Google Cloud bien formado (lo usan Earth Engine y Colab como proyecto de cuota)."""
+    return bool(_PROJECT_RE.match(project or ""))
+
+
 def config_path() -> Path:
     return user_home() / "gee.json"
 
@@ -115,7 +120,7 @@ def status() -> dict[str, Any]:
 
 def set_project(project: str) -> dict[str, Any]:
     project = (project or "").strip()
-    if not _PROJECT_RE.match(project):
+    if not is_valid_project_id(project):
         return {"error": "ID de proyecto no valido: 6-30 caracteres, minusculas, digitos y guiones "
                          "(es el ID, no el nombre; lo ves en la consola de Google Cloud)."}
     cfg = read_config()
@@ -179,7 +184,7 @@ def verify(project: str = "", *, run: Callable[..., Any] | None = None, timeout:
         return {"error": "Falta earthengine-api: uv pip install \"earthengine-api>=1.0\"", **status()}
     if not credentials_path().is_file():
         return {"error": "Aun no has iniciado sesion con Google.", **status()}
-    if not _PROJECT_RE.match(project):
+    if not is_valid_project_id(project):
         return {"error": "Falta un ID de proyecto de Google Cloud valido.", **status()}
     try:
         res = run([sys.executable, "-c", _VERIFY_CODE.format(project=project)],
