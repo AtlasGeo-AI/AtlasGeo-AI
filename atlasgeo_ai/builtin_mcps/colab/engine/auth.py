@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import subprocess
@@ -22,8 +23,9 @@ from importlib import resources
 from typing import Any, Callable
 
 from atlasgeo_ai.builtin_mcps.colab.engine import settings
-from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, explain_google_error
+from atlasgeo_ai.builtin_mcps.colab.engine.errors import LOGIN_HINT, ColabError, raise_for_google
 from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.tools import gee_auth
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +37,7 @@ SERVICE_USAGE_URL = "https://serviceusage.googleapis.com/v1/projects/{project}/s
 COLAB_SERVICE = "colaboratory.googleapis.com"
 DRIVE_SERVICE = "drive.googleapis.com"
 REQUIRED_SERVICES = (COLAB_SERVICE, DRIVE_SERVICE)
+QUOTA_PROJECT_HEADER = "x-goog-user-project"
 LOGIN_TIMEOUT_S = 600
 HTTP_TIMEOUT_S = 60
 
@@ -83,10 +86,8 @@ def save_credentials(creds: Any) -> None:
 
 
 def _delete_credentials() -> None:
-    try:
+    with contextlib.suppress(Exception):          # no habia token: nada que borrar
         _keyring().delete_password(KEYRING_SERVICE, KEYRING_USER)
-    except Exception:  # noqa: BLE001 - no habia token: nada que borrar
-        pass
 
 
 def credentials() -> Any:
@@ -96,8 +97,7 @@ def credentials() -> Any:
 
     creds = load_credentials()
     if creds is None:
-        raise ColabError("No has iniciado sesion en Colab: WebUI (Sistema > Configuracion > Colab > Conectar) "
-                         "o `atlasgeo colab login`.")
+        raise ColabError(f"No has iniciado sesion en Colab ({LOGIN_HINT}).")
     if not creds.valid:
         if not creds.refresh_token:
             raise ColabError("La sesion de Colab caduco: vuelve a iniciar sesion (`atlasgeo colab login --force`).")
@@ -112,8 +112,6 @@ def credentials() -> Any:
 
 def quota_project() -> str:
     """Proyecto de Google Cloud al que se carga el uso: el configurado para Colab o, si no, el de Earth Engine."""
-    from atlasgeo_ai.tools import gee_auth
-
     return str(settings.read_settings().get("quota_project") or gee_auth.project_id() or "").strip()
 
 
@@ -126,7 +124,7 @@ def authorized_session() -> Any:
         raise ColabError("Falta el proyecto de Google Cloud: configura el de Earth Engine (`atlasgeo gee project <id>`) "
                          "o uno para Colab (`atlasgeo colab config --project <id>`).")
     session = AuthorizedSession(credentials())
-    session.headers["x-goog-user-project"] = project
+    session.headers[QUOTA_PROJECT_HEADER] = project
     return session
 
 
@@ -198,7 +196,7 @@ def status() -> dict[str, Any]:
     logged = _has_token()
     project = quota_project()
     if not logged:
-        step = "Inicia sesion en Colab con la cuenta duena de tu proyecto de Google Cloud (boton Conectar o `atlasgeo colab login`)."
+        step = f"Inicia sesion en Colab con la cuenta duena de tu proyecto de Google Cloud ({LOGIN_HINT})."
     elif not project:
         step = "Indica el proyecto de Google Cloud (el de Earth Engine): `atlasgeo colab config --project <id>`."
     else:
@@ -216,9 +214,7 @@ def services_state(session: Any | None = None) -> dict[str, str]:
     out: dict[str, str] = {}
     for service in REQUIRED_SERVICES:
         resp = session.get(SERVICE_USAGE_URL.format(project=project, service=service), timeout=HTTP_TIMEOUT_S)
-        if not resp.ok:
-            raise ColabError(explain_google_error(resp.status_code, _json(resp), project))
-        out[service] = str(_json(resp).get("state") or "UNKNOWN")
+        out[service] = str(raise_for_google(resp, project).get("state") or "UNKNOWN")
     return out
 
 
@@ -230,18 +226,9 @@ def enable_apis(session: Any | None = None) -> dict[str, Any]:
     for service, state in states.items():
         if state == "ENABLED":
             continue
-        resp = session.post(SERVICE_USAGE_URL.format(project=project, service=service) + ":enable", timeout=HTTP_TIMEOUT_S)
-        if not resp.ok:
-            raise ColabError(explain_google_error(resp.status_code, _json(resp), project))
+        raise_for_google(session.post(SERVICE_USAGE_URL.format(project=project, service=service) + ":enable",
+                                      timeout=HTTP_TIMEOUT_S), project)
     return {"status": "ok", "project": project, "services": services_state(session)}
-
-
-def _json(resp: Any) -> dict[str, Any]:
-    try:
-        data = resp.json()
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 if __name__ == "__main__":       # proceso hijo de login(): abre el navegador y guarda el token

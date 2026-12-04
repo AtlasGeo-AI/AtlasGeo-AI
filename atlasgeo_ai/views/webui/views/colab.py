@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.colab.engine.settings import DEFAULT_NOTEBOOK_NAME
 from atlasgeo_ai.views.webui.registry import view
 
 CSS = """
@@ -107,7 +108,7 @@ CONNECTION_CARD = """
 </div>
 """
 
-BODY = """
+BODY = f"""
 <div id="colab-root">
 <div class="cb-top">
   <button class="btn sm" id="colab-add" title="Agrega una celda de código al final">＋ Código</button>
@@ -146,7 +147,7 @@ BODY = """
     <div id="colab-files" class="cb-files"><div class="empty">Conecta una máquina.</div></div>
     <label>Subir desde tu equipo<input type="file" id="colab-upload"></label>
     <label>Workspace (bajar a outputs/colab, cuadernos a notebooks)<select id="colab-ws"><option value="">Elige un workspace</option></select></label>
-    <label>Nombre del cuaderno<input id="colab-nb-name" placeholder="colab"></label>
+    <label>Nombre del cuaderno<input id="colab-nb-name" placeholder="{DEFAULT_NOTEBOOK_NAME}"></label>
   </div>
 </div>
 </div>

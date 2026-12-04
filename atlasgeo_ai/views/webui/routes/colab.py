@@ -30,8 +30,8 @@ from atlasgeo_ai.views.webui.routes.common import workspace_roots
 
 router = APIRouter()
 
-DOWNLOAD_SUBDIR = ("outputs", "colab")
-NOTEBOOK_SUBDIR = ("notebooks",)
+MAX_EXECUTIONS_PAGE = 200
+SPOOL_PREFIX = "atlasgeo-colab-"
 # HTML de una salida (folium, tablas, graficos interactivos): scripts y recursos de CDNs, pero sin origen propio
 # (sandbox sin allow-same-origin): no ve la API ni el token de la WebUI.
 CSP_OUTPUT = ("sandbox allow-scripts allow-popups; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; "
@@ -129,19 +129,17 @@ async def api_colab_restart() -> JSONResponse:
 def _run_in_background(code: str, exec_id: str) -> None:
     try:
         session.shared().run(code, source="user", execution_id=exec_id)
-    except ColabError as exc:                # fallo antes de crear el registro (sin maquina, sin sesion...)
-        folder = settings.executions_dir() / exec_id
-        folder.mkdir(parents=True, exist_ok=True)
-        settings.write_json(folder / session.RECORD_FILE, {"id": exec_id, "source": "user", "code": code,
-                                                           "status": "failed", "message": str(exc), "outputs": []})
+    except ColabError as exc:                # fallo antes de llegar al kernel: la pestaña lo ve en el historial
+        session.record_failure(exec_id, code, str(exc))
 
 
 @router.post("/api/colab/run")
 async def api_colab_run(payload: dict[str, Any]) -> JSONResponse:
     """Lanza la ejecucion y responde enseguida con su id: la pestaña la sigue en /api/colab/executions."""
-    code = str(payload.get("code") or "")
-    if not code.strip():
-        return JSONResponse({"error": "No hay codigo que ejecutar."}, status_code=400)
+    try:
+        code = session.validate_code(str(payload.get("code") or ""))
+    except ColabError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     exec_id = session.new_execution_id()
     threading.Thread(target=_run_in_background, args=(code, exec_id), name="colab-run", daemon=True).start()
     return JSONResponse({"id": exec_id})
@@ -149,7 +147,8 @@ async def api_colab_run(payload: dict[str, Any]) -> JSONResponse:
 
 @router.get("/api/colab/executions")
 async def api_colab_executions(limit: int = 30, since: float = 0.0) -> JSONResponse:
-    return JSONResponse({"executions": await asyncio.to_thread(session.list_executions, max(1, min(limit, 200)), since)})
+    limit = max(1, min(limit, MAX_EXECUTIONS_PAGE))
+    return JSONResponse({"executions": await asyncio.to_thread(session.list_executions, limit, since)})
 
 
 @router.get("/api/colab/executions/{exec_id}")
@@ -180,9 +179,17 @@ async def api_colab_files(path: str = "") -> JSONResponse:
     return await _call(lambda: {"path": path, "items": session.shared().contents().list(path)})
 
 
-def _upload(tmp: Path, remote: str) -> dict[str, Any]:
+async def _spool(file: UploadFile, default_name: str) -> Path:
+    """Copia lo que sube el navegador a una carpeta temporal propia (la borra `_using_spooled`)."""
+    tmp = Path(tempfile.mkdtemp(prefix=SPOOL_PREFIX)) / Path(file.filename or default_name).name
+    with tmp.open("wb") as fh:
+        await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
+    return tmp
+
+
+def _using_spooled(tmp: Path, fn: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
     try:
-        return session.shared().contents().upload(tmp, remote)
+        return fn(tmp)
     finally:
         shutil.rmtree(tmp.parent, ignore_errors=True)
 
@@ -190,23 +197,13 @@ def _upload(tmp: Path, remote: str) -> dict[str, Any]:
 @router.post("/api/colab/upload")
 async def api_colab_upload(file: UploadFile = File(...), remote: str = Form("")) -> JSONResponse:
     """Sube un archivo del navegador a la carpeta de trabajo de la maquina (pasa por una carpeta temporal local)."""
-    name = Path(file.filename or "archivo").name
-    tmp = Path(tempfile.mkdtemp(prefix="atlasgeo-colab-")) / name
-    with tmp.open("wb") as fh:
-        await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
-    return await _call(_upload, tmp, remote or name)
-
-
-def _workspace(workspace: str) -> Path:
-    root = workspace_roots().get(workspace)
-    if root is None:
-        raise ColabError("Elige un workspace de destino.")
-    return root
+    tmp = await _spool(file, "archivo")
+    return await _call(_using_spooled, tmp, lambda p: session.shared().contents().upload(p, remote or p.name))
 
 
 def _download(remote: str, workspace: str) -> dict[str, Any]:
-    dest = _workspace(workspace).joinpath(*DOWNLOAD_SUBDIR, Path(remote.replace("\\", "/")).name)
-    return session.shared().contents().download(remote, dest)
+    root = settings.workspace_root(workspace_roots(), workspace)
+    return session.shared().contents().download(remote, settings.download_dest(root, remote))
 
 
 @router.post("/api/colab/download")
@@ -221,37 +218,25 @@ def _ids(payload: dict[str, Any]) -> list[str]:
     return [str(i) for i in payload.get("ids") or [] if str(i).strip()]
 
 
-def _notebook_name(payload: dict[str, Any]) -> str:
-    return Path(str(payload.get("name") or "").strip() or "colab").name
+def _save_notebook(payload: dict[str, Any]) -> dict[str, Any]:
+    root = settings.workspace_root(workspace_roots(), str(payload.get("workspace") or ""))
+    return notebook.save(_ids(payload), settings.notebook_dest(root, str(payload.get("name") or "")))
 
 
 @router.post("/api/colab/notebook/save")
 async def api_colab_notebook_save(payload: dict[str, Any]) -> JSONResponse:
     """Guarda las ejecuciones elegidas como cuaderno en <workspace>/notebooks/ (sin sobrescribir)."""
-    def _go() -> dict[str, Any]:
-        dest = _workspace(str(payload.get("workspace") or "")).joinpath(*NOTEBOOK_SUBDIR, _notebook_name(payload))
-        return notebook.save(_ids(payload), dest)
-
-    return await _call(_go)
+    return await _call(_save_notebook, payload)
 
 
 @router.post("/api/colab/notebook/drive")
 async def api_colab_notebook_drive(payload: dict[str, Any]) -> JSONResponse:
     """Sube el cuaderno a tu Drive y devuelve el enlace para abrirlo en Colab."""
-    return await _call(notebook.open_in_colab, _ids(payload), _notebook_name(payload))
-
-
-def _read_cells(tmp: Path) -> dict[str, Any]:
-    try:
-        return {"cells": notebook.code_cells(tmp)}
-    finally:
-        shutil.rmtree(tmp.parent, ignore_errors=True)
+    return await _call(notebook.open_in_colab, _ids(payload), str(payload.get("name") or ""))
 
 
 @router.post("/api/colab/notebook/open")
 async def api_colab_notebook_open(file: UploadFile = File(...)) -> JSONResponse:
     """Celdas de codigo de un .ipynb del equipo, para llevarlas al editor."""
-    tmp = Path(tempfile.mkdtemp(prefix="atlasgeo-colab-")) / Path(file.filename or "cuaderno.ipynb").name
-    with tmp.open("wb") as fh:
-        await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
-    return await _call(_read_cells, tmp)
+    tmp = await _spool(file, "cuaderno" + notebook.SUFFIX)
+    return await _call(_using_spooled, tmp, lambda p: {"cells": notebook.code_cells(p)})

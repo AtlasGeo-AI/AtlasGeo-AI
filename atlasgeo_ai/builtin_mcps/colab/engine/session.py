@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, bootstrap, outputs, runtimes, settings
-from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
+from atlasgeo_ai.builtin_mcps.colab.engine.errors import HTTP_NOT_FOUND, ColabError
 from atlasgeo_ai.builtin_mcps.colab.engine.kernel import Kernel
 from atlasgeo_ai.builtin_mcps.colab.engine.transfer import Contents
 
@@ -35,12 +35,17 @@ LIVE_WRITE_EVERY_S = 0.5
 MAX_EXECUTIONS = 300
 LOCK_TIMEOUT_S = 120
 STALE_RUN_S = 12 * 3600                 # una ejecucion sin señales por mas que la sesion maxima de Colab: proceso muerto
+SETUP_TIMEOUT_S = 120                   # preparar el kernel o iniciar Earth Engine
 RECORD_FILE = "record.json"
 RAW_FILE = "outputs.json"
+SETUP_FOLDER = "bootstrap"              # salidas del codigo de preparacion (no van al historial)
 
 
-def _now() -> float:
-    return time.time()
+def validate_code(code: str) -> str:
+    """El codigo a ejecutar, o ColabError si esta vacio."""
+    if not str(code or "").strip():
+        raise ColabError("No hay codigo que ejecutar.")
+    return code
 
 
 def new_execution_id() -> str:
@@ -55,7 +60,7 @@ class ColabSession:
     def __init__(self, *, http_session: Callable[[], Any] = auth.authorized_session,
                  kernel_factory: Callable[..., Kernel] = Kernel,
                  ee_token: Callable[[], tuple[str, str] | None] = bootstrap.local_ee_token,
-                 clock: Callable[[], float] = _now) -> None:
+                 clock: Callable[[], float] = time.time) -> None:
         self._http_session = http_session
         self._kernel_factory = kernel_factory
         self._ee_token = ee_token
@@ -122,10 +127,11 @@ class ColabSession:
             else:
                 runtime = self._runtimes().create(accelerator)
                 info = runtime.get("connectionInfo") or {}
+                spec = runtime.get("runtimeSpec")
                 now = self._clock()
-                state = {"runtime": runtime["name"], "accelerator": runtimes.label_of(runtime.get("runtimeSpec") or {})
-                         if runtime.get("runtimeSpec") else accelerator, "url": info["url"], "token": info["token"],
-                         "expire_time": info.get("expireTime"), "created_at": now, "last_activity": now, "running": []}
+                state = {"runtime": runtime["name"], "accelerator": runtimes.label_of(spec) if spec else accelerator,
+                         "url": info["url"], "token": info["token"], "expire_time": info.get("expireTime"),
+                         "created_at": now, "last_activity": now, "running": []}
                 self._write(state)
                 log.info("maquina de Colab creada: %s (%s)", state["runtime"], state["accelerator"])
         self._ensure_kernel()
@@ -147,11 +153,11 @@ class ColabSession:
                 try:
                     self._runtimes().delete(name)
                 except ColabError as exc:
-                    if "404" not in str(exc):
+                    if exc.status != HTTP_NOT_FOUND:            # 404: Google ya la habia borrado
                         raise
                 log.info("maquina de Colab detenida (%s): %s", reason, name)
             self._write({})
-        self._drop_kernel()
+        self.close()
         return {"stopped": bool(name), "reason": reason, **self.status()}
 
     def enforce_idle(self) -> bool:
@@ -172,7 +178,7 @@ class ColabSession:
     # ------------------------------------------------------------------ kernel
     def _fresh_token(self, state: dict[str, Any]) -> dict[str, Any]:
         """Renueva el token del proxy si caduca pronto (el anterior sigue valido: no corta el websocket)."""
-        if runtimes.seconds_left({"connectionInfo": {"expireTime": state.get("expire_time")}}) > TOKEN_REFRESH_MARGIN_S:
+        if runtimes.seconds_left(state.get("expire_time")) > TOKEN_REFRESH_MARGIN_S:
             return state
         info = self._runtimes().get(state["runtime"]).get("connectionInfo") or {}
         if not info.get("token"):
@@ -189,13 +195,13 @@ class ColabSession:
         state = self._fresh_token(state)
         kernel = self._kernel
         if kernel is None or kernel.url != state["url"].rstrip("/") or (state.get("kernel_id") and kernel.kernel_id != state["kernel_id"]):
-            self._drop_kernel()
+            self.close()
             kernel = self._kernel_factory(state["url"], state["token"], state.get("kernel_id"))
             self._kernel = kernel
         try:
             kernel_id = kernel.connect()
         except ColabError as exc:
-            self._drop_kernel()
+            self.close()
             raise ColabError(self._explain_lost(str(exc))) from exc
         if kernel_id != state.get("kernel_id"):
             state = self._update(kernel_id=kernel_id)
@@ -203,14 +209,21 @@ class ColabSession:
             self._bootstrap(kernel, kernel_id)
         return kernel
 
-    def _drop_kernel(self) -> None:
+    def close(self) -> None:
+        """Cierra el cliente del kernel de este proceso; la maquina y el kernel siguen para los demas."""
         if self._kernel is not None:
             self._kernel.close()
             self._kernel = None
 
+
+    @staticmethod
+    def _run_setup(kernel: Kernel, code: str) -> dict[str, Any] | None:
+        """Ejecuta codigo de preparacion de AtlasGeo (fuera del historial). Devuelve su error, si lo hubo."""
+        outs = kernel.execute(code, idle_timeout=SETUP_TIMEOUT_S)
+        return outputs.error_of(outputs.to_records(outs, settings.colab_dir() / SETUP_FOLDER))
+
     def _bootstrap(self, kernel: Kernel, kernel_id: str) -> None:
-        outs = kernel.execute(bootstrap.KERNEL_SETUP, idle_timeout=120)
-        failed = outputs.error_of(outputs.to_records(outs, settings.colab_dir() / "bootstrap"))
+        failed = self._run_setup(kernel, bootstrap.KERNEL_SETUP)
         if failed:
             raise ColabError(f"No se pudo preparar el kernel: {failed['ename']}: {failed['evalue']}")
         self._update(bootstrapped_kernel=kernel_id, ee_kernel=None, ee_at=0)
@@ -223,8 +236,7 @@ class ColabSession:
         pair = self._ee_token()
         if pair is None:
             return None                              # GEE no configurado en este equipo: Colab sigue sin `ee`
-        outs = kernel.execute(bootstrap.ee_init_code(*pair), idle_timeout=120)
-        failed = outputs.error_of(outputs.to_records(outs, settings.colab_dir() / "bootstrap"))
+        failed = self._run_setup(kernel, bootstrap.ee_init_code(*pair))
         if failed:
             return f"Earth Engine no se inicializo en Colab: {failed['evalue'][:200]}"
         self._update(ee_kernel=kernel.kernel_id, ee_at=self._clock())
@@ -247,7 +259,7 @@ class ColabSession:
         """Reinicia el kernel: se pierden las variables; el siguiente uso lo vuelve a preparar."""
         self._rest_kernel().restart()
         self._update(bootstrapped_kernel=None, ee_kernel=None, running=[])
-        self._drop_kernel()
+        self.close()
         return {"restarted": True, **self.status()}
 
     def contents(self) -> Contents:
@@ -262,8 +274,7 @@ class ColabSession:
         """Ejecuta `code` en el kernel compartido. Conecta una maquina si no hay ninguna. Devuelve el registro."""
         if source not in SOURCES:
             raise ColabError(f"source debe ser uno de {', '.join(SOURCES)}.")
-        if not str(code or "").strip():
-            raise ColabError("No hay codigo que ejecutar.")
+        validate_code(code)
         if not self._read().get("runtime"):
             self.connect(accelerator, source=source)
         with self._run_lock:
@@ -318,7 +329,7 @@ class ColabSession:
         state = self._read()
         if state.get("runtime") and not self._runtime_alive(state):
             self._write({})
-            self._drop_kernel()
+            self.close()
             return ("Google apago la maquina de Colab (inactividad o limite de la cuenta gratuita). Conecta otra y "
                     "vuelve a ejecutar: las variables se perdieron.")
         return message
@@ -328,6 +339,15 @@ class ColabSession:
 
 def _write_record(folder: Path, record: dict[str, Any]) -> None:
     settings.write_json(folder / RECORD_FILE, record)
+
+
+def record_failure(exec_id: str, code: str, message: str, *, source: str = "user") -> dict[str, Any]:
+    """Registra una ejecucion que fallo antes de llegar al kernel (sin maquina, sin sesion...)."""
+    folder = settings.executions_dir() / exec_id
+    folder.mkdir(parents=True, exist_ok=True)
+    record = {"id": exec_id, "source": source, "code": code, "status": "failed", "message": message, "outputs": []}
+    _write_record(folder, record)
+    return record
 
 
 def read_execution(exec_id: str) -> dict[str, Any] | None:
@@ -352,7 +372,10 @@ def list_executions(limit: int = 50, since: float = 0.0) -> list[dict[str, Any]]
     records = []
     for folder in sorted(root.iterdir(), reverse=True)[: max(1, limit) * 2]:
         record = settings.read_json(folder / RECORD_FILE)
-        if record and float(record.get("ended_at") or record.get("started_at") or 0) >= since or record.get("status") == "running":
+        if not record:
+            continue
+        recent = float(record.get("ended_at") or record.get("started_at") or 0) >= since
+        if recent or record.get("status") == "running":
             records.append(record)
     records.sort(key=lambda r: float(r.get("started_at") or 0), reverse=True)
     return records[:limit]
@@ -380,4 +403,4 @@ def release_shared() -> None:
     """Cierra el cliente del kernel de este proceso (la maquina y el kernel siguen para los demas). Lo usa un proceso
     de vida corta, como la CLI: el socket del cliente no lo dejaria terminar."""
     if _shared is not None:
-        _shared._drop_kernel()
+        _shared.close()

@@ -60,9 +60,8 @@ def test_spec_y_etiquetas_de_aceleradores():
 
 def test_segundos_restantes_del_token_con_nanosegundos():
     now = datetime(2026, 12, 4, 3, 0, 0, tzinfo=timezone.utc)
-    rt = {"connectionInfo": {"expireTime": "2026-12-04T03:10:00.793854502Z"}}
-    assert 600 < runtimes.seconds_left(rt, now) < 601
-    assert runtimes.seconds_left({"connectionInfo": {}}, now) == 0
+    assert 600 < runtimes.seconds_left("2026-12-04T03:10:00.793854502Z", now) < 601
+    assert runtimes.seconds_left(None, now) == 0
 
 
 class _Resp:
@@ -470,3 +469,61 @@ def test_paso_de_workflow_lee_el_codigo_de_un_py(tmp_path):
     script.write_text("print('hola')", encoding="utf-8")
     args = recipes.inline_code_file("colab_run_code", {recipes.CODE_FILE_KEY: str(script)})
     assert args == {"code": "print('hola')"}
+
+
+# ---------------------------------------------------------------- helpers comunes
+
+class _Resp:
+    def __init__(self, status: int, body: Any) -> None:
+        self.status_code, self.ok, self._body = status, status < 400, body
+
+    def json(self) -> Any:
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+def test_respuesta_de_google_correcta_o_error_con_su_codigo():
+    from atlasgeo_ai.builtin_mcps.colab.engine.errors import raise_for_google
+
+    assert raise_for_google(_Resp(200, {"id": "x"}), "p") == {"id": "x"}
+    assert raise_for_google(_Resp(200, ValueError("no json")), "p") == {}
+    with pytest.raises(ColabError) as err:
+        raise_for_google(_Resp(404, {"error": {"message": "no existe"}}), "p")
+    assert err.value.status == 404
+
+
+def test_detener_una_maquina_que_google_ya_borro(colab, fake_runtimes, monkeypatch):
+    colab.connect("CPU")
+
+    def ya_borrada(name):
+        raise ColabError("Google respondio 404", status=404)
+
+    monkeypatch.setattr(fake_runtimes, "delete", ya_borrada)
+    assert colab.stop()["stopped"] is True and not colab.status()["connected"]
+
+
+def test_workspace_y_destinos_comunes(tmp_path):
+    roots = {"ws": tmp_path}
+    with pytest.raises(ColabError, match="Elige"):
+        settings.workspace_root(roots, " ")
+    with pytest.raises(ColabError, match="no registrado"):
+        settings.workspace_root(roots, "otro")
+    root = settings.workspace_root(roots, "ws")
+    assert settings.download_dest(root, "sub/a.tif") == tmp_path / "outputs" / "colab" / "a.tif"
+    assert settings.notebook_dest(root, "") == tmp_path / "notebooks" / settings.DEFAULT_NOTEBOOK_NAME
+
+
+def test_nombre_libre_comun(tmp_path):
+    from atlasgeo_ai.paths import free_path
+
+    (tmp_path / "a.tif").write_bytes(b"")
+    (tmp_path / "a_2.tif").write_bytes(b"")
+    assert free_path(tmp_path / "b.tif") == tmp_path / "b.tif"
+    assert free_path(tmp_path / "a.tif") == tmp_path / "a_3.tif"
+
+
+def test_fallo_antes_del_kernel_queda_en_el_historial(colab):
+    session.record_failure("e-fallo", "x = 1", "Inicia sesion")
+    rec = session.read_execution("e-fallo")
+    assert rec["status"] == "failed" and rec["message"] == "Inicia sesion"

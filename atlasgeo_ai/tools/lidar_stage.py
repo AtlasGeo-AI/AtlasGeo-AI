@@ -18,7 +18,7 @@ import shutil
 import time
 from pathlib import Path
 
-from atlasgeo_ai.paths import lidar_staging_dir
+from atlasgeo_ai.paths import free_path, lidar_staging_dir
 
 
 def staging_dir() -> Path:
@@ -60,15 +60,6 @@ def stage_path(input_path: str, suffix: str, ext: str | None = None) -> str:
     return str(out)
 
 
-def _unique(dest_dir: Path, stem: str, ext: str) -> Path:
-    dest = dest_dir / f"{stem}{ext}"
-    n = 2
-    while dest.exists():
-        dest = dest_dir / f"{stem}_{n}{ext}"
-        n += 1
-    return dest
-
-
 def workspace_path(input_path: str, suffix: str, ext: str | None = None) -> str:
     """Ruta para guardar un producto DIRECTAMENTE en el workspace (sin pasar por la vista previa): junto a la nube
     de entrada o, si esta está en la vista previa, junto a su original. Nombre único: nunca sobrescribe."""
@@ -76,7 +67,7 @@ def workspace_path(input_path: str, suffix: str, ext: str | None = None) -> str:
     origin = source_of(src) if is_staged(src) else str(src)
     if not origin or not Path(origin).parent.is_dir():
         raise FileNotFoundError("No se conoce la carpeta del original; usa Descargar.")
-    return str(_unique(Path(origin).parent, f"{src.stem}{suffix}", ext or src.suffix or ".las"))
+    return str(free_path(Path(origin).parent / f"{src.stem}{suffix}{ext or src.suffix or '.las'}"))
 
 
 def commit(path: str, name: str = "") -> str:
@@ -88,7 +79,7 @@ def commit(path: str, name: str = "") -> str:
     dest_dir = Path(origin).parent if origin and Path(origin).parent.is_dir() else None
     if dest_dir is None:
         raise FileNotFoundError("No se conoce la carpeta del original; usa Descargar.")
-    dest = _unique(dest_dir, Path(name).stem if name else p.stem, p.suffix)
+    dest = free_path(dest_dir / f"{Path(name).stem if name else p.stem}{p.suffix}")
     shutil.copy2(p, dest)
     return str(dest)
 

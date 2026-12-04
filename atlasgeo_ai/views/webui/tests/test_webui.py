@@ -662,7 +662,7 @@ def test_upload_no_sobrescribe_ni_sale_del_workspace(tmp_path, monkeypatch):
                files=[("files", ("a.txt", b"nuevo", "text/plain"))])
     assert r.status_code == 200 and r.json()["saved"] == 1
     assert (ws / "a.txt").read_text(encoding="utf-8") == "original"
-    assert (ws / "a (1).txt").read_text(encoding="utf-8") == "nuevo"
+    assert (ws / "a_2.txt").read_text(encoding="utf-8") == "nuevo"
     # traversal: nada guardado -> 400
     r = c.post("/api/upload", data={"workspace": "demo", "ingest": "0", "rels": '["../fuera.txt"]'},
                files=[("files", ("fuera.txt", b"x", "text/plain"))])

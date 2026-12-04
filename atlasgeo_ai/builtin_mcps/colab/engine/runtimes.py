@@ -18,23 +18,23 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, explain_google_error
+from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, raise_for_google
 
 API_URL = "https://colaboratory.googleapis.com/v1beta"
 OPERATIONS_URL = "https://colaboratory.googleapis.com/v1"
 HTTP_TIMEOUT_S = 120
 CREATE_WAIT_S = 300.0
 POLL_S = 3.0
-CPU = "CPU"
+CPU = "CPU"                         # nombre que ve el usuario para la maquina sin acelerador
+NO_ACCELERATOR = "NONE"             # el mismo, como lo nombra la API
 DEFAULT_SHAPE = "SHAPE_STANDARD"
-# Acelerador de la API -> variante. "CPU" es el nombre que ve el usuario para accelerator=NONE.
-_TPU_PREFIX = "V"
+_TPU_PREFIX = "V"                   # las TPU se llaman V5E1, V6E1...: las demas aceleradoras son GPU
 _RFC3339 = re.compile(r"^(?P<base>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?P<frac>\.\d+)?Z$")
 
 
 def variant_of(accelerator: str) -> str:
     acc = accelerator.upper()
-    if acc in (CPU, "NONE"):
+    if acc in (CPU, NO_ACCELERATOR):
         return "VARIANT_CPU"
     return "VARIANT_TPU" if acc.startswith(_TPU_PREFIX) else "VARIANT_GPU"
 
@@ -42,23 +42,22 @@ def variant_of(accelerator: str) -> str:
 def spec_for(accelerator: str, shape: str = DEFAULT_SHAPE) -> dict[str, str]:
     """runtimeSpec de la API para un acelerador dado por el usuario (CPU, T4, L4, A100, V5E1...)."""
     acc = (accelerator or CPU).strip().upper()
-    return {"variant": variant_of(acc), "accelerator": "NONE" if acc == CPU else acc, "shape": shape}
+    return {"variant": variant_of(acc), "accelerator": NO_ACCELERATOR if acc == CPU else acc, "shape": shape}
 
 
 def label_of(spec: dict[str, Any]) -> str:
-    acc = str(spec.get("accelerator") or "NONE").upper()
-    return CPU if acc == "NONE" else acc
+    acc = str(spec.get("accelerator") or NO_ACCELERATOR).upper()
+    return CPU if acc == NO_ACCELERATOR else acc
 
 
 def is_accelerated(accelerator: str) -> bool:
-    return (accelerator or CPU).strip().upper() not in (CPU, "NONE")
+    return (accelerator or CPU).strip().upper() not in (CPU, NO_ACCELERATOR)
 
 
-def seconds_left(runtime: dict[str, Any], now: datetime | None = None) -> float:
-    """Segundos de vida que le quedan al token de la maquina (0 si no se sabe o ya caduco)."""
-    expire = str((runtime.get("connectionInfo") or {}).get("expireTime") or "")
+def seconds_left(expire_time: str | None, now: datetime | None = None) -> float:
+    """Segundos de vida que le quedan al token de la maquina (`connectionInfo.expireTime`; 0 si no se sabe o caduco)."""
     # Google devuelve nanosegundos (RFC 3339): se recortan a microsegundos para fromisoformat.
-    match = _RFC3339.match(expire)
+    match = _RFC3339.match(str(expire_time or ""))
     if not match:
         return 0.0
     try:
@@ -77,14 +76,7 @@ class Runtimes:
         self._sleep = sleep
 
     def _call(self, method: str, url: str, **kwargs: Any) -> dict[str, Any]:
-        resp = self._session.request(method, url, timeout=HTTP_TIMEOUT_S, **kwargs)
-        try:
-            body = resp.json()
-        except ValueError:
-            body = {}
-        if not resp.ok:
-            raise ColabError(explain_google_error(resp.status_code, body, self._project))
-        return body if isinstance(body, dict) else {}
+        return raise_for_google(self._session.request(method, url, timeout=HTTP_TIMEOUT_S, **kwargs), self._project)
 
     def specs(self) -> list[dict[str, Any]]:
         """Maquinas del catalogo; `eligible` marca las que esta cuenta puede usar ahora."""

@@ -13,7 +13,11 @@
   'use strict';
   const POLL_MS = 2500;
   const POLL_RUNNING_MS = 800;
+  const EXECUTIONS_PAGE = 60;               // ejecuciones que trae cada consulta del historial
+  const LOGIN_POLL_MS = 3000;
+  const LOGIN_POLL_TRIES = 120;             // ~6 min, lo que tarda alguien en elegir su cuenta en Google
   const STORE_KEY = 'colab-notebook';
+  const SEEN_MAX = 500;                     // ejecuciones que el cuaderno recuerda (para no volver a agregarlas)
   const LINE_PX = 19;                       // alto de linea del editor (.cb-ed)
   const EDITOR_PAD_PX = 18;
   const SOURCE_LABEL = { user: 'Tú', llm: 'LLM', workflow: 'Workflow' };
@@ -47,17 +51,49 @@
     return outs + [rec.notice, rec.message].filter(Boolean).map(t => `<pre class="stderr">${h.esc(t)}</pre>`).join('');
   }
 
+  /* ------------------------------------------------------------ llamadas a la API */
+  /* POST con aviso: devuelve la respuesta o null (el error ya se mostro). */
+  function actions(h) {
+    return async function act(url, body, okMsg) {
+      const { ok, d } = await h.post(url, body || {});
+      if (!ok) { h.toast(d.error || 'No se pudo completar', true); return null; }
+      if (okMsg) h.toast(okMsg);
+      return d;
+    };
+  }
+
+  /* Sube el archivo elegido en un <input type=file> y lo vacia. Devuelve la respuesta o null (error ya mostrado). */
+  async function sendFile(input, url, h, failMsg) {
+    const file = input.files && input.files[0];
+    if (!file) return null;
+    const fd = new FormData();
+    fd.append('file', file);
+    const r = await fetch(url, { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    input.value = '';
+    if (!r.ok) { h.toast(d.error || failMsg, true); return null; }
+    return d;
+  }
+
   /* ------------------------------------------------------------ cuaderno guardado en el navegador */
   function loadNotebook() {
     try {
       const nb = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-      if (nb && Array.isArray(nb.cells)) return nb;
+      if (nb && Array.isArray(nb.cells)) {
+        if (!Array.isArray(nb.seen)) {
+          // cuaderno anterior a la lista de ejecuciones vistas: solo entra lo que otro ejecute desde ahora
+          nb.seen = nb.cells.map(c => c.exec).filter(Boolean);
+          nb.since = Date.now() / 1000;
+        }
+        return nb;
+      }
     } catch (e) { /* cuaderno ilegible: se empieza uno nuevo */ }
-    return { since: Date.now() / 1000, count: 0, cells: [] };
+    return { since: Date.now() / 1000, count: 0, cells: [], seen: [] };
   }
 
   function saveNotebook(nb) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(nb)); } catch (e) { /* sin almacenamiento: dura la sesion */ }
+    const cells = nb.cells.map(({ pending, ...cell }) => cell);
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...nb, cells })); } catch (e) { /* sin almacenamiento: dura la sesion */ }
   }
 
   const newCellId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -71,13 +107,14 @@
     const views = new Map();                  // id de celda -> { el, editor, sig }
     let records = new Map();                  // id de ejecucion -> registro
     let connected = false;
+    const seen = new Set(nb.seen);            // toda ejecucion que ya esta (o estuvo) en una celda de este cuaderno
 
-    async function act(url, body, okMsg) {
-      const { ok, d } = await h.post(url, body || {});
-      if (!ok) { h.toast(d.error || 'No se pudo completar', true); return null; }
-      if (okMsg) h.toast(okMsg);
-      return d;
+    function markSeen(id) {
+      seen.add(id);
+      nb.seen = [...seen].slice(-SEEN_MAX);
     }
+
+    const act = actions(h);
 
     /* ---------------- celdas */
     function fitEditor(view) {
@@ -188,6 +225,7 @@
       const d = await act('/api/colab/run', { code });
       cell.pending = false;
       if (d) {
+        markSeen(d.id);
         nb.count += 1;
         Object.assign(cell, { exec: d.id, n: nb.count, source: 'user' });
         records.set(d.id, { id: d.id, status: 'running', source: 'user', outputs: [] });
@@ -212,16 +250,19 @@
     /* ---------------- ejecuciones (propias y ajenas) */
     async function refreshCells() {
       let d;
-      try { d = await h.api('/api/colab/executions?limit=60'); } catch (e) { return false; }
+      try { d = await h.api(`/api/colab/executions?limit=${EXECUTIONS_PAGE}`); } catch (e) { return false; }
       const recs = d.executions || [];
       records = new Map([...records].filter(([, r]) => r.status === 'running' && !recs.some(x => x.id === r.id))
         .concat(recs.map(r => [r.id, r])));
-      const linked = new Set(nb.cells.map(c => c.exec).filter(Boolean));
-      // lo que ejecuto otro (LLM, workflow, CLI) despues de abrir este cuaderno entra como celda nueva
-      recs.filter(r => !linked.has(r.id) && (r.started_at || 0) >= nb.since).reverse().forEach(r => {
-        nb.count += 1;
-        addCell(r.code || '', null, { exec: r.id, n: nb.count, source: r.source });
-      });
+      // Lo que ejecuto otro (LLM, workflow, CLI) despues de abrir este cuaderno entra como celda nueva. Mientras una
+      // celda propia espera su id no se agrega nada: su ejecucion ya puede estar en la lista y aun no se reconoceria.
+      if (!nb.cells.some(c => c.pending)) {
+        recs.filter(r => !seen.has(r.id) && (r.started_at || 0) >= nb.since).reverse().forEach(r => {
+          markSeen(r.id);
+          nb.count += 1;
+          addCell(r.code || '', null, { exec: r.id, n: nb.count, source: r.source });
+        });
+      }
       paintAll();
       return recs.some(r => r.status === 'running');
     }
@@ -316,15 +357,9 @@
     });
     q('#colab-files-refresh').addEventListener('click', loadFiles);
     q('#colab-upload').addEventListener('change', async e => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append('file', file);
-      h.toast('Subiendo ' + file.name + '…');
-      const r = await fetch('/api/colab/upload', { method: 'POST', body: fd });
-      const d = await r.json().catch(() => ({}));
-      e.target.value = '';
-      if (!r.ok) { h.toast(d.error || 'No se pudo subir', true); return; }
+      if (e.target.files && e.target.files[0]) h.toast('Subiendo ' + e.target.files[0].name + '…');
+      const d = await sendFile(e.target, '/api/colab/upload', h, 'No se pudo subir');
+      if (!d) return;
       h.toast('Subido: ' + d.remote);
       loadFiles();
     });
@@ -332,7 +367,7 @@
     /* Cuadernos: las celdas ya ejecutadas (con su ultima ejecucion terminada), en el orden del cuaderno. */
     const doneIds = () => nb.cells.map(c => c.exec && records.get(c.exec))
       .filter(r => r && r.status !== 'running' && r.status !== 'failed').map(r => r.id);
-    const nbName = () => q('#colab-nb-name').value.trim() || 'colab';
+    const nbName = () => q('#colab-nb-name').value.trim();   // vacio: el servidor usa su nombre por defecto
     q('#colab-nb-save').addEventListener('click', async () => {
       const ws = q('#colab-ws').value, ids = doneIds();
       if (!ws) { h.toast('Elige el workspace donde guardarlo', true); return; }
@@ -350,14 +385,8 @@
       else if (win) win.close();
     });
     q('#colab-nb-open').addEventListener('change', async e => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append('file', file);
-      const r = await fetch('/api/colab/notebook/open', { method: 'POST', body: fd });
-      const d = await r.json().catch(() => ({}));
-      e.target.value = '';
-      if (!r.ok) { h.toast(d.error || 'No se pudo leer el cuaderno', true); return; }
+      const d = await sendFile(e.target, '/api/colab/notebook/open', h, 'No se pudo leer el cuaderno');
+      if (!d) return;
       (d.cells || []).forEach(code => addCell(code));
       h.toast(`${(d.cells || []).length} celdas agregadas`);
     });
@@ -378,12 +407,7 @@
   /* ------------------------------------------------------------ configuracion */
   function initConfig(card, h) {
     const q = s => card.querySelector(s);
-    async function act(url, body, okMsg) {
-      const { ok, d } = await h.post(url, body || {});
-      if (!ok) { h.toast(d.error || 'No se pudo completar', true); return null; }
-      if (okMsg) h.toast(okMsg);
-      return d;
-    }
+    const act = actions(h);
     async function refresh() {
       let st;
       try { st = await h.api('/api/colab/status'); } catch (e) { q('#colab-cfg-status').textContent = e.message; return null; }
@@ -407,8 +431,8 @@
       } catch (e) { q('#colab-api-status').textContent = e.message; }
     }
     async function waitLogin() {
-      for (let i = 0; i < 120; i++) {                       // hasta ~6 min, lo que tarda alguien en elegir su cuenta
-        await new Promise(r => setTimeout(r, 3000));
+      for (let i = 0; i < LOGIN_POLL_TRIES; i++) {
+        await new Promise(r => setTimeout(r, LOGIN_POLL_MS));
         if (!document.body.contains(card)) return;
         const st = await refresh();
         if (st && st.logged_in) { h.toast('Sesión de Colab iniciada'); checkApis(); return; }

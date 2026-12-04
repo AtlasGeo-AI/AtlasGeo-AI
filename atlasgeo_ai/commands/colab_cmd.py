@@ -17,9 +17,8 @@ from typing import Any, Callable
 
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, notebook, runtimes, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
+from atlasgeo_ai.gateway.pathguard import workspace_roots
 
-DOWNLOAD_SUBDIR = ("outputs", "colab")
-NOTEBOOK_SUBDIR = ("notebooks",)
 NOTEBOOK_CELL_SEPARATOR = "\n\n"
 
 
@@ -34,15 +33,6 @@ def _guard(fn: Callable[[Any], None]) -> Callable[[Any], None]:
         finally:
             session.release_shared()
     return wrapper
-
-
-def _workspace_root(name: str) -> Path:
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
-
-    root = workspace_roots().get(name)
-    if root is None:
-        raise ColabError(f"Workspace no registrado o inactivo: {name!r} (`atlasgeo workspace list`).")
-    return root
 
 
 def _show_status(st: dict[str, Any]) -> None:
@@ -181,8 +171,8 @@ def cmd_upload(args) -> None:
 
 @_guard
 def cmd_download(args) -> None:
-    dest = _workspace_root(args.workspace).joinpath(*DOWNLOAD_SUBDIR, Path(args.remoto.replace("\\", "/")).name)
-    res = session.shared().contents().download(args.remoto, dest)
+    root = settings.workspace_root(workspace_roots(), args.workspace)
+    res = session.shared().contents().download(args.remoto, settings.download_dest(root, args.remoto))
     print(f"Guardado en {res['path']}")
 
 
@@ -194,5 +184,5 @@ def cmd_notebook(args) -> None:
         return
     if not args.workspace:
         raise ColabError("Indica --workspace (o --drive para abrirlo en Colab).")
-    dest = _workspace_root(args.workspace).joinpath(*NOTEBOOK_SUBDIR, Path(args.nombre).name)
-    print(f"Cuaderno guardado: {notebook.save(ids, dest)['path']}")
+    root = settings.workspace_root(workspace_roots(), args.workspace)
+    print(f"Cuaderno guardado: {notebook.save(ids, settings.notebook_dest(root, args.nombre))['path']}")

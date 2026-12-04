@@ -16,9 +16,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.colab.engine import auth, settings
-from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, explain_google_error
-from atlasgeo_ai.builtin_mcps.colab.engine.transfer import free_path
+from atlasgeo_ai.builtin_mcps.colab.engine import auth, session, settings
+from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError, raise_for_google
+from atlasgeo_ai.paths import free_path
 
 SUFFIX = ".ipynb"
 NB_VERSION = 4
@@ -38,8 +38,6 @@ OUTPUT_FIELDS = {
 
 
 def _execution(exec_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    from atlasgeo_ai.builtin_mcps.colab.engine import session
-
     folder = session.execution_folder(exec_id)
     record = session.read_execution(exec_id)
     if folder is None or not record:
@@ -111,7 +109,7 @@ def open_in_colab(exec_ids: list[str], name: str) -> dict[str, Any]:
     """Sube el cuaderno a Drive (carpeta raiz del usuario) y devuelve el enlace para abrirlo en Colab."""
     import nbformat
 
-    title = (Path(name).stem or "atlasgeo") + SUFFIX
+    title = (Path(name).stem or settings.DEFAULT_NOTEBOOK_NAME) + SUFFIX
     metadata = json.dumps({"name": title, "mimeType": COLAB_MIME})
     content = nbformat.writes(build(exec_ids))
     body = (f"--{_BOUNDARY}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n"
@@ -119,11 +117,5 @@ def open_in_colab(exec_ids: list[str], name: str) -> dict[str, Any]:
     resp = auth.authorized_session().post(
         DRIVE_UPLOAD_URL, data=body.encode("utf-8"), timeout=HTTP_TIMEOUT_S,
         headers={"Content-Type": f"multipart/related; boundary={_BOUNDARY}"})
-    if not resp.ok:
-        try:
-            detail = resp.json()
-        except ValueError:
-            detail = {}
-        raise ColabError(explain_google_error(resp.status_code, detail, auth.quota_project()))
-    file_id = resp.json()["id"]
+    file_id = raise_for_google(resp, auth.quota_project())["id"]
     return {"drive_id": file_id, "name": title, "url": COLAB_OPEN_URL.format(file_id=file_id)}

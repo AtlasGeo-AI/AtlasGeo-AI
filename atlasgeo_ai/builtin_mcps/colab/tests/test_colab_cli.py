@@ -21,7 +21,7 @@ from atlasgeo_ai.views.cli.parser import build_parser
 @pytest.fixture
 def shared(colab, monkeypatch, tmp_path):
     monkeypatch.setattr(session, "_shared", colab)
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.workspace_roots", lambda **k: {"ws": tmp_path / "ws"})
+    monkeypatch.setattr(colab_cmd, "workspace_roots", lambda **k: {"ws": tmp_path / "ws"})
     return colab
 
 

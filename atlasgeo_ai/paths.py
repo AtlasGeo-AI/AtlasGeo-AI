@@ -155,6 +155,18 @@ def human_size(size: float) -> str:
     return f"{size:.1f} GB"
 
 
+def free_path(path: Path) -> Path:
+    """`path` o, si ya existe, `<nombre>_2<ext>`, `<nombre>_3<ext>`... Unica implementacion: los productos nunca
+    sobrescriben (regla 3.2)."""
+    path = Path(path)
+    if not path.exists():
+        return path
+    n = 2
+    while (candidate := path.with_name(f"{path.stem}_{n}{path.suffix}")).exists():
+        n += 1
+    return candidate
+
+
 def user_skills_dir() -> Path:
     return user_home() / "skills"
 

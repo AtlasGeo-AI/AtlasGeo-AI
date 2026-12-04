@@ -2,7 +2,7 @@
 # SCRIPT_ID: colab_transfer
 # DESCRIPTION: Archivos entre el equipo y la maquina de Colab por la API de contenidos de Jupyter: listar la carpeta
 #   de trabajo del kernel, subir por trozos (archivos grandes sin cargarlos enteros) y bajar productos. Las rutas
-#   remotas son relativas a la carpeta de trabajo del kernel (bootstrap.WORKDIR).
+#   remotas son relativas a la carpeta de trabajo del kernel (settings.WORKDIR).
 # INPUTS: {"local": "ruta del equipo", "remote": "ruta relativa a la carpeta de trabajo del kernel"}
 # OUTPUTS: {"dict": "nombre, ruta, tamano"}
 # DEPENDENCIES: [requests]
@@ -20,13 +20,14 @@ from urllib.parse import quote
 
 import requests
 
-from atlasgeo_ai.builtin_mcps.colab.engine.bootstrap import WORKDIR
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.builtin_mcps.colab.engine.kernel import CLIENT_AGENT, CLIENT_HEADER, PROXY_HEADER, PROXY_PARAM
+from atlasgeo_ai.builtin_mcps.colab.engine.settings import REMOTE_ROOT, WORKDIR
+from atlasgeo_ai.paths import free_path, human_size
 
 CHUNK_BYTES = 8 * 1024 * 1024
 MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024     # bajar por contenidos carga el archivo en memoria: mas grande, por Drive
-TIMEOUT = (30, 600)
+HTTP_TIMEOUT_S = (30, 600)                  # (conectar, leer): un trozo grande tarda en llegar
 
 
 def clean_remote(remote: str) -> str:
@@ -53,16 +54,16 @@ class Contents:
         params = {PROXY_PARAM: self._token, **kwargs.pop("params", {})}
         try:
             return self._http.request(method, f"{self._url}/api/contents/{quote(api_path)}", headers=headers,
-                                      params=params, timeout=TIMEOUT, **kwargs)
+                                      params=params, timeout=HTTP_TIMEOUT_S, **kwargs)
         except requests.RequestException as exc:
             raise ColabError(f"No se pudo contactar la maquina de Colab: {exc}") from exc
 
     def base(self) -> str:
         """Carpeta de trabajo del kernel vista desde la raiz del servidor Jupyter (la raiz puede ser / o /content)."""
         if self._base is None:
-            work = WORKDIR.strip("/")                       # content/atlasgeo
+            work = WORKDIR.strip("/")
             probe = self._request("GET", work, params={"content": "0"})
-            self._base = work if probe.status_code == 200 else posixpath.relpath(WORKDIR, "/content")
+            self._base = work if probe.status_code == 200 else posixpath.relpath(WORKDIR, REMOTE_ROOT)
         return self._base
 
     def _api_path(self, remote: str) -> str:
@@ -131,7 +132,8 @@ class Contents:
         if info.get("type") == "directory":
             raise ColabError(f"'{remote}' es una carpeta: comprimela en Colab (shutil.make_archive) y baja el .zip.")
         if int(info.get("size") or 0) > MAX_DOWNLOAD_BYTES:
-            raise ColabError("El archivo supera 1 GB: guardalo en Drive desde Colab y bajalo desde ahi.")
+            raise ColabError(f"El archivo supera {human_size(MAX_DOWNLOAD_BYTES)}: guardalo en Drive desde Colab y "
+                             "bajalo desde ahi.")
         resp = self._request("GET", api_path, params={"content": "1", "format": "base64", "type": "file"})
         if not resp.ok:
             raise ColabError(f"No se pudo bajar '{remote}' ({resp.status_code}).")
@@ -144,13 +146,3 @@ class Contents:
         resp = self._request("DELETE", self._api_path(remote))
         if resp.status_code not in (200, 204):
             raise ColabError(f"No se pudo borrar '{remote}' ({resp.status_code}).")
-
-
-def free_path(path: Path) -> Path:
-    """`path` o, si ya existe, `<nombre>_2.<ext>`, `<nombre>_3.<ext>`... (los productos nunca se sobrescriben)."""
-    if not path.exists():
-        return path
-    n = 2
-    while (candidate := path.with_name(f"{path.stem}_{n}{path.suffix}")).exists():
-        n += 1
-    return candidate

@@ -29,7 +29,7 @@ def shared(colab, monkeypatch):
 
 def test_tools_registradas_con_esquema():
     tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
-    assert EXPECTED_TOOLS <= set(tools)
+    assert set(tools) >= EXPECTED_TOOLS
     assert tools["colab_run_code"].inputSchema["required"] == ["code"]
 
 
