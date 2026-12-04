@@ -2,8 +2,8 @@
 # SCRIPT_ID: views_webui_colab
 # DESCRIPTION: Vista Colab de la WebUI: Python en la maquina gratuita de Google Colab del usuario. Barra de la maquina
 #   (CPU/GPU/TPU que la cuenta puede usar, conectar, detener, apagado automatico), editor Python, salidas como en Colab
-#   (texto, errores, graficos, tablas y mapas) de lo que ejecuta el usuario, el LLM o un workflow, y archivos de la
-#   maquina. La cuenta y los ajustes viven en Sistema > Configuracion (CONNECTION_CARD). Sin LLM.
+#   (texto, errores, graficos, tablas y mapas) de lo que ejecuta el usuario, el LLM o un workflow, archivos de la
+#   maquina y cuadernos .ipynb (guardar, abrir, abrir en Colab). La cuenta y los ajustes viven en Sistema > Configuracion (CONNECTION_CARD). Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.registry]
@@ -111,6 +111,10 @@ BODY = """
         <button class="btn sm" id="colab-interrupt" title="Detiene la ejecución en curso; las variables se conservan">■ Interrumpir</button>
         <button class="btn sm" id="colab-restart" title="Reinicia el kernel: se pierden todas las variables">↻ Reiniciar</button>
         <span class="sp"></span>
+        <label class="btn sm" title="Lleva al editor las celdas de código de un cuaderno de tu equipo">Abrir .ipynb
+          <input type="file" id="colab-nb-open" accept=".ipynb" hidden></label>
+        <button class="btn sm" id="colab-nb-save" title="Guarda las ejecuciones visibles como cuaderno en notebooks/ del workspace elegido">Guardar .ipynb</button>
+        <button class="btn sm" id="colab-nb-drive" title="Sube las ejecuciones visibles a tu Drive como cuaderno y lo abre en Colab">Abrir en Colab</button>
         <button class="btn sm" id="colab-clear-view" title="Oculta las salidas anteriores (no las borra)">Limpiar vista</button>
       </div>
       <textarea id="colab-code" class="cb-editor" spellcheck="false"
@@ -124,7 +128,8 @@ BODY = """
     <div class="sub" style="margin:4px 0 8px"><code>/content/atlasgeo</code></div>
     <div id="colab-files" class="cb-files"><div class="empty">Conecta una máquina.</div></div>
     <label>Subir desde tu equipo<input type="file" id="colab-upload"></label>
-    <label>Bajar a este workspace (outputs/colab)<select id="colab-ws"><option value="">Elige un workspace</option></select></label>
+    <label>Workspace (bajar a outputs/colab, cuadernos a notebooks)<select id="colab-ws"><option value="">Elige un workspace</option></select></label>
+    <label>Nombre del cuaderno<input id="colab-nb-name" placeholder="colab"></label>
   </div>
 </div>
 </div>

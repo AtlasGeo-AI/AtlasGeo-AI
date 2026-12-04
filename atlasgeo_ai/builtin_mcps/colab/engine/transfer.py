@@ -135,7 +135,7 @@ class Contents:
         resp = self._request("GET", api_path, params={"content": "1", "format": "base64", "type": "file"})
         if not resp.ok:
             raise ColabError(f"No se pudo bajar '{remote}' ({resp.status_code}).")
-        target = _free_path(Path(dest))
+        target = free_path(Path(dest))
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(base64.b64decode(resp.json().get("content") or ""))
         return {"remote": clean_remote(remote), "path": str(target), "size": target.stat().st_size}
@@ -146,7 +146,7 @@ class Contents:
             raise ColabError(f"No se pudo borrar '{remote}' ({resp.status_code}).")
 
 
-def _free_path(path: Path) -> Path:
+def free_path(path: Path) -> Path:
     """`path` o, si ya existe, `<nombre>_2.<ext>`, `<nombre>_3.<ext>`... (los productos nunca se sobrescriben)."""
     if not path.exists():
         return path

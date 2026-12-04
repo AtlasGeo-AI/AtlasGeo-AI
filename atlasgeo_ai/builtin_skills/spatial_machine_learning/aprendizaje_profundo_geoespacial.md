@@ -47,6 +47,8 @@ Aclara con el usuario: **la tarea exacta** (clasificar parches, segmentar, detec
 - **No** mezcles teselas del mismo lugar entre entrenamiento y prueba.
 - **No** presentes salidas de un modelo como verdad terreno; reporta su exactitud.
 - Si no hay GPU o datos, **dilo** y propón una alternativa.
+- En una **máquina remota efímera** (se apaga por inactividad o por límite de uso): guarda un punto de control (pesos, optimizador, época) cada pocas épocas y **bájalo** al workspace; al reanudar, cárgalo antes de seguir. Sin eso, un corte pierde todo el entrenamiento (criterio práctico).
+- **No** pidas GPU si el usuario no la permitió: entrena en CPU con un modelo y un lote más pequeños, o explica qué ganaría con GPU.
 
 ## Errores frecuentes
 - Fuga de datos entre entrenamiento y prueba por teselas solapadas.
@@ -64,7 +66,7 @@ Aclara con el usuario: **la tarea exacta** (clasificar parches, segmentar, detec
 Tarea, datos y anotaciones (cuántos, cómo), modelo y punto de partida, métricas por clase en datos no vistos, limitaciones (sensor, región, estación), recursos usados y ruta del modelo y de los resultados.
 
 ## Herramientas
-Entrenamiento e inferencia con bibliotecas de aprendizaje profundo en scripts validados (`validate_script`); para LiDAR, `train_lidar_model` y `classify_ml`; preparación de teselas con `raster-mosaico-recorte-remuestreo`; evalúa con `ml-espacial-clasificacion-exactitud`.
+Entrenamiento e inferencia con bibliotecas de aprendizaje profundo en scripts validados (`validate_script`) o en la máquina remota del usuario (`colab_run_code`, con `colab_upload`/`colab_download` para datos y puntos de control); para LiDAR, `train_lidar_model` y `classify_ml`; preparación de teselas con `raster-mosaico-recorte-remuestreo`; evalúa con `ml-espacial-clasificacion-exactitud`.
 
 ## Fuentes
 - [F1] Ma, L. et al. (2019). Deep learning in remote sensing applications: A meta-analysis and review. ISPRS Journal of Photogrammetry and Remote Sensing 152:166–177. https://doi.org/10.1016/j.isprsjprs.2019.04.015 — verificado: 2026-10-10 — tipo: paper

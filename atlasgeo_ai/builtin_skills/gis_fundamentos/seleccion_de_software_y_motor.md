@@ -46,12 +46,14 @@ repetir el proceso** (automatización) y **restricciones de licencia o de red**.
 | OpenDroneMap | Ortomosaicos, nubes y MDE automatizados en contenedores y servidores, sin costo de licencia | Modelos fotorrealistas de calidad cinematográfica | [F8] |
 | SpatiaLite / GeoPackage | Consultas SQL espaciales en proyectos locales de un solo archivo y pocos usuarios | Producción multiusuario o de alta concurrencia | [F9] |
 | PostGIS | Datos masivos centralizados, muchos editores a la vez, índices espaciales avanzados | Análisis rápidos de un solo uso sin necesidad de servidor | [F10] |
+| Google Colab | Python pesado sin gastar el equipo del usuario: estadística espacial, entrenar modelos (GPU en la cuenta gratuita si hay cupo), Earth Engine en Python; máquina efímera de la cuenta del usuario | Datos locales muy grandes (hay que subirlos), trabajos de más de unas horas o que no toleran que la máquina se apague | [F11] |
 
 **Reglas de decisión transversales**
 - Nubosidad persistente o necesidad de observar de noche: radar, no imágenes ópticas (`sar-sentinel1-preproceso-inundaciones`).
 - Muchas filas o edición concurrente: base espacial de servidor (`gis-postgis-bases-de-datos-espaciales`) (criterio práctico).
 - Volúmenes de tierra o estructuras bajo árboles: LiDAR o fotogrametría con control, no modelos de elevación globales.
 - Proceso repetible por lotes: motor con interfaz de scripts o línea de comandos (`gis-automatizacion-flujos`).
+- Cálculo pesado en Python sin herramienta nativa y equipo modesto: máquina remota (`colab_run_code`), con los datos leídos desde la nube cuando se pueda (criterio práctico).
 
 ## Reglas duras
 - **Nunca** impongas un programa: ofrece el principal y una alternativa.
@@ -88,3 +90,4 @@ Motor elegido y razón, alternativa, requisitos (licencia, instalación), si hay
 - [F8] OpenDroneMap (vigente). Documentación del proyecto. https://docs.opendronemap.org/ — verificado: 2026-10-10 — tipo: doc-oficial
 - [F9] SpatiaLite (vigente). Documentación: SQL espacial sobre SQLite. https://www.gaia-gis.it/fossil/libspatialite/index — verificado: 2026-10-10 — tipo: doc-oficial
 - [F10] PostGIS (vigente). Documentación: tipos, índices y rendimiento. https://postgis.net/docs/ — verificado: 2026-10-10 — tipo: doc-oficial
+- [F11] Google (vigente). Colaboratory: preguntas frecuentes (recursos, límites de uso y duración de las máquinas). https://research.google.com/colaboratory/faq.html — verificado: 2026-12-03 — tipo: doc-oficial

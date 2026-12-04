@@ -375,3 +375,58 @@ def test_widget_sin_estado_queda_como_antes(monkeypatch):
 def test_preparacion_del_kernel_incluye_widgets():
     assert bootstrap.WIDGETS_SETUP in bootstrap.KERNEL_SETUP
     compile(bootstrap.KERNEL_SETUP, "kernel_setup", "exec")
+
+
+# ---------------------------------------------------------------- cuadernos (F5)
+
+def test_cuaderno_con_las_ejecuciones_y_sus_salidas(colab, tmp_path):
+    from atlasgeo_ai.builtin_mcps.colab.engine import notebook
+
+    first = colab.run("print('a')")
+    second = colab.run("x = 1")
+    out = notebook.save([first["id"], second["id"]], tmp_path / "nb" / "analisis")
+    assert out["path"].endswith("analisis.ipynb") and out["cells"] == 2
+    again = notebook.save([first["id"]], tmp_path / "nb" / "analisis.ipynb")
+    assert again["path"].endswith("analisis_2.ipynb")                       # nunca sobrescribe
+    nb = json.loads(Path(out["path"]).read_text(encoding="utf-8"))
+    assert ["".join(o["text"]) for o in nb["cells"][0]["outputs"]] == ["hola\n", "mundo\n"]   # salidas originales
+    assert notebook.code_cells(Path(out["path"])) == ["print('a')", "x = 1"]
+
+
+def test_cuaderno_sin_ejecuciones_o_con_id_ajeno(colab, tmp_path):
+    from atlasgeo_ai.builtin_mcps.colab.engine import notebook
+
+    with pytest.raises(ColabError):
+        notebook.save([], tmp_path / "a.ipynb")
+    with pytest.raises(ColabError):
+        notebook.save(["../x"], tmp_path / "a.ipynb")
+    bad = tmp_path / "x.ipynb"
+    bad.write_text("no es json", encoding="utf-8")
+    with pytest.raises(ColabError):
+        notebook.code_cells(bad)
+
+
+def test_abrir_en_colab_sube_a_drive_y_da_el_enlace(colab, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.colab.engine import notebook
+
+    sent = {}
+
+    class _Drive:
+        def post(self, url, data, timeout, headers):
+            sent.update(url=url, body=data.decode("utf-8"), headers=headers)
+            return _Resp(200, {"id": "f123", "name": "x.ipynb"})
+
+    monkeypatch.setattr(auth, "authorized_session", lambda: _Drive())
+    rec = colab.run("print('a')")
+    out = notebook.open_in_colab([rec["id"]], "mi analisis")
+    assert out["url"] == "https://colab.research.google.com/drive/f123"
+    assert notebook.COLAB_MIME in sent["body"] and "multipart/related" in sent["headers"]["Content-Type"]
+
+
+def test_paso_de_workflow_lee_el_codigo_de_un_py(tmp_path):
+    from atlasgeo_ai.tools import recipes
+
+    script = tmp_path / "analisis.py"
+    script.write_text("print('hola')", encoding="utf-8")
+    args = recipes.inline_code_file("colab_run_code", {recipes.CODE_FILE_KEY: str(script)})
+    assert args == {"code": "print('hola')"}

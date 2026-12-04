@@ -99,3 +99,11 @@ def test_vista_y_tarjeta_de_configuracion_registradas():
 
     assert 'id="colab-root"' in registry.render("colab", {})
     assert 'id="colab-config-card"' in registry.render("config", {})
+
+
+def test_guardar_cuaderno_en_el_workspace(shared, tmp_path):
+    _, body = _body(asyncio.run(r.api_colab_run({"code": "print(1)"})))
+    _wait(body["id"])
+    code, out = _body(asyncio.run(r.api_colab_notebook_save({"ids": [body["id"]], "name": "../fuera", "workspace": "ws"})))
+    assert code == 200 and out["path"] == str(tmp_path / "ws" / "notebooks" / "fuera.ipynb")
+    assert asyncio.run(r.api_colab_notebook_save({"ids": [body["id"]], "workspace": "otro"})).status_code == 400

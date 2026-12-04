@@ -193,6 +193,39 @@
       refreshCells();
     });
     q('#colab-files-refresh').addEventListener('click', loadFiles);
+
+    /* Cuadernos: las ejecuciones visibles, en el orden en que se ven, son las celdas. */
+    const visibleIds = () => [...cells.querySelectorAll('[data-exec]')]
+      .filter(el => !el.classList.contains('running') && !el.classList.contains('failed')).map(el => el.dataset.exec);
+    const nbName = () => q('#colab-nb-name').value.trim() || 'colab';
+    q('#colab-nb-save').addEventListener('click', async () => {
+      const ws = q('#colab-ws').value, ids = visibleIds();
+      if (!ws) { h.toast('Elige el workspace donde guardarlo', true); return; }
+      if (!ids.length) { h.toast('No hay ejecuciones terminadas para guardar', true); return; }
+      const r = await act('/api/colab/notebook/save', { ids, name: nbName(), workspace: ws });
+      if (r) h.toast('Cuaderno guardado: ' + r.path);
+    });
+    q('#colab-nb-drive').addEventListener('click', async () => {
+      const ids = visibleIds();
+      if (!ids.length) { h.toast('No hay ejecuciones terminadas para llevar a Colab', true); return; }
+      const win = window.open('', '_blank');               // se abre ya: tras la espera el navegador la bloquearia
+      if (win) win.opener = null;
+      const r = await act('/api/colab/notebook/drive', { ids, name: nbName() }, 'Cuaderno subido a tu Drive');
+      if (r && win) win.location.href = r.url;
+      else if (win) win.close();
+    });
+    q('#colab-nb-open').addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await fetch('/api/colab/notebook/open', { method: 'POST', body: fd });
+      const d = await r.json().catch(() => ({}));
+      e.target.value = '';
+      if (!r.ok) { h.toast(d.error || 'No se pudo leer el cuaderno', true); return; }
+      editor.value = (d.cells || []).join('\n\n# %%\n');
+      h.toast(`${(d.cells || []).length} celdas en el editor`);
+    });
     q('#colab-upload').addEventListener('change', async e => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;

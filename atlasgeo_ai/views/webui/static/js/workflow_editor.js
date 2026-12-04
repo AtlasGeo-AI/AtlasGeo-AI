@@ -90,7 +90,7 @@
   const CRS_MODES = [['workspace', 'Del workspace (UTM)'], ['input', 'Del archivo de entrada'],
     ['previous', 'Del resultado anterior'], ['manual', 'Manual (EPSG o zona UTM)']];
   const ICONS = { qgis: 'map', arcgispro: 'public', envi: 'satellite_alt', metashape: 'photo_camera', odm: 'flight',
-    gee: 'cloud', remote_sensing: 'travel_explore', lidar: 'scatter_plot', postgis: 'database', rustgis: 'layers',
+    gee: 'cloud', colab: 'data_object', remote_sensing: 'travel_explore', lidar: 'scatter_plot', postgis: 'database', rustgis: 'layers',
     __local__: 'hub' };
   const srvLabel = srv => (srv === '__local__' ? 'AtlasGeo' : srv);
   const iconOf = srv => ICONS[srv] || 'extension';
