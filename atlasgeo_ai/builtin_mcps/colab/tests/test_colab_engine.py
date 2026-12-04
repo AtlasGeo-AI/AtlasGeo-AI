@@ -220,9 +220,10 @@ def test_conectar_crea_una_maquina_y_prepara_el_kernel_una_vez(colab, fake_runti
     st = colab.connect("CPU")
     assert st["connected"] and st["accelerator"] == "CPU" and fake_runtimes.created == ["CPU"]
     kernel = FakeKernel.instances[-1]
-    assert kernel.executed == [bootstrap.KERNEL_SETUP]
+    setup = [bootstrap.KERNEL_SETUP]
+    assert kernel.executed == setup
     colab.connect("CPU")                                     # reutiliza: ni otra maquina ni otro bootstrap
-    assert fake_runtimes.created == ["CPU"] and kernel.executed == [bootstrap.KERNEL_SETUP]
+    assert fake_runtimes.created == ["CPU"] and kernel.executed == setup
     state = json.loads(settings.state_path().read_text(encoding="utf-8"))
     assert state["kernel_id"] == "k1" and state["bootstrapped_kernel"] == "k1"
 
@@ -407,15 +408,15 @@ def test_preparacion_del_kernel_incluye_widgets():
 def test_cuaderno_con_las_ejecuciones_y_sus_salidas(colab, tmp_path):
     from atlasgeo_ai.builtin_mcps.colab.engine import notebook
 
+    import nbformat
+
     first = colab.run("print('a')")
     second = colab.run("x = 1")
-    out = notebook.save([first["id"], second["id"]], tmp_path / "nb" / "analisis")
-    assert out["path"].endswith("analisis.ipynb") and out["cells"] == 2
-    again = notebook.save([first["id"]], tmp_path / "nb" / "analisis.ipynb")
-    assert again["path"].endswith("analisis_2.ipynb")                       # nunca sobrescribe
-    nb = json.loads(Path(out["path"]).read_text(encoding="utf-8"))
+    path = tmp_path / "analisis.ipynb"
+    nbformat.write(notebook.build([first["id"], second["id"]]), str(path))
+    nb = json.loads(path.read_text(encoding="utf-8"))
     assert ["".join(o["text"]) for o in nb["cells"][0]["outputs"]] == ["hola\n", "mundo\n"]   # salidas originales
-    assert notebook.code_cells(Path(out["path"])) == ["print('a')", "x = 1"]
+    assert notebook.code_cells(path) == ["print('a')", "x = 1"]
 
 
 def test_cuaderno_acepta_salidas_con_campos_del_kernel(colab, tmp_path):
@@ -426,8 +427,7 @@ def test_cuaderno_acepta_salidas_con_campos_del_kernel(colab, tmp_path):
            {"output_type": "execute_result", "data": {"text/plain": "1"}, "metadata": {}, "transient": {}},
            {"output_type": "clear_output", "wait": False}]
     (ses.execution_folder(rec["id"]) / ses.RAW_FILE).write_text(json.dumps({"outputs": raw}), encoding="utf-8")
-    nb = json.loads(Path(notebook.save([rec["id"]], tmp_path / "k.ipynb")["path"]).read_text(encoding="utf-8"))
-    outs = nb["cells"][0]["outputs"]
+    outs = notebook.build([rec["id"]]).cells[0].outputs
     assert [o["output_type"] for o in outs] == ["display_data", "execute_result"]
     assert all("transient" not in o for o in outs) and outs[1]["execution_count"] == 1
 
@@ -436,30 +436,42 @@ def test_cuaderno_sin_ejecuciones_o_con_id_ajeno(colab, tmp_path):
     from atlasgeo_ai.builtin_mcps.colab.engine import notebook
 
     with pytest.raises(ColabError):
-        notebook.save([], tmp_path / "a.ipynb")
+        notebook.build([])
     with pytest.raises(ColabError):
-        notebook.save(["../x"], tmp_path / "a.ipynb")
+        notebook.build(["../x"])
     bad = tmp_path / "x.ipynb"
     bad.write_text("no es json", encoding="utf-8")
     with pytest.raises(ColabError):
         notebook.code_cells(bad)
 
 
-def test_abrir_en_colab_sube_a_drive_y_da_el_enlace(colab, monkeypatch):
-    from atlasgeo_ai.builtin_mcps.colab.engine import notebook
+def test_guardar_cuaderno_en_drive_y_actualizarlo(colab, monkeypatch):
+    from atlasgeo_ai.builtin_mcps.colab.engine import drive, notebook
 
-    sent = {}
+    sent, stored = [], []
 
     class _Drive:
-        def post(self, url, data, timeout, headers):
-            sent.update(url=url, body=data.decode("utf-8"), headers=headers)
-            return _Resp(200, {"id": "f123", "name": "x.ipynb"})
+        def _send(self, method, url, data, headers):
+            sent.append({"method": method, "url": url, "body": data.decode("utf-8"), "headers": headers})
+            stored[:] = [{"id": "f123", "name": "mi analisis.ipynb", "mimeType": notebook.COLAB_MIME}]
+            return _Resp(200, {"id": "f123", "name": "mi analisis.ipynb"})
+
+        def post(self, url, params, data, timeout, headers):
+            return self._send("POST", url, data, headers)
+
+        def patch(self, url, params, data, timeout, headers):
+            return self._send("PATCH", url, data, headers)
 
     monkeypatch.setattr(auth, "authorized_session", lambda: _Drive())
+    monkeypatch.setattr(drive, "folder_id", lambda http: "carpeta")
+    monkeypatch.setattr(drive, "children", lambda http, parent: list(stored))
     rec = colab.run("print('a')")
-    out = notebook.open_in_colab([rec["id"]], "mi analisis")
-    assert out["url"] == "https://colab.research.google.com/drive/f123"
-    assert notebook.COLAB_MIME in sent["body"] and "multipart/related" in sent["headers"]["Content-Type"]
+    out = notebook.save_to_drive([rec["id"]], "mi analisis")
+    assert out["url"] == "https://colab.research.google.com/drive/f123" and not out["updated"]
+    assert out["drive_path"] == "AtlasGeo-AI/colab/mi analisis.ipynb"
+    assert '"parents": ["carpeta"]' in sent[0]["body"] and notebook.COLAB_MIME in sent[0]["body"]
+    again = notebook.save_to_drive([rec["id"]], "mi analisis.ipynb")              # mismo nombre: nueva version
+    assert again["updated"] and sent[1]["method"] == "PATCH" and sent[1]["url"].endswith("/f123")
 
 
 def test_paso_de_workflow_lee_el_codigo_de_un_py(tmp_path):
@@ -511,7 +523,6 @@ def test_workspace_y_destinos_comunes(tmp_path):
         settings.workspace_root(roots, "otro")
     root = settings.workspace_root(roots, "ws")
     assert settings.download_dest(root, "sub/a.tif") == tmp_path / "outputs" / "colab" / "a.tif"
-    assert settings.notebook_dest(root, "") == tmp_path / "notebooks" / settings.DEFAULT_NOTEBOOK_NAME
 
 
 def test_nombre_libre_comun(tmp_path):

@@ -1154,9 +1154,11 @@ function loadModule(src, global) {                    // modulo autonomo de stat
 /* Colab: modulo propio (static/js/colab.js); sirve a la pestaña y a su tarjeta de Configuración. */
 async function initColab() {
   const v = $('#view');
-  const helpers = { api, post: postJson, toast, esc };
+  const helpers = { api, post: postJson, toast, esc, modal: openModal, closeModal, load: loadModule };
   try {
     await loadModule('/static/js/code_editor.js', 'AtlasCode').catch(() => null);   // sin colores el textarea sigue
+    await loadModule('/static/js/markdown.js', 'AtlasMarkdown').catch(() => null);  // sin el, el texto se ve sin formato
+    await loadModule('/static/js/colab_geo.js', 'AtlasColabGeo');
     await loadModule('/static/js/colab.js', 'AtlasColab');
   } catch (e) { toast(e.message, true); return; }
   const root = v.querySelector('#colab-root');
@@ -1394,6 +1396,7 @@ const AT_PROGRAMS = {
   arcgispro: { mono: 'AP', where: 'Catálogo › AtlasGeo-AI.pyt' },
   metashape: { mono: 'MS', where: 'Menú AtlasGeo-AI › Tools' },
   rustgis: { mono: 'RG', where: 'Plugins › AtlasGeo-AI' },
+  colab: { mono: 'CO', where: 'Pestaña Colab › Herramienta' },
 };
 // Tipo de parametro en palabras del usuario (las capas y archivos los marca el servidor con `data`).
 const AT_KIND_LABELS = { field: 'campo', Field: 'campo', numericField: 'campo numerico', number: 'numero', Number: 'numero',
@@ -1414,6 +1417,7 @@ async function initAtlasTools() {
   const root = $('#view');
   const grid = root.querySelector('#at-grid'), qbox = root.querySelector('#at-q');
   let data = null, sources = null;
+  const programLabel = server => (data.servers || {})[server] || (data.listed_only || {})[server] || server;
 
   /* ---- lista: una tarjeta por programa, una fila por tool ---- */
   const matches = (t, needle) => !needle || [t.display_name, t.name, t.tool_id, t.group, t.description,
@@ -1421,7 +1425,7 @@ async function initAtlasTools() {
   const paint = () => {
     if (!data) return;
     const needle = (qbox.value || '').trim().toLowerCase();
-    grid.innerHTML = Object.entries(data.servers || {}).map(([server, label]) => {
+    grid.innerHTML = Object.entries({ ...(data.servers || {}), ...(data.listed_only || {}) }).map(([server, label]) => {
       const prog = AT_PROGRAMS[server] || { mono: label.slice(0, 2).toUpperCase(), where: '' };
       const all = (data.tools || []).filter(t => t.server === server);
       const tools = all.filter(t => matches(t, needle))
@@ -1459,7 +1463,7 @@ async function initAtlasTools() {
       `<td>${p.optional ? '<span class="at-opt">opcional</span>' : '<span class="at-req">obligatorio</span>'}</td>` +
       `<td>${esc(p.description || '')}</td></tr>`).join('');
     openModal(`<div class="at-modal"><h3>${esc(t.display_name || t.name)}</h3>` +
-      `<div class="at-meta"><span>${esc((data.servers || {})[server] || server)}</span>` +
+      `<div class="at-meta"><span>${esc(programLabel(server))}</span>` +
       (t.group ? `<span>Grupo: ${esc(t.group)}</span>` : '') + `<span>${esc(t.tool_id)}</span></div>` +
       (t.description ? `<p class="at-desc">${esc(t.description)}</p>` : '') +
       '<h4>Parametros</h4>' + (params
@@ -1478,7 +1482,7 @@ async function initAtlasTools() {
     const t = findTool(server, toolId);
     if (!t) return;
     openModal(`<div class="at-modal"><h3>Quitar «${esc(t.display_name || t.name)}»</h3>` +
-      `<p class="at-desc">Deja de aparecer en la caja AtlasGeo-AI de ${esc((data.servers || {})[server] || server)} y Atlas ` +
+      `<p class="at-desc">Deja de aparecer en la caja AtlasGeo-AI de ${esc(programLabel(server))} y Atlas ` +
       'ya no la usara. Su codigo se conserva en <code>_versions/</code> por si lo necesitas.</p>' +
       '<div class="at-foot"><button class="ghost sm" id="at-rm-no">Cancelar</button>' +
       `<button class="danger sm" id="at-rm-yes">${atIcon('delete')} Quitar tool</button></div></div>`);
@@ -2550,13 +2554,14 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
   api('/api/gee/scripts-repo').then(d => { repoNote(d.repo); if (d.repo) loadRepo(); }).catch(() => {});
   q('#gee-repo-refresh').addEventListener('click', loadRepo);
   // Run del editor: el codigo corre sobre el area activa del workspace del visor, con los PARAMS de su cabecera.
-  // Vista previa: cada resultado de EXPORT aparece en el mapa (temporal). Exportar: lo descarga a outputs/gee.
+  // Vista previa: cada resultado de EXPORT aparece en el mapa (temporal). Descargar: a outputs/gee. Exportar: a Drive.
   const runOut = q('#gee-run-out');
+  const RUN_BUSY = { preview: 'Ejecutando…', export: 'Descargando…', drive: 'Exportando a Drive…' };
   const runEditor = async (mode, btn) => {
     syncBuf();
     if (!wsNow()) { toast('Elige el workspace en el visor del mapa (⚙)', true); return; }
     const label = btn.textContent;
-    btn.disabled = true; btn.textContent = mode === 'preview' ? 'Ejecutando…' : 'Exportando…';
+    btn.disabled = true; btn.textContent = RUN_BUSY[mode];
     showXTab('console'); runOut.textContent = 'Corriendo en Google…';
     const { ok, d } = await post('/api/gee/run', { workspace: wsNow(), code: editor.value, lang: codeTab, mode,
                                                    name: q('#gee-script-name').value.trim() });
@@ -2569,11 +2574,13 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
     if (!ok) lines.push('✗ ' + (d.error || 'No se pudo ejecutar'));
     runOut.textContent = lines.filter(Boolean).join('\n');
     if (ok && mode === 'preview') { syncPreviews(); toast('Vista previa en el mapa'); }
-    if (ok && mode === 'export') { toast('Exportado'); loadExports(false); }
+    if (ok && mode === 'export') { toast('Descargado'); loadExports(false); }
+    if (ok && mode === 'drive') { toast('Exportando a tu Drive: sigue su estado en Exportaciones'); loadExports(false); }
     if (!ok) toast('✗ ' + (d.error || 'No se pudo ejecutar'), true);
   };
   q('#gee-run').addEventListener('click', e => runEditor('preview', e.currentTarget));
   q('#gee-run-export').addEventListener('click', e => runEditor('export', e.currentTarget));
+  q('#gee-run-drive').addEventListener('click', e => runEditor('drive', e.currentTarget));
 
   // Guardar (como Save del Code Editor): crea el script en repo/carpeta/nombre o lo reemplaza si ya existe.
   const saveScript = async () => {

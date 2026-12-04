@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.builtin_mcps.colab.engine import auth, outputs, runtimes, session, settings
+from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, outputs, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 from atlasgeo_ai.gateway.pathguard import within_workspace, workspace_roots
@@ -68,14 +68,18 @@ async def colab_connect(accelerator: str = runtimes.CPU) -> dict[str, Any]:
     return await _call(session.shared().connect, accelerator, source="llm")
 
 
-def _run(code: str, timeout_s: int) -> dict[str, Any]:
-    record = session.shared().run(code, source="llm", idle_timeout=timeout_s or None)
+def _for_llm(record: dict[str, Any]) -> dict[str, Any]:
+    """Lo que el LLM necesita de una ejecucion: id, estado, texto y rutas de las figuras."""
     folder = settings.executions_dir() / record["id"]
     out = {"execution_id": record["id"], "status": record["status"], **outputs.llm_summary(record["outputs"], folder)}
     for key in ("notice", "message"):
         if record.get(key):
             out[key] = record[key]
     return out
+
+
+def _run(code: str, timeout_s: int) -> dict[str, Any]:
+    return _for_llm(session.shared().run(code, source="llm", idle_timeout=timeout_s or None))
 
 
 @mcp.tool()
@@ -128,6 +132,117 @@ async def colab_download(remote: str, workspace: str = "") -> dict[str, Any]:
 
 
 @mcp.tool()
+async def colab_drive_list() -> dict[str, Any]:
+    """Archivos guardados en la carpeta de Drive de AtlasGeo (Mi unidad/AtlasGeo-AI/colab): sobreviven al apagado
+    de la maquina. Solo se ven los que guardo AtlasGeo (no los que se crearon desde Colab web)."""
+    return await _call(drive.list_saved)
+
+
+@mcp.tool()
+async def colab_drive_save(paths: list[str] | None = None) -> dict[str, Any]:
+    """Guarda en la carpeta de Drive archivos o carpetas de la maquina (`paths` relativas a /content/atlasgeo; sin
+    `paths`, toda la carpeta). Pasa directo de la maquina a Drive. Un archivo igual no se vuelve a subir; uno que
+    cambio queda como nueva version. Usala para conservar productos antes de apagar la maquina."""
+    return await _call(drive.save, session.shared(), paths)
+
+
+@mcp.tool()
+async def colab_drive_load(paths: list[str]) -> dict[str, Any]:
+    """Trae de la carpeta de Drive a la maquina encendida los archivos o carpetas indicados (rutas de
+    `colab_drive_list`), a la misma ruta en /content/atlasgeo (nunca sobrescribe: agrega _2, _3...)."""
+    return await _call(drive.load, session.shared(), paths)
+
+
+def _drive_download(path: str, workspace: str) -> dict[str, Any]:
+    return drive.download(path, settings.workspace_root(workspace_roots(), workspace))
+
+
+@mcp.tool()
+async def colab_drive_download(path: str, workspace: str = "") -> dict[str, Any]:
+    """Baja un archivo de la carpeta de Drive (ruta de `colab_drive_list`) a `<workspace>/outputs/colab/`, sin
+    encender la maquina (nunca sobrescribe)."""
+    return await _call(_drive_download, path, workspace)
+
+
+@mcp.tool()
+async def colab_send_layer(source: str, name: str = "", table: str = "", path: str = "", where: str = "",
+                           schema: str = "public", workspace: str = "", variable: str = "", sheet: str = "",
+                           x: str = "", y: str = "", crs: str = "") -> dict[str, Any]:
+    """Abre una capa o una tabla en el kernel de Colab como variable (GeoDataFrame, raster de rasterio o DataFrame de
+    pandas), como celda visible del cuaderno y con su linaje. `source`: spatial_db (SpatiaLite/GeoPackage registrado:
+    `name` y `table`), postgis (conexion PostGIS o Supabase registrada: `name`, `table`, `schema`) o file (`path` de
+    un workspace o de la biblioteca global: capa, CSV, Excel o Parquet). Una tabla sin geometria llega como DataFrame.
+    De una base solo viaja el subconjunto `where` (filtra SIEMPRE lo que no necesitas). Con `workspace` la capa llega
+    reproyectada a su UTM. Excel: `sheet` (nombre o numero, por defecto la primera). Tabla con coordenadas: `x`, `y`
+    (nombres de columna) y `crs` en que estan (p. ej. EPSG:4326) la vuelven GeoDataFrame. `variable`: nombre en el
+    kernel (por defecto, el de la tabla o archivo)."""
+    return await _call(lambda: _for_llm(geo.send_layer(
+        session.shared(), source, name=name, table=table, path=path, where=where, schema=schema,
+        workspace=workspace, variable=variable, sheet=sheet, x=x, y=y, crs=crs, caller="llm")))
+
+
+@mcp.tool()
+async def colab_layers() -> dict[str, Any]:
+    """Capas del kernel de Colab (GeoDataFrame y rasters abiertos, con su CRS) y archivos espaciales de la carpeta de
+    trabajo."""
+    return await _call(geo.spatial_items, session.shared())
+
+
+def _get_layer(workspace: str, variable: str, path: str) -> dict[str, Any]:
+    root = settings.workspace_root(workspace_roots(), workspace)
+    return geo.fetch(session.shared(), root, remote=path, variable=variable)
+
+
+@mcp.tool()
+async def colab_get_layer(workspace: str, variable: str = "", path: str = "") -> dict[str, Any]:
+    """Baja a `<workspace>/outputs/colab/` una capa del kernel (`variable`, se guarda como GeoPackage) o un archivo
+    espacial de la carpeta de trabajo (`path`; un shapefile baja con sus compañeros). Para verla en el SIG, pasa la
+    ruta devuelta a load_layer_from_path (QGIS) o load_layers_in_arcgis (ArcGIS Pro)."""
+    return await _call(_get_layer, workspace, variable, path)
+
+
+def _report(cells: list[dict[str, Any]], workspace: str, title: str, include_code: bool) -> dict[str, Any]:
+    return report.save(cells, settings.workspace_root(workspace_roots(), workspace), title, include_code=include_code)
+
+
+@mcp.tool()
+async def colab_report(cells: list[dict[str, Any]], workspace: str, title: str = report.DEFAULT_TITLE,
+                       include_code: bool = True) -> dict[str, Any]:
+    """Informe HTML autonomo en `<workspace>/outputs/colab/informes/`: `cells` en orden, cada una {"markdown": texto}
+    (introduccion, metodo, conclusiones) o {"exec": execution_id} (codigo y resultados: texto, tablas, graficos,
+    mapas). Agrega el linaje de los datos (capas enviadas con colab_send_layer, scripts usados)."""
+    return await _call(_report, cells, workspace, title, include_code)
+
+
+@mcp.tool()
+async def colab_save_script(execution_ids: list[str], script_id: str, description: str) -> dict[str, Any]:
+    """Guarda como tool reutilizable de Colab (~/.atlasgeo/tools/colab/) el codigo de ejecuciones que funcionaron (en
+    orden); el cerebro guarda su referencia. Requiere un diccionario literal PARAMS = {...} con todo lo que cambia entre
+    corridas (rutas, fechas, umbrales): sin rutas ni valores escritos en el codigo. Solo lo que procesa datos y se va a
+    repetir, y solo si el usuario lo pide."""
+    return await _call(scripts.save, [{"exec": i} for i in execution_ids], script_id, description)
+
+
+@mcp.tool()
+async def colab_scripts() -> dict[str, Any]:
+    """Tools reutilizables de Colab guardadas (id, que hace y sus PARAMS con el valor guardado)."""
+    return await _call(lambda: {"scripts": scripts.list_saved()})
+
+
+@mcp.tool()
+async def colab_remove_script(script_id: str) -> dict[str, Any]:
+    """Quita una tool de Colab: su codigo se archiva, su ficha se borra y su referencia sale del cerebro. Solo si el
+    usuario lo pide."""
+    return await _call(scripts.remove, script_id)
+
+
+@mcp.tool()
+async def colab_run_script(script_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Ejecuta una tool de Colab guardada reemplazando solo los valores de PARAMS indicados en `params`."""
+    return await _call(lambda: _for_llm(scripts.run(session.shared(), script_id, params, caller="llm")))
+
+
+@mcp.tool()
 async def colab_interrupt() -> dict[str, Any]:
     """Interrumpe la ejecucion en curso en Colab (KeyboardInterrupt); las variables se conservan."""
     return await _call(session.shared().interrupt)
@@ -143,7 +258,8 @@ async def colab_restart() -> dict[str, Any]:
 @mcp.tool()
 async def colab_stop() -> dict[str, Any]:
     """Apaga y borra la maquina de Colab (deja de consumir la cuota del usuario; se pierden variables y archivos de la
-    maquina que no se bajaron). Usala al terminar una tarea larga si el usuario no la sigue usando."""
+    maquina que no se bajaron ni se guardaron en Drive, salvo que el usuario active el guardado en Drive al apagar).
+    Usala al terminar una tarea larga si el usuario no la sigue usando."""
     return await _call(session.shared().stop)
 
 

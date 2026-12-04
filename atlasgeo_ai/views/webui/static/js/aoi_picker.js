@@ -30,20 +30,28 @@
       document.head.appendChild(s);
     });
   }
-  let _deps = null;
-  function deps() {
-    if (!_deps) {
-      _deps = (async () => {
+  let _leaflet = null, _draw = null;
+  function leaflet() {
+    if (!_leaflet) {
+      _leaflet = (async () => {
         if (!window.L) { await loadCss(BASE + 'leaflet.css'); await loadJs(BASE + 'leaflet.js'); }
-        if (!(window.L && L.Control && L.Control.Draw)) { await loadCss(BASE + 'leaflet.draw.css'); await loadJs(BASE + 'leaflet.draw.js'); }
-      })().catch(e => { _deps = null; throw e; });
+      })().catch(e => { _leaflet = null; throw e; });
     }
-    return _deps;
+    return _leaflet;
+  }
+  function deps() {
+    if (!_draw) {
+      _draw = (async () => {
+        await leaflet();
+        if (!(L.Control && L.Control.Draw)) { await loadCss(BASE + 'leaflet.draw.css'); await loadJs(BASE + 'leaflet.draw.js'); }
+      })().catch(e => { _draw = null; throw e; });
+    }
+    return _draw;
   }
 
-  async function create(el, opts) {
-    opts = opts || {};
-    await deps();
+  /* Mapa con el callejero de fondo (sin herramientas de dibujo): lo usan create() y otras vistas (Colab). */
+  async function baseMap(el) {
+    await leaflet();
     const map = L.map(el, { center: [-10, -75], zoom: 5 });
     // La WebUI envía `Referrer-Policy: no-referrer`; OpenStreetMap exige un Referer en su política de uso y
     // responde «Access blocked 403» sin él. Las teselas piden SOLO el origen (http://127.0.0.1:puerto/), nada de rutas.
@@ -61,6 +69,13 @@
         maxZoom: 19, referrerPolicy: REF, attribution: 'Tiles © Esri',
       }).addTo(map);
     });
+    return map;
+  }
+
+  async function create(el, opts) {
+    opts = opts || {};
+    await deps();
+    const map = await baseMap(el);
     const drawn = new L.FeatureGroup().addTo(map);
     const ref = new L.FeatureGroup().addTo(map);
     const overlay = new L.FeatureGroup().addTo(map);      // assets de GEE: no los tocan clear() ni el dibujo
@@ -134,5 +149,5 @@
     return api;
   }
 
-  window.AtlasAoi = { create };
+  window.AtlasAoi = { create, baseMap };
 })();

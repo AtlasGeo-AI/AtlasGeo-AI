@@ -111,12 +111,13 @@ def test_vista_y_tarjeta_de_configuracion_registradas():
     assert 'id="colab-config-card"' in registry.render("config", {})
 
 
-def test_guardar_cuaderno_en_el_workspace(shared, tmp_path):
+def test_guardar_cuaderno_va_a_drive(shared, monkeypatch):
+    monkeypatch.setattr(r.notebook, "save_to_drive", lambda cells, name: {"cells": cells, "name": name})
     _, body = _body(asyncio.run(r.api_colab_run({"code": "print(1)"})))
     _wait(body["id"])
-    code, out = _body(asyncio.run(r.api_colab_notebook_save({"ids": [body["id"]], "name": "../fuera", "workspace": "ws"})))
-    assert code == 200 and out["path"] == str(tmp_path / "ws" / "notebooks" / "fuera.ipynb")
-    assert asyncio.run(r.api_colab_notebook_save({"ids": [body["id"]], "workspace": "otro"})).status_code == 400
+    cells = [{"markdown": "# Informe"}, {"exec": body["id"]}, {"exec": ""}, "basura"]
+    code, out = _body(asyncio.run(r.api_colab_notebook_save({"cells": cells, "name": "informe"})))
+    assert code == 200 and out == {"cells": [{"markdown": "# Informe"}, {"exec": body["id"]}], "name": "informe"}
 
 
 def test_cerrar_la_webui_apaga_la_maquina(shared, fake_runtimes):
@@ -146,3 +147,47 @@ def test_cerrar_la_webui_con_la_maquina_ya_apagada(shared, fake_runtimes):
     borradas = list(fake_runtimes.deleted)
     r._shutdown()                                         # no vuelve a pedir el borrado ni falla
     assert fake_runtimes.deleted == borradas and not shared.status()["connected"]
+
+
+def test_abrir_en_el_sig_baja_al_workspace_y_pide_al_gateway(shared, monkeypatch):
+    pedidos = []
+
+    async def daemon(program, path):
+        pedidos.append((program, path))
+        return {"program": "QGIS", "path": path}
+
+    monkeypatch.setattr(r.geo, "fetch", lambda colab, root, remote, variable: {"path": str(root / "pozos.gpkg")})
+    monkeypatch.setattr(r.gis_open, "ask_daemon", daemon)
+    code, body = _body(asyncio.run(r.api_colab_layer_open_gis({"variable": "pozos", "workspace": "ws", "program": "qgis"})))
+    assert code == 200 and body["program"] == "QGIS" and pedidos[0][0] == "qgis" and pedidos[0][1].endswith("pozos.gpkg")
+    code, body = _body(asyncio.run(r.api_colab_layer_open_gis({"variable": "pozos", "workspace": "otro", "program": "qgis"})))
+    assert code == 400 and "workspace" in body["error"].lower()
+
+
+def test_tablas_de_postgis_de_todos_los_esquemas_por_defecto(monkeypatch):
+    pedidos = []
+    monkeypatch.setattr(r.geo, "db_tables", lambda source, name, schema: pedidos.append(schema) or [])
+    asyncio.run(r.api_colab_layer_tables(source="postgis", name="supa"))
+    assert pedidos == [""]                                   # "" = todos los esquemas del usuario, no solo public
+
+
+def test_ejecutar_herramienta_invalida_responde_el_motivo(shared):
+    code, body = _body(asyncio.run(r.api_colab_scripts_run({"script_id": "no_existe", "params": {}})))
+    assert code == 400 and "no_existe" in body["error"]
+
+
+def test_tarjeta_y_botones_de_lo_espacial():
+    from atlasgeo_ai.views.webui import registry, views  # noqa: F401  (registra las vistas)
+
+    page = registry.render("colab", {})
+    assert all(f'id="{i}"' in page for i in ("colab-layer-send", "colab-layers", "colab-report", "colab-tool"))
+    assert 'id="colab-geo-checks"' in registry.render("config", {})
+
+
+def test_panel_con_pestanas_y_barra_plegable_del_cuaderno():
+    from atlasgeo_ai.views.webui import registry, views  # noqa: F401  (registra las vistas)
+
+    page = registry.render("colab", {})
+    assert 'data-side="files"' in page and 'data-side="drive"' in page and 'data-side-pane="drive"' in page
+    meta = page[page.index('id="colab-meta"'):page.index('class="cb-grid"')]
+    assert 'id="colab-nb-name"' in meta and 'id="colab-ws"' in meta          # arriba, fuera del panel lateral

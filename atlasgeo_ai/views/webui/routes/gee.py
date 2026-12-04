@@ -429,7 +429,10 @@ async def api_gee_inspect(payload: dict[str, Any]) -> JSONResponse:
     return _reply(await asyncio.to_thread(_go))
 
 
-RUN_MODES = ("preview", "export")
+# preview: vista previa en el mapa; export: descarga al workspace (a Drive si no cabe); drive: exporta a Drive
+# (Mi unidad/AtlasGeo-AI/GEE/<nombre>/).
+RUN_MODES = ("preview", "export", "drive")
+_RUN_DESTINATIONS = {"export": "auto", "drive": "drive"}
 RUN_TIMEOUT_S = 600.0                   # tope de una corrida del editor en Google
 
 
@@ -437,7 +440,8 @@ RUN_TIMEOUT_S = 600.0                   # tope de una corrida del editor en Goog
 async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
     """Run del editor: corre el codigo sobre el area activa del workspace con los PARAMS de su cabecera.
     `mode='preview'`: una vista previa por imagen de EXPORT en el visor (temporal, nada se descarga);
-    `mode='export'`: descarga EXPORT a `<workspace>/outputs/gee/` (o a Drive si no cabe en la descarga directa)."""
+    `mode='export'`: descarga EXPORT a `<workspace>/outputs/gee/` (o a Drive si no cabe en la descarga directa);
+    `mode='drive'`: exporta EXPORT a Google Drive (Mi unidad/AtlasGeo-AI/GEE/<nombre>/), como tarea de Google."""
     from atlasgeo_ai.builtin_mcps.gee.engine import op_preview, op_run_code
     from atlasgeo_ai.tools import gee_recipes, gee_running
 
@@ -465,7 +469,7 @@ async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
         res = await asyncio.to_thread(op_preview._preview_code_impl, code, lang, params, region, region_filter, ws,
                                       name, RUN_TIMEOUT_S)
     else:
-        export = {"destination": "auto", "name": name.rsplit("/", 1)[-1] if name else ""}
+        export = {"destination": _RUN_DESTINATIONS[mode], "name": name.rsplit("/", 1)[-1] if name else ""}
         res = await asyncio.to_thread(op_run_code._run_code_impl, code, lang, None, region, region_filter, RUN_TIMEOUT_S, ws,
                                       "", params, export=export)
         res = {k: res[k] for k in ("error", "stdout", "export", "task_ids") if k in res}

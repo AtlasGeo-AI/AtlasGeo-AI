@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import time
 from pathlib import Path
+from typing import Any
 
 from atlasgeo_ai.gateway.pathguard import _abs, within_workspace  # noqa: F401  (criterio unico, reexportado)
 from atlasgeo_ai.tools import console
@@ -24,6 +26,22 @@ _within = within_workspace   # alias historico (server.py, routes/lidar.py)
 
 
 VECTOR_EXTS = (".shp", ".geojson", ".json", ".gpkg", ".kml", ".kmz", ".zip")
+DAEMON_TIMEOUT_S = 8.0
+DAEMON_GRACE_S = 4.0
+
+
+async def daemon_command(command: dict[str, Any], timeout: float = DAEMON_TIMEOUT_S) -> dict[str, Any] | None:
+    """Respuesta del daemon del gateway (None si no esta en ejecucion o no respondio)."""
+    from atlasgeo_ai.gateway import daemon
+
+    try:
+        resp = await asyncio.wait_for(daemon.send_control_command(daemon.daemon_port(), command, timeout=timeout),
+                                      timeout + DAEMON_GRACE_S)
+    except Exception:  # noqa: BLE001 - sin daemon (nadie abrio un cliente LLM) o sin permiso
+        return None
+    if isinstance(resp, dict):
+        resp.pop("auth", None)
+    return resp
 
 
 def workspace_roots(*, only_active: bool = True) -> dict[str, Path]:

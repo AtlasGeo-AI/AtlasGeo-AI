@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.builtin_mcps.colab.engine import auth, bootstrap, outputs, runtimes, settings
+from atlasgeo_ai.builtin_mcps.colab.engine import auth, bootstrap, drive, geo, outputs, runtimes, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import HTTP_NOT_FOUND, ColabError
 from atlasgeo_ai.builtin_mcps.colab.engine.kernel import Kernel
 from atlasgeo_ai.builtin_mcps.colab.engine.transfer import Contents
@@ -46,6 +46,11 @@ def validate_code(code: str) -> str:
     if not str(code or "").strip():
         raise ColabError("No hay codigo que ejecutar.")
     return code
+
+
+def _error_of_internal(raw: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Error de un codigo de AtlasGeo; sus salidas quedan aparte del historial (SETUP_FOLDER)."""
+    return outputs.error_of(outputs.to_records(raw, settings.colab_dir() / SETUP_FOLDER))
 
 
 def new_execution_id() -> str:
@@ -100,7 +105,7 @@ class ColabSession:
         state = self._read()
         cfg = settings.read_settings()
         out: dict[str, Any] = {"connected": bool(state.get("runtime")), "idle_minutes": cfg["idle_minutes"],
-                               "llm_accelerators": cfg["llm_accelerators"]}
+                               "llm_accelerators": cfg["llm_accelerators"], "drive_autosave": cfg["drive_autosave"]}
         if state.get("runtime"):
             idle = max(0.0, self._clock() - float(state.get("last_activity") or self._clock()))
             out.update({"accelerator": state.get("accelerator"), "since": state.get("created_at"),
@@ -145,7 +150,9 @@ class ColabSession:
             return True                              # sin red: no se borra el estado por las dudas
 
     def stop(self, reason: str = "a pedido") -> dict[str, Any]:
-        """Apaga y borra la maquina (deja de consumir cuota)."""
+        """Apaga y borra la maquina (deja de consumir cuota). Con `drive_autosave`, antes guarda en Drive su carpeta de
+        trabajo; si no se puede, la maquina se apaga igual y el resultado lo dice."""
+        saved = self._autosave()
         with self._locked():
             state = self._read()
             name = state.get("runtime")
@@ -158,7 +165,20 @@ class ColabSession:
                 log.info("maquina de Colab detenida (%s): %s", reason, name)
             self._write({})
         self.close()
-        return {"stopped": bool(name), "reason": reason, **self.status()}
+        return {"stopped": bool(name), "reason": reason, **({"drive": saved} if saved else {}), **self.status()}
+
+    def _autosave(self) -> dict[str, Any] | None:
+        state = self._read()
+        if not (state.get("runtime") and settings.read_settings()["drive_autosave"]):
+            return None
+        if state.get("running"):
+            log.warning("no se guardo en Drive antes de apagar: habia una ejecucion en curso")
+            return {"skipped": "habia una ejecucion en curso"}
+        try:
+            return drive.save(self)
+        except Exception as exc:  # noqa: BLE001 - sin red o sin acceso a Drive: apagar igual
+            log.warning("no se pudo guardar en Drive antes de apagar la maquina: %s", exc)
+            return {"skipped": str(exc)[:300]}
 
     def enforce_idle(self) -> bool:
         """Apaga la maquina si lleva mas de `idle_minutes` sin actividad y no ejecuta nada. True si la apago."""
@@ -215,18 +235,40 @@ class ColabSession:
             self._kernel.close()
             self._kernel = None
 
-
     @staticmethod
     def _run_setup(kernel: Kernel, code: str) -> dict[str, Any] | None:
         """Ejecuta codigo de preparacion de AtlasGeo (fuera del historial). Devuelve su error, si lo hubo."""
-        outs = kernel.execute(code, idle_timeout=SETUP_TIMEOUT_S)
-        return outputs.error_of(outputs.to_records(outs, settings.colab_dir() / SETUP_FOLDER))
+        return _error_of_internal(kernel.execute(code, idle_timeout=SETUP_TIMEOUT_S))
+
+    def run_internal(self, code: str, idle_timeout: float) -> list[dict[str, Any]]:
+        """Ejecuta codigo de AtlasGeo en el kernel compartido, fuera del historial, y devuelve sus salidas crudas.
+        ColabError si fallo."""
+        with self._run_lock:
+            kernel = self._ensure_kernel()
+            outs = kernel.execute(code, idle_timeout=idle_timeout)
+        failed = _error_of_internal(outs)
+        if failed:
+            raise ColabError(f"{failed['ename']}: {failed['evalue'][:300]}")
+        self._update(last_activity=self._clock())
+        return outs
 
     def _bootstrap(self, kernel: Kernel, kernel_id: str) -> None:
         failed = self._run_setup(kernel, bootstrap.KERNEL_SETUP)
         if failed:
             raise ColabError(f"No se pudo preparar el kernel: {failed['ename']}: {failed['evalue']}")
-        self._update(bootstrapped_kernel=kernel_id, ee_kernel=None, ee_at=0)
+        self._update(bootstrapped_kernel=kernel_id, ee_kernel=None, ee_at=0, geo_checks=None)
+
+    def _sync_geo_checks(self, kernel: Kernel) -> None:
+        """Instala los avisos geoespaciales en el kernel y los enciende o apaga segun el ajuste (solo si cambio:
+        tambien sirve a un kernel que preparo una version anterior)."""
+        wanted = f"{kernel.kernel_id}:{geo.checks_enabled()}"
+        if self._read().get("geo_checks") == wanted:
+            return
+        failed = self._run_setup(kernel, geo.checks_setup_code() + "\n" + geo.checks_switch_code(geo.checks_enabled()))
+        if failed:
+            log.warning("No se pudieron ajustar los avisos geoespaciales: %s", failed.get("evalue"))
+            return
+        self._update(geo_checks=wanted)
 
     def _ensure_ee(self, kernel: Kernel) -> str | None:
         """Inicializa Earth Engine en el kernel (o renueva su token). Devuelve un aviso si no se pudo."""
@@ -270,8 +312,10 @@ class ColabSession:
 
     # ------------------------------------------------------------------ ejecucion
     def run(self, code: str, *, source: str = "user", idle_timeout: float | None = None,
-            accelerator: str = runtimes.CPU, execution_id: str | None = None) -> dict[str, Any]:
-        """Ejecuta `code` en el kernel compartido. Conecta una maquina si no hay ninguna. Devuelve el registro."""
+            accelerator: str = runtimes.CPU, execution_id: str | None = None,
+            lineage: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Ejecuta `code` en el kernel compartido. Conecta una maquina si no hay ninguna. Devuelve el registro.
+        `lineage` (de donde vienen los datos que usa la celda) queda en el registro para el informe."""
         if source not in SOURCES:
             raise ColabError(f"source debe ser uno de {', '.join(SOURCES)}.")
         validate_code(code)
@@ -280,12 +324,13 @@ class ColabSession:
         with self._run_lock:
             kernel = self._ensure_kernel()
             notice = self._ensure_ee(kernel)
+            self._sync_geo_checks(kernel)
             exec_id = execution_id or new_execution_id()
             folder = settings.executions_dir() / exec_id
             folder.mkdir(parents=True, exist_ok=True)
             record: dict[str, Any] = {"id": exec_id, "source": source, "code": code, "status": "running",
                                       "started_at": self._clock(), "accelerator": self._read().get("accelerator"),
-                                      "outputs": [], "notice": notice}
+                                      "outputs": [], "notice": notice, **({"lineage": lineage} if lineage else {})}
             _write_record(folder, record)
             self._mark_running(exec_id, add=True)
             live: list[dict[str, Any]] = []
@@ -350,6 +395,21 @@ def record_failure(exec_id: str, code: str, message: str, *, source: str = "user
     return record
 
 
+def record_imported(code: str, raw: list[dict[str, Any]]) -> str:
+    """Celda de un cuaderno abierto: queda con sus salidas guardadas (no se ejecuta) para que el cuaderno las muestre
+    y, al volver a guardarlo, conserve las originales. No entra al historial de ejecuciones. Devuelve su id."""
+    exec_id = new_execution_id()
+    folder = settings.executions_dir() / exec_id
+    folder.mkdir(parents=True, exist_ok=True)
+    records = outputs.to_records(raw, folder)
+    now = time.time()
+    _write_record(folder, {"id": exec_id, "source": "user", "code": code, "imported": True,
+                           "status": "error" if outputs.error_of(records) else "ok",
+                           "started_at": now, "ended_at": now, "outputs": records})
+    settings.write_json(folder / RAW_FILE, {"outputs": raw})
+    return exec_id
+
+
 def read_execution(exec_id: str) -> dict[str, Any] | None:
     folder = execution_folder(exec_id)
     record = settings.read_json(folder / RECORD_FILE) if folder else {}
@@ -365,14 +425,15 @@ def execution_folder(exec_id: str) -> Path | None:
 
 
 def list_executions(limit: int = 50, since: float = 0.0) -> list[dict[str, Any]]:
-    """Ejecuciones recientes (de todos: usuario, LLM y workflows), de la mas nueva a la mas vieja."""
+    """Ejecuciones recientes (de todos: usuario, LLM y workflows), de la mas nueva a la mas vieja. Las celdas de un
+    cuaderno abierto no cuentan: no se ejecutaron."""
     root = settings.executions_dir()
     if not root.is_dir():
         return []
     records = []
     for folder in sorted(root.iterdir(), reverse=True)[: max(1, limit) * 2]:
         record = settings.read_json(folder / RECORD_FILE)
-        if not record:
+        if not record or record.get("imported"):
             continue
         recent = float(record.get("ended_at") or record.get("started_at") or 0) >= since
         if recent or record.get("status") == "running":

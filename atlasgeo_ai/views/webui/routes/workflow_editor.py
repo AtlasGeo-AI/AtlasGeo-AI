@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 
 from atlasgeo_ai.tools.config_store import read_json_dict, write_json
 from atlasgeo_ai.tools.recipes import LAYER_SOURCES
+from atlasgeo_ai.views.webui.routes.common import daemon_command
 
 router = APIRouter()
 OFFLINE_MESSAGE = ("El gateway no esta en ejecucion: se muestra la ultima lista de herramientas conocida. Abre tu "
@@ -34,22 +35,8 @@ def _cache_path() -> Path:
     return workflows_dir() / "catalog_cache.json"
 
 
-async def _daemon(command: dict[str, Any], timeout: float = 8.0) -> dict[str, Any] | None:
-    """Respuesta del daemon del gateway (None si no esta en ejecucion o no respondio)."""
-    from atlasgeo_ai.gateway import daemon
-
-    try:
-        resp = await asyncio.wait_for(daemon.send_control_command(daemon.daemon_port(), command, timeout=timeout),
-                                      timeout + 4)
-    except Exception:  # noqa: BLE001 - sin daemon (nadie abrio un cliente LLM) o sin permiso
-        return None
-    if isinstance(resp, dict):
-        resp.pop("auth", None)
-    return resp
-
-
 async def _daemon_catalog() -> dict[str, Any] | None:
-    resp = await _daemon({"cmd": "catalog"})
+    resp = await daemon_command({"cmd": "catalog"})
     return resp if resp and resp.get("ok") else None
 
 
@@ -195,7 +182,7 @@ async def api_stamp(name: str = "") -> JSONResponse:
 
 @router.post("/api/wfe/describe")
 async def api_describe(payload: dict[str, Any]) -> JSONResponse:
-    return _daemon_reply(await _daemon({"cmd": "describe", "tool": str(payload.get("tool") or ""),
+    return _daemon_reply(await daemon_command({"cmd": "describe", "tool": str(payload.get("tool") or ""),
                                         "id": str(payload.get("id") or "")}, timeout=DAEMON_QUERY_TIMEOUT_S))
 
 
@@ -227,7 +214,7 @@ def _cached_algorithms(tool: str, query: str, limit: int = 40) -> list[dict[str,
 async def api_algorithms(tool: str = "", q: str = "") -> JSONResponse:
     """Algoritmos de UNA herramienta (run_processing -> QGIS, run_envi_task -> ENVI, rustgis_run_tool -> GeoLibre,
     run_arcpy_tool -> arcpy). Sin el programa abierto, los de la ultima vez que se buscaron."""
-    resp = await _daemon({"cmd": "algorithms", "tool": tool, "query": q}, timeout=DAEMON_QUERY_TIMEOUT_S)
+    resp = await daemon_command({"cmd": "algorithms", "tool": tool, "query": q}, timeout=DAEMON_QUERY_TIMEOUT_S)
     if resp and resp.get("ok"):
         items = resp.get("items") or []
         try:
@@ -392,7 +379,7 @@ async def api_events(since: float = 0.0) -> JSONResponse:
 @router.post("/api/wfe/run")
 async def api_run(payload: dict[str, Any]) -> JSONResponse:
     args = {k: payload.get(k) for k in ("name", "workspace", "parameters", "from_step", "confirm_overwrite")}
-    return _daemon_reply(await _daemon({"cmd": "run_recipe", "args": args}, timeout=DAEMON_RUN_TIMEOUT_S))
+    return _daemon_reply(await daemon_command({"cmd": "run_recipe", "args": args}, timeout=DAEMON_RUN_TIMEOUT_S))
 
 
 @router.get("/api/wfe/job")

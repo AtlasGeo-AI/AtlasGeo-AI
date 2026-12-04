@@ -18,7 +18,10 @@ from atlasgeo_ai.builtin_mcps.colab import server
 from atlasgeo_ai.builtin_mcps.colab.engine import session, settings
 
 EXPECTED_TOOLS = {"colab_status", "colab_connect", "colab_run_code", "colab_files", "colab_upload",
-                  "colab_download", "colab_interrupt", "colab_restart", "colab_stop"}
+                  "colab_download", "colab_drive_list", "colab_drive_save", "colab_drive_load",
+                  "colab_drive_download", "colab_interrupt", "colab_restart", "colab_stop", "colab_send_layer",
+                  "colab_layers", "colab_get_layer", "colab_report", "colab_save_script", "colab_scripts", "colab_remove_script",
+                  "colab_run_script"}
 
 
 @pytest.fixture

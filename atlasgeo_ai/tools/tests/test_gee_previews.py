@@ -149,6 +149,9 @@ def test_ruta_run_exportar_descarga_el_export_al_workspace(ws, monkeypatch):
                                                             "name": "KriptomGis/Analisis/indices"}).json()
     assert res == {"stdout": "ok", "export": {"files": {"ndvi": {"path": "outputs/gee/indices_ndvi.tif"}}}}
     assert got["kwargs"]["export"] == {"destination": "auto", "name": "indices"} and got["args"][8] == {"scale": 10}
+    TestClient(server.app).post("/api/gee/run", json={"workspace": "ws", "code": code, "mode": "drive",
+                                                      "name": "KriptomGis/Analisis/indices"})
+    assert got["kwargs"]["export"] == {"destination": "drive", "name": "indices"}         # ☁ Exportar: a Drive
 
 
 def test_el_grafo_queda_para_el_inspector_y_se_va_con_su_vista_previa(ws):

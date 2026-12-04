@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import DRIVE_ROOT_FOLDER, user_home
 from atlasgeo_ai.tools import gee_auth
 from atlasgeo_ai.tools.config_store import atomic_write_text
 
@@ -27,14 +27,18 @@ DEFAULTS: dict[str, Any] = {
     "quota_project": "",            # vacio: el proyecto de Earth Engine del usuario
     "idle_minutes": DEFAULT_IDLE_MINUTES,
     "llm_accelerators": False,      # el LLM solo usa CPU salvo que el usuario lo permita
+    "drive_autosave": False,        # guardar en Drive la carpeta de trabajo antes de apagar la maquina
+    "geo_checks": True,             # avisos geoespaciales al terminar cada celda (CRS, grados, geometrias invalidas)
+    "drive_hidden": [],             # carpetas de Drive que el usuario oculta en AtlasGeo (en Drive no cambia nada)
 }
-EDITABLE = ("quota_project", "idle_minutes", "llm_accelerators")
+EDITABLE = ("quota_project", "idle_minutes", "llm_accelerators", "drive_autosave", "geo_checks")
+BOOLEAN_SETTINGS = ("llm_accelerators", "drive_autosave", "geo_checks")
 
 REMOTE_ROOT = "/content"                        # raiz de archivos de una maquina de Colab
 WORKDIR = f"{REMOTE_ROOT}/atlasgeo"             # carpeta de trabajo del kernel (entradas y productos)
 DOWNLOAD_SUBDIR = ("outputs", "colab")          # destino en el workspace de lo que se baja de la maquina
-NOTEBOOK_SUBDIR = ("notebooks",)                # destino en el workspace de los cuadernos .ipynb
 DEFAULT_NOTEBOOK_NAME = "colab"
+DRIVE_FOLDER = (DRIVE_ROOT_FOLDER, "colab")     # carpeta de Mi unidad donde se guardan los archivos de la maquina
 
 
 def colab_dir() -> Path:
@@ -90,8 +94,11 @@ def _validated(changes: dict[str, Any]) -> dict[str, Any]:
         if not low <= minutes <= high:
             raise ColabError(f"idle_minutes debe estar entre {low} y {high}.")
         out["idle_minutes"] = minutes
-    if "llm_accelerators" in out:
-        out["llm_accelerators"] = bool(out["llm_accelerators"])
+    for key in BOOLEAN_SETTINGS:
+        if key in out:
+            out[key] = bool(out[key])
+    if "drive_hidden" in out:
+        out["drive_hidden"] = sorted({str(p).strip("/") for p in out["drive_hidden"] or [] if str(p).strip("/")})
     return out
 
 
@@ -120,7 +127,3 @@ def download_dest(root: Path, remote: str) -> Path:
     """Donde cae en el workspace un archivo bajado de la maquina: <workspace>/outputs/colab/<nombre>."""
     return root.joinpath(*DOWNLOAD_SUBDIR, Path(str(remote).replace("\\", "/")).name)
 
-
-def notebook_dest(root: Path, name: str) -> Path:
-    """Donde se guarda en el workspace un cuaderno: <workspace>/notebooks/<nombre>."""
-    return root.joinpath(*NOTEBOOK_SUBDIR, Path(str(name or "").strip() or DEFAULT_NOTEBOOK_NAME).name)

@@ -343,7 +343,8 @@ def _cmd_colab(args) -> None:
      "connect": colab_cmd.cmd_connect, "stop": colab_cmd.cmd_stop, "interrupt": colab_cmd.cmd_interrupt,
      "restart": colab_cmd.cmd_restart, "run": colab_cmd.cmd_run, "history": colab_cmd.cmd_history,
      "files": colab_cmd.cmd_files, "upload": colab_cmd.cmd_upload, "download": colab_cmd.cmd_download,
-     "notebook": colab_cmd.cmd_notebook}[args.action](args)
+     "drive": colab_cmd.cmd_drive, "notebook": colab_cmd.cmd_notebook, "layer": colab_cmd.cmd_layer,
+     "report": colab_cmd.cmd_report, "script": colab_cmd.cmd_script}[args.action](args)
 
 
 def _cmd_supabase(args) -> None:

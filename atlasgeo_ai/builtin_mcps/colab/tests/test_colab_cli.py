@@ -59,14 +59,18 @@ def test_run_de_un_py_y_de_un_ipynb(shared, tmp_path, capsys):
     assert session.list_executions()[0]["code"] == "x = 1" + colab_cmd.NOTEBOOK_CELL_SEPARATOR + "raise ValueError()"
 
 
-def test_history_y_cuaderno_en_el_workspace(shared, tmp_path, capsys):
+def test_history_y_cuaderno_en_drive(shared, monkeypatch, capsys):
+    from atlasgeo_ai.builtin_mcps.colab.engine import notebook
+
     rec = shared.run("print('x')")
     _run(["history"])
     assert rec["id"] in capsys.readouterr().out
-    _run(["notebook", "informe", "--workspace", "ws"])
-    assert (tmp_path / "ws" / "notebooks" / "informe.ipynb").is_file()
-    with pytest.raises(SystemExit, match="workspace"):
-        _run(["notebook", "informe"])
+    sent = {}
+    monkeypatch.setattr(notebook, "save_to_drive", lambda ids, name: sent.update(ids=ids, name=name) or {
+        "updated": False, "drive_path": "AtlasGeo-AI/colab/informe.ipynb", "url": "https://colab/x"})
+    _run(["notebook", "informe"])
+    assert sent == {"ids": [rec["id"]], "name": "informe"}
+    assert "AtlasGeo-AI/colab/informe.ipynb" in capsys.readouterr().out
 
 
 def test_el_comando_suelta_el_kernel_al_terminar(shared, tmp_path):

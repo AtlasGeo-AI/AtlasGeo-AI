@@ -25,8 +25,9 @@ from typing import Any, Callable
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
-from atlasgeo_ai.builtin_mcps.colab.engine import auth, notebook, runtimes, session, settings
+from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, notebook, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
+from atlasgeo_ai.gateway import gis_open
 from atlasgeo_ai.views.webui.routes.common import workspace_roots
 
 log = logging.getLogger(__name__)
@@ -142,9 +143,9 @@ async def api_colab_restart() -> JSONResponse:
 
 # ------------------------------------------------------------------ ejecuciones
 
-def _run_in_background(code: str, exec_id: str) -> None:
+def _run_in_background(code: str, exec_id: str, lineage: dict[str, Any] | None = None) -> None:
     try:
-        session.shared().run(code, source="user", execution_id=exec_id)
+        session.shared().run(code, source="user", execution_id=exec_id, lineage=lineage)
     except ColabError as exc:                # fallo antes de llegar al kernel: la pestaña lo ve en el historial
         session.record_failure(exec_id, code, str(exc))
 
@@ -228,31 +229,170 @@ async def api_colab_download(payload: dict[str, Any]) -> JSONResponse:
     return await _call(_download, str(payload.get("remote") or ""), str(payload.get("workspace") or ""))
 
 
+# ------------------------------------------------------------------ carpeta de Drive
+
+def _paths(payload: dict[str, Any]) -> list[str]:
+    return [str(p) for p in payload.get("paths") or [] if str(p).strip()]
+
+
+@router.get("/api/colab/drive")
+async def api_colab_drive() -> JSONResponse:
+    return await _call(drive.list_saved)
+
+
+@router.post("/api/colab/drive/hidden")
+async def api_colab_drive_hidden(payload: dict[str, Any]) -> JSONResponse:
+    """Oculta o vuelve a mostrar una carpeta de Drive en AtlasGeo (no cambia nada en Drive)."""
+    return await _call(lambda: {"hidden": drive.set_hidden(_text(payload, "path"), bool(payload.get("hidden")))})
+
+
+@router.post("/api/colab/drive/save")
+async def api_colab_drive_save(payload: dict[str, Any]) -> JSONResponse:
+    """Guarda en Drive archivos de la maquina (sin `paths`, toda la carpeta de trabajo)."""
+    return await _call(lambda: drive.save(session.shared(), _paths(payload)))
+
+
+@router.post("/api/colab/drive/load")
+async def api_colab_drive_load(payload: dict[str, Any]) -> JSONResponse:
+    """Trae archivos de la carpeta de Drive a la maquina encendida."""
+    return await _call(lambda: drive.load(session.shared(), _paths(payload)))
+
+
+def _drive_download(path: str, workspace: str) -> dict[str, Any]:
+    return drive.download(path, settings.workspace_root(workspace_roots(), workspace))
+
+
+@router.post("/api/colab/drive/download")
+async def api_colab_drive_download(payload: dict[str, Any]) -> JSONResponse:
+    """Baja un archivo de la carpeta de Drive a <workspace>/outputs/colab/ (sin sobrescribir)."""
+    return await _call(_drive_download, str(payload.get("path") or ""), str(payload.get("workspace") or ""))
+
+
 # ------------------------------------------------------------------ cuadernos .ipynb
 
-def _ids(payload: dict[str, Any]) -> list[str]:
-    return [str(i) for i in payload.get("ids") or [] if str(i).strip()]
-
-
-def _save_notebook(payload: dict[str, Any]) -> dict[str, Any]:
-    root = settings.workspace_root(workspace_roots(), str(payload.get("workspace") or ""))
-    return notebook.save(_ids(payload), settings.notebook_dest(root, str(payload.get("name") or "")))
+def _cells(payload: dict[str, Any]) -> list[Any]:
+    """Celdas del cuaderno en orden: {"exec": id} (codigo ejecutado) o {"markdown": texto}."""
+    return [c for c in payload.get("cells") or [] if isinstance(c, dict) and (c.get("exec") or notebook.MARKDOWN_KEY in c)]
 
 
 @router.post("/api/colab/notebook/save")
 async def api_colab_notebook_save(payload: dict[str, Any]) -> JSONResponse:
-    """Guarda las ejecuciones elegidas como cuaderno en <workspace>/notebooks/ (sin sobrescribir)."""
-    return await _call(_save_notebook, payload)
+    """Guarda las ejecuciones elegidas como cuaderno en la carpeta de Drive y devuelve el enlace para abrirlo en Colab."""
+    return await _call(notebook.save_to_drive, _cells(payload), str(payload.get("name") or ""))
 
 
-@router.post("/api/colab/notebook/drive")
-async def api_colab_notebook_drive(payload: dict[str, Any]) -> JSONResponse:
-    """Sube el cuaderno a tu Drive y devuelve el enlace para abrirlo en Colab."""
-    return await _call(notebook.open_in_colab, _ids(payload), str(payload.get("name") or ""))
+@router.post("/api/colab/notebook/open-drive")
+async def api_colab_notebook_open_drive(payload: dict[str, Any]) -> JSONResponse:
+    """Abre un cuaderno de la carpeta de Drive con sus celdas y salidas guardadas."""
+    return await _call(notebook.open_from_drive, str(payload.get("path") or ""))
 
 
 @router.post("/api/colab/notebook/open")
 async def api_colab_notebook_open(file: UploadFile = File(...)) -> JSONResponse:
-    """Celdas de codigo de un .ipynb del equipo, para llevarlas al editor."""
+    """Celdas (codigo y texto) de un .ipynb del equipo, para llevarlas al editor."""
     tmp = await _spool(file, "cuaderno" + notebook.SUFFIX)
-    return await _call(_using_spooled, tmp, lambda p: {"cells": notebook.code_cells(p)})
+    return await _call(_using_spooled, tmp, lambda p: {"cells": notebook.read_cells(p)})
+
+
+# ------------------------------------------------------------------ capas: enviar, ver en el mapa y abrir en un SIG
+
+def _text(payload: dict[str, Any], key: str) -> str:
+    return str(payload.get(key) or "")
+
+
+@router.get("/api/colab/layers/sources")
+async def api_colab_layer_sources() -> JSONResponse:
+    """Bases registradas (locales y remotas), workspaces y carpetas de la biblioteca global."""
+    return await _call(geo.layer_sources)
+
+
+@router.get("/api/colab/layers/files")
+async def api_colab_layer_files(scope: str = "", name: str = "") -> JSONResponse:
+    return await _call(lambda: {"files": geo.layer_files(scope, name)})
+
+
+@router.get("/api/colab/layers/tables")
+async def api_colab_layer_tables(source: str = "", name: str = "", schema: str = "") -> JSONResponse:
+    """Tablas de una base registrada, con o sin geometria (PostGIS: de todos los esquemas del usuario, o de `schema`)."""
+    return await _call(lambda: {"tables": geo.db_tables(source, name, schema)})
+
+
+@router.post("/api/colab/layers/send")
+async def api_colab_layer_send(payload: dict[str, Any]) -> JSONResponse:
+    """Envia una capa o tabla a la maquina y la abre en una variable (queda como celda del cuaderno, con su linaje)."""
+    return await _call(lambda: geo.send_layer(
+        session.shared(), _text(payload, "source"), name=_text(payload, "name"), table=_text(payload, "table"),
+        path=_text(payload, "path"), where=_text(payload, "where"), schema=_text(payload, "schema") or "public",
+        workspace=_text(payload, "workspace"), variable=_text(payload, "variable"), sheet=_text(payload, "sheet"),
+        x=_text(payload, "x"), y=_text(payload, "y"), crs=_text(payload, "crs"), any_path=True))
+
+
+@router.get("/api/colab/layers")
+async def api_colab_layers() -> JSONResponse:
+    """Capas del kernel y archivos espaciales de la carpeta de trabajo."""
+    return await _call(lambda: geo.spatial_items(session.shared()))
+
+
+@router.post("/api/colab/layers/preview")
+async def api_colab_layer_preview(payload: dict[str, Any]) -> JSONResponse:
+    return await _call(lambda: geo.preview(session.shared(), variable=_text(payload, "variable"),
+                                           path=_text(payload, "path")))
+
+
+def _fetch(payload: dict[str, Any]) -> dict[str, Any]:
+    root = settings.workspace_root(workspace_roots(), _text(payload, "workspace"))
+    return geo.fetch(session.shared(), root, remote=_text(payload, "path"), variable=_text(payload, "variable"))
+
+
+@router.post("/api/colab/layers/open-gis")
+async def api_colab_layer_open_gis(payload: dict[str, Any]) -> JSONResponse:
+    """Baja la capa al workspace (outputs/colab) y la carga en QGIS o ArcGIS Pro por el gateway."""
+    try:
+        got = await asyncio.to_thread(_fetch, payload)
+    except ColabError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    resp = await gis_open.ask_daemon(_text(payload, "program"), got["path"])
+    return JSONResponse({**got, **resp}, status_code=400 if resp.get("error") else 200)
+
+
+# ------------------------------------------------------------------ informe y scripts reutilizables
+
+@router.post("/api/colab/report")
+async def api_colab_report(payload: dict[str, Any]) -> JSONResponse:
+    """Informe HTML del cuaderno (texto, codigo, resultados y linaje) en <workspace>/outputs/colab/informes/."""
+    def build() -> dict[str, Any]:
+        root = settings.workspace_root(workspace_roots(), _text(payload, "workspace"))
+        return report.save(_cells(payload), root, _text(payload, "title"),
+                           include_code=bool(payload.get("include_code", True)))
+    return await _call(build)
+
+
+@router.get("/api/colab/scripts")
+async def api_colab_scripts() -> JSONResponse:
+    return await _call(lambda: {"scripts": scripts.list_saved()})
+
+
+@router.post("/api/colab/scripts/save")
+async def api_colab_scripts_save(payload: dict[str, Any]) -> JSONResponse:
+    """Guarda las celdas que funcionaron como tool de Colab (con PARAMS); el cerebro guarda su referencia."""
+    return await _call(scripts.save, _cells(payload), _text(payload, "script_id"), _text(payload, "description"))
+
+
+@router.post("/api/colab/scripts/remove")
+async def api_colab_scripts_remove(payload: dict[str, Any]) -> JSONResponse:
+    """Quita una tool de Colab (codigo archivado, ficha borrada y su referencia fuera del cerebro)."""
+    return await _call(scripts.remove, _text(payload, "script_id"))
+
+
+@router.post("/api/colab/scripts/run")
+async def api_colab_scripts_run(payload: dict[str, Any]) -> JSONResponse:
+    """Ejecuta un script guardado con otros valores; responde enseguida con el id de la ejecucion."""
+    script_id, params = _text(payload, "script_id"), payload.get("params") or {}
+    try:
+        code = await asyncio.to_thread(scripts.code_with, script_id, params)
+    except ColabError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    exec_id = session.new_execution_id()
+    threading.Thread(target=_run_in_background, args=(code, exec_id, scripts.lineage(script_id, params)),
+                     name="colab-script", daemon=True).start()
+    return JSONResponse({"id": exec_id})
