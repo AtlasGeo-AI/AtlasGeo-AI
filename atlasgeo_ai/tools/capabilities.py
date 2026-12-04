@@ -96,6 +96,10 @@ CATALOG: tuple[_T, ...] = (
     ("teledeteccion", "Borrar un asset de GEE (irreversible; pide confirmacion con el ID exacto)", ("borrar asset", "eliminar asset", "delete asset", "gee"), "gee", "gee_delete_asset", "no borra carpetas"),
     ("teledeteccion", "Exportar un resultado de GEE (imagen o tabla) al workspace, a Drive, a Cloud Storage o como asset: tif, cog, shp, geojson, csv, kml, gpkg", ("exportar", "export", "descargar", "drive", "asset", "shapefile", "geotiff", "csv", "cloud storage", "gee"), "gee", "gee_export", "source=<id> o script_id + variable EXPORT; en scripts gee.export"),
     ("teledeteccion", "Bajar al workspace una exportacion de GEE a Drive ya terminada (cualquier formato)", ("descargar drive", "bajar de drive", "exportacion", "drive", "local", "gee"), "gee", "gee_download_export", "usa el task_id de gee_export o gee.export"),
+    # --- Colab (Python en la maquina gratuita de Colab del usuario)
+    ("colab", "Ejecutar Python pesado en Google Colab: analisis espacial, estadistica espacial, entrenar modelos de machine learning, Earth Engine en Python", ("colab", "python", "entrenar", "modelo", "machine learning", "deep learning", "estadistica espacial", "autocorrelacion", "moran", "geopandas", "sklearn", "torch", "gpu", "nube"), "colab", "colab_run_code", "primero colab_status; sube entradas con colab_upload y baja productos con colab_download; CPU salvo que el usuario permita GPU"),
+    ("colab", "Subir o bajar archivos entre el workspace y la maquina de Colab", ("colab", "subir", "bajar", "descargar", "archivo", "resultado"), "colab", "colab_download", "colab_upload sube; colab_download deja el producto en <workspace>/outputs/colab/"),
+    ("colab", "Apagar la maquina de Colab o ver su estado y cuota", ("colab", "apagar", "detener", "estado", "maquina", "gpu", "cuota"), "colab", "colab_status", "colab_stop apaga y libera la cuota"),
     ("teledeteccion", "Estado y escenas disponibles en Google Earth Engine", ("gee", "earth engine", "escenas", "disponibles", "estado"), "gee", "gee_status", "gee_search lista escenas de cualquier coleccion (collection=<id>)"),
     ("teledeteccion", "Buscar una colección o dataset en el catálogo de Google Earth Engine y ver sus bandas, escala y máscara de nubes", ("catalogo", "coleccion", "dataset", "bandas", "sensor", "landsat", "modis", "precipitacion", "cobertura", "gee"), "gee", "gee_catalog", "query en ingles; collection=<id> devuelve la ficha antes de escribir codigo"),
     ("teledeteccion", "Corrección atmosférica de escenas L1C (DOS1/Sen2Cor)", ("atmosferica", "dos1", "sen2cor", "l1c", "reflectancia"), None, None, "GAP: usa productos L2A (ya corregidos); falta corrección propia de L1C"),
@@ -153,6 +157,7 @@ _SERVER_FILES: dict[str, tuple[str, ...]] = {
     "remote_sensing": ("remote_sensing", "server.py"),
     "odm": ("odm", "server.py"),
     "gee": ("gee", "server.py"),
+    "colab": ("colab", "server.py"),
     "metashape": ("metashape", "server.py"),
     "arcgispro": ("arcgispro", "arcgis_mcp", "server.py"),
     "envi": ("envi", "server.py"),

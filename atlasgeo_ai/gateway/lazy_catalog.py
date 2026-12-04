@@ -27,7 +27,7 @@ DANGEROUS_TOOLS = frozenset({
     "run_qgis_code", "run_idl_code", "run_arcpy_tool", "run_arcpy_code", "rustgis_run_command", "rustgis_run_tool",
     "delete_file", "delete_dataset", "remove_layer", "remove_temporary_layers", "remove_task", "close_arcgis_pro", "db_migrate",
     "enable_extension",
-    "gee_delete_asset", "gee_run_code",
+    "gee_delete_asset", "gee_run_code", "colab_run_code",
     "run_metashape_code", "metashape_close_session",
 })
 
