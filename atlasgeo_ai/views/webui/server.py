@@ -66,6 +66,7 @@ from atlasgeo_ai.views.webui import security as _security  # noqa: E402
 _security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
 
 from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools  # noqa: E402
+from atlasgeo_ai.views.webui.routes import colab as _r_colab  # noqa: E402
 from atlasgeo_ai.views.webui.routes import connections as _r_conn  # noqa: E402
 from atlasgeo_ai.views.webui.routes import documents as _r_docs  # noqa: E402
 from atlasgeo_ai.views.webui.routes import gee as _r_gee  # noqa: E402
@@ -80,7 +81,7 @@ from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
 from atlasgeo_ai.views.webui.routes.common import _abs, runner, take_secret, within_workspace  # noqa: E402
 
 for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
-           _r_wfe, _r_map):
+           _r_wfe, _r_map, _r_colab):
     app.include_router(_r.router)
 
 

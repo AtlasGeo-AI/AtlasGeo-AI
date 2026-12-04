@@ -6,7 +6,7 @@
 #   (`data-job`), asi que cada una sigue funcionando igual. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry, views.gee, views.supabase, views.system]
+# DEPENDENCIES: [views.webui.registry, views.gee, views.colab, views.supabase, views.system]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
@@ -16,6 +16,7 @@ from typing import Any
 
 from atlasgeo_ai.views.webui.helpers import esc
 from atlasgeo_ai.views.webui.registry import view
+from atlasgeo_ai.views.webui.views import colab as _colab
 from atlasgeo_ai.views.webui.views import gee as _gee
 from atlasgeo_ai.views.webui.views import supabase as _sb
 from atlasgeo_ai.views.webui.views import system as _system
@@ -47,6 +48,8 @@ def render(state: dict[str, Any]) -> str:
          _sb.mcp_card()),
         ("gee", "Google Earth Engine", "Cuenta de Google, proyecto, cliente JavaScript y repositorio del Code Editor.",
          _gee.CONNECTION_CARD),
+        ("colab", "Google Colab", "Cuenta de Google, proyecto de cuota y apagado automatico de la maquina de Colab.",
+         _colab.CONNECTION_CARD),
         ("desktop", "QGIS, ArcGIS Pro, ENVI y Metashape", "Plugins y puentes que conectan tus programas de escritorio con el gateway.",
          _system.desktop_card()),
         ("clients", "Clientes LLM", "Cómo se instala AtlasGeo y en qué clientes LLM está disponible.",
@@ -56,6 +59,6 @@ def render(state: dict[str, Any]) -> str:
     ]
     chips = "".join(f'<button type="button" class="ghost sm" data-cfg-go="cfg-{k}">{esc(t)}</button>' for k, t, _s, _b in sections)
     body = "".join(_section(k, t, s, b) for k, t, s, b in sections)
-    return (_CSS + _sb.CSS + _gee.CONNECTION_CSS
+    return (_CSS + _sb.CSS + _gee.CONNECTION_CSS + _colab.CSS
             + f'<div class="cfg-page"><div class="cfg-chips"><span class="lbl">Ir a:</span>{chips}</div>{body}</div>'
             + _sb.guides())

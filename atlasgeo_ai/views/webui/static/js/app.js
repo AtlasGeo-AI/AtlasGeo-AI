@@ -94,7 +94,7 @@ const NAV_GROUPS = [
   { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
   { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'documents'] },
   { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows'] },
-  { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee'] },
+  { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee', 'colab'] },
   { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills'] },
   { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools', 'atlastools'] },
 ];
@@ -102,7 +102,7 @@ const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
   lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', biblioteca: 'Biblioteca global',
   workflows: 'Workflows',
-  gee: 'Earth Engine',
+  gee: 'Earth Engine', colab: 'Colab',
   brain: 'Cerebro', skills: 'Skills',
   system: 'Sistema', config: 'Configuración', tools: 'Herramientas', atlastools: 'Tools AtlasGeo-AI',
 };
@@ -442,6 +442,7 @@ async function loadView(key, silent) {
   stopWorkflowPolling();
   if (typeof lidarView !== 'undefined' && lidarView) { lidarView.destroy(); lidarView = null; }
   if (typeof stopBrainView === 'function') stopBrainView();
+  if (window.AtlasColab) AtlasColab.stop();
   lsSet('view', key);
   const data = await api('/api/view/' + encodeURIComponent(key));
   if (seq !== _viewSeq) return;
@@ -843,6 +844,7 @@ function bindView() {
   bindFileActions();
   if ($('#view').querySelector('#doc-dropzone')) initDocuments();
   if ($('#view').querySelector('#gee-map') || $('#view').querySelector('#gee-login')) initGee();
+  if ($('#view').querySelector('#colab-root') || $('#view').querySelector('#colab-config-card')) initColab();
   if ($('#view').querySelector('[data-db-scope]')) {
     const sc = lsGet('db-scope');
     setDbScope(sc === 'remote' || sc === 'migrate' ? sc : 'local');
@@ -1147,6 +1149,20 @@ function loadModule(src, global) {                    // modulo autonomo de stat
     s.onerror = () => reject(new Error('No se pudo cargar ' + src));
     document.head.appendChild(s);
   });
+}
+
+/* Colab: modulo propio (static/js/colab.js); sirve a la pestaña y a su tarjeta de Configuración. */
+async function initColab() {
+  const v = $('#view');
+  const helpers = { api, post: postJson, toast, esc };
+  try {
+    await loadModule('/static/js/code_editor.js', 'AtlasCode').catch(() => null);   // sin colores el textarea sigue
+    await loadModule('/static/js/colab.js', 'AtlasColab');
+  } catch (e) { toast(e.message, true); return; }
+  const root = v.querySelector('#colab-root');
+  if (root) AtlasColab.init(root, helpers);
+  const card = v.querySelector('#colab-config-card');
+  if (card) AtlasColab.initConfig(card, helpers);
 }
 
 function loadAoiPicker() {                            // carga Leaflet + leaflet-draw al abrir la vista GEE
