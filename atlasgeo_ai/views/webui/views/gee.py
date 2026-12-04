@@ -211,21 +211,6 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
 .gee-edhead input{flex:1;min-width:120px}
 .gee-actions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .gee-actions .sp{flex:1}
-.ce{display:flex;position:relative;overflow:hidden;padding:0;border:1px solid var(--line);border-radius:4px;
-  background:var(--card)}
-.ce-gutter{margin:0;padding:8px 8px 8px 6px;min-width:2.6em;text-align:right;color:var(--muted,#8b949e);
-  user-select:none;overflow:hidden;border-right:1px solid var(--line);background:rgba(127,127,127,.06);font:inherit}
-.ce-body{position:relative;flex:1;min-width:0}
-.ce-hl,.ce-input{position:absolute;inset:0;margin:0;padding:8px 10px;border:0;border-radius:0;box-sizing:border-box;
-  font:inherit;tab-size:2;white-space:pre;letter-spacing:normal;width:100%;height:100%}
-.ce-hl{overflow:hidden;pointer-events:none;color:var(--ink)}
-.ce-input{overflow:auto;resize:none;outline:none;background:transparent;color:transparent;caret-color:var(--ink)}
-.ce-input::selection{background:rgba(88,166,255,.3)}
-.ce-keyword{color:#708;font-weight:600}.ce-string{color:#a11}.ce-number{color:#164}
-.ce-comment{color:#a50;font-style:italic}.ce-builtin{color:#05a}
-:root[data-theme="dark"] .ce-keyword{color:#c586c0}:root[data-theme="dark"] .ce-string{color:#ce9178}
-:root[data-theme="dark"] .ce-number{color:#b5cea8}:root[data-theme="dark"] .ce-comment{color:#6a9955}
-:root[data-theme="dark"] .ce-builtin{color:#4fc1ff}
 .gee-runout{margin:0;flex:1;min-height:0;overflow:auto;font:11px/1.4 ui-monospace,Consolas,monospace;
   background:var(--bg2,rgba(127,127,127,.08));border-radius:6px;padding:6px 8px;white-space:pre-wrap}
 #gee-map{height:640px;border-radius:0}
@@ -316,7 +301,8 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
   <div class="gee-actions">
     <button class="btn sm primary" id="gee-run" title="Corre el código sobre el área activa del workspace del visor y muestra cada resultado de EXPORT en el mapa (vista previa temporal: no se descarga nada)">▶ Run</button>
     <button class="btn sm" id="gee-script-save" title="Guarda el script en tu repositorio del Code Editor (repo/carpeta/nombre); si ya existe lo reemplaza, como Save en GEE. Atajo: Ctrl+S">Guardar</button>
-    <button class="btn sm" id="gee-run-export" title="Corre el código y descarga lo que deja en EXPORT a outputs/gee del workspace (si no cabe, a tu Google Drive)">⬇ Exportar</button>
+    <button class="btn sm" id="gee-run-export" title="Corre el código y descarga lo que deja en EXPORT a outputs/gee del workspace (si no cabe, a tu Google Drive)">⬇ Descargar</button>
+    <button class="btn sm" id="gee-run-drive" title="Corre el código y exporta lo que deja en EXPORT a tu Google Drive, en Mi unidad/AtlasGeo-AI/GEE/&lt;nombre&gt;/ (tarea de Google: se ve en Exportaciones)">☁ Exportar</button>
     <button class="btn sm" id="gee-copy">Copiar</button>
     <span class="sp"></span>
     <button class="btn sm" id="gee-script-clear" title="Vacía el editor">Limpiar</button>

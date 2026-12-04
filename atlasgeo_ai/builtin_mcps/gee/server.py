@@ -264,8 +264,8 @@ async def gee_export(
     nombre, en tu proyecto; nunca sobrescribe). `format` imagen: tif (por defecto), cog, tif_zip (un tif por banda),
     npy, tfrecord. Tabla: geojson (por defecto), csv, kml, kmz, shp, gpkg (solo local), tfrecord. Imagen: `scale` en
     metros y area (`region`/`bbox` o el AOI de la sesion) son obligatorios; `crs` vacio = WGS84, 'workspace' = el
-    EPSG del workspace. Local va a <workspace>/outputs/gee/; un archivo existente solo se reemplaza con
-    overwrite=true y confirmacion del usuario."""
+    EPSG del workspace. Local va a <workspace>/outputs/gee/; Drive, a Mi unidad/AtlasGeo-AI/GEE/<name>/ salvo que
+    indiques `drive_folder`. Un archivo existente solo se reemplaza con overwrite=true y confirmacion del usuario."""
     return await asyncio.to_thread(
         _export_impl, source, name, destination, format, scale, crs, bbox, region, region_filter, drive_folder,
         bucket, asset_id, overwrite, workspace,

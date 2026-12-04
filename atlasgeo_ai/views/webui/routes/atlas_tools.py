@@ -28,11 +28,15 @@ router = APIRouter()
 
 @router.get("/api/atlas-tools")
 async def api_atlas_tools() -> JSONResponse:
-    """Tools instaladas (con programa, grupo y como ejecutarlas) y los programas que tienen caja AtlasGeo-AI."""
+    """Tools instaladas (con programa, grupo y como ejecutarlas), los programas que tienen caja AtlasGeo-AI (se les
+    importan tools) y los que guardan tools desde su propia pestaña (Colab: solo se listan y se quitan)."""
+    from atlasgeo_ai.builtin_mcps.colab.engine import scripts as colab_scripts
+
     tools = [{**tool_registry.summary(card), "name": card.get("name"), "path": card.get("path"),
               "updated": card.get("updated")} for card in tool_registry.iter_tools()]
     servers = {server: spec.label for server, spec in tool_import.toolbox_servers().items()}
-    return JSONResponse({"tools": tools, "servers": servers})
+    return JSONResponse({"tools": tools, "servers": servers,
+                         "listed_only": {colab_scripts.SERVER: colab_scripts.TOOLS_LABEL}})
 
 
 @router.post("/api/atlas-tools/inspect")

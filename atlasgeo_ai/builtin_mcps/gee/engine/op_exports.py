@@ -9,6 +9,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, regions, transfer
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import MAX_DRIVE_BYTES
 from atlasgeo_ai.builtin_mcps.gee.engine.transfer import _drive_q
+from atlasgeo_ai.paths import DRIVE_FOLDER_MIME
 from atlasgeo_ai.tools import gee_auth, gee_exports
 
 log = logging.getLogger(__name__)
@@ -56,9 +57,9 @@ def _download_export_impl(
         if not desc:
             return {"error": "La exportacion no tiene descripcion: pasa `name`."}
         svc = transfer._drive_service(ee)
-        q = f"trashed=false and mimeType!='application/vnd.google-apps.folder' and name contains '{_drive_q(desc)}'"
+        q = f"trashed=false and mimeType!='{DRIVE_FOLDER_MIME}' and name contains '{_drive_q(desc)}'"
         if folder:
-            fq = f"trashed=false and mimeType='application/vnd.google-apps.folder' and name='{_drive_q(folder)}'"
+            fq = f"trashed=false and mimeType='{DRIVE_FOLDER_MIME}' and name='{_drive_q(folder)}'"
             ids = [f["id"] for f in svc.files().list(q=fq, fields="files(id)", pageSize=20).execute().get("files", [])]
             if ids:
                 q += " and (" + " or ".join(f"'{i}' in parents" for i in ids) + ")"

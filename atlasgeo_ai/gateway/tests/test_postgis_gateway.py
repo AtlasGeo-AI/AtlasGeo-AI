@@ -25,10 +25,13 @@ from atlasgeo_ai.gateway import postgis as pgw  # noqa: E402
 
 class FakePool:
     def __init__(self, kw):
-        self.kw, self.closed = kw, False
+        self.kw, self.closed, self.terminated = kw, False, False
 
     async def close(self):
         self.closed = True
+
+    def terminate(self):
+        self.terminated = True
 
 
 @pytest.fixture()
@@ -46,6 +49,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(pgw, "_POOLS", {})
     monkeypatch.setattr(pgw, "_POOL_KEYS", {})
     monkeypatch.setattr(pgw, "_LOCKS", {})
+    monkeypatch.setattr(pgw, "_POOL_LOOPS", {})
     return conns, creados
 
 
@@ -72,6 +76,25 @@ def test_credenciales_nuevas_cierran_el_pool_viejo(fake):
 
     a, b = asyncio.run(go())
     assert a.closed and a is not b and b.kw["password"] == "nueva"
+
+
+def test_otro_bucle_de_eventos_crea_su_propio_pool(fake):
+    """La WebUI consulta desde hilos con su propio asyncio.run: el pool del bucle anterior (ya cerrado) no sirve."""
+    conns, creados = fake
+    first = asyncio.run(pgw._pool("c1"))
+    second = asyncio.run(pgw._pool("c1"))
+    assert first is not second and first.terminated and len(creados) == 2
+
+    async def same_loop():
+        return await pgw._pool("c1"), await pgw._pool("c1")
+
+    a, b = asyncio.run(same_loop())
+    assert a is b
+
+
+def test_esquemas_del_sistema():
+    assert pgw.is_system_schema("auth") and pgw.is_system_schema("pg_toast") and pgw.is_system_schema("_realtime")
+    assert not pgw.is_system_schema("public") and not pgw.is_system_schema("oxapampa")
 
 
 def test_close_all_pools(fake):

@@ -882,6 +882,65 @@ un GeoTIFF o un vector). Un script de tu Code Editor se vuelve a correr con `gee
 sección `export_*` baja el resultado) y se previsualiza con `gee_preview`.
 Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
+## Google Colab (`colab`)
+
+Ejecuta Python en **tu** máquina de Google Colab (la cuenta gratuita basta) en vez de en tu equipo: análisis espacial,
+estadística espacial, entrenamiento de modelos y Earth Engine en Python. Usa la API pública oficial de Colab. La
+máquina y el kernel se comparten entre la CLI, la pestaña **Teledetección › Colab** de la WebUI y el LLM: lo que
+ejecuta cualquiera de los tres aparece en la pestaña con sus gráficos, tablas y mapas. Dependencia incluida en
+AtlasGeo (`google-colab-cli`).
+
+**Primera vez:** `atlasgeo colab login` (con la cuenta dueña de tu proyecto de Google Cloud; es un inicio de sesión
+distinto al de Earth Engine) y `atlasgeo colab enable-api` (habilita sin costo las APIs de Colab y Drive en ese
+proyecto). El proyecto de cuota es el de Earth Engine salvo que indiques otro.
+
+| Comando | Qué hace |
+|---|---|
+| `atlasgeo colab status` | Sesión de Google, proyecto de cuota, máquina encendida, apagado automático y siguiente paso |
+| `atlasgeo colab login [--force]` | Abre la página de Google para iniciar sesión en Colab; `--force` cambia de cuenta |
+| `atlasgeo colab logout` | Revoca el token y lo borra del almacén de credenciales del sistema |
+| `atlasgeo colab enable-api` | Habilita las APIs de Colab y Drive en el proyecto de cuota |
+| `atlasgeo colab config [--project <id>] [--idle-minutes N] [--llm-accelerators si\|no] [--drive-autosave si\|no] [--geo-checks si\|no]` | Sin opciones muestra los ajustes; `--project` cambia el proyecto de cuota (vacío = el de Earth Engine), `--idle-minutes` los minutos sin uso antes de apagar la máquina (5–720, por defecto 30), `--llm-accelerators` si el LLM puede pedir GPU/TPU, `--drive-autosave` si se guarda la carpeta de trabajo en Drive antes de apagar la máquina (por defecto no) y `--geo-checks` los avisos geoespaciales al terminar cada celda: capas con distinto CRS en una misma operación, capas sin CRS, áreas o distancias en grados y geometrías inválidas (por defecto sí) |
+| `atlasgeo colab machines` | Máquinas que tu cuenta puede usar (CPU, T4, V5E1…) y tu suscripción |
+| `atlasgeo colab connect [--accelerator CPU]` | Enciende la máquina (o reutiliza la encendida); `--accelerator` T4, V5E1… según `colab machines` |
+| `atlasgeo colab stop` | Apaga y borra la máquina: deja de gastar cuota (se pierden variables y archivos no bajados) |
+| `atlasgeo colab interrupt` | Interrumpe la ejecución en curso (las variables se conservan) |
+| `atlasgeo colab restart` | Reinicia el kernel: se pierden todas las variables |
+| `atlasgeo colab run <archivo> [--timeout N]` | Ejecuta un `.py` (o todas las celdas de código de un `.ipynb`) e imprime la salida; `--timeout` = segundos máximos sin mensajes del kernel (0 = sin límite). Las figuras se ven en la pestaña Colab |
+| `atlasgeo colab history [--limit N]` | Últimas ejecuciones: id, quién (tú, el LLM, un workflow), estado y primera línea |
+| `atlasgeo colab files [ruta]` | Lista la carpeta de trabajo de la máquina (`/content/atlasgeo`) o una subcarpeta |
+| `atlasgeo colab upload <archivo> [--remote <ruta>]` | Sube un archivo a la carpeta de trabajo (por trozos si es grande) |
+| `atlasgeo colab download <remoto> --workspace <ws>` | Baja un archivo a `<workspace>/outputs/colab/` sin sobrescribir (hasta 1 GB; las carpetas, comprímelas antes) |
+| `atlasgeo colab drive list` | Archivos guardados en `Mi unidad/AtlasGeo-AI/colab` (solo los que guardó AtlasGeo) |
+| `atlasgeo colab drive save [rutas…]` | Guarda en Drive archivos o carpetas de la máquina (sin rutas, toda `/content/atlasgeo`); pasan directo de la máquina a Drive, lo que no cambió no se vuelve a subir y lo que cambió queda como nueva versión |
+| `atlasgeo colab drive load <rutas…>` | Trae archivos de Drive a la máquina encendida, a la misma ruta (sin sobrescribir: agrega `_2`) |
+| `atlasgeo colab drive download <ruta> --workspace <ws>` | Baja un archivo de Drive a `<workspace>/outputs/colab/` sin encender la máquina |
+| `atlasgeo colab drive hide <carpeta>` | Oculta una carpeta de la carpeta de Drive de AtlasGeo en la pestaña Colab y en `colab drive list` (en Drive no cambia nada) |
+| `atlasgeo colab drive show <carpeta>` | Vuelve a mostrar una carpeta oculta |
+| `atlasgeo colab notebook <nombre> [--ids …] [--ultimas N]` | Guarda en `Mi unidad/AtlasGeo-AI/colab` un cuaderno `.ipynb` con las ejecuciones elegidas (`--ids`) o las últimas N terminadas (`--ultimas`, 10 por defecto), con sus salidas, y da el enlace para abrirlo en Colab. Con el mismo nombre lo actualiza (Drive guarda la versión anterior) |
+| `atlasgeo colab layer send <spatial_db\|postgis\|file> [--name <base>] [--table <tabla>] [--schema <esquema>] [--path <archivo>] [--where <filtro>] [--workspace <ws>] [--variable <nombre>] [--sheet <hoja>] [--x <col> --y <col> --crs <EPSG>]` | Abre una capa o una tabla en el kernel como variable, como celda del cuaderno con su linaje: una capa llega como GeoDataFrame (o raster con rasterio), una tabla como DataFrame de pandas. De una base registrada (SpatiaLite/GeoPackage, PostGIS o Supabase) solo viaja el subconjunto `--where`; las tablas sin geometría también. De un workspace o de la biblioteca: capas, CSV (detecta separador y codificación), Excel (`--sheet`) y Parquet/GeoParquet. Con `--x`, `--y` y `--crs`, una tabla con coordenadas llega como GeoDataFrame de puntos. Con `--workspace` llega reproyectada a su UTM |
+| `atlasgeo colab layer tables <spatial_db\|postgis> --name <base> [--schema <esquema>]` | Tablas de una base registrada, con su tipo de geometría o «sin geometría» (llegan a Colab como DataFrame). En PostGIS y Supabase lista todos tus esquemas (sin los del sistema: auth, storage, extensions…); `--schema` limita a uno |
+| `atlasgeo colab layer list` | Capas del kernel (con su CRS) y archivos espaciales de la carpeta de trabajo |
+| `atlasgeo colab layer get --workspace <ws> [--variable <capa>] [--path <archivo>] [--open qgis\|arcgispro]` | Baja a `<workspace>/outputs/colab/` una capa del kernel (como GeoPackage) o un archivo espacial de la máquina (un shapefile con sus compañeros); `--open` además la carga en QGIS o ArcGIS Pro (necesita el gateway en ejecución) |
+| `atlasgeo colab report <titulo> --workspace <ws> [--ids …] [--ultimas N] [--no-code]` | Informe HTML autónomo en `<workspace>/outputs/colab/informes/` con el código (salvo `--no-code`), los resultados (texto, tablas, gráficos, mapas) y el linaje de los datos (capas enviadas y scripts usados) |
+| `atlasgeo colab script list` | Tools reutilizables de Colab (`~/.atlasgeo/tools/colab/`) con sus parámetros |
+| `atlasgeo colab script save <script_id> --description <frase> [--ids …] [--ultimas N]` | Guarda el código de ejecuciones que funcionaron como tool reutilizable en `~/.atlasgeo/tools/colab/` (código y ficha, junto a las tools de los demás programas; el cerebro guarda solo su referencia). Lo que cambia entre corridas va en un diccionario literal `PARAMS = {...}`. Con el mismo nombre la reemplaza (la anterior queda en `_versions/`) |
+| `atlasgeo colab script run <script_id> [--param clave=valor …]` | Ejecuta un script guardado en la máquina reemplazando solo los valores de `PARAMS` indicados (el valor se lee como JSON si puede: números, listas, `true`) |
+| `atlasgeo colab script remove <script_id>` | Quita una tool de Colab: su código se archiva en `_versions/`, su ficha se borra y su referencia sale del cerebro. Borrar el cuaderno o las celdas no la quita: es una copia independiente |
+
+**La máquina.** Una por usuario, compartida. Se apaga sola tras los minutos sin uso configurados (lo revisan el
+servidor MCP y la pestaña abierta) y Google la puede apagar antes por los límites de la cuenta gratuita: AtlasGeo lo
+detecta y lo dice. La carpeta de trabajo es `/content/atlasgeo`. Si tienes Earth Engine configurado, cada kernel nuevo
+trae `ee` inicializado con tu proyecto (solo viaja un token de acceso temporal, se renueva cada 45 min). Los widgets
+(`geemap.Map`, ipyleaflet, ipywidgets) se muestran embebidos: zoom, capas y controles funcionan, los callbacks de
+Python no.
+
+Herramientas del LLM: `colab_status`, `colab_connect` (solo CPU salvo que permitas GPU/TPU), `colab_run_code` (al LLM
+vuelven el texto, el error y las rutas de las figuras), `colab_files`, `colab_upload` (solo archivos de un workspace o
+de la biblioteca global), `colab_download`, `colab_interrupt`, `colab_restart` y `colab_stop`. En un workflow,
+`colab_run_code` es una caja de código con un archivo `.py`.
+Ajustes en `~/.atlasgeo/colab/settings.json`; el token de Google, en el almacén de credenciales del sistema.
+
 ## ArcGIS Pro: puente en vivo
 
 ```

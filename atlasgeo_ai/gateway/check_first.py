@@ -21,7 +21,7 @@ from atlasgeo_ai.gateway import session as _session
 
 # Herramientas que implican escribir/ejecutar codigo propio: ULTIMO recurso.
 GATED_TOOLS = frozenset({"run_qgis_code", "run_idl_code", "validate_script", "gee_run_code", "run_metashape_code",
-                         "run_arcpy_code"})
+                         "run_arcpy_code", "colab_run_code"})
 
 # Consultas de "que ya existe": al llamarlas se abre la ventana para programar.
 DISCOVERY_TOOLS = frozenset({

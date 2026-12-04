@@ -137,7 +137,7 @@ def test_api_avance_cancelar_y_ultima_corrida(perfil, monkeypatch):
     async def sin_gateway(command, timeout=8.0):
         return None
 
-    monkeypatch.setattr(workflow_editor, "_daemon", sin_gateway)
+    monkeypatch.setattr(workflow_editor, "daemon_command", sin_gateway)
     client = TestClient(server.app)
     assert client.post("/api/wfe/run", json={"name": "x", "workspace": "y"}).status_code == 503
     assert client.post("/api/wfe/describe", json={"tool": "run_processing", "id": "native:slope"}).status_code == 503

@@ -98,6 +98,7 @@ _FRIENDLY = {
     "lidar": "el procesador LiDAR",
     "remote_sensing": "el módulo de teledetección (STAC/Sentinel)",
     "gee": "Google Earth Engine",
+    "colab": "Google Colab",
     "odm": "el servicio de fotogrametría ODM/WebODM",
     "metashape": "Agisoft Metashape",
     "envi": "ENVI/IDL",
@@ -167,7 +168,8 @@ def _caller() -> dict[str, str]:
 # .aprx por defecto): cada workspace maneja lo suyo.
 _WORKSPACE_TOOLS = {
     ("gee", "gee_status"), ("gee", "gee_download_export"), ("gee", "gee_run_code"), ("gee", "gee_export"),
-    ("gee", "gee_preview"),
+    ("gee", "gee_preview"), ("colab", "colab_download"), ("colab", "colab_drive_download"),
+    ("colab", "colab_get_layer"), ("colab", "colab_report"),
     ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
 }
 

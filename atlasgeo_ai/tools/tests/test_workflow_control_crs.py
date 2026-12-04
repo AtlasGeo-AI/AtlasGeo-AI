@@ -300,7 +300,7 @@ def test_webui_algoritmos_sin_programa_usa_la_copia(perfil, monkeypatch):
     async def fake(command, timeout=8.0):
         return replies.pop(0)
 
-    monkeypatch.setattr(routes, "_daemon", fake)
+    monkeypatch.setattr(routes, "daemon_command", fake)
     from fastapi import FastAPI
 
     app = FastAPI()

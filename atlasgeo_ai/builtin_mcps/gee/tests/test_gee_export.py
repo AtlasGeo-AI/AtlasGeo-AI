@@ -114,11 +114,13 @@ def test_imagen_local_tif(ctx, monkeypatch):
 
 def test_auto_pasa_a_drive_si_no_cabe(ctx, monkeypatch):
     _fake_download(monkeypatch, "HTTP 400: Total request size (90 MB) must be less than or equal to 48 MB")
+    monkeypatch.setattr(exporter.drive_folders, "export_folder", lambda svc, name: name)
+    monkeypatch.setattr(transfer, "_drive_service", lambda ee: object())
     out = exporter.export(ctx, Image(), "grande", scale=10)
     task = FakeEE.started[-1]
     assert out["status"] == "exportando" and "fallback" in out and task.id == "TASK_image_toDrive"
     assert task.kw["fileFormat"] == "GeoTIFF" and task.kw["formatOptions"] == {"noData": -9999.0}
-    assert task.kw["folder"] == exporter.DEFAULT_DRIVE_FOLDER
+    assert task.kw["folder"] == "grande" and "drive_note" not in out           # AtlasGeo-AI/GEE/grande
     with pytest.raises(RuntimeError):                                    # destino explicito: no se cambia solo
         exporter.export(ctx, Image(), "grande2", destination="local", scale=10)
 
@@ -158,7 +160,10 @@ def test_tabla_local_gpkg_y_drive_shp(ctx, monkeypatch):
     out = exporter.export(ctx, FeatureCollection(), "lotes", fmt="gpkg")
     assert Path(out["output_path"]).read_bytes() == b"GPKG" and FakeEE.last_download == {"filetype": "geojson"}
     out = exporter.export(ctx, Geometry(), "contorno", destination="drive", fmt="shp")     # geometria -> tabla
-    assert FakeEE.started[-1].kw["fileFormat"] == "SHP" and out["drive_folder"] == exporter.DEFAULT_DRIVE_FOLDER
+    assert FakeEE.started[-1].kw["fileFormat"] == "SHP" and out["drive_folder"] == exporter.FALLBACK_DRIVE_FOLDER
+    assert "No se pudo preparar AtlasGeo-AI/GEE/contorno" in out["drive_note"]      # sin Drive: sigue exportando
+    out = exporter.export(ctx, Geometry(), "contorno", destination="drive", fmt="shp", drive_folder="Mis datos")
+    assert out["drive_folder"] == "Mis datos" and "drive_note" not in out         # carpeta pedida: se respeta
 
 
 def test_asset_nuevo_y_existente(ctx):

@@ -15,12 +15,29 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from typing import Any, Literal
 
 import asyncpg
 
 from atlasgeo_ai.executor.sql_guard import validate_read
+
+# Esquemas del sistema (Postgres, PostGIS, Supabase): nunca se escribe en ellos ni se ofrecen como datos del usuario.
+RESERVED_SCHEMAS = frozenset({
+    "auth", "storage", "extensions", "information_schema", "realtime", "vault", "graphql", "graphql_public",
+    "net", "cron", "pgsodium", "pgsodium_masks", "supabase_functions", "supabase_migrations", "pgbouncer",
+    "topology", "tiger", "tiger_data",
+})
+SYSTEM_SCHEMA_PREFIXES = ("pg_", "supabase_", "_")
+# Catalogos de PostGIS que viven en el esquema del usuario: no son datos.
+POSTGIS_CATALOG_TABLES = frozenset({"spatial_ref_sys", "geometry_columns", "geography_columns", "raster_columns",
+                                    "raster_overviews"})
+
+
+def is_system_schema(schema: str) -> bool:
+    return schema in RESERVED_SCHEMAS or schema.startswith(SYSTEM_SCHEMA_PREFIXES)
+
 
 # Techo duro de filas por consulta (igual que gateway/spatial.py y el schema JSON de las tools).
 MAX_ROW_LIMIT = 500
@@ -32,6 +49,9 @@ STATEMENT_TIMEOUT_MS = 30_000
 
 # Lock por nombre: dos llamadas simultaneas a una conexion nueva no crean dos pools (y pierden uno).
 _LOCKS: dict[str, asyncio.Lock] = {}
+# Bucle de eventos de cada pool: un pool solo sirve en el bucle que lo creo. La WebUI y la CLI consultan tambien desde
+# hilos con su propio asyncio.run; ahi el pool (y el lock) del bucle anterior se descartan y se crean de nuevo.
+_POOL_LOOPS: dict[str, asyncio.AbstractEventLoop] = {}
 # Credenciales con las que se creo cada pool: si el usuario las cambia, el pool viejo se cierra.
 _POOL_KEYS: dict[str, tuple] = {}
 
@@ -102,6 +122,7 @@ async def _pool(name: str) -> asyncpg.Pool:
             f"{', '.join(sorted(conns)) or '(ninguna)'}"
         )
     key = _creds_key(conns[name])
+    _forget_other_loop(name)
     lock = _LOCKS.setdefault(name, asyncio.Lock())
     async with lock:
         if name in _POOLS and _POOL_KEYS.get(name) != key:
@@ -124,12 +145,29 @@ async def _pool(name: str) -> asyncpg.Pool:
             except (asyncpg.PostgresError, OSError) as exc:
                 raise ConnectionError(explain_connect_error(name, conns[name], exc)) from None
             _POOL_KEYS[name] = key
+            _POOL_LOOPS[name] = asyncio.get_running_loop()
         return _POOLS[name]
+
+
+def _forget_other_loop(name: str) -> None:
+    """Descarta el pool y el lock de `name` si son de otro bucle de eventos (ya cerrado o ajeno): usarlos aqui falla."""
+    loop = asyncio.get_running_loop()
+    owner = _POOL_LOOPS.get(name)
+    if owner is None or owner is loop:
+        return
+    pool = _POOLS.pop(name, None)
+    _POOL_KEYS.pop(name, None)
+    _POOL_LOOPS.pop(name, None)
+    _LOCKS.pop(name, None)
+    if pool is not None and owner.is_closed():
+        with contextlib.suppress(Exception):   # su bucle ya no existe: se sueltan las conexiones sin esperar
+            pool.terminate()
 
 
 async def _close_pool(name: str) -> None:
     pool = _POOLS.pop(name, None)
     _POOL_KEYS.pop(name, None)
+    _POOL_LOOPS.pop(name, None)
     if pool is not None:
         await pool.close()
 
@@ -142,6 +180,7 @@ async def close_all_pools() -> None:
         except Exception:  # noqa: BLE001 - cerrar es best-effort
             _POOLS.pop(name, None)
             _POOL_KEYS.pop(name, None)
+            _POOL_LOOPS.pop(name, None)
 
 
 async def execute(
@@ -203,6 +242,29 @@ async def list_tables(name: str, schema: str = "public") -> list[str]:
         fetch_mode="all",
     )
     return [r["table_name"] for r in rows]
+
+
+async def list_user_tables(name: str, schema: str = "") -> list[dict[str, Any]]:
+    """Tablas y vistas del usuario (sin los esquemas del sistema), de un esquema o de todos, con su tipo de
+    geometria (None si no tiene): [{schema, table, geometry}]."""
+    rows = await execute(
+        name,
+        """
+        SELECT t.table_schema AS schema, t.table_name AS "table", g.type AS geometry
+        FROM information_schema.tables t
+        LEFT JOIN geometry_columns g ON g.f_table_schema = t.table_schema AND g.f_table_name = t.table_name
+        WHERE ($1 = '' OR t.table_schema = $1) AND NOT (t.table_name = ANY($2::text[]))
+        ORDER BY t.table_schema != 'public', t.table_schema, t.table_name;
+        """,
+        (schema, sorted(POSTGIS_CATALOG_TABLES)),
+        fetch_mode="all",
+    )
+    seen: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in rows:
+        if not is_system_schema(r["schema"]):
+            seen.setdefault((r["schema"], r["table"]), {"schema": r["schema"], "table": r["table"],
+                                                         "geometry": r["geometry"]})
+    return list(seen.values())
 
 
 async def list_layers(name: str, schema: str = "public") -> list[dict[str, Any]]:

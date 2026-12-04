@@ -451,6 +451,12 @@ async def _handle_control(
 
         res = await tool_import.run(gw.router, obj.get("args") or {})
         response = {"ok": "error" not in res, "auth": True, **res}
+    elif cmd == "gis_open":
+        # La WebUI o la CLI abren un archivo del workspace en QGIS o ArcGIS Pro (solo su tool de cargar capas).
+        from atlasgeo_ai.gateway import gis_open
+
+        res = await gis_open.open_layer(gw.router, str(obj.get("program") or ""), str(obj.get("path") or ""))
+        response = {"ok": "error" not in res, "auth": True, **res}
     elif cmd == "reload":
         # Recarga en caliente (mismo efecto que la tool atlasgeo_reload): arranca MCPs nuevos, detiene los quitados y
         # reconecta los que cambiaron, sin cortar a los clientes conectados.

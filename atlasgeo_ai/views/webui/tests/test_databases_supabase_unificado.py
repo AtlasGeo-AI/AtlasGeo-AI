@@ -104,7 +104,7 @@ def test_ya_no_hay_pestana_supabase_y_hay_grupo_teledeteccion():
     assert "supabase" not in {v["key"] for v in registry.all_views()}
     assert "config" in {v["key"] for v in registry.all_views()}
     groups = JS.split("const NAV_GROUPS")[1].split("];")[0]
-    assert "label: 'Teledetección'" in groups and "views: ['lidar', 'gee']" in groups
+    assert "label: 'Teledetección'" in groups and "views: ['lidar', 'gee', 'colab']" in groups
     assert "views: ['databases', 'biblioteca', 'workflows']" in groups and "views: ['system', 'config', 'tools', 'atlastools']" in groups
     assert "'lidar'" not in groups.split("id: 'work'")[1].split("\n")[0]
 

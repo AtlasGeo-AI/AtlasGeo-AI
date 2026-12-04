@@ -335,6 +335,18 @@ def _cmd_gee(args) -> None:
      "unfollow": gee_cmd.cmd_unfollow}[args.action](args)
 
 
+def _cmd_colab(args) -> None:
+    from atlasgeo_ai.commands import colab_cmd
+
+    {"status": colab_cmd.cmd_status, "login": colab_cmd.cmd_login, "logout": colab_cmd.cmd_logout,
+     "enable-api": colab_cmd.cmd_enable_api, "config": colab_cmd.cmd_config, "machines": colab_cmd.cmd_machines,
+     "connect": colab_cmd.cmd_connect, "stop": colab_cmd.cmd_stop, "interrupt": colab_cmd.cmd_interrupt,
+     "restart": colab_cmd.cmd_restart, "run": colab_cmd.cmd_run, "history": colab_cmd.cmd_history,
+     "files": colab_cmd.cmd_files, "upload": colab_cmd.cmd_upload, "download": colab_cmd.cmd_download,
+     "drive": colab_cmd.cmd_drive, "notebook": colab_cmd.cmd_notebook, "layer": colab_cmd.cmd_layer,
+     "report": colab_cmd.cmd_report, "script": colab_cmd.cmd_script}[args.action](args)
+
+
 def _cmd_supabase(args) -> None:
     from atlasgeo_ai.commands import supabase_cmd
 

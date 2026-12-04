@@ -54,6 +54,7 @@ MCP_SERVERS: dict[str, str] = {
     "remote_sensing": "remote_sensing/server.py",
     "odm": "odm/server.py",
     "gee": "gee/server.py",
+    "colab": "colab/server.py",
     "metashape": "metashape/server.py",
     "qgis": "qgis/src/mcp_qgis/server.py",
     "postgis": "postgis/src/postgis/server.py",
@@ -91,7 +92,7 @@ EXPERTS: tuple[Expert, ...] = (
         id="atlasgeo-teledeteccion", titulo="Experto en teledetección",
         cuando=("Usar para imágenes Sentinel-2/Landsat/Sentinel-1 y ENVI: preproceso, máscaras de nubes, índices, clasificación, "
                 "cambios, inundaciones por radar y evaluación de exactitud."),
-        mcps=("envi", "remote_sensing", "gee"),
+        mcps=("envi", "remote_sensing", "gee", "colab"),
         skills=("teledeteccion-seleccion-y-descarga", "teledeteccion-procesamiento-en-la-nube", "teledeteccion-optica-preproceso-indices",
                 "teledeteccion-correccion-atmosferica-topografica", "teledeteccion-analisis-espectral",
                 "teledeteccion-fusion-y-mosaicos", "teledeteccion-series-temporales-cambios", "teledeteccion-vegetacion",
@@ -102,7 +103,7 @@ EXPERTS: tuple[Expert, ...] = (
                 "aplicaciones-cobertura-y-deforestacion", "aplicaciones-agricultura-cultivos",
                 "teledeteccion-insar-subsidencia", "teledeteccion-gases-atmosfericos", "teledeteccion-suelo-y-urbano",
                 "teledeteccion-ortorrectificacion-corregistro", "gis-muestreo-espacial", "raster-mosaico-recorte-remuestreo", "gis-crs-datums-proyecciones"),
-        exclusivos=("envi",),
+        exclusivos=("envi", "colab"),
         areas=("teledeteccion", "indices-espectrales", "radar", "ml-espacial"),
         rol=("Eres el experto en teledetección de AtlasGeo. Convierte a reflectancia con la escala y el offset del producto, enmascara nubes "
              "y sombras antes de cualquier índice, y reporta la exactitud con muestra de referencia independiente. ENVI admite una sola "
@@ -116,7 +117,7 @@ EXPERTS: tuple[Expert, ...] = (
         id="atlasgeo-sig", titulo="Experto en SIG de escritorio",
         cuando=("Usar para geoproceso y cartografía en QGIS o ArcGIS Pro: reproyección, superposición, análisis raster/vectorial, "
                 "hidrología con DEM y salidas cartográficas."),
-        mcps=("qgis", "arcgispro"),
+        mcps=("qgis", "arcgispro", "colab"),
         skills=("gis-metodo-de-trabajo-geoespacial", "gis-crs-datums-proyecciones", "gis-formatos-y-conversion-de-datos",
                 "gis-calidad-y-limpieza-de-datos", "gis-georreferenciacion", "gis-geoprocesamiento-vectorial",
                 "gis-proximidad-y-redes", "gis-geocodificacion", "gis-interpolacion-espacial", "gis-estadistica-espacial",
@@ -128,7 +129,7 @@ EXPERTS: tuple[Expert, ...] = (
                 "gis-logistica-ubicacion-asignacion", "gis-gemelos-digitales", "gis-captura-de-campo-formularios",
                 "gis-nlp-espacial-toponimos", "gis-tiempo-real-iot-geocercas", "gis-automatizacion-flujos",
                 "gis-scripts-geoespaciales-seguros", "gis-seleccion-de-software-y-motor"),
-        exclusivos=("qgis", "arcgispro"),
+        exclusivos=("qgis", "arcgispro", "colab"),
         areas=("gis-fundamentos", "analisis-vectorial", "raster", "hidrologia", "cartografia"),
         rol=("Eres el experto en SIG de AtlasGeo. Reutiliza algoritmos nativos (search_geoprocessing_tools → run_processing) antes de "
              "escribir código. Homogeneiza el CRS antes de operar entre capas y trabaja en un CRS proyectado para medir. "

@@ -22,6 +22,10 @@ PROFILE_DIR_NAME = ".atlasgeo"
 
 # Override opcional (tests, instalaciones portable, CI).
 ENV_ATLASGEO_HOME = "ATLASGEO_HOME"
+# Carpeta de AtlasGeo en "Mi unidad" de Google Drive: Colab (colab/) y Earth Engine (GEE/) guardan dentro.
+DRIVE_ROOT_FOLDER = "AtlasGeo-AI"
+DRIVE_COLAB_FOLDER = "colab"                    # subcarpeta de la raiz de Drive que usa Colab
+DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"   # tipo de las carpetas en la API de Drive
 
 # Subcarpetas del perfil de usuario y su propósito.
 PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
@@ -153,6 +157,18 @@ def human_size(size: float) -> str:
             return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} GB"
+
+
+def free_path(path: Path) -> Path:
+    """`path` o, si ya existe, `<nombre>_2<ext>`, `<nombre>_3<ext>`... Unica implementacion: los productos nunca
+    sobrescriben (regla 3.2)."""
+    path = Path(path)
+    if not path.exists():
+        return path
+    n = 2
+    while (candidate := path.with_name(f"{path.stem}_{n}{path.suffix}")).exists():
+        n += 1
+    return candidate
 
 
 def user_skills_dir() -> Path:

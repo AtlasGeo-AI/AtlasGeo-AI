@@ -83,7 +83,7 @@ RENAMED_TOOLS = {"execute_code": "run_qgis_code"}
 # guardado (`script_id`). Cada programa lo sigue inspeccionando al ejecutarlo. Valor = extensiones de `code_file`.
 CODE_TOOLS: dict[str, tuple[str, ...]] = {
     "run_qgis_code": (".py",), "run_metashape_code": (".py",), "run_idl_code": (".pro",), "gee_run_code": (".py", ".js"),
-    "run_arcpy_code": (".py",),
+    "run_arcpy_code": (".py",), "colab_run_code": (".py",),
 }
 # Cajas de codigo cuya tool exige `reason` (por que se programa en vez de usar una tool): en una receta el codigo lo
 # escribio el usuario en el editor, asi que la receta lo dice por el.

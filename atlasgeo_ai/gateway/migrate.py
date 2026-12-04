@@ -27,17 +27,11 @@ from typing import Any, AsyncIterator, Callable
 import asyncpg
 
 from atlasgeo_ai.gateway import postgis, spatial
-from atlasgeo_ai.gateway.postgis import connect_failure_reason
+from atlasgeo_ai.gateway.postgis import connect_failure_reason, is_system_schema
 
 BATCH_ROWS = 5000
 MAX_TABLES = 200
 
-# Esquemas del sistema (Supabase/Postgres): nunca se escribe en ellos.
-RESERVED_SCHEMAS = {
-    "auth", "storage", "extensions", "information_schema", "realtime", "vault", "graphql", "graphql_public",
-    "net", "cron", "pgsodium", "pgsodium_masks", "supabase_functions", "supabase_migrations", "pgbouncer",
-    "topology", "tiger", "tiger_data",
-}
 _GEOM_TYPES = {
     "POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION",
     "GEOMETRY",
@@ -619,7 +613,7 @@ def _col_ddl(c: Col, spec: TableSpec, ns: str, generic: bool) -> str:
 
 def validate_schema(schema: str) -> str:
     s = slug(schema, "atlasgeo")
-    if s in RESERVED_SCHEMAS or s.startswith(("pg_", "supabase_")):
+    if is_system_schema(s):
         raise MigrationError(f"el esquema '{schema}' es del sistema; elige otro (por defecto atlasgeo_<origen>).")
     return s
 

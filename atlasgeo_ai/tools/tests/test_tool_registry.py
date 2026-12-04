@@ -165,4 +165,5 @@ def test_ejecutar_la_tool_deja_su_linaje_y_su_fallo_queda_conectado_a_ella(perfi
     assert len(errors) == 1 and "capa invalida" in errors[0]["summary"] and not store.nodes(type="job")
     assert {(e["src"], e["dst"]) for e in store.edges() if e["rel"] == "learned_from"} == {(errors[0]["id"], _nodo()["id"])}
     assert len(errors[0]["meta"]["history"]) == 2 and "occurrences" not in errors[0]["meta"]
-    assert set(tool_registry.RUN_ARGS) == {"run_processing", "run_arcpy_tool", "run_metashape_tool", "run_rustgis_tool"}
+    assert set(tool_registry.RUN_ARGS) == {"run_processing", "run_arcpy_tool", "run_metashape_tool", "run_rustgis_tool",
+                                          "colab_run_script"}

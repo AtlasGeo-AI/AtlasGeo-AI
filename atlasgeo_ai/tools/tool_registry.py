@@ -40,7 +40,7 @@ MIN_COVERAGE = 0.5      # fraccion de las palabras de la consulta que deben apar
 TOOLBOX_NAME = "AtlasGeo-AI"
 # Herramienta nativa que ejecuta una tool de la caja y el argumento que la nombra (para contar sus usos).
 RUN_ARGS = {"run_processing": "algorithm", "run_arcpy_tool": "tool_name", "run_metashape_tool": "tool",
-            "run_rustgis_tool": "tool"}
+            "run_rustgis_tool": "tool", "colab_run_script": "script_id"}
 
 
 def tools_root() -> Path:

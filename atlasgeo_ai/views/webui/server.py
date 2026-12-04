@@ -36,6 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from atlasgeo_ai import __version__
+from atlasgeo_ai.paths import free_path
 from atlasgeo_ai.tools import console, lidar_stage, projects
 from atlasgeo_ai.views.webui import registry
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
@@ -66,6 +67,7 @@ from atlasgeo_ai.views.webui import security as _security  # noqa: E402
 _security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
 
 from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools  # noqa: E402
+from atlasgeo_ai.views.webui.routes import colab as _r_colab  # noqa: E402
 from atlasgeo_ai.views.webui.routes import connections as _r_conn  # noqa: E402
 from atlasgeo_ai.views.webui.routes import documents as _r_docs  # noqa: E402
 from atlasgeo_ai.views.webui.routes import gee as _r_gee  # noqa: E402
@@ -80,7 +82,7 @@ from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
 from atlasgeo_ai.views.webui.routes.common import _abs, runner, take_secret, within_workspace  # noqa: E402
 
 for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
-           _r_wfe, _r_map):
+           _r_wfe, _r_map, _r_colab):
     app.include_router(_r.router)
 
 
@@ -321,17 +323,6 @@ class _UploadTooLarge(Exception):
     pass
 
 
-def _unique_dest(dest: Path) -> Path:
-    """Nunca sobrescribe (regla 3.2): `a.tif` -> `a (1).tif`, `a (2).tif`..."""
-    if not dest.exists():
-        return dest
-    for i in range(1, 10_000):
-        cand = dest.with_name(f"{dest.stem} ({i}){dest.suffix}")
-        if not cand.exists():
-            return cand
-    raise OSError(f"demasiadas copias de {dest.name}")
-
-
 def _copy_upload(src, dest: Path, budget: int) -> int:
     """Copia por bloques; devuelve los bytes escritos o lanza _UploadTooLarge (borrando el parcial)."""
     written = 0
@@ -395,7 +386,7 @@ async def api_upload(
         if dest == target:
             continue
         try:
-            dest = _unique_dest(dest)
+            dest = free_path(dest)
             budget -= await asyncio.to_thread(_copy_upload, f.file, dest, budget)
         except _UploadTooLarge:
             return JSONResponse({"error": f"la subida supera el tope de {MAX_UPLOAD_MB} MB "

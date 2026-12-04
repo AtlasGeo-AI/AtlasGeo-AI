@@ -246,6 +246,7 @@ def get_server_registry() -> list[ServerSpec]:
     remote_sensing_src = _server_dir("remote_sensing", "server.py")
     odm_src = _server_dir("odm", "server.py")
     gee_src = _server_dir("gee", "server.py")
+    colab_src = _server_dir("colab", "server.py")
     obsidian_url, obsidian_token = _obsidian_creds()
     postgis_bind = _postgis_binding()
     postgis_ready = postgis_bind is not None
@@ -308,6 +309,15 @@ def get_server_registry() -> list[ServerSpec]:
             env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("gee"))},
             description="Google Earth Engine: composites, indices y series calculados en la nube (earthengine-api; pide login con Google)",
             entry_check=gee_src,
+        ),
+        ServerSpec(
+            name="colab",
+            command=python,
+            args=(str(colab_src),),
+            cwd=_server_dir("colab"),
+            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("colab"))},
+            description="Google Colab: Python en la maquina gratuita del usuario (analisis, estadistica, modelos, Earth Engine)",
+            entry_check=colab_src,
         ),
     ]
     # MCP de PostGIS: se ata a UNA base (la del .env o una conexion registrada); sus tools no llevan `conn`.

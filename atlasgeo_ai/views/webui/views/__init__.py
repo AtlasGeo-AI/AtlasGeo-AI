@@ -17,6 +17,7 @@ from atlasgeo_ai.views.webui.views import (  # noqa: F401
     atlas_tools,
     biblioteca,
     brain,
+    colab,
     config,
     dashboard,
     databases,

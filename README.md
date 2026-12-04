@@ -146,6 +146,7 @@ Tus datos viven en `~/.atlasgeo` y no se borran solos.
 | **LiDAR** | Nubes LAS/LAZ: ruido, suelo, vegetación, ML, MDT/MDS/CHM. |
 | **Remote sensing** | Búsqueda y descarga STAC (Sentinel, Landsat, HLS, MODIS, DEM), máscaras de nubes y mosaicos. |
 | **Earth Engine** | Composites, series temporales y recetas en la nube de Google; lista, sube y borra tus assets; lista y sube scripts a tu Code Editor. |
+| **Google Colab** | Python pesado en tu máquina gratuita de Colab (análisis, estadística espacial, modelos) con salidas como en Colab dentro del panel. |
 | **PostGIS · SpatiaLite · GeoPackage** | Esquema, SQL espacial, índices, extents y migraciones. |
 | **Supabase** | Proyecto en la nube (esquema, SQL, migraciones) vía AtlasGeo. |
 | **ODM · Metashape** | Fotogrametría: ortomosaico, MDS/MDT y reportes. |
@@ -336,7 +337,7 @@ Todo el cálculo corre en los servidores de Google; a tu equipo solo llega el **
 - **Reproyectar según tu workspace:** WGS84, el EPSG UTM de tu workspace (para medir áreas y distancias) o el EPSG que indiques.
 - **Máscara de nubes de cualquier sensor** con la banda de calidad de la colección, o Cloud Score+ en Sentinel-2; si una colección no tiene máscara, el resultado lo avisa.
 - **Código del LLM** (`gee_run_code`) para cualquier análisis: índices, compuestos, series de tiempo, umbrales, SAR, clasificación, vectorizado y áreas. AtlasGeo no trae fórmulas ni análisis predefinidos: cada análisis se escribe en el script (en el editor o en tu Code Editor) y se reutiliza desde ahí.
-- **Exportar en cualquier formato** (`gee_export`): imagen (tif, COG, npy, TFRecord) o tabla (GeoJSON, CSV, KML/KMZ, shapefile, GeoPackage) al workspace, a Drive, a Cloud Storage o como asset; si no cabe en la descarga directa, sigue por Drive.
+- **Exportar en cualquier formato** (`gee_export`): imagen (tif, COG, npy, TFRecord) o tabla (GeoJSON, CSV, KML/KMZ, shapefile, GeoPackage) al workspace, a Drive, a Cloud Storage o como asset; si no cabe en la descarga directa, sigue por Drive. En Drive, cada exportación queda ordenada en `Mi unidad/AtlasGeo-AI/GEE/<nombre>/` (la misma exportación repetida usa su misma carpeta), salvo que indiques otra carpeta.
 - **Nodata explícito:** fuera del AOI y bajo nubes el valor es `-9999`, nunca ceros falsos.
 - **Guarda el script que genera** en el lenguaje que elijas (JavaScript o Python) y lo muestra en el editor del panel web **al instante**, sin esperar a que termine. El LLM puede **reutilizarlo sin reescribirlo**.
 - **Solo resultados:** GEE no tiene capas temporales, así que se descarga únicamente el producto final (`.tif` y/o vector) a `<workspace>/outputs/gee/`.
@@ -362,7 +363,8 @@ En la tarjeta *Editor* abre un script de tu repositorio (o escribe uno) y usa:
 | Botón | Qué hace |
 |---|---|
 | **▶ Run** | Corre el código en Google sobre el **área activa** del workspace elegido en el visor, con los `PARAMS` de la cabecera del script (los mismos valores que usa en el Code Editor). Cada resultado de `EXPORT` aparece como capa en el mapa, con la simbología de su `Map.addLayer`; lo que imprime con `print` sale en la pestaña **Consola** (junto a *Tareas* y *Drive*). Es una vista previa temporal: no se descarga nada. Correrlo otra vez reemplaza las capas anteriores. |
-| **⬇ Exportar** | Corre el código y **descarga** cada resultado de `EXPORT` a `<workspace>/outputs/gee/` (un archivo por entrada, con el nombre del script); si uno no cabe en la descarga directa, sigue por tu Google Drive y se ve en *Exportaciones*. |
+| **⬇ Descargar** | Corre el código y **descarga** cada resultado de `EXPORT` a `<workspace>/outputs/gee/` (un archivo por entrada, con el nombre del script); si uno no cabe en la descarga directa, sigue por tu Google Drive y se ve en *Exportaciones*. |
+| **☁ Exportar** | Corre el código y exporta cada resultado de `EXPORT` a tu **Google Drive**, en `Mi unidad/AtlasGeo-AI/GEE/<nombre del script>/`; es una tarea de Google que sigue aunque cierres el panel y se ve en *Exportaciones*. |
 
 - **`EXPORT` es lo que AtlasGeo ve y descarga:** `Map.addLayer` solo da la simbología; los resultados que quieras en el mapa o en tu equipo van en `var EXPORT = {ndvi: ndvi, rgb: rgb};` (o un solo resultado: `var EXPORT = ndvi;`).
 - **Fechas, nubes y resolución** se cambian en la línea `var PARAMS = ...` de la cabecera (objeto JSON: llaves y textos entre comillas dobles).
@@ -394,6 +396,40 @@ La **API de Python** (`earthengine-api`) viene instalada por defecto y es la que
 Los scripts viajan por git (Google no ofrece API para ellos) con tu misma sesión de Earth Engine; AtlasGeo solo escribe en su carpeta `atlasgeo/` y no toca el resto del repo.
 
 **Herramientas:** `gee_status` · `gee_catalog` · `gee_search` · `gee_run_code` · `gee_preview` · `gee_export` · `gee_validate_output` · `gee_list_assets` · `gee_upload_asset` · `gee_delete_asset` (irreversible: se aprueba una a una) · `gee_task_status` / `gee_download_export` · `gee_list_code_editor_scripts` · `gee_push_script`.
+
+### Google Colab
+
+Python en **tu** máquina de Google Colab, no en tu equipo: análisis espacial, estadística espacial, entrenamiento de
+modelos y Earth Engine en Python. Basta la cuenta gratuita de Google; AtlasGeo usa la API pública oficial de Colab.
+
+**Qué puede hacer**
+
+- **Una máquina compartida:** tú (panel web), el LLM y los workflows usan la misma máquina y el mismo kernel; las variables siguen vivas entre ejecuciones.
+- **Celdas de código y de texto** (Markdown: títulos, listas, fórmulas en código, enlaces) para que el cuaderno se lea como un informe.
+- **Salidas como en Colab** dentro de *Teledetección → Colab*: texto, errores, gráficos, tablas y mapas (folium, `geemap.Map`, ipyleaflet), de quien haya ejecutado el código. El HTML de una salida corre aislado del panel.
+- **CPU, GPU o TPU** según lo que tu cuenta pueda usar; el LLM usa solo CPU salvo que le permitas más.
+- **Apagado automático** tras los minutos sin uso que elijas (30 por defecto) y al cerrar el panel web, para no gastar tu cuota.
+- **Panel organizado:** arriba, una barra plegable con el nombre del cuaderno y el workspace de destino; al lado del cuaderno, dos pestañas: **Archivos** (la máquina) y **Drive**.
+- **Archivos de la máquina:** navega por sus carpetas (por ejemplo `capas/`, donde llegan los datos que envías), sube entradas desde tu equipo y baja productos a `<workspace>/outputs/colab/`, sin sobrescribir.
+- **Tus datos, directo al kernel:** «＋ Capa» trae una capa de tus bases (SpatiaLite, GeoPackage, Geodatabase, PostGIS y Supabase con todos tus esquemas), de un workspace o de la biblioteca global como `GeoDataFrame` (o raster), ya reproyectada al UTM del workspace; de una base solo viaja el subconjunto que filtras. Las tablas para estadística o machine learning (CSV, Excel, Parquet o tablas sin geometría de una base) llegan como `DataFrame`, y un CSV con columnas de coordenadas puede llegar como capa de puntos.
+- **De vuelta a tu SIG:** «Capas» lista las capas del kernel y los archivos espaciales de la máquina; cada una se ve en un mapa rápido o se abre en QGIS o ArcGIS Pro (baja antes a `outputs/colab` del workspace).
+- **Avisos geoespaciales:** al terminar cada celda, avisa si combinas capas con distinto CRS, si una capa no tiene CRS, si mides áreas o distancias en grados o si hay geometrías inválidas antes de una intersección (se apaga en Configuración).
+- **Informe técnico:** un HTML autónomo con el texto, el código, los resultados y el linaje de los datos (origen, filtro, workspace y CRS de cada capa; herramientas usadas), listo para imprimir a PDF.
+- **De cuaderno a herramienta:** cuando tú lo decides, una copia de las celdas que funcionaron se guarda como tool de Colab (`~/.atlasgeo/tools/colab`, junto a las de los demás programas) con sus parámetros (`PARAMS = {...}`); el cerebro guarda solo su referencia. Tú, el LLM y los workflows la vuelven a ejecutar con otros valores. Borrar el cuaderno no la quita; «Quitar» archiva su código y borra su referencia.
+- **Carpeta en Drive:** lo que guardas en `Mi unidad/AtlasGeo-AI/colab` sobrevive al apagado de la máquina. La pestaña Drive lo muestra como árbol de carpetas desplegables: ↥ copia un archivo o una carpeta a la máquina para usarlo en el código y ⬇ lo baja a tu PC (al workspace). Las carpetas que no uses se ocultan con el ojo (solo en AtlasGeo; en Drive no cambia nada) y vuelven con «Mostrar carpetas ocultas». Opcionalmente la carpeta de trabajo se guarda sola antes de apagar. AtlasGeo solo ve lo que él mismo guardó allí: lo que copias de Drive y modificas se guarda como copia nueva, nunca sobrescribe tus originales.
+- **Cuadernos `.ipynb`:** se guardan con sus salidas en tu Drive (`Mi unidad/AtlasGeo-AI/colab`), como en Colab: con el mismo nombre se actualizan. **Nuevo** guarda el actual y empieza otro (con kernel limpio si quieres) y **Abrir de Drive** vuelve a traer uno con sus resultados; también se abren en Colab web, y puedes traer al editor el código de un `.ipynb` de tu equipo.
+- **Earth Engine listo:** si tienes Earth Engine configurado, cada kernel trae `ee` inicializado con tu proyecto; solo viaja un token de acceso temporal.
+
+**Conectar con tu cuenta**
+
+1. En el panel web: *Sistema → Configuración → Google Colab → Conectar con Google*, con la cuenta dueña de tu proyecto de Google Cloud (es un inicio de sesión distinto al de Earth Engine).
+2. **Habilitar APIs** (Colab y Drive, sin costo) en ese proyecto. El proyecto de cuota es el de Earth Engine salvo que indiques otro.
+3. En *Teledetección → Colab* elige la máquina y pulsa **Conectar**.
+
+**Límites:** la cuenta gratuita no garantiza GPU y Google puede apagar la máquina por inactividad o por sus límites de
+uso; AtlasGeo lo detecta y lo dice. Los widgets se ven y se manejan (zoom, capas), pero no ejecutan callbacks de Python.
+
+**Herramientas:** `colab_status` · `colab_connect` · `colab_run_code` · `colab_files` · `colab_upload` · `colab_download` · `colab_drive_list` · `colab_drive_save` · `colab_drive_load` · `colab_drive_download` · `colab_send_layer` · `colab_layers` · `colab_get_layer` · `colab_report` · `colab_save_script` · `colab_scripts` · `colab_remove_script` · `colab_run_script` · `colab_interrupt` · `colab_restart` · `colab_stop`.
 
 ### Remote sensing (catálogos STAC)
 

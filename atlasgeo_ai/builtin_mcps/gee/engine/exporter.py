@@ -4,18 +4,20 @@ de gee_run_code; las descargas viejas de los scripts (`download_image`, `downloa
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine import transfer
+from atlasgeo_ai.builtin_mcps.gee.engine import drive_folders, transfer
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _safe_name
 from atlasgeo_ai.tools import gee_exports
 
 DESTINATIONS = ("auto", "local", "drive", "gcs", "asset")
-DEFAULT_DRIVE_FOLDER = "AtlasGeo AI"
+FALLBACK_DRIVE_FOLDER = "AtlasGeo AI"   # si no se pudo preparar AtlasGeo-AI/GEE/<proceso> (p. ej. sin red)
 MAX_PIXELS = 1e13
+log = logging.getLogger(__name__)
 _DESTINATION_ALIASES = {"workspace": "local", "download": "local", "cloud_storage": "gcs", "gs": "gcs"}
 _FORMAT_ALIASES = {"geotiff": "tif", "tiff": "tif", "json": "geojson", "shapefile": "shp", "geopackage": "gpkg",
                    "tif_per_band": "tif_zip"}
@@ -234,7 +236,7 @@ def export(
     requested = str(destination or "auto").strip().lower()
     dest, fmt = _normalize(kind, destination, fmt)
     name = _safe_name(Path(name).stem if Path(name).suffix else name)
-    folder = drive_folder or DEFAULT_DRIVE_FOLDER
+    folder = str(drive_folder or "").strip()      # vacio: AtlasGeo-AI/GEE/<name>, se prepara solo si va a Drive
     grid = _image_args(ctx, scale, crs, region) if kind == "image" else None
     if dest == "local":
         path = _local_path(ctx, name, fmt, overwrite)
@@ -267,6 +269,9 @@ def _remote(ctx: ExportContext, obj: Any, kind: str, name: str, dest: str, fmt: 
         out = _start(task, name, "asset", "", "asset", kind)
         out["asset_id"] = full
         return out
+    note = None
+    if dest == "drive" and not folder:
+        folder, note = _default_folder(ctx, name)
     target = {"drive": {"folder": folder}, "gcs": {"bucket": str(bucket).strip()}}[dest]
     table = IMAGE_FORMATS if kind == "image" else TABLE_FORMATS
     if grid:
@@ -285,4 +290,18 @@ def _remote(ctx: ExportContext, obj: Any, kind: str, name: str, dest: str, fmt: 
         )
     out = _start(task, name, dest, folder if dest == "drive" else str(bucket), fmt, kind)
     out["drive_folder" if dest == "drive" else "bucket"] = folder if dest == "drive" else str(bucket).strip()
+    if note:
+        out["drive_note"] = note
     return out
+
+
+def _default_folder(ctx: ExportContext, name: str) -> tuple[str, str | None]:
+    """Carpeta de Drive de la exportacion sin carpeta pedida: AtlasGeo-AI/GEE/<name>. Si no se puede preparar, la
+    exportacion sigue en la carpeta de siempre (no se pierde por un fallo de Drive) y se avisa por que."""
+    try:
+        return drive_folders.export_folder(transfer._drive_service(ctx.ee), name), None
+    except Exception as exc:  # noqa: BLE001 - red, permiso o API de Drive: la exportacion no debe fallar por esto
+        log.warning("no se pudo preparar la carpeta de Drive de %s: %s", name, exc)
+        return FALLBACK_DRIVE_FOLDER, (f"No se pudo preparar {drive_folders.DRIVE_ROOT_FOLDER}/"
+                                       f"{drive_folders.GEE_FOLDER}/{name} en Drive ({str(exc)[:160]}): se exporto "
+                                       f"a la carpeta '{FALLBACK_DRIVE_FOLDER}'.")
