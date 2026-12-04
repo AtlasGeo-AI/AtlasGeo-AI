@@ -24,6 +24,7 @@ from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless
+from atlasgeo_ai.paths import publish_layout
 from atlasgeo_ai.tools.process_control import register_pid
 
 log = logging.getLogger(__name__)
@@ -118,7 +119,8 @@ class Session:
         bridge.box_dir().mkdir(parents=True, exist_ok=True)
         bridge.clear_announce()
         env = {k: v for k, v in os.environ.items() if k != protocol.ENV_HEADLESS}
-        env.update({protocol.ENV_BRIDGE_DIR: str(bridge.bridge_dir()), protocol.ENV_OWNER: protocol.OWNER_ATLASGEO})
+        env.update({protocol.ENV_BRIDGE_DIR: str(bridge.bridge_dir()), protocol.ENV_OWNER: protocol.OWNER_ATLASGEO,
+                    protocol.ENV_PATHS_MANIFEST: str(publish_layout())})
         log.info("abriendo Metashape (sesion de AtlasGeo)")
         self.proc = subprocess.Popen([str(exe)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL)

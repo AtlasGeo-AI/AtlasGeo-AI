@@ -7,8 +7,9 @@ from pathlib import Path
 from atlasgeo_ai.core.logs import log_dir
 from atlasgeo_ai.paths import (
     repo_root,
+    qgis_port_path,
+    qgis_token_path,
     tools_dir,
-    user_home,
     user_skills_dir,
 )
 
@@ -57,13 +58,13 @@ TIMEOUT_DEFAULT = _env_number("QGIS_MCP_TIMEOUT", 30.0, float)
 TIMEOUT_LONG = max(TIMEOUT_DEFAULT, _env_number("QGIS_MCP_TIMEOUT_LONG", 600.0, float))
 
 # --- Autenticacion y puerto compartidos con el plugin (un solo origen de verdad) -------------------------
-# El plugin genera el token la primera vez y escribe puerto y token en ~/.atlasgeo (user_home()).
+# El plugin genera el token la primera vez y escribe puerto y token donde dicen qgis_token_path/qgis_port_path.
 def token_file() -> Path:
-    return user_home() / "qgis_mcp_token"
+    return qgis_token_path()
 
 
 def port_file() -> Path:
-    return user_home() / "qgis_mcp.json"
+    return qgis_port_path()
 
 
 def auth_enabled() -> bool:

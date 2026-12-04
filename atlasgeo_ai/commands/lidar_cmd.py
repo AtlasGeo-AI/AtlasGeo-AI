@@ -4,7 +4,7 @@
 #   WebUI (builtin_mcps/lidar). Subcomandos:
 #   classify <nube> [--method ml|ground|noise|vegetation] [--model auto|<nombre>]
 #            [-o salida] [--preview]   -> clasifica; ML por defecto (sin calibrar).
-#            --preview escribe en la vista previa (~/.atlasgeo/lidar/staging) sin
+#            --preview escribe en la vista previa (carpeta temporal del sistema) sin
 #            tocar el workspace: el resultado se abre luego en la WebUI.
 #   train <nubes clasificadas...> --name <modelo>  -> entrena un modelo ML supervisado.
 #   models                                       -> lista los modelos guardados.

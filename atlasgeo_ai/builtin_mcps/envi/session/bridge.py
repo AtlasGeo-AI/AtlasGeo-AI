@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import envi_bridge_dir
+from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 
 BRIDGE_VERSION = "2.1.0"         # = atlasgeo_bridge_version() del .pro
 SOURCE = Path(__file__).resolve().parents[1] / "bridge" / "atlasgeo_bridge.pro"
@@ -25,7 +25,7 @@ _LEGACY = ("atlasgeo_bridge.pro",)   # version 1 (.pro): el ENVI runtime no pued
 FRESH_S = 15.0                    # latido mas viejo que esto = ENVI no esta atendiendo
 
 # Variables de entorno que lee la extension (los mismos nombres estan en atlasgeo_bridge.pro).
-ENV_BRIDGE_DIR = "ATLASGEO_ENVI_BRIDGE_DIR"   # buzon (por defecto ~/.atlasgeo/envi_bridge)
+ENV_BRIDGE_DIR = "ATLASGEO_ENVI_BRIDGE_DIR"   # buzon (por defecto paths.bridge_dir("envi"))
 ENV_OWNER = "ATLASGEO_ENVI_OWNER"             # "atlasgeo" si lo abrio AtlasGeo; si falta, "extension"
 ENV_REQUEST = "ATLASGEO_ENVI_REQUEST"         # modo headless: ruta del pedido .txt
 OWNER_ATLASGEO = "atlasgeo"
@@ -33,7 +33,7 @@ OWNER_ATLASGEO = "atlasgeo"
 
 def bridge_dir() -> Path:
     forced = os.getenv(ENV_BRIDGE_DIR, "").strip()
-    return Path(forced) if forced else envi_bridge_dir()
+    return Path(forced) if forced else profile_bridge_dir("envi")
 
 
 def box_dir() -> Path:

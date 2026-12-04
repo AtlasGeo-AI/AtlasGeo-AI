@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.paths import workspace_meta_dir
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
 
 ERRORES = ("resolver", "confirmar")
@@ -42,7 +43,7 @@ def _root(workspace: str) -> Path:
 
 
 def settings_path(workspace: str) -> Path:
-    return _root(workspace) / ".atlasgeo" / SETTINGS_FILE
+    return workspace_meta_dir(_root(workspace)) / SETTINGS_FILE
 
 
 def _read(path: Path) -> dict[str, Any]:

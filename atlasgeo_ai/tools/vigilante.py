@@ -22,11 +22,13 @@ import time
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.paths import workspace_meta_dir
 from atlasgeo_ai.tools import workflow_args
 
 WAKE = {"done": "fin", "error": "error", "cancelled": "cancelado", "stopped": "detenido", "stalled": "atascado"}
 DEFAULT_INTERVAL_S = 15
 DEFAULT_STALL_MIN = 30
+EVENTS_FILE = "eventos.jsonl"
 
 
 def resolve_job(job: str) -> tuple[str, Path] | None:
@@ -43,11 +45,11 @@ def resolve_job(job: str) -> tuple[str, Path] | None:
 
 def events_path(job_dir: Path) -> Path:
     from atlasgeo_ai.gateway.pathguard import workspace_containing, workspace_roots
-    from atlasgeo_ai.paths import metashape_dir
+    from atlasgeo_ai.paths import metashape_runtime_dir
 
     ws = workspace_containing(job_dir)
     root = workspace_roots().get(ws) if ws else None
-    return (root / ".atlasgeo" / "eventos.jsonl") if root else (metashape_dir() / "eventos.jsonl")
+    return (workspace_meta_dir(root) / EVENTS_FILE) if root else (metashape_runtime_dir() / EVENTS_FILE)
 
 
 def _append(path: Path, event: dict[str, Any]) -> None:
@@ -166,7 +168,7 @@ def pending(workspace: str, mark_seen: bool = True) -> list[dict[str, Any]]:
     root = workspace_roots().get(workspace)
     if root is None:
         return []
-    path = root / ".atlasgeo" / "eventos.jsonl"
+    path = workspace_meta_dir(root) / EVENTS_FILE
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:

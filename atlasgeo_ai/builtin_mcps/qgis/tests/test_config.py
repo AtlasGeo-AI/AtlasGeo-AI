@@ -13,6 +13,8 @@ import json as _json
 
 from qgis_testkit import QGIS_DIR, load_isolated
 
+from atlasgeo_ai.paths import qgis_port_path, qgis_token_path
+
 def test_config_tolera_puerto_no_numerico(monkeypatch):
     monkeypatch.setenv("QGIS_MCP_PORT", "abc")
     monkeypatch.setenv("QGIS_MCP_TIMEOUT", "")
@@ -27,9 +29,9 @@ def test_config_tolera_puerto_no_numerico(monkeypatch):
 def test_config_token_y_puerto_se_leen_del_perfil(perfil, monkeypatch):
     cfg = load_isolated(QGIS_DIR, "src.setting.config")
     assert cfg.read_token() == "" and cfg.resolve_port() == 9876 and cfg.auth_enabled() is True
-    perfil.mkdir(parents=True)
-    (perfil / "qgis_mcp_token").write_text("abc123\n", encoding="utf-8")
-    (perfil / "qgis_mcp.json").write_text(_json.dumps({"port": 9911}), encoding="utf-8")
+    qgis_token_path().parent.mkdir(parents=True)
+    qgis_token_path().write_text("abc123\n", encoding="utf-8")
+    qgis_port_path().write_text(_json.dumps({"port": 9911}), encoding="utf-8")
     assert cfg.read_token() == "abc123" and cfg.resolve_port() == 9911
     monkeypatch.setenv("QGIS_MCP_TOKEN", "desde_env")
     monkeypatch.setenv("QGIS_MCP_PORT", "9922")

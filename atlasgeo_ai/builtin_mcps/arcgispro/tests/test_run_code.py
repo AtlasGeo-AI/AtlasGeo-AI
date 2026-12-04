@@ -16,6 +16,8 @@ import pytest
 
 from arcgis_mcp import code_runner, live_bridge, server, worker
 
+from atlasgeo_ai.paths import bridge_dir
+
 REASON = "set_layer_symbology no cubre renombrar capas en lote"
 
 
@@ -110,7 +112,7 @@ def test_en_vivo_ejecuta_la_caja_dentro_de_pro_y_lee_su_resultado(monkeypatch, t
     out = _run(code="_result = (PROJECT.path, ARGS['k'])", reason=REASON, args={"k": "v"})
     assert out == {"status": "ok", "mode": "live", "project": "D:/p/abierto.aprx", "result": ["D:/p/abierto.aprx", "v"]}
     assert sent["action"] == "run_code" and sent["pid"] == 42 and sent["toolbox"].endswith("AtlasGeoCode.pyt")
-    assert not list((tmp_path / "arcgis" / "code").iterdir())               # no deja archivos temporales
+    assert not list((bridge_dir("arcgis") / "code").iterdir())              # no deja archivos temporales
 
 
 def test_en_vivo_informa_el_error_del_codigo_y_el_puente_viejo(monkeypatch, tmp_path):

@@ -268,8 +268,10 @@ def _fake_bridge(monkeypatch, tmp_path, *, alive=True, result=None):
     import json
     import time
 
-    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    folder = tmp_path / "perfil" / "arcgis"
+    from atlasgeo_ai.paths import ENV_ATLASGEO_HOME, bridge_dir
+
+    monkeypatch.setenv(ENV_ATLASGEO_HOME, str(tmp_path / "perfil"))
+    folder = bridge_dir("arcgis")
     (folder / "results").mkdir(parents=True)
     (folder / "heartbeats").mkdir()
     if alive:

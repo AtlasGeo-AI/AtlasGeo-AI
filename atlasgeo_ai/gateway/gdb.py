@@ -1,27 +1,27 @@
 # ==============================================================================
 # SCRIPT_ID: gateway_gdb
-# DESCRIPTION: Soporte de Geodatabase (File Geodatabase de ESRI, una CARPETA .gdb) como base espacial LOCAL de solo
-#   lectura. Una .gdb no es SQLite: no se puede consultar con SQL/SpatiaLite, ni cruzar con otras bases, ni migrar
-#   con las rutas existentes. En vez de duplicar todo eso, AtlasGeo mantiene una COPIA GeoPackage en el perfil
-#   (~/.atlasgeo/gdb_cache/) leida con pyogrio (GDAL, controlador OpenFileGDB): las tools de bases espaciales
-#   (spatial_db_*, ATTACH entre bases, db_migrate a PostGIS/.gpkg) la usan sin cambios. La copia se rehace sola si la
-#   .gdb cambia y NUNCA se escribe: es una vista de la .gdb, no una base nueva.
+# DESCRIPTION: File Geodatabase de ESRI (una CARPETA .gdb) como base espacial de SOLO LECTURA, leida DIRECTAMENTE con
+#   GDAL (controlador OpenFileGDB, via pyogrio): sin copias en el perfil. Las consultas usan el dialecto SQLite de
+#   GDAL, que trae las funciones de SpatiaLite (ST_Area, ST_IsValid, ST_Intersects...). Una .gdb no se puede adjuntar
+#   (ATTACH) a otra base ni escribir: para eso se migra la capa a un GeoPackage (db_migrate).
 # INPUTS: {"path": "str ruta a la carpeta .gdb"}
-# OUTPUTS: {"gpkg": "str ruta de la copia GeoPackage", "layers": "list capas y filas"}
+# OUTPUTS: {"rows": "filas de la consulta", "layers": "capas, columnas y extension"}
 # DEPENDENCIES: [pyogrio]
 # EPSG_TARGET: el de cada capa
 # ==============================================================================
 from __future__ import annotations
 
-import hashlib
-import json
+import datetime as _dt
+import math
 import os
-import re
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Iterator
 
-CHUNK_ROWS = 50_000
-_GEOM_PROMOTE = {"Polygon": "MultiPolygon", "LineString": "MultiLineString"}
+SQL_DIALECT = "SQLITE"                 # dialecto de GDAL con las funciones de SpatiaLite
+RESULT_GEOMETRY = "geometry"           # nombre que GDAL da a la geometria de un resultado SQL
+READ_ONLY_MESSAGE = ("Esta base es una Geodatabase (.gdb): en AtlasGeo es de SOLO LECTURA. Para modificar datos o "
+                     "cruzarla con otra base, migra la capa a un GeoPackage (db_migrate) y trabaja ahi.")
+_DTYPE_SQL = (("bool", "BOOLEAN"), ("int", "INTEGER"), ("uint", "INTEGER"), ("float", "REAL"), ("datetime", "DATETIME"))
 
 
 def is_gdb(path: Any) -> bool:
@@ -47,132 +47,164 @@ def validate_gdb(path: str | Path) -> str:
     return str(p)
 
 
-def cache_dir() -> Path:
-    from atlasgeo_ai.paths import user_home
+# ------------------------------------------------------------------------------------------------ metadatos
 
-    return user_home() / "gdb_cache"
-
-
-def mirror_path(gdb_path: str | Path) -> Path:
-    p = Path(gdb_path).resolve()
-    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", p.stem).strip("_") or "gdb"
-    return cache_dir() / f"{stem}-{hashlib.sha1(str(p).lower().encode('utf-8')).hexdigest()[:8]}.gpkg"
-
-
-def is_mirror(db_path: Any) -> bool:
-    """¿Es una copia de Geodatabase? Esas bases son SOLO LECTURA: escribir desincronizaria la copia de la .gdb."""
-    try:
-        return Path(str(db_path)).resolve().parent == cache_dir().resolve()
-    except (OSError, ValueError):
-        return False
-
-
-def _signature(gdb_path: Path) -> str:
-    """Huella barata de la .gdb: nº de archivos, bytes y fecha de modificacion mas reciente."""
-    n = size = latest = 0
-    for f in gdb_path.iterdir():
-        try:
-            st = f.stat()
-        except OSError:
-            continue
-        n += 1
-        size += st.st_size
-        latest = max(latest, st.st_mtime_ns)
-    return f"{n}:{size}:{latest}"
-
-
-def _sidecar(mirror: Path) -> Path:
-    return mirror.with_suffix(".gpkg.json")
-
-
-def is_fresh(gdb_path: str | Path) -> bool:
-    mirror = mirror_path(gdb_path)
-    try:
-        meta = json.loads(_sidecar(mirror).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return mirror.is_file() and meta.get("sig") == _signature(Path(gdb_path))
-
-
-def _target_geom(gt: str | None) -> str | None:
-    """Tipo de la capa en el GeoPackage: poligonos/lineas pasan a Multi* (una capa mezcla simples y multi)."""
-    if not gt:
-        return None
-    base, _, dims = gt.partition(" ")
-    return _GEOM_PROMOTE.get(base, base) + (f" {dims}" if dims else "")
-
-
-def build_mirror(gdb_path: str | Path, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Copia cada capa y tabla de la .gdb a un GeoPackage (por lotes: una capa grande no cabe entera en memoria)."""
+def _layers(path: str | Path) -> list[tuple[str, str | None]]:
     import pyogrio
 
-    say = progress or (lambda _m: None)
-    src = Path(validate_gdb(gdb_path))
-    out = mirror_path(src)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.stem + ".tmp.gpkg")
-    for stale in (tmp, _sidecar(out)):
-        try:
-            stale.unlink()
-        except FileNotFoundError:
-            pass
     try:
-        layers = [(str(n), g) for n, g in pyogrio.list_layers(str(src)).tolist()]
+        return [(str(name), gtype) for name, gtype in pyogrio.list_layers(str(path)).tolist()]
     except Exception as exc:  # noqa: BLE001 - GDAL lanza varios tipos segun el fallo
-        raise ValueError(f"no se pudo leer la Geodatabase {src.name}: {exc}") from exc
-    if not layers:
-        raise ValueError(f"la Geodatabase {src.name} no tiene capas ni tablas.")
-
-    report: list[dict[str, Any]] = []
-    for name, _g in layers:
-        info = pyogrio.read_info(str(src), layer=name)
-        total = int(info.get("features") or 0)
-        gtype = _target_geom(info.get("geometry_type"))
-        say(f"  copiando «{name}» ({total} filas)…")
-        try:
-            done, first = 0, True
-            while first or done < total:
-                df = pyogrio.read_dataframe(str(src), layer=name, skip_features=done, max_features=CHUNK_ROWS)
-                kw: dict[str, Any] = {"driver": "GPKG", "layer": name, "append": not first}
-                if gtype:
-                    kw.update(geometry_type=gtype, promote_to_multi=gtype.startswith("Multi") or None)
-                pyogrio.write_dataframe(df, str(tmp), **{k: v for k, v in kw.items() if v is not None})
-                done += len(df)
-                first = False
-                if not len(df):
-                    break
-            report.append({"layer": name, "rows": done, "geometry": gtype, "crs": str(info.get("crs") or "")})
-        except Exception as exc:  # noqa: BLE001 - una capa mala no tumba las demas
-            report.append({"layer": name, "error": f"{type(exc).__name__}: {exc}"})
-    if not any("error" not in r for r in report):
-        raise ValueError("no se pudo copiar ninguna capa: " + "; ".join(r.get("error", "") for r in report))
-    os.replace(tmp, out)
-    _sidecar(out).write_text(
-        json.dumps({"source": str(src), "sig": _signature(src), "layers": report}, ensure_ascii=False), encoding="utf-8")
-    return {"gpkg": str(out), "layers": report}
+        raise ValueError(f"no se pudo leer la Geodatabase {Path(path).name}: {exc}") from exc
 
 
-def ensure_mirror(gdb_path: str | Path) -> str:
-    """Ruta de la copia GeoPackage; la (re)crea si no existe o si la .gdb cambio."""
-    if not is_fresh(gdb_path):
-        build_mirror(gdb_path)
-    return str(mirror_path(gdb_path))
+def _info(path: str | Path, layer: str, *, bounds: bool = False) -> dict[str, Any]:
+    import pyogrio
+
+    return pyogrio.read_info(str(path), layer=layer, force_total_bounds=bounds)
 
 
-def drop_mirror(gdb_path: str | Path) -> bool:
-    """Borra la copia (al quitar la Geodatabase del registro). Nunca toca la .gdb."""
-    out = mirror_path(gdb_path)
-    gone = False
-    for f in (out, _sidecar(out)):
-        try:
-            f.unlink()
-            gone = True
-        except FileNotFoundError:
-            pass
-        except OSError:
-            pass
-    return gone
+def _epsg(crs: Any) -> int:
+    text = str(crs or "")
+    return int(text.split(":", 1)[1]) if text.upper().startswith("EPSG:") and text.split(":", 1)[1].isdigit() else 0
 
 
-__all__ = ["is_gdb", "validate_gdb", "cache_dir", "mirror_path", "is_mirror", "is_fresh", "build_mirror",
-           "ensure_mirror", "drop_mirror"]
+def _sql_type(dtype: Any) -> str:
+    name = str(dtype).lower()
+    return next((sql for prefix, sql in _DTYPE_SQL if name.startswith(prefix)), "TEXT")
+
+
+def list_tables(path: str | Path) -> list[str]:
+    return [name for name, _gtype in _layers(path)]
+
+
+def list_layers(path: str | Path) -> list[dict[str, Any]]:
+    """Capas con geometria, en el mismo formato que las de SpatiaLite/GeoPackage."""
+    out = []
+    for name, gtype in _layers(path):
+        if not gtype:
+            continue
+        info = _info(path, name)
+        out.append({"table": name, "geometry_column": info.get("geometry_name") or RESULT_GEOMETRY,
+                    "type": gtype, "srid": _epsg(info.get("crs"))})
+    return out
+
+
+def resolve_layer(path: str | Path, name: str) -> str:
+    """Nombre REAL de una capa o tabla (acepta otra grafia de mayusculas); exige que exista."""
+    names = list_tables(path)
+    if name in names:
+        return name
+    hit = next((n for n in names if isinstance(name, str) and n.lower() == name.lower()), None)
+    if hit is None:
+        raise ValueError(f"la capa o tabla {name!r} no existe en la Geodatabase.")
+    return hit
+
+
+def table_schema(path: str | Path, table: str) -> list[dict[str, Any]]:
+    real = resolve_layer(path, table)
+    info = _info(path, real)
+    cols = [{"cid": i, "name": str(f), "type": _sql_type(t), "notnull": 0, "pk": 0}
+            for i, (f, t) in enumerate(zip(info["fields"], info["dtypes"]))]
+    if info.get("geometry_type"):
+        cols.append({"cid": len(cols), "name": info.get("geometry_name") or RESULT_GEOMETRY,
+                     "type": str(info["geometry_type"]).upper(), "notnull": 0, "pk": 0})
+    return cols
+
+
+def resolve_column(path: str | Path, table: str, column: str) -> str:
+    names = [c["name"] for c in table_schema(path, table)]
+    if column in names:
+        return column
+    hit = next((n for n in names if isinstance(column, str) and n.lower() == column.lower()), None)
+    if hit is None:
+        raise ValueError(f"la columna {column!r} no existe en '{table}' (columnas: {', '.join(names[:30])}).")
+    return hit
+
+
+def layer_extent(path: str | Path, table: str) -> dict[str, Any]:
+    real = resolve_layer(path, table)
+    info = _info(path, real, bounds=True)
+    box = info.get("total_bounds")
+    if not box or any(v is None or (isinstance(v, float) and math.isnan(v)) for v in box):
+        raise ValueError(f"'{real}' no tiene geometrias (capa vacia o tabla sin geometria).")
+    minx, miny, maxx, maxy = (float(v) for v in box)
+    wkt = f"POLYGON(({minx} {miny}, {maxx} {miny}, {maxx} {maxy}, {minx} {maxy}, {minx} {miny}))"
+    return {"table": real, "geometry_column": info.get("geometry_name") or RESULT_GEOMETRY, "wkt": wkt,
+            "bbox": [minx, miny, maxx, maxy], "source": "gdal"}
+
+
+# ------------------------------------------------------------------------------------------------ consultas
+
+def _plain(value: Any) -> Any:
+    """Valor de pandas/numpy -> tipo de Python serializable (NaN/NaT -> None, fechas en ISO)."""
+    if value is None:
+        return None
+    if hasattr(value, "item") and not isinstance(value, (bytes, str)):
+        value = value.item()
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, (_dt.datetime, _dt.date)):
+        return value.isoformat()
+    if type(value).__name__ == "NaTType":
+        return None
+    return value
+
+
+def _read_sql(path: str | Path, sql: str) -> Any:
+    import pyogrio
+
+    return pyogrio.read_dataframe(str(path), sql=sql, sql_dialect=SQL_DIALECT)
+
+
+def query(path: str | Path, sql: str, params: tuple = (), limit: int = 20) -> dict[str, Any]:
+    """Una consulta de LECTURA ya validada (sql_guard) sobre la .gdb. La geometria vuelve como WKT."""
+    if params:
+        raise ValueError("una Geodatabase no admite parametros '?': escribe los valores en el SQL.")
+    if sql.lstrip()[:6].upper() == "PRAGMA":
+        raise ValueError("PRAGMA no aplica a una Geodatabase: usa spatial_db_schema para ver capas y columnas.")
+    df = _read_sql(path, f"SELECT * FROM ({sql}) LIMIT {int(limit) + 1}")
+    columns = [str(c) for c in df.columns]
+    geom = getattr(df, "geometry", None) if RESULT_GEOMETRY in columns else None
+    rows = []
+    for i, record in enumerate(df.itertuples(index=False, name=None)):
+        row = [_plain(v) for v in record]
+        if geom is not None:
+            shape = geom.iloc[i]
+            row[columns.index(RESULT_GEOMETRY)] = shape.wkt if shape is not None else None
+        rows.append(row)
+    return {"columns": columns, "rows": rows[:limit], "truncated": len(rows) > limit}
+
+
+def count(path: str | Path, table: str, where: str | None = None) -> int:
+    sql = f'SELECT count(*) AS n FROM "{resolve_layer(path, table)}"' + (f" WHERE ({where})" if where else "")
+    return int(_read_sql(path, sql)["n"].iloc[0])
+
+
+def iter_rows(path: str | Path, table: str, columns: list[str], geometry: str | None, where: str | None,
+              batch: int, limit: int | None) -> Iterator[list[tuple[Any, ...]]]:
+    """Filas por lotes: atributos en el orden de `columns` y, si hay `geometry`, su WKB al final."""
+    import shapely
+
+    real = resolve_layer(path, table)
+    select = ", ".join(f'"{c}"' for c in columns + ([geometry] if geometry else []))
+    base = f'SELECT {select} FROM "{real}"' + (f" WHERE ({where})" if where else "")
+    done = 0
+    while limit is None or done < limit:
+        size = batch if limit is None else min(batch, limit - done)
+        df = _read_sql(path, f"{base} LIMIT {size} OFFSET {done}")
+        if not len(df):
+            return
+        wkb = shapely.to_wkb(df.geometry.values) if geometry else None
+        out = []
+        for i, record in enumerate(df[columns].itertuples(index=False, name=None)):
+            values = tuple(_plain(v) for v in record)
+            out.append(values + ((wkb[i],) if wkb is not None else ()))
+        yield out
+        done += len(df)
+        if len(df) < size:
+            return
+
+
+__all__ = ["is_gdb", "validate_gdb", "list_tables", "list_layers", "resolve_layer", "table_schema", "resolve_column",
+           "layer_extent", "query", "count", "iter_rows", "READ_ONLY_MESSAGE"]

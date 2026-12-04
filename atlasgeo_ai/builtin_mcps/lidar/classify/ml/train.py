@@ -28,7 +28,7 @@ from atlasgeo_ai.builtin_mcps.lidar.core.progress import Progress, _noop
 
 def train_model(training_paths: list[str], name: str, *, add: bool = True, device: str = "auto",
                 progress: Progress = _noop) -> dict[str, Any]:
-    """Aprende de nubes YA clasificadas (etiquetas ASPRS reales). El modelo queda en ~/.atlasgeo/lidar/models/.
+    """Aprende de nubes YA clasificadas (etiquetas ASPRS reales). El modelo queda en ~/.atlasgeo/biblioteca/modelos/lidar/.
 
     `add=True` (defecto): si `name` ya existe, el modelo ACUMULA — combina la muestra que guardó con las nubes nuevas
     y reentrena, así un solo modelo crece con cada nube. `add=False` lo reemplaza desde cero."""

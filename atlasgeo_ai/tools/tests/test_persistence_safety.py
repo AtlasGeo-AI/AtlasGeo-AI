@@ -176,7 +176,9 @@ def test_papelera_no_sobrescribe(profile, tmp_path):
         f.parent.mkdir()
         f.write_text(f"v{i}", encoding="utf-8")
         console._move_to_trash(f)
-    trash = Path(profile / "perfil" / "trash")
+    from atlasgeo_ai.paths import trash_dir
+
+    trash = trash_dir()
     contents = sorted(p.read_text(encoding="utf-8") for p in trash.iterdir())
     assert contents == ["v0", "v1"]
 

@@ -30,7 +30,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from atlasgeo_ai.paths import workflows_dir
+from atlasgeo_ai.paths import workflows_dir, workspace_meta_dir
 from atlasgeo_ai.tools import recipe_data, recipes, script_step, timer_step
 from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, read_json_or_quarantine, write_json
 
@@ -953,7 +953,7 @@ def start(nombre: str, recipe: dict[str, Any], values: dict[str, Any], workspace
     """Lanza la receta en segundo plano (requiere un event loop en marcha) y devuelve el job."""
     recipe = recipes.upgrade(recipe)
     job_id = uuid.uuid4().hex[:8]
-    folder = Path(workspace["path"]) / ".atlasgeo" / "workflow_jobs" / job_id
+    folder = workspace_meta_dir(workspace["path"]) / "workflow_jobs" / job_id
     folder.mkdir(parents=True, exist_ok=True)
     job = _Job(job_id, folder, nombre, recipe)
     job.save()

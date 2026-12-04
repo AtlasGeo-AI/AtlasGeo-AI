@@ -167,10 +167,20 @@ namespace AtlasBridge
         private volatile string _projectPath;
         private long _started;
         private static string _dir;
+        private static string _logFile;
+        private static JsonElement? _layout;
 
         protected override bool Initialize()
         {
-            _dir = Path.Combine(ResolveAtlasHome(), "arcgis");
+            try
+            {
+                _dir = LayoutPath("bridges", "arcgis");
+                _logFile = Path.Combine(LayoutPath("logs"), "arcgis_bridge.log");
+            }
+            catch (Exception)
+            {
+                return false;   // sin el manifiesto de AtlasGeo (atlasgeo setup) el puente no sabe donde escuchar
+            }
             Directory.CreateDirectory(Path.Combine(_dir, "queue"));
             Directory.CreateDirectory(Path.Combine(_dir, "heartbeats"));
             try { _started = new DateTimeOffset(System.Diagnostics.Process.GetCurrentProcess().StartTime).ToUnixTimeSeconds(); }
@@ -194,7 +204,22 @@ namespace AtlasBridge
             return true;
         }
 
-        // Misma regla que atlasgeo_ai.paths.user_home(): ATLASGEO_HOME (con ~ y variables expandidos) o ~/.atlasgeo,
+        // Rutas que AtlasGeo publica ya resueltas (atlasgeo_ai.paths.publish_layout) en <perfil>/gateway/paths.json.
+        private static string LayoutPath(params string[] keys)
+        {
+            if (_layout == null)
+            {
+                var manifest = Path.Combine(ResolveAtlasHome(), "gateway", "paths.json");
+                using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
+                _layout = doc.RootElement.Clone();
+            }
+            var node = _layout.Value;
+            foreach (var key in keys)
+                node = node.GetProperty(key);
+            return node.GetString();
+        }
+
+        // Raiz del perfil, solo para encontrar el manifiesto: ATLASGEO_HOME (con ~ y variables expandidos) o ~/.atlasgeo,
         // siempre como ruta ABSOLUTA (un valor relativo dependeria del directorio de trabajo de Pro).
         private static string ResolveAtlasHome()
         {
@@ -219,7 +244,7 @@ namespace AtlasBridge
 
         private void Log(string text)
         {
-            try { File.AppendAllText(Path.Combine(_dir, "bridge.log"), DateTime.Now.ToString("s") + " " + text + Environment.NewLine); }
+            try { File.AppendAllText(_logFile, DateTime.Now.ToString("s") + " " + text + Environment.NewLine); }
             catch { /* el log nunca debe romper Pro */ }
         }
 
@@ -1260,7 +1285,7 @@ namespace AtlasBridge
         private const string AtlasToolboxName = "AtlasGeo-AI.pyt";
 
         private static string AtlasToolboxPath() =>
-            Path.Combine(ResolveAtlasHome(), "tools", "arcgispro", AtlasToolboxName);
+            Path.Combine(LayoutPath("tools", "arcgispro"), AtlasToolboxName);
 
         private async Task<bool> AddAtlasToolboxAsync(bool reload)
         {

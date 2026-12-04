@@ -1,14 +1,14 @@
 # ==============================================================================
 # SCRIPT_ID: tools_script_registry
 # DESCRIPTION: Registro unificado de scripts reutilizables (F5). Une los scripts
-#   del runtime (~/.atlasgeo/generated_scripts/<servidor>/) y del cerebro BASE
+#   guardados por el usuario (~/.atlasgeo/biblioteca/scripts/<servidor>/) y del cerebro BASE
 #   (el que el desarrollador entrena y se distribuye), con su contrato
 #   (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al
 #   guardar, versionar al reemplazar y medir el uso (scripts creados vs
 #   reutilizados): la metrica del ciclo de aprendizaje. En el cerebro de
 #   APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su
-#   archivo en generated_scripts.
-# INPUTS: {"runtime_root": "Path generated_scripts", "script_id": "str"}
+#   archivo en biblioteca/scripts.
+# INPUTS: {"runtime_root": "Path biblioteca/scripts", "script_id": "str"}
 # OUTPUTS: {"list[dict]": "scripts con path/origen/contrato", "stats": "dict de uso"}
 # DEPENDENCIES: [executor.sandbox.parse_contract_header, tools.knowledge, brain.references, paths]
 # EPSG_TARGET: n/a
@@ -56,14 +56,14 @@ def style_only_reason(code: str, script_id: str = "", description: str = "") -> 
     if any(m in code for m in _PROCESS_CODE):
         return None
     if any(m in code for m in _STYLE_CODE) or _STYLE_WORDS.search(f"{script_id} {description}"):
-        return ("Script de estilo/simbología/vista: no procesa datos, así que no se guarda en generated_scripts "
+        return ("Script de estilo/simbología/vista: no procesa datos, así que no se guarda en biblioteca/scripts "
                 "(solo se guardan scripts de procesamiento reutilizables).")
     return None
 
 
 def brain_script_dirs() -> list[tuple[str, Path]]:
     """Carpeta de scripts distribuidos con el cerebro BASE: [(origen, ruta)]. El de APRENDIZAJE no guarda copias:
-    sus scripts son referencias a generated_scripts."""
+    sus scripts son referencias a biblioteca/scripts."""
     from atlasgeo_ai.tools import knowledge
 
     try:
@@ -262,7 +262,7 @@ def persist_reusable(
     - Mismo `script_id` con codigo distinto: versiona el anterior en `_versions/`.
     - Deja su referencia en el cerebro (sin el codigo) para que AtlasGeo sepa que existe.
     """
-    from atlasgeo_ai.paths import generated_scripts_dir
+    from atlasgeo_ai.paths import saved_scripts_dir
 
     lang = "js" if lang in ("js", "javascript") else "py"
     sid = re.sub(r"[^A-Za-z0-9_\-]", "_", script_id).strip("_") or "script"
@@ -271,7 +271,7 @@ def persist_reusable(
     style = style_only_reason(code, sid, description)
     if style:
         return {"saved": False, "style_only": True, "script_id": sid, "hint": style}
-    folder = (runtime_root or generated_scripts_dir()) / srv_dir
+    folder = (runtime_root or saved_scripts_dir()) / srv_dir
     dup = find_duplicate(code, folder, ignore=sid)
     if dup:
         return {"saved": False, "duplicate_of": dup, "script_id": dup,
@@ -307,9 +307,9 @@ def persist_reusable(
 
 
 def usage_path() -> Path:
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import scripts_usage_path
 
-    return user_home() / "brain_learning" / "scripts" / "_uso_scripts.json"
+    return scripts_usage_path()
 
 
 def _load(path: Path, *, quarantine: bool = False) -> dict[str, Any]:
@@ -434,7 +434,7 @@ def brain_reference(path: Path, server: str) -> Reference:
 
 
 def remember(path: Path, server: str) -> str:
-    """Registra (o actualiza) la referencia del script guardado en generated_scripts/<server>/."""
+    """Registra (o actualiza) la referencia del script guardado en biblioteca/scripts/<server>/."""
     return references.register(brain_reference(Path(path), server))
 
 
@@ -443,7 +443,7 @@ def _is_script_node(node: dict[str, Any]) -> bool:
 
 
 def sync_brain(runtime_root: Path) -> dict[str, Any]:
-    """Pone el cerebro al dia con generated_scripts: registra los scripts y marca `missing` los borrados por fuera."""
+    """Pone el cerebro al dia con biblioteca/scripts: registra los scripts y marca `missing` los borrados por fuera."""
     entries = [e for e in iter_scripts(runtime_root) if e["origin"] == "runtime"]
     for entry in entries:
         remember(Path(entry["path"]), entry["server"])

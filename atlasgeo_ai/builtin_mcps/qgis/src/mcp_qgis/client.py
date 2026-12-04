@@ -63,7 +63,7 @@ class QgisMCPClient:
         token = read_token()
         if not token:
             logger.warning(
-                "Sin token de QGIS (QGIS_MCP_TOKEN o ~/.atlasgeo/qgis_mcp_token): "
+                "Sin token de QGIS (QGIS_MCP_TOKEN o ~/.atlasgeo/gateway/qgis_mcp_token): "
                 "activa el plugin en QGIS al menos una vez, o usa QGIS_MCP_AUTH=0 solo para depurar"
             )
             return False

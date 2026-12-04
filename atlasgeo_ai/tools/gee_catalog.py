@@ -4,7 +4,7 @@
 #   por texto y "ficha" de cada una (bandas, longitud de onda, escala/offset, banda de calidad,
 #   propiedad de nubes). De la ficha se derivan, sin tablas por sensor, los roles espectrales
 #   (blue, green, red, rededge, nir, swir, swir2) que usan los indices y la regla de mascara de
-#   nubes. El indice y las fichas se guardan en ~/.atlasgeo/gee_catalog/.
+#   nubes. El indice y las fichas se guardan en ~/.atlasgeo/cache/gee_catalog/.
 # INPUTS: {"query": "str (texto en ingles)", "collection_id": "str (id de GEE)"}
 # OUTPUTS: {"search": "lista de colecciones", "card": "dict con bandas, roles, mascara y escalas"}
 # DEPENDENCIES: [urllib (stdlib)]
@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import gee_catalog_dir
 from atlasgeo_ai.tools.config_store import atomic_write_text
 
 STAC_BASE = "https://storage.googleapis.com/earthengine-stac/catalog"
@@ -96,7 +96,7 @@ _MEMORY: dict[str, Any] = {"index": None, "cards": None}
 
 
 def cache_dir() -> Path:
-    return user_home() / "gee_catalog"
+    return gee_catalog_dir()
 
 
 def _index_path() -> Path:

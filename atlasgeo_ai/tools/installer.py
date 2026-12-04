@@ -23,8 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import ensure_user_environment, user_home
-from atlasgeo_ai.tools.config_store import REPO_ROOT
+from atlasgeo_ai.paths import ensure_user_environment, env_file, publish_layout
+from atlasgeo_ai.tools.config_store import REPO_ROOT, write_json
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
@@ -588,6 +588,7 @@ def _install_qgis_plugin(yes: bool = False) -> dict[str, Any]:
         try:
             destino.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(origen, destino, dirs_exist_ok=True)
+            write_json(destino / "atlasgeo_install.json", {"paths_manifest": str(publish_layout())})
             destinos.append(str(destino))
         except OSError as exc:
             errores.append(f"{perfil.name}: {exc}")
@@ -763,7 +764,7 @@ def _configure_arcgis_pro(python_path: str | None = None) -> dict[str, Any]:
 
     # El .env del REPO no se toca (puede ser un paquete instalado, solo lectura o
     # versionado): la configuración del usuario vive en su perfil (~/.atlasgeo/.env).
-    env_path = user_home() / ".env"
+    env_path = env_file()
     _write_env_var(env_path, "ARCPY_PYTHON_PATH", str(python_path))
     os.environ["ARCPY_PYTHON_PATH"] = str(python_path)   # efecto inmediato en este proceso
 
@@ -831,7 +832,7 @@ def _configure_rustgis(cli_path: str | None = None) -> dict[str, Any]:
         cli_path = det["cli_path"]
     elif not Path(cli_path).is_file():
         return {"instalado": False, "cli_path": None, "mensaje": f"La ruta indicada no existe o no es un archivo: {cli_path}"}
-    env_path = user_home() / ".env"
+    env_path = env_file()
     _write_env_var(env_path, "RUSTGIS_CLI_PATH", str(cli_path))
     os.environ["RUSTGIS_CLI_PATH"] = str(cli_path)
     return {

@@ -26,9 +26,9 @@ MAX_BYTES = 200 * 1024 * 1024   # tope por archivo (criterio practico)
 
 
 def documents_dir() -> Path:
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import documents_dir as profile_documents_dir
 
-    return user_home() / "documents"
+    return profile_documents_dir()
 
 
 @router.post("/api/documents/upload")
@@ -40,7 +40,7 @@ async def api_documents_upload(
 ) -> JSONResponse:
     """Convierte los archivos subidos a Markdown (local, sin LLM).
 
-    - modo `convertir`: guarda el .md en ~/.atlasgeo/documents/ y devuelve ruta + vista previa.
+    - modo `convertir`: guarda el .md en ~/.atlasgeo/biblioteca/documentos/ y devuelve ruta + vista previa.
     - modo `cerebro`: lo ingiere (docs del cerebro o skill segun `destino`).
     - modo `destilar`: conserva SOLO lo relevante (cifras, requisitos, definiciones, procedimientos;
       `foco` = temas de interes) y lo vuelca al cerebro de APRENDIZAJE."""

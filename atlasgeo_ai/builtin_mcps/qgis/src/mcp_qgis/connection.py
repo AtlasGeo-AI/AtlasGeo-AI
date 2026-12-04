@@ -68,7 +68,7 @@ async def get_qgis_connection() -> QgisMCPClient:
                 _connection_validated_at = 0.0
 
         # Conexion con qgis primera vez
-        port = resolve_port()          # QGIS_MCP_PORT > ~/.atlasgeo/qgis_mcp.json (lo escribe el plugin) > 9876
+        port = resolve_port()          # QGIS_MCP_PORT > paths.qgis_port_path() (lo escribe el plugin) > 9876
         if not 1 <= port <= 65535:
             raise ValueError(f"QGIS_MCP_PORT must be an integer 1-65535, got: {port}")
 

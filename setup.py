@@ -17,9 +17,9 @@ import shutil
 import argparse
 
 from atlasgeo_ai.paths import (
-    generated_scripts_dir,
     logs_dir,
     repo_root,
+    saved_scripts_dir,
 )
 
 REPO_ROOT = repo_root()
@@ -33,7 +33,7 @@ except ImportError:
     pass
 
 SKILLS_PATH = str(REPO_ROOT / "atlasgeo_ai" / "builtin_skills")
-SCRIPTS_PATH = str(generated_scripts_dir())
+SCRIPTS_PATH = str(saved_scripts_dir())
 OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
 LOGS_PATH = str(logs_dir())
 

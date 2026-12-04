@@ -1,6 +1,6 @@
 """Tools de AtlasGeo-AI para Metashape (corre DENTRO de Metashape, Python 3.9; no importa atlasgeo_ai).
 
-Una tool es un ``.py`` en ``<perfil AtlasGeo>/tools/metashape/`` con UNA clase llamada como el archivo, con
+Una tool es un ``.py`` en la carpeta de tools de Metashape del manifiesto de AtlasGeo con UNA clase llamada como el archivo, con
 ``label``, ``description``, ``parameters`` (lista de {name, type, description, default?}) y
 ``execute(self, ctx, params)``; ``ctx`` da ``Metashape``, ``doc``, ``chunk`` y ``progress(pct)``. Metashape no tiene
 caja de herramientas: las tools aparecen en el menu AtlasGeo-AI > Tools y AtlasGeo las ejecuta con la operacion
@@ -11,20 +11,19 @@ from __future__ import annotations
 
 import importlib.util
 import inspect
-import os
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-TOOLS_SUBDIR = ("tools", "metashape")
+from . import protocol
+
 REQUIRED_MEMBERS = ("parameters", "execute")
 TYPES = {"str": str, "path": str, "int": int, "float": float, "bool": bool}
 
 
 def tools_folder() -> Path:
-    """Misma regla que atlasgeo_ai.paths.tools_dir('metashape'): ATLASGEO_HOME o ~/.atlasgeo."""
-    home = os.environ.get("ATLASGEO_HOME", "").strip()
-    return (Path(home).expanduser() if home else Path.home() / ".atlasgeo").joinpath(*TOOLS_SUBDIR)
+    """atlasgeo_ai.paths.tools_dir('metashape'), leida del manifiesto de rutas de AtlasGeo."""
+    return Path(protocol.profile_paths()["tools"]["metashape"])
 
 
 def load_tool(path: Path) -> Tuple[Optional[type], Optional[str]]:

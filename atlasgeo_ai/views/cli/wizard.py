@@ -448,7 +448,7 @@ def _rustgis(res: Result) -> None:
 
 
 def _metashape(res: Result) -> None:
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import env_file
     from atlasgeo_ai.tools.installer import _write_env_var
 
     exe = _find_metashape()
@@ -456,7 +456,7 @@ def _metashape(res: Result) -> None:
         res.add("Metashape", "no detectado", "warn")
         res.later("metashape", "Metashape")
         return
-    ux.step_run("Registrando Metashape", lambda: _write_env_var(user_home() / ".env", "METASHAPE_EXE", exe), pause=0.1)
+    ux.step_run("Registrando Metashape", lambda: _write_env_var(env_file(), "METASHAPE_EXE", exe), pause=0.1)
     os.environ["METASHAPE_EXE"] = exe
     res.add("Metashape", "registrado", "ok")
 

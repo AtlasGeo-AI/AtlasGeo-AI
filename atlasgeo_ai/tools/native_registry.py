@@ -8,7 +8,7 @@
 #   el LLM lo encuentra con find_tool_for_task(nativo=...) sin volver a buscarlo, y sus errores y lecciones quedan
 #   conectados a el. Nunca compite con las tools del usuario.
 # INPUTS: {"call": "str tool MCP nativa", "arguments": "dict", "payload": "respuesta de la tool de detalles"}
-# OUTPUTS: {"json": "~/.atlasgeo/native_usage.json", "cerebro": "nodo nativo al llegar a PROMOTE_AFTER"}
+# OUTPUTS: {"json": "~/.atlasgeo/brain_learning/native_usage.json", "cerebro": "nodo nativo al llegar a PROMOTE_AFTER"}
 # DEPENDENCIES: [brain.references, tools.config_store]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -24,7 +24,7 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import native_usage_path
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
 
 USAGE_FILE = "native_usage.json"
@@ -68,7 +68,7 @@ _OWN_TOOLBOX = "atlasgeoai"   # las tools de la caja AtlasGeo-AI son del usuario
 
 
 def usage_path() -> Path:
-    return user_home() / USAGE_FILE
+    return native_usage_path()
 
 
 def _read() -> dict[str, Any]:

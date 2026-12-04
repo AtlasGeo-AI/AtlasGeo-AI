@@ -81,15 +81,35 @@ _TRACEBACK_CHARS = 1500
 
 
 # ---------- Autenticacion y puerto compartidos con el cliente MCP ----------
-def _profile_dir() -> Path:
-    """~/.atlasgeo (atlasgeo_ai.paths.user_home si esta importable desde QGIS; si no, ATLASGEO_HOME o el home)."""
-    try:
-        from atlasgeo_ai.paths import user_home
+INSTALL_INFO = BASE_DIR / "atlasgeo_install.json"   # lo escribe `atlasgeo install qgis`: donde esta el manifiesto de rutas
 
-        return Path(user_home())
-    except Exception:  # noqa: BLE001 - atlasgeo_ai no siempre esta en el Python de QGIS
-        override = os.environ.get("ATLASGEO_HOME", "").strip()
-        return Path(override).expanduser() if override else Path.home() / ".atlasgeo"
+
+def _profile_paths() -> dict:
+    """Rutas de AtlasGeo ya resueltas por atlasgeo_ai.paths. Si el Python de QGIS no tiene atlasgeo_ai, se leen del
+    manifiesto que indica atlasgeo_install.json."""
+    try:
+        from atlasgeo_ai.paths import layout
+
+        return layout()
+    except ImportError:
+        pass
+    try:
+        manifest = json.loads(INSTALL_INFO.read_text(encoding="utf-8"))["paths_manifest"]
+        return json.loads(Path(manifest).read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("AtlasGeo no publico sus rutas: repite `atlasgeo install qgis`.") from exc
+
+
+def _token_path() -> Path:
+    return Path(_profile_paths()["qgis"]["token"])
+
+
+def _port_path() -> Path:
+    return Path(_profile_paths()["qgis"]["port_file"])
+
+
+def _tools_path() -> Path:
+    return Path(_profile_paths()["tools"]["qgis"])
 
 
 def _provider_module():
@@ -115,11 +135,11 @@ def _auth_enabled() -> bool:
 
 
 def _load_or_create_token() -> str:
-    """Token compartido: QGIS_MCP_TOKEN, o el archivo ~/.atlasgeo/qgis_mcp_token (se crea la primera vez, solo-usuario)."""
+    """Token compartido: QGIS_MCP_TOKEN, o el archivo de token del manifiesto (se crea la primera vez, solo-usuario)."""
     env = os.environ.get("QGIS_MCP_TOKEN", "").strip()
     if env:
         return env
-    path = _profile_dir() / "qgis_mcp_token"
+    path = _token_path()
     try:
         token = path.read_text(encoding="utf-8").strip()
         if token:
@@ -139,7 +159,7 @@ def _load_or_create_token() -> str:
 def _write_port_file(port: int) -> None:
     """Deja el puerto real donde el cliente MCP lo lee (si no hay QGIS_MCP_PORT)."""
     try:
-        path = _profile_dir() / "qgis_mcp.json"
+        path = _port_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps({"port": int(port), "pid": os.getpid()}), encoding="utf-8"
@@ -150,7 +170,7 @@ def _write_port_file(port: int) -> None:
 
 def _remove_port_file() -> None:
     with contextlib.suppress(OSError):
-        (_profile_dir() / "qgis_mcp.json").unlink()
+        _port_path().unlink()
 
 
 def _jsonable(value):
@@ -1236,7 +1256,7 @@ class QgisMCPServer(QObject):
         module = _provider_module()
         provider = QgsApplication.processingRegistry().providerById(module.PROVIDER_ID)
         if provider is None:
-            provider = module.register(module.tools_dir(_profile_dir()), _atlasgeo_icon())
+            provider = module.register(_tools_path(), _atlasgeo_icon())
         else:
             provider.refreshAlgorithms()
         return provider.summary()
@@ -1538,7 +1558,7 @@ class QgisMCPPlugin:
         """Grupo AtlasGeo en la Caja de herramientas. Si falla, el servidor MCP sigue funcionando."""
         try:
             module = _provider_module()
-            self.provider = module.register(module.tools_dir(_profile_dir()), _atlasgeo_icon())
+            self.provider = module.register(_tools_path(), _atlasgeo_icon())
         except Exception as exc:  # noqa: BLE001 - la Caja de herramientas es un extra del plugin
             QgsMessageLog.logMessage(f"No se pudo registrar el grupo AtlasGeo-AI: {exc!s}", QgisMCPServer.LOG_TAG,
                                      MSG_WARNING)

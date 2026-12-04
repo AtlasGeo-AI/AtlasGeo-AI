@@ -49,13 +49,13 @@ def clamp_timeout(value: Any) -> float:
 
 
 def node_dir() -> Path:
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import gee_node_dir
 
-    return Path(user_home()) / "gee_node"
+    return gee_node_dir()
 
 
 def node_ready() -> tuple[bool, str]:
-    """(listo, mensaje). Requiere Node y `@google/earthengine` en ~/.atlasgeo/gee_node."""
+    """(listo, mensaje). Requiere Node y `@google/earthengine` en ~/.atlasgeo/binarios/gee_node."""
     import shutil
 
     if not shutil.which("node"):
@@ -81,7 +81,7 @@ def js_status() -> dict[str, Any]:
 
 
 def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
-    """Instala `@google/earthengine` en ~/.atlasgeo/gee_node (una sola vez; descarga de npm)."""
+    """Instala `@google/earthengine` en ~/.atlasgeo/binarios/gee_node (una sola vez; descarga de npm)."""
     import shutil
 
     st = js_status()

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import gee_runtime_dir
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 MAX_KEPT = 50
@@ -30,7 +30,7 @@ _ES = {
 
 
 def store_path() -> Path:
-    return user_home() / "gee_exports.json"
+    return gee_runtime_dir() / "exports.json"
 
 
 def _now() -> str:

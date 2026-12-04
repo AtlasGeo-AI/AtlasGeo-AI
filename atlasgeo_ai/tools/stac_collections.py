@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import cache_dir
 
 # Alias que entiende el servidor remote_sensing (`stac_url`) y nombre para mostrar de cada catalogo.
 CATALOGS = (("earth-search", "earth-search (AWS)", "https://earth-search.aws.element84.com/v1"),
@@ -33,7 +33,7 @@ DESCRIPTION_CHARS = 120
 
 
 def _cache_path() -> Path:
-    return user_home() / "cache" / "stac_collections.json"
+    return cache_dir() / "stac_collections.json"
 
 
 def _fetch() -> list[dict[str, Any]]:
@@ -109,7 +109,7 @@ def _is_band(name: str, meta: dict[str, Any]) -> bool:
 
 
 def _assets_cache() -> Path:
-    return user_home() / "cache" / ASSET_CACHE
+    return cache_dir() / ASSET_CACHE
 
 
 def _fetch_assets(collection: str) -> list[dict[str, str]] | None:

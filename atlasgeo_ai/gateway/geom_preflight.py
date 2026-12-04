@@ -23,12 +23,13 @@ import re
 from collections import Counter
 from typing import Any, Iterable
 
-from atlasgeo_ai.gateway import postgis, spatial
+from atlasgeo_ai.gateway import gdb, postgis, spatial
 
 SMALL_TABLE_ROWS = 10_000        # por debajo, validar la tabla entera es barato y un indice no compensa
 HEAVY_VERTICES = 100_000         # poligonos de este tamano pueden agotar el tiempo de espera al repararlos/intersectarlos
 MAX_REASON_SAMPLE = 200          # motivos de invalidez que se leen para resumirlos
 TOP_REASONS = 5
+GDB_SPATIAL_INDEX = "indice espacial propio de la Geodatabase"
 
 _GIST_RE = re.compile(r"\busing\s+(gist|spgist)\b", re.IGNORECASE)
 _COLS_RE = re.compile(r"\((.*)\)")
@@ -224,20 +225,24 @@ async def preflight_spatial(
     ))["rows"][0][0])
 
     is_gpkg = spatial.is_gpkg_path(db_path)
-    rtree_name = f"rtree_{safe_table}_{safe_col}" if is_gpkg else f"idx_{safe_table}_{safe_col}"
-    has_spatial = await spatial.object_exists(db_path, rtree_name)
-    idx_rows = (await spatial.query(
-        db_path,
-        "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND name NOT LIKE 'sqlite_autoindex%'",
-        params=(safe_table,), is_select=True, limit=100,
-    ))["rows"]
+    if gdb.is_gdb(db_path):                    # la Geodatabase trae su propio indice espacial (lo gestiona ArcGIS)
+        motor, rtree_name, has_spatial, idx_rows = "geodatabase", GDB_SPATIAL_INDEX, True, []
+    else:
+        motor = "spatialite_gpkg" if is_gpkg else "spatialite"
+        rtree_name = f"rtree_{safe_table}_{safe_col}" if is_gpkg else f"idx_{safe_table}_{safe_col}"
+        has_spatial = await spatial.object_exists(db_path, rtree_name)
+        idx_rows = (await spatial.query(
+            db_path,
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND name NOT LIKE 'sqlite_autoindex%'",
+            params=(safe_table,), is_select=True, limit=100,
+        ))["rows"]
     others = []
     for name, sql_text in idx_rows:
         cols = _COLS_RE.search(sql_text or "")
         others.append(f"{name} ({cols.group(1) if cols else '?'})")
 
     report: dict[str, Any] = {
-        "motor": "spatialite_gpkg" if is_gpkg else "spatialite", "bd": db, "tabla": safe_table,
+        "motor": motor, "bd": db, "tabla": safe_table,
         "columna_geometria": safe_col, "filas_aprox_tabla": est_rows,
         "indices": {"espacial": rtree_name if has_spatial else None, "otros": others},
     }

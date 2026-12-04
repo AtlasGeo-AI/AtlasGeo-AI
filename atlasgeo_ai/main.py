@@ -219,9 +219,9 @@ class Gateway:
 
         from atlasgeo_ai.gateway.config import get_server_registry, repo_root
 
-        from atlasgeo_ai.paths import user_home
+        from atlasgeo_ai.paths import env_file
 
-        env_files = [repo_root() / ".env", user_home() / ".env"]
+        env_files = [repo_root() / ".env", env_file()]
         before = {k: os.environ.get(k) for f in env_files for k in dotenv_values(f)}
         for f in env_files:
             load_dotenv(f, override=True)

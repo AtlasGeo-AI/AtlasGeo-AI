@@ -1,8 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: colab_settings
-# DESCRIPTION: Rutas y ajustes de Colab: en el perfil del usuario (~/.atlasgeo/colab/) el proyecto de cuota, los
-#   minutos de inactividad antes de apagar la VM y si el LLM puede pedir GPU/TPU (escritura atomica); en la maquina la
-#   carpeta de trabajo; en el workspace donde caen los productos bajados y los cuadernos.
+# DESCRIPTION: Rutas y ajustes de Colab: los ajustes (proyecto de cuota, minutos de inactividad antes de apagar la VM,
+#   si el LLM puede pedir GPU/TPU) en la seccion colab de atlasgeo_config.json; la sesion y las ejecuciones en
+#   paths.colab_runtime_dir(); en la maquina la carpeta de trabajo; en el workspace los productos bajados.
 # INPUTS: {"changes": "quota_project | idle_minutes | llm_accelerators | account | login_started"}
 # OUTPUTS: {"dict": "ajustes con sus valores por defecto"}
 # DEPENDENCIES: [stdlib]
@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
-from atlasgeo_ai.paths import DRIVE_COLAB_FOLDER, DRIVE_ROOT_FOLDER, user_home
+from atlasgeo_ai.paths import DRIVE_COLAB_FOLDER, DRIVE_ROOT_FOLDER, colab_runtime_dir
 from atlasgeo_ai.tools import gee_auth
 from atlasgeo_ai.tools.config_store import atomic_write_text
 
+CONFIG_SECTION = "colab"        # seccion de atlasgeo_config.json con los ajustes de Colab
 DEFAULT_IDLE_MINUTES = 30
 IDLE_MINUTES_RANGE = (5, 720)
 DEFAULTS: dict[str, Any] = {
@@ -41,25 +42,17 @@ DEFAULT_NOTEBOOK_NAME = "colab"
 DRIVE_FOLDER = (DRIVE_ROOT_FOLDER, DRIVE_COLAB_FOLDER)     # carpeta de Mi unidad donde se guardan los archivos de la maquina
 
 
-def colab_dir() -> Path:
-    return user_home() / "colab"
-
-
-def settings_path() -> Path:
-    return colab_dir() / "settings.json"
-
-
 def state_path() -> Path:
     """Sesion compartida (VM, kernel, ultima actividad). Lleva el token de la VM: archivo privado."""
-    return colab_dir() / "session.json"
+    return colab_runtime_dir() / "session.json"
 
 
 def lock_path() -> Path:
-    return colab_dir() / "session.lock"
+    return colab_runtime_dir() / "session.lock"
 
 
 def executions_dir() -> Path:
-    return colab_dir() / "executions"
+    return colab_runtime_dir() / "executions"
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -75,7 +68,13 @@ def write_json(path: Path, data: dict[str, Any], *, private: bool = False) -> No
 
 
 def read_settings() -> dict[str, Any]:
-    return {**DEFAULTS, **read_json(settings_path())}
+    from atlasgeo_ai.tools.config_store import AtlasConfig, ConfigCorruptError
+
+    try:
+        saved = AtlasConfig().get_section(CONFIG_SECTION)
+    except (ConfigCorruptError, OSError):
+        saved = {}
+    return {**DEFAULTS, **saved}
 
 
 def _validated(changes: dict[str, Any]) -> dict[str, Any]:
@@ -104,10 +103,9 @@ def _validated(changes: dict[str, Any]) -> dict[str, Any]:
 
 def update_settings(**changes: Any) -> dict[str, Any]:
     """Lee-modifica-escribe los ajustes (valida los editables). Devuelve los ajustes resultantes."""
-    current = read_json(settings_path())
-    current.update(_validated(changes))
-    write_json(settings_path(), current)
-    return {**DEFAULTS, **current}
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
+    return {**DEFAULTS, **AtlasConfig().update_section(CONFIG_SECTION, _validated(changes))}
 
 
 # ---------------------------------------------------------------------- destinos en el workspace

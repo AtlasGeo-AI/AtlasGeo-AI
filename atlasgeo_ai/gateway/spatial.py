@@ -74,7 +74,7 @@ def validate_db_file(path: str | Path) -> str:
     Lo usan resolve_db_path y el registro de BDs (CLI/WebUI) para no abrir como BD un archivo cualquiera.
     Devuelve la ruta absoluta; lanza ValueError si no es valida."""
     p = Path(path)
-    if gdb.is_gdb(p):                       # Geodatabase de ESRI: carpeta .gdb (se consulta a traves de su copia GeoPackage)
+    if gdb.is_gdb(p):                       # Geodatabase de ESRI: carpeta .gdb (se lee directamente con GDAL)
         return gdb.validate_gdb(p)
     if not p.is_file():
         raise ValueError(f"BD no encontrada: {p}")
@@ -146,11 +146,6 @@ def is_global_db(path: str | Path) -> bool:
     return not any(_is_within(resolved, r) for r in _active_workspace_roots())
 
 
-def _openable(path: str) -> str:
-    """Ruta que SI se abre con SQLite: la propia BD o, para una Geodatabase (.gdb), su copia GeoPackage al dia."""
-    return gdb.ensure_mirror(path) if gdb.is_gdb(path) else path
-
-
 def resolve_db_path(target: str) -> str:
     """Resuelve un destino a la ruta absoluta de una BD SQLite valida.
 
@@ -164,10 +159,10 @@ def resolve_db_path(target: str) -> str:
 
     dbs = registered_dbs()
     if target in dbs:
-        return _openable(validate_db_file(Path(dbs[target]["path"])))
+        return validate_db_file(Path(dbs[target]["path"]))
     ws_dbs = workspace_dbs()
     if target in ws_dbs:
-        return _openable(validate_db_file(ws_dbs[target]))
+        return validate_db_file(ws_dbs[target])
 
     candidate = Path(target)
     if not candidate.is_absolute():
@@ -177,7 +172,7 @@ def resolve_db_path(target: str) -> str:
         registered = {Path(e["path"]).resolve() for e in dbs.values() if e.get("path")}
         registered |= {Path(p).resolve() for p in ws_dbs.values()}
         if candidate in registered or any(_is_within(candidate, r) for r in _active_workspace_roots()):
-            return _openable(validate_db_file(candidate))
+            return validate_db_file(candidate)
         raise ValueError(
             f"'{target}' esta fuera de las BDs registradas y de los workspaces activos: registrala "
             "(atlasgeo add-spatial ...) o activa el workspace que la contiene."
@@ -373,9 +368,8 @@ async def connect(db_path: str, *, readonly: bool = True, srids: Iterable[int] =
 
     Si algo falla antes de devolverla se CIERRA (no queda el hilo de aiosqlite ni el archivo abiertos).
     El motivo por el que mod_spatialite no cargo se registra en el log (antes se tragaba en silencio)."""
-    if not readonly and gdb.is_mirror(db_path):
-        raise ValueError("Esta base es una Geodatabase (.gdb): es de SOLO LECTURA en AtlasGeo. Para modificar datos "
-                         "migra la capa a un GeoPackage (db_migrate) y escribe ahi.")
+    if gdb.is_gdb(db_path):                            # se lee con GDAL (ver query y las funciones de esquema)
+        raise ValueError(gdb.READ_ONLY_MESSAGE)
     if readonly:
         conn = await aiosqlite.connect(_ro_uri(db_path), uri=True)
     else:
@@ -491,6 +485,22 @@ def _safe_alias(alias: str) -> str:
     return alias
 
 
+async def _query_gdb(db_path: str, sql: str, params: tuple, is_select: bool, limit: int,
+                     attach: dict[str, str] | None) -> dict[str, Any]:
+    """Lectura de una Geodatabase con GDAL (dialecto SQLite de GDAL, con las funciones de SpatiaLite)."""
+    if not is_select:
+        raise ValueError(gdb.READ_ONLY_MESSAGE)
+    if attach:
+        raise ValueError(f"una Geodatabase no admite 'attach'. {gdb.READ_ONLY_MESSAGE}")
+    sql = validate_read(sql, "sqlite")
+    safe_limit = max(1, min(int(limit), MAX_ROW_LIMIT))
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(gdb.query, db_path, sql, tuple(params), safe_limit),
+                                      timeout=QUERY_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        raise TimeoutError(f"la consulta supero {QUERY_TIMEOUT_S:.0f} s: acota con WHERE/LIMIT.") from None
+
+
 async def resolve_object(db_path: str, name: str) -> str:
     """Nombre REAL (tabla o vista) en sqlite_master: exige que EXISTA y devuelve su grafia exacta.
 
@@ -498,6 +508,8 @@ async def resolve_object(db_path: str, name: str) -> str:
     (se citan despues con quote_ident) pero rechaza cualquier cosa que no sea un objeto de la BD."""
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"identificador SQL no valido: {name!r}")
+    if gdb.is_gdb(db_path):
+        return await asyncio.to_thread(gdb.resolve_layer, db_path, name)
     res = await query(
         db_path,
         "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND (name = ? OR lower(name) = lower(?)) "
@@ -513,6 +525,8 @@ async def resolve_object(db_path: str, name: str) -> str:
 
 async def resolve_column(db_path: str, table: str, column: str) -> str:
     """Nombre REAL de una columna de ``table`` (ya resuelta); exige que exista."""
+    if gdb.is_gdb(db_path):
+        return await asyncio.to_thread(gdb.resolve_column, db_path, table, column)
     res = await query(db_path, f"PRAGMA table_xinfo({quote_ident(table)})", is_select=True, limit=MAX_ROW_LIMIT)
     names = [r[1] for r in res["rows"]]
     if column in names:
@@ -565,6 +579,8 @@ async def query(
     BDs en una sola consulta (ATTACH DATABASE de solo lectura bajo un alias saneado; se hace
     DETACH siempre al terminar, incluso si la consulta falla).
     """
+    if gdb.is_gdb(db_path):
+        return await _query_gdb(db_path, sql, params, is_select, limit, attach)
     if not Path(db_path).is_file():
         raise FileNotFoundError(f"BD no encontrada: {db_path}")
 
@@ -578,7 +594,10 @@ async def query(
         raise ValueError(f"demasiadas BDs adjuntas ({len(attach)}); el maximo es {MAX_ATTACH}.")
     attach_targets: list[tuple[str, str]] = []
     for alias, target in (attach or {}).items():
-        attach_targets.append((_safe_alias(alias), resolve_db_path(target)))
+        target_path = resolve_db_path(target)
+        if gdb.is_gdb(target_path):
+            raise ValueError(f"'{target}' es una Geodatabase: no se puede adjuntar (ATTACH). {gdb.READ_ONLY_MESSAGE}")
+        attach_targets.append((_safe_alias(alias), target_path))
 
     conn = await connect(db_path, readonly=is_select, srids=srids_in_sql(sql))
     attached: list[str] = []
@@ -635,12 +654,16 @@ _META_TABLE_RE = re.compile(
 
 async def list_tables(db_path: str) -> list[str]:
     """Tablas y vistas de DATOS (sin metadatos de SpatiaLite/GeoPackage ni indices R-Tree)."""
+    if gdb.is_gdb(db_path):
+        return await asyncio.to_thread(gdb.list_tables, db_path)
     sql = "SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY name;"
     res = await query(db_path, sql, is_select=True, limit=MAX_ROW_LIMIT)
     return [r[0] for r in res["rows"] if not _META_TABLE_RE.match(r[0] or "")]
 
 
 async def object_exists(db_path: str, name: str) -> bool:
+    if gdb.is_gdb(db_path):
+        return name in await asyncio.to_thread(gdb.list_tables, db_path)
     res = await query(
         db_path, "SELECT 1 FROM sqlite_master WHERE name = ? LIMIT 1", params=(name,), is_select=True, limit=1
     )
@@ -652,6 +675,8 @@ async def list_layers(db_path: str) -> list[dict[str, Any]]:
 
     Comprueba antes que tabla de metadatos existe: en SpatiaLite puro no hay `gpkg_geometry_columns`
     (y consultarla lanzaba OperationalError); en un GeoPackage sin SpatiaLite no hay `geometry_columns`."""
+    if gdb.is_gdb(db_path):
+        return await asyncio.to_thread(gdb.list_layers, db_path)
     if await object_exists(db_path, "gpkg_geometry_columns"):
         res = await query(
             db_path,
@@ -679,6 +704,8 @@ async def list_layers(db_path: str) -> list[dict[str, Any]]:
 
 
 async def table_schema(db_path: str, table: str) -> list[dict[str, Any]]:
+    if gdb.is_gdb(db_path):
+        return await asyncio.to_thread(gdb.table_schema, db_path, table)
     real = await resolve_object(db_path, table)
     res = await query(db_path, f"PRAGMA table_info({quote_ident(real)})", is_select=True, limit=500)
     return [
@@ -794,6 +821,8 @@ async def layer_extent(db_path: str, table: str, geom_column: str = "geom") -> d
     OJO: en SpatiaLite (a diferencia de PostGIS) la funcion agregada se llama
     ``Extent()``, SIN el prefijo ``ST_``. Se calcula una sola vez en un CTE
     (no 4 veces, una por cada Mbr*) para no recorrer la tabla 4 veces."""
+    if gdb.is_gdb(db_path):
+        return await asyncio.to_thread(gdb.layer_extent, db_path, table)
     safe_table = await resolve_object(db_path, table)
     safe_col = await resolve_column(db_path, safe_table, geom_column)
     if await object_exists(db_path, "gpkg_contents"):

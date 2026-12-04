@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import RUNTIME_VERSION, protocol
+from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
+from atlasgeo_ai.paths import publish_layout
 
 BRIDGE_VERSION = RUNTIME_VERSION
 PACKAGE_DIR = Path(__file__).resolve().parents[1] / "atlasgeo_metashape"
@@ -23,9 +25,11 @@ PACKAGE_NAME = PACKAGE_DIR.name
 LOADER = "atlasgeo_bridge.py"
 FRESH_S = 15.0
 _LOADER_TEXT = '''# AtlasGeo Bridge {version}: lo genera `atlasgeo metashape install-bridge` (no editar a mano).
+import os
 import sys
 
 _RUNTIME = r"{runtime}"
+os.environ.setdefault("{manifest_env}", r"{manifest}")
 if _RUNTIME not in sys.path:
     sys.path.insert(0, _RUNTIME)
 try:
@@ -38,7 +42,7 @@ except Exception as exc:  # el arranque de Metashape nunca debe fallar por el pu
 
 
 def bridge_dir() -> Path:
-    return protocol.default_bridge_dir()
+    return profile_bridge_dir("metashape")
 
 
 def box_dir() -> Path:
@@ -117,7 +121,8 @@ def install(scripts: Path) -> dict[str, Any]:
         shutil.rmtree(target, ignore_errors=True)
         os.replace(staging, target)
         loader_tmp = scripts / (LOADER + ".tmp")
-        loader_tmp.write_text(_LOADER_TEXT.format(version=BRIDGE_VERSION, runtime=str(scripts)), encoding="utf-8")
+        loader_tmp.write_text(_LOADER_TEXT.format(version=BRIDGE_VERSION, runtime=str(scripts),
+                                                   manifest_env=protocol.ENV_PATHS_MANIFEST, manifest=str(publish_layout())), encoding="utf-8")
         os.replace(loader_tmp, scripts / LOADER)
     except OSError as exc:
         shutil.rmtree(staging, ignore_errors=True)

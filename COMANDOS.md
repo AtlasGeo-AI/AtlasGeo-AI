@@ -222,10 +222,10 @@ atlasgeo spatialite extract vectores --tabla distritos --where "NOMBDIST = 'OXAP
 atlasgeo spatialite remove catastro
 ```
 
-**Geodatabase (`.gdb`)**: es de **solo lectura**. Al registrarla, AtlasGeo la lee con GDAL (`pyogrio`) y deja una copia
-GeoPackage en `~/.atlasgeo/gdb_cache/`; consultas, esquema, extent, cruces entre bases y `db_migrate` (a PostGIS/Supabase
-o a `.gpkg`) funcionan con su nombre como con cualquier otra base. La copia se rehace sola si la `.gdb` cambia, y al quitar
-la base se borra solo la copia (tu `.gdb` no se toca). Para modificar datos, migra la capa a un GeoPackage.
+**Geodatabase (`.gdb`)**: es de **solo lectura** y se lee **directamente** con GDAL (`pyogrio`), sin copias. Consultas
+SQL (con las funciones `ST_*` de SpatiaLite), esquema, extent, `geometry_preflight` y `db_migrate` (a PostGIS/Supabase o
+a `.gpkg`) funcionan con su nombre como con cualquier otra base. No se puede adjuntar (`attach`) a otra base en la misma
+consulta ni escribir en ella: para eso, migra la capa a un GeoPackage.
 
 - **`add <path> --alias <nombre>`**: valida el archivo `.sqlite/.sqlite3/.db/.spatialite/.gpkg` (o la carpeta `.gdb`) y lo registra. La base puede estar en **cualquier carpeta**: no necesita un workspace.
 - **`list`**: lista las BDs espaciales registradas.
@@ -686,7 +686,7 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`status`**: estado de ambos cerebros (BASE y APRENDIZAJE).
 - **`list`**: las tools, scripts, análisis y workflows que conoce el cerebro (son referencias: qué hacen y cómo se ejecutan, sin el código).
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
-- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de `generated_scripts` y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de `biblioteca/scripts` y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
 - **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
@@ -880,7 +880,7 @@ workspace, Drive, Cloud Storage o asset: tif, cog, shp, geojson, csv, kml, gpkg�
 `gee_task_status`, `gee_download_export` (baja una exportación de Drive al workspace) y `gee_validate_output` (comprueba
 un GeoTIFF o un vector). Un script de tu Code Editor se vuelve a correr con `gee_run_code` (`script_id` y `params`; su
 sección `export_*` baja el resultado) y se previsualiza con `gee_preview`.
-Configuración en `~/.atlasgeo/gee.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
+Configuración en la sección `gee` de `~/.atlasgeo/atlasgeo_config.json`; variable `ATLASGEO_GEE_PROJECT` la sobrescribe.
 
 ## Google Colab (`colab`)
 
@@ -939,7 +939,7 @@ Herramientas del LLM: `colab_status`, `colab_connect` (solo CPU salvo que permit
 vuelven el texto, el error y las rutas de las figuras), `colab_files`, `colab_upload` (solo archivos de un workspace o
 de la biblioteca global), `colab_download`, `colab_interrupt`, `colab_restart` y `colab_stop`. En un workflow,
 `colab_run_code` es una caja de código con un archivo `.py`.
-Ajustes en `~/.atlasgeo/colab/settings.json`; el token de Google, en el almacén de credenciales del sistema.
+Ajustes en la sección `colab` de `~/.atlasgeo/atlasgeo_config.json`; el token de Google, en el almacén de credenciales del sistema.
 
 ## ArcGIS Pro: puente en vivo
 
@@ -1076,7 +1076,7 @@ atlasgeo lidar classify nube.laz --preview            # no toca el workspace: qu
 atlasgeo lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
 atlasgeo lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
 atlasgeo lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas
-atlasgeo lidar models                                 # modelos guardados (~/.atlasgeo/lidar/models)
+atlasgeo lidar models                                 # modelos guardados (~/.atlasgeo/biblioteca/modelos/lidar)
 atlasgeo lidar classify nube.laz --method ground|noise|vegetation   # métodos clásicos (SMRF/PMF, ruido, altura)
 atlasgeo lidar classify nube.laz -o salida.laz         # --output: salida (default <nube>_ml.las junto al original)
 atlasgeo lidar classify nube.laz --min-building-height 3   # altura mínima de un edificio en m (default 2.5)

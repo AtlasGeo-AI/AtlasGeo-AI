@@ -158,17 +158,13 @@ def test_pick_dir_native_dialog(monkeypatch):
 
 
 def test_projects_single_registry_no_dup_files(monkeypatch, tmp_path):
-    """Al registrar un proyecto NO se crea ~/.atlasgeo/projects.json ni
-    .atlasgeo/atlasgeo.json: el estado vive solo en workspaces.json."""
+    """Al registrar un proyecto NO se crea .atlasgeo/atlasgeo.json: el estado vive solo en workspaces.json."""
     import json
 
-    from atlasgeo_ai.tools import config_store, projects, resources
+    from atlasgeo_ai.tools import config_store, resources
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     monkeypatch.setattr(config_store, "WORKSPACES_PATH", ws_reg)
-    legacy = tmp_path / "perfil" / "projects.json"
-    monkeypatch.setattr(projects, "LEGACY_PROJECTS_JSON", legacy)
-
     project_dir = tmp_path / "catastro_pasco"
     project_dir.mkdir()
     (project_dir / "predios.shp").write_text("x", encoding="utf-8")
@@ -186,35 +182,6 @@ def test_projects_single_registry_no_dup_files(monkeypatch, tmp_path):
     reg = json.loads(ws_reg.read_text(encoding="utf-8"))
     assert "catastro_pasco" in reg["workspaces"]
     assert reg["workspaces"]["catastro_pasco"]["counts"]["vectores"] == 1
-    assert not legacy.exists(), "projects.json no debe crearse"
-
-
-def test_projects_legacy_projects_json_migrated(monkeypatch, tmp_path):
-    """Si existía ~/.atlasgeo/projects.json (versión duplicada), se fusiona una
-    sola vez en workspaces.json y el archivo se elimina."""
-    import json
-
-    from atlasgeo_ai.tools import config_store, projects
-
-    ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
-    monkeypatch.setattr(config_store, "WORKSPACES_PATH", ws_reg)
-    legacy = tmp_path / "perfil" / "projects.json"
-    legacy.parent.mkdir(parents=True, exist_ok=True)
-    legacy.write_text(json.dumps({"projects": {
-        "viejo_catastro": {
-            "path": str(tmp_path / "otra_ruta"),
-            "scanned_at": "2025-12-01T00:00:00",
-            "counts": {"scripts": 3, "rasters": 2},
-        }
-    }}), encoding="utf-8")
-    monkeypatch.setattr(projects, "LEGACY_PROJECTS_JSON", legacy)
-
-    plist = projects.list()
-    assert any(p["name"] == "viejo_catastro" for p in plist)
-    reg = json.loads(ws_reg.read_text(encoding="utf-8"))
-    assert "viejo_catastro" in reg["workspaces"]
-    assert reg["workspaces"]["viejo_catastro"]["counts"]["scripts"] == 3
-    assert not legacy.exists(), "projects.json debe eliminarse tras la migración"
 
 
 def test_active_workspace_config_store(monkeypatch, tmp_path):
@@ -519,8 +486,8 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     job = console.Job("delete-file", "Eliminar")
     asyncio.run(console.h_delete_file(job, {"path": str(proj / "ndvi2.tif")}))
     assert not (proj / "ndvi2.tif").exists()
-    from atlasgeo_ai.paths import user_home
-    assert (user_home() / "trash" / "ndvi2.tif").exists()
+    from atlasgeo_ai.paths import trash_dir
+    assert (trash_dir() / "ndvi2.tif").exists()
 
     # Fuera de workspaces -> error
     out = tmp_path / "fuera.txt"

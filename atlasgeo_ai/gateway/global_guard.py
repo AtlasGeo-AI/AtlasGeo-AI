@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import logs_dir, user_home
+from atlasgeo_ai.paths import db_backups_dir, logs_dir
 
 MAX_BACKUP_BYTES = 2 * 1024**3          # por encima no se copia (tardaria minutos): se avisa y se sigue
 KEEP_BACKUPS = 3                         # respaldos conservados por BD
@@ -35,7 +35,7 @@ def refusal(tool: str, label: str, what: str = "modificaria") -> str:
 
 
 def backups_dir() -> Path:
-    return user_home() / "backups" / "global_dbs"
+    return db_backups_dir()
 
 
 def _backup_sync(db_path: Path) -> dict[str, Any]:

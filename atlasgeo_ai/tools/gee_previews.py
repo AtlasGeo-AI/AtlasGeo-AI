@@ -20,6 +20,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.paths import workspace_meta_dir
+
 PREVIEWS_FILE = "gee_previews.json"
 MAX_PREVIEWS = 12                   # las mas recientes; las anteriores se olvidan
 TTL_S = 6 * 3600                    # Google caduca las teselas en horas: pasado esto ya no se pintan
@@ -31,7 +33,7 @@ def _path(workspace: str) -> Path | None:
     from atlasgeo_ai.tools.gee_recipes import _workspace_root
 
     root = _workspace_root(workspace)
-    return root / ".atlasgeo" / PREVIEWS_FILE if root else None
+    return workspace_meta_dir(root) / PREVIEWS_FILE if root else None
 
 
 def _read(p: Path) -> list[dict[str, Any]]:

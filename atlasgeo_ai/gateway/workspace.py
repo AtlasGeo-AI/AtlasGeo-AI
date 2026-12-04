@@ -23,13 +23,13 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.paths import repo_root, workspace_dir
+from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, repo_root, workspace_dir, workspace_meta_dir
 
 BASE_DIR = repo_root()
 LEGACY_INDEX_DIR = workspace_dir()  # solo compat: lectura de workspaces viejos
 
 # Rastreo dentro de la propia carpeta del workspace (viaja con el proyecto).
-ATLASGEO_DIR = ".atlasgeo"
+ATLASGEO_DIR = WORKSPACE_META_DIR_NAME
 CATALOG_FILE = "catalog.json"
 WORKSPACE_FILE = "workspace.json"   # ajustes del proyecto que viajan con la carpeta (zona UTM, origen...)
 
@@ -192,7 +192,7 @@ def _read_json_dict(path: Path) -> dict[str, Any] | None:
 
 
 def workspace_file(root: Path | str) -> Path:
-    return Path(root) / ATLASGEO_DIR / WORKSPACE_FILE
+    return workspace_meta_dir(root) / WORKSPACE_FILE
 
 
 def read_workspace_meta(root: Path | str) -> dict[str, Any]:
@@ -245,7 +245,7 @@ def _workspace_root(name: str) -> Path:
 
 def catalog_path(name: str) -> Path:
     """Ruta del catálogo DENTRO de la carpeta del workspace (.atlasgeo/catalog.json)."""
-    return _workspace_root(name) / ATLASGEO_DIR / CATALOG_FILE
+    return workspace_meta_dir(_workspace_root(name)) / CATALOG_FILE
 
 
 def legacy_catalog_path(name: str) -> Path:
@@ -328,7 +328,7 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
 def _write_catalog(name: str, root: Path, catalog: dict[str, list[dict[str, Any]]],
                    truncated: bool = False) -> Path:
     """Persiste el catálogo en `.atlasgeo/catalog.json` dentro del workspace."""
-    target = (root / ATLASGEO_DIR / CATALOG_FILE).resolve()
+    target = (workspace_meta_dir(root) / CATALOG_FILE).resolve()
     try:
         target.relative_to(root.resolve())
     except ValueError:

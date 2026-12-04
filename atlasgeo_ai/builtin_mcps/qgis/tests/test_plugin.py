@@ -13,15 +13,17 @@ import json as _json
 
 from qgis_testkit import QGIS_DIR, _feed, _plugin, _server_with_socket
 
+from atlasgeo_ai.paths import qgis_port_path, qgis_token_path, tools_dir
+
 def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
     plugin = _plugin(monkeypatch)
     token = plugin._load_or_create_token()
-    assert len(token) >= 32 and (perfil / "qgis_mcp_token").read_text(encoding="utf-8") == token
+    assert len(token) >= 32 and qgis_token_path().read_text(encoding="utf-8") == token
     assert plugin._load_or_create_token() == token
     plugin._write_port_file(9911)
-    assert _json.loads((perfil / "qgis_mcp.json").read_text(encoding="utf-8"))["port"] == 9911
+    assert _json.loads(qgis_port_path().read_text(encoding="utf-8"))["port"] == 9911
     plugin._remove_port_file()
-    assert not (perfil / "qgis_mcp.json").exists()
+    assert not qgis_port_path().exists()
 
 
 def test_plugin_cierra_la_conexion_sin_token_valido(perfil, monkeypatch):
@@ -50,7 +52,7 @@ def test_plugin_auth_desactivada_con_qgis_mcp_auth_0(perfil, monkeypatch):
     srv, sock, replies = _server_with_socket(plugin)
     _feed(srv, sock, {"type": "ping", "params": {}})
     assert not sock.disconnectFromHost.called and replies[0]["result"] == {"ran": "ping"}
-    assert not (perfil / "qgis_mcp_token").exists()
+    assert not qgis_token_path().exists()
 
 
 def test_plugin_delete_file_exige_confirm_true(perfil, monkeypatch, tmp_path):
@@ -84,10 +86,6 @@ def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, mon
         PROVIDER_ID = "atlasgeoai"
 
         @staticmethod
-        def tools_dir(profile):
-            return profile / "tools" / "qgis"
-
-        @staticmethod
         def register(folder, icon=None):
             calls.append(("register", folder))
             return Provider()
@@ -99,7 +97,7 @@ def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, mon
     registry.providerById.return_value = None                       # aun no registrado: se registra
     out = srv.execute_command({"type": "refresh_atlasgeo_tools", "params": {}})
     assert out == {"status": "success", "result": {"algorithms": ["atlasgeoai:area_poligonos"], "errors": {}}}
-    assert calls == [("register", perfil / "tools" / "qgis")]
+    assert calls == [("register", tools_dir("qgis"))]
 
     registry.providerById.return_value = Provider()                 # ya registrado: solo se recarga
     srv.execute_command({"type": "refresh_atlasgeo_tools", "params": {}})

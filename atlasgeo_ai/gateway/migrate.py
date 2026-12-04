@@ -26,7 +26,7 @@ from typing import Any, AsyncIterator, Callable
 
 import asyncpg
 
-from atlasgeo_ai.gateway import postgis, spatial
+from atlasgeo_ai.gateway import gdb, postgis, spatial
 from atlasgeo_ai.gateway.postgis import connect_failure_reason, is_system_schema
 
 BATCH_ROWS = 5000
@@ -357,6 +357,73 @@ class _SqliteSource(_Source):
             self._conn = None
 
 
+class _GdbSource(_Source):
+    """Geodatabase (.gdb) leida directamente con GDAL: sin copias intermedias."""
+
+    def __init__(self, db_path: str):
+        self.db_path = db_path
+        self.kind = "geodatabase"
+        self._geom: dict[str, str] = {}
+
+    async def tables(self, wanted):
+        layers = {layer["table"]: layer for layer in await spatial.list_layers(self.db_path)}
+        names = await spatial.list_tables(self.db_path)
+        if wanted:
+            low = {n.lower(): n for n in names}
+            missing = [w for w in wanted if w.lower() not in low]
+            if missing:
+                raise MigrationError(f"tablas que no existen en el origen: {', '.join(missing)}")
+            names = [low[w.lower()] for w in wanted]
+        out: list[TableSpec] = []
+        for name in names[:MAX_TABLES]:
+            layer = layers.get(name)
+            gcol = layer["geometry_column"] if layer else None
+            cols = [(c["name"], "geometry", True, False) if c["name"] == gcol
+                    else (c["name"], pg_type_from_sqlite(c["type"]), False, False)
+                    for c in await spatial.table_schema(self.db_path, name)]
+            spec = TableSpec(name, slug(name, "tabla"), _build_cols(cols))
+            if layer:
+                spec.srid = int(layer.get("srid") or 0)
+                spec.geom_type = _norm_geom_type(layer.get("type"))
+                self._geom[name] = gcol
+            spec.rows = await self.count(spec)
+            out.append(spec)
+        return out
+
+    async def count(self, spec):
+        try:
+            return await asyncio.to_thread(gdb.count, self.db_path, spec.src, spec.where)
+        except Exception as exc:  # noqa: BLE001 - GDAL lanza varios tipos segun el fallo
+            raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
+
+    async def rows(self, spec, batch, limit):
+        attrs = [c for c in spec.cols if not c.is_geom]
+        geom = spec.geom
+        coerce = [_coercer(c.pgtype) for c in attrs]
+        chunks = gdb.iter_rows(self.db_path, spec.src, [c.src for c in attrs], geom.src if geom else None,
+                               spec.where, batch, limit)
+        while True:
+            chunk = await asyncio.to_thread(next, chunks, None)
+            if chunk is None:
+                return
+            out = []
+            for row in chunk:
+                rec = []
+                for v, fn in zip(row[:len(attrs)], coerce):
+                    try:
+                        rec.append(None if v is None else fn(v))
+                    except Exception:  # noqa: BLE001 - un valor raro no tumba la migracion
+                        rec.append(None)
+                values = {c.src: v for c, v in zip(attrs, rec)}
+                if geom:
+                    values[geom.src] = to_ewkb(bytes(row[-1]), spec.srid) if row[-1] is not None else None
+                out.append(tuple(values[c.src] for c in spec.cols))
+            yield out
+
+    async def close(self):
+        return None
+
+
 def _conn_kwargs(name: str) -> dict[str, Any]:
     """Parametros asyncpg de una conexion registrada. Resuelve password_env; exige SSL en Supabase."""
     conns = postgis.registered_conns()
@@ -491,7 +558,8 @@ async def _open_source(source: str, schema: str) -> _Source:
     if source in postgis.registered_conns():
         return _PgSource(source, schema)
     try:
-        return _SqliteSource(spatial.resolve_db_path(source))
+        path = spatial.resolve_db_path(source)
+        return _GdbSource(path) if gdb.is_gdb(path) else _SqliteSource(path)
     except ValueError as exc:
         raise MigrationError(
             f"'{source}' no es una conexion PostGIS ni una BD espacial registrada ({exc}). "

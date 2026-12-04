@@ -29,7 +29,7 @@ try:
 except ImportError:  # pragma: no cover
     load_dotenv = None
 
-from atlasgeo_ai.paths import atlasgeo_config_path, repo_root, user_home, workspace_dir
+from atlasgeo_ai.paths import atlasgeo_config_path, env_file, repo_root, workspace_dir
 
 REPO_ROOT = repo_root()
 if load_dotenv is not None:
@@ -38,9 +38,10 @@ if load_dotenv is not None:
     load_dotenv(REPO_ROOT / ".env")
     if Path.cwd().resolve() != REPO_ROOT.resolve():
         load_dotenv(Path.cwd() / ".env", override=True)
-    load_dotenv(user_home() / ".env", override=True)
+    load_dotenv(env_file(), override=True)
 
-CONFIG_PATH = atlasgeo_config_path()
+# Override opcional (tests); None = atlasgeo_config.json del perfil ACTUAL, calculado al usarlo (respeta ATLASGEO_HOME).
+CONFIG_PATH: Path | None = None
 # Defaults de una conexion PostGIS (unica fuente: resources/console/CLI los reutilizan).
 PG_DEFAULT_HOST = "localhost"
 PG_DEFAULT_PORT = 5432
@@ -403,7 +404,7 @@ class AtlasConfig:
     """Gestor del atlasgeo_config.json (persistencia + helpers por dominio)."""
 
     def __init__(self, path: Path | None = None) -> None:
-        self.path = Path(path) if path else CONFIG_PATH
+        self.path = Path(path) if path else (Path(CONFIG_PATH) if CONFIG_PATH else atlasgeo_config_path())
         self._load_failed = False
 
     # ------------------------------------------------------- Persistencia
@@ -456,6 +457,23 @@ class AtlasConfig:
         self._load_failed = False
         if self.path.exists():
             self.path.unlink()
+
+    # ------------------------------------------------- Secciones de ajustes
+
+    def get_section(self, name: str) -> dict[str, Any]:
+        """Ajustes de un servicio (p. ej. "gee", "colab"); vacio si aun no hay."""
+        section = self.load().get(name)
+        return dict(section) if isinstance(section, dict) else {}
+
+    @_cfg_locked
+    def update_section(self, name: str, changes: dict[str, Any]) -> dict[str, Any]:
+        """Lee-modifica-escribe una seccion bajo el lock del archivo. Devuelve la seccion resultante."""
+        data = self.load()
+        section = data.get(name) if isinstance(data.get(name), dict) else {}
+        section = {**section, **changes}
+        data[name] = section
+        self.save(data)
+        return dict(section)
 
     # ---------------------------------------------------------------- Skills
 

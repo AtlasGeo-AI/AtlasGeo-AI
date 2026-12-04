@@ -194,7 +194,7 @@ def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
     assert r.status_code == 200 and r.json()["features"] == 1 and r.json()["workspace"] == "demo"
     guardado = carpeta / "aoi" / "Mi_Area.geojson"
     assert guardado.is_file()                                                      # dentro del workspace, no en el perfil
-    assert not list((tmp_path / "home" / "gee").rglob("*.geojson"))                # nada en ~/.atlasgeo/gee
+    assert not list((tmp_path / "home" / "gee").rglob("*.geojson"))                # nada en el perfil
     files = client.get("/api/gee/workspace-vectors").json()["files"]
     assert [f["path"].replace("\\", "/") for f in files] == ["aoi/Mi_Area.geojson"]   # el catalogo ya lo ve
     assert client.post("/api/gee/aoi", json={}).status_code == 400

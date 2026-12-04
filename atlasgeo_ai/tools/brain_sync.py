@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: tools_brain_sync
 # DESCRIPTION: Pone al dia las referencias del cerebro con todas las fuentes locales (tools de las cajas AtlasGeo-AI,
-#   scripts de generated_scripts y workflows registrados): registra lo que existe y marca `missing` lo que se borro
+#   scripts de biblioteca/scripts y workflows registrados): registra lo que existe y marca `missing` lo que se borro
 #   por fuera. Earth Engine se mantiene solo con su rastreo (gee_tracker / `atlasgeo gee sync`). Tambien migra el
 #   cerebro viejo una sola vez (`reindex`): quita los nodos de scripts y workflows sin referencia (los que guardaban
 #   codigo o tenian el id sin servidor) y las copias de codigo de brain_learning/scripts, que ya no se usan. Y retira
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.brain import references
-from atlasgeo_ai.paths import brain_learning_dir, generated_scripts_dir
+from atlasgeo_ai.paths import brain_learning_dir, saved_scripts_dir
 from atlasgeo_ai.tools import script_registry, tool_registry, workflows
 
 LEGACY_SCRIPTS_DIR = "scripts"          # copias de codigo que guardaba el cerebro de aprendizaje
@@ -29,7 +29,7 @@ JOB_TYPE = "job"                        # trabajos (linaje) del cerebro viejo: a
 
 def sync_all() -> dict[str, Any]:
     """Registra todo lo reutilizable local en el cerebro, marca `missing` lo borrado por fuera y retira los trabajos."""
-    return {"tools": tool_registry.sync_brain(), "scripts": script_registry.sync_brain(generated_scripts_dir()),
+    return {"tools": tool_registry.sync_brain(), "scripts": script_registry.sync_brain(saved_scripts_dir()),
             "workflows": workflows.sync_all_brain(), "trabajos_retirados": retire_jobs()}
 
 

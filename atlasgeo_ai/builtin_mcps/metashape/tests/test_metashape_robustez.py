@@ -17,6 +17,7 @@ import pytest
 
 from atlasgeo_ai.builtin_mcps.metashape.ops import processing, setup
 from atlasgeo_ai.builtin_mcps.metashape.session import headless, jobs
+from atlasgeo_ai.paths import metashape_runtime_dir
 
 
 @pytest.fixture()
@@ -142,4 +143,4 @@ def test_pedido_headless_registra_y_libera_el_pid(perfil, monkeypatch):
     res = headless.run({"op": "check", "params": {}}, timeout=60)
     assert res["ok"] and registrados and registrados[0][0] == "metashape"
     assert registrados[0][1] not in headless.OWN_PIDS
-    assert not any((perfil / "perfil" / "metashape" / "requests").iterdir())   # sin temporales (Regla 2.3)
+    assert not any((metashape_runtime_dir() / "requests").iterdir())   # sin temporales (Regla 2.3)

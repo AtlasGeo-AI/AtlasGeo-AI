@@ -46,9 +46,9 @@ _NOT_FOUND_MARKERS = ("not found", "no se encontr", "no running instance", "no t
 def _registry_path(registry: Path | None = None) -> Path:
     if registry is not None:
         return Path(registry)
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import launched_pids_path
 
-    return user_home() / _REGISTRY_NAME
+    return launched_pids_path()
 
 
 def _load_registry(registry: Path | None = None) -> dict[str, list[dict[str, Any]]]:

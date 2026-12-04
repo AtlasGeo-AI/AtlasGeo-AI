@@ -1037,7 +1037,7 @@ function bindFileActions(root) {
     const path = b.dataset.deleteFile;
     openModal(
       '<h3>Eliminar archivo</h3>' +
-      '<p class="sub">Se moverá a la papelera de AtlasGeo (~/.atlasgeo/trash).</p>' +
+      '<p class="sub">Se moverá a la papelera de AtlasGeo (~/.atlasgeo/cache/trash).</p>' +
       '<form id="file-delete-form">' +
       '<input type="hidden" name="path" value="' + esc(path) + '">' +
       '<button class="danger">Mover a la papelera</button></form>'

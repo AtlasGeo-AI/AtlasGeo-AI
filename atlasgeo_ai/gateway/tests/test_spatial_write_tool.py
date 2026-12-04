@@ -189,9 +189,10 @@ def test_crear_indice_en_bd_global_pide_confirmacion(db, aislado):
 
 def test_respaldo_se_rota(db, aislado, monkeypatch):
     from atlasgeo_ai.gateway import global_guard
+    from atlasgeo_ai.paths import db_backups_dir
 
     monkeypatch.setattr(global_guard, "KEEP_BACKUPS", 2)
-    monkeypatch.setattr(global_guard.time, "strftime", lambda fmt: str(len(list((aislado / "backups").rglob("*.sqlite")))))
+    monkeypatch.setattr(global_guard.time, "strftime", lambda fmt: str(len(list(db_backups_dir().rglob("*.sqlite")))))
     for _ in range(4):
         asyncio.run(global_guard.backup(db))
-    assert len(list((aislado / "backups" / "global_dbs").glob("crud-*.sqlite"))) == 2
+    assert len(list(db_backups_dir().glob("crud-*.sqlite"))) == 2

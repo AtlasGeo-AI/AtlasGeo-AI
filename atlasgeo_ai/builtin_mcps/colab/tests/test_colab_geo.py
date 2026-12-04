@@ -320,7 +320,6 @@ def test_origen_desconocido(workspace):
 def saved_runs(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setattr("atlasgeo_ai.paths.user_home", lambda: home)
-    monkeypatch.setattr("atlasgeo_ai.tools.tool_registry.user_home", lambda: home)
     registered, forgotten = [], []
     monkeypatch.setattr("atlasgeo_ai.brain.references.register", lambda ref: registered.append(ref) or "tool:x")
     monkeypatch.setattr("atlasgeo_ai.brain.references.forget", lambda server, ref, kind="": forgotten.append((server, ref)))

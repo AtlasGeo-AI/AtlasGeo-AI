@@ -4,7 +4,7 @@
 #   Fase 2 (Sandbox de Validación):
 #   - validate_script: ejecuta código Python en el sandbox aislado, devuelve el
 #     feedback (exit_code/stdout/stderr/error) para el bucle de autocorrección y,
-#     si save=True y exit_code==0, persiste el script en generated_scripts/<server>/.
+#     si save=True y exit_code==0, persiste el script en biblioteca/scripts/<server>/.
 #   - list_generated_scripts: lista los scripts persistidos por servidor.
 #   Fase 3 (Memoria en Obsidian):
 #   - ensure_vault_structure: crea la estructura AtlasGeo AI/{Logs,Scripts,Memoria,Docs}.
@@ -36,7 +36,7 @@ from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
 from atlasgeo_ai.gateway import tool_results
 from atlasgeo_ai.gateway import lazy_catalog
-from atlasgeo_ai.gateway import global_guard, postgis
+from atlasgeo_ai.gateway import gdb, global_guard, postgis
 from atlasgeo_ai.gateway import spatial
 from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.gateway import workspace_gate
@@ -168,7 +168,7 @@ def _persist_script(
     result,
     logger: Any,
 ) -> dict[str, Any]:
-    """Guarda el script validado y sus salidas en generated_scripts/<server>/ y deja su referencia en el cerebro (el
+    """Guarda el script validado en biblioteca/scripts/<server>/ y deja su referencia en el cerebro (el
     codigo no se copia: vive en su archivo)."""
     dest_dir = Path(SCRIPTS_PATH) / server
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1002,12 +1002,15 @@ async def _handle_spatial_dbs(args: dict[str, Any]) -> dict[str, Any]:
     }
     for name, entry in sorted(dbs.items()):
         p = Path(entry["path"])
-        info: dict[str, Any] = {"path": str(p), "existe": p.is_file()}
+        es_gdb = gdb.is_gdb(p)
+        info: dict[str, Any] = {"path": str(p), "existe": p.is_file() or es_gdb}
         if not p.exists():
             info["aviso"] = "El archivo/carpeta no existe en disco: se movio o se borro. Actualiza la ruta o quita el registro."
+        elif es_gdb:
+            info["tipo"] = "geodatabase (solo lectura, sin ATTACH)"
         elif p.is_dir():
-            info["aviso"] = "Es una carpeta (p. ej. .gdb), no un archivo SpatiaLite/GeoPackage: usa db_migrate o QGIS gdal:convertformat."
-        if detail and p.is_file():
+            info["aviso"] = "Es una carpeta, no un archivo SpatiaLite/GeoPackage: usa db_migrate o QGIS gdal:convertformat."
+        if detail and info["existe"]:
             with contextlib.suppress(Exception):
                 info["tablas"] = await spatial.list_tables(str(p))
             with contextlib.suppress(Exception):
@@ -1996,9 +1999,9 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
     from atlasgeo_ai.paths import (
         atlasgeo_config_path,
         brain_learning_dir,
-        generated_scripts_dir,
         logs_dir,
         repo_root,
+        saved_scripts_dir,
         user_home,
         user_skills_dir,
         workspace_dir,
@@ -2017,7 +2020,7 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "config": str(atlasgeo_config_path()),
             "brain_graph_aprendizaje": str(learning_root()),
             "brain_graph_base": str(base_root()),
-            "generated_scripts": str(generated_scripts_dir()),
+            "scripts_guardados": str(saved_scripts_dir()),
             "logs": str(logs_dir()),
             "workspace": str(workspace_dir()),
             "skills": str(user_skills_dir()),
@@ -2032,7 +2035,7 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "(1) Para registrar una ejecucion/leccion usa la tool 'log_execution' "
             "(crea nodos en el grafo del cerebro: job, leccion, error). "
             "(2) Para persistir un script validado usa 'validate_script' con save=true "
-            "(guarda en generated_scripts y lo enlaza en el cerebro). "
+            "(tools en su caja; scripts de otros servidores, solo si el usuario lo pide, en biblioteca/scripts; los enlaza en el cerebro). "
             "(3) NO escribas archivos en las rutas del cerebro: el grafo se alimenta solo por estas tools."
         ),
     }
@@ -2063,7 +2066,7 @@ def build_local_tools(
                     "(plantillas: atlasgeo_tool_template, atlasgeo_tool_template_arcgis, "
                     "atlasgeo_tool_template_metashape y atlasgeo_tool_template_rustgis; pasa test_parameters), que "
                     "queda en su caja de herramientas (o el menu AtlasGeo-AI de Metashape) y en el cerebro; en los "
-                    "demás servidores el script va a generated_scripts/<server>/. La tool declara descripción corta, "
+                    "demás servidores el script se guarda solo si el usuario lo pide, en biblioteca/scripts/<server>/. La tool declara descripción corta, "
                     "tags y la descripción de cada parámetro (es lo que el cerebro compara con la tarea); al "
                     "corregir una tool que ya existe conserva su descripción y sus tags salvo que el usuario pida "
                     "cambiarlos."
@@ -2198,7 +2201,7 @@ def build_local_tools(
                 name="run_generated_script",
                 description=(
                     "REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra tokens): "
-                    "se carga de generated_scripts o de los cerebros (aprendizaje/base), pasa la inspección "
+                    "se carga de biblioteca/scripts o de los cerebros (aprendizaje/base), pasa la inspección "
                     "de seguridad y corre en el sandbox. Encuentra el id con list_generated_scripts(query=...)."
                 ),
                 inputSchema=RUN_SCRIPT_SCHEMA,
@@ -2553,7 +2556,7 @@ def build_local_tools(
                 description=(
                     "Devuelve las rutas FISICAS en disco de AtlasGeo AI: bóveda de Obsidian "
                     "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
-                    "(~/.atlasgeo), cerebros (BASE y APRENDIZAJE), generated_scripts y logs. "
+                    "(~/.atlasgeo), cerebros (BASE y APRENDIZAJE), scripts guardados y logs. "
                     "Incluye el cerebro de escritura "
                     "(siempre learning: el BASE solo guarda skills y documentos). ÚSALA cuando necesites saber "
                     "DÓNDE guardar una nota, script o memoria en el cerebro de AtlasGeo."

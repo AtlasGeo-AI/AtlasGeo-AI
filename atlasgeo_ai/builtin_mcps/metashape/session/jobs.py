@@ -17,7 +17,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import write_json
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless, manager
-from atlasgeo_ai.paths import metashape_dir
+from atlasgeo_ai.paths import metashape_runtime_dir
 from atlasgeo_ai.tools import workflows
 
 log = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ TERMINAL = ("done", "error", "cancelled", "stalled")
 
 
 def index_path() -> Path:
-    return metashape_dir() / "jobs.json"
+    return metashape_runtime_dir() / "jobs.json"
 
 
 def load_index() -> dict[str, dict[str, str]]:

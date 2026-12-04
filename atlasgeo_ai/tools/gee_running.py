@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: tools_gee_running
 # DESCRIPTION: Codigo GEE en curso. Mientras gee_run_code ejecuta codigo nuevo, lo deja en un archivo temporal
-#   (~/.atlasgeo/gee/en_curso/) para que el editor de la WebUI lo muestre; al terminar queda solo el de la
+#   (~/.atlasgeo/gateway/gee/en_curso/) para que el editor de la WebUI lo muestre; al terminar queda solo el de la
 #   ultima corrida (se borra cuando empieza la siguiente). Si era JavaScript
 #   con `ee` explicito (sin los helpers gee.* de AtlasGeo), corrio bien y se indico donde (<repo>/<carpeta>/<nombre>,
 #   nunca el repositorio de tools), lo sube en segundo plano con AOI y PARAMS de esa corrida para que se abra y corra
@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import gee_runtime_dir
 from atlasgeo_ai.tools import gee_lib, gee_scripts_repo
 from atlasgeo_ai.tools.gee_recipes import slug
 
@@ -36,7 +36,7 @@ _HELPERS_CALL = re.compile(r"(?<![\w.])gee\s*\.\s*[A-Za-z_]\w*\s*\(")
 
 
 def running_dir() -> Path:
-    return user_home() / "gee" / RUNNING_FOLDER
+    return gee_runtime_dir() / RUNNING_FOLDER
 
 
 def temp_name(ref: str, workspace: str) -> str:

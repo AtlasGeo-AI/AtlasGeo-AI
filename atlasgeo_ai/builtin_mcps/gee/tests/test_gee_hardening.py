@@ -39,11 +39,13 @@ def _perfil(tmp_path, monkeypatch):
 
 # ---- configuracion y contexto corruptos ----------------------------------------------------------------------------
 
-@pytest.mark.parametrize("contenido", ["[]", '"texto"', "42", "null", "{no es json", ""])
-def test_gee_json_corrupto_no_tumba_el_estado(contenido):
-    p = gee_auth.config_path()
+@pytest.mark.parametrize("contenido", [[], "texto", 42, None])
+def test_seccion_gee_corrupta_no_tumba_el_estado(contenido):
+    from atlasgeo_ai.paths import atlasgeo_config_path
+
+    p = atlasgeo_config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(contenido, encoding="utf-8")
+    p.write_text(json.dumps({gee_auth.CONFIG_SECTION: contenido}), encoding="utf-8")
     assert gee_auth.read_config() == {}
     st = gee_auth.status()
     assert st["ready"] is False and "next_step" in st

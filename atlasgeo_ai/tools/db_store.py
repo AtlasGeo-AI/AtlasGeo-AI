@@ -152,8 +152,4 @@ def save_layers(db: str, layers: list[dict[str, Any]], workspace: dict[str, Any]
         written.append({"name": table, "features": int(len(gdf)), "source": str(source),
                         "epsg": gdf.crs.to_epsg() if gdf.crs is not None else None})
     alias = _register(path.stem, path)
-    if fmt == "gdb" and alias:                                     # la copia de lectura de la .gdb, al dia
-        from atlasgeo_ai.gateway import gdb
-
-        gdb.build_mirror(path)
     return {"path": str(path), "db": alias, "format": fmt, "layers": written}

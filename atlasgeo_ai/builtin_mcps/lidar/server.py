@@ -253,7 +253,7 @@ async def classify_ml(
 @mcp.tool()
 async def train_lidar_model(training_paths: list[str], name: str, add: bool = True) -> dict[str, Any]:
     """Entrena un modelo de clasificación con nubes YA clasificadas (etiquetas ASPRS reales, p.ej. las oficiales de la
-    zona). Se guarda en ~/.atlasgeo/lidar/models y se aplica con classify_ml(model=name) a otras hojas. Con `add=True`
+    zona). Se guarda en ~/.atlasgeo/biblioteca/modelos/lidar y se aplica con classify_ml(model=name) a otras hojas. Con `add=True`
     (defecto) y un `name` existente, el modelo ACUMULA: suma las nubes nuevas a lo que ya aprendió; `add=False` lo
     reemplaza desde cero."""
     return await asyncio.to_thread(lambda: ml.train_model(training_paths, name, add=add))

@@ -17,11 +17,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from atlasgeo_ai.paths import (
-    generated_scripts_dir,
+    env_file,
     logs_dir,
     obsidian_vault_dir,
     repo_root,
-    user_home,
+    saved_scripts_dir,
 )
 
 
@@ -30,7 +30,7 @@ try:
 
     load_dotenv(repo_root() / ".env")
     # Instalado con `uv tool install`/.whl, repo_root() es site-packages: el .env del usuario vive en su perfil.
-    load_dotenv(user_home() / ".env")
+    load_dotenv(env_file())
 except ImportError:  # pragma: no cover
     pass
 
@@ -79,7 +79,7 @@ def _obsidian_vault_path() -> str:
 
 
 SKILLS_PATH = str(repo_root() / "atlasgeo_ai" / "builtin_skills")
-SCRIPTS_PATH = str(generated_scripts_dir())
+SCRIPTS_PATH = str(saved_scripts_dir())
 OBSIDIAN_VAULT_PATH = _obsidian_vault_path()
 LOGS_PATH = str(logs_dir())
 

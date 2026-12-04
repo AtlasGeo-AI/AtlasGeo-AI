@@ -45,7 +45,7 @@ from atlasgeo_ai.gateway.transport import (
     open_daemon_connection,
     stream_pair_from_asyncio,
 )
-from atlasgeo_ai.paths import gateway_lock_path
+from atlasgeo_ai.paths import gateway_lock_path, publish_layout
 
 __all__ = [
     "daemon_port",
@@ -284,6 +284,7 @@ async def run_daemon(gw: Any, port: int) -> None:
     # atiende antes de que el token esté en daemon.json.
     write_lock_file(pid=os.getpid(), port=port, token=state.token)
     atexit.register(remove_lock_file, os.getpid())
+    publish_layout()                       # rutas al dia para los puentes (ArcGIS, ENVI, Metashape, QGIS)
     gw.logger.info(
         "[gateway] daemon compartido escuchando en 127.0.0.1:%s; arrancando backends...", port
     )

@@ -1,6 +1,6 @@
 """Cliente del puente en vivo con el add-in de ArcGIS Pro (addin/Module1.cs).
 
-Protocolo por archivos en ``<perfil AtlasGeo>/arcgis/``: el add-in escribe ``heartbeats/<pid>.json`` (uno por sesion de Pro) cada ~1.5 s y consume
+Protocolo por archivos en ``paths.bridge_dir("arcgis")``: el add-in escribe ``heartbeats/<pid>.json`` (uno por sesion de Pro) cada ~1.5 s y consume
 ``queue/<id>.json``; deja la respuesta en ``results/<id>.json``. Sin sockets ni puertos: funciona aunque Pro y
 AtlasGeo corran en procesos distintos y sobrevive a reinicios de cualquiera de los dos.
 """
@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import time
 import uuid
 from pathlib import Path
 from typing import Any
+
+from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 
 HEARTBEAT_MAX_AGE_S = 8.0
 RESULT_MAX_AGE_S = 3600.0      # results/ de peticiones que nadie recogio (timeout) se purgan pasado este tiempo
@@ -21,20 +22,8 @@ EXPIRY_MARGIN_S = 5.0          # holgura sobre la espera de Python antes de que 
 ADDIN_WATCHDOG_MARGIN_S = 30.0  # el watchdog del add-in es SIEMPRE mayor que la espera de Python
 
 
-def _profile_root() -> Path:
-    """Raiz del perfil de AtlasGeo: ``atlasgeo_ai.paths.user_home()`` (misma regla ATLASGEO_HOME / ~/.atlasgeo que usa el
-    add-in C#). El respaldo solo existe por si el MCP corre sin el paquete atlasgeo_ai en el PYTHONPATH."""
-    try:
-        from atlasgeo_ai.paths import user_home
-
-        return user_home()
-    except Exception:  # noqa: BLE001 - respaldo equivalente
-        override = os.getenv("ATLASGEO_HOME", "").strip()
-        return (Path(override).expanduser() if override else Path.home() / ".atlasgeo").resolve()
-
-
 def bridge_dir() -> Path:
-    return _profile_root() / "arcgis"
+    return profile_bridge_dir("arcgis")
 
 
 def _version_tuple(raw: Any) -> tuple[int, ...]:

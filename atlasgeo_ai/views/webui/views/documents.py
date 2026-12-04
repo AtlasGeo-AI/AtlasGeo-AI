@@ -29,7 +29,7 @@ def render(state: dict[str, Any]) -> str:
   <span class="field-label">¿Qué hacer con el documento?</span>
   <div class="opt-grid">
     <label class="opt"><input type="radio" name="doc-modo" value="convertir" checked>
-      <span><b>Solo convertir</b><small>Se guarda como Markdown en <code>~/.atlasgeo/documents</code>.</small></span></label>
+      <span><b>Solo convertir</b><small>Se guarda como Markdown en <code>~/.atlasgeo/biblioteca/documentos</code>.</small></span></label>
     <label class="opt"><input type="radio" name="doc-modo" value="cerebro">
       <span><b>Guardar todo en el cerebro</b><small>Normas y teoría van a Docs; los procedimientos, a skill.</small></span></label>
     <label class="opt"><input type="radio" name="doc-modo" value="destilar">

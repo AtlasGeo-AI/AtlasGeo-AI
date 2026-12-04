@@ -17,10 +17,14 @@ FAKE_DIR = Path(__file__).parent / "fixtures" / "fake_metashape_env"
 
 @pytest.fixture()
 def perfil(tmp_path, monkeypatch):
+    from atlasgeo_ai import paths
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
     from atlasgeo_ai.builtin_mcps.metashape.core import install
 
-    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    monkeypatch.delenv("ATLASGEO_METASHAPE_BRIDGE_DIR", raising=False)
+    monkeypatch.setenv(paths.ENV_ATLASGEO_HOME, str(tmp_path / "perfil"))
+    monkeypatch.delenv(protocol.ENV_BRIDGE_DIR, raising=False)
+    # Dentro de Metashape el cargador del puente apunta al manifiesto; aqui se hace lo mismo.
+    monkeypatch.setenv(protocol.ENV_PATHS_MANIFEST, str(paths.publish_layout()))
     monkeypatch.setenv("METASHAPE_PYTHON_PATH", sys.executable)
     monkeypatch.delenv("METASHAPE_EXE", raising=False)
     monkeypatch.setattr(install, "find_exe", lambda: None)

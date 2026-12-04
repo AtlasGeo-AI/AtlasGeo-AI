@@ -271,9 +271,9 @@ def add_spatial_db(name: str, path: str) -> dict[str, Any]:
     except ValueError as exc:
         return {"db": name, "estado": "invalida", "path": str(target), "detalle": str(exc)}
     capas = None
-    if es_gdb:                                  # Geodatabase: se lee con GDAL y se deja lista su copia GeoPackage (solo lectura)
+    if es_gdb:                                  # Geodatabase: se lee directamente con GDAL (solo lectura, sin copias)
         try:
-            capas = gdb.build_mirror(target)["layers"]
+            capas = gdb.list_tables(target)
         except ValueError as exc:
             return {"db": name, "estado": "invalida", "path": str(target), "detalle": str(exc)}
     config = AtlasConfig()
@@ -281,8 +281,7 @@ def add_spatial_db(name: str, path: str) -> dict[str, Any]:
     rep = {"db": name, "estado": "registrada", "path": str(target)}
     if capas is not None:
         rep["tipo"] = "geodatabase"
-        rep["capas"] = [c["layer"] for c in capas if "error" not in c]
-        rep["con_error"] = [c for c in capas if "error" in c]
+        rep["capas"] = capas
     return rep
 
 
@@ -291,14 +290,8 @@ def list_spatial_dbs(config: AtlasConfig) -> dict[str, Any]:
 
 
 def remove_spatial_db(name: str) -> dict[str, Any]:
-    from atlasgeo_ai.gateway import gdb
-
-    config = AtlasConfig()
-    old_path = (config.list_spatial_dbs().get(name) or {}).get("path")
-    if not config.remove_spatial_db(name):
+    if not AtlasConfig().remove_spatial_db(name):
         return {"db": name, "estado": "no_registrada"}
-    if old_path and gdb.is_gdb(old_path):       # la copia GeoPackage es nuestra; la .gdb del usuario no se toca
-        gdb.drop_mirror(old_path)
     return {"db": name, "estado": "eliminada"}
 
 
@@ -479,7 +472,7 @@ def rename_workspace(old: str, new: str) -> dict[str, Any]:
     entry = config.list_workspaces().get(new) or {}
     path = entry.get("path", "")
     if path:
-        md = Path(path).resolve() / projects.ATLASGEO_DIR / projects.ATLASGEO_MD
+        md = projects.atlasgeo_directory(path) / projects.ATLASGEO_MD
         if md.exists():
             try:
                 text = md.read_text(encoding="utf-8")

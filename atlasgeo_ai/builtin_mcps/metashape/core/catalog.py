@@ -1,7 +1,7 @@
 """Catalogo buscable de la API de Metashape instalada (clases, metodos con argumentos, propiedades y enums).
 
 Se genera por introspeccion dentro de Metashape (op `introspect`, ~10 s headless) y se guarda en
-~/.atlasgeo/metashape/catalog.json; se regenera solo si cambia el ejecutable (actualizacion de Metashape)."""
+~/.atlasgeo/cache/metashape/catalog.json; se regenera solo si cambia el ejecutable (actualizacion de Metashape)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.builtin_mcps.metashape.session import manager
-from atlasgeo_ai.paths import metashape_dir
+from atlasgeo_ai.paths import metashape_catalog_path
 
 _LOCK = threading.Lock()
 _CACHE: dict[str, Any] = {}
@@ -22,7 +22,7 @@ _KIND_WEIGHT = {"method": 3, "class": 2, "function": 2, "property": 1, "constant
 
 
 def catalog_path():
-    return metashape_dir() / "catalog.json"
+    return metashape_catalog_path()
 
 
 def _exe_stamp() -> str | None:

@@ -33,9 +33,9 @@ _log = logging.getLogger(__name__)
 
 
 def _state_path() -> Path:
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import gee_runtime_dir
 
-    return user_home() / "gee" / "tracker.json"
+    return gee_runtime_dir() / "tracker.json"
 
 
 def _load() -> dict[str, Any]:

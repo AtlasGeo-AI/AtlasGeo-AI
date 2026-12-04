@@ -17,7 +17,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
-from atlasgeo_ai.paths import metashape_dir
+from atlasgeo_ai.paths import metashape_runtime_dir, publish_layout
 from atlasgeo_ai.tools.process_control import register_pid
 
 log = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ def _startupinfo() -> Any:
 
 
 def popen(cmd: list[str], **kw: Any) -> subprocess.Popen:
-    env = {**os.environ, protocol.ENV_HEADLESS: "1"}
+    env = {**os.environ, protocol.ENV_HEADLESS: "1", protocol.ENV_PATHS_MANIFEST: str(publish_layout())}
     proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, startupinfo=_startupinfo(),
                             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0, **kw)
     OWN_PIDS.add(proc.pid)
@@ -63,7 +63,7 @@ def run(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
     base, err = runner()
     if base is None:
         return {"ok": False, "error": err}
-    work = metashape_dir() / "requests" / uuid.uuid4().hex[:12]
+    work = metashape_runtime_dir() / "requests" / uuid.uuid4().hex[:12]
     req_path, out_path = work / "request.json", work / "response.json"
     write_json(req_path, {**payload, "response": str(out_path)})
     try:

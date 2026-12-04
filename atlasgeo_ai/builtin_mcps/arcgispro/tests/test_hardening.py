@@ -15,6 +15,8 @@ import pytest
 from arcgis_mcp import bridge, live_bridge, server, worker
 from arcgis_mcp.pathguard import PathAccessError, PathGuard
 
+from atlasgeo_ai.paths import ENV_ATLASGEO_HOME, bridge_dir
+
 
 def run(coro):
     return asyncio.run(coro)
@@ -22,10 +24,10 @@ def run(coro):
 
 @pytest.fixture()
 def perfil(monkeypatch, tmp_path):
-    monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
+    monkeypatch.setenv(ENV_ATLASGEO_HOME, str(tmp_path / "perfil"))
     for sub in ("heartbeats", "queue", "results"):
-        (tmp_path / "perfil" / "arcgis" / sub).mkdir(parents=True)
-    return tmp_path / "perfil" / "arcgis"
+        (bridge_dir("arcgis") / sub).mkdir(parents=True)
+    return bridge_dir("arcgis")
 
 
 @pytest.fixture(autouse=True)

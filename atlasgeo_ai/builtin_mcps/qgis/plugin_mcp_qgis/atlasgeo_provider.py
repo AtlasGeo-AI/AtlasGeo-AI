@@ -1,6 +1,6 @@
 """Parte de AtlasGeo AI -- grupo "AtlasGeo-AI" de la Caja de herramientas de Processing.
 
-Carga como algoritmos de Processing las tools guardadas en ``<perfil AtlasGeo>/tools/qgis/``: un archivo ``.py``
+Carga como algoritmos de Processing las tools guardadas en la carpeta de tools de QGIS de AtlasGeo: un archivo ``.py``
 por tool con UNA clase ``QgsProcessingAlgorithm`` cuyo ``name()`` es el nombre del archivo, asi el id de la tool
 es estable (``atlasgeoai:<archivo>``) y se ejecuta con ``run_processing`` como cualquier algoritmo nativo.
 
@@ -18,12 +18,6 @@ from qgis.core import QgsApplication, QgsProcessingAlgorithm, QgsProcessingProvi
 
 PROVIDER_ID = "atlasgeoai"
 PROVIDER_NAME = "AtlasGeo-AI"
-TOOLS_SUBDIR = ("tools", "qgis")
-
-
-def tools_dir(profile: Path) -> Path:
-    """Carpeta de las tools de QGIS dentro del perfil de AtlasGeo."""
-    return Path(profile).joinpath(*TOOLS_SUBDIR)
 
 
 def load_algorithm(path: Path):

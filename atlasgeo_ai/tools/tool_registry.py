@@ -21,12 +21,11 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import tools_root
 from atlasgeo_ai.tools import tool_metadata
 from atlasgeo_ai.tools.capabilities import search_tokens
 
 CARD_SUFFIX = ".json"
-TOOLS_ROOT_NAME = "tools"
 # Grupo de una tool: un solo nivel dentro de la caja (AtlasGeo-AI > Grupo) en todos los programas. Cada uno lo
 # traduce a su forma: group() en QGIS, category en ArcGIS Pro, submenu en Metashape, toolbox en RustGIS.
 GROUP_MAX_CHARS = 40
@@ -41,10 +40,6 @@ TOOLBOX_NAME = "AtlasGeo-AI"
 # Herramienta nativa que ejecuta una tool de la caja y el argumento que la nombra (para contar sus usos).
 RUN_ARGS = {"run_processing": "algorithm", "run_arcpy_tool": "tool_name", "run_metashape_tool": "tool",
             "run_rustgis_tool": "tool", "colab_run_script": "script_id"}
-
-
-def tools_root() -> Path:
-    return user_home() / TOOLS_ROOT_NAME
 
 
 def _read_card(path: Path) -> dict[str, Any] | None:

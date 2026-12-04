@@ -118,16 +118,46 @@ pro atlasgeo_bridge_tick, id, data
   timer_id = Timer.Set(0.25, 'atlasgeo_bridge_tick')
 end
 
+; Buzon publicado por AtlasGeo en su manifiesto de rutas (<perfil>/gateway/paths.json, lo escribe atlasgeo_ai.paths).
+function atlasgeo_bridge_manifest_dir
+  compile_opt idl2
+  home = getenv('ATLASGEO_HOME')
+  if home eq '' then home = getenv('USERPROFILE') + '/.atlasgeo'
+  manifest = home + '/gateway/paths.json'
+  if ~file_test(manifest, /read) then begin
+    print, 'AtlasGeo Bridge: falta ' + manifest + ' (arranca AtlasGeo o ejecuta atlasgeo setup).'
+    return, ''
+  endif
+  catch, err
+  if err ne 0 then begin
+    catch, /cancel
+    print, 'AtlasGeo Bridge: manifiesto ilegible: ' + !error_state.msg
+    return, ''
+  endif
+  lines = strarr(file_lines(manifest))
+  openr, lun, manifest, /get_lun
+  readf, lun, lines
+  free_lun, lun
+  text = strjoin(lines, ' ')
+  ; ENVI runtime no tiene JSON_PARSE: se lee "bridges" > "envi" con rutinas del sistema (rutas con '/', sin escapes)
+  key = '"envi": "'
+  at = strpos(text, '"bridges"')
+  if at ge 0 then at = strpos(text, key, at)
+  if at lt 0 then begin
+    print, 'AtlasGeo Bridge: el manifiesto no trae el buzon de ENVI: ' + manifest
+    return, ''
+  endif
+  at = at + strlen(key)
+  return, strmid(text, at, strpos(text, '"', at) - at)
+end
+
 pro atlasgeo_bridge_start
   compile_opt idl2
   common atlasgeo_bridge_c, dir, box, owner, started, paused, ticks, timer_id, ready
   if n_elements(started) gt 0 then if started then return
   dir = getenv('ATLASGEO_ENVI_BRIDGE_DIR')
-  if dir eq '' then begin
-    home = getenv('ATLASGEO_HOME')
-    if home eq '' then home = getenv('USERPROFILE') + '/.atlasgeo'
-    dir = home + '/envi_bridge'
-  endif
+  if dir eq '' then dir = atlasgeo_bridge_manifest_dir()
+  if dir eq '' then return
   box = dir + '/box'
   file_mkdir, box
   old = file_search(box + '/*', count=n)

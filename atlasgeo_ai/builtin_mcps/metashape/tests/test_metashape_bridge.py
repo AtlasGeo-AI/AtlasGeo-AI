@@ -103,7 +103,7 @@ def test_pedido_en_vivo_ida_y_vuelta(ventana, fake_metashape):
 
 def test_jobs_en_tu_ventana_van_junto_al_psx_abierto(ventana, fake_metashape, tmp_path):
     from atlasgeo_ai.builtin_mcps.metashape.ops.common import job_root
-    from atlasgeo_ai.paths import metashape_dir
+    from atlasgeo_ai.paths import metashape_runtime_dir
 
     doc = fake_metashape.app.document
     doc.addChunk()
@@ -120,7 +120,7 @@ def test_jobs_en_tu_ventana_van_junto_al_psx_abierto(ventana, fake_metashape, tm
     t.join(timeout=5)
     assert res["root"] == psx.parent.resolve()
     assert job_root(str(psx), "headless") == psx.parent.resolve()
-    assert job_root(None, "headless") == metashape_dir()
+    assert job_root(None, "headless") == metashape_runtime_dir()
 
 
 def test_pedido_cancelado_antes_de_empezar_se_descarta(ventana):

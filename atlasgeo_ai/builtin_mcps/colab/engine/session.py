@@ -1,9 +1,9 @@
 # ==============================================================================
 # SCRIPT_ID: colab_session
 # DESCRIPTION: Sesion de Colab compartida por el usuario (WebUI, CLI) y el LLM (MCP): UNA maquina y UN kernel por
-#   usuario, con su estado en ~/.atlasgeo/colab/session.json (archivo privado, bloqueo entre procesos). Conecta o
+#   usuario, con su estado en ~/.atlasgeo/gateway/colab/session.json (archivo privado, bloqueo entre procesos). Conecta o
 #   reutiliza la maquina, prepara cada kernel nuevo (bootstrap + Earth Engine), renueva el token del proxy, ejecuta
-#   codigo dejando cada ejecucion en ~/.atlasgeo/colab/executions/<id>/ (la WebUI la ve en vivo, sea de quien sea),
+#   codigo dejando cada ejecucion en ~/.atlasgeo/gateway/colab/executions/<id>/ (la WebUI la ve en vivo, sea de quien sea),
 #   interrumpe, reinicia y apaga la maquina por inactividad o a pedido.
 # INPUTS: {"code": "Python", "accelerator": "CPU | T4 | V5E1 ...", "source": "user | llm | workflow"}
 # OUTPUTS: {"dict": "estado de la sesion o registro de una ejecucion"}
@@ -26,6 +26,7 @@ from atlasgeo_ai.builtin_mcps.colab.engine import auth, bootstrap, drive, geo, o
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import HTTP_NOT_FOUND, ColabError
 from atlasgeo_ai.builtin_mcps.colab.engine.kernel import Kernel
 from atlasgeo_ai.builtin_mcps.colab.engine.transfer import Contents
+from atlasgeo_ai.paths import colab_runtime_dir
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ def validate_code(code: str) -> str:
 
 def _error_of_internal(raw: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Error de un codigo de AtlasGeo; sus salidas quedan aparte del historial (SETUP_FOLDER)."""
-    return outputs.error_of(outputs.to_records(raw, settings.colab_dir() / SETUP_FOLDER))
+    return outputs.error_of(outputs.to_records(raw, colab_runtime_dir() / SETUP_FOLDER))
 
 
 def new_execution_id() -> str:
@@ -95,7 +96,7 @@ class ColabSession:
     def _locked() -> Any:
         from filelock import FileLock
 
-        settings.colab_dir().mkdir(parents=True, exist_ok=True)
+        colab_runtime_dir().mkdir(parents=True, exist_ok=True)
         return FileLock(str(settings.lock_path()), timeout=LOCK_TIMEOUT_S)
 
     def _runtimes(self) -> runtimes.Runtimes:

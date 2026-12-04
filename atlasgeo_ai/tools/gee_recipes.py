@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import workspace_meta_dir
 
 # ------------------------------------------------------------------------------
 # Mascara SCL
@@ -291,7 +291,7 @@ SCRIPT_LANGS = ("py", "js", "both")
 
 def script_lang() -> str:
     """Lenguaje en el que el LLM escribe el codigo GEE: 'py' (por defecto), 'js' o 'both'. Lo elige el usuario
-    (WebUI → Código); vive en ~/.atlasgeo/gee.json como `script_lang`."""
+    (WebUI → Código); vive en la seccion gee de atlasgeo_config.json como `script_lang`."""
     from atlasgeo_ai.tools import gee_auth
 
     v = str(gee_auth.read_config().get("script_lang") or "py").strip().lower()
@@ -332,11 +332,7 @@ def _workspace_root(workspace: str) -> Path | None:
 
 def context_path(workspace: str = "") -> Path | None:
     root = _workspace_root(workspace)
-    return root / ".atlasgeo" / "gee_context.json" if root else None
-
-
-def _legacy_context_path() -> Path:
-    return user_home() / "gee" / "context.json"
+    return workspace_meta_dir(root) / "gee_context.json" if root else None
 
 
 def _read_json(p: Path) -> dict[str, Any]:
@@ -354,10 +350,6 @@ def load_context(workspace: str = "") -> dict[str, Any]:
     if p is None:
         return {"aoi": None, "asset": "", "workspace": ws}
     d = _read_json(p)
-    if not d:                                         # migracion unica del archivo global antiguo, solo a SU workspace
-        old = _read_json(_legacy_context_path())
-        if old and (old.get("workspace") or (old.get("aoi") or {}).get("workspace")) == ws:
-            d = {"aoi": old.get("aoi"), "asset": old.get("asset") or ""}
     return {"aoi": d.get("aoi"), "asset": d.get("asset") or "", "workspace": ws}
 
 

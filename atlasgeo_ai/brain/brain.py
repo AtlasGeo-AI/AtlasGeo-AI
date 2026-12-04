@@ -42,9 +42,9 @@ def base_root() -> Path:
 
 
 def learning_root() -> Path:
-    from atlasgeo_ai.paths import user_home
+    from atlasgeo_ai.paths import brain_graph_dir
 
-    return user_home() / "brain_learning" / "graph"
+    return brain_graph_dir()
 
 
 def _base_writable() -> bool:

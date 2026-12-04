@@ -542,8 +542,9 @@ def _index_cache_file(arcpy_module: Any) -> Path | None:
     if override:
         base = Path(override)
     else:
-        home = os.environ.get("ATLASGEO_HOME", "").strip()
-        base = (Path(home).expanduser() if home else Path.home() / ".atlasgeo") / "cache"
+        from atlasgeo_ai.paths import cache_dir
+
+        base = cache_dir()
     safe = re.sub(r"[^0-9A-Za-z._-]", "_", str(version))
     return base / f"arcpy_tools_index_{safe}.json"
 

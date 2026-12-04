@@ -140,10 +140,10 @@ def export_keys(code: str = "", code_file: str = "", script_id: str = "") -> dic
 
 def _script_by_file(path: str) -> dict[str, Any]:
     """Opcion del buscador para un archivo .py: su script validado (el registro que usa run_generated_script)."""
-    from atlasgeo_ai.paths import generated_scripts_dir
+    from atlasgeo_ai.paths import saved_scripts_dir
     from atlasgeo_ai.tools import script_registry
 
-    entry = script_registry.find_by_path(path, generated_scripts_dir())
+    entry = script_registry.find_by_path(path, saved_scripts_dir())
     if entry is None:
         return {"items": [], "message": ("Ese archivo no es un script validado: pruébalo en una caja Script, o pide "
                                          "al asistente que lo valide y lo guarde.")}
@@ -202,12 +202,12 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
     if kind == LOOKUP_SCRIPT and str(query or "").lower().endswith(".py"):   # archivo elegido -> su script validado
         return _script_by_file(query)
     if kind == LOOKUP_SCRIPT:                         # scripts validados (run_generated_script)
-        from atlasgeo_ai.paths import generated_scripts_dir
+        from atlasgeo_ai.paths import saved_scripts_dir
         from atlasgeo_ai.tools import script_registry
 
         rows = [{"id": e["script_id"], "title": e["script_id"],
                  "description": str(e["contract"].get("DESCRIPTION") or "")[:120], "group": e["server"]}
-                for e in sorted(script_registry.iter_scripts(generated_scripts_dir()), key=lambda e: e["script_id"])
+                for e in sorted(script_registry.iter_scripts(saved_scripts_dir()), key=lambda e: e["script_id"])
                 if match(e["script_id"], e["contract"].get("DESCRIPTION"))]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay scripts validados."})}
     if kind == LOOKUP_BIBLIOTECA_FOLDER:              # carpetas registradas de la Biblioteca (biblioteca_find)

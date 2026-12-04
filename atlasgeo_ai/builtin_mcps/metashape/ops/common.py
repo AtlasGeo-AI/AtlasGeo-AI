@@ -7,7 +7,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.session import jobs, manager
 from atlasgeo_ai.gateway.pathguard import workspace_containing
-from atlasgeo_ai.paths import metashape_dir
+from atlasgeo_ai.paths import metashape_runtime_dir
 from atlasgeo_ai.tools import automatizacion
 from atlasgeo_ai.tools.config_store import AtlasConfig
 
@@ -79,4 +79,4 @@ def job_root(project: str | None, dest: str | None = None) -> Path:
         opened = manager.call("project_info", target="live", timeout=TIMEOUT_VENTANA_S).get("project")
         if opened:
             return Path(opened).resolve().parent
-    return metashape_dir()
+    return metashape_runtime_dir()

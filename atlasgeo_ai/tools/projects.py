@@ -16,30 +16,20 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import human_size, user_home
+from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, human_size, workspace_meta_dir
 from atlasgeo_ai.tools.config_store import AtlasConfig
 
-ATLASGEO_DIR = ".atlasgeo"
+ATLASGEO_DIR = WORKSPACE_META_DIR_NAME
 ATLASGEO_MD = "ATLASGEO.md"
 # Legacy: atlasgeo.json se generaba antes como metadatos duplicados. Ya no se
 # crea; si quedó de una versión anterior se elimina al registrar/rescanear.
 ATLASGEO_JSON = "atlasgeo.json"
-# Legacy: registro maestro duplicado (~/.atlasgeo/projects.json). Ya no se
-# escribe; si existe se migra una sola vez a workspaces.json y se elimina.
-# Perezoso: la ruta se calcula al usarla (no al importar). `LEGACY_PROJECTS_JSON` es solo un
-# override opcional (tests); None = ~/.atlasgeo/projects.json del perfil actual.
-LEGACY_PROJECTS_JSON: Path | None = None
 MAX_FILES_PER_CATEGORY = 200      # tope de lineas por categoria en ATLASGEO.md (el catalogo completo vive en catalog.json)
-
-
-def legacy_projects_json() -> Path:
-    return Path(LEGACY_PROJECTS_JSON) if LEGACY_PROJECTS_JSON else user_home() / "projects.json"
 
 CATEGORY_LABELS = {
     "bases_datos_espaciales": "Bases de datos espaciales",
@@ -62,47 +52,9 @@ def _slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9_]+", "_", name.strip().lower()).strip("_") or "workspace"
 
 
-def _migrate_legacy_projects_register() -> None:
-    """Migración única: si existe ~/.atlasgeo/projects.json (registro duplicado
-    de la versión anterior), se fusiona en workspaces.json y se elimina."""
-    old = legacy_projects_json()
-    if not old.exists():
-        return
-    try:
-        data = json.loads(old.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return
-    entries = data.get("projects", {}) if isinstance(data, dict) else {}
-    if not isinstance(entries, dict):
-        return
-    cfg = AtlasConfig()
-    existing = cfg.list_workspaces()
-    for name, entry in entries.items():
-        if name in existing or not isinstance(entry, dict):
-            continue
-        path = entry.get("path", "")
-        if not path:
-            continue
-        counts = {
-            str(k): int(v) for k, v in (entry.get("counts") or {}).items()
-            if isinstance(v, (int, float))
-        }
-        cfg.register_workspace(
-            name,
-            path=str(path),
-            slug=_slugify(name),
-            counts=counts,
-            scanned_at=entry.get("scanned_at", ""),
-        )
-    try:
-        old.unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
 def atlasgeo_directory(project_path: str | Path) -> Path:
     """Carpeta oculta .atlasgeo/ dentro del proyecto."""
-    return Path(project_path).resolve() / ATLASGEO_DIR
+    return workspace_meta_dir(Path(project_path).resolve())
 
 
 def render_atlasgeo_md(name: str, path: str, catalog: dict[str, list[dict[str, Any]]],
@@ -158,7 +110,7 @@ def _meta(name: str, entry: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": name,
         "path": path,
-        "atlasgeo_dir": str(Path(path).resolve() / ATLASGEO_DIR) if path else "",
+        "atlasgeo_dir": str(workspace_meta_dir(Path(path).resolve())) if path else "",
         "scanned_at": entry.get("scanned_at", ""),
         "counts": entry.get("counts", {}),
     }
@@ -168,7 +120,6 @@ def register(name: str, path: str, catalog: dict[str, list[dict[str, Any]]],
              scanned_at: str = "") -> dict[str, Any]:
     """Escribe .atlasgeo/ATLASGEO.md dentro del proyecto y asegura la ficha en el
     registro único de workspaces (workspaces.json). NO genera atlasgeo.json."""
-    _migrate_legacy_projects_register()
     root = Path(path).resolve()
     at_dir = atlasgeo_directory(root)
     at_dir.mkdir(parents=True, exist_ok=True)
@@ -195,13 +146,11 @@ def register(name: str, path: str, catalog: dict[str, list[dict[str, Any]]],
 
 def list() -> list[dict[str, Any]]:
     """Lista todos los proyectos registrados (para retomar sin recargar)."""
-    _migrate_legacy_projects_register()
     reg = AtlasConfig().list_workspaces()
     return [_meta(k, v) for k, v in sorted(reg.items())]
 
 
 def get(name: str) -> dict[str, Any] | None:
-    _migrate_legacy_projects_register()
     entry = AtlasConfig().list_workspaces().get(name)
     if entry is None:
         return None
@@ -221,5 +170,4 @@ def resume(name: str) -> dict[str, Any]:
 
 
 def remove(name: str) -> bool:
-    _migrate_legacy_projects_register()
     return AtlasConfig().unregister_workspace(name)

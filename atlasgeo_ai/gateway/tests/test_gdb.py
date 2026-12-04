@@ -1,11 +1,11 @@
 # ==============================================================================
 # SCRIPT_ID: gateway_gdb_tests
 # DESCRIPTION: Geodatabase (.gdb de ESRI) como base espacial LOCAL de solo lectura, con una .gdb REAL creada con
-#   pyogrio: validacion, copia GeoPackage (capas, filas, CRS, tabla sin geometria), frescura (no se rehace si no
-#   cambia; se rehace si cambia), consulta/esquema por las tools existentes, bloqueo de escritura, registro/baja
-#   (la .gdb del usuario nunca se toca) y plan de migracion desde ella.
+#   pyogrio: validacion, lectura DIRECTA con GDAL (capas, filas, CRS, tabla sin geometria, SQL con funciones ST_*)
+#   sin dejar copias en el perfil, bloqueo de escritura y de ATTACH, registro/baja (la .gdb del usuario nunca se
+#   toca) y migracion desde ella.
 # INPUTS: {}
-# OUTPUTS: {"asserts": "validacion, copia, frescura, consulta, solo lectura, registro, migracion"}
+# OUTPUTS: {"asserts": "validacion, lectura directa, solo lectura, registro, migracion"}
 # DEPENDENCIES: [pytest, pyogrio, geopandas, shapely]
 # EPSG_TARGET: 32718 / 4326
 # ==============================================================================
@@ -76,73 +76,50 @@ def test_valida_una_gdb_real_y_rechaza_lo_que_no_lo_es(entorno, tmp_path):
     assert spatial.validate_db_file(entorno) == str(entorno)               # el registro de BDs la acepta
 
 
-def test_la_copia_geopackage_trae_capas_filas_y_crs(entorno):
-    rep = gdb.build_mirror(entorno)
-    by = {r["layer"]: r for r in rep["layers"]}
-    assert set(by) == {"predios", "puntos", "catalogo"} and not any("error" in r for r in rep["layers"])
-    assert by["predios"]["rows"] == 3 and by["puntos"]["rows"] == 2 and by["catalogo"]["rows"] == 4
-    assert gdb.is_mirror(rep["gpkg"]) and Path(rep["gpkg"]).parent == gdb.cache_dir()
-    info = pyogrio.read_info(rep["gpkg"], layer="predios")
-    assert info["features"] == 3 and info["crs"] == "EPSG:32718"
-    assert pyogrio.read_info(rep["gpkg"], layer="puntos")["crs"] == "EPSG:4326"
-    assert pyogrio.read_dataframe(rep["gpkg"], layer="predios")["area"].tolist() == [1.0, 4.0, 9.0]
-
-
-def test_se_copia_por_lotes_sin_perder_filas(entorno, monkeypatch):
-    monkeypatch.setattr(gdb, "CHUNK_ROWS", 2)                              # 3 filas -> 2 lotes
-    rep = gdb.build_mirror(entorno)
-    assert {r["layer"]: r["rows"] for r in rep["layers"]} == {"predios": 3, "puntos": 2, "catalogo": 4}
-    assert len(pyogrio.read_dataframe(rep["gpkg"], layer="predios")) == 3
-
-
-def test_frescura_no_rehace_si_no_cambia_y_rehace_si_cambia(entorno):
-    p1 = gdb.ensure_mirror(entorno)
-    t1 = Path(p1).stat().st_mtime_ns
-    assert gdb.is_fresh(entorno) and gdb.ensure_mirror(entorno) == p1 and Path(p1).stat().st_mtime_ns == t1
-    extra = gpd.GeoDataFrame({"k": [1.0]}, geometry=[shapely.Point(0, 0)], crs=4326)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        pyogrio.write_dataframe(extra, str(entorno), layer="nueva", driver="OpenFileGDB")       # la .gdb cambia
-    assert not gdb.is_fresh(entorno)
-    gdb.ensure_mirror(entorno)
-    assert "nueva" in {n for n, _ in pyogrio.list_layers(p1).tolist()}
-
-
-def test_las_tools_existentes_consultan_la_gdb_por_su_nombre(entorno):
-    path = spatial.resolve_db_path("campo")                                 # nombre registrado -> copia GeoPackage
-    assert path.endswith(".gpkg") and gdb.is_mirror(path)
-    assert set(run(spatial.list_tables(path))) >= {"predios", "puntos", "catalogo"}
-    res = run(spatial.query(path, "SELECT count(*), sum(area) FROM predios", is_select=True))
-    assert res["rows"] == [(3, 14.0)] or [tuple(r) for r in res["rows"]] == [(3, 14.0)]
-    cols = {c["name"] for c in run(spatial.table_schema(path, "predios"))}
+def test_las_tools_existentes_leen_la_gdb_directamente(entorno, tmp_path):
+    path = spatial.resolve_db_path("campo")                                 # nombre registrado -> la propia .gdb
+    assert path == str(entorno)
+    assert set(run(spatial.list_tables(path))) == {"predios", "puntos", "catalogo"}
+    res = run(spatial.query(path, "SELECT count(*) AS n, sum(area) AS s FROM predios", is_select=True))
+    assert res["columns"] == ["n", "s"] and res["rows"] == [[3, 14.0]]
+    cols = {c["name"] for c in run(spatial.table_schema(path, "PREDIOS"))}
     assert {"nombre", "area"} <= cols
-    layers = {l["table"]: l for l in run(spatial.list_layers(path))}
+    layers = {lyr["table"]: lyr for lyr in run(spatial.list_layers(path))}
     assert layers["predios"]["srid"] == 32718 and layers["puntos"]["srid"] == 4326
     assert "catalogo" not in layers                                         # tabla sin geometria: no es capa
+    assert run(spatial.layer_extent(path, "predios"))["bbox"] == [0.0, 0.0, 8.0, 8.0]
+    assert not any((tmp_path / "perfil").rglob("*.gpkg"))                  # nada copiado al perfil
 
 
-def test_es_de_solo_lectura(entorno):
+def test_sql_con_funciones_espaciales_y_geometria_en_wkt(entorno):
+    path = spatial.resolve_db_path("campo")
+    geom = {lyr["table"]: lyr for lyr in run(spatial.list_layers(path))}["predios"]["geometry_column"]
+    res = run(spatial.query(path, f"SELECT nombre, ST_Area({geom}) AS a, {geom} FROM predios ORDER BY a",
+                            is_select=True, limit=2))
+    assert [r[:2] for r in res["rows"]] == [["a", 1.0], ["b", 4.0]] and res["truncated"] is True
+    assert str(res["rows"][0][2]).startswith("MULTIPOLYGON")
+
+
+def test_es_de_solo_lectura_y_no_se_adjunta(entorno):
     path = spatial.resolve_db_path("campo")
     with pytest.raises(ValueError, match="SOLO LECTURA"):
         run(spatial.connect(path, readonly=False))
-    with pytest.raises(Exception):                                          # y la via de escritura del sql_guard tambien
+    with pytest.raises(ValueError, match="SOLO LECTURA"):
         run(spatial.query(path, "DELETE FROM predios WHERE area > 0", is_select=False, confirm_destructive=True))
+    with pytest.raises(ValueError, match="attach"):
+        run(spatial.query(path, "SELECT 1", is_select=True, attach={"otra": "campo"}))
     assert len(pyogrio.read_dataframe(path, layer="predios")) == 3
 
 
 def test_registrar_y_quitar_no_toca_la_gdb_del_usuario(entorno, tmp_path, monkeypatch):
     from atlasgeo_ai.tools import config_store, resources
 
-    cfg = tmp_path / "atlasgeo_config.json"
-    monkeypatch.setattr(config_store, "default_config_path", lambda: cfg, raising=False)
+    monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
     rep = resources.add_spatial_db("campo_gdb", str(entorno))
-    if rep["estado"] != "registrada":
-        pytest.skip(f"el registro usa el perfil real en este entorno: {rep}")
+    assert rep["estado"] == "registrada"
     assert rep["tipo"] == "geodatabase" and set(rep["capas"]) == {"predios", "puntos", "catalogo"}
-    mirror = gdb.mirror_path(entorno)
-    assert mirror.is_file()
     assert resources.remove_spatial_db("campo_gdb")["estado"] == "eliminada"
-    assert not mirror.exists() and entorno.is_dir() and (entorno / "gdb").exists()     # la copia se va; la .gdb se queda
+    assert entorno.is_dir() and (entorno / "gdb").exists()                 # la .gdb del usuario sigue intacta
 
 
 def test_registrar_una_carpeta_gdb_invalida_da_mensaje_claro(tmp_path):

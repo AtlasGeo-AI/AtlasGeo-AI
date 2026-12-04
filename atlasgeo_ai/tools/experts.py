@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.brain.store import slugify
-from atlasgeo_ai.paths import builtin_skills_dir, repo_root, user_home
+from atlasgeo_ai.paths import builtin_skills_dir, experts_dir, repo_root
 
 GATEWAY_SERVER = "atlasgeo-gateway"            # nombre del gateway en los clientes (clients.GATEWAY_NAME)
 
@@ -321,12 +321,12 @@ def render_generic(expert: Expert, *, root: Path | None = None, skills_root: Pat
 def install(client: str = "claude", scope: str = "project", dest: Path | None = None,
             only: list[str] | None = None, root: Path | None = None, skills_root: Path | None = None) -> list[Path]:
     """Escribe los agentes. claude -> .claude/agents (proyecto) o ~/.claude/agents (usuario);
-    generic -> ~/.atlasgeo/experts/. Devuelve las rutas escritas."""
+    generic -> ~/.atlasgeo/biblioteca/expertos/. Devuelve las rutas escritas."""
     if dest is None:
         if client == "claude":
             dest = (repo_root() if scope == "project" else Path.home()) / ".claude" / "agents"
         else:
-            dest = user_home() / "experts"
+            dest = experts_dir()
     dest.mkdir(parents=True, exist_ok=True)
     out: list[Path] = []
     for e in (*EXPERTS, COORDINATOR):

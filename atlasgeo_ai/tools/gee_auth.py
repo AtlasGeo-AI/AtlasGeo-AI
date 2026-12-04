@@ -3,7 +3,7 @@
 # DESCRIPTION: Estado, inicio de sesion y proyecto de Google Earth Engine para AtlasGeo.
 #   La primera vez abre la pagina de inicio de sesion de Google (OAuth, modo localhost)
 #   en un proceso aparte para no bloquear la WebUI/CLI; guarda el ID del proyecto de
-#   Google Cloud en ~/.atlasgeo/gee.json y verifica la conexion con una llamada minima.
+#   Google Cloud en atlasgeo_config.json (seccion gee) y verifica la conexion con una llamada minima.
 #   `earthengine-api` es opcional: sin el, todo devuelve un mensaje accionable.
 # INPUTS: {"project": "str (ID del proyecto de Google Cloud)"}
 # OUTPUTS: {"status": "dict con installed/logged_in/project/verified/next_step"}
@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.paths import user_home
+from atlasgeo_ai.paths import logs_dir
 
 # ID de proyecto de Google Cloud: 6-30 caracteres, minusculas, digitos y guiones.
 _PROJECT_RE = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
@@ -34,44 +34,28 @@ def is_valid_project_id(project: str) -> bool:
     return bool(_PROJECT_RE.match(project or ""))
 
 
-def config_path() -> Path:
-    return user_home() / "gee.json"
+CONFIG_SECTION = "gee"           # seccion de atlasgeo_config.json con el proyecto y las preferencias de GEE
 
 
 def read_config() -> dict[str, Any]:
+    """Ajustes de Earth Engine (proyecto, lenguaje de los scripts, repositorios del Code Editor...)."""
+    from atlasgeo_ai.tools.config_store import AtlasConfig, ConfigCorruptError
+
     try:
-        data = json.loads(config_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return AtlasConfig().get_section(CONFIG_SECTION)
+    except (ConfigCorruptError, OSError):
         return {}
-    return data if isinstance(data, dict) else {}      # un gee.json con una lista o un texto no debe tumbar el estado
-
-
-def _write_config(data: dict[str, Any]) -> None:
-    """Escritura atomica: archivo temporal + os.replace (un corte no deja gee.json a medias)."""
-    p = config_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    try:
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
 
 
 def update_config(**changes: Any) -> dict[str, Any]:
-    """Lee-modifica-escribe atomico de ~/.atlasgeo/gee.json. Devuelve la config resultante."""
-    cfg = read_config()
-    cfg.update(changes)
-    _write_config(cfg)
-    return cfg
+    """Lee-modifica-escribe atomico de la seccion de GEE. Devuelve la config resultante."""
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
+    return AtlasConfig().update_section(CONFIG_SECTION, changes)
 
 
 def project_id() -> str:
-    """Proyecto activo: variable de entorno > ~/.atlasgeo/gee.json."""
+    """Proyecto activo: variable de entorno > seccion gee de atlasgeo_config.json."""
     return (os.getenv(ENV_PROJECT, "").strip() or str(read_config().get("project") or "")).strip()
 
 
@@ -123,9 +107,7 @@ def set_project(project: str) -> dict[str, Any]:
     if not is_valid_project_id(project):
         return {"error": "ID de proyecto no valido: 6-30 caracteres, minusculas, digitos y guiones "
                          "(es el ID, no el nombre; lo ves en la consola de Google Cloud)."}
-    cfg = read_config()
-    cfg.update({"project": project, "verified": False, "verified_project": None, "verified_at": None})
-    _write_config(cfg)
+    update_config(project=project, verified=False, verified_project=None, verified_at=None)
     return {"status": "ok", **status()}
 
 
@@ -146,7 +128,7 @@ def login(*, force: bool = False, popen: Callable[..., Any] | None = None) -> di
     if credentials_path().is_file() and not force:
         return {"status": "ok", "already_logged_in": True, **status()}
     code = _LOGIN_CODE.format(force="True" if force else "False")
-    log_dir = user_home() / "logs"
+    log_dir = logs_dir()
     log_dir.mkdir(parents=True, exist_ok=True)
     try:
         with open(log_dir / "gee_login.log", "w", encoding="utf-8") as out:
@@ -156,9 +138,7 @@ def login(*, force: bool = False, popen: Callable[..., Any] | None = None) -> di
             proc = popen([sys.executable, "-c", code], **kwargs)   # el hijo hereda su propio handle
     except OSError as exc:
         return {"error": f"No se pudo iniciar el inicio de sesion: {exc}"}
-    cfg = read_config()
-    cfg.update({"login_started": datetime.now().isoformat(timespec="seconds"), "verified": False})
-    _write_config(cfg)
+    update_config(login_started=datetime.now().isoformat(timespec="seconds"), verified=False)
     return {"status": "started", "pid": getattr(proc, "pid", None),
             "message": "Se abrio la pagina de Google en tu navegador: elige tu cuenta y acepta los permisos. "
                        "Al terminar, vuelve aqui (la pagina se actualiza sola).",
@@ -199,10 +179,8 @@ def verify(project: str = "", *, run: Callable[..., Any] | None = None, timeout:
         return {"error": "Respuesta inesperada de Earth Engine: " + ((res.stderr or res.stdout or "")[-300:] or "vacia")}
     if not data.get("ok"):
         return {"error": _explain(str(data.get("error", "")))}
-    cfg = read_config()
-    cfg.update({"project": project, "verified": True, "verified_project": project,
-                "verified_at": datetime.now().isoformat(timespec="seconds")})
-    _write_config(cfg)
+    update_config(project=project, verified=True, verified_project=project,
+                  verified_at=datetime.now().isoformat(timespec="seconds"))
     return {"status": "ok", **status()}
 
 
@@ -226,7 +204,5 @@ def logout() -> dict[str, Any]:
             p.unlink()
     except OSError as exc:
         return {"error": f"No se pudo borrar {p}: {exc}"}
-    cfg = read_config()
-    cfg.update({"verified": False, "verified_at": None, "login_started": None})
-    _write_config(cfg)
+    update_config(verified=False, verified_at=None, login_started=None)
     return {"status": "ok", **status()}
