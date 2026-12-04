@@ -59,7 +59,7 @@ def _rich(data: dict[str, Any], folder: Path, index: int) -> dict[str, Any]:
         (folder / name).write_text(_text(data["text/html"]), encoding="utf-8")
         return {"kind": "html", "file": name, "text": _clip(_text(data.get("text/plain")), 300)}
     if WIDGET_MIME in data:
-        return {"kind": "text", "text": "(widget interactivo sin vista embebida: usa folium o geemap.Map)"}
+        return {"kind": "text", "text": "(widget sin vista embebida: muestralo con display() o usa folium)"}
     return {"kind": "text", "text": _clip(_text(data.get("text/plain")), MAX_TEXT_CHARS)}
 
 

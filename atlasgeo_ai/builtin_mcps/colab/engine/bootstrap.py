@@ -2,8 +2,9 @@
 # SCRIPT_ID: colab_bootstrap
 # DESCRIPTION: Codigo que AtlasGeo ejecuta en cada kernel nuevo de Colab antes que el del usuario: carpeta de
 #   trabajo, graficos en linea, secretos de Colab leidos de variables de entorno (fuera de la interfaz web
-#   `google.colab.userdata.get` se queda esperando y rompe geemap) y Earth Engine inicializado con un token de acceso
-#   temporal de la sesion GEE local (nunca la credencial de refresco). No queda en el historial del usuario.
+#   `google.colab.userdata.get` se queda esperando y rompe geemap), widgets (ipywidgets, ipyleaflet, geemap.Map)
+#   mostrados como HTML embebido con su estado y Earth Engine inicializado con un token de acceso temporal de la
+#   sesion GEE local (nunca la credencial de refresco). No queda en el historial del usuario.
 # INPUTS: {"ee_token": "token de acceso de 1 h", "project": "proyecto de Google Cloud"}
 # OUTPUTS: {"str": "codigo Python para el kernel"}
 # DEPENDENCIES: [stdlib; earthengine-api solo en el proceso que pide el token]
@@ -21,6 +22,31 @@ log = logging.getLogger(__name__)
 WORKDIR = "/content/atlasgeo"
 EE_REFRESH_S = 45 * 60              # el token de acceso dura 1 h: se renueva antes
 
+# Fuera de la interfaz de Colab nadie dibuja un widget a partir de sus mensajes `comm`: cada widget se publica tambien
+# como HTML autonomo (estado embebido + gestor de widgets desde la CDN). Se ve y se maneja en la pestaña (zoom, capas,
+# controles enlazados en el navegador), pero no ejecuta callbacks de Python.
+WIDGETS_SETUP = """
+try:
+    import ipywidgets as _atlas_widgets
+    from ipywidgets import embed as _atlas_embed
+    _atlas_widget_repr = _atlas_widgets.DOMWidget._repr_mimebundle_
+
+    def _atlas_repr_mimebundle_(self, **kwargs):
+        bundle = _atlas_widget_repr(self, **kwargs)
+        data, meta = bundle if isinstance(bundle, tuple) else (bundle, None)
+        data = dict(data or {})
+        try:
+            data['text/html'] = ('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0">'
+                                 + _atlas_embed.embed_snippet(views=[self]) + '</body></html>')
+        except Exception:
+            pass
+        return (data, meta) if meta is not None else data
+
+    _atlas_widgets.DOMWidget._repr_mimebundle_ = _atlas_repr_mimebundle_
+except Exception:
+    pass
+"""
+
 KERNEL_SETUP = f"""
 import os as _os
 _os.makedirs({WORKDIR!r}, exist_ok=True)
@@ -34,7 +60,7 @@ try:
     _atlas_userdata.get = lambda key, *args, **kwargs: _os.environ.get(key)
 except Exception:
     pass
-"""
+""" + WIDGETS_SETUP
 
 _EE_INIT = """
 import ee as _atlas_ee

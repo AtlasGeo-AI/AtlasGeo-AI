@@ -331,3 +331,47 @@ def test_detener_borra_la_maquina(colab, fake_runtimes):
 
 def test_id_de_ejecucion_invalido_no_sale_de_la_carpeta():
     assert session.execution_folder("../x") is None and session.read_execution("..") is None
+
+
+# ---------------------------------------------------------------- widgets (F4)
+
+def _fake_ipywidgets(monkeypatch, fail_embed: bool = False):
+    import sys
+    import types
+
+    class DOMWidget:
+        def _repr_mimebundle_(self, **kwargs):
+            return {"text/plain": "Map()", outputs.WIDGET_MIME: {"model_id": "m1"}}
+
+    def embed_snippet(views):
+        if fail_embed:
+            raise RuntimeError("sin estado")
+        return '<script type="application/vnd.jupyter.widget-state+json">{"m1": {}}</script>'
+
+    mod = types.ModuleType("ipywidgets")
+    mod.DOMWidget = DOMWidget
+    mod.embed = types.ModuleType("ipywidgets.embed")
+    mod.embed.embed_snippet = embed_snippet
+    monkeypatch.setitem(sys.modules, "ipywidgets", mod)
+    monkeypatch.setitem(sys.modules, "ipywidgets.embed", mod.embed)
+    return DOMWidget
+
+
+def test_widget_se_publica_tambien_como_html_embebido(monkeypatch, tmp_path):
+    DOMWidget = _fake_ipywidgets(monkeypatch)
+    exec(bootstrap.WIDGETS_SETUP, {})
+    bundle = DOMWidget()._repr_mimebundle_()
+    assert outputs.WIDGET_MIME in bundle and "widget-state+json" in bundle["text/html"]
+    recs = outputs.to_records([{"output_type": "display_data", "data": bundle}], tmp_path)
+    assert recs[0]["kind"] == "html"
+
+
+def test_widget_sin_estado_queda_como_antes(monkeypatch):
+    DOMWidget = _fake_ipywidgets(monkeypatch, fail_embed=True)
+    exec(bootstrap.WIDGETS_SETUP, {})
+    assert "text/html" not in DOMWidget()._repr_mimebundle_()
+
+
+def test_preparacion_del_kernel_incluye_widgets():
+    assert bootstrap.WIDGETS_SETUP in bootstrap.KERNEL_SETUP
+    compile(bootstrap.KERNEL_SETUP, "kernel_setup", "exec")

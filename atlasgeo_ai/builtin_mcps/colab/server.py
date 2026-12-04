@@ -92,8 +92,8 @@ async def colab_run_code(code: str, timeout_s: int = 0) -> dict[str, Any]:
     llamadas). Para trabajo pesado: analisis espacial (geopandas, rasterio, pysal/esda), estadistica, entrenamiento
     de modelos (scikit-learn, xgboost, torch, tensorflow) y Earth Engine en Python (`ee` ya inicializado con el
     proyecto del usuario si GEE esta configurado). La carpeta de trabajo es /content/atlasgeo: sube entradas con
-    colab_upload y baja productos con colab_download. Graficos, tablas y mapas (folium) se ven en la pestaña Colab de
-    la WebUI; aqui vuelven el texto, el error y las rutas de esas figuras. Usa `print` para lo que necesites leer.
+    colab_upload y baja productos con colab_download. Graficos, tablas y mapas (folium, geemap.Map, ipyleaflet) se ven en
+    la pestaña Colab de la WebUI (los widgets sin callbacks de Python); aqui vuelven el texto, el error y las rutas de esas figuras. Usa `print` para lo que necesites leer.
     `timeout_s`: segundos maximos SIN mensajes del kernel (0 = sin limite; no corta una ejecucion que sigue
     imprimiendo). Si no hay maquina, conecta una CPU."""
     return await _call(_run, code, timeout_s)
