@@ -72,7 +72,7 @@ Abre tu cliente LLM y pídele una tarea: verá las herramientas de AtlasGeo. `at
 | | Necesario | Opcional |
 |---|---|---|
 | **Sistema** | Windows 10/11 (completo) | Linux en progreso · macOS planeado |
-| **Base** | Python 3.12+ y [uv](https://docs.astral.sh/uv/) | Git, [Node.js](https://nodejs.org) (para Earth Engine) |
+| **Base** | Python 3.12+ y [uv](https://docs.astral.sh/uv/) | [Git](https://git-scm.com/install/wind), [Node.js](https://nodejs.org) (para Earth Engine) |
 | **Software** | — | QGIS 4.0+, ArcGIS Pro 3.3+ (solo Windows), ENVI 5.6+, Metashape Pro 2.2+, PDAL, PostgreSQL/PostGIS, RustGIS 0.3+
 
 | Cliente LLM | Estado |
