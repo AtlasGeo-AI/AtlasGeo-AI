@@ -63,7 +63,7 @@ def _solo_runtime(monkeypatch, tmp_path):
     """Aísla el catálogo: solo el runtime de la prueba (sin cerebros reales)."""
     from atlasgeo_ai.tools import script_registry
 
-    monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(tmp_path))
+    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(tmp_path))
     monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
 
 

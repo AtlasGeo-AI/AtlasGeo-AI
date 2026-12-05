@@ -298,3 +298,23 @@ def test_cli_y_webui(perfil, oxapampa, capsys):
     assert "flujo_dron" in wf_html and 'data-kind="add-workflow"' in wf_html and "Metashape" in wf_html and "paso" in wf_html
     for kind in ("add-biblioteca", "rescan-biblioteca", "remove-biblioteca", "add-workflow", "remove-workflow"):
         assert kind in console.HANDLERS and kind in console.TITLES
+
+
+# ---- carpeta de scripts ----------------------------------------------------------------------------------------
+def test_carpeta_de_scripts_se_elige_entre_las_registradas_y_se_suelta_al_quitarla(oxapampa, tmp_path):
+    assert biblioteca.scripts_dir() is None
+    assert biblioteca.set_scripts_folder("no_existe")["estado"] == "no_registrado"
+    nombre = "Oxapampa"
+    assert biblioteca.add(nombre, str(oxapampa), "18S")["estado"] == "ok"
+    assert biblioteca.set_scripts_folder(nombre)["estado"] == "ok"
+    assert biblioteca.scripts_dir() == Path(biblioteca.carpetas()[nombre]["path"])
+    assert biblioteca.listing()[0]["carpeta_scripts"] is True
+    biblioteca.remove(nombre)
+    assert biblioteca.scripts_dir() is None and biblioteca.scripts_folder_name() is None
+
+
+def test_sin_carpeta_de_scripts_no_se_guarda_y_se_explica(perfil):
+    from atlasgeo_ai.tools import script_registry
+
+    out = script_registry.persist_reusable("print(1)\n", "demo", "envi", "Imprime un numero", register=False)
+    assert out["saved"] is False and "carpeta de scripts" in out["error"]

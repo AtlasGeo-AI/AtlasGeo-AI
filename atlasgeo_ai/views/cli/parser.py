@@ -442,6 +442,9 @@ def build_parser() -> argparse.ArgumentParser:
     bib_rm.add_argument("nombre")
     bib_rs = bib_sub.add_parser("rescan", help="Vuelve a escanear una carpeta (tras agregar o quitar archivos)")
     bib_rs.add_argument("nombre")
+    bib_sc = bib_sub.add_parser("scripts", help="Elige la carpeta de la Biblioteca donde se guardan los scripts que pidas guardar")
+    bib_sc.add_argument("nombre", nargs="?", default=None, help="Carpeta registrada; sin nombre muestra la actual")
+    bib_sc.add_argument("--quitar", action="store_true", help="Deja de usar una carpeta de scripts (no borra nada)")
 
     tl = sub.add_parser("tools", help="Tools reutilizables del toolbox AtlasGeo-AI de cada programa: list | show | remove | import")
     tl_sub = tl.add_subparsers(dest="action", required=True)

@@ -37,6 +37,17 @@ def _omitidos(it: dict[str, Any]) -> str:
             f'workflows en Workflows; los proyectos no se registran">omitidos: {esc(txt)}</small>')
 
 
+def _scripts_button(it: dict[str, Any]) -> str:
+    """Marca la carpeta donde se guardan los scripts que el usuario pide guardar (una subcarpeta por servidor)."""
+    name = esc(it["nombre"])
+    if it.get("carpeta_scripts"):
+        return (f'<button class="ghost sm" data-job="scripts-biblioteca" data-name="{name}" data-off="1" '
+                f'title="Aqui se guardan tus scripts. Clic para dejar de usarla (no borra nada)">'
+                f'<span class="material-symbols-outlined">check</span> Carpeta de scripts</button>')
+    return (f'<button class="ghost sm" data-job="scripts-biblioteca" data-name="{name}" '
+            f'title="Los scripts que pidas guardar iran aqui, en una subcarpeta por servidor">Usar para scripts</button>')
+
+
 def _rows(items: list[dict[str, Any]]) -> str:
     if not items:
         return empty("La Biblioteca esta vacia. Agrega una carpeta con el nombre del lugar o proyecto.")
@@ -51,6 +62,7 @@ def _rows(items: list[dict[str, Any]]) -> str:
         <td><div class="row-actions">
           <button class="ghost sm" data-job="rescan-biblioteca" data-name="{esc(it['nombre'])}">Rescanear</button>
           <button class="ghost sm" data-catalog="{esc(it['nombre'])}" data-catalog-src="biblioteca">Catálogo</button>
+          {_scripts_button(it)}
           <button class="danger sm" data-job="remove-biblioteca" data-name="{esc(it['nombre'])}"
             title="Solo la quita del registro: tus archivos no se borran">Quitar</button>
         </div></td></tr>"""
@@ -98,7 +110,8 @@ def render(state: dict[str, Any]) -> str:
 
 <div class="card"><h3>Carpetas de la Biblioteca</h3>
   <p class="sub" style="margin-top:6px">Para el LLM son de <b>solo lectura</b>: usa estos archivos como entrada y
-    guarda los productos en el workspace. Si un archivo del workspace se llama igual, gana el del workspace.</p>
+    guarda los productos en el workspace. Si un archivo del workspace se llama igual, gana el del workspace.
+    <b>Usar para scripts</b> marca la carpeta donde se guardan los scripts que le pidas guardar al LLM.</p>
   <div style="margin:14px 0 10px">{filter_input('#tbl-biblioteca', 'Filtrar por nombre o ruta…')}</div>
   <div class="wrap-gap">{_rows(items)}</div></div>
 """

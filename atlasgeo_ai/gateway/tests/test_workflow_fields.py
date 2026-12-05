@@ -273,7 +273,7 @@ def test_run_generated_script_toma_el_script_validado_de_un_archivo(tmp_path, mo
     validado.write_text("print('ok')", encoding="utf-8")
     suelto = tmp_path / "prueba.py"
     suelto.write_text("print('ok')", encoding="utf-8")
-    monkeypatch.setattr("atlasgeo_ai.paths.saved_scripts_dir", lambda: tmp_path / "scripts")
+    monkeypatch.setattr("atlasgeo_ai.tools.biblioteca.scripts_dir", lambda: tmp_path / "scripts")
     monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
     hit = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(validado))
     assert [i["id"] for i in hit["items"]] == ["ndvi_lotes"]

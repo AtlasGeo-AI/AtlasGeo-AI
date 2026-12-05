@@ -4,7 +4,7 @@
 #   Fase 2 (Sandbox de Validación):
 #   - validate_script: ejecuta código Python en el sandbox aislado, devuelve el
 #     feedback (exit_code/stdout/stderr/error) para el bucle de autocorrección y,
-#     si save=True y exit_code==0, persiste el script en biblioteca/scripts/<server>/.
+#     si save=True y exit_code==0, persiste el script en la carpeta de scripts de la Biblioteca.
 #   - list_generated_scripts: lista los scripts persistidos por servidor.
 #   Fase 3 (Memoria en Obsidian):
 #   - ensure_vault_structure: crea la estructura AtlasGeo AI/{Logs,Scripts,Memoria,Docs}.
@@ -31,7 +31,6 @@ from typing import Any
 from mcp.types import Tool
 
 from atlasgeo_ai.brain import references
-from atlasgeo_ai.gateway.config import SCRIPTS_PATH
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
 from atlasgeo_ai.gateway import tool_results
@@ -43,7 +42,7 @@ from atlasgeo_ai.gateway import workspace_gate
 from atlasgeo_ai.gateway.vault import VaultManager
 from atlasgeo_ai.tools.script_registry import style_only_reason
 
-from atlasgeo_ai.tools import internal_call, workflow_args
+from atlasgeo_ai.tools import biblioteca, internal_call, workflow_args
 from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
     ALLOWED_SERVERS,
     VALIDATE_SCRIPT_SCHEMA,
@@ -161,6 +160,11 @@ async def _tracked(orch, name: str, fn, **kw):
     return await orch.track(name, fn, **kw)
 
 
+def _scripts_root() -> Path | None:
+    """Carpeta de scripts elegida en la Biblioteca (None si el usuario aun no la eligio)."""
+    return biblioteca.scripts_dir()
+
+
 def _persist_script(
     code: str,
     script_id: str,
@@ -168,9 +172,12 @@ def _persist_script(
     result,
     logger: Any,
 ) -> dict[str, Any]:
-    """Guarda el script validado en biblioteca/scripts/<server>/ y deja su referencia en el cerebro (el
-    codigo no se copia: vive en su archivo)."""
-    dest_dir = Path(SCRIPTS_PATH) / server
+    """Guarda el script validado en la carpeta de scripts de la Biblioteca (<carpeta>/<server>/) y deja su referencia
+    en el cerebro (el codigo no se copia: vive en su archivo). Sin carpeta elegida no guarda y lo dice."""
+    root = _scripts_root()
+    if root is None:
+        return {"saved": False, "error": biblioteca.NO_SCRIPTS_FOLDER}
+    dest_dir = root / server
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"{script_id}.py"
     from atlasgeo_ai.tools import script_registry
@@ -380,7 +387,7 @@ async def _handle_validate_script(
             from atlasgeo_ai.tools import script_registry
 
             similar = script_registry.find_similar(
-                script_id, parse_contract_header(script).get("DESCRIPTION", ""), Path(SCRIPTS_PATH)
+                script_id, parse_contract_header(script).get("DESCRIPTION", ""), _scripts_root()
             )
             if similar:
                 payload["similar_existing"] = similar
@@ -592,7 +599,7 @@ async def _handle_run_script(
         return _error("[gateway] run_generated_script requiere 'script_id' (ver list_generated_scripts)")
 
     st = await _jbegin(orch, job, "Cargar script")
-    entry = script_registry.find_script(script_id, Path(SCRIPTS_PATH), args.get("server"))
+    entry = script_registry.find_script(script_id, _scripts_root(), args.get("server"))
     if entry is None:
         from atlasgeo_ai.tools import tool_registry
 
@@ -681,7 +688,7 @@ async def _handle_list_scripts(args: dict[str, Any]) -> dict[str, Any]:
     words = [w for w in str(args.get("query") or "").lower().split() if w]
     listing: dict[str, list[dict[str, Any]]] = {}
     rows: dict[str, list[tuple[int, dict[str, Any]]]] = {}
-    for e in script_registry.iter_scripts(Path(SCRIPTS_PATH), server=server):
+    for e in script_registry.iter_scripts(_scripts_root(), server=server):
         c = e["contract"]
         entry = {
             "script_id": e["script_id"],
@@ -2001,7 +2008,6 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
         brain_learning_dir,
         logs_dir,
         repo_root,
-        saved_scripts_dir,
         user_home,
         user_skills_dir,
         workspace_dir,
@@ -2020,7 +2026,7 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "config": str(atlasgeo_config_path()),
             "brain_graph_aprendizaje": str(learning_root()),
             "brain_graph_base": str(base_root()),
-            "scripts_guardados": str(saved_scripts_dir()),
+            "scripts_guardados": str(biblioteca.scripts_dir() or "(sin carpeta de scripts en la Biblioteca)"),
             "logs": str(logs_dir()),
             "workspace": str(workspace_dir()),
             "skills": str(user_skills_dir()),
@@ -2035,7 +2041,7 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "(1) Para registrar una ejecucion/leccion usa la tool 'log_execution' "
             "(crea nodos en el grafo del cerebro: job, leccion, error). "
             "(2) Para persistir un script validado usa 'validate_script' con save=true "
-            "(tools en su caja; scripts de otros servidores, solo si el usuario lo pide, en biblioteca/scripts; los enlaza en el cerebro). "
+            "(tools en su caja; scripts de otros servidores, solo si el usuario lo pide, en la carpeta de scripts de su Biblioteca; los enlaza en el cerebro). "
             "(3) NO escribas archivos en las rutas del cerebro: el grafo se alimenta solo por estas tools."
         ),
     }
@@ -2066,7 +2072,7 @@ def build_local_tools(
                     "(plantillas: atlasgeo_tool_template, atlasgeo_tool_template_arcgis, "
                     "atlasgeo_tool_template_metashape y atlasgeo_tool_template_rustgis; pasa test_parameters), que "
                     "queda en su caja de herramientas (o el menu AtlasGeo-AI de Metashape) y en el cerebro; en los "
-                    "demás servidores el script se guarda solo si el usuario lo pide, en biblioteca/scripts/<server>/. La tool declara descripción corta, "
+                    "demás servidores el script se guarda solo si el usuario lo pide, en la carpeta de scripts de su Biblioteca (<carpeta>/<server>/). La tool declara descripción corta, "
                     "tags y la descripción de cada parámetro (es lo que el cerebro compara con la tarea); al "
                     "corregir una tool que ya existe conserva su descripción y sus tags salvo que el usuario pida "
                     "cambiarlos."
@@ -2201,7 +2207,7 @@ def build_local_tools(
                 name="run_generated_script",
                 description=(
                     "REUTILIZA un script ya validado por su id, SIN reenviar el código (ahorra tokens): "
-                    "se carga de biblioteca/scripts o de los cerebros (aprendizaje/base), pasa la inspección "
+                    "se carga de la carpeta de scripts de la Biblioteca o de los cerebros (aprendizaje/base), pasa la inspección "
                     "de seguridad y corre en el sandbox. Encuentra el id con list_generated_scripts(query=...)."
                 ),
                 inputSchema=RUN_SCRIPT_SCHEMA,

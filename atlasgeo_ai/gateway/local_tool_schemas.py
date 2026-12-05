@@ -73,7 +73,7 @@ VALIDATE_SCRIPT_SCHEMA = {
                 "suelto no se guarda. Los parametros se declaran con la forma estandar de la plantilla (AtlasGeo los lee "
                 "del codigo sin ejecutarlo; si no puede, no se guarda). Grupo opcional, un solo nivel (AtlasGeo-AI > Tema): QGIS con group()/groupId(); "
                 "ArcGIS Pro y Metashape con el atributo group = 'Tema' (RustGIS no admite grupos). Otros "
-                "servidores: solo si el usuario pidio guardarlo y exit_code == 0, persiste el script en biblioteca/scripts/<server>/."
+                "servidores: solo si el usuario pidio guardarlo y exit_code == 0, persiste el script en la carpeta de scripts de su Biblioteca (<carpeta>/<server>/)."
             ),
         },
         "test_parameters": {

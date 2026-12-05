@@ -13,7 +13,7 @@
 
 Raiz del perfil: solo `.env`, `atlasgeo_config.json` (+ su `.lock`) y las carpetas de `PROFILE_SUBDIRS`:
 
-    biblioteca/      datos del usuario compartidos entre workspaces, scripts guardados a pedido, modelos, respaldos
+    biblioteca/      registro de la biblioteca global (tus carpetas), modelos LiDAR y respaldos de bases
     binarios/        binarios y dependencias descargadas (mod_spatialite, cliente JS de Earth Engine)
     brain_learning/  cerebro de APRENDIZAJE (grafo, docs, metricas de uso)
     cache/           lo que se puede reconstruir (catalogos e indices descargados, papelera)
@@ -43,7 +43,7 @@ DRIVE_COLAB_FOLDER = "colab"
 DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder"
 
 PROFILE_SUBDIRS: tuple[tuple[str, str], ...] = (
-    ("biblioteca", "Datos del usuario compartidos entre workspaces, scripts guardados a pedido, modelos y respaldos"),
+    ("biblioteca", "Registro de la biblioteca global (carpetas del usuario), modelos LiDAR y respaldos de bases"),
     ("binarios", "Binarios y dependencias descargadas (mod_spatialite, cliente JS de Earth Engine)"),
     ("brain_learning", "Cerebro de aprendizaje: grafo, docs y metricas de uso"),
     ("cache", "Datos reconstruibles: catalogos e indices descargados, papelera"),
@@ -136,12 +136,6 @@ def workspace_dir() -> Path:
 
 
 # ------------------------------------------------------------------------------------------------ biblioteca
-
-def saved_scripts_dir(server: str | None = None) -> Path:
-    """Scripts que el usuario pidio guardar, de los servidores sin toolbox AtlasGeo-AI (los puede editar o borrar)."""
-    root = biblioteca_dir() / "scripts"
-    return root / server if server else root
-
 
 def lidar_models_dir() -> Path:
     """Modelos de clasificacion LiDAR entrenados por el usuario."""

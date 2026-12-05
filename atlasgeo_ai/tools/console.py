@@ -264,6 +264,17 @@ async def h_remove_biblioteca(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", f"'{p['name']}' quitada de la Biblioteca (tus archivos siguen intactos)")
 
 
+async def h_scripts_biblioteca(job: "Job", p: dict[str, Any]) -> None:
+    """Marca (o desmarca, con off=1) una carpeta de la Biblioteca como carpeta de scripts."""
+    from atlasgeo_ai.tools import biblioteca
+
+    name = None if p.get("off") else p["name"]
+    rep = await asyncio.to_thread(biblioteca.set_scripts_folder, name)
+    if rep.get("error"):
+        raise SystemExit(rep["error"])
+    job.emit("ok", f"Carpeta de scripts: '{name}'" if name else "Ya no hay carpeta de scripts")
+
+
 async def h_add_workflow(job: "Job", p: dict[str, Any]) -> None:
     from atlasgeo_ai.tools import workflows
 
@@ -1383,6 +1394,7 @@ HANDLERS: dict[str, Any] = {
     "add-biblioteca": h_add_biblioteca,
     "rescan-biblioteca": h_rescan_biblioteca,
     "remove-biblioteca": h_remove_biblioteca,
+    "scripts-biblioteca": h_scripts_biblioteca,
     "add-workflow": h_add_workflow,
     "remove-workflow": h_remove_workflow,
     "validate-workflow": h_validate_workflow,
@@ -1438,6 +1450,7 @@ TITLES: dict[str, str] = {
     "add-biblioteca": "Agregar carpeta a la Biblioteca",
     "rescan-biblioteca": "Rescanear carpeta de la Biblioteca",
     "remove-biblioteca": "Quitar carpeta de la Biblioteca",
+    "scripts-biblioteca": "Carpeta de scripts de la Biblioteca",
     "add-workflow": "Registrar workflow",
     "remove-workflow": "Quitar workflow",
     "validate-workflow": "Validar workflow",

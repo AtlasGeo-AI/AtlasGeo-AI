@@ -42,7 +42,7 @@ def _sandbox():
 
 @pytest.fixture()
 def scripts_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(lt, "SCRIPTS_PATH", str(tmp_path))
+    monkeypatch.setattr(lt, "_scripts_root", lambda: Path(tmp_path))
     from atlasgeo_ai.tools import script_registry, tool_registry
 
     monkeypatch.setattr(script_registry, "remember", lambda path, server: f"script:{server}_{Path(path).stem}")
