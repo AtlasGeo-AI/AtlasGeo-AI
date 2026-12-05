@@ -328,7 +328,7 @@ herramienta que trabaja allí. Llaves: `workspace` (destino), `artifact` (el arc
 
 ### run_generated_script
 
-Ejecuta un script **ya validado** de tu biblioteca (`generated_scripts` o el cerebro) por su `script_id`: no lo valida
+Ejecuta un script **ya validado** que guardaste (la carpeta de scripts de tu Biblioteca o el cerebro) por su `script_id`: no lo valida
 otra vez, lo revisa y lo corre en el sandbox. En la caja lo eliges con el buscador o con el botón de carpeta: si
 eliges un `.py`, la caja toma el script validado de ese archivo. Si el archivo aún no está validado, pruébalo en una
 caja **Script**.
@@ -367,6 +367,7 @@ escala, CRS, nombre). No hace falta escribir la exportación en el código, sirv
 calcula una sola vez.
 
 ```js
+var aoi = AOI;
 var ndvi = gee.collection('COPERNICUS/S2_SR_HARMONIZED',        // ya filtrada por AOI y sin nubes
     {date_start: PARAMS.date_start, date_end: PARAMS.date_end, max_cloud: 20})
   .median().clip(AOI).normalizedDifference(['B8', 'B4']).rename('NDVI');
