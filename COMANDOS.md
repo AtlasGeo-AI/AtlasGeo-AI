@@ -56,7 +56,6 @@ atlasgeo install extras --all        # todos los extras, excepto lidar-pdal
 atlasgeo install obsidian            # configura Obsidian (URL del plugin + API key)
 atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasgeo/binarios/
 atlasgeo install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
-atlasgeo install qgis                # copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)
 atlasgeo install arcgis              # detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env
 atlasgeo install rustgis             # detecta rustgis-cli y guarda RUSTGIS_CLI_PATH en .env (no instala RustGIS)
 atlasgeo install all --yes           # todo, sin preguntar
@@ -80,7 +79,7 @@ Asistente de instalación por primera vez. **Todo lo que pide el usuario es opci
 Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica cómo) · · opcional / no aplica.
 
 **Luego:**
-- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): SpatiaLite, PostGIS local, plugin de QGIS, ArcGIS Pro (arcpy **+ add-in del puente**), extensión de ENVI (**puente en vivo**), Metashape, Supabase y Google Earth Engine.
+- **Qué instalar** — checklist con lo detectado ya marcado (números para alternar, `todo`, `nada`): SpatiaLite, PostGIS local, ArcGIS Pro (arcpy **+ add-in del puente**), extensión de ENVI (**puente en vivo**), Metashape, Supabase y Google Earth Engine.
 - **Tus datos (opcional)** — clientes LLM donde inyectar AtlasGeo; PostgreSQL local; Supabase (ID del proyecto + token con alcance); Earth Engine (ID del proyecto y abrir el inicio de sesión de Google). Tokens y contraseñas con entrada oculta, solo se guardan en tu perfil local y nunca se imprimen.
 - **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE y la conexión con tus clientes LLM.
 - **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
@@ -92,7 +91,7 @@ atlasgeo init                  # asistente guiado
 atlasgeo init --default        # sin preguntas
 ```
 
-- **`--default`**: instala perfil, cerebros, clientes LLM detectados, SpatiaLite y, si están detectados, plugin de QGIS, ArcGIS Pro (arcpy + add-in), la extensión de ENVI y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando.
+- **`--default`**: instala perfil, cerebros, clientes LLM detectados, SpatiaLite y, si están detectados, ArcGIS Pro (arcpy + add-in), la extensión de ENVI y Metashape. PostGIS, Supabase y GEE quedan como pendientes con su comando. **QGIS**: el plugin «AtlasGeo AI» se instala desde QGIS (Complementos → Administrar e instalar → buscar «AtlasGeo AI»); AtlasGeo ya no lo copia.
 - En el **Workflow** de la WebUI todos los backends (incluidos Supabase, PostGIS, Metashape y las herramientas locales) aparecen desde el inicio: los que faltan por configurar figuran como «sin configurar»; no hace falta `atlasgeo gateway start`.
 
 ### `setup`

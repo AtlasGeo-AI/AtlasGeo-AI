@@ -172,9 +172,8 @@ def desktop_card() -> str:
     )
     return f"""
 <div class="card"><h3>Software de escritorio</h3>
-  <p class="sub">Copia o detecta lo necesario para conectar QGIS, ArcGIS Pro, ENVI y Metashape con el gateway.</p>
+  <p class="sub">Detecta lo necesario para conectar ArcGIS Pro, ENVI y Metashape con el gateway. QGIS: instala el plugin «AtlasGeo AI» desde Complementos de QGIS.</p>
   <div class="grid-2">
-    <button class="ghost" data-job="install-qgis-plugin">Configurar QGIS (copiar plugin)</button>
     <button class="ghost" data-job="install-arcgis">Configurar ArcGIS Pro (detectar arcpy)</button>
   </div>
   <h3 style="margin-top:18px">Puentes en vivo</h3>

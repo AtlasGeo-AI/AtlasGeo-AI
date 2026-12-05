@@ -26,7 +26,6 @@ from atlasgeo_ai.views.cli import ux
 COMPONENTS: list[tuple[str, str, str]] = [
     ("spatialite", "SpatiaLite", "SQL espacial sobre SQLite / GeoPackage"),
     ("postgis", "PostGIS local", "PostgreSQL espacial (pide usuario y contraseña)"),
-    ("qgis", "Plugin de QGIS", "puente en vivo con QGIS Desktop"),
     ("arcgis", "ArcGIS Pro", "intérprete arcpy + add-in del puente en vivo"),
     ("envi", "Extensión de ENVI", "puente en vivo: AtlasGeo trabaja en tu ventana de ENVI"),
     ("metashape", "Metashape", "registra metashape.exe para fotogrametría"),
@@ -37,11 +36,13 @@ COMPONENTS: list[tuple[str, str, str]] = [
 NAMES = {k: n for k, n, _d in COMPONENTS}
 # con --default solo se instala lo que no necesita datos del usuario (y lo detectado en el equipo)
 DEFAULT_SELECTION = ("spatialite",)
-AUTO_IF_DETECTED = ("qgis", "arcgis", "envi", "metashape", "rustgis")
+AUTO_IF_DETECTED = ("arcgis", "envi", "metashape", "rustgis")
+
+QGIS_PLUGIN = "Plugin de QGIS"
+QGIS_PLUGIN_HINT = "en QGIS: Complementos → Administrar e instalar → busca «AtlasGeo AI» → Instalar"
 
 LATER = {
     "postgis": "atlasgeo install postgis   (o WebUI → Datos → Bases de datos)",
-    "qgis": "atlasgeo install qgis       (luego actívalo en QGIS)",
     "arcgis": "atlasgeo install arcgis && atlasgeo arcgis install-addin",
     "envi": "cierra ENVI y ejecuta: atlasgeo envi install-extension   (o WebUI → Configuración)",
     "metashape": "instala Agisoft Metashape o define METASHAPE_EXE en ~/.atlasgeo/.env (ruta a metashape.exe)",
@@ -249,7 +250,7 @@ def _detected(sc: dict[str, Any]) -> dict[str, bool]:
     return {
         "spatialite": True,
         "postgis": bool(sc["postgres"].get("instalado")),
-        "qgis": bool(sc["qgis"]), "arcgis": bool(sc["arcgis"].get("instalado")), "envi": bool(sc["envi"]),
+        "arcgis": bool(sc["arcgis"].get("instalado")), "envi": bool(sc["envi"]),
         "metashape": bool(sc["metashape"]), "rustgis": bool(sc["rustgis"].get("instalado")),
         "supabase": False, "gee": False,
     }
@@ -390,19 +391,6 @@ def _postgis(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
         res.later("postgis", "PostGIS local")
 
 
-def _qgis(res: Result) -> None:
-    from atlasgeo_ai.tools.installer import _install_qgis_plugin
-
-    r = ux.step_run("Plugin de QGIS", lambda: _install_qgis_plugin(yes=True), pause=0.1)
-    if r.get("instalado"):
-        res.add("Plugin de QGIS", "copiado (actívalo en QGIS)", "ok")
-        res.pending.append(("Plugin de QGIS", "en QGIS: Complementos → Administrar → activa «AtlasGeo»"))
-    else:
-        res.add("Plugin de QGIS", "no se pudo copiar", "warn")
-        ux.sub(str(r.get("mensaje", ""))[:200])
-        res.later("qgis", "Plugin de QGIS")
-
-
 def _arcgis(res: Result) -> None:
     from atlasgeo_ai.commands import arcgis_cmd
     from atlasgeo_ai.tools.installer import _configure_arcgis_pro
@@ -536,7 +524,6 @@ def execute(plan: Plan, sc: dict[str, Any]) -> Result:
     runners = {
         "spatialite": lambda: _spatialite(res),
         "postgis": lambda: _postgis(res, plan, sc),
-        "qgis": lambda: _qgis(res),
         "arcgis": lambda: _arcgis(res),
         "envi": lambda: _envi(res),
         "metashape": lambda: _metashape(res),
@@ -555,6 +542,8 @@ def execute(plan: Plan, sc: dict[str, Any]) -> Result:
         else:
             res.later(key, NAMES[key])
             res.rows.append((NAMES[key], "no seleccionado", "dim"))
+    if sc["qgis"]:
+        res.pending.append((QGIS_PLUGIN, QGIS_PLUGIN_HINT))
     return res
 
 

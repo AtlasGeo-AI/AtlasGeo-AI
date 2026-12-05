@@ -2,7 +2,7 @@
 
 Lo lanza ``headless.py`` cuando QGIS no esta abierto: lee un pedido JSON ``{"command", "params"}`` por stdin,
 lo ejecuta con PyQGIS + Processing y escribe UNA linea ``<MARKER>{json}`` por stdout (QGIS puede imprimir avisos
-propios antes). Responde con el mismo formato que el plugin (``mcp_plugin.py``), asi el servidor no distingue:
+propios antes). Responde con el mismo formato que el plugin (``plugin_mcp_qgis/server.py``), asi el servidor no distingue:
 
 * ``search_geoprocessing_tools`` / ``get_algorithm_details``: catalogo de algoritmos.
 * ``run_processing``: el algoritmo con sus parametros. Sin proyecto abierto no hay capas temporales que pasar al

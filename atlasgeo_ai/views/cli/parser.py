@@ -60,7 +60,6 @@ def build_parser() -> argparse.ArgumentParser:
         ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
         ("spatialite", "Instala/activa mod_spatialite (SpatiaLite) para SQLite"),
         ("postgis", "Activa PostGIS en un PostgreSQL local (pide credenciales)"),
-        ("qgis", "Copia el plugin MCP al perfil de QGIS (falta activarlo en QGIS)"),
         ("arcgis", "Detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env"),
         ("rustgis", "Detecta rustgis-cli (RustGIS) y registra su MCP en ~/.atlasgeo/.env"),
         ("all", "Todo lo anterior (equivalente al install clásico)"),
