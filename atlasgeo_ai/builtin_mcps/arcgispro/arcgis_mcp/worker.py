@@ -65,9 +65,9 @@ def _load_arcpy() -> Any:
         import arcpy  # type: ignore[import-not-found]
     except ImportError as exc:
         raise RuntimeError(
-            "No se pudo importar 'arcpy'. worker.py debe ejecutarse con el "
-            "interprete Python de la instalacion de ArcGIS Pro (variable de "
-            "entorno ARCPY_PYTHON_PATH), no con el venv de AtlasGeo AI."
+            f"No se pudo importar 'arcpy' en {sys.executable} ({type(exc).__name__}: {exc}). "
+            "Verifica que ARCPY_PYTHON_PATH apunte al python.exe de la instalacion de ArcGIS Pro "
+            "(p. ej. envs\\arcgispro-py3\\python.exe), no al venv de AtlasGeo AI, y que Pro tenga licencia activa."
         ) from exc
     return arcpy
 

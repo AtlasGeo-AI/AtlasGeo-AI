@@ -562,9 +562,11 @@ def _check_arcpy_importable(python_path: Path) -> bool:
     aunque el import funcionaba perfectamente al ejecutarlo directamente.
     """
     try:
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
         proc = subprocess.run(
             [str(python_path), "-c", "import arcpy"],
             capture_output=True,
+            env=clean_env,
             timeout=45,
         )
         return proc.returncode == 0

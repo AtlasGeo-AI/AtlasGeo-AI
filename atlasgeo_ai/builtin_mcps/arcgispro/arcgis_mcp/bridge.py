@@ -59,10 +59,52 @@ def arcpy_python_path(env_var: str = "ARCPY_PYTHON_PATH") -> str:
     return raw
 
 
-def _worker_env() -> dict[str, str]:
+def _pro_dll_dirs(python_exe: str | None) -> list[str]:
+    """Carpetas de DLLs del entorno conda de ArcGIS Pro (equivalente a activar propy.bat)."""
+    if not python_exe or not sys.platform.startswith("win"):
+        return []
+    exe_dir = Path(python_exe).resolve().parent
+    candidates = [exe_dir, exe_dir / "Library" / "bin", exe_dir / "Scripts"]
+    if exe_dir.parent.name.lower() == "envs" and len(exe_dir.parents) >= 3 and exe_dir.parents[2].name.lower() == "bin":
+        candidates.append(exe_dir.parents[2])
+    return [str(p) for p in candidates if p.is_dir()]
+
+
+def _same_executable(a: str, b: str) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def _worker_env(python_exe: str | None = None) -> dict[str, str]:
     env = dict(os.environ)
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = str(_ARCGISPRO_DIR) + (os.pathsep + existing if existing else "")
+    # Aislar el Python de ArcGIS Pro: sin VIRTUAL_ENV / PYTHONHOME / site-packages de AtlasGeo en PYTHONPATH
+    # (con `uv tool install`, gateway/config.py pone site-packages de Python 3.12 en PYTHONPATH y rompe `import arcpy`).
+    env.pop("PYTHONHOME", None)
+    env.pop("VIRTUAL_ENV", None)
+    if python_exe and not _same_executable(python_exe, sys.executable):
+        env["PYTHONPATH"] = str(_ARCGISPRO_DIR)
+    else:
+        existing = env.get("PYTHONPATH", "")
+        parts = [
+            p for p in existing.split(os.pathsep)
+            if p and Path(p).name.lower() not in ("site-packages", "dist-packages")
+        ] if existing else []
+        env["PYTHONPATH"] = os.pathsep.join([str(_ARCGISPRO_DIR), *parts])
+    dll_dirs = _pro_dll_dirs(python_exe)
+    if dll_dirs:
+        cur_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+        missing = [d for d in dll_dirs if d not in cur_parts]
+        if missing:
+            env["PATH"] = os.pathsep.join([*missing, *cur_parts])
+    if not env.get("ATLASGEO_ARCPY_INDEX_CACHE_DIR"):
+        try:
+            from atlasgeo_ai.paths import cache_dir
+
+            env["ATLASGEO_ARCPY_INDEX_CACHE_DIR"] = str(cache_dir())
+        except ImportError:
+            pass
     # El protocolo es JSON UTF-8: sin esto Python usa la codificacion ANSI de la consola de Windows.
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
@@ -123,7 +165,7 @@ async def run_job(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=str(_ARCGISPRO_DIR),
-        env=_worker_env(),
+        env=_worker_env(python_exe),
     )
 
     try:

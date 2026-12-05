@@ -174,3 +174,48 @@ def test_cancelacion_mata_al_worker_y_su_arbol(monkeypatch):
     asyncio.run(scenario())
     assert killed == ["kill"]
     assert taskkills == [["taskkill", "/T", "/F", "/PID", "4321"]]
+
+
+def test_worker_env_aisla_interprete_arcgis_pro(monkeypatch, tmp_path):
+    """Un interprete de ArcGIS Pro distinto al venv de AtlasGeo no hereda site-packages ni VIRTUAL_ENV."""
+    from arcgis_mcp import bridge
+
+    pro_bin = tmp_path / "ArcGIS" / "Pro" / "bin"
+    pro_env = pro_bin / "Python" / "envs" / "arcgispro-py3"
+    lib_bin = pro_env / "Library" / "bin"
+    scripts_dir = pro_env / "Scripts"
+    for d in (pro_bin, lib_bin, scripts_dir):
+        d.mkdir(parents=True)
+    pro_py = pro_env / "python.exe"
+    pro_py.write_text("", encoding="utf-8")
+
+    uv_site = tmp_path / "uv" / "Lib" / "site-packages"
+    uv_site.mkdir(parents=True)
+    monkeypatch.setenv("PYTHONPATH", f"{uv_site}{os.pathsep}{tmp_path / 'otro'}")
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "uv"))
+    monkeypatch.setenv("PYTHONHOME", str(tmp_path / "uv"))
+    monkeypatch.delenv("ATLASGEO_ARCPY_INDEX_CACHE_DIR", raising=False)
+    monkeypatch.setattr(bridge.sys, "platform", "win32")
+
+    env = bridge._worker_env(str(pro_py))
+    assert env["PYTHONPATH"] == str(bridge._ARCGISPRO_DIR)
+    assert "VIRTUAL_ENV" not in env
+    assert "PYTHONHOME" not in env
+    assert env.get("ATLASGEO_ARCPY_INDEX_CACHE_DIR")
+    path_parts = env["PATH"].split(os.pathsep)
+    for expected in (str(pro_env), str(lib_bin), str(scripts_dir), str(pro_bin)):
+        assert expected in path_parts
+
+
+def test_load_arcpy_error_incluye_interprete_y_causa():
+    from arcgis_mcp.worker import _load_arcpy
+
+    try:
+        _load_arcpy()
+    except RuntimeError as exc:
+        msg = str(exc)
+        assert sys.executable in msg
+        assert "ImportError" in msg or "ModuleNotFoundError" in msg
+        assert "ARCPY_PYTHON_PATH" in msg
+    else:  # pragma: no cover
+        pass
