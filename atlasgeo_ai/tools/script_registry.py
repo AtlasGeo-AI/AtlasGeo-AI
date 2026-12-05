@@ -1,14 +1,14 @@
 # ==============================================================================
 # SCRIPT_ID: tools_script_registry
 # DESCRIPTION: Registro unificado de scripts reutilizables (F5). Une los scripts
-#   guardados por el usuario (~/.atlasgeo/biblioteca/scripts/<servidor>/) y del cerebro BASE
+#   guardados por el usuario (carpeta de scripts de su Biblioteca, <carpeta>/<servidor>/) y del cerebro BASE
 #   (el que el desarrollador entrena y se distribuye), con su contrato
 #   (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al
 #   guardar, versionar al reemplazar y medir el uso (scripts creados vs
 #   reutilizados): la metrica del ciclo de aprendizaje. En el cerebro de
 #   APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su
-#   archivo en biblioteca/scripts.
-# INPUTS: {"runtime_root": "Path biblioteca/scripts", "script_id": "str"}
+#   archivo en la carpeta de scripts de la Biblioteca.
+# INPUTS: {"runtime_root": "Path carpeta de scripts de la Biblioteca", "script_id": "str"}
 # OUTPUTS: {"list[dict]": "scripts con path/origen/contrato", "stats": "dict de uso"}
 # DEPENDENCIES: [executor.sandbox.parse_contract_header, tools.knowledge, brain.references, paths]
 # EPSG_TARGET: n/a
@@ -56,14 +56,14 @@ def style_only_reason(code: str, script_id: str = "", description: str = "") -> 
     if any(m in code for m in _PROCESS_CODE):
         return None
     if any(m in code for m in _STYLE_CODE) or _STYLE_WORDS.search(f"{script_id} {description}"):
-        return ("Script de estilo/simbología/vista: no procesa datos, así que no se guarda en biblioteca/scripts "
+        return ("Script de estilo/simbología/vista: no procesa datos, así que no se guarda en la carpeta de scripts "
                 "(solo se guardan scripts de procesamiento reutilizables).")
     return None
 
 
 def brain_script_dirs() -> list[tuple[str, Path]]:
     """Carpeta de scripts distribuidos con el cerebro BASE: [(origen, ruta)]. El de APRENDIZAJE no guarda copias:
-    sus scripts son referencias a biblioteca/scripts."""
+    sus scripts son referencias a la carpeta de scripts de la Biblioteca."""
     from atlasgeo_ai.tools import knowledge
 
     try:
@@ -79,7 +79,7 @@ def _read_contract(path: Path) -> dict[str, str]:
         return {}
 
 
-def iter_scripts(runtime_root: Path, *, server: str | None = None) -> list[dict[str, Any]]:
+def iter_scripts(runtime_root: Path | None, *, server: str | None = None) -> list[dict[str, Any]]:
     """Todos los scripts conocidos, sin duplicados (gana runtime > learning > base)."""
     found: dict[str, dict[str, Any]] = {}
 
@@ -93,8 +93,8 @@ def iter_scripts(runtime_root: Path, *, server: str | None = None) -> list[dict[
         if prev is None or _ORIGIN_PRIORITY[origin] < _ORIGIN_PRIORITY[prev["origin"]]:
             found[sid] = entry
 
-    root = Path(runtime_root)
-    if root.is_dir():
+    if runtime_root is not None and Path(runtime_root).is_dir():
+        root = Path(runtime_root)
         for sub in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith("_")):
             if server and sub.name != server:
                 continue
@@ -108,7 +108,7 @@ def iter_scripts(runtime_root: Path, *, server: str | None = None) -> list[dict[
     return list(found.values())
 
 
-def find_by_path(path: str | Path, runtime_root: Path) -> dict[str, Any] | None:
+def find_by_path(path: str | Path, runtime_root: Path | None) -> dict[str, Any] | None:
     """El script registrado (runtime o cerebros) que es este archivo; None si el archivo no esta registrado."""
     try:
         target = Path(path).expanduser().resolve(strict=True)
@@ -117,7 +117,7 @@ def find_by_path(path: str | Path, runtime_root: Path) -> dict[str, Any] | None:
     return next((entry for entry in iter_scripts(runtime_root) if Path(entry["path"]).resolve() == target), None)
 
 
-def find_script(script_id: str, runtime_root: Path, server: str | None = None) -> dict[str, Any] | None:
+def find_script(script_id: str, runtime_root: Path | None, server: str | None = None) -> dict[str, Any] | None:
     sid = re.sub(r"[^A-Za-z0-9_\-]", "_", script_id)
     for entry in iter_scripts(runtime_root, server=server):
         if entry["script_id"] == sid:
@@ -134,7 +134,7 @@ def _tokens(text: str) -> set[str]:
 
 
 def find_similar(
-    script_id: str, description: str, runtime_root: Path, *, threshold: float = 0.5, limit: int = 3
+    script_id: str, description: str, runtime_root: Path | None, *, threshold: float = 0.5, limit: int = 3
 ) -> list[dict[str, Any]]:
     """Scripts existentes parecidos (por id + descripción, Jaccard) para evitar duplicados."""
     mine = _tokens(f"{script_id} {description}")
@@ -262,7 +262,7 @@ def persist_reusable(
     - Mismo `script_id` con codigo distinto: versiona el anterior en `_versions/`.
     - Deja su referencia en el cerebro (sin el codigo) para que AtlasGeo sepa que existe.
     """
-    from atlasgeo_ai.paths import saved_scripts_dir
+    from atlasgeo_ai.tools import biblioteca
 
     lang = "js" if lang in ("js", "javascript") else "py"
     sid = re.sub(r"[^A-Za-z0-9_\-]", "_", script_id).strip("_") or "script"
@@ -271,7 +271,10 @@ def persist_reusable(
     style = style_only_reason(code, sid, description)
     if style:
         return {"saved": False, "style_only": True, "script_id": sid, "hint": style}
-    folder = (runtime_root or saved_scripts_dir()) / srv_dir
+    root = runtime_root or biblioteca.scripts_dir()
+    if root is None:
+        return {"saved": False, "script_id": sid, "error": biblioteca.NO_SCRIPTS_FOLDER}
+    folder = root / srv_dir
     dup = find_duplicate(code, folder, ignore=sid)
     if dup:
         return {"saved": False, "duplicate_of": dup, "script_id": dup,
@@ -434,7 +437,7 @@ def brain_reference(path: Path, server: str) -> Reference:
 
 
 def remember(path: Path, server: str) -> str:
-    """Registra (o actualiza) la referencia del script guardado en biblioteca/scripts/<server>/."""
+    """Registra (o actualiza) la referencia del script guardado en la carpeta de scripts de la Biblioteca (<carpeta>/<server>/)."""
     return references.register(brain_reference(Path(path), server))
 
 
@@ -442,8 +445,8 @@ def _is_script_node(node: dict[str, Any]) -> bool:
     return node["meta"].get("kind") == "script"
 
 
-def sync_brain(runtime_root: Path) -> dict[str, Any]:
-    """Pone el cerebro al dia con biblioteca/scripts: registra los scripts y marca `missing` los borrados por fuera."""
+def sync_brain(runtime_root: Path | None) -> dict[str, Any]:
+    """Pone el cerebro al dia con la carpeta de scripts de la Biblioteca: registra los scripts y marca `missing` los borrados por fuera."""
     entries = [e for e in iter_scripts(runtime_root) if e["origin"] == "runtime"]
     for entry in entries:
         remember(Path(entry["path"]), entry["server"])

@@ -47,7 +47,8 @@ def biblioteca_list(_args) -> None:
     for it in items:
         counts = ", ".join(f"{k} {v}" for k, v in it["counts"].items()) or "sin escanear"
         estado = "" if it["conectada"] else "  [carpeta no disponible]"
-        print(f"  {it['nombre']}: {it['path']} · {it.get('crs') or 'sin CRS'}{estado}")
+        scripts = "  [carpeta de scripts]" if it.get("carpeta_scripts") else ""
+        print(f"  {it['nombre']}: {it['path']} · {it.get('crs') or 'sin CRS'}{estado}{scripts}")
         print(ux.dim(f"      {counts} · escaneada {it['scanned_at']}"))
         if it.get("omitidos"):
             print(ux.dim("      omitidos: " + ", ".join(f"{k} {v}" for k, v in it["omitidos"].items())))
@@ -280,6 +281,18 @@ def biblioteca_remove(args) -> None:
     from atlasgeo_ai.tools import biblioteca
 
     _show(biblioteca.remove(args.nombre))
+
+
+def biblioteca_scripts(args) -> None:
+    from atlasgeo_ai.tools import biblioteca
+
+    if args.quitar:
+        _show(biblioteca.set_scripts_folder(None))
+    elif args.nombre:
+        _show(biblioteca.set_scripts_folder(args.nombre))
+    else:
+        name = biblioteca.scripts_folder_name()
+        print(f"  Carpeta de scripts: {name} ({biblioteca.scripts_dir()})" if name else f"  {biblioteca.NO_SCRIPTS_FOLDER}")
 
 
 def biblioteca_rescan(args) -> None:

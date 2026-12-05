@@ -1,34 +1,28 @@
 # AtlasGeo AI - Guía rápida de comandos
 
-CLI determinista del agente (sin LLM, no consume tokens). Ejecutar desde la raíz del repositorio:
+CLI de AtlasGeo: sin LLM y sin tokens. `atlasgeo --help` lista los comandos, `atlasgeo <comando> --help` sus opciones
+y `atlasgeo --version` la versión.
 
-```bash
-# Instalado en el venv
-.venv\Scripts\atlasgeo <comando> [parámetros]
+| Instalación | Cómo se llama |
+|---|---|
+| Usuario (`uv tool install atlasgeo-ai`) | `atlasgeo <comando>` |
+| Desarrollo (`uv sync` en el repo) | `.venv\Scripts\atlasgeo <comando>` o `python atlasgeo.py <comando>` |
 
-# O sin instalar (idéntico)
-python atlasgeo.py <comando> [parámetros]
-```
+Windows 10/11 es el entorno completo; Linux está en progreso y macOS planeado. ArcGIS Pro solo existe en Windows.
 
-> **IMPORTANTE (PATH):** El binario `atlasgeo` se instala según el caso de uso (este proyecto NO usa `pip`):
-> - **Desarrollo** (editar el código del repo): `uv sync` → instala el paquete editable en `.venv` y el binario
->   queda en `.venv\Scripts\atlasgeo.exe` (actívelo con `.venv\Scripts\Activate.ps1` o use esa ruta explícita).
-> - **Usuarios normales** (sin el repo, uso global): `uv tool install atlasgeo-ai` →
->   instala el paquete en un entorno aislado y expone `atlasgeo`/`atlasgeo-gateway` (entry points de `pyproject.toml`) en el PATH.
->
-> Si `atlasgeo` da «no se reconoce el término», use la ruta explícita `.\.venv\Scripts\atlasgeo <comando>`
-> desde la raíz del repo.
-
-> `atlasgeo` sin argumentos solo muestra el banner; usa `atlasgeo --help` para ver todos los comandos y
-> `atlasgeo <comando> --help` para las opciones de cada uno.
-> `atlasgeo --version` (o `-V`) muestra la versión instalada.
-
-> **PLATAFORMAS:** **Windows 10/11** es el entorno completo (donde se desarrolla y se prueba). **Linux** está en
-> progreso (el núcleo es portable, falta verificarlo en CI) y **macOS** está planeado. El código ya resuelve lo que
-> depende del SO: rutas del perfil (`~/.atlasgeo` vía `Path.home()`), instalación de uv (PowerShell en Windows,
-> `curl | sh` en Unix), SpatiaLite (descarga de Gaia-SINS en Windows, gestor de paquetes del sistema en Linux/macOS),
-> detección de PostgreSQL (PATH o rutas típicas de cada SO) y apertura de archivos en la Web UI
-> (`os.startfile`/`open`/`xdg-open`). ArcGIS Pro solo existe en Windows por ser producto de ESRI.
+| Sección | Comandos |
+|---|---|
+| [1. Entorno](#1-entorno-y-detección) | `detect` · `install` · `init` · `setup` |
+| [2. MCPs](#2-gestión-de-mcps-mcp) | `mcp` |
+| [3. Skills](#3-skills-skill) | `skill` |
+| [4. Bases de datos](#4-bases-de-datos-espaciales) | `spatialite` · `supabase` · `migrate` · `postgis` · `preflight` |
+| [5. Workspaces](#5-workspaces-y-proyectos-workspace--project) | `workspace` · `biblioteca` · `tools` · `workflow` · `vigilante` · `confirmacion` · `project` |
+| [6. Cerebros](#6-cerebros-de-conocimiento-brains) | `brains` |
+| [7. Panel web](#7-interfaz-web-ui) · [8. Gateway](#8-gateway-servidor-mcp) | `ui` · `gateway` |
+| [9. Utilidades](#9-diagnóstico-y-utilidades) | `doctor` · `memory` · `ingest` · `capabilities` · `experts` |
+| [Earth Engine](#google-earth-engine-gee) · [Colab](#google-colab-colab) | `gee` · `colab` |
+| [Puentes de escritorio](#arcgis-pro-puente-en-vivo) · [LiDAR](#lidar-clasificación-con-machine-learning-lidar) | `arcgis` · `envi` · `rustgis` · `metashape` · `lidar` |
+| [Extras](#dependencias-opcionales-install-extras) · [Desinstalar](#desinstalar) | `install extras` · `uninstall` |
 
 ---
 
@@ -62,7 +56,7 @@ atlasgeo install all --yes           # todo, sin preguntar
 atlasgeo install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`deps | obsidian | spatialite | postgis | qgis | arcgis | rustgis | all`**: componente a instalar (default `all`). `obsidian` es opcional y heredado: el cerebro de AtlasGeo ya no depende de Obsidian.
+- **`deps | obsidian | spatialite | postgis | arcgis | rustgis | all`**: componente a instalar (default `all`). El plugin de QGIS se instala desde QGIS (*Complementos → «AtlasGeo AI»*). `obsidian` es opcional y heredado: el cerebro de AtlasGeo ya no depende de Obsidian.
 - **`--yes`**: auto-aceptar confirmaciones.
 - **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
@@ -412,16 +406,26 @@ atlasgeo biblioteca add "D:\Descargas\S2_export" --nombre Oxapampa --crs EPSG:43
 atlasgeo biblioteca list                     # carpetas con CRS y contenido por tipo (avisa si el disco no esta conectado)
 atlasgeo biblioteca rescan Oxapampa          # tras agregar o quitar archivos
 atlasgeo biblioteca remove Oxapampa          # solo la quita del registro: NO borra archivos
+atlasgeo biblioteca scripts Scripts          # marca esa carpeta como carpeta de scripts
+atlasgeo biblioteca scripts                  # muestra la carpeta de scripts actual
+atlasgeo biblioteca scripts --quitar         # deja de usarla (no borra nada)
 ```
 
-Registro en `~/.atlasgeo/biblioteca/registro.json` y un catálogo por carpeta (`<alias>.json`) en la misma carpeta
-del perfil. Las fotos con GPS en el EXIF (dron o celular) quedan ubicadas (`foto_gps`) y cada carpeta con 3 o más se
-resume como `grupo_fotos` (fotos, zona cubierta, cámara, fechas, altitud y si la cámara es de un dron), así
-`biblioteca_find(tipo="grupo_fotos", bbox=AOI)` encuentra vuelos sobre un área. Del XMP de los drones (DJI,
-MicaSense, Parrot…) se lee además la altitud sobre el despegue, el gimbal (cuántas fotos son oblicuas), el estado
-RTK con su precisión (fijo/flotante/simple), la velocidad y, en cámaras multiespectrales, la banda, su longitud de
-onda y si hay sensor de sol: datos para decidir antes de procesar (¿hace falta GCP?, ¿calibrar reflectancia?). Los bloques internos de proyectos
-(`<proyecto>.files`) se ignoran.
+**Carpeta de scripts.** Los scripts de servidores sin toolbox AtlasGeo-AI (ENVI, LiDAR, STAC…) se guardan **solo si se
+lo pides al LLM**, en la carpeta de la Biblioteca que marques (WebUI: botón *Usar para scripts*), una subcarpeta por
+servidor (`<carpeta>/envi/`, `<carpeta>/lidar/`…). Ahí los editas o borras. Sin carpeta marcada, el LLM te pide elegirla.
+
+Registro en `~/.atlasgeo/biblioteca/registro.json` y un catálogo por carpeta (`<alias>.json`). Qué anota de las fotos:
+
+| Dato | De dónde | Para qué |
+|---|---|---|
+| Ubicación (`foto_gps`) | GPS del EXIF (dron o celular) | Encontrar fotos por área |
+| Vuelo (`grupo_fotos`, 3+ fotos por carpeta) | EXIF | Zona cubierta, cámara, fechas, altitud y si es un dron: `biblioteca_find(tipo="grupo_fotos", bbox=AOI)` |
+| Altitud sobre el despegue, gimbal (fotos oblicuas), velocidad | XMP de DJI, MicaSense, Parrot… | Planificar el procesamiento |
+| Estado RTK y su precisión (fijo/flotante/simple) | XMP | ¿Hacen falta GCP? |
+| Banda, longitud de onda, sensor de sol | XMP de cámaras multiespectrales | ¿Calibrar reflectancia? |
+
+Los bloques internos de proyectos (`<proyecto>.files`) se ignoran.
 
 ### Tools del toolbox AtlasGeo-AI (`tools`)
 
@@ -685,7 +689,7 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`status`**: estado de ambos cerebros (BASE y APRENDIZAJE).
 - **`list`**: las tools, scripts, análisis y workflows que conoce el cerebro (son referencias: qué hacen y cómo se ejecutan, sin el código).
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
-- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de `biblioteca/scripts` y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
 - **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
@@ -773,25 +777,25 @@ atlasgeo detect
 atlasgeo mcp list
 atlasgeo skill list
 
-# 3. Registrar datos espaciales
+# 2. Registrar datos espaciales
 atlasgeo spatialite add atlasgeo_spatial.sqlite --alias atlas
 atlasgeo spatialite list
 atlasgeo postgis add --alias prod --host localhost --user postgres --password "clave"
 atlasgeo postgis list
 
-# 4. Cargar un proyecto (workspace)
+# 3. Cargar un proyecto (workspace)
 atlasgeo workspace create demo --path "C:\mis\datos"
 atlasgeo workspace list
 atlasgeo workspace rescan demo
 
-# 5. Configurar el cliente LLM (ej. opencode)
+# 4. Configurar el cliente LLM (ej. opencode)
 atlasgeo setup --client opencode          # primero ver el JSON exacto de opencode
 atlasgeo setup --auto --client opencode   # luego escribirlo
 
-# 6. Panel web
+# 5. Panel web
 atlasgeo ui
 
-# 7. Estado del gateway
+# 6. Estado del gateway
 atlasgeo gateway status
 ```
 
@@ -822,35 +826,22 @@ filtro por nombre). El código que escribe el LLM no se guarda en local: se sube
 donde tú digas (`<repo>/<carpeta>/<nombre>`; la carpeta se crea si no existe), y se vuelve a ejecutar desde ahí
 cambiando solo el área, las fechas, las nubes o los umbrales.
 
-**Repositorios.** En *Sistema › Configuración › Earth Engine* solo se indica tu usuario del Code Editor
-(`users/<usuario>`): con él AtlasGeo lista todos tus repositorios y lo que contienen. Crea una vez en el Code Editor
-(*Scripts › NEW › Repository*) un repositorio llamado **`AtlasGeo-AI`**, solo para las tools: ahí van únicamente tools reutilizables,
-agrupadas en carpetas de primer nivel (`preproceso/nubes`, `escenas/buscar`, `mosaicos/cobertura`; puedes agregar
-grupos o tools tuyas y AtlasGeo las usa). Tus análisis y procesos van en tus demás repositorios, ordenados como
-quieras; AtlasGeo los lista, los ejecuta, los guarda, los mueve y los borra (con confirmación) por su ruta
-`<repo>/<carpeta>/<nombre>`. Los repositorios son de tu cuenta, no de un proyecto: sirven con cualquier proyecto. Cada tool y análisis queda
-referenciado en el cerebro (ruta, descripción —el primer comentario `//` del script—, `PARAMS`, salidas y tools que usa;
-nunca el código), así AtlasGeo encuentra lo que ya existe con una búsqueda en el cerebro sin recorrer tus repositorios.
-Se actualiza al guardar, mover, borrar o listar desde AtlasGeo y, además, solo: mientras el servidor de GEE está
-activo, AtlasGeo revisa tus repositorios cada 10 minutos (un pedido por repositorio, sin gastar tokens) y lee únicamente
-lo nuevo o cambiado, así un script que subiste a mano o que te pasó un colega también se encuentra (`atlasgeo gee sync`
-lo hace en el momento). Descripción y palabras clave: las escribes tú en el encabezado y mandan; si faltan, AtlasGeo
-las deduce del código (sensor por la colección, índices por su nombre, operación por la función: clasificación,
-vectorizado, tendencia…):
+**Repositorios del Code Editor**
 
-```javascript
-// Clasificación supervisada de cobertura con Random Forest
-// tags: clasificacion, cobertura, uso de suelo
-```
+| Qué | Cómo |
+|---|---|
+| Tu usuario | En *Sistema › Configuración › Earth Engine* indicas `users/<usuario>`: AtlasGeo lista tus repositorios |
+| Repositorio de tools | Crea una vez **`AtlasGeo-AI`** (*Scripts › NEW › Repository*): solo tools reutilizables, en carpetas de primer nivel (`preproceso/nubes`, `escenas/buscar`, `mosaicos/cobertura`) |
+| Tus análisis | En tus demás repositorios, como quieras. AtlasGeo los lista, ejecuta, guarda, mueve y borra (con confirmación) por su ruta `<repo>/<carpeta>/<nombre>` |
+| Repositorios de un colega | Google no permite listarlos: regístralos con `atlasgeo gee follow <enlace> [--write]`. Solo guarda en los de escritura |
+| Cerebro | Cada script queda referenciado (ruta, descripción, `PARAMS`, salidas, tools que usa; nunca el código). Se actualiza al guardar, mover o borrar y cada 10 min mientras el servidor de GEE está activo (`atlasgeo gee sync` lo hace en el momento) |
 
-Un módulo con `exports.` y sin `EXPORT` se reconoce como tool, esté en el repositorio que esté. Los repositorios que un
-colega te comparte no aparecen solos (Google no permite listarlos): registra una vez su ruta exacta con el modo que
-te dieron (*Sistema › Configuración › Earth Engine* o `atlasgeo gee follow <enlace> [--write]`) y AtlasGeo los rastrea y
-usa como los tuyos (`users/<u>/<repo>:<ruta>`); solo guarda en los de escritura. Estándar de todo script: `var aoi = AOI;` (el área; en el Code Editor
-cámbiala por tu geometría o capa), lo que cambia entre corridas en el diccionario `PARAMS` y el resultado en `EXPORT`
-(uno, o `{nombre: resultado}` para varios archivos), que AtlasGeo exporta a Drive o descarga al workspace.
-La resolución de los productos va en `PARAMS.scale` (metros): la lib lleva las bandas a esa resolución (bilineal si es
-más fina que la nativa, promedio si es más gruesa) y, si no indicas otra al exportar, se exporta a esa misma.
+- **Descripción y tags:** las escribes en el encabezado y mandan; si faltan, AtlasGeo las deduce del código.
+- Un módulo con `exports.` y sin `EXPORT` se reconoce como tool, esté donde esté.
+- **Estándar de todo script:** `var aoi = AOI;` (en el Code Editor cámbiala por tu geometría), lo variable en `PARAMS` y el
+  resultado en `EXPORT` (uno, o `{nombre: resultado}` para varios archivos).
+La resolución va en `PARAMS.scale` (metros): las bandas se llevan a esa resolución (bilineal si es más fina, promedio
+si es más gruesa) y se exporta a esa misma salvo que indiques otra.
 
 En JavaScript, la máscara de nubes, la búsqueda de escenas y el mosaico no se reescriben en cada script: se importan
 del repositorio de tools (AtlasGeo las sube solas al guardar un script que las usa, o con `atlasgeo gee tools`):

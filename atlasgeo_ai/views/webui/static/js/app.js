@@ -703,6 +703,7 @@ function bindView() {
       active: b.dataset.active,
       path: b.dataset.path,
       decision: b.dataset.decision,
+      off: b.dataset.off,
     });
   }));
   const applyPick = (el, path) => {

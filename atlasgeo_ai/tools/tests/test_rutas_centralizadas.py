@@ -77,7 +77,7 @@ def test_manifiesto_trae_las_rutas_de_los_programas_externos(tmp_path, monkeypat
 def test_cada_zona_vive_dentro_de_una_carpeta_permitida(tmp_path, monkeypatch):
     monkeypatch.setenv(paths.ENV_ATLASGEO_HOME, str(tmp_path / "perfil"))
     root = paths.user_home()
-    zonas = [paths.saved_scripts_dir("envi"), paths.lidar_models_dir(), paths.db_backups_dir(), paths.gee_node_dir(),
+    zonas = [paths.lidar_models_dir(), paths.db_backups_dir(), paths.gee_node_dir(),
              paths.native_usage_path(), paths.trash_dir(), paths.gee_catalog_dir(), paths.metashape_catalog_path(),
              paths.launched_pids_path(), paths.qgis_token_path(), paths.colab_runtime_dir(), paths.gee_runtime_dir(),
              paths.metashape_runtime_dir(), paths.documents_dir(), paths.experts_dir()]

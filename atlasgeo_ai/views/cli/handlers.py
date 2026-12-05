@@ -431,6 +431,7 @@ def _cmd_biblioteca(args) -> None:
         "list": biblioteca_cmd.biblioteca_list,
         "remove": biblioteca_cmd.biblioteca_remove,
         "rescan": biblioteca_cmd.biblioteca_rescan,
+        "scripts": biblioteca_cmd.biblioteca_scripts,
     }[args.action](args)
 
 

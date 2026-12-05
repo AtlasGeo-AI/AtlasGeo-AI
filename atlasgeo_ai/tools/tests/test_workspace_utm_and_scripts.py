@@ -182,7 +182,7 @@ def test_run_generated_script_rechaza_javascript(profile, aislado, monkeypatch):
 
     root = profile / "gs"
     reg.persist_reusable("var a = 1;\n", "solo_js", "gee", "d", lang="js", runtime_root=root)
-    monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(root))
+    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(root))
     out = asyncio.run(local_tools._handle_run_script(None, None, None, {"script_id": "solo_js"}))
     assert out["isError"] and "JavaScript" in out["content"][0]["text"]
 

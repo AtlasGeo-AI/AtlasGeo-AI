@@ -122,7 +122,7 @@ def test_tools_del_cerebro_buscar_leer_listar(brain):
 
 def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
     runtime = tmp_path / "gen"
-    monkeypatch.setattr(local_tools, "SCRIPTS_PATH", str(runtime))
+    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(runtime))
     monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
     vault = BrainVault(None, brain)
     sandbox = Sandbox(logger=logging.getLogger("t"))

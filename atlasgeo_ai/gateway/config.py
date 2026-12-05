@@ -21,7 +21,6 @@ from atlasgeo_ai.paths import (
     logs_dir,
     obsidian_vault_dir,
     repo_root,
-    saved_scripts_dir,
 )
 
 
@@ -79,7 +78,6 @@ def _obsidian_vault_path() -> str:
 
 
 SKILLS_PATH = str(repo_root() / "atlasgeo_ai" / "builtin_skills")
-SCRIPTS_PATH = str(saved_scripts_dir())
 OBSIDIAN_VAULT_PATH = _obsidian_vault_path()
 LOGS_PATH = str(logs_dir())
 
@@ -87,7 +85,6 @@ LOGS_PATH = str(logs_dir())
 def _base_env() -> dict[str, str]:
     return {
         "SKILLS_PATH": SKILLS_PATH,
-        "SCRIPTS_PATH": SCRIPTS_PATH,
         "LOGS_PATH": LOGS_PATH,
         "PYTHONPATH": str(BASE_DIR),
     }

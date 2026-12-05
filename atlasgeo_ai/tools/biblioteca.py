@@ -7,6 +7,8 @@
 #   otros; NO bases de datos ni vectores (seccion Bases de datos), proyectos de programas ni workflows (seccion
 #   Workflows): esos se omiten y se cuentan. Los datos no se copian ni se modifican (SOLO LECTURA para el LLM).
 #   Registro: ~/.atlasgeo/biblioteca/registro.json; catalogo por carpeta: ~/.atlasgeo/biblioteca/<slug>.json.
+#   Una de las carpetas puede ser la CARPETA DE SCRIPTS: ahi se guardan (una subcarpeta por servidor) los scripts
+#   que el usuario pide guardar de los servidores sin toolbox AtlasGeo-AI.
 # INPUTS: {"nombre": "str alias", "ruta": "str carpeta del usuario", "crs": "str EPSG:4326 o zona UTM"}
 # OUTPUTS: {"dict": "registro, catalogo, resultados de busqueda o recurso resuelto"}
 # DEPENDENCIES: [gateway.workspace (escaner), tools.biblioteca_geo, tools.config_store]
@@ -76,6 +78,41 @@ def _save(data: dict[str, Any]) -> None:
 
 def carpetas() -> dict[str, dict[str, Any]]:
     return dict(_load()["carpetas"])
+
+
+# ---- carpeta de scripts ----------------------------------------------------------------------------------------
+SCRIPTS_KEY = "carpeta_scripts"
+NO_SCRIPTS_FOLDER = ("Aun no hay carpeta de scripts: pidele al usuario que marque una carpeta de su Biblioteca "
+                     "(WebUI > Biblioteca > Carpeta de scripts, o `atlasgeo biblioteca scripts <nombre>`).")
+
+
+def scripts_folder_name() -> str | None:
+    """Alias de la carpeta de la Biblioteca elegida para los scripts (None si no hay o ya no esta registrada)."""
+    reg = _load()
+    name = reg.get(SCRIPTS_KEY)
+    return name if name in reg["carpetas"] else None
+
+
+def scripts_dir() -> Path | None:
+    """Raiz de los scripts guardados (subcarpeta por servidor dentro); None si el usuario aun no eligio carpeta."""
+    name = scripts_folder_name()
+    return Path(carpetas()[name]["path"]) if name else None
+
+
+def set_scripts_folder(nombre: str | None) -> dict[str, Any]:
+    """Marca una carpeta ya registrada como carpeta de scripts (None la desmarca). No mueve archivos."""
+    with file_lock(registro_path()):
+        reg = _load()
+        if nombre is None:
+            reg.pop(SCRIPTS_KEY, None)
+            _save(reg)
+            return {"estado": "ok", "carpeta_scripts": None}
+        if nombre not in reg["carpetas"]:
+            return {"estado": "no_registrado", "error": f"'{nombre}' no esta en la Biblioteca: registrala antes."}
+        reg[SCRIPTS_KEY] = nombre
+        _save(reg)
+    return {"estado": "ok", "carpeta_scripts": nombre, "path": carpetas()[nombre]["path"],
+            "nota": "Los scripts que pidas guardar iran aqui, en una subcarpeta por servidor."}
 
 
 # ---- escaneo ---------------------------------------------------------------------------------------------------
@@ -217,6 +254,8 @@ def remove(nombre: str) -> dict[str, Any]:
         item = reg["carpetas"].pop(nombre, None)
         if item is None:
             return {"estado": "no_registrado", "error": f"'{nombre}' no esta en la Biblioteca."}
+        if reg.get(SCRIPTS_KEY) == nombre:
+            reg.pop(SCRIPTS_KEY)
         _save(reg)
     _catalog_path(item["slug"]).unlink(missing_ok=True)
     return {"estado": "ok", "nombre": nombre, "nota": "Solo se quito del registro; tus archivos siguen intactos."}
@@ -235,7 +274,9 @@ def catalog(nombre: str) -> dict[str, Any]:
 
 # ---- consultas del LLM -----------------------------------------------------------------------------------------
 def listing() -> list[dict[str, Any]]:
+    scripts = scripts_folder_name()
     return [{"nombre": n, "path": c["path"], "crs": c.get("crs"), "sistema": c.get("etiqueta"), "counts": c.get("counts", {}),
+             "carpeta_scripts": n == scripts,
              "scanned_at": c.get("scanned_at"), "omitidos": c.get("omitidos", {}),
              "crs_distintos": c.get("crs_distintos", 0), "conectada": Path(c["path"]).is_dir()}
             for n, c in sorted(carpetas().items())]

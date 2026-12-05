@@ -19,7 +19,6 @@ import argparse
 from atlasgeo_ai.paths import (
     logs_dir,
     repo_root,
-    saved_scripts_dir,
 )
 
 REPO_ROOT = repo_root()
@@ -33,7 +32,6 @@ except ImportError:
     pass
 
 SKILLS_PATH = str(REPO_ROOT / "atlasgeo_ai" / "builtin_skills")
-SCRIPTS_PATH = str(saved_scripts_dir())
 OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
 LOGS_PATH = str(logs_dir())
 
@@ -60,7 +58,6 @@ def _mcp_server_entry(server_name, server_info):
         "cwd": str(REPO_ROOT),
         "env": {
             "SKILLS_PATH": SKILLS_PATH,
-            "SCRIPTS_PATH": SCRIPTS_PATH,
             "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
             "LOGS_PATH": LOGS_PATH,
             "PYTHONPATH": str(REPO_ROOT),
@@ -94,7 +91,6 @@ def _gateway_config(runner="venv"):
                 "cwd": str(REPO_ROOT),
                 "env": {
                     "SKILLS_PATH": SKILLS_PATH,
-                    "SCRIPTS_PATH": SCRIPTS_PATH,
                     "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
                     "LOGS_PATH": LOGS_PATH,
                     "PYTHONPATH": str(REPO_ROOT),
@@ -218,7 +214,6 @@ def main():
     print(f"    PYTHON   : {sys.executable or 'python'}")
     print(f"    ROOT     : {REPO_ROOT}")
     print(f"    SKILLS   : {SKILLS_PATH}")
-    print(f"    SCRIPTS  : {SCRIPTS_PATH}")
     print(f"    OBSIDIAN : {OBSIDIAN_VAULT_PATH}")
     print(f"    LOGS     : {LOGS_PATH}")
     print("=" * 70)
