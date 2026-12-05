@@ -104,8 +104,13 @@ async def _fake_server(handler):
 
 
 # ---- plugin de QGIS con un QGIS/Qt de mentira ---------------------------------------------------------------
+PLUGIN_PKG = "plugin_mcp_qgis_under_test"
+PLUGIN_MODULES = ("server", "plugin", "ui")      # importan al resto del paquete
+
+
 def _plugin(monkeypatch):
-    """Carga mcp_plugin.py con un QGIS/Qt de mentira (solo se prueba la logica de red/autenticacion)."""
+    """Carga el paquete del plugin con un QGIS/Qt de mentira. Devuelve el paquete: sus modulos quedan como atributos
+    (plugin.server, plugin.atlas_paths, plugin.ui, plugin.commands.processing...)."""
     import importlib.util
 
     class Stub(_types.ModuleType):
@@ -123,15 +128,21 @@ def _plugin(monkeypatch):
     sys.modules["qgis.PyQt.QtCore"].QObject = type("QObject", (), {"__init__": lambda self, *a, **k: None})
     # El plugin define una clase que hereda de QDialog: debe ser una clase real, no un MagicMock.
     sys.modules["qgis.PyQt.QtWidgets"].QDialog = type("QDialog", (), {"__init__": lambda self, *a, **k: None})
-    spec = importlib.util.spec_from_file_location(
-        "mcp_plugin_under_test", QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    pkg_dir = QGIS_DIR / "plugin_mcp_qgis"
+    for name in [k for k in sys.modules if k == PLUGIN_PKG or k.startswith(PLUGIN_PKG + ".")]:
+        monkeypatch.delitem(sys.modules, name)
+    spec = importlib.util.spec_from_file_location(PLUGIN_PKG, pkg_dir / "__init__.py",
+                                                  submodule_search_locations=[str(pkg_dir)])
+    pkg = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, PLUGIN_PKG, pkg)
+    spec.loader.exec_module(pkg)
+    for sub in PLUGIN_MODULES:
+        importlib.import_module(f"{PLUGIN_PKG}.{sub}")
+    return pkg
 
 
 def _server_with_socket(plugin):
-    srv = plugin.QgisMCPServer(port=1)
+    srv = plugin.server.QgisMCPServer(port=1)
     sock = _MagicMock()
     srv.clients[sock] = b""
     replies = []

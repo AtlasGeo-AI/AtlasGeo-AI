@@ -85,7 +85,7 @@ def test_configuracion_trae_cada_servicio_con_los_ids_que_usa_el_js():
                  "gee-install-js", "gee-js-status", "gee-repo", "gee-repo-save", "gee-repo-status", "cfg-supabase", "cfg-gee",
                  "cfg-desktop", "cfg-clients", "cfg-notes"):
         assert f'id="{need}"' in html, need
-    for hook in ('data-job="install-qgis-plugin"', 'data-job="install-arcgis"',
+    for hook in ('data-job="install-arcgis"',
                  'data-kind="import-notes"', 'data-kind="set-obsidian"'):
         assert hook in html, hook
     for guide in ("g-token", "g-json"):

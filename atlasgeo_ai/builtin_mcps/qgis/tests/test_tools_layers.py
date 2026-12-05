@@ -121,8 +121,9 @@ def test_remove_temporary_layers_exige_confirmacion_y_el_plugin_la_registra(monk
     monkeypatch.setattr(Q.connection, "send", fake_send)
     assert run(Q.server.remove_temporary_layers(NoElicit()))["status"] == "cancelled" and sent == []
     assert run(Q.server.remove_temporary_layers(NoElicit(), confirm=True))["removed"] == 2
-    src = (QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
-    assert '"remove_temporary_layers": self.remove_temporary_layers' in src and '"is_temporary"' in src
+    commands = (QGIS_DIR / "plugin_mcp_qgis" / "commands" / "__init__.py").read_text(encoding="utf-8")
+    project = (QGIS_DIR / "plugin_mcp_qgis" / "commands" / "project.py").read_text(encoding="utf-8")
+    assert '"remove_temporary_layers"' in commands and '"is_temporary"' in project
 
 
 def test_load_postgis_layer_envia_la_conexion_guardada_en_qgis_y_nunca_credenciales(monkeypatch):
@@ -156,9 +157,10 @@ def test_load_postgis_layer_rechaza_nombres_y_filtros_peligrosos_sin_llamar_a_qg
 
 def test_el_plugin_de_qgis_registra_el_comando_load_postgis_layer():
 
-    src = (QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
-    assert '"load_postgis_layer": self.load_postgis_layer' in src and "def load_postgis_layer(" in src
-    body = src.split("def load_postgis_layer(")[1].split("def save_project")[0]
+    commands = (QGIS_DIR / "plugin_mcp_qgis" / "commands" / "__init__.py").read_text(encoding="utf-8")
+    src = (QGIS_DIR / "plugin_mcp_qgis" / "commands" / "layers.py").read_text(encoding="utf-8")
+    assert '"load_postgis_layer"' in commands and "def load_postgis_layer(" in src
+    body = src.split("def load_postgis_layer(")[1].split("def get_layer_features")[0]
     # Invariante: la contrasena nunca sale de QGIS. Solo se PREGUNTA si hay una guardada (bool) para no abrir el dialogo
     # modal de credenciales; no se lee su valor para devolverlo, ni se pide la URI con secretos, ni se compone "password=".
     assert "createConnection(connection)" in body

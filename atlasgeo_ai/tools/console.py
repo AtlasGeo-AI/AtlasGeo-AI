@@ -153,16 +153,6 @@ async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
     job.emit("ok", "Dependencias del proyecto instaladas")
 
 
-async def h_install_qgis_plugin(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.tools.installer import _install_qgis_plugin
-
-    job.emit("sys", "Copiando el plugin MCP al perfil de QGIS...")
-    res = await asyncio.to_thread(_install_qgis_plugin, True)
-    if not res.get("instalado"):
-        raise SystemExit(res.get("mensaje", "no se pudo copiar el plugin"))
-    job.emit("ok", res.get("mensaje", "plugin copiado"))
-
-
 async def h_install_arcgis(job: "Job", p: dict[str, Any]) -> None:
     from atlasgeo_ai.tools.installer import _configure_arcgis_pro
 
@@ -1384,7 +1374,6 @@ HANDLERS: dict[str, Any] = {
     "update-skill": h_update_skill,
     "remove-skill": h_remove_skill,
     "install-deps": h_install_deps,
-    "install-qgis-plugin": h_install_qgis_plugin,
     "install-arcgis": h_install_arcgis,
     "install-arcgis-addin": h_install_arcgis_addin,
     "install-envi-extension": h_install_envi_extension,
@@ -1440,7 +1429,6 @@ TITLES: dict[str, str] = {
     "update-skill": "Actualizar skill",
     "remove-skill": "Eliminar skill",
     "install-deps": "Instalar dependencias",
-    "install-qgis-plugin": "Configurar QGIS (copiar plugin)",
     "install-arcgis": "Configurar ArcGIS Pro (detectar arcpy)",
     "install-arcgis-addin": "Instalar add-in de ArcGIS Pro",
     "install-envi-extension": "Instalar extensión de ENVI",

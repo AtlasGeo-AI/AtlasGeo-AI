@@ -23,8 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import ensure_user_environment, env_file, publish_layout
-from atlasgeo_ai.tools.config_store import REPO_ROOT, write_json
+from atlasgeo_ai.paths import ensure_user_environment, env_file
+from atlasgeo_ai.tools.config_store import REPO_ROOT
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
@@ -509,7 +509,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
 
 
 def _detect_qgis_profile_dirs() -> list[Path]:
-    """Devuelve el/los directorio(s) de perfil de QGIS donde copiar el plugin.
+    """Devuelve el/los directorio(s) de perfil de QGIS (para detectar si QGIS esta instalado).
 
     Multiplataforma: busca las carpetas `QGIS3/profiles/` y `QGIS4/profiles/` del perfil de usuario
     (Windows: %APPDATA%/QGIS; Linux: ~/.local/share/QGIS; macOS: ~/Library/Application Support/QGIS)
@@ -551,63 +551,6 @@ def _detect_qgis_profile_dirs() -> list[Path]:
         elegido = elegido or next((p for p in perfiles if p.name == "default"), None)
         result += [elegido] if elegido else perfiles
     return result
-
-
-def _install_qgis_plugin(yes: bool = False) -> dict[str, Any]:
-    """Copia el plugin `plugin_mcp_qgis` al/a los perfil(es) de QGIS detectado(s).
-
-    No activa el plugin: eso requiere abrir QGIS y marcarlo en el
-    Administrador de Complementos (pestaña "Instalados"), un paso que no se
-    puede automatizar sin la GUI de QGIS abierta.
-    """
-    perfiles = _detect_qgis_profile_dirs()
-    if not perfiles:
-        return {
-            "instalado": False,
-            "destinos": [],
-            "mensaje": (
-                "No se detectó una instalación de QGIS (no se encontró "
-                "QGIS3/profiles/ en el perfil de usuario). Instala QGIS, "
-                "ábrelo al menos una vez para crear el perfil 'default', y "
-                "repite 'atlasgeo install qgis'."
-            ),
-        }
-
-    origen = Path(__file__).resolve().parent.parent / "builtin_mcps" / "qgis" / "plugin_mcp_qgis"
-    if not origen.is_dir():
-        return {
-            "instalado": False,
-            "destinos": [],
-            "mensaje": f"No se encontró el plugin fuente en {origen}.",
-        }
-
-    destinos: list[str] = []
-    errores: list[str] = []
-    for perfil in perfiles:
-        destino = perfil / "python" / "plugins" / "plugin_mcp_qgis"
-        try:
-            destino.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(origen, destino, dirs_exist_ok=True)
-            write_json(destino / "atlasgeo_install.json", {"paths_manifest": str(publish_layout())})
-            destinos.append(str(destino))
-        except OSError as exc:
-            errores.append(f"{perfil.name}: {exc}")
-
-    if not destinos:
-        return {
-            "instalado": False,
-            "destinos": [],
-            "mensaje": f"No se pudo copiar el plugin a ningún perfil: {'; '.join(errores)}",
-        }
-
-    mensaje = (
-        f"Plugin copiado a {len(destinos)} perfil(es) de QGIS. Ahora abre QGIS y "
-        "actívalo en Complementos > Administrar e instalar complementos > "
-        "pestaña 'Instalados' > marca la casilla del plugin AtlasGeo MCP QGIS."
-    )
-    if errores:
-        mensaje += f" (fallos parciales: {'; '.join(errores)})"
-    return {"instalado": True, "destinos": destinos, "mensaje": mensaje}
 
 
 def _check_arcpy_importable(python_path: Path) -> bool:
@@ -1012,7 +955,7 @@ def install_component(
     """Instala un componente suelto sin repetir el asistente completo de init.
 
     Sirve para completar lo que se omitió al inicializar: `deps`,
-    `obsidian`, `spatialite`, `postgis`, `qgis`, `arcgis`, `git`
+    `obsidian`, `spatialite`, `postgis`, `arcgis`, `git`
     o `all` (todo, equivalente al install clásico).
     """
     component = (component or "all").strip().lower()
@@ -1045,10 +988,6 @@ def install_component(
 
     if component == "postgis":
         report["postgis"] = _setup_postgis_local(yes=yes)
-        return report
-
-    if component == "qgis":
-        report["qgis"] = _install_qgis_plugin(yes=yes)
         return report
 
     if component == "arcgis":

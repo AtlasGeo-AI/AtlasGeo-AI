@@ -17,12 +17,12 @@ from atlasgeo_ai.paths import qgis_port_path, qgis_token_path, tools_dir
 
 def test_plugin_genera_token_solo_usuario_y_lo_reutiliza(perfil, monkeypatch):
     plugin = _plugin(monkeypatch)
-    token = plugin._load_or_create_token()
+    token = plugin.atlas_paths.load_or_create_token()
     assert len(token) >= 32 and qgis_token_path().read_text(encoding="utf-8") == token
-    assert plugin._load_or_create_token() == token
-    plugin._write_port_file(9911)
+    assert plugin.atlas_paths.load_or_create_token() == token
+    plugin.atlas_paths.write_port_file(9911)
     assert _json.loads(qgis_port_path().read_text(encoding="utf-8"))["port"] == 9911
-    plugin._remove_port_file()
+    plugin.atlas_paths.remove_port_file()
     assert not qgis_port_path().exists()
 
 
@@ -57,7 +57,7 @@ def test_plugin_auth_desactivada_con_qgis_mcp_auth_0(perfil, monkeypatch):
 
 def test_plugin_delete_file_exige_confirm_true(perfil, monkeypatch, tmp_path):
     plugin = _plugin(monkeypatch)
-    srv = plugin.QgisMCPServer(port=1)
+    srv = plugin.server.QgisMCPServer(port=1)
     f = tmp_path / "p.qgz"
     f.write_text("x", encoding="utf-8")
     assert "confirm" in srv.delete_file(str(f))["error"] and f.exists()
@@ -66,9 +66,10 @@ def test_plugin_delete_file_exige_confirm_true(perfil, monkeypatch, tmp_path):
 
 
 def test_el_plugin_serializa_fechas_en_iso_y_el_tipo_de_geometria_por_nombre():
-    src = (QGIS_DIR / "plugin_mcp_qgis" / "mcp_plugin.py").read_text(encoding="utf-8")
-    assert "isinstance(value, (QDateTime, QDate, QTime))" in src and "Qt.DateFormat.ISODate" in src
-    assert "QgsWkbTypes.geometryDisplayString" in src
+    serialize = (QGIS_DIR / "plugin_mcp_qgis" / "serialize.py").read_text(encoding="utf-8")
+    project = (QGIS_DIR / "plugin_mcp_qgis" / "commands" / "project.py").read_text(encoding="utf-8")
+    assert "isinstance(value, (QDateTime, QDate, QTime))" in serialize and "Qt.DateFormat.ISODate" in serialize
+    assert "QgsWkbTypes.geometryDisplayString" in project
 
 
 def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, monkeypatch):
@@ -90,9 +91,9 @@ def test_plugin_recarga_el_grupo_atlasgeo_de_la_caja_de_herramientas(perfil, mon
             calls.append(("register", folder))
             return Provider()
 
-    monkeypatch.setattr(plugin, "_provider_module", lambda: Module)
-    registry = plugin.QgsApplication.processingRegistry.return_value
-    srv = plugin.QgisMCPServer(port=1)
+    monkeypatch.setattr(plugin.commands.system, "atlasgeo_provider", Module)
+    registry = plugin.commands.system.QgsApplication.processingRegistry.return_value
+    srv = plugin.server.QgisMCPServer(port=1)
 
     registry.providerById.return_value = None                       # aun no registrado: se registra
     out = srv.execute_command({"type": "refresh_atlasgeo_tools", "params": {}})

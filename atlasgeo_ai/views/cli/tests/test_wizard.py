@@ -50,7 +50,7 @@ def test_default_no_pregunta(monkeypatch):
         raise AssertionError("no debe preguntar en --default")
     monkeypatch.setattr(builtins, "input", boom)
     plan = wizard.ask_plan(SC, default=True)
-    assert plan.selected == ["spatialite", "qgis"] and plan.clients == ["claude"]
+    assert plan.selected == ["spatialite"] and plan.clients == ["claude"]
 
 
 def _n(key):
@@ -86,10 +86,11 @@ def test_pendientes_con_comando_y_sin_secretos(monkeypatch, capsys):
 def test_un_componente_roto_no_corta_el_asistente(monkeypatch):
     monkeypatch.setattr(wizard, "_base", lambda res, plan, sc: None)
     monkeypatch.setattr(wizard, "_spatialite", lambda res: (_ for _ in ()).throw(RuntimeError("red")))
-    monkeypatch.setattr(wizard, "_qgis", lambda res: res.add("Plugin de QGIS", "ok", "ok"))
-    res = wizard.execute(wizard.Plan(selected=["spatialite", "qgis"]), SC)
+    monkeypatch.setattr(wizard, "_envi", lambda res: res.add("Extensión de ENVI", "ok", "ok"))
+    res = wizard.execute(wizard.Plan(selected=["spatialite", "envi"]), SC)
     labels = {r[0]: r[2] for r in res.rows}
-    assert labels["SpatiaLite"] == "err" and labels["Plugin de QGIS"] == "ok"
+    assert labels["SpatiaLite"] == "err" and labels["Extensión de ENVI"] == "ok"
+    assert (wizard.QGIS_PLUGIN, wizard.QGIS_PLUGIN_HINT) in res.pending    # QGIS detectado: el plugin se instala en QGIS
 
 
 def test_escaneo_por_secciones(capsys):

@@ -49,8 +49,9 @@ def test_ninguna_ruta_del_perfil_se_arma_fuera_de_paths():
                 continue
             if any(p.search(line) for p in FORBIDDEN):
                 offenders.append(f"{f.relative_to(PACKAGE)}:{number}: {line.strip()}")
-    # El add-in de ArcGIS Pro (C#) solo localiza el manifiesto con la raiz del perfil: es la unica excepcion.
-    offenders = [o for o in offenders if not o.startswith(str(Path("builtin_mcps/arcgispro/addin/Module1.cs")))]
+    # Programas externos que no pueden importar paths.py: solo localizan el manifiesto con la raiz del perfil.
+    external = (Path("builtin_mcps/arcgispro/addin/Module1.cs"), Path("builtin_mcps/qgis/plugin_mcp_qgis/atlas_paths.py"))
+    offenders = [o for o in offenders if not o.startswith(tuple(str(e) for e in external))]
     assert not offenders, "Rutas del perfil armadas fuera de paths.py:\n" + "\n".join(offenders)
 
 

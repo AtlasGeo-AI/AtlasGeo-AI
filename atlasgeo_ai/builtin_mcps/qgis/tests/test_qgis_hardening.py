@@ -41,7 +41,7 @@ def test_salida_temporal_pasa_al_proyecto_y_devuelve_su_id(monkeypatch):
     layer.id.return_value = "tmp_1"
     ctx = _MagicMock()
     ctx.takeResultLayer.side_effect = lambda v: layer if v == "tmp_1" else None
-    out = plugin._adopt_temporary_layers("native:buffer", {"OUTPUT": "tmp_1", "RUTA": "C:/a.gpkg"}, ctx)
+    out = plugin.commands.processing.adopt_temporary_layers("native:buffer", {"OUTPUT": "tmp_1", "RUTA": "C:/a.gpkg"}, ctx)
     assert out["OUTPUT"] == "tmp_1" and out["RUTA"] == "C:/a.gpkg"
     assert "NOTA_temporal" in out
     layer.setName.assert_called_once_with("buffer_OUTPUT")
@@ -52,8 +52,8 @@ def test_salida_sin_capas_temporales_no_cambia(monkeypatch):
     ctx = _MagicMock()
     ctx.takeResultLayer.return_value = None
     ctx.temporaryLayerStore.return_value.mapLayer.return_value = None
-    assert plugin._adopt_temporary_layers("native:buffer", {"OUTPUT": "C:/a.gpkg"}, ctx) == {"OUTPUT": "C:/a.gpkg"}
-    assert plugin._adopt_temporary_layers("native:buffer", None, ctx) == {}
+    assert plugin.commands.processing.adopt_temporary_layers("native:buffer", {"OUTPUT": "C:/a.gpkg"}, ctx) == {"OUTPUT": "C:/a.gpkg"}
+    assert plugin.commands.processing.adopt_temporary_layers("native:buffer", None, ctx) == {}
 
 
 def _lanzar(core, srv, sock, reply=None):
@@ -68,7 +68,7 @@ def test_run_processing_diferido_responde_y_libera(perfil, monkeypatch):
     core = _con_algoritmo()
     srv, sock, _r = _server_with_socket(plugin)
     out, replies, done = _lanzar(core, srv, sock)
-    assert out is plugin._DEFERRED and len(srv._active_runs) == 1 and len(srv._jobs[sock]) == 1
+    assert out is plugin.commands.processing.DEFERRED and len(srv._active_runs) == 1 and len(srv._jobs[sock]) == 1
     done(True, {"OUTPUT": "C:/a.gpkg"})
     assert replies == [{"status": "success", "result": {"algorithm": "native:buffer", "output": {"OUTPUT": "C:/a.gpkg"}}}]
     assert srv._active_runs == {} and sock not in srv._jobs          # nada queda retenido
@@ -122,7 +122,7 @@ def test_run_processing_cliente_desconectado_cancela_y_no_responde(perfil, monke
 
 def test_run_qgis_code_sys_exit_no_cierra_qgis(perfil, monkeypatch):
     plugin = _plugin(monkeypatch)
-    srv = plugin.QgisMCPServer(port=1)
+    srv = plugin.server.QgisMCPServer(port=1)
     out = srv.run_qgis_code("import sys\nsys.exit(0)")
     assert "error" in out and "Error de ejecuci" in out["error"]
     assert "error" in srv.run_qgis_code("raise SystemExit")
@@ -142,7 +142,7 @@ def test_plugin_mensaje_gigante_sin_autenticar_se_corta(perfil, monkeypatch):
 def test_plugin_mensajes_malformados_no_lanzan(perfil, monkeypatch, payload):
     monkeypatch.setenv("QGIS_MCP_AUTH", "0")
     plugin = _plugin(monkeypatch)
-    srv = plugin.QgisMCPServer(port=1)
+    srv = plugin.server.QgisMCPServer(port=1)
     sock = _MagicMock()
     srv.clients[sock] = b""
     enviadas = []
@@ -155,7 +155,7 @@ def test_plugin_mensajes_malformados_no_lanzan(perfil, monkeypatch, payload):
 def test_plugin_mensaje_truncado_espera_el_resto(perfil, monkeypatch):
     monkeypatch.setenv("QGIS_MCP_AUTH", "0")
     plugin = _plugin(monkeypatch)
-    srv = plugin.QgisMCPServer(port=1)
+    srv = plugin.server.QgisMCPServer(port=1)
     sock = _MagicMock()
     srv.clients[sock] = b""
     enviadas = []
@@ -172,13 +172,13 @@ def test_plugin_mensaje_truncado_espera_el_resto(perfil, monkeypatch):
 
 def test_plugin_save_project_solo_guarda_proyectos(perfil, monkeypatch, tmp_path):
     plugin = _plugin(monkeypatch)
-    srv = plugin.QgisMCPServer(port=1)
+    srv = plugin.server.QgisMCPServer(port=1)
     victima = tmp_path / "config.ini"
     victima.write_text("original", encoding="utf-8")
     out = srv.save_project(str(victima))
     assert "error" in out and victima.read_text(encoding="utf-8") == "original"
-    assert not plugin.QgsProject.instance.return_value.write.called
-    plugin.QgsProject.instance.return_value.write.return_value = True
+    assert not plugin.commands.project.QgsProject.instance.return_value.write.called
+    plugin.commands.project.QgsProject.instance.return_value.write.return_value = True
     assert srv.save_project(str(tmp_path / "p.qgz"))["status"] == "success"
 
 

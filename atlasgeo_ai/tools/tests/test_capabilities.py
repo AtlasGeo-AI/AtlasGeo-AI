@@ -92,8 +92,8 @@ def test_tool_mcp_find_tool_for_task():
     assert "gap" in json.loads(gap["content"][0]["text"]).get("note", "")
 
 
-def test_el_plugin_de_qgis_se_instala_tambien_en_el_perfil_de_qgis4(tmp_path, monkeypatch):
-    """QGIS 4 usa QGIS4/profiles; antes solo se cubria QGIS3 y el plugin de QGIS4 quedaba obsoleto."""
+def test_se_detectan_los_perfiles_de_qgis3_y_qgis4(tmp_path, monkeypatch):
+    """QGIS 4 usa QGIS4/profiles: la deteccion de QGIS cubre las dos versiones."""
     from atlasgeo_ai.tools import installer
 
     for major in ("QGIS3", "QGIS4"):

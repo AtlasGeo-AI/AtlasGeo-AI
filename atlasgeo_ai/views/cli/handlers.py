@@ -89,7 +89,7 @@ def _print_install_report(rep: dict) -> None:
             print(ux.warn(f"{key}: {estado}  {info.get('detalle', '')}"))
         else:
             print(ux.err(f"{key}: {estado}  {info.get('detalle', '')}"))
-    for key in ("qgis", "arcgis", "rustgis"):
+    for key in ("arcgis", "rustgis"):
         info = rep.get(key) or {}
         if not info:
             continue
