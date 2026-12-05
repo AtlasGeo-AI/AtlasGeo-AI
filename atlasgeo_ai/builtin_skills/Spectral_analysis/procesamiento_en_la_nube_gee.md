@@ -41,16 +41,14 @@ areas: [teledeteccion, nube]
    ya escrito se usa con `gee_run_code(script_id=..., params={...})` y se previsualiza con `gee_preview(script_id=...)`. Un script de
    los repositorios del usuario (`gee_list_code_editor_scripts`; el usuario dice cuál: `<repo>/<carpeta>/<nombre>`) se vuelve a correr igual, cambiando
    solo zona, fechas, nubes o umbrales.
-4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`). En JavaScript, completo con
+4. **Si no existe, escribe UN script** con `gee_run_code`, parametrizado desde el principio (lee `PARAMS`). Siempre en JavaScript, completo con
    `ee` explícito para que el mismo script corra abierto en el Code Editor, e importando las tools del repositorio de tools de
    AtlasGeo-AI en vez de reescribirlas (rutas en `gee_status().lib`, agrupadas en `preproceso/`, `escenas/`, `mosaicos/` y las que
    agregue el usuario): `nubes.<sensor>.preparar` (máscara, reflectancia y bandas por nombre), `buscar.escenas` (nubes de la
    escena y, si no alcanza, sobre el área) y `cobertura.mosaico` (una sola fecha: la escena con menos nubes sobre el área, rellenada
    solo con tiles del mismo día; huecos menores al 15 % quedan con la nube de la base y los demás sin dato; fechas anteriores solo si el
-   usuario lo pide; reporta `fecha_base`, `cobertura_pct` y `composicion_pct`; `cobertura.mediana` solo si la fecha no importa). En
-   Python puedes usar los helpers `gee.*`:
-   `gee.collection(id, date_start, date_end, max_cloud=...)` (filtra por el AOI, enmascara nubes y agrega las bandas de rol en
-   reflectancia), `gee.mask_clouds(img, id, method)` y `gee.export(...)`. Estándar: `var aoi = AOI;` para el
+   usuario lo pide; reporta `fecha_base`, `cobertura_pct` y `composicion_pct`; `cobertura.mediana` solo si la fecha no importa).
+   Estándar: `var aoi = AOI;` para el
    área, lo que cambia entre corridas en el diccionario `PARAMS` (también la resolución de los productos, `PARAMS.scale` en metros, que
    decide el usuario; pásala a la lib con `{scale: PARAMS.scale}`) y el resultado final en la variable `EXPORT` (uno, o
    `{nombre: resultado}`). Encabezado: primera línea `// <qué hace>` y segunda `// tags: <palabras clave>` (así el script se

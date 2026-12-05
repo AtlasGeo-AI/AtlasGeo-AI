@@ -363,14 +363,16 @@ En `gee_run_code`, `AOI` ya llega como **geometría de Earth Engine**: úsala di
 `reduceRegion`. No pongas la ruta de un archivo de tu PC: Earth Engine corre en Google y no puede leerla.
 
 Para exportar, deja el resultado en `EXPORT` y llena la sección **Exportar resultado** de la caja (destino, formato,
-escala, CRS, nombre). No hace falta escribir la exportación en el código, sirve igual en Python y JavaScript, y se
-calcula una sola vez.
+escala, CRS, nombre). No hace falta escribir la exportación en el código y se calcula una sola vez. El código de Earth
+Engine es siempre JavaScript.
 
 ```js
+var nubes = require('users/<usuario>/AtlasGeo-AI:preproceso/nubes');   // tool de AtlasGeo-AI: mascara de nubes
 var aoi = AOI;
-var ndvi = gee.collection('COPERNICUS/S2_SR_HARMONIZED',        // ya filtrada por AOI y sin nubes
-    {date_start: PARAMS.date_start, date_end: PARAMS.date_end, max_cloud: 20})
-  .median().clip(AOI).normalizedDifference(['B8', 'B4']).rename('NDVI');
+var ndvi = ee.ImageCollection('COPERNICUS/S2_SR_HARMONIZED')
+  .filterBounds(aoi).filterDate(PARAMS.date_start, PARAMS.date_end)
+  .map(nubes.sentinel2.preparar)                                  // sin nubes, en reflectancia, bandas por nombre
+  .median().clip(aoi).normalizedDifference(['nir', 'red']).rename('NDVI');
 var EXPORT = ndvi;                    // sale ndvi.tif → ${steps.<id>.export.output_path}
 ```
 
@@ -381,7 +383,7 @@ var EXPORT = {ndvi: ndvi, ndwi: ndwi, agua: poligonos_agua};
 // → ${steps.<id>.export.files.ndvi.output_path}, ...files.agua.output_path y ${steps.<id>.export.count} = 3
 ```
 
-En Python es igual: `EXPORT = {"ndvi": ndvi, "agua": poligonos_agua}`. El formato de la sección se aplica a lo que le
+El formato de la sección se aplica a lo que le
 sirve y el resto sale en su formato por defecto:
 
 | Formato elegido | Ráster | Vector |

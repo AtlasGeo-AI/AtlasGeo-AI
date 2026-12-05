@@ -8,12 +8,17 @@
  *   aoi.setRectangle([w, s, e, n])
  *   aoi.clear(); aoi.getGeometry();   // geometria dibujada o null
  *   aoi.setEnabled(false)            // oculta la barra de dibujo
+ *   aoi.showAsset(datos, nombre)     // capa de un asset de GEE; con opts.onAssetArea sus poligonos ofrecen
+ *                                    // "Usar como area" (onAssetArea(geometria, nombre))
  *
  * Carga Leaflet y leaflet-draw (vendorizados) solo al crear el primer mapa.
  */
 (function () {
   'use strict';
   const BASE = '/static/js/vendor/';
+  const POLYGONS = ['Polygon', 'MultiPolygon'];
+  const MAX_PROPS = 12;                                // atributos que muestra la ventana de un poligono
+  const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   function loadCss(href) {
     return new Promise(resolve => {
@@ -105,6 +110,21 @@
     map.on(L.Draw.Event.EDITED, emit);
     map.on(L.Draw.Event.DELETED, emit);
 
+    // Ventana de un elemento del asset: sus atributos y, si es un poligono, "Usar como area".
+    const assetPopup = (f, name) => {
+      const div = document.createElement('div');
+      div.innerHTML = Object.entries(f.properties || {}).slice(0, MAX_PROPS)
+        .map(([k, v]) => `<b>${escHtml(k)}</b>: ${escHtml(v)}`).join('<br>') || escHtml(name || 'Asset');
+      if (opts.onAssetArea && POLYGONS.includes((f.geometry || {}).type)) {
+        const b = document.createElement('button');
+        b.className = 'btn sm'; b.style.marginTop = '6px'; b.textContent = 'Usar como área';
+        b.title = 'Lo guarda como área activa del workspace: el LLM la usa como AOI';
+        b.addEventListener('click', () => { map.closePopup(); opts.onAssetArea(f.geometry, name || 'asset'); });
+        div.append(document.createElement('br'), b);
+      }
+      return div;
+    };
+
     const api = {
       map,
       getGeometry: geometry,
@@ -115,11 +135,12 @@
         const g = L.geoJSON(geojson, { style: { color: '#f0883e', weight: 2, fillOpacity: 0.15 } }).addTo(ref);
         try { map.fitBounds(g.getBounds(), { padding: [20, 20] }); } catch (e) { /* vacio */ }
       },
-      showAsset(d) {                                     // capa de un asset de GEE: se ve, no se edita
+      showAsset(d, name) {                               // capa de un asset de GEE: se ve, no se edita
         overlay.clearLayers();
         if (d.kind === 'vector') {
           L.geoJSON(d.geojson, { style: { color: '#d29922', weight: 2, fillOpacity: 0.2 },
-                                 pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 5, color: '#d29922' }) }).addTo(overlay);
+                                 pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 5, color: '#d29922' }),
+                                 onEachFeature: (f, lyr) => lyr.bindPopup(() => assetPopup(f, name)) }).addTo(overlay);
         } else if (d.kind === 'raster') {
           L.tileLayer(d.tile_url, { maxZoom: 19, attribution: 'Google Earth Engine' }).addTo(overlay);
         }

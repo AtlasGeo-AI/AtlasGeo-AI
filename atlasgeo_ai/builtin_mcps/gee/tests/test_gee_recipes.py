@@ -235,16 +235,15 @@ def test_region_kmz_se_lee(tmp_path):
     assert info["features"] == 1 and info["bbox"][0] == -75.5
 
 
-def test_gee_run_code_respeta_el_lenguaje_elegido_por_el_usuario(monkeypatch):
+def test_gee_run_code_es_solo_javascript(monkeypatch):
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
     monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
     monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
-    res = op_run_code._run_code_impl("x = 1", "py", None, "", "", 30.0, "")
-    assert res["required_lang"] == "js" and "JavaScript" in res["error"]
-    assert op_run_code._run_code_impl("print(1);", "", None, "", "", 30.0, "")["lang"] == "js"      # sin lang: el del usuario
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "both")
-    assert "error" not in op_run_code._run_code_impl("print(2);", "js", None, "", "", 30.0, "")      # 'both': decide el LLM
+    assert gee_recipes.SCRIPT_LANG == "js"
+    assert op_run_code._run_code_impl("print(1);", "", None, "", "", 30.0, "")["lang"] == "js"      # sin lang: JavaScript
+    assert op_run_code._run_code_impl("print(1);", "javascript", None, "", "", 30.0, "")["lang"] == "js"
+    res = op_run_code._run_code_impl("x = 1", "py", None, "", "", 30.0, "")                        # Python: no
+    assert res["error"] == op_run_code.ONLY_JS
 
 
 def test_download_table_gpkg_se_convierte_y_formato_invalido_falla_antes():

@@ -61,7 +61,7 @@ async def gee_status(workspace: str = "") -> dict[str, Any]:
     return {
         **gee_auth.status(),
         "collections": "Cualquier coleccion del catalogo de GEE o asset propio: buscala con gee_catalog.",
-        "script_lang": gee_recipes.script_lang(),  # py | js | both: lenguaje en el que se escribe el codigo
+        "script_lang": gee_recipes.SCRIPT_LANG,  # el codigo se escribe solo en JavaScript
         # tools JavaScript del repositorio de tools de AtlasGeo-AI (mascara por sensor, escenas, cobertura y las que
         # agregue el usuario): como importarlas con require
         "lib": await asyncio.to_thread(_tools_summary),
@@ -173,8 +173,8 @@ async def gee_run_code(
     script_name: str = "",
 ) -> dict[str, Any]:
     """EJECUTA codigo de Earth Engine (el calculo corre en los servidores de Google; no hace falta QGIS). `lang`:
-    'py' (earthengine-api) o 'js' (JavaScript del Code Editor, via Node); vacio = la preferencia del usuario (WebUI ->
-    GEE -> Codigo): NO la fijes tu salvo que el usuario lo pida. El codigo NO se guarda en local: mientras corre queda
+    solo 'js' (o vacio): JavaScript del Code Editor, ejecutado con Node; es el unico lenguaje de Earth Engine en
+    AtlasGeo. El codigo NO se guarda en local: mientras corre queda
     en un temporal y, si es JavaScript y corre bien, se sube solo (en segundo plano) a `script_name` =
     <repo>/<carpeta>/<nombre> de un repositorio del usuario (la carpeta se crea; sin script_name NO se sube: pregunta
     al usuario donde guardarlo; nunca en el repositorio de tools de AtlasGeo-AI), con AOI y PARAMS de esa corrida para
@@ -192,11 +192,11 @@ async def gee_run_code(
     bandas calidad y fecha por pixel, propiedades fecha_base, cobertura_pct y composicion_pct; reportalas) o
     cobertura.mediana (solo si la fecha no importa). Para otro sensor, usa su banda de calidad a mano. ESTANDAR de todo
     script: el area de influencia se toma de AOI (JS: `var aoi = AOI;`), lo que cambia entre corridas (fechas, % de
-    nubes, umbrales) se lee del diccionario PARAMS (Python: PARAMS.get('cloud_max', 30); JS: PARAMS.cloud_max ?? 30),
+    nubes, umbrales) se lee del diccionario PARAMS (PARAMS.cloud_max ?? 30),
     la resolucion de los productos tambien (PARAMS.scale en metros: pasala a la lib, {scale: PARAMS.scale}; sin
     export_scale se exporta a PARAMS.scale; preguntala al usuario si no la dio) y el resultado final va en la variable
     EXPORT (un resultado, o un diccionario {nombre: resultado} para varios
-    archivos: EXPORT = {'ndvi': ndvi, 'agua': agua}). REUTILIZAR: ANTES de escribir, find_tool_for_task('<la tarea>') responde
+    archivos: var EXPORT = {ndvi: ndvi, agua: agua}). REUTILIZAR: ANTES de escribir, find_tool_for_task('<la tarea>') responde
     directo: si ya existe un analisis que la resuelve te da su script_id y como ejecutarlo (usalo tal cual); si no, la
     ruta de las tools para importarlas. No listes los repositorios para buscar; empieza el script con un comentario `// <que hace>`, que es su
     descripcion en el cerebro (cada corrida con script_id queda sola en su historial). Los scripts de los
@@ -205,26 +205,17 @@ async def gee_run_code(
     `params` y `region`/`bbox` nuevos. GUARDAR un script sin correrlo: gee_push_script; mover o borrar:
     gee_move_script / gee_delete_script. CORREGIR un script del Code Editor
     (solo si el PROCESO tiene un error): `script_id` + `code` + edit=true; si corre bien, se sube corregido.
-    UN SCRIPT POR ANALISIS: mete la exploracion (n de escenas) al INICIO del mismo script (Python: `n =
-    col.size().getInfo()` y `raise` si es 0); para contar escenas SIN codigo usa gee_search. El area del AOI viene en
-    la respuesta (`aoi_area_km2`). Variables ya definidas: `ee`, `AOI` (ee.Geometry de `region`/`bbox`, o None),
-    `OUTPUT_DIR` (<workspace>/outputs/gee) y `PARAMS`. Python ademas: `result = ...` para devolver un valor; solo se
-    permiten imports de ee/math/json/re/datetime/numpy... HELPERS `gee` SOLO EN PYTHON (de AtlasGeo; NO es `ee`;
-    para cualquier coleccion del catalogo):
-    `gee.collection(id, date_start, date_end, region=AOI, max_cloud=None, mask_clouds=True, cloud_method='auto')`
-    devuelve la coleccion filtrada, sin nubes
-    y con las bandas de rol red/nir/swir... en reflectancia;
-    `gee.mask_clouds(img, id, method='auto'|'qa'|'cloudscore', threshold=None)` ('qa' = banda de calidad de la
-    coleccion, 'cloudscore' = Cloud Score+ en Sentinel-2; si la coleccion no tiene mascara, `warnings` lo avisa),
-    `gee.to_reflectance(img, id)`, `gee.add_roles(img, id)` y `gee.card(id)`. Usalos en vez de escribir a mano
-    mascaras, escalas o nombres de banda. JS: `Map`, `print`, `Export.*` y `ui` son adaptados (Map/ui no hacen
-    nada). Es la forma de hacer cualquier analisis (compuestos, indices, series de tiempo, umbrales, SAR, clases,
+    UN SCRIPT POR ANALISIS: mete la exploracion (n de escenas) al INICIO del mismo script; para contar escenas SIN
+    codigo usa gee_search. El area del AOI viene en la respuesta (`aoi_area_km2`). Variables ya definidas: `ee`,
+    `AOI` (ee.Geometry de `region`/`bbox`, o null) y `PARAMS`. Mascara de nubes, busqueda de escenas y mosaico se
+    importan con require de las tools del repositorio AtlasGeo-AI (find_tool_for_task da sus rutas): no los
+    reescribas a mano. `Map`, `print`, `Export.*` y `ui` son adaptados (Map/ui no hacen nada). Es la forma de hacer cualquier analisis (compuestos, indices, series de tiempo, umbrales, SAR, clases,
     vectorizado): AtlasGeo no trae formulas ni analisis predefinidos, se escriben en el script. EXPORTAR: deja el resultado en EXPORT y llena
     `export_destination` (auto | local | drive | gcs | asset) con `export_format` (imagen: tif, cog, tif_zip, npy,
     tfrecord; tabla: geojson, csv, kml, kmz, shp, gpkg, tfrecord), `export_scale` (m; vacio = PARAMS.scale; obligatorio en imagenes),
     `export_crs` ('workspace' = su EPSG), `export_name` (con un diccionario sale un archivo por entrada,
     `<export_name>_<clave>`, y la respuesta trae export.files.<clave>) y, segun el destino, `export_drive_folder`,
-    `export_bucket` o `export_asset_id`: se exporta al terminar, en Python y en JavaScript (tambien local), sin
+    `export_bucket` o `export_asset_id`: se exporta al terminar (tambien local), sin
     calcular dos veces; un archivo existente solo se reemplaza con overwrite=true y confirmacion del usuario.
     gee_preview(script_id) pinta ese mismo EXPORT. SOLO RESULTADOS: GEE no tiene capas temporales locales, asi que
     TODO el proceso (indices, umbral, mascara, reduceToVectors, areas) va dentro de GEE y exportas UNICAMENTE el

@@ -42,10 +42,9 @@ def _run_code_impl(
 ) -> dict[str, Any]:
     """Ejecuta codigo GEE sin guardarlo en local. `script_id` ejecuta un script del repositorio
     del Code Editor (sin reenviar el codigo); con `code` y edit=true, si corre bien, se sube corregido a esa ruta del
-    repositorio. `capture`: variables que se devuelven como objetos en `res['captured']` (Python: cualquiera;
-    JavaScript: solo EXPORT), sin serializar. `export`: si trae `destination`, al terminar se exporta lo que el script
+    repositorio. `capture`: `EXPORT` como objeto en `res['captured']`, sin serializar. `export`: si trae `destination`, al terminar se exporta lo que el script
     dejo en EXPORT (engine/exporter.py), sin calcular dos veces. Codigo nuevo: queda en un temporal mientras corre y, si
-    es JavaScript y corre bien, se sube en segundo plano a `script_name` (<repo>/<carpeta>/<nombre>; sin el no se sube).
+    corre bien, se sube en segundo plano a `script_name` (<repo>/<carpeta>/<nombre>; sin el no se sube).
     `record`: es una corrida de gee_run_code (no una vista previa ni una exportacion): si el script estaba guardado,
     deja su linaje y, si falla, su error en el cerebro."""
     if params is not None and not isinstance(params, dict):
@@ -69,18 +68,10 @@ def _run_code_impl(
         code, lang, stored = saved["code"], saved["lang"], True
     if not str(code or "").strip():
         return {"error": "code vacio."}
-    lang = (lang or "").strip().lower() or gee_recipes.script_lang()
-    lang = {"python": "py", "javascript": "js", "both": "py", "ambos": "py"}.get(lang, lang)
-    if lang not in ("py", "js"):
-        return {"error": "lang debe ser py o js."}
-    pref = gee_recipes.script_lang()
-    # El LLM escribe en el lenguaje que eligio el usuario (no se traduce); el codigo guardado no lo escribe el LLM y
-    # un script del Code Editor que se corrige sigue siendo JavaScript.
-    if pref in ("py", "js") and lang != pref and not (stored or edit_target):
-        names = {"py": "Python", "js": "JavaScript"}
-        return {"error": f"El usuario eligio {names[pref]} en la WebUI (Google Earth Engine > Codigo) y es obligatorio "
-                         f"respetarlo: escribe el codigo en {names[pref]} (lang='{pref}' o sin lang). No lo cambies a {names[lang]}.",
-                "required_lang": pref}
+    lang = (lang or "").strip().lower() or gee_recipes.SCRIPT_LANG
+    if lang not in ("js", "javascript"):
+        return {"error": ONLY_JS}
+    lang = gee_recipes.SCRIPT_LANG
 
     r = None
     if (region and str(region).strip()) or bbox:
@@ -107,72 +98,30 @@ def _run_code_impl(
     started = time.monotonic()
     running = None if stored else gee_running.start(code, lang, name)
     try:
-        if lang == "js":
-            try:
-                token = ee_session._access_token(ee)
-            except Exception as exc:  # noqa: BLE001
-                return {"error": f"No se pudo obtener el token de Google: {gee_auth._explain(str(exc))}"}
-            modules, err = gee_lib.resolve(code, lambda repo, rel: gee_scripts_repo.read_file(ee, repo, rel))
-            if err:
-                return {"error": err}
-            res = gee_runner.run_js(
-                code,
-                access_token=token,
-                project=str(gee_auth.status().get("project") or ""),
-                timeout=timeout,
-                aoi_geojson=(r or {}).get("geometry"),
-                output_dir=str(out_dir),
-                params=params or {},
-                modules=modules,
-                capture_export=wants_export or wants_capture,
-            )
-            result_obj = _from_js_export(ee, res.pop("export_object", None))
-            export_vis = res.pop("export_vis", None)
-            if wants_capture and not res.get("error"):
-                res["captured"] = {EXPORT_VARIABLE: result_obj}
-                if export_vis:
-                    res["export_vis"] = export_vis       # la vista previa se pinta como el Map.addLayer del script
-        else:
-            exports: list[dict[str, Any]] = []
-
-            def atlas_export(obj: Any, name: str, destination: str = "auto", format: str = "", scale: Any = None,
-                             crs: str = "", region: Any = None, drive_folder: str = "", bucket: str = "",
-                             asset_id: str = "", overwrite: bool = False) -> dict[str, Any]:
-                out = exporter.export(ctx, obj, name, destination, format, scale, crs, region, drive_folder, bucket,
-                                      asset_id, overwrite)
-                exports.append(out)
-                return out
-
-            def download_image(image: Any, filename: str, scale: float = 30.0, region: Any = None,
-                               crs: str = "") -> dict[str, Any]:
-                """Compatibilidad con scripts guardados: GeoTIFF al workspace (equivale a gee.export local tif)."""
-                return atlas_export(image, filename, "local", "tif", scale, crs, region, overwrite=True)
-
-            def download_table(fc: Any, filename: str, fmt: str = "GeoJSON") -> dict[str, Any]:
-                """Compatibilidad con scripts guardados: vector al workspace (equivale a gee.export local)."""
-                return atlas_export(fc, filename, "local", fmt, overwrite=True)
-
-            ns: dict[str, Any] = {
-                "AOI": aoi,
-                "OUTPUT_DIR": str(out_dir),
-                "WORKSPACE": ws_name,
-                "PARAMS": dict(params or {}),
-                "download_image": download_image,
-                "download_table": download_table,
-                "gee": dataset.helpers(ee, aoi, export=atlas_export),
-            }
-            wanted = tuple(dict.fromkeys(capture + ((EXPORT_VARIABLE,) if wants_export else ())))
-            res = gee_runner.run_python(ee, code, timeout=timeout, namespace=ns, capture=wanted)
-            captured = res.get("captured") or {}
-            result_obj = captured.get(EXPORT_VARIABLE)
-            if EXPORT_VARIABLE not in capture:
-                captured.pop(EXPORT_VARIABLE, None)
-                if not captured:
-                    res.pop("captured", None)
-            if ns["gee"].warnings:
-                res["warnings"] = list(ns["gee"].warnings)
-            if exports:
-                res["exports"] = exports
+        try:
+            token = ee_session._access_token(ee)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"No se pudo obtener el token de Google: {gee_auth._explain(str(exc))}"}
+        modules, err = gee_lib.resolve(code, lambda repo, rel: gee_scripts_repo.read_file(ee, repo, rel))
+        if err:
+            return {"error": err}
+        res = gee_runner.run_js(
+            code,
+            access_token=token,
+            project=str(gee_auth.status().get("project") or ""),
+            timeout=timeout,
+            aoi_geojson=(r or {}).get("geometry"),
+            output_dir=str(out_dir),
+            params=params or {},
+            modules=modules,
+            capture_export=wants_export or wants_capture,
+        )
+        result_obj = _from_js_export(ee, res.pop("export_object", None))
+        export_vis = res.pop("export_vis", None)
+        if wants_capture and not res.get("error"):
+            res["captured"] = {EXPORT_VARIABLE: result_obj}
+            if export_vis:
+                res["export_vis"] = export_vis       # la vista previa se pinta como el Map.addLayer del script
         if wants_export and not res.get("error"):
             _export_result(ctx, res, result_obj, export, sid)
     finally:
@@ -189,10 +138,7 @@ def _run_code_impl(
         res["pushed"] = ({"status": "skipped", "reason": f"No se subio al Code Editor: {problem}."} if problem else
                          gee_running.upload(ee, edit_target, gee_running.portable(code, params), overwrite=True))
     elif not stored and not res.get("error"):
-        if lang == "js":
-            res["saved_script"] = gee_running.push_in_background(ee, script_name, code, params)
-        else:
-            res["note_script"] = PY_NOT_SAVED
+        res["saved_script"] = gee_running.push_in_background(ee, script_name, code, params)
     res["output_dir"] = str(out_dir)
     produced = sorted(p.name for p in out_dir.iterdir() if p.is_file())[:50]
     res["files_in_output_dir"] = produced
@@ -218,7 +164,8 @@ def _run_code_impl(
 EXPORT_VARIABLE = "EXPORT"
 SCALE_PARAM = "scale"                    # PARAMS.scale: resolucion de los productos (m)
 DEFAULT_EXPORT_NAME = "resultado_gee"
-PY_NOT_SAVED = "Este codigo no se guardo: el Code Editor solo admite JavaScript."
+ONLY_JS = ("Earth Engine en AtlasGeo se escribe solo en JavaScript (como en el Code Editor): reescribe el codigo en "
+           "JavaScript y llama sin lang (o lang='js').")
 EVAL_ERRORS_NOT_SAVED = ("No se subio al Code Editor: Google no pudo evaluar parte del script (eval_errors). "
                          "Corrigelo y vuelve a correrlo.")
 PACKED_DICT = "dict"

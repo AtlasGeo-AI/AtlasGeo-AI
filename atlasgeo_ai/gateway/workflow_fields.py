@@ -59,7 +59,7 @@ ARC_CLASSIFICATION = {"enum": ["natural_breaks", "quantile", "equal_interval", "
 # Opciones cerradas que el esquema de la tool solo declara como texto. Cada lista repite la validacion o la
 # documentacion de su servidor (servidor entre parentesis); un test comprueba que cada valor siga apareciendo ahi.
 FIELD_CHOICES: dict[str, dict[str, dict[str, Any]]] = {
-    "gee_run_code": {"lang": {"enum": ["py", "js"], "labels": {"py": "Python", "js": "JavaScript"}}},     # (gee)
+    "gee_run_code": {"lang": {"enum": ["js"], "labels": {"js": "JavaScript"}}},     # (gee) solo JavaScript
     "classify_ground": {"engine": {"enum": ["auto", "pdal", "laspy"]},                                     # (lidar)
                         "pdal_method": {"enum": ["smrf", "pmf", "csf"]}},
     "generate_dem": {"surface": {"enum": ["dtm", "dsm"], "labels": {"dtm": "Terreno (DTM)", "dsm": "Superficie (DSM)"}}},

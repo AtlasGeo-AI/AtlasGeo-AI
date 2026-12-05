@@ -80,19 +80,6 @@ def test_mask_clouds_elige_metodo_y_valida():
     assert dataset.mask_clouds(ee, plain, _card(sf.NAIP_ID)) is plain           # sin mascara: tal cual
 
 
-def test_helpers_avisan_cuando_no_hay_mascara():
-    ee = MagicMock()
-    gee = dataset.helpers(ee, "AOI")
-    gee.collection(sf.NAIP_ID, "2020-01-01", "2021-01-01")
-    gee.mask_clouds(MagicMock(), sf.NAIP_ID)
-    assert len(gee.warnings) == 1 and "SIN enmascarar" in gee.warnings[0]
-    gee.collection(sf.S1_ID, "2020-01-01", "2021-01-01")                    # radar: las nubes no aplican
-    gee.collection(sf.L9_ID, "2020-01-01", "2021-01-01")
-    assert len(gee.warnings) == 1
-    with pytest.raises(ValueError, match="no esta disponible"):
-        gee.collection(sf.L9_ID, "2020-01-01", "2021-01-01", cloud_method="cloudscore")
-
-
 def test_propiedad_de_nubes_y_resolucion():
     assert _card(sf.S2_ID)["cloud_property"] == "CLOUDY_PIXEL_PERCENTAGE"
     assert _card(sf.L9_ID)["cloud_property"] == "CLOUD_COVER"          # no CLOUD_COVER_LAND
@@ -163,23 +150,6 @@ def test_mascara_por_bits_usa_desplazamiento_y_valor():
     assert [c.args[0] for c in qa.rightShift.call_args_list] == [1, 2, 3, 4]
 
 
-def test_helpers_python_y_fichas_para_js():
-    ee = MagicMock()
-    ee.data.getAsset.side_effect = RuntimeError("Asset not found")
-    gee = dataset.helpers(ee, "AOI")
-    assert gee.card(sf.S2_ID)["roles"]["nir"] == "B8"
-    with pytest.raises(ValueError, match="gee_catalog"):
-        gee.card("NO/EXISTE")
-    gee.collection(sf.S2_ID, "2024-01-01", "2024-02-01", max_cloud=20)
-    ee.ImageCollection.return_value.filterBounds.assert_called_once_with("AOI")
-
-
 def test_runner_js_importa_modulos_y_no_expone_gee():
     assert "'PARAMS', 'require', body" in gee_runner._JS_RUNNER and "GEE_MODULES_JSON" in gee_runner._JS_RUNNER
     assert "GEE_CARDS_JSON" not in gee_runner._JS_RUNNER
-
-
-def test_nombre_desconocido_en_gee_orienta_hacia_ee():
-    gee = dataset.helpers(MagicMock(), None)
-    with pytest.raises(AttributeError, match="usa ee.Image"):
-        gee.Image("x")

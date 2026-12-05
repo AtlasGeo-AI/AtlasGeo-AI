@@ -2,7 +2,7 @@
 # SCRIPT_ID: views_webui_gee
 # DESCRIPTION: Vista GEE de la WebUI: conectar con Google Earth Engine (la primera vez abre la
 #   pagina de inicio de sesion de Google), elegir el area de interes dibujandola en un mapa o
-#   eligiendo un archivo del workspace, asset propio y codigo JS/Python
+#   eligiendo un archivo del workspace, asset propio y codigo JavaScript
 #   editable (se guarda; no se ejecuta en AtlasGeo). El calculo lo pide el LLM por texto. Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
@@ -60,9 +60,9 @@ CONNECTION_CARD = """
       <button class="btn" id="gee-save-project">Guardar y verificar</button>
     </div>
   </div>
-  <h4>Código JavaScript (opcional)</h4>
-  <p class="sub">Para ejecutar JS del Code Editor hace falta Node.js y el paquete npm <code>@google/earthengine</code>
-     (se descarga de internet, una sola vez). Python no lo necesita.</p>
+  <h4>Cliente JavaScript</h4>
+  <p class="sub">El código de Earth Engine se escribe en JavaScript, como en el Code Editor. Para ejecutarlo hace falta
+     Node.js y el paquete npm <code>@google/earthengine</code> (se descarga de internet, una sola vez).</p>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button class="btn" id="gee-install-js">Instalar cliente JS</button>
     <span id="gee-js-status" class="sub">Consultando…</span>
@@ -292,10 +292,6 @@ details.fold.gee-repo[open]>summary{margin-bottom:0}
 <div class="card gee-c3" style="margin-top:0">
   <div class="gee-edhead">
     <h3>Editor</h3>
-    <div class="gee-tabs" style="flex:0 0 auto">
-      <button class="btn sm" data-gee-tab="js">JavaScript</button>
-      <button class="btn sm" data-gee-tab="py">Python</button>
-    </div>
     <input id="gee-script-name" placeholder="repo/carpeta/nombre">
   </div>
   <div class="gee-actions">

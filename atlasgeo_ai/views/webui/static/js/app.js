@@ -1128,7 +1128,7 @@ let _geePreviewTimer = null;                          // sondeo de las vistas pr
 let _geeAoi = null;                                   // selector de area (static/js/aoi_picker.js)
 // Estado del editor GEE: vive fuera de la vista para que al ir a Inicio y volver no se recargue ni se pierda nada.
 let _geeRunningTimer = null;
-const _geeEd = { tab: 'js', buf: { js: '', py: '' }, name: '', dirty: false, started: false, lastRun: '' };
+const _geeEd = { code: '', name: '', dirty: false, started: false, lastRun: '' };   // editor de Earth Engine (JavaScript)
 let _geeExportsTimer = null;
 function loadWorkflowEditor() {                       // modulo autonomo; carga Drawflow al abrir el Editor
   if (window.AtlasWfe) return Promise.resolve();
@@ -1799,8 +1799,6 @@ async function initGee() {
     try { d = await r.json(); } catch (e) { /* noop */ }
     return { ok: r.ok, status: r.status, d };
   };
-  let codeTab = _geeEd.tab;
-  const codeBuf = _geeEd.buf;                         // lo que hay en el editor por lenguaje (persiste entre vistas)
   let changingProject = false;
 
   /* ---------------- conexión (solo en la vista Configuración) ---------------- */
@@ -1963,6 +1961,7 @@ async function initGee() {
   try {
     await loadAoiPicker();
     _geeAoi = await AtlasAoi.create(q('#gee-map'), {
+      onAssetArea: (geometry, label) => useArea(geometry, label),   // poligono de un asset -> area activa
       onChange: geom => {
         clearTimeout(drawTimer);
         drawTimer = setTimeout(async () => {
@@ -2094,41 +2093,26 @@ async function initGee() {
   let codeView = null;                                // colores y numeros de linea (static/js/code_editor.js)
   let dirty = _geeEd.dirty;                           // el usuario tocó el editor: no lo pisamos con código nuevo del LLM
   const setDirty = v => { dirty = v; _geeEd.dirty = v; };
-  const syncBuf = () => { codeBuf[codeTab] = editor.value; _geeEd.tab = codeTab; _geeEd.name = q('#gee-script-name').value; };
+  const syncBuf = () => { _geeEd.code = editor.value; _geeEd.name = q('#gee-script-name').value; };
   q('#gee-script-name').value = _geeEd.name;
-  const paintCode = () => {
-    _geeEd.tab = codeTab;
-    if (codeView) codeView.setLang(codeTab);
-    editor.value = codeBuf[codeTab] || '';
-    root.querySelectorAll('[data-gee-tab]').forEach(b => {
-      b.style.outline = b.dataset.geeTab === codeTab ? '2px solid var(--accent,#58a6ff)' : 'none';
-    });
-  };
+  const paintCode = () => { editor.value = _geeEd.code || ''; };
   const openScript = s => {
-    syncBuf();
-    codeTab = s.lang === 'py' ? 'py' : 'js';
-    codeBuf[codeTab] = s.code;
+    _geeEd.code = s.code;
     q('#gee-script-name').value = s.name;
     _geeEd.name = s.name; setDirty(false); paintCode();
   };
   try {
     await loadModule('/static/js/code_editor.js', 'AtlasCode');
-    codeView = AtlasCode.attach(editor, { lang: codeTab, onSave: () => saveScript() });
+    codeView = AtlasCode.attach(editor, { lang: 'js', onSave: () => saveScript() });
   } catch (e) { /* sin colores: el textarea sigue funcionando */ }
   editor.addEventListener('input', () => { syncBuf(); setDirty(true); });
   q('#gee-script-name').addEventListener('input', syncBuf);
-  root.querySelectorAll('[data-gee-tab]').forEach(b => b.addEventListener('click', async () => {
-    syncBuf(); codeTab = b.dataset.geeTab; paintCode();
-    // el botón de arriba también define en qué lenguaje guarda el LLM el código que genera
-    const { ok, d } = await post('/api/gee/prefs', { script_lang: codeTab });
-    if (!ok) toast(d.error || 'No se pudo guardar el lenguaje', true);
-  }));
   q('#gee-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(editor.value); toast('Código copiado'); }
     catch (e) { toast('No se pudo copiar: selecciónalo manualmente', true); }
   });
   q('#gee-script-clear').addEventListener('click', () => {
-    codeBuf.js = ''; codeBuf.py = ''; q('#gee-script-name').value = ''; setDirty(false);
+    _geeEd.code = ''; q('#gee-script-name').value = ''; setDirty(false);
     paintCode(); syncBuf();
   });
   // código que el LLM ejecuta o ejecutó por última vez (temporal): se muestra si el editor no tiene cambios tuyos
@@ -2147,11 +2131,6 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
     if (!q('#gee-code-pre')) { clearInterval(_geeRunningTimer); return; }
     showRunning();
   }, 3000);
-  if (!_geeEd.started) {                               // primera vez: la pestaña refleja el lenguaje que ya tiene el LLM
-    api('/api/gee/prefs').then(d => {
-      if (d.script_lang === 'py' || d.script_lang === 'js') { codeTab = d.script_lang; paintCode(); }
-    }).catch(() => {});
-  }
 
   /* ---------------- assets del usuario en Earth Engine (solo lectura) ---------------- */
   const ICON = { TABLE: '▱', IMAGE: '▦', IMAGE_COLLECTION: '▤', FOLDER: '▸' };
@@ -2175,7 +2154,7 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
     q('#gee-asset-layer-info').textContent = 'Cargando ' + id.split('/').pop() + '…';
     try {
       const d = await api('/api/gee/assets/preview?id=' + encodeURIComponent(id));
-      _geeAoi.showAsset(d);
+      _geeAoi.showAsset(d, id.split('/').pop());
       shownAsset = id;
       q('#gee-asset-layer-info').textContent = d.kind === 'vector'
         ? `${id.split('/').pop()}: ${d.shown} de ${d.count} geometrías` + (d.truncated ? ' (se dibujan las primeras)' : '')
@@ -2564,7 +2543,7 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = RUN_BUSY[mode];
     showXTab('console'); runOut.textContent = 'Corriendo en Google…';
-    const { ok, d } = await post('/api/gee/run', { workspace: wsNow(), code: editor.value, lang: codeTab, mode,
+    const { ok, d } = await post('/api/gee/run', { workspace: wsNow(), code: editor.value, lang: 'js', mode,
                                                    name: q('#gee-script-name').value.trim() });
     btn.disabled = false; btn.textContent = label;
     const lines = [d.stdout || ''];
@@ -2588,7 +2567,6 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
     syncBuf();
     const name = q('#gee-script-name').value.trim(), btn = q('#gee-script-save');
     if (btn.disabled) return;
-    if (codeTab !== 'js') { toast('Al Code Editor solo se guardan scripts JavaScript', true); return; }
     if (!name.includes('/') || !editor.value.trim()) { toast('Indica dónde guardarlo (repo/carpeta/nombre) y el código', true); return; }
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = 'Guardando…';

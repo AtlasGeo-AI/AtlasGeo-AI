@@ -72,7 +72,7 @@ Abre tu cliente LLM y pídele una tarea: verá las herramientas de AtlasGeo. `at
 | | Necesario | Opcional |
 |---|---|---|
 | **Sistema** | Windows 10/11 (completo) | Linux en progreso · macOS planeado |
-| **Base** | Python 3.12+ y [uv](https://docs.astral.sh/uv/) | Git, Node.js (scripts JS de Earth Engine) |
+| **Base** | Python 3.12+ y [uv](https://docs.astral.sh/uv/) | Git, [Node.js](https://nodejs.org) (para Earth Engine) |
 | **Software** | — | QGIS 4.0+, ArcGIS Pro 3.3+ (solo Windows), ENVI 5.6+, Metashape Pro 2.2+, PDAL, PostgreSQL/PostGIS, RustGIS 0.3+
 
 | Cliente LLM | Estado |
@@ -374,7 +374,8 @@ Todo el cálculo corre en Google; a tu equipo solo llega el **resultado final**.
 | **Guardar** | Guarda en tu repositorio del Code Editor (`repo/carpeta/nombre`) |
 
 **Conectar:** *Datos → Earth Engine → Conexión → Conectar con Google* (o `atlasgeo gee login`), luego tu proyecto de
-Google Cloud (`atlasgeo gee project <id>` y `atlasgeo gee verify`). Para JavaScript: Node.js y `atlasgeo gee install-js`.
+Google Cloud (`atlasgeo gee project <id>` y `atlasgeo gee verify`). El código de Earth Engine se escribe en **JavaScript**
+(como en el Code Editor): necesita [Node.js](https://nodejs.org) y `atlasgeo gee install-js` (o el botón *Instalar cliente JS*).
 Repositorios del Code Editor y tools de JS: [COMANDOS.md](COMANDOS.md#google-earth-engine-gee).
 
 ### Google Colab

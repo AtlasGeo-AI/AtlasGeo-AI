@@ -4,7 +4,6 @@ gee_run_code. Los indices y analisis no estan aqui: se escriben en el script."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 from atlasgeo_ai.tools import gee_catalog
@@ -184,69 +183,3 @@ def with_aoi_cloud(ee: Any, card: dict[str, Any], col: Any, geom: Any, max_cloud
     if max_cloud is not None:
         out = out.filter(ee.Filter.lt("aoi_cloud", max_cloud))
     return out
-
-
-HELPER_NAMES = ("card", "collection", "mask_clouds", "add_roles", "to_reflectance", "export", "warnings")
-
-
-class GeeHelpers(SimpleNamespace):
-    """Objeto `gee` de gee_run_code. Un nombre que no existe (p. ej. gee.Image, confusion con `ee`) explica cual usar."""
-
-    def __getattr__(self, name: str) -> Any:
-        raise AttributeError(
-            f"gee.{name} no existe: `gee` solo tiene {', '.join(HELPER_NAMES)}. Para la API de Earth Engine usa "
-            f"ee.{name}."
-        )
-
-
-def helpers(ee: Any, aoi: Any, export: Any = None) -> GeeHelpers:
-    """Objeto `gee` de gee_run_code (Python): las mismas operaciones que usan las tools, para cualquier id.
-    `export` es la exportacion de la sesion (engine/exporter.py con el workspace y el AOI ya resueltos)."""
-    cards: dict[str, dict[str, Any]] = {}
-    warnings: list[str] = []
-
-    def warn_unmasked(c: dict[str, Any], method: str) -> None:
-        if c.get("optical") and cloud_method(c, method)[0] is None and no_mask_warning(c) not in warnings:
-            warnings.append(no_mask_warning(c))
-
-    def masked(img: Any, collection_id: str, method: str = "auto", threshold: float | None = None) -> Any:
-        c = card(collection_id)
-        warn_unmasked(c, method)
-        return mask_clouds(ee, img, c, method, threshold)
-
-    def card(collection_id: str) -> dict[str, Any]:
-        if collection_id not in cards:
-            found, err = resolve_card(ee, collection_id)
-            if err:
-                raise ValueError(err)
-            cards[collection_id] = found
-        return cards[collection_id]
-
-    def load(
-        collection_id: str,
-        date_start: str = "",
-        date_end: str = "",
-        region: Any = None,
-        max_cloud: float | None = None,
-        mask_clouds: bool = True,
-        scene_ids: list[str] | None = None,
-        cloud_method: str = "auto",
-        clear_threshold: float | None = None,
-    ) -> Any:
-        c = card(collection_id)
-        if mask_clouds:
-            warn_unmasked(c, cloud_method)
-            cloud_method_ok(c, cloud_method)
-        col = collection(ee, c, region if region is not None else aoi, date_start, date_end, max_cloud,
-                         scene_ids=scene_ids)
-        return col.map(lambda im: prepare(ee, ee.Image(im), c, mask_clouds, cloud_method, clear_threshold))
-
-    return GeeHelpers(
-        card=card,
-        collection=load,
-        warnings=warnings,
-        mask_clouds=masked,
-        add_roles=lambda img, collection_id: add_roles(ee, img, card(collection_id)),
-        to_reflectance=lambda img, collection_id: to_reflectance(ee, img, card(collection_id)),
-        export=export,
-    )

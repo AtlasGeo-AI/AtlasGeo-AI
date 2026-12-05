@@ -29,7 +29,7 @@ def test_campos_de_gee_run_code_para_un_usuario():
                                                       timeout={"type": "number"}), "required": ["code", "edit"]})
     p = sch["properties"]
     assert (p["code"]["ui"], p["code"]["link"]) == ("code", "none")
-    assert p["lang"]["enum"] == ["py", "js"] and p["lang"]["labels"]["js"] == "JavaScript" and p["lang"]["link"] == "inputs"
+    assert p["lang"]["enum"] == ["js"] and p["lang"]["labels"]["js"] == "JavaScript" and p["lang"]["link"] == "inputs"
     assert {k for k, v in p.items() if v.get("ui") == "hidden"} == {"edit", "save", "workspace"}
     assert p["timeout"]["ui"] == "advanced" and p["region"]["link"] == "all"
     assert "edit" not in sch["required"] and "code" in sch["required"]

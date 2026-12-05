@@ -554,24 +554,6 @@ async def api_gee_asset(payload: dict[str, Any]) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-# -------------------------------------- codigo GEE (lenguaje del LLM) --------------------------------------
-
-@router.get("/api/gee/prefs")
-async def api_gee_prefs() -> JSONResponse:
-    from atlasgeo_ai.tools import gee_recipes
-
-    return JSONResponse({"script_lang": gee_recipes.script_lang()})
-
-
-@router.post("/api/gee/prefs")
-async def api_gee_prefs_set(payload: dict[str, Any]) -> JSONResponse:
-    """Lenguaje en el que el LLM escribe el codigo GEE: py | js | both."""
-    from atlasgeo_ai.tools import gee_recipes
-
-    try:
-        return JSONResponse({"status": "ok", "script_lang": gee_recipes.set_script_lang(str(payload.get("script_lang") or ""))})
-    except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 

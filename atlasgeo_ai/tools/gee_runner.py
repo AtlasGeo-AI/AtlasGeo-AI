@@ -1,43 +1,26 @@
 # ==============================================================================
 # SCRIPT_ID: gee_runner
-# DESCRIPTION: Ejecuta codigo de Earth Engine escrito por el LLM (Python con `earthengine-api` o
-#   JavaScript del Code Editor via Node + @google/earthengine). El calculo ocurre en los servidores
-#   de Google: aqui solo se arma el grafo y se piden resultados. Python corre en el proceso del
-#   servidor GEE (ee ya inicializado) con inspeccion AST, imports de lista blanca y timeout.
-#   JS corre en un subproceso Node con un adaptador de Map/print/Export/ui, require de modulos del
-#   repositorio del Code Editor (atlasgeo/lib) y un token de acceso.
-# INPUTS: {"code": "str", "lang": "py|js", "aoi_geojson": "dict|None", "output_dir": "str"}
-# OUTPUTS: {"dict": "stdout, valor de `result`, task_ids, archivos escritos o error"}
-# DEPENDENCIES: [earthengine-api, node (solo JS), @google/earthengine (solo JS)]
+# DESCRIPTION: Ejecuta el codigo de Earth Engine escrito por el LLM: JavaScript del Code Editor en un subproceso
+#   Node + @google/earthengine, con un adaptador de Map/print/Export/ui, require de modulos del repositorio del
+#   Code Editor y un token de acceso. El calculo ocurre en los servidores de Google.
+# INPUTS: {"code": "str JavaScript", "aoi_geojson": "dict|None", "output_dir": "str"}
+# OUTPUTS: {"dict": "stdout, task_ids, archivos escritos, EXPORT serializado o error"}
+# DEPENDENCIES: [node, @google/earthengine]
 # EPSG_TARGET: EPSG:4326
 # ==============================================================================
-"""Ejecutor de codigo GEE del LLM (Python y JavaScript)."""
+"""Ejecutor del codigo GEE del LLM: JavaScript del Code Editor con Node."""
 
 from __future__ import annotations
 
-import builtins
 import json
 import os
 import subprocess
-import threading
 from pathlib import Path
-from typing import Any, Callable
-
-from atlasgeo_ai.executor import ast_inspector
+from typing import Any
 
 DEFAULT_TIMEOUT_S = 600.0
 MAX_TIMEOUT_S = 1800.0
 MAX_OUTPUT_CHARS = 20000
-
-# Imports permitidos al codigo Python del LLM (todo lo demas se rechaza en tiempo de ejecucion).
-ALLOWED_IMPORTS = frozenset(
-    {
-        "ee", "math", "json", "re", "time", "datetime", "collections", "itertools", "functools",
-        "statistics", "typing", "numpy", "pandas", "calendar", "string", "decimal", "fractions",
-    }
-)
-
-_RUN_LOCK = threading.Lock()  # el parche de Task.start y el stdout capturado son por-ejecucion
 
 
 def clamp_timeout(value: Any) -> float:
@@ -59,13 +42,13 @@ def node_ready() -> tuple[bool, str]:
     import shutil
 
     if not shutil.which("node"):
-        return False, "Falta Node.js (https://nodejs.org). Sin Node, el codigo JS no se puede ejecutar: usa lang='py'."
+        return False, "Falta Node.js (https://nodejs.org): el codigo de Earth Engine (JavaScript) lo necesita."
     pkg = node_dir() / "node_modules" / "@google" / "earthengine"
     if not pkg.exists():
         d = node_dir()
         return False, (
             f"Falta el cliente JS oficial de Earth Engine. Instalalo una vez: "
-            f'`npm install --prefix "{d}" @google/earthengine` (o usa lang=\'py\').'
+            f'`npm install --prefix "{d}" @google/earthengine` (o `atlasgeo gee install-js`).'
         )
     return True, ""
 
@@ -89,7 +72,7 @@ def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
         return {"ok": True, "message": "El cliente JS de Earth Engine ya esta instalado."}
     npm = shutil.which("npm")
     if not st["node"] or not npm:
-        return {"error": "Falta Node.js/npm (https://nodejs.org). Instalalo y repite; mientras tanto usa lang='py'."}
+        return {"error": "Falta Node.js/npm (https://nodejs.org). Instalalo y repite."}
     d = node_dir()
     d.mkdir(parents=True, exist_ok=True)
     try:
@@ -105,112 +88,6 @@ def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
         return {"error": ("npm fallo: " + (proc.stderr or proc.stdout or "sin mensaje"))[-600:]}
     return {"ok": True, "message": "Cliente JS de Earth Engine instalado."}
 
-
-def check_python(code: str) -> list[str]:
-    """Hallazgos de seguridad del AST (barrera de mejor esfuerzo, igual que el sandbox)."""
-    return [v.message for v in ast_inspector.inspect(code)]
-
-
-def _limited_import() -> Callable[..., Any]:
-    real = builtins.__import__
-
-    def guarded(name: str, globals_: Any = None, locals_: Any = None, fromlist: Any = (), level: int = 0) -> Any:
-        root = name.split(".")[0]
-        if level == 0 and root not in ALLOWED_IMPORTS:
-            raise ImportError(
-                f"import '{root}' no permitido en gee_run_code. Permitidos: {', '.join(sorted(ALLOWED_IMPORTS))}."
-            )
-        return real(name, globals_, locals_, fromlist, level)
-
-    return guarded
-
-
-def run_python(
-    ee: Any,
-    code: str,
-    *,
-    timeout: float,
-    namespace: dict[str, Any] | None = None,
-    capture: tuple[str, ...] = (),
-) -> dict[str, Any]:
-    """Ejecuta `code` con `ee` listo. `namespace` aporta AOI, OUTPUT_DIR y helpers. El script puede
-    dejar un valor en la variable `result` (se serializa). Devuelve stdout, result, task_ids o error.
-    `capture`: variables que se devuelven tal cual (objetos de Earth Engine) en `captured`."""
-    problems = check_python(code)
-    if problems:
-        return {"error": "El inspector AST bloqueo el codigo: " + "; ".join(problems)}
-
-    out: list[str] = []
-
-    def _print(*args: Any, **kw: Any) -> None:
-        sep = kw.get("sep", " ")
-        out.append(sep.join(str(a) for a in args))
-
-    safe_builtins = {k: getattr(builtins, k) for k in dir(builtins) if k not in {"open", "input", "breakpoint", "exec", "eval", "compile", "exit", "quit", "help", "__loader__"}}
-    safe_builtins["print"] = _print
-    safe_builtins["__import__"] = _limited_import()
-    ns: dict[str, Any] = {"__builtins__": safe_builtins, "__name__": "gee_run_code", "ee": ee, "print": _print}
-    ns.update(namespace or {})
-
-    task_ids: list[str] = []
-    box: dict[str, Any] = {}
-
-    def target() -> None:
-        try:
-            exec(compile(code, "<gee_run_code>", "exec"), ns)  # noqa: S102 - codigo ya inspeccionado por AST
-            box["done"] = True
-        except BaseException as exc:  # noqa: BLE001
-            import traceback
-
-            box["error"] = f"{type(exc).__name__}: {exc}"
-            box["traceback"] = traceback.format_exc()[-2500:]
-
-    with _RUN_LOCK:
-        Task = getattr(getattr(ee, "batch", None), "Task", None)
-        orig_start = getattr(Task, "start", None)
-
-        def _start(self: Any, *a: Any, **kw: Any) -> Any:
-            res = orig_start(self, *a, **kw)  # type: ignore[misc]
-            tid = getattr(self, "id", None)
-            if tid:
-                task_ids.append(str(tid))
-            return res
-
-        if Task is not None and orig_start is not None:
-            Task.start = _start
-        try:
-            th = threading.Thread(target=target, name="gee_run_code", daemon=True)
-            th.start()
-            th.join(timeout)
-        finally:
-            if Task is not None and orig_start is not None:
-                Task.start = orig_start
-
-    text = "\n".join(out)
-    res: dict[str, Any] = {"stdout": text[-MAX_OUTPUT_CHARS:], "task_ids": task_ids}
-    if th.is_alive():
-        res["error"] = (
-            f"Tiempo agotado ({int(timeout)} s). El calculo en Google puede seguir; "
-            "si exportas, usa Export (tarea asincrona) en vez de getInfo/descarga directa."
-        )
-        res["timeout"] = True
-        return res
-    if "error" in box:
-        res["error"] = box["error"]
-        res["traceback"] = box.get("traceback", "")
-        return res
-    if capture:
-        res["captured"] = {name: ns[name] for name in capture if name in ns}
-    val = ns.get("result")
-    if val is not None:
-        try:
-            res["result"] = json.loads(json.dumps(val, default=str))
-        except Exception:  # noqa: BLE001
-            res["result"] = str(val)
-    return res
-
-
-# ------------------------------------------------------------------------------ JavaScript
 
 _JS_RUNNER = r"""
 'use strict';

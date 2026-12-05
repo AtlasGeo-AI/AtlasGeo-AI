@@ -286,26 +286,8 @@ def export_dict_keys(code: str) -> list[str]:
     return list(dict.fromkeys(keys))
 
 
-SCRIPT_LANGS = ("py", "js", "both")
-
-
-def script_lang() -> str:
-    """Lenguaje en el que el LLM escribe el codigo GEE: 'py' (por defecto), 'js' o 'both'. Lo elige el usuario
-    (WebUI → Código); vive en la seccion gee de atlasgeo_config.json como `script_lang`."""
-    from atlasgeo_ai.tools import gee_auth
-
-    v = str(gee_auth.read_config().get("script_lang") or "py").strip().lower()
-    return v if v in SCRIPT_LANGS else "py"
-
-
-def set_script_lang(lang: str) -> str:
-    from atlasgeo_ai.tools import gee_auth
-
-    v = {"python": "py", "javascript": "js", "ambos": "both"}.get(str(lang).strip().lower(), str(lang).strip().lower())
-    if v not in SCRIPT_LANGS:
-        raise ValueError("lang debe ser py, js o both")
-    gee_auth.update_config(script_lang=v)
-    return v
+# El codigo de Earth Engine se escribe solo en JavaScript, como en el Code Editor.
+SCRIPT_LANG = "js"
 
 
 # ------------------------------------------------------------------------------

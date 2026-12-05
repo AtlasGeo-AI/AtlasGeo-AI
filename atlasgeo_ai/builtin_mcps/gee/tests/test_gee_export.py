@@ -223,36 +223,44 @@ def test_tool_exporta_una_imagen_del_catalogo(tool, monkeypatch):
     assert "gee_run_code" in _call()["error"]               # sin id: lo procesado por un script se exporta alli
 
 
-def _run(code="EXPORT = ee.FeatureCollection([])", lang="py", export=None):
+def _run(code="var EXPORT = ee.FeatureCollection([]);", lang="js", export=None):
     from atlasgeo_ai.builtin_mcps.gee.engine import op_run_code
 
     return op_run_code._run_code_impl(code, lang, [-75.1, -10.1, -74.9, -9.9], "", "", 60, "tws", "", None,
                                       export=export)
 
 
-def test_run_code_exporta_su_resultado_en_la_misma_corrida(tool, monkeypatch):
+def _js_export(monkeypatch, obj):
+    """El runner de JavaScript deja `obj` en EXPORT (sin Node ni red). Devuelve los argumentos con que se llamo."""
+    from atlasgeo_ai.builtin_mcps.gee.engine import ee_session as session
+    from atlasgeo_ai.builtin_mcps.gee.engine import op_run_code
     from atlasgeo_ai.tools import gee_runner
 
     seen = {}
 
-    def run_python(ee, code, timeout, namespace, capture=()):
-        seen["capture"] = capture
-        return {"stdout": "", "captured": {"EXPORT": FeatureCollection()}}
+    def run_js(code, **kw):
+        seen.update(kw)
+        return {"stdout": "", "export_object": None if obj is None else {"kind": "fake"}}
 
-    monkeypatch.setattr(gee_runner, "run_python", run_python)
+    monkeypatch.setattr(session, "_access_token", lambda ee: "tok")
+    monkeypatch.setattr(gee_runner, "run_js", run_js)
+    monkeypatch.setattr(op_run_code, "_from_js_export", lambda ee, packed: obj if packed else None)
+    return seen
+
+
+def test_run_code_exporta_su_resultado_en_la_misma_corrida(tool, monkeypatch):
+    seen = _js_export(monkeypatch, FeatureCollection())
     out = _run(export={"destination": "drive", "format": "csv", "name": "lotes"})
-    assert seen["capture"] == ("EXPORT",) and out["export"]["status"] == "exportando"
+    assert seen["capture_export"] is True and out["export"]["status"] == "exportando"
     assert FakeEE.started[-1].kw["fileFormat"] == "CSV" and "captured" not in out      # el objeto no sale en la respuesta
-    monkeypatch.setattr(gee_runner, "run_python", lambda *a, **k: {"stdout": ""})
+    _js_export(monkeypatch, None)
     assert "no dejo nada en la variable EXPORT" in _run(export={"destination": "local"})["error"]
     assert "export" not in _run()                                                   # sin destino: no exporta
 
 
 def test_run_code_exporta_varios_resultados_con_su_nombre(tool, monkeypatch):
-    from atlasgeo_ai.tools import gee_runner
-
     result = {"ndvi": Image(), "ndwi": Image(), "agua": FeatureCollection()}
-    monkeypatch.setattr(gee_runner, "run_python", lambda *a, **k: {"stdout": "", "captured": {"EXPORT": result}})
+    _js_export(monkeypatch, result)
     _fake_download(monkeypatch)
     monkeypatch.setattr(transfer, "_fetch", lambda url: b'{"type": "FeatureCollection", "features": []}')
     out = _run(export={"destination": "local", "format": "tif", "scale": 10, "name": "agosto"})
@@ -263,7 +271,7 @@ def test_run_code_exporta_varios_resultados_con_su_nombre(tool, monkeypatch):
     result["malo"] = "texto"
     out = _run(export={"destination": "local", "scale": 10})
     assert "malo" in out["error"] and files["ndvi"]["status"] == "ok" and "error" in out["export"]["files"]["malo"]
-    monkeypatch.setattr(gee_runner, "run_python", lambda *a, **k: {"stdout": "", "captured": {"EXPORT": {}}})
+    _js_export(monkeypatch, {})
     assert "diccionario" in _run(export={"destination": "local"})["error"]
 
 
@@ -292,9 +300,6 @@ def test_run_code_js_exporta_el_grafo_serializado(tool, monkeypatch):
     from atlasgeo_ai.builtin_mcps.gee.engine import ee_session as session
     from atlasgeo_ai.tools import gee_runner
 
-    from atlasgeo_ai.tools import gee_recipes
-
-    monkeypatch.setattr(gee_recipes, "script_lang", lambda: "js")
     monkeypatch.setattr(session, "_access_token", lambda ee: "tok")
     monkeypatch.setattr(FakeEE, "deserializer", SimpleNamespace(fromJSON=lambda text: {"grafo": text}), raising=False)
     monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {

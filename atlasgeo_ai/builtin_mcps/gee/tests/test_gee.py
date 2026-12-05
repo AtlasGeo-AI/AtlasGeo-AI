@@ -239,12 +239,11 @@ def test_get_ee_reinicializa_si_cambia_el_proyecto(tmp_path, monkeypatch):
     fake.data.setDeadline.assert_called()
 
 
-def test_update_config_es_atomico_y_set_script_lang_lo_usa(tmp_path):
-    from atlasgeo_ai.tools import gee_recipes as gr
+def test_update_config_es_atomico_y_conserva_lo_anterior(tmp_path):
     gee_auth.update_config(otro=1)
-    assert gr.set_script_lang("python") == "py"
+    gee_auth.update_config(project="mi-proyecto-gee")
     cfg = gee_auth.read_config()
-    assert cfg["script_lang"] == "py" and cfg["otro"] == 1
+    assert cfg["project"] == "mi-proyecto-gee" and cfg["otro"] == 1
     assert not list((tmp_path / "home").glob("*.tmp"))
 
 
