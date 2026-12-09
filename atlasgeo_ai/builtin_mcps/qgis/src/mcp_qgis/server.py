@@ -23,7 +23,6 @@ Modulos de apoyo
 * ``code_policy``         reglas de ``run_qgis_code`` (avisos, rechazo de lo delegable, canal interno, auditoria).
 * ``atlasgeo_tools``      tools del grupo AtlasGeo-AI: validarlas con QGIS, instalarlas con su ficha y recargar el grupo.
 * ``outguard``            las salidas solo se escriben dentro de los workspaces.
-* ``skills``              skills .md: descubrimiento, lectura segura y prompts.
 """
 
 import json
@@ -44,7 +43,6 @@ from src.mcp_qgis import (
     headless,
     outguard,
     processing_guards,
-    skills,
     snippet_runner,
 )
 from src.mcp_qgis import connection as qgis_conn   # alias: `load_postgis_layer` tiene un parametro llamado `connection`
@@ -56,8 +54,7 @@ mcp = AtlasGeoFastMCP(
     "qgis",
     name="Qgis_mcp",
     instructions="""QGIS integration through the Model Context Protocol.
-        Use tools for actions, resources for read-only data, prompts for workflows.
-        Discover available geospatial skills with list_skills() before complex tasks.""",
+        Use tools for actions and resources for read-only data.""",
     lifespan=server_lifespan,
 )
 
@@ -689,35 +686,6 @@ async def resource_selection(layer_id: str) -> str:
     except Exception as exc:
         log.warning("recurso qgis://selection/%s no disponible: %s", layer_id, exc)
         return json.dumps({"error": str(exc)})
-
-
-# * ------- MCP Tools for Skills — Autonomous skill discovery by the LLM ---------------
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-async def list_skills() -> dict:
-    """
-    List all predefined geospatial skills and recipes available recursively.
-
-    * Check this for complex or vague tasks to see if a workflow is already implemented.
-    """
-    return skills.list_all()
-
-
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
-async def read_skill(skill_path: str) -> dict:
-    """
-    Read the exact markdown instruction steps for a specific skill.
-
-    * Requires a `skill_path` (relative path) obtained from `list_skills`.
-    * Invoke this BEFORE attempting complex geoprocessing if a matching skill exists.
-    """
-    return skills.read(skill_path)
-
-
-# * --------- MCP Prompts — Dynamic loading of workflows from the skills directory -------
-
-skills.register_prompts(mcp)
 
 
 if __name__ == "__main__":

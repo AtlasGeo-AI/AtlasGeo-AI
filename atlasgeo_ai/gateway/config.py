@@ -73,14 +73,12 @@ class ServerSpec:
 # Rutas base compartidas (fuente inmutable en el paquete, datos en ~/.atlasgeo)
 # ---------------------------------------------------------------------------
 
-SKILLS_PATH = str(repo_root() / "atlasgeo_ai" / "builtin_skills")
 OBSIDIAN_VAULT_PATH = str(obsidian_vault_dir())   # notas del gateway (VaultManager): el cerebro de APRENDIZAJE
 LOGS_PATH = str(logs_dir())
 
 
 def _base_env() -> dict[str, str]:
     return {
-        "SKILLS_PATH": SKILLS_PATH,
         "LOGS_PATH": LOGS_PATH,
         "PYTHONPATH": str(BASE_DIR),
     }

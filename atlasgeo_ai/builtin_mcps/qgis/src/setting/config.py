@@ -10,25 +10,20 @@ from atlasgeo_ai.paths import (
     qgis_port_path,
     qgis_token_path,
     tools_dir,
-    user_skills_dir,
 )
 
 # Cargar .env del proyecto raíz para rutas centralizadas
 try:
     from dotenv import load_dotenv
 
-    _repo_root = repo_root()
-    load_dotenv(_repo_root / ".env")
+    load_dotenv(repo_root() / ".env")
 except ImportError:
-    _repo_root = repo_root()
+    pass
 
 # Logs centralizados en el perfil del usuario (~/.atlasgeo/logs)
 DIR_LOG = log_dir()
 # Tools reutilizables de QGIS: las carga el grupo AtlasGeo-AI de la Caja de herramientas (plugin y modo sin ventana)
 QGIS_TOOLS_PATH = Path(os.getenv("QGIS_TOOLS_PATH", str(tools_dir("qgis"))))
-# Skills base (inmutables, dentro del paquete atlasgeo_ai/builtin_skills)
-PATH_SKILLS = os.getenv("SKILLS_PATH", str(_repo_root / "atlasgeo_ai" / "builtin_skills"))
-USER_SKILLS_PATH = str(user_skills_dir())
 
 
 

@@ -193,6 +193,21 @@ LIST_COMPONENTS_SCHEMA = {
     },
 }
 
+LIST_SKILLS_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
+
+READ_SKILL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "skill_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Ruta relativa (`path`) o `name` de una skill devuelta por list_skills.",
+        },
+    },
+    "required": ["skill_path"],
+    "additionalProperties": False,
+}
+
 LOG_EXECUTION_SCHEMA = {
     "type": "object",
     "properties": {

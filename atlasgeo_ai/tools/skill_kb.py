@@ -43,6 +43,7 @@ MIN_SOURCES = 3
 PRACTICAL_MARK = "(criterio práctico)"                         # honestidad: cifra sin fuente primaria
 
 _FRONT_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
+NON_SKILL_FILES = frozenset({"README.MD", "CONTRIBUTING.MD", "SKILLS.MD"})   # .md de una carpeta de skills que no son skills
 _REF_RE = re.compile(r"\[F(\d+)\]")
 _SRC_LINE_RE = re.compile(
     r"^\s*-?\s*\[F(?P<n>\d+)\]\s*(?P<text>.+?)\s*$", re.MULTILINE)
@@ -111,6 +112,12 @@ def _as_list(value: Any) -> list[str]:
         return []
     items = value if isinstance(value, list) else re.split(r"[,;]", str(value))
     return [str(v).strip() for v in items if str(v).strip() and str(v).strip() != "-"]
+
+
+def frontmatter(text: str) -> dict[str, Any]:
+    """Frontmatter YAML simple de una skill ({} si no tiene)."""
+    m = _FRONT_RE.match(text)
+    return _parse_frontmatter(m.group(1)) if m else {}
 
 
 def parse_skill(path: Path) -> Skill:
@@ -234,7 +241,7 @@ def iter_skill_files(root: Path) -> list[Path]:
     """Skills con el formato de respaldo (tienen 'revisar_antes' en el frontmatter)."""
     files = []
     for p in sorted(Path(root).rglob("*.md")):
-        if p.name.upper() in {"README.MD", "CONTRIBUTING.MD", "SKILLS.MD"}:
+        if p.name.upper() in NON_SKILL_FILES:
             continue
         # Archivo completo: un frontmatter largo (>1500 chars) ya no deja la skill fuera.
         try:

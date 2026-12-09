@@ -26,7 +26,7 @@ QGIS_DIR = Path(__file__).resolve().parents[1]        # .../builtin_mcps/qgis
 
 _SUBMODULES = (
     "client", "code_policy", "confirmation", "connection", "headless", "lifespan", "outguard", "processing_guards",
-    "server", "skills", "snippet_runner", "atlasgeo_tools",
+    "server", "snippet_runner", "atlasgeo_tools",
 )
 
 
