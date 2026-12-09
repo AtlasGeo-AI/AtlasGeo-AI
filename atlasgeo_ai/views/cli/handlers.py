@@ -53,7 +53,6 @@ def _cmd_install(args) -> None:
     rep = install_component(
         component=getattr(args, "action", None) or "all",
         yes=bool(getattr(args, "yes", False)),
-        no_obsidian=bool(getattr(args, "no_obsidian", False)),
     )
     _print_install_report(rep)
 
@@ -76,8 +75,7 @@ def _print_install_report(rep: dict) -> None:
                 print(ux.warn(f"{key}: {value}"))
             else:
                 print(ux.dim(f"{key}: {value}"))
-    for key, comp in (("spatialite", "SpatiaLite"), ("postgis", "PostGIS"),
-                      ("obsidian", "Obsidian")):
+    for key, comp in (("spatialite", "SpatiaLite"), ("postgis", "PostGIS")):
         info = rep.get(key) or {}
         if not info:
             continue
@@ -315,10 +313,8 @@ def _cmd_skill(args) -> None:
     from atlasgeo_ai.commands import skill_cmd
 
     handler = {
-        "add": skill_cmd.cmd_add,
         "list": skill_cmd.cmd_list,
         "remove": skill_cmd.cmd_remove,
-        "update": skill_cmd.cmd_update,
         "validate": skill_cmd.cmd_validate,
         "sync-brain": skill_cmd.cmd_sync_brain,
     }[args.action]
@@ -1140,27 +1136,40 @@ def _cmd_capabilities(args) -> None:
 
 
 def _cmd_ingest(args) -> None:
-    """Convierte documentos a Markdown localmente (MarkItDown) y los guarda según
-    su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill."""
-    from atlasgeo_ai.tools.ingest import ingest_many
+    """Convierte documentos (o carpetas enteras) a Markdown localmente (MarkItDown) y los guarda según
+    su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill. Los [[enlaces]] entre ellos
+    quedan como conexiones del cerebro."""
+    from atlasgeo_ai.tools.ingest import expand_paths, ingest_many
 
     ux.enable_ansi()
     print(ux.rule("Ingesta de documentos"))
-    kw = {"destino": args.destino, "base": bool(getattr(args, "base", False))}
-    if args.nombre and len(args.paths) == 1:
+    files = expand_paths(args.paths)
+    if not files:
+        print(ux.err("Ningún documento legible en las rutas indicadas"))
+        raise SystemExit(1)
+    kw = {"destino": args.destino, "base": bool(getattr(args, "base", False)),
+          "allow_risky": bool(getattr(args, "allow_risky", False))}
+    if args.nombre and len(files) == 1:
         kw["name"] = args.nombre
     failed = 0
-    for r in ingest_many(args.paths, **kw):
+    for r in ingest_many(files, **kw):
         if not r["ok"]:
             print(ux.err(f"{r['file']}: {r['error']}"))
+            for line in r.get("revision_lines") or []:
+                print(f"    {ux.dim(line)}")
             failed += 1
             continue
-        destino = "skill" if r["destino"] == "skill" else "Docs del cerebro"
+        if r["destino"] == "skill":
+            destino = f"skill '{r['skill']}' " + ("actualizada (reemplazó a la anterior)" if r.get("actualizada") else "nueva")
+        else:
+            destino = "Docs del cerebro"
         auto = " (clasificado automáticamente)" if r.get("clasificado_auto") else ""
         print(ux.ok(f"{r['file']} -> {destino}{auto}"))
         print(f"    {ux.dim(r.get('path') or r.get('full_doc', ''))}")
         if r.get("section_count"):
             print(f"    {ux.dim(str(r['section_count']) + ' nota(s) por sección')}")
+        if r.get("enlaces"):
+            print(f"    {ux.dim(str(r['enlaces']) + ' conexión(es) con otros documentos')}")
     print()
     if failed:
         raise SystemExit(1)

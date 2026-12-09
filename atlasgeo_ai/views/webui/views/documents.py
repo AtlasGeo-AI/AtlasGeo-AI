@@ -1,8 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_documents
-# DESCRIPTION: Vista Documentos de la WebUI: subir PDF/Word/Excel/PowerPoint/HTML y
-#   convertirlos a Markdown en local con MarkItDown (sin gastar tokens del LLM),
-#   sin necesidad de un workspace. Sin LLM.
+# DESCRIPTION: Vista Documentos de la WebUI: subir archivos sueltos o una carpeta
+#   entera (PDF/Word/Excel/PowerPoint/HTML/Markdown...) y convertirlos a Markdown en
+#   local con MarkItDown (sin gastar tokens del LLM), guardarlos o llevarlos al
+#   cerebro. Es la unica entrada de documentos, skills del usuario y notas
+#   (p. ej. una boveda de Obsidian). Sin workspace y sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
 # DEPENDENCIES: [views.webui.registry]
@@ -13,18 +15,21 @@ from __future__ import annotations
 
 from typing import Any
 
+from atlasgeo_ai.tools.ingest import INGESTIBLE_EXTS
 from atlasgeo_ai.views.webui.registry import view
 
 
 @view("documents", "Documentos", "documents", "Documentos a Markdown",
-      "Sube PDF, Word, Excel o PowerPoint y conviértelos sin gastar tokens", order=44)
+      "Sube archivos o carpetas y llévalos al cerebro sin gastar tokens", order=44)
 def render(state: dict[str, Any]) -> str:
-    return """
+    accept = ",".join(sorted(INGESTIBLE_EXTS))
+    formats = ", ".join(e.lstrip(".").upper() for e in sorted(INGESTIBLE_EXTS))
+    return f"""
 <div class="card">
   <div class="card-head"><h3>Subir documentos</h3></div>
-  <p class="sub">Arrastra PDF, Word, Excel, PowerPoint, HTML, CSV, TXT, JSON o XML. AtlasGeo los convierte a
-     Markdown <b>en tu equipo</b>, sin enviar nada al LLM: así el modelo lee el texto ya limpio (o lo busca
-     en el cerebro) en lugar de gastar tokens leyendo el archivo.</p>
+  <p class="sub">Sube archivos sueltos o una carpeta entera (artículos, normas, tus notas de Obsidian, una skill en
+     Markdown). AtlasGeo los convierte a Markdown <b>en tu equipo</b>, sin enviar nada al LLM: así el modelo lee el
+     texto ya limpio (o lo busca en el cerebro) en lugar de gastar tokens leyendo el archivo.</p>
 
   <span class="field-label">¿Qué hacer con el documento?</span>
   <div class="opt-grid">
@@ -51,14 +56,25 @@ def render(state: dict[str, Any]) -> str:
     </select>
   </div>
 
+  <label class="opt-check">
+    <input type="checkbox" id="doc-allow-risky">
+    <span><b>Permitir hallazgos sospechosos</b>
+      <small>Cada documento se revisa antes de guardarse: si trae frases que el LLM leería como órdenes (p. ej.
+        «ignore previous instructions»), no se guarda. Márcalo solo si confías en el origen.</small></span>
+  </label>
+
   <div class="dropzone drop-wide" id="doc-dropzone">
     <span class="material-symbols-outlined drop-ico">upload_file</span>
-    <div class="big">Arrastra documentos aquí</div>
-    <small>o haz clic para seleccionarlos (varios a la vez)</small>
+    <div class="big">Arrastra archivos o carpetas aquí</div>
+    <div class="drop-actions">
+      <button type="button" class="ghost sm" id="doc-pick-files"><span class="material-symbols-outlined">description</span>Elegir archivos</button>
+      <button type="button" class="ghost sm" id="doc-pick-folder"><span class="material-symbols-outlined">folder_open</span>Elegir carpeta</button>
+    </div>
+    <small class="drop-formats">{formats}</small>
   </div>
-  <input type="file" id="doc-input" multiple hidden
-         accept=".pdf,.docx,.pptx,.xlsx,.xls,.html,.htm,.csv,.epub,.txt,.md,.json,.xml">
-  <div id="doc-results"></div>
+  <input type="file" id="doc-input" multiple hidden accept="{accept}">
+  <input type="file" id="doc-folder-input" hidden webkitdirectory multiple>
+  <div id="doc-results" class="doc-results"></div>
 </div>
 
 <div class="card">

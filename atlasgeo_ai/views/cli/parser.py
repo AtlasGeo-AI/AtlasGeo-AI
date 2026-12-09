@@ -49,15 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     inst = sub.add_parser(
         "install",
-        help="Instala un componente suelto (deps|extras|obsidian|spatialite|postgis|qgis|arcgis|rustgis|all) para completar lo que omitiste en init",
+        help="Instala un componente suelto (deps|extras|spatialite|postgis|arcgis|rustgis|all) para completar lo que omitiste en init",
     )
     inst.add_argument("-y", "--yes", action="store_true", help="Aceptar todo sin preguntar")
-    inst.add_argument("--no-obsidian", action="store_true",
-                      help="Solo con 'all': no pedir URL/token de Obsidian")
     inst_sub = inst.add_subparsers(dest="action", required=False)
     for _name, _help in (
         ("deps", "Instala las dependencias del repo (uv sync / pip install -e .)"),
-        ("obsidian", "Configura Obsidian (URL del plugin y API key)"),
         ("spatialite", "Instala/activa mod_spatialite (SpatiaLite) para SQLite"),
         ("postgis", "Activa PostGIS en un PostgreSQL local (pide credenciales)"),
         ("arcgis", "Detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env"),
@@ -68,9 +65,6 @@ def build_parser() -> argparse.ArgumentParser:
         # default=SUPPRESS: si no se pasa -y aquí, no pisa el -y del padre.
         _sp.add_argument("-y", "--yes", action="store_true", default=argparse.SUPPRESS,
                          help="Aceptar todo sin preguntar")
-        if _name == "all":
-            _sp.add_argument("--no-obsidian", action="store_true", default=argparse.SUPPRESS,
-                             help="No pedir URL/token de Obsidian")
 
     _ex = inst_sub.add_parser(
         "extras",
@@ -121,21 +115,14 @@ def build_parser() -> argparse.ArgumentParser:
     mc_dc.add_argument("--client", default=None, help="Solo de este cliente (default: de todos)")
     mc_sub.add_parser("connections", help="Lista las conexiones MCP guardadas en AtlasGeo (sin secretos)")
 
-    sk = sub.add_parser("skill", help="Gestiona skills: add/list/remove/update/validate/sync-brain")
+    sk = sub.add_parser("skill", help="Skills: list/remove/validate/sync-brain (agregar una: atlasgeo ingest --destino skill)")
     sk_sub = sk.add_subparsers(dest="action", required=True)
-    sk_add = sk_sub.add_parser("add", help="Registra/copia una skill en ~/.atlasgeo/skills/")
-    sk_add.add_argument("source", help="https://github.com/..., carpeta con SKILL.md o archivo .md")
-    sk_add.add_argument("--yes", action="store_true")
-    sk_add.add_argument("--allow-risky", dest="allow_risky", action="store_true",
-                        help="Permitir skills con hallazgos sospechosos (prompt-injection, scripts)")
     sk_sub.add_parser("list", help="Muestra skills de fábrica y personalizadas")
     sk_val = sk_sub.add_parser("validate", help="Valida las skills de fabrica (fuentes, fechas, cifras citadas)")
     sk_val.add_argument("path", nargs="?", default=None, help="Carpeta de skills (default: builtin_skills)")
     sk_sub.add_parser("sync-brain", help="Sube las skills validas al cerebro BASE (solo desde un checkout del código)")
-    sk_rm = sk_sub.add_parser("remove", help="Elimina la skill del perfil de usuario")
+    sk_rm = sk_sub.add_parser("remove", help="Quita una skill personalizada del perfil y del cerebro")
     sk_rm.add_argument("name")
-    sk_up = sk_sub.add_parser("update", help="Sincroniza/actualiza la skill")
-    sk_up.add_argument("name")
 
     ex = sub.add_parser("experts", help="Agentes expertos por software/area: list | install | show")
     ex_sub = ex.add_subparsers(dest="action", required=True)
@@ -628,10 +615,12 @@ def build_parser() -> argparse.ArgumentParser:
         "ingest",
         help="Convierte documentos (Word/PDF/Excel/PPT/HTML) a Markdown con MarkItDown, sin LLM",
     )
-    ing.add_argument("paths", nargs="+", help="Archivo(s) a convertir")
+    ing.add_argument("paths", nargs="+", help="Archivo(s) o carpeta(s) a convertir (las carpetas se recorren enteras)")
     ing.add_argument("--destino", choices=["auto", "docs", "skill"], default="auto",
                      help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
     ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
+    ing.add_argument("--allow-risky", dest="allow_risky", action="store_true",
+                     help="Guardar aunque la revisión encuentre frases sospechosas de prompt-injection (solo si confías en el origen)")
     ing.add_argument("--base", action="store_true",
                      help="Solo desde un checkout del código: guarda el documento en el cerebro BASE (se distribuye); sin esto va a APRENDIZAJE")
 

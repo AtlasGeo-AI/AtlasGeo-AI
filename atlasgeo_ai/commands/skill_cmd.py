@@ -1,11 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: commands_skill_cmd
 # DESCRIPTION: Comandos CLI de skills (FASE 3). Subcomandos de `atlasgeo skill`:
-#   add <url-git|ruta-local> -> registra/copia archivos .md o carpetas de
-#                               prompts en ~/.atlasgeo/skills/.
 #   list                     -> muestra skills de fábrica y personalizadas.
-#   remove <nombre>          -> elimina la skill del perfil de usuario.
-#   update <nombre>          -> sincroniza/actualiza la skill.
+#   remove <nombre>          -> quita la skill del perfil y del cerebro.
+#   validate / sync-brain    -> skills de fábrica (desarrollador).
+#   Una skill del usuario se agrega como documento: `atlasgeo ingest <archivo.md> --destino skill`.
 # INPUTS: {"args": "argparse.Namespace"}
 # OUTPUTS: {"stdout": "reportes formateados"}
 # DEPENDENCIES: [rich, tools.resources, paths]
@@ -16,7 +15,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from atlasgeo_ai.paths import builtin_skills_dir, user_skills_dir
+from atlasgeo_ai.paths import builtin_skills_dir
 from atlasgeo_ai.tools import resources
 from atlasgeo_ai.tools.config_store import AtlasConfig
 
@@ -59,32 +58,6 @@ def _user_skills() -> dict[str, dict[str, str]]:
     return AtlasConfig().list_skills()
 
 
-def cmd_add(args) -> None:
-    src = args.source.strip()
-    if src.startswith(("http://", "https://")):
-        rep = resources.add_skill_git(src, yes=args.yes, allow_risky=bool(getattr(args, 'allow_risky', False)))
-        if rep.get('estado') in ('bloqueada', 'rechazada_riesgo'):
-            for line in rep.get('revision_lines', []):
-                print(line)
-            why = 'no es una skill válida' if rep['estado'] == 'bloqueada' else 'hallazgos sospechosos: usa --allow-risky si confías en el origen'
-            print(f"Skill '{rep['skill']}': NO instalada ({why})")
-            print()
-            return
-        if rep.get("estado") == "sin_git":
-            print(f"Skill '{rep.get('skill', '')}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
-        elif rep.get("estado") == "clone_fallo":
-            print(f"Skill '{rep['skill']}': clonado FALLÓ -> {rep.get('salida', '')[:300]}")
-        else:
-            print(f"Skill '{rep['skill']}' clonada -> {rep['path']}")
-    else:
-        rep = resources.add_skill(src, yes=args.yes)
-        if "error" in rep:
-            print(f"Skill: {rep['error']} ({rep.get('sugerencia', '')})")
-        else:
-            print(f"Skill '{rep.get('skill')}' {rep.get('estado')} -> {rep.get('path', '')}")
-    print()
-
-
 def cmd_list(_args) -> None:
     rows: list[list[str]] = []
     for name in _builtin_skills():
@@ -96,38 +69,17 @@ def cmd_list(_args) -> None:
 
 
 def cmd_remove(args) -> None:
-    rep = resources.remove_skill(args.name, yes=True)
+    rep = resources.remove_skill(args.name)
     if rep.get("estado") == "no_registrado":
         print(f"Skill '{args.name}': no registrada")
+    elif rep.get("estado") == "nombre_invalido":
+        print(f"Skill '{args.name}': {rep['detalle']}")
     else:
-        base = user_skills_dir().resolve()
-        dest = (user_skills_dir() / args.name).resolve()
-        # Defensa en profundidad: ".."/"" o rutas absolutas no deben sacar el
-        # borrado de ~/.atlasgeo/skills (ni vaciar la carpeta de skills entera).
-        if dest != base and dest.is_relative_to(base) and dest.exists():
-            import shutil
-
-            shutil.rmtree(dest, ignore_errors=True)
         print(f"Skill '{rep['skill']}': {rep['estado']}")
     print()
 
 
-def cmd_update(args) -> None:
-    rep = resources.update_skill(args.name, yes=True)
-    if rep.get("estado") == "no_registrado":
-        print(f"Skill '{args.name}': no registrada")
-    elif rep.get("estado") == "sin_git":
-        print(f"Skill '{args.name}': {rep.get('salida', 'Git no está instalado. Instale Git para esta operación.')}")
-    elif rep.get("estado") == "clone_fallo":
-        print(f"Skill '{args.name}': actualización FALLÓ -> {rep.get('salida', '')[:300]}")
-    elif rep.get("estado") == "sin_origen":
-        print(f"Skill '{args.name}': sin origen registrado para sincronizar")
-    else:
-        print(f"Skill '{rep['skill']}': {rep['estado']} -> {rep['path']}")
-    print()
-
-
-__all__ = ["cmd_add", "cmd_list", "cmd_remove", "cmd_update"]
+__all__ = ["cmd_list", "cmd_remove", "cmd_validate", "cmd_sync_brain"]
 
 
 # --------------------------------------------------------- skills con respaldo

@@ -85,55 +85,14 @@ def _py() -> str:
 # ---------------------------------------------------------------------------
 
 
-async def h_install_skill(job: "Job", p: dict[str, Any]) -> None:
-    import re
-    name = p["name_or_path"]
-    job.emit("sys", f"Registrando skill: {name}")
-    if re.match(r"^https?://", name.strip()):
-        # Instalar desde GitHub / URL git
-        if not shutil.which("git"):
-            raise SystemExit("Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).")
-        job.emit("sys", f"Descargando skill desde {name} (git clone --depth 1)...")
-        allow_risky = str(p.get('allow_risky', '')).lower() in ('1', 'true', 'on', 'yes')
-        rep = await asyncio.to_thread(resources.add_skill_git, name, True, allow_risky)
-        for line in rep.get('revision_lines', []):
-            job.emit('warn' if rep.get('revision', {}).get('verdict') != 'ok' else 'sys', line)
-        if rep.get('estado') in ('bloqueada', 'rechazada_riesgo'):
-            raise SystemExit('Skill NO instalada: ' + ('no es una skill válida' if rep['estado'] == 'bloqueada' else "hallazgos sospechosos (marca 'Permitir código de riesgo' si confías en el origen)"))
-        if rep.get("estado") == "sin_git":
-            raise SystemExit(rep.get("salida", "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop)."))
-        if rep.get("estado") == "clone_fallo":
-            raise SystemExit("git clone falló: " + rep.get("salida", ""))
-        job.emit("ok", f"Skill '{rep['skill']}' clonada -> {rep['path']}")
-    else:
-        rep = resources.add_skill(name, yes=True)
-        if "error" in rep:
-            raise SystemExit(rep.get("error") + " · " + rep.get("sugerencia", ""))
-        job.emit("ok", f"Skill '{rep['skill']}' {rep['estado']} -> {rep['path']}")
-
-
 async def h_remove_skill(job: "Job", p: dict[str, Any]) -> None:
     name = p["name"]
-    rep = resources.remove_skill(name, yes=True)
+    rep = await asyncio.to_thread(resources.remove_skill, name)
     if rep.get("estado") == "no_registrado":
-        raise SystemExit(f"Skill '{name}': no registrado")
-    job.emit("ok", f"Skill '{name}': {rep['estado']}")
-
-
-async def h_update_skill(job: "Job", p: dict[str, Any]) -> None:
-    name = p["name"]
-    job.emit("sys", f"Actualizando skill '{name}'...")
-    rep = await asyncio.to_thread(resources.update_skill, name, True)
-    estado = rep.get("estado", "")
-    if estado == "no_registrado":
-        raise SystemExit(f"Skill '{name}': no registrado")
-    if estado == "sin_git":
-        raise SystemExit(rep.get("salida", "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop)."))
-    if estado == "clone_fallo":
-        raise SystemExit("git clone falló: " + rep.get("salida", ""))
-    if estado == "sin_origen":
-        raise SystemExit(f"Skill '{name}' no tiene origen definido para actualizar")
-    job.emit("ok", f"Skill '{name}' {estado} -> {rep.get('path', '')}")
+        raise SystemExit(f"Skill '{name}': no registrada")
+    if rep.get("estado") == "nombre_invalido":
+        raise SystemExit(rep["detalle"])
+    job.emit("ok", f"Skill '{name}' quitada del perfil y del cerebro")
 
 
 async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
@@ -532,31 +491,6 @@ async def h_remove_postgis(job: "Job", p: dict[str, Any]) -> None:
     if rep.get("estado") == "no_registrada":
         raise SystemExit(f"Conexión '{p['name']}': no registrada")
     job.emit("ok", f"Conexión PostGIS '{p['name']}': {rep['estado']}")
-
-
-async def h_import_notes(job: "Job", p: dict[str, Any]) -> None:
-    """Importa una carpeta de notas .md (p. ej. una bóveda de Obsidian) al cerebro de APRENDIZAJE."""
-    from atlasgeo_ai.brain.importer import import_markdown
-
-    path = (p.get("path") or "").strip().strip('"')
-    if not path:
-        raise SystemExit("indica la carpeta de tus notas (.md)")
-    rep = await asyncio.to_thread(import_markdown, path, layer="learning")
-    if "error" in rep:
-        raise SystemExit(rep["error"])
-    job.emit("ok", f"Notas importadas al cerebro: {rep['nodos']} nodo(s) y {rep['aristas']} enlace(s)")
-    job.emit("out", "Se pueden volver a importar sin duplicar; tus archivos originales no se modifican.")
-
-
-async def h_set_obsidian(job: "Job", p: dict[str, Any]) -> None:
-    config = AtlasConfig()
-    url = p.get("url", "")
-    token = p.get("token", "")
-    if url:
-        config.set_obsidian(url=url)
-    if token:
-        config.set_obsidian(token=token)
-    job.emit("ok", "Conexión Obsidian guardada en atlasgeo_config.json")
 
 
 async def h_project_resume(job: "Job", p: dict[str, Any]) -> None:
@@ -1381,8 +1315,6 @@ async def h_set_active_workspace(job: "Job", p: dict[str, Any]) -> None:
 
 
 HANDLERS: dict[str, Any] = {
-    "install-skill": h_install_skill,
-    "update-skill": h_update_skill,
     "remove-skill": h_remove_skill,
     "install-deps": h_install_deps,
     "install-arcgis": h_install_arcgis,
@@ -1417,8 +1349,6 @@ HANDLERS: dict[str, Any] = {
     "remove-spatial-db": h_remove_spatial_db,
     "add-postgis": h_add_postgis,
     "remove-postgis": h_remove_postgis,
-    "set-obsidian": h_set_obsidian,
-    "import-notes": h_import_notes,
     "project-resume": h_project_resume,
     "project-remove": h_project_remove,
     "lidar-info": h_lidar_info,
@@ -1437,8 +1367,6 @@ HANDLERS: dict[str, Any] = {
 }
 
 TITLES: dict[str, str] = {
-    "install-skill": "Instalar skill",
-    "update-skill": "Actualizar skill",
     "remove-skill": "Eliminar skill",
     "install-deps": "Instalar dependencias",
     "install-arcgis": "Configurar ArcGIS Pro (detectar arcpy)",
@@ -1473,8 +1401,6 @@ TITLES: dict[str, str] = {
     "remove-spatial-db": "Eliminar BD espacial",
     "add-postgis": "Registrar PostGIS",
     "remove-postgis": "Eliminar PostGIS",
-    "set-obsidian": "Guardar Obsidian",
-    "import-notes": "Importar notas al cerebro",
     "project-resume": "Retomar proyecto",
     "project-remove": "Quitar proyecto",
     "lidar-info": "Info LiDAR (LAS/LAZ)",
@@ -1721,8 +1647,6 @@ def state() -> dict[str, Any]:
                    for k, v in resources.list_skills(config).items()],
         "mcps": [{"name": k, "path": v.get("path", ""), "entry": v.get("entry", ""), "active": True}
                  for k, v in discover_mcps().items()],
-        "obsidian": {"url": config.get_obsidian().get("url", ""),
-                     "token_set": bool(config.get_obsidian().get("token", ""))},
         "workspaces": [
             {"name": k, "path": v.get("path", ""), "counts": v.get("counts", {}),
              "scanned_at": v.get("scanned_at", ""), "active": bool(v.get("active", False)),

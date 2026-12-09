@@ -47,18 +47,15 @@ atlasgeo install extras              # lista las dependencias opcionales y qué 
 atlasgeo install extras lidar geo    # instala uno o varios extras a la vez (también: lidar,geo)
 atlasgeo install extras --list       # solo lista los extras y qué falta (no instala nada)
 atlasgeo install extras --all        # todos los extras, excepto lidar-pdal
-atlasgeo install obsidian            # configura Obsidian (URL del plugin + API key)
 atlasgeo install spatialite          # instala mod_spatialite (SpatiaLite) en ~/.atlasgeo/binarios/
 atlasgeo install postgis             # activa PostGIS en un PostgreSQL local (pide credenciales)
 atlasgeo install arcgis              # detecta ArcGIS Pro y configura ARCPY_PYTHON_PATH en .env
 atlasgeo install rustgis             # detecta rustgis-cli y guarda RUSTGIS_CLI_PATH en .env (no instala RustGIS)
 atlasgeo install all --yes           # todo, sin preguntar
-atlasgeo install all --no-obsidian   # todo excepto Obsidian
 ```
 
-- **`deps | obsidian | spatialite | postgis | arcgis | rustgis | all`**: componente a instalar (default `all`). El plugin de QGIS se instala desde QGIS (*Complementos → «AtlasGeo AI»*). `obsidian` es opcional y heredado: el cerebro de AtlasGeo ya no depende de Obsidian.
+- **`deps | spatialite | postgis | arcgis | rustgis | all`**: componente a instalar (default `all`). El plugin de QGIS se instala desde QGIS (*Complementos → «AtlasGeo AI»*).
 - **`--yes`**: auto-aceptar confirmaciones.
-- **`--no-obsidian`**: solo con `all`, omite la configuración de Obsidian.
 
 ### `init`
 Asistente de instalación por primera vez. **Todo lo que pide el usuario es opcional**: Enter lo omite y se termina en la WebUI (`atlasgeo ui`).
@@ -78,7 +75,7 @@ Leyenda: ✓ listo · ⚠ falta y es necesario (lo instala el asistente o indica
 - **Instalación** — con progreso; un componente que falla no corta el resto. Siempre se crean perfil `~/.atlasgeo/`, cerebros BASE y APRENDIZAJE y la conexión con tus clientes LLM.
 - **Resumen** — qué quedó listo y los **pendientes con su comando exacto**.
 
-Obsidian ya no forma parte del asistente (el cerebro es propio): si traes notas, `atlasgeo brains import-obsidian <ruta>`.
+Obsidian ya no forma parte de AtlasGeo (el cerebro es propio): si traes notas, súbelas como carpeta con `atlasgeo ingest <carpeta>` o en la WebUI (**Documentos › Elegir carpeta**).
 
 ```bash
 atlasgeo init                  # asistente guiado
@@ -147,20 +144,6 @@ atlasgeo mcp disconnect supabase --client cursor                       # solo de
 
 ## 3. Skills (`skill`)
 
-### `skill add`
-Registra/copia un skill en `~/.atlasgeo/skills/`.
-
-```bash
-atlasgeo skill add mi_skill
-atlasgeo skill add "C:\ruta\con\SKILL.md" --yes
-atlasgeo skill add https://github.com/usuario/repo --yes
-```
-
-- **`source`** (posicional): URL `https://github.com/...`, carpeta con `SKILL.md` o archivo `.md`.
-- **Sin recarga**: el gateway relee las skills en cada llamada (`list_skills` / `read_skill`); tras `skill add` quedan disponibles al instante, no hace falta `gateway reload` ni reiniciar.
-- **`--yes`**: auto-confirmar.
-- **`--allow-risky`**: permite skills con hallazgos sospechosos (prompt-injection, scripts).
-
 ### `skill list`
 Muestra las skills de fábrica y las personalizadas.
 
@@ -178,22 +161,15 @@ atlasgeo skill sync-brain
 ```
 
 ### `skill remove`
-Elimina la skill del perfil de usuario.
+Quita una skill personalizada: la desregistra, borra su carpeta de `~/.atlasgeo/skills/` y su nodo del cerebro de APRENDIZAJE.
 
 ```bash
 atlasgeo skill remove mi_skill
 ```
 
 - **`name`** (posicional): nombre de la skill.
-
-### `skill update`
-Sincroniza/actualiza la skill (re-clona o recopia desde su origen).
-
-```bash
-atlasgeo skill update mi_skill
-```
-
-- **`name`** (posicional): nombre de la skill.
+- **Agregar una skill**: se sube como documento con destino skill: `atlasgeo ingest mi_procedimiento.md --destino skill` (o en la WebUI, **Documentos** con destino *Skill*). Pasa la misma revisión de seguridad y entra al cerebro, donde `find_tool_for_task` la recomienda. No se instalan skills desde git: una skill de terceros se usa desde tu cliente LLM.
+- **Misma función en la WebUI**: pestaña **Skills** (botón «Quitar»).
 
 ---
 
@@ -747,6 +723,7 @@ atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlasgeo memory save "nota" --topic titulo --tags gis,crs
 atlasgeo memory save "la banda es swir, no swir1" --sobre gee
 atlasgeo ingest informe.pdf norma.docx            # a Markdown con MarkItDown (sin LLM); --destino auto|docs|skill, --nombre
+atlasgeo ingest "C:\notas\espectral"            # una carpeta entera (recursivo); sus [[enlaces]] quedan conectados en el cerebro
 atlasgeo capabilities "calcular ndvi"             # qué tool cubre la tarea; sin texto = resumen; --gaps = lo que falta
 atlasgeo experts list                             # plantel de agentes expertos
 atlasgeo experts show atlasgeo-lidar
@@ -757,7 +734,7 @@ atlasgeo workspace files mi_proyecto --categoria rasters
 
 - **`memory search <consulta>`**: consulta el cerebro. `--limit N` limita los resultados (default 10) y `--sources` filtra las fuentes: `scripts,logs,memoria,docs,skills,learning` (default: todas).
 - **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas. `--sobre` la conecta a la tool, script, análisis, workflow o programa (`gee`, `qgis`...) del que trata.
-- **`ingest <archivos...>`**: convierte Word/PDF/Excel/PPT/HTML a Markdown. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.
+- **`ingest <archivos o carpetas...>`**: convierte Word/PDF/Excel/PPT/HTML/Markdown a Markdown. Una carpeta se recorre entera (sin carpetas ocultas como `.obsidian` ni formatos que MarkItDown no lee); los `[[enlaces]]` entre sus notas quedan como conexiones del cerebro y dos archivos con el mismo nombre en subcarpetas distintas no se pisan. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre (solo con un archivo). **Revisión de seguridad**: cada documento se revisa antes de guardarse; si trae frases que el LLM leería como órdenes (prompt-injection) no se guarda y se muestra el hallazgo; `--allow-risky` lo guarda igual (solo si confías en el origen). **Misma función en la WebUI**: pestaña **Documentos**. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.
 - **`ingest --base`** (solo mantenedores): guarda el documento en el cerebro BASE, que se distribuye dentro del paquete. Solo funciona desde un checkout del código; en una instalación con `uv tool install` el BASE es de solo lectura y el comando se rechaza. Los usuarios no deben usarlo.
 - **`capabilities [consulta]`**: sin texto muestra el resumen de lo que cubren las herramientas; `--gaps` lista lo que falta.
 - **`experts`**: `list` muestra el plantel (`atlasgeo-lidar`, `atlasgeo-teledeteccion`, `atlasgeo-sig`, `atlasgeo-datos`, `atlasgeo-fotogrametria`, `atlasgeo-documentalista`, `atlasgeo-conocimiento` y el coordinador `atlasgeo-coordinador`); `show <id>` detalla uno; `install` los instala como agentes del cliente con `--client claude|generic`, `--scope project|user` y `--only id1,id2`.

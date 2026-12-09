@@ -24,7 +24,7 @@ from atlasgeo_ai.brain.brain import Brain
 from atlasgeo_ai.brain.store import slugify
 
 _FOLDER_TYPES = {"memoria": "lesson", "scripts": "script", "docs": "doc", "logs": "job"}
-_WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
+WIKILINK = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
 _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 MAX_FILE = 400_000
 MAX_FILES = 20_000         # tope de archivos por importacion (carpeta enorme o con bucles)
@@ -33,7 +33,8 @@ MAX_FILES = 20_000         # tope de archivos por importacion (carpeta enorme o 
 _SKIP_FOLDERS = {"logs"}
 
 
-def _front_matter(text: str) -> tuple[dict[str, str], str]:
+def front_matter(text: str) -> tuple[dict[str, str], str]:
+    """Cabecera `---` simple (clave: valor) y el cuerpo sin ella; sin cabecera devuelve ({}, texto)."""
     m = _FRONT.match(text)
     if not m:
         return {}, text
@@ -114,7 +115,7 @@ def import_markdown(
         seen += 1
         if seen > MAX_FILES:
             break
-        meta, body = _front_matter(text)
+        meta, body = front_matter(text)
         tags = [t.strip() for t in re.split(r"[,\[\]]", meta.get("tags", "")) if t.strip()]
         ntype = _FOLDER_TYPES.get(folder, "note")
 
@@ -128,7 +129,7 @@ def import_markdown(
         node = _put(ntype, title, body, tags, str(rel))
         by_key[slugify(title)] = node["id"]
         by_key[slugify(path.stem)] = node["id"]
-        for target in _WIKILINK.findall(body):
+        for target in WIKILINK.findall(body):
             pending_links.append((node["id"], target.strip()))
 
     edges = 0

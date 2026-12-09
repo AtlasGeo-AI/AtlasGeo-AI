@@ -135,8 +135,5 @@ def test_custom_blocked_set_still_resolves_aliases():
     assert [x.call for x in v] == ["requests.get"]
 
 
-def test_single_source_of_truth_with_vetting():
-    from atlasgeo_ai.tools import vetting
-
-    assert vetting.HIGH_CALLS is HIGH_CALLS
+def test_high_calls_are_blocked_by_default():
     assert HIGH_CALLS <= DEFAULT_BLOCKED_CALLS

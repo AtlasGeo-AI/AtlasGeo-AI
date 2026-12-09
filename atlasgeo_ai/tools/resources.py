@@ -1,9 +1,8 @@
 # ==============================================================================
 # SCRIPT_ID: cli_resources
-# DESCRIPTION: Gestion de skills, BDs espaciales, conexiones PostGIS y
-#   workspaces (Fases 4 y 5).
-#   - add-skill <nombre|ruta>: registra/copia un skill en skills/<nombre>/SKILL.md.
-# INPUTS: {"nombre": "str", "path": "str?", "allow_risky": "bool"}
+# DESCRIPTION: Gestion de skills del usuario (listar y quitar: se agregan desde
+#   Documentos), BDs espaciales, conexiones PostGIS y workspaces (Fases 4 y 5).
+# INPUTS: {"nombre": "str", "path": "str?"}
 # OUTPUTS: {"dict": "reporte de la operacion"}
 # DEPENDENCIES: [shutil, cli.config_store]
 # EPSG_TARGET: dynamic
@@ -12,11 +11,7 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
-import stat
-import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -34,205 +29,6 @@ from atlasgeo_ai.paths import user_skills_dir
 SKILLS_PATH = user_skills_dir()
 
 
-def add_skill(name_or_path: str, *, allow_risky: bool = False) -> dict[str, Any]:
-    """Instala/registra una skill local, SIEMPRE tras vetting.
-
-    La skill se copia primero a una carpeta temporal del perfil, se revisa con
-    ``vetting.vet_skill`` y solo si pasa (o ``allow_risky``) reemplaza el destino
-    con backup. ``allow_risky`` es solo por nombre (el antiguo ``yes`` posicional se elimino).
-    """
-    src = Path(name_or_path)
-    config = AtlasConfig()
-    source = str(src)
-
-    if src.is_dir() and (src / "SKILL.md").exists():
-        safe = sanitize_name(src.name)
-        dest = SKILLS_PATH / safe
-        tmp = _fresh_tmp(safe)
-        shutil.copytree(src, tmp, symlinks=True)
-        return _install_vetted(tmp, dest, safe, source, config, allow_risky, estado="copiado", origen=str(src))
-    if src.is_file() and src.name in ("SKILL.md",):
-        safe = sanitize_name(src.parent.name)
-        dest = SKILLS_PATH / safe
-        tmp = _fresh_tmp(safe)
-        tmp.mkdir(parents=True)
-        shutil.copy2(src, tmp / "SKILL.md")
-        return _install_vetted(tmp, dest, safe, source, config, allow_risky, estado="copiado", origen=str(src))
-    safe_existing = sanitize_name(name_or_path)
-    existing = SKILLS_PATH / safe_existing / "SKILL.md"
-    if existing.exists():
-        from atlasgeo_ai.tools import vetting
-
-        review = vetting.vet_skill(existing.parent)
-        rejected = _vet_rejection(review, safe_existing, name_or_path, allow_risky)
-        if rejected:
-            return rejected
-        config.register_skill(safe_existing, path=str(existing.parent), source=source)
-        return {"skill": safe_existing, "path": str(existing.parent), "estado": "registrado"}
-    return {"error": "ruta o skill no encontrado", "sugerencia": f"busca en {SKILLS_PATH}"}
-
-
-def _fresh_tmp(safe: str) -> Path:
-    """Carpeta temporal hermana del destino (mismo volumen), limpia."""
-    SKILLS_PATH.mkdir(parents=True, exist_ok=True)
-    tmp = SKILLS_PATH / f".{safe}_incoming"
-    if tmp.exists():
-        _rmtree_robust(tmp)
-    return tmp
-
-
-def _vet_rejection(review: dict[str, Any], safe: str, origen: str, allow_risky: bool) -> dict[str, Any] | None:
-    """Política única de vetting para skills: devuelve el dict de rechazo o None si pasa."""
-    from atlasgeo_ai.tools import vetting
-
-    if review["verdict"] == "blocked" or (review["verdict"] == "review" and not allow_risky):
-        return {
-            "skill": safe, "origen": origen,
-            "revision": {"verdict": review["verdict"], "reasons": review["reasons"],
-                         "scripts": review["scripts"], "injection": review["injection"]},
-            "revision_lines": vetting.format_report(review),
-            "estado": "bloqueada" if review["verdict"] == "blocked" else "rechazada_riesgo",
-        }
-    return None
-
-
-def _install_vetted(
-    tmp: Path, dest: Path, safe: str, source: str, config: AtlasConfig, allow_risky: bool,
-    *, estado: str, origen: str,
-) -> dict[str, Any]:
-    """Vetea ``tmp`` ANTES de tocar ``dest``; si pasa, lo reemplaza con backup y registra."""
-    from atlasgeo_ai.tools import mcp_mgr, vetting
-
-    review = vetting.vet_skill(tmp)
-    rejected = _vet_rejection(review, safe, origen, allow_risky)
-    if rejected:
-        _rmtree_robust(tmp)
-        return rejected
-    try:
-        mcp_mgr.swap_dir(tmp, dest)
-    except OSError as exc:
-        _rmtree_robust(tmp)
-        return {"skill": safe, "estado": "en_uso", "salida": f"no se pudo reemplazar {dest}: {exc}"}
-    config.register_skill(safe, path=str(dest), source=source)
-    return {"skill": safe, "origen": origen, "path": str(dest), "estado": estado,
-            "revision": {"verdict": review["verdict"], "reasons": review["reasons"],
-                         "scripts": review["scripts"], "injection": review["injection"]},
-            "revision_lines": vetting.format_report(review)}
-
-
-def _rmtree_robust(path: Path, attempts: int = 3) -> bool:
-    def _fix_and_retry(func, p) -> None:
-        try:
-            os.chmod(p, stat.S_IWRITE)
-            func(p)
-        except OSError:
-            pass
-
-    def _onerror(func, p, exc_info):          # Python < 3.12
-        _fix_and_retry(func, p)
-
-    def _onexc(func, p, exc):                 # Python >= 3.12 (onerror esta deprecado)
-        _fix_and_retry(func, p)
-
-    for _ in range(attempts):
-        if not path.exists():
-            return True
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=_onexc)
-        else:
-            shutil.rmtree(path, onerror=_onerror)
-        if not path.exists():
-            return True
-        time.sleep(0.3)
-    return not path.exists()
-
-
-def add_skill_git(url: str, *, allow_risky: bool = False) -> dict[str, Any]:
-    """Clona una skill desde GitHub hacia ~/.atlasgeo/skills/<nombre> (con vetting previo)."""
-    from atlasgeo_ai.tools import mcp_mgr
-
-    name = re.sub(r"\.git$", "", url.rstrip("/").split("/")[-1])
-    safe = sanitize_name(name)
-    if not mcp_mgr.is_http_url(url):
-        return {"skill": safe, "estado": "url_invalida",
-                "salida": "Solo se aceptan URLs http(s) de un repositorio git."}
-    if not shutil.which("git"):
-        return {
-            "skill": safe,
-            "estado": "sin_git",
-            "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
-        }
-
-    tmp = _fresh_tmp(safe)
-    code, out = mcp_mgr.git_clone(url, tmp)
-    if code != 0:
-        _rmtree_robust(tmp)
-        return {"skill": safe, "estado": "clone_fallo", "salida": out[:400]}
-
-    res = _install_vetted(tmp, SKILLS_PATH / safe, safe, url, AtlasConfig(), allow_risky,
-                          estado="clonado", origen=url)
-    if res.get("estado") == "clonado":
-        from atlasgeo_ai.brain.hooks import learn_installed
-
-        learn_installed("skill", safe, source=url, description=f"Skill instalada desde {url}")
-    return res
-
-
-def update_skill(name: str, *, allow_risky: bool = False) -> dict[str, Any]:
-    """Actualiza una skill del perfil RE-VETÁNDOLA (misma política que al instalarla).
-
-    Ya no hace ``git pull`` en sitio: re-clona (o re-copia si el origen es una
-    carpeta local) a una carpeta temporal, la revisa con ``vetting.vet_skill`` y solo
-    si pasa reemplaza la instalada, con backup. Un upstream que se vuelve malicioso
-    queda rechazado y la versión instalada no cambia.
-    """
-    import subprocess
-
-    from atlasgeo_ai.tools import mcp_mgr
-
-    config = AtlasConfig()
-    entry = config.list_skills().get(name)
-    if entry is None:
-        return {"skill": name, "estado": "no_registrado"}
-    source = entry.get("source", "")
-    dest = Path(entry.get("path", SKILLS_PATH / name))
-    safe = sanitize_name(name)
-    no_git = {
-        "skill": name, "estado": "sin_git",
-        "salida": "Git no está instalado. Instale Git para esta operación (https://git-scm.com/ o GitHub Desktop).",
-    }
-
-    url = source if mcp_mgr.is_http_url(source) else ""
-    if not url and dest.exists() and (dest / ".git").exists() and shutil.which("git"):
-        try:
-            proc = subprocess.run(
-                ["git", "-C", str(dest), "remote", "get-url", "origin"],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-            )
-            cand = proc.stdout.strip()
-            if proc.returncode == 0 and mcp_mgr.is_http_url(cand):
-                url = cand
-        except (OSError, subprocess.SubprocessError):
-            pass
-
-    if url:
-        if not shutil.which("git"):
-            return no_git
-        tmp = _fresh_tmp(safe)
-        code, out = mcp_mgr.git_clone(url, tmp)
-        if code != 0:
-            _rmtree_robust(tmp)
-            return {"skill": name, "estado": "clone_fallo", "salida": out[:400]}
-        res = _install_vetted(tmp, dest, safe, url, config, allow_risky, estado="actualizada", origen=url)
-        return res
-    if source and Path(source).is_dir():
-        tmp = _fresh_tmp(safe)
-        shutil.copytree(Path(source), tmp, symlinks=True)
-        return _install_vetted(tmp, dest, safe, source, config, allow_risky,
-                               estado="actualizada", origen=source)
-    return {"skill": name, "estado": "sin_origen", "path": str(dest)}
-
-
 def list_skills(config: AtlasConfig) -> dict[str, Any]:
     return config.list_skills()
 
@@ -244,14 +40,25 @@ def is_safe_skill_name(name: str) -> bool:
 
 
 def remove_skill(name: str) -> dict[str, Any]:
-    """Desregistra la skill. La confirmacion es responsabilidad del llamador (CLI: --yes / prompt)."""
+    """Quita una skill del usuario: la desregistra, borra su carpeta del perfil y su nodo del cerebro.
+
+    Solo borra dentro de ~/.atlasgeo/skills (una entrada que apunte fuera solo se desregistra).
+    La confirmacion es responsabilidad del llamador (CLI: --yes / prompt; WebUI: dialogo)."""
     if not is_safe_skill_name(name):
         return {"skill": name, "estado": "nombre_invalido",
                 "detalle": "el nombre no puede contener separadores de ruta ni '..'"}
     config = AtlasConfig()
-    if not config.unregister_skill(name):
+    entry = config.list_skills().get(name)
+    if entry is None or not config.unregister_skill(name):
         return {"skill": name, "estado": "no_registrado"}
-    return {"skill": name, "estado": "desregistrado"}
+    base = SKILLS_PATH.resolve()
+    folder = Path(entry.get("path") or SKILLS_PATH / name).resolve()
+    if folder != base and folder.is_relative_to(base) and folder.is_dir():
+        shutil.rmtree(folder, ignore_errors=True)
+    from atlasgeo_ai.brain.hooks import forget_installed
+
+    forget_installed("skill", name)
+    return {"skill": name, "estado": "eliminada"}
 
 
 def add_spatial_db(name: str, path: str) -> dict[str, Any]:

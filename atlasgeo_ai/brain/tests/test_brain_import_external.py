@@ -150,31 +150,6 @@ def test_export_import_del_grafo_base(cfg, monkeypatch):
     assert "Del desarrollador" in (graph2 / "nodes.jsonl").read_text(encoding="utf-8")
 
 
-def test_job_de_la_webui_importa_notas_al_cerebro(cfg, monkeypatch):
-    from atlasgeo_ai.tools import console
-
-    class Job:
-        def __init__(self):
-            self.lines = []
-
-        def emit(self, level, text):
-            self.lines.append(text)
-
-    b = _brain(cfg)
-    monkeypatch.setattr("atlasgeo_ai.brain.importer.Brain", lambda: b)   # import_markdown usa Brain() por defecto
-    job = Job()
-    asyncio.run(console.h_import_notes(job, {"path": str(_notes(cfg))}))
-    assert any("importadas" in t for t in job.lines)
-    assert any(n["title"] == "Ideas" for n in b.search("cafetales ndvi", layers=("learning",)))
-    # una nota dentro de una carpeta propia del usuario (no Memoria/Scripts/Docs) tambien entra
-    assert any(n["title"] == "Salida a Oxapampa" for n in b.search("oxapampa parcelas", layers=("learning",)))
-    # lo oculto (.obsidian) no se importa
-    assert not any("oculto" in n["title"] for n in b.search("oculto cafe", layers=("learning",)))
-    with pytest.raises(SystemExit, match="indica la carpeta"):
-        asyncio.run(console.h_import_notes(Job(), {"path": ""}))
-    assert "external_notes" not in console.get_state() if hasattr(console, "get_state") else True
-
-
 def test_ya_no_se_exige_obsidian_en_las_alertas():
     from atlasgeo_ai.views.webui.helpers import pending_alerts
 

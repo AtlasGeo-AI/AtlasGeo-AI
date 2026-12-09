@@ -72,6 +72,16 @@ def learn_installed(
     return None
 
 
+def forget_installed(kind: str, name: str) -> bool:
+    """Borra del cerebro de APRENDIZAJE el nodo que creó `learn_installed` (el BASE no se toca)."""
+    with contextlib.suppress(Exception):
+        from atlasgeo_ai.brain import get_brain
+        from atlasgeo_ai.brain.store import slugify
+
+        return get_brain().layer("learning").delete_node(f"{kind}:{slugify(name)}")
+    return False
+
+
 def search_memory_sync(
     query: str, sources: list[str] | None = None, limit: int = 10
 ) -> list[dict[str, Any]]:
