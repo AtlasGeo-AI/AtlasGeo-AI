@@ -3,7 +3,7 @@
 # DESCRIPTION: Registro central de servidores MCP gestionados por el gateway.
 #   Resuelve rutas desde .env (o fallbacks relativos al repo) y expone una
 #   especificacion por servidor (comando, argumentos, cwd, env).
-# INPUTS: {"env": "OBSIDIAN_MCP_URL, OBSIDIAN_BEARER_TOKEN, ... (opcionales)"}
+# INPUTS: {"env": "rutas y credenciales de cada servidor (opcionales)"}
 # OUTPUTS: {"list[ServerSpec]": "Servidores MCP registrados"}
 # DEPENDENCIES: [python-dotenv]
 # ==============================================================================
@@ -28,8 +28,9 @@ try:
     from dotenv import load_dotenv
 
     load_dotenv(repo_root() / ".env")
-    # Instalado con `uv tool install`/.whl, repo_root() es site-packages: el .env del usuario vive en su perfil.
-    load_dotenv(env_file())
+    # Instalado con `uv tool install`/.whl, repo_root() es site-packages: el .env del usuario vive en su perfil
+    # y manda sobre el del repo (misma precedencia que tools.config_store).
+    load_dotenv(env_file(), override=True)
 except ImportError:  # pragma: no cover
     pass
 
@@ -72,13 +73,8 @@ class ServerSpec:
 # Rutas base compartidas (fuente inmutable en el paquete, datos en ~/.atlasgeo)
 # ---------------------------------------------------------------------------
 
-def _obsidian_vault_path() -> str:
-    """Vault de Obsidian: prioridad atlasgeo_config.json (vault_path) -> repo."""
-    return str(obsidian_vault_dir())
-
-
 SKILLS_PATH = str(repo_root() / "atlasgeo_ai" / "builtin_skills")
-OBSIDIAN_VAULT_PATH = _obsidian_vault_path()
+OBSIDIAN_VAULT_PATH = str(obsidian_vault_dir())   # notas del gateway (VaultManager): el cerebro de APRENDIZAJE
 LOGS_PATH = str(logs_dir())
 
 
@@ -207,22 +203,6 @@ def _envi_configured() -> bool:
     return any(glob.glob(pat) for pat in patterns)
 
 
-def _obsidian_creds() -> tuple[str, str]:
-    """URL y token del plugin Obsidian: prioridad atlasgeo_config.json -> env.
-
-    Obsidian es OPT-IN: sin URL explicita no hay default (antes se asumia
-    http://127.0.0.1:27200/mcp). Devuelve ("", "") si no esta configurado."""
-    try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
-
-        cfg = AtlasConfig().get_obsidian()
-    except Exception:  # noqa: BLE001
-        cfg = {}
-    url = (cfg.get("url") or os.getenv("OBSIDIAN_MCP_URL", "")).strip()
-    token = (cfg.get("token") or os.getenv("OBSIDIAN_BEARER_TOKEN", "")).strip()
-    return url, token
-
-
 # ---------------------------------------------------------------------------
 # Registro maestro de servidores MCP
 # ---------------------------------------------------------------------------
@@ -238,13 +218,11 @@ def get_server_registry() -> list[ServerSpec]:
 
     qgis_src = _server_dir("qgis", "src", "mcp_qgis", "server.py")
     postgis_src = _server_dir("postgis", "src", "postgis", "server.py")
-    obsidian_bridge = _server_dir("mcp-obsidian", "obsidian_mcp_bridge.py")
     lidar_src = _server_dir("lidar", "server.py")
     remote_sensing_src = _server_dir("remote_sensing", "server.py")
     odm_src = _server_dir("odm", "server.py")
     gee_src = _server_dir("gee", "server.py")
     colab_src = _server_dir("colab", "server.py")
-    obsidian_url, obsidian_token = _obsidian_creds()
     postgis_bind = _postgis_binding()
     postgis_ready = postgis_bind is not None
 
@@ -257,19 +235,6 @@ def get_server_registry() -> list[ServerSpec]:
             env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("qgis"))},
             description="QGIS Desktop integration (PyQGIS + Processing)",
             entry_check=qgis_src,
-        ),
-        ServerSpec(
-            name="obsidian",
-            command=python,
-            args=(str(obsidian_bridge), obsidian_url),
-            cwd=_server_dir("mcp-obsidian"),
-            env={**base_env, "OBSIDIAN_BEARER_TOKEN": obsidian_token,
-                 "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH},
-            description="Obsidian vault solo lectura (puente stdio -> plugin; escritura con OBSIDIAN_ALLOW_WRITE=1)",
-            entry_check=obsidian_bridge,
-            # Opt-in: solo si el usuario configuro URL y token (sin ellos el bridge
-            # saldria al instante).
-            requires_token=not (obsidian_token and obsidian_url),
         ),
         ServerSpec(
             name="lidar",

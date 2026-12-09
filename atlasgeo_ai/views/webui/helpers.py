@@ -31,10 +31,6 @@ def badge(active: bool) -> str:
             else '<span class="badge off">inactivo</span>')
 
 
-def pw_badge(has: bool) -> str:
-    return '<span class="badge ok">set</span>' if has else '<span class="badge no">no</span>'
-
-
 def code(value: Any) -> str:
     return f'<code>{esc(value or "-")}</code>'
 

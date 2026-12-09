@@ -83,11 +83,11 @@ def test_configuracion_trae_cada_servicio_con_los_ids_que_usa_el_js():
     for need in ("sm-token", "sm-ref", "sm-write", "sm-save", "sm-test", "sm-clear", "sm-msg", "mc-client", "mc-json", "mc-save",
                  "gee-login", "gee-relogin", "gee-logout", "gee-status", "gee-project-row", "gee-project", "gee-save-project",
                  "gee-install-js", "gee-js-status", "gee-repo", "gee-repo-save", "gee-repo-status", "cfg-supabase", "cfg-gee",
-                 "cfg-desktop", "cfg-clients", "cfg-notes"):
+                 "cfg-desktop", "cfg-clients"):
         assert f'id="{need}"' in html, need
-    for hook in ('data-job="install-arcgis"',
-                 'data-kind="import-notes"', 'data-kind="set-obsidian"'):
-        assert hook in html, hook
+    assert 'data-job="install-arcgis"' in html
+    for gone in ('data-kind="import-notes"', 'data-kind="set-obsidian"'):   # notas -> Documentos; Obsidian MCP retirado
+        assert gone not in html, gone
     for guide in ("g-token", "g-json"):
         assert f'data-guide-tpl="{guide}"' in html, guide
 

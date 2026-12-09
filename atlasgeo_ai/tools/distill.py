@@ -221,24 +221,14 @@ def save_distilled(
 
 def distill_file(
     path: str | Path, *, focus: str = "", max_chars: int | None = None, save: bool = True,
-    converter: Any = None, brain: Any = None,
+    converter: Any = None, brain: Any = None, allow_risky: bool = False,
 ) -> dict[str, Any]:
-    """Convierte (MarkItDown, local) + destila + (opcional) guarda en el cerebro de aprendizaje."""
-    from atlasgeo_ai.tools.ingest import IngestError, _default_converter, is_ingestible
+    """Convierte (MarkItDown, local, con revisión de prompt-injection) + destila + (opcional) guarda en el
+    cerebro de aprendizaje."""
+    from atlasgeo_ai.tools.ingest import read_markdown
 
     src = Path(path)
-    if not src.is_file():
-        raise IngestError(f"archivo no encontrado: {src}")
-    if not is_ingestible(src):
-        raise IngestError(f"formato '{src.suffix}' no soportado")
-    try:
-        markdown = (converter or _default_converter)(src)
-    except IngestError:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise IngestError(f"no se pudo convertir '{src.name}': {type(exc).__name__}: {exc}") from exc
-    if not markdown or not markdown.strip():
-        raise IngestError(f"'{src.name}' no produjo texto (¿PDF escaneado sin OCR?)")
+    markdown = read_markdown(src, converter=converter, allow_risky=allow_risky)
     res = distill_markdown(markdown, focus=focus, max_chars=max_chars, name=src.stem)
     out: dict[str, Any] = {
         "file": src.name, "destino": "destilado", "caracteres": res["original_chars"],

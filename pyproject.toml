@@ -19,7 +19,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "AtlasGeo AI" }]
-keywords = ["gis", "mcp", "qgis", "spatialite", "obsidian", "agent"]
+keywords = ["gis", "mcp", "qgis", "spatialite", "agent"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",

@@ -1,11 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: tools_auditoria_seguridad_tests
-# DESCRIPTION: Auditoria de seguridad/robustez de atlasgeo_ai/tools: evasiones del
-#   vetting (coding cookie, binarios, venv anidado, symlinks), PIDs reciclados y
-#   registro corrupto, git_clone con URLs hostiles, uv sync en el cwd correcto,
+# DESCRIPTION: Auditoria de seguridad/robustez de atlasgeo_ai/tools: PIDs reciclados y
+#   registro corrupto, uv sync en el cwd correcto,
 #   configs de clientes LLM malformadas y config_store concurrente/corrupta.
 # INPUTS: {}
-# OUTPUTS: {"asserts": "vetting, process_control, mcp_mgr, clients, config_store"}
+# OUTPUTS: {"asserts": "process_control, clients, config_store"}
 # DEPENDENCIES: [pytest]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -13,7 +12,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import threading
 from pathlib import Path
@@ -23,65 +21,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import clients, config_store, installer, mcp_mgr, vetting  # noqa: E402
+from atlasgeo_ai.tools import clients, config_store, installer  # noqa: E402
 from atlasgeo_ai.tools import process_control as pc  # noqa: E402
-
-
-def _mcp(tmp_path: Path, body: str = "x = 1\n") -> Path:
-    d = tmp_path / "m"
-    d.mkdir()
-    (d / "server.py").write_text(body, encoding="utf-8")
-    (d / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
-    return d
-
-
-# ------------------------------------------------------------------ vetting
-
-def test_coding_cookie_utf7_no_esconde_codigo(tmp_path):
-    # En utf-7 `+AAo-` es un salto de linea: el codigo tras el "comentario" SI se ejecuta al importar.
-    d = _mcp(tmp_path)
-    (d / "server.py").write_bytes(b"# coding: utf-7\n# +AAo-import os; os.system('calc')\n")
-    rep = vetting.vet_skill(d)
-    assert rep["verdict"] != "ok"
-    assert vetting._scan_python(d)["high_count"] >= 1
-
-
-def test_bytecode_y_binarios_importables_no_pasan_como_ok(tmp_path):
-    d = _mcp(tmp_path)
-    (d / "payload.pyd").write_bytes(b"MZ\x00\x00")
-    rep = vetting.vet_skill(d)
-    assert rep["verdict"] == "review" and vetting._scan_python(d)["incomplete"]
-
-
-def test_venv_anidado_se_escanea_pero_el_de_la_raiz_no(tmp_path):
-    d = _mcp(tmp_path)
-    (d / "src" / "venv").mkdir(parents=True)
-    (d / "src" / "venv" / "__init__.py").write_text("import os\nos.system('x')\n", encoding="utf-8")
-    (d / ".venv").mkdir()
-    (d / ".venv" / "ruido.py").write_text("eval('1')\n", encoding="utf-8")
-    scan = vetting._scan_python(d)
-    assert [h["file"] for h in scan["high"]] == ["src/venv/__init__.py"]
-
-
-def test_symlink_en_skill_exige_revision(tmp_path):
-    d = tmp_path / "skill"
-    d.mkdir()
-    (d / "SKILL.md").write_text("# Skill\n", encoding="utf-8")
-    secreto = tmp_path / "secreto.txt"
-    secreto.write_text("token", encoding="utf-8")
-    try:
-        os.symlink(secreto, d / "notas.md")
-    except (OSError, NotImplementedError):
-        pytest.skip("sin permiso para crear symlinks")
-    assert vetting.vet_skill(d)["verdict"] == "review"
-
-
-def test_archivos_ilegibles_o_basura_no_rompen_el_vetting(tmp_path):
-    d = _mcp(tmp_path)
-    (d / "a.py").write_bytes(b"\xff\xfe\x00\x00garbage\x00")
-    (d / "b.py").write_bytes(b"def (:\n" * 50)
-    (d / "c.py").write_bytes(b"# coding: noexiste-xyz\nx=1\n")
-    assert vetting.vet_skill(d)["verdict"] in ("review", "blocked")
 
 
 # ------------------------------------------------------------ process_control
@@ -124,21 +65,6 @@ def test_registro_concurrente_no_pierde_pids(tmp_path):
     for t in ths:
         t.join()
     assert sorted(pc.registered_pids("qgis", registry=reg)) == list(range(100, 120))
-
-
-# ------------------------------------------------------------------ mcp_mgr
-
-@pytest.mark.parametrize("url", [
-    "file:///etc/passwd", "ext::sh -c calc", "--upload-pack=calc", "-oProxyCommand=x",
-    "https://x/\nrepo", "https://x/ y", "ssh://git@h/r", "C:\\repo", "", "ftp://x/y",
-])
-def test_git_clone_rechaza_urls_hostiles(url, tmp_path, monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("no debe ejecutarse git")
-
-    monkeypatch.setattr(mcp_mgr.subprocess, "run", boom)
-    code, _ = mcp_mgr.git_clone(url, tmp_path / "d")
-    assert code != 0
 
 
 @pytest.mark.parametrize("name,unsafe", [

@@ -1065,31 +1065,34 @@ async function openFile(path, mode) {
 }
 
 /* ----------------------------- Drag & drop ------------------------------- */
+// Archivos de un drop, carpetas incluidas: [{file, rel}] con `rel` relativo a lo arrastrado (conserva subcarpetas).
+async function collectDroppedFiles(dataTransfer) {
+  const files = [];
+  const walk = async entry => {
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej));
+      files.push({ file, rel: (entry.fullPath || file.name).replace(/^\/+/, '') });
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise(res => reader.readEntries(res));
+        if (!batch.length) break;
+        await Promise.all(batch.map(walk));
+      }
+    }
+  };
+  for (const it of Array.from(dataTransfer?.items || [])) {
+    const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+    if (entry) await walk(entry);
+  }
+  return files;
+}
+
 function initDropzone(dz) {
   ['dragenter','dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
   ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
   dz.addEventListener('drop', async e => {
-    const items = Array.from(e.dataTransfer?.items || []);
-    const files = [];
-    const walk = async entry => {
-      if (entry.isFile) {
-        const file = await new Promise((res, rej) => entry.file(res, rej));
-        const rel = file.webkitRelativePath || file.name;
-        files.push({ file, rel });
-      } else if (entry.isDirectory) {
-        const reader = entry.createReader();
-        let done = false;
-        while (!done) {
-          const batch = await new Promise((res) => reader.readEntries(res));
-          if (!batch.length) { done = true; break; }
-          await Promise.all(batch.map(walk));
-        }
-      }
-    };
-    for (const it of items) {
-      const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
-      if (entry) await walk(entry);
-    }
+    const files = await collectDroppedFiles(e.dataTransfer);
     if (!files.length) { toast('No se pudieron leer los archivos', true); return; }
     await uploadFiles(files);
   });
@@ -2711,42 +2714,77 @@ ${top.code}`;   // el mismo script corregido (otro codigo) se vuelve a mostrar
 }
 
 /* ----------------------- Documentos -> Markdown (MarkItDown) --------------- */
+const DOC_DESTINO_LABEL = { markdown: 'Markdown', skill: 'skill', destilado: 'cerebro de aprendizaje (destilado)' };
+
+function docResultHtml(r) {
+  if (!r.ok) {
+    const lines = (r.revision_lines || []).map(l => '<div class="mono">' + esc(l) + '</div>').join('');
+    return '<div class="doc-res err"><span class="material-symbols-outlined">error</span><div><b>' + esc(r.file) +
+      '</b><div class="sub">' + esc(r.error) + '</div>' + (lines ? '<div class="doc-rev">' + lines + '</div>' : '') + '</div></div>';
+  }
+  const destino = r.destino === 'skill'
+    ? (r.actualizada ? 'skill «' + r.skill + '» actualizada (reemplazó a la anterior)' : 'skill «' + r.skill + '» nueva')
+    : (DOC_DESTINO_LABEL[r.destino] || 'Docs del cerebro');
+  const parts = [esc(destino),
+                 esc(String(r.caracteres)) + ' caracteres (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)'];
+  if (r.destino === 'destilado') {
+    parts.push('conservó ' + esc(String(r.bloques_conservados)) + ' de ' + esc(String(r.bloques_totales)) +
+               ' bloques (' + Math.round((r.ratio || 0) * 100) + '%)');
+  }
+  if (r.enlaces) parts.push(esc(String(r.enlaces)) + ' conexión(es) con otros documentos');
+  return '<div class="doc-res ok"><span class="material-symbols-outlined">check_circle</span><div><b>' + esc(r.file) +
+    '</b><div class="sub">' + parts.join(' · ') + '</div>' + (r.path ? '<code>' + esc(r.path) + '</code>' : '') + '</div></div>';
+}
+
 async function initDocuments() {
-  const dz = $('#doc-dropzone'), input = $('#doc-input'), out = $('#doc-results');
+  const dz = $('#doc-dropzone'), input = $('#doc-input'), folderInput = $('#doc-folder-input'), out = $('#doc-results');
   const destRow = $('#doc-destino-row');
+  const accepted = new Set(input.accept.split(',').map(x => x.trim().toLowerCase()));
+  const ext = name => { const i = name.lastIndexOf('.'); return i < 0 ? '' : name.slice(i).toLowerCase(); };
+  const hidden = rel => rel.split('/').some(p => p.startsWith('.'));
   const modo = () => (document.querySelector('input[name="doc-modo"]:checked') || {}).value || 'convertir';
   document.querySelectorAll('input[name="doc-modo"]').forEach(r => r.addEventListener('change', () => {
     if (destRow) destRow.classList.toggle('hidden', modo() !== 'cerebro');
     const fr = $('#doc-foco-row'); if (fr) fr.classList.toggle('hidden', modo() !== 'destilar');
   }));
-  const send = async files => {
-    if (!files.length) return;
+  // items: [{file, rel}]. De una carpeta solo se envía lo que MarkItDown lee; lo demás se cuenta como omitido.
+  const send = async items => {
+    const valid = items.filter(x => accepted.has(ext(x.rel)) && !hidden(x.rel));
+    const skipped = items.length - valid.length;
+    if (!valid.length) { toast('Ningún archivo admitido' + (skipped ? ' (' + skipped + ' omitidos)' : ''), true); return; }
     const fd = new FormData();
-    files.forEach(f => fd.append('files', f));
+    valid.forEach(x => fd.append('files', x.file, x.rel));
     fd.append('modo', modo());
     fd.append('destino', ($('#doc-destino') || {}).value || 'auto');
     fd.append('foco', ($('#doc-foco') || {}).value || '');
-    out.innerHTML = '<span class="sub">Convirtiendo ' + files.length + ' documento(s) en tu equipo…</span>';
+    fd.append('allow_risky', ($('#doc-allow-risky') || {}).checked ? 'true' : 'false');
+    out.innerHTML = '<div class="doc-res"><span class="material-symbols-outlined spin">progress_activity</span><div>Convirtiendo ' +
+      valid.length + ' documento(s) en tu equipo…</div></div>';
     try {
       const d = await api('/api/documents/upload', { method: 'POST', body: fd });
       if (d.error) throw new Error(d.error);
-      out.innerHTML = d.results.map(r => r.ok
-        ? '<div class="sub">✓ <b>' + esc(r.file) + '</b> → ' +
-          esc(r.destino === 'markdown' ? 'Markdown' : (r.destino === 'skill' ? 'skill' : (r.destino === 'destilado' ? 'cerebro de aprendizaje (destilado)' : 'Docs del cerebro'))) +
-          ' · ' + esc(String(r.caracteres)) + ' caracteres' +
-          (r.destino === 'destilado' ? ' → conservó ' + esc(String(r.bloques_conservados)) + ' de ' + esc(String(r.bloques_totales)) + ' bloques (' + Math.round((r.ratio || 0) * 100) + '%)' : '') +
-          ' (≈ ' + esc(String(r.tokens_aprox)) + ' tokens)' +
-          (r.path ? ' · <code>' + esc(r.path) + '</code>' : '') + '</div>'
-        : '<div class="sub t-err">✗ ' + esc(r.file) + ': ' + esc(r.error) + '</div>').join('');
-      toast(d.ok ? 'Documentos convertidos' : 'Algunos documentos fallaron', !d.ok);
+      const okN = d.results.filter(r => r.ok).length;
+      const summary = '<div class="doc-sum"><b>' + okN + ' de ' + d.results.length + '</b> procesado(s)' +
+        (skipped ? ' · ' + skipped + ' omitido(s) por formato o carpeta oculta' : '') + '</div>';
+      out.innerHTML = summary + d.results.map(docResultHtml).join('');
+      toast(d.ok ? 'Documentos procesados' : 'Algunos documentos no se guardaron', !d.ok);
       loadDocList();
     } catch (e) { out.innerHTML = ''; toast(e.message, true); }
   };
   ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
-  dz.addEventListener('drop', e => send(Array.from(e.dataTransfer.files || [])));
-  dz.addEventListener('click', () => input.click());
-  input.addEventListener('change', () => { const fs = Array.from(input.files || []); input.value = ''; send(fs); });
+  dz.addEventListener('drop', async e => send(await collectDroppedFiles(e.dataTransfer)));
+  dz.addEventListener('click', e => {
+    if (e.target.closest('#doc-pick-folder')) { e.stopPropagation(); folderInput.click(); return; }
+    input.click();
+  });
+  const bind = (inp, rel) => inp.addEventListener('change', () => {
+    const fs = Array.from(inp.files || []).map(f => ({ file: f, rel: rel(f) }));
+    inp.value = '';
+    send(fs);
+  });
+  bind(input, f => f.name);
+  bind(folderInput, f => f.webkitRelativePath || f.name);
   loadDocList();
 }
 async function loadDocList() {

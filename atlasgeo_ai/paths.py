@@ -302,15 +302,7 @@ def is_development_repo() -> bool:
 
 
 def obsidian_vault_dir() -> Path:
-    """Notas del gateway: vault_path de atlasgeo_config.json o, si no hay, el cerebro de APRENDIZAJE."""
-    try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
-
-        vp = AtlasConfig().get_obsidian().get("vault_path")
-        if vp:
-            return Path(vp).expanduser().resolve()
-    except Exception:  # noqa: BLE001
-        pass
+    """Notas del gateway (interfaz de la antigua boveda): hoy viven en el cerebro de APRENDIZAJE."""
     return brain_learning_dir()
 
 

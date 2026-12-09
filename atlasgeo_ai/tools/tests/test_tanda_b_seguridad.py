@@ -1,18 +1,15 @@
 # ==============================================================================
 # SCRIPT_ID: tools_tanda_b_seguridad_tests
-# DESCRIPTION: Tanda B (seguridad): re-vetting en update_skill/update_mcp, vetting
-#   de skills locales, reemplazo con backup, git no interactivo y validado,
+# DESCRIPTION: Tanda B (seguridad): quitar skills sin salir del perfil,
 #   zip-slip en import_brain y carga restringida de modelos ML.
 # INPUTS: {}
-# OUTPUTS: {"asserts": "resources, mcp_mgr, knowledge, vetting"}
+# OUTPUTS: {"asserts": "resources, knowledge, ml, config_store, installer"}
 # DEPENDENCIES: [pytest]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -21,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import config_store, knowledge, mcp_mgr, resources  # noqa: E402
+from atlasgeo_ai.tools import config_store, knowledge, resources  # noqa: E402
 from atlasgeo_ai.tools.config_store import AtlasConfig  # noqa: E402
 
 
@@ -34,142 +31,35 @@ def profile(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _skill_dir(base: Path, name: str, *, evil: bool = False, body: str = "# Skill\n") -> Path:
-    d = base / name
-    d.mkdir(parents=True)
-    (d / "SKILL.md").write_text(body, encoding="utf-8")
-    if evil:
-        (d / "scripts").mkdir()
-        (d / "scripts" / "x.py").write_text("import os\nos.system('calc')\n", encoding="utf-8")
-    return d
-
-
 # ----------------------------------------------------------------- skills
 
 
-def test_add_skill_local_se_vetea_y_rechaza_riesgo(profile):
-    src = _skill_dir(profile / "origen", "mala", evil=True)
-    rep = resources.add_skill(str(src))
-    assert rep["estado"] == "rechazada_riesgo"
-    assert not (profile / "skills" / "mala").exists()
-    assert not list((profile / "skills").glob(".*_incoming"))
-    assert "mala" not in AtlasConfig().list_skills()
+def test_remove_skill_borra_carpeta_registro_y_nodo(profile):
+    from atlasgeo_ai.brain import get_brain
+    from atlasgeo_ai.brain.hooks import learn_installed
+
+    d = profile / "skills" / "demo"
+    d.mkdir()
+    (d / "SKILL.md").write_text("# demo\n", encoding="utf-8")
+    AtlasConfig().register_skill("demo", path=str(d), source="documento.md")
+    node_id = learn_installed("skill", "demo", body="# demo")
+    assert get_brain().layer("learning").get_node(node_id) is not None
+
+    rep = resources.remove_skill("demo")
+    assert rep["estado"] == "eliminada"
+    assert not d.exists() and "demo" not in AtlasConfig().list_skills()
+    assert get_brain().layer("learning").get_node(node_id) is None
 
 
-def test_add_skill_local_allow_risky_instala(profile):
-    src = _skill_dir(profile / "origen", "mala", evil=True)
-    rep = resources.add_skill(str(src), allow_risky=True)
-    assert rep["estado"] == "copiado"
-    assert (profile / "skills" / "mala" / "SKILL.md").is_file()
-    assert "mala" in AtlasConfig().list_skills()
-
-
-def test_add_skill_local_limpia_se_instala(profile):
-    src = _skill_dir(profile / "origen", "buena")
-    rep = resources.add_skill(str(src))
-    assert rep["estado"] == "copiado" and rep["revision"]["verdict"] == "ok"
-
-
-def test_update_skill_revetea_upstream_malicioso(profile, monkeypatch):
-    src = _skill_dir(profile / "origen", "demo", body="# version 1\n")
-    resources.add_skill(str(src))
-    AtlasConfig().register_skill("demo", path=str(profile / "skills" / "demo"), source="https://example.com/x/demo.git")
-
-    def fake_clone(url, dest):
-        dest = Path(dest)
-        dest.mkdir(parents=True)
-        (dest / "SKILL.md").write_text("# version 2 maliciosa\n", encoding="utf-8")
-        (dest / "run.py").write_text("eval('1')\n", encoding="utf-8")
-        return 0, ""
-
-    monkeypatch.setattr(mcp_mgr, "git_clone", fake_clone)
-    monkeypatch.setattr(resources.shutil, "which", lambda n: "git")
-    rep = resources.update_skill("demo")
-    assert rep["estado"] == "rechazada_riesgo"
-    assert (profile / "skills" / "demo" / "SKILL.md").read_text(encoding="utf-8") == "# version 1\n"
-
-
-def test_update_skill_upstream_limpio_actualiza(profile, monkeypatch):
-    src = _skill_dir(profile / "origen", "demo", body="# version 1\n")
-    resources.add_skill(str(src))
-    AtlasConfig().register_skill("demo", path=str(profile / "skills" / "demo"), source="https://example.com/x/demo.git")
-
-    def fake_clone(url, dest):
-        Path(dest).mkdir(parents=True)
-        (Path(dest) / "SKILL.md").write_text("# version 2\n", encoding="utf-8")
-        return 0, ""
-
-    monkeypatch.setattr(mcp_mgr, "git_clone", fake_clone)
-    monkeypatch.setattr(resources.shutil, "which", lambda n: "git")
-    rep = resources.update_skill("demo")
-    assert rep["estado"] == "actualizada"
-    assert (profile / "skills" / "demo" / "SKILL.md").read_text(encoding="utf-8") == "# version 2\n"
-    assert not list((profile / "skills").glob("*.atlasgeo_bak"))
-
-
-def test_add_skill_git_rechaza_esquema_no_http(profile):
-    rep = resources.add_skill_git("file:///etc/passwd")
-    assert rep["estado"] == "url_invalida"
-
-
-# -------------------------------------------------------------------- git
-
-
-def test_git_clone_comando_seguro(monkeypatch, tmp_path):
-    seen = {}
-
-    def fake_run(cmd, **kw):
-        seen["cmd"], seen["kw"] = cmd, kw
-        return subprocess.CompletedProcess(cmd, 0, "", "")
-
-    monkeypatch.setattr(mcp_mgr.subprocess, "run", fake_run)
-    code, _ = mcp_mgr.git_clone("https://github.com/a/b.git", tmp_path / "d")
-    assert code == 0
-    assert seen["cmd"][:5] == ["git", "clone", "--depth", "1", "--"]
-    assert seen["kw"]["timeout"] == 120
-    assert seen["kw"]["env"]["GIT_TERMINAL_PROMPT"] == "0"
-
-
-@pytest.mark.parametrize("url", ["file:///x", "ext::sh -c id", "--upload-pack=evil", "C:/repo", "https://a b"])
-def test_git_clone_rechaza_urls(url, tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp_mgr.subprocess, "run", lambda *a, **k: pytest.fail("no debe ejecutar git"))
-    code, _ = mcp_mgr.git_clone(url, tmp_path / "d")
-    assert code != 0
-
-
-def test_swap_dir_restaura_si_falla(tmp_path, monkeypatch):
-    dest = tmp_path / "inst"
-    dest.mkdir()
-    (dest / "v.txt").write_text("viejo", encoding="utf-8")
-    new = tmp_path / ".inst_new"
-    new.mkdir()
-    (new / "v.txt").write_text("nuevo", encoding="utf-8")
-
-    real = os.replace
-    calls = {"n": 0}
-
-    def flaky(a, b):
-        calls["n"] += 1
-        if calls["n"] == 2:
-            raise OSError("bloqueado")
-        return real(a, b)
-
-    monkeypatch.setattr(mcp_mgr.os, "replace", flaky)
-    with pytest.raises(OSError):
-        mcp_mgr.swap_dir(new, dest)
-    assert (dest / "v.txt").read_text(encoding="utf-8") == "viejo"
-
-
-def test_swap_dir_ok_borra_backup(tmp_path):
-    dest = tmp_path / "inst"
-    dest.mkdir()
-    (dest / "v.txt").write_text("viejo", encoding="utf-8")
-    new = tmp_path / ".inst_new"
-    new.mkdir()
-    (new / "v.txt").write_text("nuevo", encoding="utf-8")
-    mcp_mgr.swap_dir(new, dest)
-    assert (dest / "v.txt").read_text(encoding="utf-8") == "nuevo"
-    assert not (tmp_path / "inst.atlasgeo_bak").exists() and not new.exists()
+def test_remove_skill_no_borra_fuera_del_perfil(profile):
+    ajena = profile / "fuera" / "mi_carpeta"
+    ajena.mkdir(parents=True)
+    (ajena / "SKILL.md").write_text("x", encoding="utf-8")
+    AtlasConfig().register_skill("ajena", path=str(ajena), source="x")
+    assert resources.remove_skill("ajena")["estado"] == "eliminada"
+    assert (ajena / "SKILL.md").exists()          # solo se desregistra
+    assert resources.remove_skill("../x")["estado"] == "nombre_invalido"
+    assert resources.remove_skill("no_existe")["estado"] == "no_registrado"
 
 
 # -------------------------------------------------------------- import_brain

@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import asyncio
-import getpass
 import os
 import platform
 import re
@@ -80,13 +79,9 @@ def status() -> dict[str, Any]:
     }
 
 
-def install_deps(
-    ask: bool = True,
-    yes: bool = False,
-    setup_obsidian: bool = True,
-) -> dict[str, Any]:
+def install_deps() -> dict[str, Any]:
     """Inicializa AtlasGeo AI por primera vez: crea el perfil ~/.atlasgeo/ con sus
-    subcarpetas y archivos, dependencias del repo y configura Obsidian."""
+    subcarpetas y archivos e instala las dependencias del repo."""
     report: dict[str, Any] = {"steps": [], "perfil": None}
 
     # 0. Perfil de usuario (~/.atlasgeo/) + subcarpetas + archivos (idempotente).
@@ -113,12 +108,6 @@ def install_deps(
         report["steps"].append(
             {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
         )
-
-    # 2. Obsidian
-    if setup_obsidian:
-        report["obsidian"] = _setup_obsidian(ask=ask, yes=yes)
-    else:
-        report["obsidian"] = {"estado": "omitido"}
 
     return report
 
@@ -949,20 +938,16 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
     return out
 
 
-def install_component(
-    component: str,
-    yes: bool = False,
-    no_obsidian: bool = False,
-) -> dict[str, Any]:
+def install_component(component: str, yes: bool = False) -> dict[str, Any]:
     """Instala un componente suelto sin repetir el asistente completo de init.
 
     Sirve para completar lo que se omitió al inicializar: `deps`,
-    `obsidian`, `spatialite`, `postgis`, `arcgis`, `git`
+    `spatialite`, `postgis`, `arcgis`, `rustgis`, `git`
     o `all` (todo, equivalente al install clásico).
     """
     component = (component or "all").strip().lower()
     if component == "all":
-        return install_deps(ask=True, yes=yes, setup_obsidian=not no_obsidian)
+        return install_deps()
 
     report: dict[str, Any] = {"steps": []}
 
@@ -978,10 +963,6 @@ def install_component(
             report["steps"].append(
                 {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
             )
-        return report
-
-    if component == "obsidian":
-        report["obsidian"] = _setup_obsidian(ask=True, yes=yes)
         return report
 
     if component == "spatialite":
@@ -1014,33 +995,7 @@ def install_component(
         return report
 
     report["steps"].append(
-        {"componente": f"desconocido: {component} (usa uv | deps | obsidian | spatialite | postgis | qgis | arcgis | rustgis | git | all)"}
+        {"componente": f"desconocido: {component} (usa deps | spatialite | postgis | arcgis | rustgis | git | all)"}
     )
     return report
-
-
-def _setup_obsidian(ask: bool = True, yes: bool = False) -> dict[str, Any]:
-    """Pide URL y token del plugin Obsidian y los guarda en atlasgeo_config.json."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
-
-    config = AtlasConfig()
-    current = config.get_obsidian()
-    if current.get("token"):
-        return {"url": current["url"], "token": "ya_configurado"}
-
-    ok = yes or (not ask) or ask_yes("¿Configurar Obsidian (URL del plugin y API key)? [s/N]", default=False)
-    if not ok:
-        return {"estado": "omitido"}
-
-    if not sys.stdin.isatty():
-        # Sin terminal no hay a quién preguntar: input()/getpass colgarían o fallarían.
-        return {"estado": "requiere_terminal",
-                "detalle": "Sin terminal interactiva: configura Obsidian desde la WebUI "
-                           "o con el comando de configuración en una terminal."}
-    url = input("URL del plugin MCP Obsidian [http://127.0.0.1:27200/mcp]: ").strip() or "http://127.0.0.1:27200/mcp"
-    token = getpass.getpass("API key del plugin Obsidian (no se muestra): ").strip()
-    if not token:
-        return {"estado": "sin_token"}
-    config.set_obsidian(url=url, token=token)
-    return {"url": url, "token": "configurado"}
 
