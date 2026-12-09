@@ -2,7 +2,8 @@
 # SCRIPT_ID: commands_extras_cmd
 # DESCRIPTION: `atlasgeo install extras`: instala las dependencias opcionales (extras de
 #   pyproject.toml) dentro del MISMO entorno en el que corre AtlasGeo.
-#   - Instalado con `uv tool install`: reinstala la herramienta con `--with <paquetes>`,
+#   - Instalado con `uv tool install` (desde el indice o desde un .whl local): reinstala la
+#     herramienta desde el mismo origen con `--with <paquetes>`,
 #     sumando lo que ya estaba registrado en uv-receipt.toml. Asi sobrevive a
 #     `uv tool upgrade` (lo instalado con `uv pip install` se pierde al actualizar).
 #   - Checkout del repo: `uv sync --inexact --extra ...`.
@@ -23,6 +24,7 @@ from importlib import metadata
 from pathlib import Path
 
 PACKAGE = "atlasgeo-ai"
+LOCAL_SOURCE_KEYS = ("path", "directory")   # uv-receipt.toml: instalado desde un archivo (.whl) o una carpeta
 
 # extra -> (que desbloquea, entra en --all)
 EXTRAS: dict[str, tuple[str, bool]] = {
@@ -140,27 +142,42 @@ def tool_receipt() -> dict | None:
 
 
 def _receipt_spec(entry: dict) -> str:
-    """Una entrada del registro como requisito (`nombre[extras]especificador`). Lanza ValueError si no viene de un indice."""
-    unsupported = set(entry) - {"name", "specifier", "extras", "marker"}
+    """Una entrada del registro como requisito: `nombre[extras]especificador` si viene de un indice, o
+    `nombre[extras] @ file:///...` si se instalo desde un archivo local (.whl) o una carpeta. Lanza ValueError si su
+    origen no se puede repetir y FileNotFoundError si el archivo local ya no esta."""
+    local = next((key for key in LOCAL_SOURCE_KEYS if key in entry), None)
+    unsupported = set(entry) - {"name", "specifier", "extras", "marker", *([local] if local else [])}
     if unsupported:
         raise ValueError(", ".join(sorted(unsupported)))
     extras = f"[{','.join(entry['extras'])}]" if entry.get("extras") else ""
-    return f"{entry['name']}{extras}{entry.get('specifier', '')}"
+    if local is None:
+        return f"{entry['name']}{extras}{entry.get('specifier', '')}"
+    source = Path(entry[local])
+    if not source.exists():
+        raise FileNotFoundError(str(source))
+    return f"{entry['name']}{extras} @ {source.resolve().as_uri()}"
 
 
 def build_tool_command(uv: str, extras: list[str], receipt: dict) -> list[str]:
-    """`uv tool install` con `--with`: conserva lo ya registrado y suma los paquetes de los extras pedidos."""
+    """`uv tool install` con `--with`: conserva lo ya registrado (desde el indice o desde el mismo .whl) y suma los
+    paquetes de los extras pedidos."""
     entries = receipt.get("requirements") or []
     main = next((e for e in entries if _norm(e.get("name", "")) == PACKAGE), None)
     if main is None:
         raise RuntimeError("No se reconoce la instalación de la herramienta (falta atlasgeo-ai en uv-receipt.toml).")
+    manual = f'uv tool install "<ruta al .whl de {PACKAGE}>[{",".join(extras)}]" --force'
     try:
         main_spec = _receipt_spec(main)
         withs = [_receipt_spec(e) for e in entries if e is not main]
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            f"La herramienta se instaló desde {exc}, que ya no existe (se movió o se borró). Reinstala indicando "
+            f"dónde está ahora: {manual}"
+        ) from exc
     except ValueError as exc:
         raise RuntimeError(
-            f"Esta instalación no viene de un índice de paquetes (campos: {exc}). Reinstala con "
-            f"`uv tool install {PACKAGE} --with <paquete>` o instala desde el índice con `uv tool install {PACKAGE}`."
+            f"No se puede repetir el origen de esta instalación (campos: {exc}). Reinstala con el extra incluido: "
+            f"{manual}"
         ) from exc
     new = [r for e in extras for r in requirements_of(e)]
     withs = list(dict.fromkeys([*withs, *new]))

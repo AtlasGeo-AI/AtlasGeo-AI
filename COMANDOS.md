@@ -1003,6 +1003,8 @@ El comando instala **en el mismo entorno donde corre AtlasGeo**, así que funcio
 
 - **Instalado con `uv tool install`:** reinstala la herramienta con `--with <paquetes>`, sumando lo que ya tenías registrado.
   Los extras quedan en el registro de uv y **sobreviven a `uv tool upgrade atlasgeo-ai`**.
+  Si se instaló desde un `.whl`, reinstala desde ese mismo archivo; si lo moviste o borraste, el error indica el comando
+  para reinstalar con el extra incluido (`uv tool install "<ruta>.whl[lidar]" --force`).
 - **Checkout del repo:** `uv sync --inexact --extra …` (no borra lo que ya hay).
 - **Otro entorno (venv):** `uv pip install --python …`.
 
