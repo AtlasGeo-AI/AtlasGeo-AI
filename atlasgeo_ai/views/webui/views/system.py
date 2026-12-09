@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: views_webui_system
-# DESCRIPTION: Vista Sistema de la WebUI: entorno, Obsidian y mantenimiento.
+# DESCRIPTION: Vista Sistema de la WebUI: entorno, programas de escritorio y mantenimiento.
 #   Sin LLM.
 # INPUTS: {"state": "dict"}
 # OUTPUTS: {"str": "html del fragmento"}
@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from atlasgeo_ai.tools.gateway_activity import gateway_activity
-from atlasgeo_ai.views.webui.helpers import badge, code, empty, esc, pw_badge, render_pending_alerts
+from atlasgeo_ai.views.webui.helpers import badge, code, empty, esc, render_pending_alerts
 from atlasgeo_ai.views.webui.registry import view
 
 
@@ -70,37 +70,6 @@ def install_card() -> str:
     <code>atlasgeo init</code> (asistente) o <code>atlasgeo init --default</code> (sin preguntas).
     Para conectar otro cliente LLM después: <code>atlasgeo detect</code> y
     <code>atlasgeo setup --auto --client &lt;cliente&gt;</code>.</p>
-</div>
-"""
-
-
-def integrations_card(state: dict[str, Any]) -> str:
-    """Importar notas y Obsidian MCP. Se muestra en Sistema > Configuración."""
-    ob = state.get("obsidian") or {}
-    ob_html = (
-        f'<p class="sub">URL: <code>{esc(ob.get("url") or "-")}</code><br>'
-        f'Token: {pw_badge(ob.get("token_set"))}</p>'
-        if ob.get("url")
-        else empty("Sin conexión Obsidian configurada.")
-    )
-    return f"""
-<div class="grid" style="margin-top:12px">
-  <div class="card"><h3>Importar mis notas</h3>
-    <p class="sub">Importa una carpeta de apuntes en Markdown (p. ej. tu bóveda de Obsidian) al cerebro de
-       aprendizaje de AtlasGeo. Tus archivos no se modifican y puedes repetir la importación sin duplicar.</p>
-    <form data-kind="import-notes">
-      <input name="path" placeholder="carpeta de tus notas .md (ej. D:/Notas/MiBoveda)" required>
-      <button class="primary">Importar notas</button>
-    </form>
-  </div>
-  <div class="card"><h3>Obsidian MCP (opcional)</h3>
-    <p class="sub">Solo si quieres que AtlasGeo use el plugin MCP de Obsidian (URL + API key opcional).</p>
-    <form data-kind="set-obsidian">
-      <input name="url" placeholder="URL del plugin (http://127.0.0.1:27200/mcp)">
-      <input name="token" type="password" placeholder="API key (opcional, vacío = no cambiar)">
-      <button class="primary">Guardar conexión</button>
-    </form>
-    <div class="wrap-gap" style="margin-top:14px">{ob_html}</div></div>
 </div>
 """
 

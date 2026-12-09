@@ -14,7 +14,7 @@ from __future__ import annotations
 from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.tools import recipes
 
-ALLOWED_SERVERS = ("qgis", "arcgispro", "metashape", "rustgis", "spatialite", "postgis", "obsidian", "executor")
+ALLOWED_SERVERS = ("qgis", "arcgispro", "metashape", "rustgis", "spatialite", "postgis", "executor")
 
 # ---------------------------------------------------------------------------
 # Schemas JSON de las herramientas locales

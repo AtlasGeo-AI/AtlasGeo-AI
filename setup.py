@@ -6,7 +6,7 @@
 # DEPENDENCIES: [python-dotenv]
 # NOTA: Este script NO crea archivos ni carpetas. Solo imprime el JSON.
 #       MODO gateway (default): UN solo MCP -> atlasgeo_ai/main.py (orquesta backends).
-#       MODO direct: los servidores individuales (qgis, obsidian, ...) por separado.
+#       MODO direct: los servidores individuales (qgis, ...) por separado.
 # RUNNER venv (default): command = python del venv actual.
 # RUNNER uv: command = uv (run atlasgeo_ai/main.py), resuelve el entorno del proyecto.
 # ==============================================================================
@@ -32,7 +32,6 @@ except ImportError:
     pass
 
 SKILLS_PATH = str(REPO_ROOT / "atlasgeo_ai" / "builtin_skills")
-OBSIDIAN_VAULT_PATH = str(REPO_ROOT / "obsidian")
 LOGS_PATH = str(logs_dir())
 
 BUILTIN = REPO_ROOT / "atlasgeo_ai" / "builtin_mcps"
@@ -40,7 +39,6 @@ BUILTIN = REPO_ROOT / "atlasgeo_ai" / "builtin_mcps"
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
     "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
-    "obsidian": {"path": BUILTIN / "mcp-obsidian" / "obsidian_mcp_bridge.py", "desc": "Obsidian vault solo lectura"},
 }
 
 GATEWAY_PATH = REPO_ROOT / "atlasgeo_ai" / "main.py"
@@ -58,7 +56,6 @@ def _mcp_server_entry(server_name, server_info):
         "cwd": str(REPO_ROOT),
         "env": {
             "SKILLS_PATH": SKILLS_PATH,
-            "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
             "LOGS_PATH": LOGS_PATH,
             "PYTHONPATH": str(REPO_ROOT),
         },
@@ -91,11 +88,10 @@ def _gateway_config(runner="venv"):
                 "cwd": str(REPO_ROOT),
                 "env": {
                     "SKILLS_PATH": SKILLS_PATH,
-                    "OBSIDIAN_VAULT_PATH": OBSIDIAN_VAULT_PATH,
                     "LOGS_PATH": LOGS_PATH,
                     "PYTHONPATH": str(REPO_ROOT),
                 },
-                "description": "AtlasGeo AI Gateway: orquesta qgis/obsidian/spatial_db_* en un solo MCP",
+                "description": "AtlasGeo AI Gateway: orquesta qgis/spatial_db_* y demas backends en un solo MCP",
             }
         }
     }
@@ -214,7 +210,6 @@ def main():
     print(f"    PYTHON   : {sys.executable or 'python'}")
     print(f"    ROOT     : {REPO_ROOT}")
     print(f"    SKILLS   : {SKILLS_PATH}")
-    print(f"    OBSIDIAN : {OBSIDIAN_VAULT_PATH}")
     print(f"    LOGS     : {LOGS_PATH}")
     print("=" * 70)
 

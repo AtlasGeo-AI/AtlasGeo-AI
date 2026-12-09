@@ -51,7 +51,6 @@ PG_DEFAULT_DBNAME = "postgis_db"
 DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
     "skills": {},
-    "obsidian": {"url": "", "token": ""},
     "spatial_dbs": {},
     "postgis_conns": {},
     "mcp_connections": {},
@@ -339,9 +338,6 @@ def _migrate_workspaces_from_config() -> dict[str, Any]:
 
 
 def _has_secrets(data: dict[str, Any]) -> bool:
-    obs = data.get("obsidian") or {}
-    if isinstance(obs, dict) and obs.get("token"):
-        return True
     for entry in (data.get("postgis_conns") or {}).values():
         if isinstance(entry, dict) and entry.get("password"):
             return True
@@ -427,7 +423,7 @@ class AtlasConfig:
         merged = copy.deepcopy(DEFAULT_CONFIG)
         merged.update(data)
         merged.setdefault("skills", {})
-        merged.setdefault("obsidian", {"url": "", "token": ""})
+        merged.pop("obsidian", None)   # conexion Obsidian MCP retirada: su token no se conserva al guardar
         merged.setdefault("spatial_dbs", {})
         merged.setdefault("postgis_conns", {})
         merged.setdefault("mcp_connections", {})
@@ -443,7 +439,7 @@ class AtlasConfig:
                 path=self.path,
             )
         data["version"] = int(data.get("version", 1))
-        # Con secretos en claro (contraseñas PostGIS / token Obsidian) el archivo se
+        # Con secretos en claro (contraseñas PostGIS / tokens de MCP remotos) el archivo se
         # restringe al usuario; en Windows icacls cuesta ~30 ms, por eso solo entonces.
         private = _has_secrets(data)
         with file_lock(self.path):
@@ -502,29 +498,6 @@ class AtlasConfig:
             self.save(data)
             return True
         return False
-
-    # -------------------------------------------------------- Obsidian
-
-    def get_obsidian(self) -> dict[str, str]:
-        data = self.load()
-        obs = data["obsidian"]
-        token_env = str(obs.get("token_env") or "").strip()
-        return {
-            "url": obs.get("url", ""),
-            "token": os.environ.get(token_env, "") if token_env else obs.get("token", ""),
-        }
-
-
-    @_cfg_locked
-    def set_obsidian(self, url: str = "", token: str = "") -> str:
-        data = self.load()
-        if url:
-            data["obsidian"]["url"] = url
-        if token:
-            data["obsidian"]["token"] = token
-        # Limpiar clave legacy si existe
-        data["obsidian"].pop("vault_path", None)
-        return self.save(data)
 
     # ------------------------------------------------------ Spatial DBs
 

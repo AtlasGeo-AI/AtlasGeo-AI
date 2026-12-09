@@ -54,8 +54,6 @@ def render(state: dict[str, Any]) -> str:
          _system.desktop_card()),
         ("clients", "Clientes LLM", "Cómo se instala AtlasGeo y en qué clientes LLM está disponible.",
          _system.install_card()),
-        ("notes", "Notas y Obsidian", "Importar tus apuntes al cerebro de aprendizaje y, opcionalmente, conectar Obsidian.",
-         _system.integrations_card(state)),
     ]
     chips = "".join(f'<button type="button" class="ghost sm" data-cfg-go="cfg-{k}">{esc(t)}</button>' for k, t, _s, _b in sections)
     body = "".join(_section(k, t, s, b) for k, t, s, b in sections)
