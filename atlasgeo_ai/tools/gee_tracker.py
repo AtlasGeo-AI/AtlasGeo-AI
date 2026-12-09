@@ -3,7 +3,8 @@
 # DESCRIPTION: Rastreo automatico de los repositorios del Code Editor (los del usuario y los que sigue) para que el
 #   cerebro sepa que scripts y tools existen aunque se hayan subido a mano o los haya traido un colega. Un pedido por
 #   repositorio trae el id de contenido de cada archivo; solo se leen los nuevos o cambiados y se registran con su
-#   descripcion, palabras clave, PARAMS, salidas y tools que importan (gee_brain); lo que desaparecio queda `missing`.
+#   descripcion, palabras clave, PARAMS, salidas y tools que importan (gee_brain); lo que desaparecio
+#   (script, carpeta o repositorio) sale del cerebro.
 #   Sin LLM ni tokens. Corre en segundo plano en el servidor de GEE (cada TRACK_INTERVAL_S) y bajo demanda con
 #   `atlasgeo gee sync`.
 # INPUTS: {"ee": "modulo earthengine-api con sesion", "force": "bool (ignora el intervalo minimo)"}
@@ -57,25 +58,31 @@ def _is_script(rel: str) -> bool:
     return not rel.lower().endswith(SKIP_SUFFIXES)
 
 
-def _track_repo(ee: Any, repo: str, previous: dict[str, str], tools_repo: str) -> tuple[dict[str, str], int]:
-    """Lee y registra lo nuevo o cambiado de un repositorio; devuelve (ids actuales, scripts leidos)."""
+def _track_repo(ee: Any, repo: str, previous: dict[str, str],
+                tools_repo: str) -> tuple[dict[str, str], int, list[str]]:
+    """Lee y registra lo nuevo o cambiado de un repositorio y quita del cerebro lo que ya no esta; devuelve (ids
+    actuales, scripts leidos, errores). Un archivo que no se puede leer no frena al resto: se reintenta la proxima vez."""
     blobs = repos._remote_blobs(ee, repo)
     if blobs is None:
         raise repos.RepoError(f"no se puede leer {repo} (¿se quito el acceso?)")
     blobs = {rel: blob for rel, blob in blobs.items() if _is_script(rel)}
-    read = 0
+    read, errors = 0, []
     for rel, blob in blobs.items():
         ref = repos.ref_of(repo, rel)
         if previous.get(rel) == blob and gee_brain.is_read(ref):
             continue
-        code = repos._remote_file(ee, repo, rel)
+        try:
+            code = repos._remote_file(ee, repo, rel)
+        except Exception as exc:  # noqa: BLE001 - un archivo ilegible no frena a los demas
+            errors.append(f"{repo}:{rel}: {exc}")
+            continue
         if code is None:
             continue
         tool = repo == tools_repo or gee_brain.is_tool_code(code)
         gee_brain.register(ref, code, tool=tool, repo=repo)
         read += 1
     gee_brain.reconcile(repos.label(repo), [repos.ref_of(repo, rel) for rel in blobs], tools=repo == tools_repo)
-    return blobs, read
+    return blobs, read, errors
 
 
 def track(ee: Any, force: bool = False) -> dict[str, Any]:
@@ -94,14 +101,17 @@ def track(ee: Any, force: bool = False) -> dict[str, Any]:
         for entry in repos.list_repos(ee):
             repo = entry["repo"]
             try:
-                current[repo], n = _track_repo(ee, repo, known.get(repo, {}), tools_repo)
+                current[repo], n, repo_errors = _track_repo(ee, repo, known.get(repo, {}), tools_repo)
                 read += n
+                errors += repo_errors
             except Exception as exc:  # noqa: BLE001 - un repositorio sin acceso no frena a los demas
                 errors.append(f"{repo}: {exc}")
                 current[repo] = known.get(repo, {})
+        # Una lista vacia puede ser un fallo al listar y no un borrado: entonces no se quita ningun repositorio.
+        removed = gee_brain.forget_repos_except({repos.label(r) for r in current}) if current else []
         _save({"checked_at": time.time(), "rules": gee_keywords.RULES_VERSION, "repos": current})
         return {"status": "ok", "repos": len(current), "scripts": sum(len(v) for v in current.values()),
-                "read": read, "errors": errors}
+                "read": read, "removed_repos": removed, "errors": errors}
     finally:
         _lock.release()
 
@@ -115,7 +125,7 @@ def start_background(get_ee: Callable[[], tuple[Any, str | None]]) -> threading.
                 ee, err = get_ee()
                 if not err and repos.tools_repo():
                     out = track(ee)
-                    if out.get("read") or out.get("errors"):
+                    if out.get("read") or out.get("removed_repos") or out.get("errors"):
                         _log.info("rastreo de GEE: %s", out)
             except Exception as exc:  # noqa: BLE001 - el rastreo es un indice: nunca tumba el servidor
                 _log.warning("rastreo de GEE fallo: %s", exc)

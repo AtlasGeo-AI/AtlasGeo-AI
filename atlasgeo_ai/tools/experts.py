@@ -3,7 +3,7 @@
 # DESCRIPTION: Subagentes EXPERTOS por software y area. Cada experto = perfil
 #   {MCPs que ve, skills de dominio, etiquetas del cerebro, recursos de sesion
 #   unica, rol}. AtlasGeo GENERA los agentes para el cliente LLM (Claude Code:
-#   .claude/agents/atlas-*.md con herramientas restringidas; otros clientes:
+#   .claude/agents/atlasgeo-*.md con herramientas restringidas; otros clientes:
 #   prompt markdown) y expone estado (libre/ocupado por licencia) y uso por
 #   experto. El gateway no ejecuta LLM: el experto corre en el cliente.
 # INPUTS: {"client": "claude|generic", "scope": "project|user", "only": "list[str]"}
@@ -25,10 +25,10 @@ from atlasgeo_ai.paths import builtin_skills_dir, experts_dir, repo_root
 
 GATEWAY_SERVER = "atlasgeo-gateway"            # nombre del gateway en los clientes (clients.GATEWAY_NAME)
 
-# Herramientas locales del gateway que todo experto necesita: memoria, trazabilidad y workspaces.
+# Herramientas locales del gateway que todo experto necesita: skills, memoria, trazabilidad y workspaces.
 BASE_TOOLS = (
-    "find_tool_for_task", "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro",
-    "listar_notas_cerebro", "list_generated_scripts", "validate_script", "run_generated_script",
+    "find_tool_for_task", "list_skills", "read_skill", "search_memory", "read_memory", "buscar_en_cerebro",
+    "leer_nota_cerebro", "listar_notas_cerebro", "list_generated_scripts", "validate_script", "run_generated_script",
     "log_execution", "workspace_list", "workspace_catalog", "gateway_health",
     "atlasgeo_experts",
 )

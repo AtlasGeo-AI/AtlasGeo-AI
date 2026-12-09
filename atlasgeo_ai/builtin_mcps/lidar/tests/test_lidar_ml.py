@@ -341,6 +341,40 @@ def test_pdal_pipeline_is_killed_when_job_is_cancelled(tmp_path):
     assert time.time() - t0 < 45            # no esperó los 60 s del «pdal» falso
 
 
+def test_cancelar_pdal_con_un_archivo_aun_retenido_da_la_cancelacion(tmp_path, monkeypatch):
+    """Tras matar PDAL, Windows tarda en soltar sus archivos: el error al borrar la carpeta temporal no debe tapar la
+    cancelacion."""
+    import os
+    import time
+
+    from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
+
+    if os.name == "nt":
+        exe = tmp_path / "fakepdal.cmd"
+        exe.write_text("@echo off\r\nping -n 60 127.0.0.1 >nul\r\n")
+    else:
+        exe = tmp_path / "fakepdal"
+        exe.write_text("#!/bin/sh\nsleep 60\n")
+        exe.chmod(0o755)
+    retenidos = []
+    matar = pdal_cli._kill_tree
+
+    def matar_y_retener(proc):
+        matar(proc)
+        retenidos.append(open(Path(proc.args[2]).parent / "err.txt", encoding="utf-8"))  # noqa: SIM115
+
+    monkeypatch.setattr(pdal_cli, "_kill_tree", matar_y_retener)
+    t0 = time.time()
+    token = pdal_cli.cancel_check.set(lambda: time.time() - t0 > 1.0)
+    try:
+        with pytest.raises(pdal_cli.PipelineCancelled):
+            pdal_cli.run_pipeline(str(exe), {"pipeline": []})
+    finally:
+        pdal_cli.cancel_check.reset(token)
+        for handle in retenidos:
+            handle.close()
+
+
 def _ground_cloud(path, n=60000, size=240.0):
     rng = np.random.default_rng(7)
     x, y = rng.uniform(1000, 1000 + size, n), rng.uniform(2000, 2000 + size, n)

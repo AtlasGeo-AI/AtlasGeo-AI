@@ -188,16 +188,18 @@ def register(r: Reference) -> str:
     return nid
 
 
-def forget(server: str, ref: str, kind: str = "") -> bool:
-    """Quita la referencia (se borro o se quito con AtlasGeo) y los contenedores que quedan vacios."""
-    brain = _brain()
+def _forget_node(brain: Any, nid: str) -> bool:
     store = brain.write_store
-    nid = node_id(server, ref, kind)
     containers = _containers(store, nid)
     gone = store.delete_node(nid)
     for container in containers:
         _prune(brain, container)
     return gone
+
+
+def forget(server: str, ref: str, kind: str = "") -> bool:
+    """Quita la referencia (se borro o se quito con AtlasGeo) y los contenedores que quedan vacios."""
+    return _forget_node(_brain(), node_id(server, ref, kind))
 
 
 def _run_params(params: dict[str, Any] | None) -> dict[str, str]:
@@ -246,14 +248,21 @@ def nodes(server: str | None = None, *, kind: str | None = None, include_missing
     return out
 
 
-def reconcile(server: str, present: Iterable[str], *, where: Callable[[dict[str, Any]], bool] | None = None) -> list[str]:
+def reconcile(server: str, present: Iterable[str], *, where: Callable[[dict[str, Any]], bool] | None = None,
+              prune: bool = False) -> list[str]:
     """Contrasta lo registrado de `server` (filtrado por `where`) con lo que existe ahora: lo que falta queda
-    `missing` (borrado por fuera: no se ofrece), lo que reaparece vuelve. Devuelve los refs nuevos, sin registrar."""
-    store = _brain().write_store
+    `missing` (borrado por fuera: no se ofrece) o, con `prune`, sale del cerebro junto con las carpetas que quedan
+    vacias; lo que reaparece vuelve. Devuelve los refs nuevos, sin registrar."""
+    brain = _brain()
+    store = brain.write_store
     present = list(present)
+    existing = set(present)
     known = {n["meta"]["ref"]: n for n in nodes(server, include_missing=True, where=where)}
     for ref, node in known.items():
-        gone = ref not in present
+        gone = ref not in existing
+        if gone and prune:
+            _forget_node(brain, node["id"])
+            continue
         if bool(node["meta"].get("missing")) != gone:
             store.upsert_node(type=node["type"], title=node["title"], node_id=node["id"], summary=node["summary"],
                               body=node["body"], tags=node["tags"], source=node["source"], meta={"missing": gone})

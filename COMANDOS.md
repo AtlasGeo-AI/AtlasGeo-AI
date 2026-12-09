@@ -106,7 +106,7 @@ atlasgeo setup --auto --target "C:\ruta\config.json"  # escribe en un archivo co
 - **`list`**: subcomando que lista los clientes LLM configurados (antes `llm list`).
 - **`--client`**: `claude | opencode | cursor | antigravity | gemini | qwen | codex | cline | copilot | aider | hermes` (default: todos).
 - **`--manual [cliente]`**: solo mostrar el JSON exacto por cliente (default); acepta un cliente concreto.
-- **`--auto`**: escribir el MCP en el archivo detectado (sin pedir confirmación).
+- **`--auto`**: escribir el MCP en el archivo detectado (sin pedir confirmación). Claude Desktop se detecta aunque no esté en el PATH y su config cambia según la versión: `%APPDATA%\Claude\claude_desktop_config.json` (clásica) o `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude_desktop_config.json` (nueva); si la máquina tiene las dos, se escribe (y `--remove` quita) en ambas.
 - **`--remove [cliente]`**: QUITAR el MCP atlasgeo-gateway de la config del cliente (con backup). Antes `llm rm`.
 - **`--runner`**: `venv | uv` (default `venv`). Cómo se lanza el gateway: `venv` = python del venv, `uv` = `uv run main.py`. Solo aplica si no hay entry point `atlasgeo-gateway` instalado.
 - **`--target`**: ruta concreta del archivo de configuración del cliente (solo con `--auto`/`--remove`).
@@ -1003,6 +1003,8 @@ El comando instala **en el mismo entorno donde corre AtlasGeo**, así que funcio
 
 - **Instalado con `uv tool install`:** reinstala la herramienta con `--with <paquetes>`, sumando lo que ya tenías registrado.
   Los extras quedan en el registro de uv y **sobreviven a `uv tool upgrade atlasgeo-ai`**.
+  Si se instaló desde un `.whl`, reinstala desde ese mismo archivo; si lo moviste o borraste, el error indica el comando
+  para reinstalar con el extra incluido (`uv tool install "<ruta>.whl[lidar]" --force`).
 - **Checkout del repo:** `uv sync --inexact --extra …` (no borra lo que ya hay).
 - **Otro entorno (venv):** `uv pip install --python …`.
 

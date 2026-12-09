@@ -53,6 +53,8 @@ from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos e
     ATLAS_CALL_SCHEMA,
     LIST_SCRIPTS_SCHEMA,
     LIST_COMPONENTS_SCHEMA,
+    LIST_SKILLS_SCHEMA,
+    READ_SKILL_SCHEMA,
     LOG_EXECUTION_SCHEMA,
     INGEST_DOCUMENT_SCHEMA,
     DISTILL_DOCUMENT_SCHEMA,
@@ -758,6 +760,19 @@ async def _handle_list_components(args: dict[str, Any]) -> dict[str, Any]:
         "isError": False,
         "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
     }
+
+
+async def _handle_list_skills(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import skills
+
+    return _json(skills.list_all())
+
+
+async def _handle_read_skill(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.tools import skills
+
+    result = skills.read(args.get("skill_path", ""))
+    return _error(result["error"]) if "error" in result else _json(result)
 
 
 async def _handle_ensure_vault(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
@@ -2113,6 +2128,29 @@ def build_local_tools(
                 inputSchema=LIST_COMPONENTS_SCHEMA,
             ),
             lambda args: _handle_list_components(args),
+        ),
+        (
+            Tool(
+                name="list_skills",
+                description=(
+                    "Lista las skills de AtlasGeo (procedimientos y criterios de metodo, de fabrica y del usuario) "
+                    "con su name, path y origen. Sirven para cualquier programa: consultalas ante una tarea compleja "
+                    "o ambigua antes de programar."
+                ),
+                inputSchema=LIST_SKILLS_SCHEMA,
+            ),
+            lambda args: _handle_list_skills(args),
+        ),
+        (
+            Tool(
+                name="read_skill",
+                description=(
+                    "Lee las instrucciones completas de una skill por su path o su name (de list_skills). Leela "
+                    "ANTES de un geoproceso complejo si hay una que aplica (p. ej. gis-metodo-de-trabajo-geoespacial)."
+                ),
+                inputSchema=READ_SKILL_SCHEMA,
+            ),
+            lambda args: _handle_read_skill(args),
         ),
         (
             Tool(

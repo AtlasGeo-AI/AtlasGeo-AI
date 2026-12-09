@@ -127,9 +127,26 @@ def test_tool_command_no_duplica_si_se_pide_dos_veces(monkeypatch):
     assert cmd.count("geopandas>=1.0") == 1
 
 
-def test_tool_command_rechaza_instalaciones_que_no_vienen_de_un_indice():
-    recibo = {"requirements": [{"name": "atlasgeo-ai", "directory": "C:/src/atlasgeo"}]}
-    with pytest.raises(RuntimeError, match="directory"):
+@pytest.mark.parametrize("origen", ["path", "directory"])
+def test_tool_command_reinstala_desde_el_mismo_whl_o_carpeta(monkeypatch, tmp_path, origen):
+    fuente = tmp_path / "atlasgeo_ai-1.0-py3-none-any.whl"
+    fuente.write_bytes(b"whl") if origen == "path" else fuente.mkdir()
+    monkeypatch.setattr(extras_cmd, "requirements_of", lambda e: ["laspy[lazrs]>=2.7.0"])
+    recibo = {"requirements": [{"name": "atlasgeo-ai", origen: str(fuente)}, {"name": "geopandas"}]}
+    cmd = extras_cmd.build_tool_command("uv", ["lidar"], recibo)
+    assert cmd[:4] == ["uv", "tool", "install", f"atlasgeo-ai @ {fuente.resolve().as_uri()}"]
+    assert [cmd[i + 1] for i, a in enumerate(cmd) if a == "--with"] == ["geopandas", "laspy[lazrs]>=2.7.0"]
+
+
+def test_tool_command_con_el_whl_movido_explica_como_reinstalar(tmp_path):
+    recibo = {"requirements": [{"name": "atlasgeo-ai", "path": str(tmp_path / "ya_no_esta.whl")}]}
+    with pytest.raises(RuntimeError, match=r"ya no existe.*\[lidar\]"):
+        extras_cmd.build_tool_command("uv", ["lidar"], recibo)
+
+
+def test_tool_command_rechaza_un_origen_que_no_se_puede_repetir():
+    recibo = {"requirements": [{"name": "atlasgeo-ai", "editable": "C:/src/atlasgeo"}]}
+    with pytest.raises(RuntimeError, match="editable"):
         extras_cmd.build_tool_command("uv", ["lidar"], recibo)
 
 

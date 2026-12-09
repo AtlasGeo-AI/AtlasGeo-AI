@@ -224,7 +224,8 @@ def run_pipeline(exe: str, spec: dict[str, Any], timeout: float | None = None) -
     PipelineCancelled (matando el proceso) si el Job se detiene. Corre con prioridad baja para no congelar el equipo.
     `timeout` (s): argumento > env ATLASGEO_PDAL_TIMEOUT > 3600."""
     timeout = pdal_timeout(timeout)
-    with tempfile.TemporaryDirectory(prefix="atlasgeo_pdal_") as tmp:
+    # Tras matar PDAL, Windows tarda en soltar sus archivos: un fallo al borrar la carpeta no debe tapar el error real.
+    with tempfile.TemporaryDirectory(prefix="atlasgeo_pdal_", ignore_cleanup_errors=True) as tmp:
         pipe = Path(tmp) / "pipeline.json"
         meta = Path(tmp) / "metadata.json"
         pipe.write_text(json.dumps(spec), encoding="utf-8")
