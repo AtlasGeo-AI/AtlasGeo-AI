@@ -68,7 +68,49 @@ def test_lo_subido_a_mano_llega_al_cerebro_y_solo_se_relee_lo_que_cambia(repos, 
     assert gee_tracker.track(None, force=True)["read"] == 1
     nuevo = _node("Mios/Analisis/vector_ndvi")
     assert nuevo["meta"]["description"] == "deducida del codigo" and "landsat-8" in nuevo["summary"]
-    assert _node("Mios/Analisis/clasificacion")["meta"]["missing"] is True
+    assert _node("Mios/Analisis/clasificacion") is None                             # lo borrado sale del cerebro
+
+
+def test_carpeta_y_repositorio_borrados_salen_del_cerebro(repos, monkeypatch):
+    repos[MIOS]["Pruebas/temporal"] = SIN_DESCRIPCION
+    gee_tracker.track(None, force=True)
+    store = brain_mod.get_brain().write_store
+    assert store.get_node(gee_brain.folder_id("Mios/Pruebas")) is not None
+    del repos[MIOS]["Pruebas/temporal"]                                              # se borro la carpeta en GEE
+    gee_tracker.track(None, force=True)
+    assert store.get_node(gee_brain.folder_id("Mios/Pruebas")) is None
+    monkeypatch.setattr(sr, "_remote_repos", lambda ee, user: [TOOLS])              # y despues todo el repositorio
+    assert gee_tracker.track(None, force=True)["removed_repos"] == ["Mios"]
+    assert _node("Mios/Analisis/clasificacion") is None and "Mios" not in gee_brain.repo_labels()
+
+
+def test_sin_repositorios_listados_no_se_borra_nada(repos, monkeypatch):
+    gee_tracker.track(None, force=True)
+    monkeypatch.setattr(sr, "_remote_repos", lambda ee, user: [])
+    assert gee_tracker.track(None, force=True)["removed_repos"] == []
+    assert _node("Mios/Analisis/clasificacion") is not None
+
+
+def test_un_archivo_ilegible_no_frena_al_repositorio(repos, monkeypatch):
+    repos[MIOS]["Analisis/roto"] = SIN_DESCRIPCION
+    leer = sr._remote_file
+
+    def falla_uno(ee, repo, rel):
+        if rel == "Analisis/roto":
+            raise ValueError("sin red")
+        return leer(ee, repo, rel)
+
+    monkeypatch.setattr(sr, "_remote_file", falla_uno)
+    out = gee_tracker.track(None, force=True)
+    assert out["read"] == 1 and out["errors"] == ["users/u/Mios:Analisis/roto: sin red"]
+    assert _node("Mios/Analisis/clasificacion")["meta"]["read"] is True
+
+
+def test_rutas_con_espacios_se_codifican_en_la_url(monkeypatch):
+    urls = []
+    monkeypatch.setattr(sr, "_gitiles", lambda ee, url: urls.append(url) or "")
+    sr._remote_file(None, MIOS, "Indices Oriana/NDVI final")
+    assert urls == [f"{sr.HOST}{MIOS}/+/HEAD/Indices%20Oriana/NDVI%20final?format=TEXT"]
 
 
 def test_seguir_un_repositorio_de_un_colega_solo_lectura(repos):

@@ -167,6 +167,20 @@ def forget_repo(repo_label: str) -> None:
     _brain().write_store.delete_node(folder_id(repo_label))
 
 
+def repo_labels() -> set[str]:
+    """Repositorios del Code Editor que tienen carpeta en el cerebro."""
+    return {n["meta"]["path"] for n in _brain().write_store.nodes(type="folder")
+            if (n.get("meta") or {}).get("server") == SERVER and n["meta"].get("kind") == "repo"}
+
+
+def forget_repos_except(current: set[str]) -> list[str]:
+    """Quita del cerebro los repositorios que ya no existen o que se dejaron de seguir; devuelve cuales."""
+    gone = sorted(repo_labels() - current)
+    for label in gone:
+        forget_repo(label)
+    return gone
+
+
 def record_run(ref: str, **run: Any) -> str | None:
     """Corrida de un analisis del Code Editor: linaje al registro y, si fallo, su error al cerebro
     (ver references.record_run)."""
@@ -174,9 +188,10 @@ def record_run(ref: str, **run: Any) -> str | None:
 
 
 def reconcile(repo_label: str, present: list[str], *, tools: bool) -> None:
-    """Al listar un repositorio: lo que ya no esta queda `missing`; lo nuevo (agregado a mano en el Code Editor) se
-    registra con su ruta y sin leer (el rastreo automatico lee su descripcion y palabras clave)."""
-    for ref in references.reconcile(SERVER, present, where=_in_repo(repo_label)):
+    """Al listar un repositorio: lo que ya no esta (borrado en el Code Editor) sale del cerebro con las carpetas que
+    quedan vacias; lo nuevo (agregado a mano) se registra con su ruta y sin leer (el rastreo automatico lee su
+    descripcion y palabras clave)."""
+    for ref in references.reconcile(SERVER, present, where=_in_repo(repo_label), prune=True):
         what = "Tool" if tools else "Analisis"
         references.register(Reference(
             server=SERVER, ref=ref, kind="tool" if tools else "analisis", runnable=False,

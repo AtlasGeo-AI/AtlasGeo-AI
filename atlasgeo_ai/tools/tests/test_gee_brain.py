@@ -52,14 +52,25 @@ def test_registrar_tool_y_analisis_enlazados_sin_codigo(cerebro):
     assert cerebro.write_store.search("ndvi mensual sentinel")[0]["id"] == analisis["id"]
 
 
-def test_listar_marca_lo_que_falta_y_registra_lo_nuevo(cerebro):
+def test_listar_quita_lo_borrado_y_registra_lo_nuevo(cerebro):
+    store = cerebro.write_store
     gee_brain.register("Mios/Analisis/ndvi", ANALISIS, tool=False)
+    gee_brain.register("Mios/Pruebas/viejo", ANALISIS, tool=False)
     gee_brain.reconcile("Mios", ["Mios/Analisis/agua"], tools=False)
-    assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["meta"]["missing"] is True
-    nuevo = cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/agua"))
+    assert store.get_node(gee_brain.node_id("Mios/Analisis/ndvi")) is None
+    assert store.get_node(gee_brain.folder_id("Mios/Pruebas")) is None             # la carpeta vacia tambien sale
+    assert store.get_node(gee_brain.folder_id("Mios")) is not None                # el repositorio sigue
+    nuevo = store.get_node(gee_brain.node_id("Mios/Analisis/agua"))
     assert nuevo["meta"]["kind"] == "analisis" and nuevo["meta"]["missing"] is False
-    gee_brain.reconcile("Mios", ["Mios/Analisis/agua", "Mios/Analisis/ndvi"], tools=False)
-    assert cerebro.write_store.get_node(gee_brain.node_id("Mios/Analisis/ndvi"))["meta"]["missing"] is False
+
+
+def test_repositorio_que_ya_no_existe_sale_del_cerebro(cerebro):
+    gee_brain.register("Mios/Analisis/ndvi", ANALISIS, tool=False)
+    gee_brain.register("Viejo/Analisis/agua", ANALISIS, tool=False)
+    assert gee_brain.repo_labels() == {"Mios", "Viejo"}
+    assert gee_brain.forget_repos_except({"Mios"}) == ["Viejo"]
+    assert cerebro.write_store.get_node(gee_brain.node_id("Viejo/Analisis/agua")) is None
+    assert gee_brain.repo_labels() == {"Mios"}
 
 
 def test_la_corrida_va_al_linaje_y_su_fallo_al_cerebro(cerebro):

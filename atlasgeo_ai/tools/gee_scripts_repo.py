@@ -24,6 +24,7 @@ import re
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -226,7 +227,7 @@ def _remote_tree(ee: Any, repo: str) -> list[str]:
 
 
 def _remote_file(ee: Any, repo: str, rel: str) -> str | None:
-    text = _gitiles(ee, f"{HOST}{repo}/+/HEAD/{rel}?format=TEXT")
+    text = _gitiles(ee, f"{HOST}{repo}/+/HEAD/{urllib.parse.quote(rel, safe='/')}?format=TEXT")
     return None if text is None else base64.b64decode(text).decode("utf-8")
 
 
