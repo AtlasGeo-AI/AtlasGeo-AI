@@ -30,9 +30,20 @@ def write_json(path: Path, data: Any) -> None:
             time.sleep(_REPLACE_WAIT_S)
 
 
+def read_text(path: Path) -> str:
+    """Texto del archivo. En Windows abrirlo falla (Acceso denegado) si el otro lado lo esta reemplazando justo en ese
+    instante: se reintenta unos milisegundos. Lanza OSError si falta o sigue bloqueado."""
+    for _ in range(_REPLACE_TRIES - 1):
+        try:
+            return Path(path).read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(_REPLACE_WAIT_S)
+    return Path(path).read_text(encoding="utf-8")
+
+
 def read_json(path: Path) -> Any:
     """Contenido del JSON o None si falta o esta corrupto."""
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(read_text(path))
     except (OSError, ValueError):
         return None

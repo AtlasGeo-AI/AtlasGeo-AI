@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
-from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import write_json
+from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, read_text, write_json
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless, manager
 from atlasgeo_ai.paths import metashape_runtime_dir
 from atlasgeo_ai.tools import workflows
@@ -110,7 +110,7 @@ def status(job_id: str) -> dict[str, Any]:
         return {"error": f"job '{job_id}' desconocido (ver list_jobs)"}
     jd = Path(entry["dir"])
     try:
-        data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
+        data = json.loads(read_text(jd / "progress.json"))
     except (OSError, ValueError):
         return {"job_id": job_id, "state": "unknown", "error": "sin progress.json"}
     if not isinstance(data, dict):
@@ -150,10 +150,7 @@ def cancel(job_id: str) -> dict[str, Any]:
     if not entry:
         return {"error": f"job '{job_id}' desconocido"}
     jd = Path(entry["dir"])
-    try:
-        data = json.loads((jd / "progress.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
+    data = read_json(jd / "progress.json")
     if not isinstance(data, dict):
         data = {}
     running = data.get("state") == "running"
