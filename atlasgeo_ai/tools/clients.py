@@ -106,29 +106,51 @@ def build_client_payload(client: str, runner: str = "venv") -> dict[str, Any]:
 
 # ---- Candidatos de ubicación del archivo de config por cliente ---------------
 
-def _claude_targets() -> list[Path]:
-    cands = []
-    local = os.getenv("LOCALAPPDATA")
+CLAUDE_DESKTOP_CONFIG = "claude_desktop_config.json"
+# Carpetas de config que crea Claude Desktop, relativas a %LOCALAPPDATA%, segun la version (<hash> = id del editor):
+#   Claude-Data\claude_<hash>\                         version nueva
+#   Packages\Claude_<hash>\LocalCache\Roaming\Claude\  paquete de Microsoft Store con %APPDATA% virtualizado
+_CLAUDE_LOCAL_CONFIG_DIRS = ("Claude-Data/claude_*", "Packages/Claude_*/LocalCache/Roaming/Claude")
+
+
+def _claude_classic_dir() -> Path:
+    """Carpeta clasica de config de Claude Desktop en este sistema."""
     apdata = os.getenv("APPDATA")
     if apdata:
-        cands.append(Path(apdata) / "Claude" / "claude_desktop_config.json")
+        return Path(apdata) / "Claude"
+    if sys.platform == "darwin":
+        return _home() / "Library" / "Application Support" / "Claude"
+    return _home() / ".config" / "Claude"
+
+
+def _claude_app_dirs() -> list[Path]:
+    """Carpetas de config que la propia app de Claude Desktop creo en esta maquina (puede haber mas de una si se
+    paso de una version a otra)."""
+    dirs = [_claude_classic_dir()]
+    local = os.getenv("LOCALAPPDATA")
     if local:
-        cands.append(Path(local) / "Claude" / "claude_desktop_config.json")
-    # Instalaciones nuevas (MSIX / Microsoft Store): el config vive en
-    #   %LOCALAPPDATA%\Claude-Data\claude_<hash>\claude_desktop_config.json
-    #   %LOCALAPPDATA%\Packages\Claude_<hash>\LocalCache\Roaming\Claude\claude_desktop_config.json
-    # <hash> es el id del editor (pzs8sxrjxfjjc), igual en todas las maquinas, pero se busca con glob
-    # por si cambia. Van DESPUES de las rutas clasicas, que siguen funcionando igual.
-    if local:
-        base = Path(local)
-        for pattern, sub in (("Claude-Data/claude_*", ""), ("Packages/Claude_*", "LocalCache/Roaming/Claude")):
+        for pattern in _CLAUDE_LOCAL_CONFIG_DIRS:
             try:
-                for d in sorted(base.glob(pattern)):
-                    cands.append((d / sub if sub else d) / "claude_desktop_config.json")
+                dirs.extend(sorted(Path(local).glob(pattern)))
             except OSError:
-                pass
-    cands.append(_home() / ".claude" / "claude_desktop_config.json")
-    return cands
+                continue
+    return [d for d in dirs if d.is_dir()]
+
+
+def _claude_app_targets() -> list[Path]:
+    """Config de cada instalacion de Claude Desktop presente: el gateway se escribe en todas."""
+    return [d / CLAUDE_DESKTOP_CONFIG for d in _claude_app_dirs()]
+
+
+def _claude_targets() -> list[Path]:
+    """Las de las instalaciones presentes primero; despues la clasica aunque aun no exista."""
+    return list(dict.fromkeys([*_claude_app_targets(), _claude_classic_dir() / CLAUDE_DESKTOP_CONFIG]))
+
+
+def _claude_install_dirs() -> list[Path]:
+    """Instalador clasico de Claude Desktop (fuera del PATH)."""
+    local = os.getenv("LOCALAPPDATA")
+    return [Path(local) / "AnthropicClaude"] if local else []
 
 
 def _claude_code_targets() -> list[Path]:
@@ -239,7 +261,10 @@ CLIENTS: dict[str, dict[str, Any]] = {
     "claude": {
         "label": "Claude Desktop",
         "targets": _claude_targets,
-        "bin_hint": ["claude", "Claude.exe"],
+        "app_targets": _claude_app_targets,
+        "bin_hint": ["Claude.exe"],             # `claude` en el PATH es Claude Code, otro cliente
+        "extra_dirs": _claude_install_dirs,
+        "store_packages": ["Claude"],
         "format": "json",
     },
     "claude-code": {
@@ -344,13 +369,33 @@ def _store_package_installed(packages: list[str]) -> bool:
 
 
 def _binary_installed(spec: dict[str, Any]) -> bool:
-    """Instalado = binario en el PATH, o en carpetas conocidas del instalador, o paquete de Store."""
+    """Instalado = binario en el PATH, o en carpetas conocidas del instalador, o la app ya creo su carpeta de
+    config, o paquete de Store."""
     if any(shutil.which(b) is not None for b in spec["bin_hint"]):
         return True
     extra = spec.get("extra_dirs")
     if extra and _which_in(spec["bin_hint"], extra()):
         return True
+    app_targets = spec.get("app_targets")
+    if app_targets and app_targets():
+        return True
     return _store_package_installed(spec.get("store_packages", []))
+
+
+def _write_targets(spec: dict[str, Any]) -> list[Path]:
+    """Donde se escribe el gateway: en la config de cada instalacion presente (aunque el archivo aun no exista) o,
+    sin ellas, en la primera config existente o la primera ruta conocida."""
+    app_targets = spec.get("app_targets")
+    found = app_targets() if app_targets else []
+    if found:
+        return found
+    candidates = spec["targets"]()
+    return [next((p for p in candidates if p.exists()), candidates[0])]
+
+
+def _existing_configs(spec: dict[str, Any]) -> list[Path]:
+    """Configs que ya existen y se leen o se limpian: todas las de las instalaciones presentes, o la primera."""
+    return [p for p in _write_targets(spec) if p.is_file()]
 
 
 def detect() -> dict[str, dict[str, Any]]:
@@ -363,7 +408,7 @@ def detect() -> dict[str, dict[str, Any]]:
     result: dict[str, dict[str, Any]] = {}
     for name, spec in CLIENTS.items():
         bin_found = _binary_installed(spec)
-        config_path = next((p for p in spec["targets"]() if p.exists()), None)
+        config_path = next(iter(_existing_configs(spec)), None)
         result[name] = {
             "label": spec["label"],
             "format": spec.get("format", "json"),
@@ -393,9 +438,10 @@ def _gateway_configured(name: str) -> bool:
     spec = CLIENTS[name]
     if spec.get("sidecar"):
         return _json_has_gateway(_aider_mcp_json())
-    path = next((p for p in spec["targets"]() if p.exists()), None)
-    if path is None or not path.is_file():
-        return False
+    return any(_has_gateway(spec, path) for path in _existing_configs(spec))
+
+
+def _has_gateway(spec: dict[str, Any], path: Path) -> bool:
     fmt = spec.get("format", "json")
     try:
         text = _read_text(path)
@@ -1039,14 +1085,20 @@ def remove_mcp_entry(client: str, name: str, target: str | None = None) -> dict[
 
 
 def remove_client_config(client: str, target: str | None = None) -> dict[str, Any]:
-    """Quita el MCP 'atlasgeo-gateway' del archivo de config del cliente LLM."""
+    """Quita el MCP 'atlasgeo-gateway' de la config del cliente LLM (de todas sus instalaciones presentes); `path`
+    del resultado nombra los archivos de los que se quito."""
     spec = CLIENTS[client]
-    candidates = spec["targets"]()
-    path = Path(target) if target else next(
-        (p for p in candidates if p.exists()), None
-    )
-    if path is None or not path.exists():
+    paths = [Path(target)] if target else _existing_configs(spec)
+    if not paths or not all(p.exists() for p in paths):
         return {"estado": "no_encontrado", "client": client}
+    results = [_remove_from(client, spec, path) for path in paths]
+    removed = [r["path"] for r in results if r.get("estado") == "eliminado"]
+    if len(results) > 1 and removed:
+        return {**results[0], "estado": "eliminado", "path": ", ".join(removed)}
+    return results[0]
+
+
+def _remove_from(client: str, spec: dict[str, Any], path: Path) -> dict[str, Any]:
     if spec.get("mcp_key") == "mcp":
         return _remove_opencode(client, path)
     fmt = spec.get("format", "json")
@@ -1149,9 +1201,10 @@ def autoconfigure(
     runner: str = "venv",
     target: str | None = None,
 ) -> dict[str, Any]:
-    """Modo automatico: escribe el JSON MCP del gateway en el archivo detectado.
+    """Modo automatico: escribe el JSON MCP del gateway en el archivo detectado (en Claude Desktop, en la config de
+    cada instalacion presente: la clasica y la de las versiones nuevas).
 
-    Solo escribe en clientes REALMENTE instalados (binario en el PATH) o que ya
+    Solo escribe en clientes REALMENTE instalados (ver _binary_installed) o que ya
     tienen atlasgeo-gateway en su config. Nunca crea carpetas de clientes no
     instalados (un perfil suelto creado por un run anterior no cuenta).
     """
@@ -1162,21 +1215,20 @@ def autoconfigure(
     detected = detect()
     for name in names:
         spec = CLIENTS[name]
-        candidates = spec["targets"]()
         info = detected.get(name, {})
         exists = bool(info.get("bin_detected") or info.get("configured"))
         if target and name == client:
-            path = Path(target)
+            paths = [Path(target)]
         elif not exists:
-            reason = ("sin binario instalado ni atlasgeo-gateway configurado; "
-                      "no se crea config de un cliente no instalado")
+            reason = ("no se encontro instalado (ni en el PATH, ni su carpeta de config, ni como app de la Store) "
+                      "ni con atlasgeo-gateway configurado; si lo esta, indica su config con --target <ruta>")
             report["skipped"].append({name: reason})
             continue
         else:
-            path = next((p for p in candidates if p.exists()), candidates[0])
-        try:
-            res = write_client_config(name, payload, path)
-            report["written"].append({name: res})
-        except Exception as exc:  # noqa: BLE001
-            report["skipped"].append({name: str(exc)})
+            paths = _write_targets(spec)
+        for path in paths:
+            try:
+                report["written"].append({name: write_client_config(name, payload, path)})
+            except Exception as exc:  # noqa: BLE001 - un cliente que falla no frena a los demas
+                report["skipped"].append({name: f"{path}: {exc}"})
     return report

@@ -143,7 +143,8 @@ def _antigravity(mode, runner):
 
 
 CLIENTS = {
-    "claude": (_claude, ".claude/settings.json o claude_desktop_config.json (AppData\\Claude\\claude_desktop_config.json)"),
+    "claude": (_claude, "claude_desktop_config.json en %APPDATA%\\Claude (clasica) o en "
+                        "%LOCALAPPDATA%\\Claude-Data\\claude_<id> (version nueva)"),
     "opencode": (_opencode, ".opencode/opencode.json o ~/.config/opencode/opencode.json -> clave \"mcp\" (type local)" ),
     "cursor": (_cursor, ".cursor/mcp.json -> clave \"mcpServers\""),
     "antigravity": (_antigravity, "~/.gemini/config/mcp_config.json (antigravity-cli/-ide + gemini comparten archivo) -> clave \"mcpServers\""),
