@@ -24,7 +24,7 @@ from typing import Any
 
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.pathguard import resolve_root
-from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, workspace_dir, workspace_meta_dir
+from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME, WORKSPACE_META_DIR_NAME, workspace_dir, workspace_meta_dir
 
 LEGACY_INDEX_DIR = workspace_dir()  # solo compat: lectura de workspaces viejos
 
@@ -46,7 +46,7 @@ CATEGORIES: dict[str, set[str]] = {
 }
 
 EXCLUDED_DIRS = {".git", ".venv", "node_modules", "__pycache__",
-                 ".atlasgeo", "workspace_index"}
+                 ".atlasgeo", "workspace_index", LIDAR_PREVIEW_DIRNAME}
 
 CATEGORY_ORDER = [
     "bases_datos_espaciales",

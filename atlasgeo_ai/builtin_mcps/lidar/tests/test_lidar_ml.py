@@ -144,17 +144,24 @@ def test_supervised_training_from_classified_cloud(tmp_path):
 
 
 def test_staging_commit_never_overwrites_and_discard_returns_source(tmp_path):
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
     src = tmp_path / "ws" / "nube.las"
     src.parent.mkdir()
     _make_las(src)
+    AtlasConfig().register_workspace("ws_ml", path=str(src.parent), slug="ws_ml", counts={})
+    (src.parent / "nube_ml.las").write_bytes(b"guardado antes")                   # lo que ya estaba no se pisa
     out = lidar_stage.stage_path(str(src), "_ml")
     assert lidar_stage.is_staged(out) and not lidar_stage.is_staged(src)
     assert "error" not in classify_ml(str(src), out)
-    first = lidar_stage.commit(out)
-    second = lidar_stage.commit(out)
-    assert Path(first).parent == src.parent and first != second and Path(second).is_file()
-    assert lidar_stage.source_of(out) == str(src)
-    assert lidar_stage.discard(out) == str(src) and not Path(out).exists()
+    saved = lidar_stage.commit(out)                                             # se mueve junto al original
+    assert Path(saved).parent == src.parent and Path(saved).name == "nube_ml_2.las" and not Path(out).exists()
+    assert (src.parent / "nube_ml.las").read_bytes() == b"guardado antes"
+    assert not (src.parent / lidar_stage.PREVIEW_DIRNAME).exists()              # sin vistas previas: carpeta fuera
+    otra = lidar_stage.stage_path(str(src), "_ml")
+    assert "error" not in classify_ml(str(src), otra)
+    assert lidar_stage.source_of(otra) == str(src)
+    assert lidar_stage.discard(otra) == str(src) and not Path(otra).exists()
     with pytest.raises(ValueError):
         lidar_stage.discard(str(src))                    # nunca borra una nube del workspace
 
@@ -176,7 +183,8 @@ def test_web_flow_classify_preview_then_save_download_discard(tmp_path):
     with TestClient(server.app) as client:      # `with`: un solo event loop, si no el Job muere al cerrar cada request
 
         staged = client.post("/api/lidar/stage-path", json={"path": str(src), "suffix": "_ml"}).json()["path"]
-        job = client.post("/api/action", json={"kind": "lidar-classify-ml", "path": str(src), "stage": "1"}).json()["job_id"]
+        job = client.post("/api/action", json={"kind": "lidar-classify-ml", "path": str(src), "stage": "1",
+                                               "output_path": staged}).json()["job_id"]
         for _ in range(240):
             snap = client.get(f"/api/jobs/{job}").json()
             if snap["status"] != "running":
@@ -190,7 +198,10 @@ def test_web_flow_classify_preview_then_save_download_discard(tmp_path):
         assert client.get("/api/lidar/download", params={"path": str(tmp_path / "x.las")}).status_code == 404
         saved = client.post("/api/lidar/commit", json={"path": staged}).json()
         assert Path(saved["path"]).parent == ws and Path(saved["path"]).name == "nube_ml.las"
-        assert client.post("/api/lidar/discard", json={"path": staged}).json()["source"] == str(src)
+        assert not Path(staged).exists()                            # Guardar lo movio (no duplica los GB)
+        otra = client.post("/api/lidar/stage-path", json={"path": str(src), "suffix": "_ml"}).json()["path"]
+        Path(otra).write_bytes(Path(saved["path"]).read_bytes())
+        assert client.post("/api/lidar/discard", json={"path": otra}).json()["source"] == str(src)
         assert client.post("/api/lidar/discard", json={"path": str(src)}).status_code == 403   # el original no se descarta
 
 

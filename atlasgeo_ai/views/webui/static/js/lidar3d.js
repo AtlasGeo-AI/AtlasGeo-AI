@@ -327,7 +327,7 @@ async function lidarRefreshFiles(manual, force) {
   d.files.forEach(f => { (by[f.workspace] = by[f.workspace] || []).push(f); });
   sel.innerHTML = `<option value="">${d.files.length ? 'Elige una nube…' : 'Sin nubes en este workspace: sube un .las/.laz'}</option>` + Object.keys(by).map(ws =>
     `<optgroup label="${esc(ws)}">` + by[ws].map(f => `<option value="${esc(f.path)}">${esc(f.name)}</option>`).join('') + '</optgroup>').join('');
-  if (cur && !d.files.some(f => f.path === cur) && /atlasgeo_lidar_staging/i.test(cur)) {   // solo resultados en vista previa
+  if (cur && !d.files.some(f => f.path === cur) && lidarIsStaged(cur)) {   // solo resultados en vista previa
     const o = document.createElement('option'); o.value = cur; o.textContent = basename(cur); sel.appendChild(o);
   }
   sel.value = cur || '';
@@ -499,7 +499,7 @@ function lidarWorkCloud() {
   return G.resultOf.get(lidarSource()) || lidarSource() || G.current;
 }
 
-const lidarIsStaged = p => /atlasgeo_lidar_staging/i.test(p || '');
+const lidarIsStaged = p => /[\\/]vista_previa_lidar[\\/][^\\/]+$/i.test(p || '');   // vista previa: dentro del workspace
 
 /* Productos: su ruta DIRECTA en el workspace (nombre único, nunca pisa nada). Deja pendingOut listo para abrirlo al terminar. */
 async function lidarSavePath(cloud, suffix, ext) {
@@ -564,7 +564,11 @@ async function lidarRunJob(btn) {
     const out = await lidarSavePath(cloud, btn.dataset.suffix || '', raster ? '.tif' : '');
     if (!out) return;
     params.output_path = out;
-  } else await lidarPending(cloud, btn.dataset.suffix || '', params.stage === '1', raster ? '.tif' : '');
+  } else {
+    await lidarPending(cloud, btn.dataset.suffix || '', params.stage === '1', raster ? '.tif' : '');
+    // la vista previa reserva un nombre unico: el Job escribe justo ahi (otra corrida no lo pisa)
+    if (params.stage === '1' && lidarIsStaged(lidarGlobal.pendingOut)) params.output_path = lidarGlobal.pendingOut;
+  }
   startJob(btn.dataset.lidarJob, { path: cloud, ...params });
 }
 

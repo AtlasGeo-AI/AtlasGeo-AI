@@ -30,25 +30,51 @@ def test_ruta_directa_junto_a_la_nube_y_sin_pisar(tmp_path):
     assert Path(lidar_stage.workspace_path(str(src), "_veg")).suffix == ".las"
 
 
+def _ws(tmp_path, name="ws_lidar"):
+    from atlasgeo_ai.tools.config_store import AtlasConfig
+
+    AtlasConfig().register_workspace(name, path=str(tmp_path), slug=name, counts={})
+    return tmp_path
+
+
 def test_desde_la_vista_previa_va_a_la_carpeta_del_original(tmp_path):
-    src = tmp_path / "nube.las"
+    ws = _ws(tmp_path)
+    src = ws / "nube.las"
     src.write_bytes(b"x")
     staged = lidar_stage.stage_path(str(src), "_suelo_zonas")
-    try:
-        out = Path(lidar_stage.workspace_path(staged, "_dtm", ".tif"))
-        assert out.parent == tmp_path and out.name == "nube_suelo_zonas_dtm.tif"
-    finally:
-        Path(staged + ".json").unlink(missing_ok=True)
+    assert Path(staged).parent == ws / lidar_stage.PREVIEW_DIRNAME          # dentro del workspace, no en %TEMP%
+    out = Path(lidar_stage.workspace_path(staged, "_dtm", ".tif"))
+    assert out.parent == ws and out.name == "nube_suelo_zonas_dtm.tif"
 
 
 def test_sin_original_conocido_no_adivina(tmp_path):
-    staged = Path(lidar_stage.staging_dir()) / "huerfana_test.las"
+    ws = _ws(tmp_path)
+    staged = ws / lidar_stage.PREVIEW_DIRNAME / "huerfana_test.las"
+    staged.parent.mkdir()
     staged.write_bytes(b"x")
-    try:
-        with pytest.raises(FileNotFoundError):
-            lidar_stage.workspace_path(str(staged), "_dtm", ".tif")
-    finally:
-        staged.unlink(missing_ok=True)
+    with pytest.raises(FileNotFoundError):
+        lidar_stage.workspace_path(str(staged), "_dtm", ".tif")
+
+
+def test_dos_vistas_previas_con_el_mismo_nombre_no_se_pisan(tmp_path):
+    """D7: el nombre fijo en una carpeta global hacia que dos corridas se pisaran (y que Guardar guardara la otra)."""
+    ws = _ws(tmp_path)
+    a, b = ws / "zona_a" / "nube.las", ws / "zona_b" / "nube.las"
+    for src in (a, b):
+        src.parent.mkdir()
+        src.write_bytes(b"x")
+    pa, pb = lidar_stage.stage_path(str(a), "_ml"), lidar_stage.stage_path(str(b), "_ml")
+    assert Path(pa).parent != Path(pb).parent                                # cada una junto a su original
+    Path(pa).write_bytes(b"resultado")
+    otra = lidar_stage.stage_path(str(a), "_ml")                             # segunda corrida sobre la misma nube
+    assert otra != pa and Path(otra).name == "nube_ml_2.las"
+    assert lidar_stage.stage_path(str(a), "_ml") == otra                     # WebUI y Job reciben la misma reserva
+
+
+def test_el_escaneo_del_workspace_no_cataloga_la_vista_previa():
+    from atlasgeo_ai.gateway.workspace import EXCLUDED_DIRS
+
+    assert lidar_stage.PREVIEW_DIRNAME in EXCLUDED_DIRS
 
 
 def test_ruta_stage_path_con_save_devuelve_ruta_del_workspace(tmp_path):

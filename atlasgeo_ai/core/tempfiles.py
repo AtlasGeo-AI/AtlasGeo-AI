@@ -19,6 +19,8 @@ from atlasgeo_ai.paths import trash_dir
 MAX_AGE_S = 24 * 3600
 TEMP_PREFIX = "atlasgeo"
 # Carpetas fijas que agrupan muchos temporales: se barren por dentro (la carpeta en si se conserva).
+# `atlasgeo_lidar_staging` y `atlasgeo_envi` ya no se usan (la vista previa de LiDAR y los productos de ENVI van al
+# workspace): se siguen barriendo para limpiar lo que dejaron las versiones anteriores.
 CONTAINERS = ("atlasgeo_sandbox", "atlasgeo_qgis_sin_ventana", "atlasgeo_lidar_staging", "atlasgeo_envi")
 ENV_SANDBOX_PATH = "SANDBOX_PATH"
 

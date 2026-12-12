@@ -643,7 +643,7 @@ def build_parser() -> argparse.ArgumentParser:
     ld_c.add_argument("--no-smooth", action="store_true", help="Sin suavizado por vecinos")
     ld_c.add_argument("--only-unclassified", action="store_true", help="Solo toca los puntos sin clasificar (0/1)")
     ld_c.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto", help="auto: GPU si funciona, si no (o si falta VRAM) la CPU/RAM del equipo")
-    ld_c.add_argument("--preview", action="store_true", help="Escribe en la vista previa (no toca el workspace); ábrelo en la WebUI")
+    ld_c.add_argument("--preview", action="store_true", help="Escribe en vista_previa_lidar/ junto a la nube (sin nombre fijo); guárdalo o descártalo en la WebUI")
     ld_t = ld_sub.add_parser("train", help="Entrena un modelo con nubes YA clasificadas (etiquetas reales)")
     ld_t.add_argument("inputs", nargs="+", help="Nubes .las/.laz con clasificación ASPRS")
     ld_t.add_argument("--name", required=True, help="Nombre del modelo (si ya existe, se le AÑADEN las nubes)")
