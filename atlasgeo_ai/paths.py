@@ -355,8 +355,11 @@ def publish_layout() -> Path:
         pass
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, target)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, target)      # en Windows falla si un puente tiene paths.json abierto en ese instante
+    finally:
+        tmp.unlink(missing_ok=True)
     return target
 
 

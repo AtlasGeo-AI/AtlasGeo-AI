@@ -104,7 +104,9 @@ def _pdal(spec: list[dict[str, Any]], timeout: int = 3600, cancel: Progress = _n
     exe = pdal_cli.find_pdal_exe()
     if exe is None:
         raise RuntimeError("No se encontró PDAL.")
-    with tempfile.TemporaryDirectory(prefix="atlasgeo_pdal_") as td:
+    # ignore_cleanup_errors: en Windows pdal tarda en soltar out.txt tras matarlo, y el error de borrado tapaba
+    # `Cancelled` o el error real (lo que quede lo barre `atlasgeo limpiar`).
+    with tempfile.TemporaryDirectory(prefix="atlasgeo_pdal_", ignore_cleanup_errors=True) as td:
         pipe = os.path.join(td, "pipeline.json")
         with open(pipe, "w", encoding="utf-8") as fh:
             json.dump({"pipeline": spec}, fh)
@@ -118,8 +120,7 @@ def _pdal(spec: list[dict[str, Any]], timeout: int = 3600, cancel: Progress = _n
                     if time.time() - t0 > timeout:
                         raise RuntimeError(f"PDAL superó el tiempo máximo ({timeout} s)")
             except BaseException:
-                proc.kill()
-                proc.wait()
+                pdal_cli._kill_tree(proc)     # el arbol entero: los hijos de pdal seguian vivos consumiendo RAM
                 raise
             if proc.returncode != 0:
                 log.seek(0)

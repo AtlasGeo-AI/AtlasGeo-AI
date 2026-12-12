@@ -146,9 +146,19 @@ class Session:
             return not self.owned_alive()
         return bridge.state()["state"] != "alive" and not running(PROCS, exclude=set(headless.OWN_PIDS))
 
+    @staticmethod
+    def _sweep(box: Path) -> None:
+        """Borra el resultado y la marca de pedidos abandonados por timeout que el puente termino despues."""
+        for cancel in box.glob("*" + protocol.CANCEL_SUFFIX):
+            out = cancel.with_name(cancel.name[: -len(protocol.CANCEL_SUFFIX)] + protocol.OUT_SUFFIX)
+            if out.is_file():
+                out.unlink(missing_ok=True)
+                cancel.unlink(missing_ok=True)
+
     def submit(self, payload: dict[str, Any], gui: bool = False) -> Path:
         box = bridge.box_dir()
         box.mkdir(parents=True, exist_ok=True)
+        self._sweep(box)
         rid = (protocol.GUI_PREFIX if gui else "req_") + uuid.uuid4().hex[:10]
         write_json(box / (rid + protocol.REQ_SUFFIX), payload)
         return box / rid

@@ -18,12 +18,13 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import gee_runtime_dir
-from atlasgeo_ai.tools import gee_lib, gee_scripts_repo
+from atlasgeo_ai.tools import gee_lib, gee_runner, gee_scripts_repo
 from atlasgeo_ai.tools.gee_recipes import slug
 
 RUNNING_FOLDER = "en_curso"
@@ -52,6 +53,15 @@ def start(code: str, lang: str, name: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob(f"*{DONE_MARK}.*"):
         old.unlink(missing_ok=True)
+    # Una corrida "en curso" mas vieja que el tiempo maximo de ejecucion es de un gateway que murio a medias: sin esto
+    # el editor la mostraria como en ejecucion para siempre.
+    stale = time.time() - gee_runner.MAX_TIMEOUT_S
+    for orphan in folder.iterdir():
+        try:
+            if orphan.suffix in (".js", ".py") and orphan.stat().st_mtime < stale:
+                orphan.unlink()
+        except OSError:
+            continue
     path = folder / f"{name}.{'js' if lang == 'js' else 'py'}"
     path.write_text(code, encoding="utf-8")
     return path

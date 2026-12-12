@@ -4,6 +4,7 @@ de gee_run_code; las descargas viejas de los scripts (`download_image`, `downloa
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from dataclasses import dataclass
@@ -203,8 +204,13 @@ def _to_cog(path: str) -> None:
     from rasterio.shutil import copy as rio_copy
 
     tmp = f"{path}.cog.part"
-    rio_copy(path, tmp, driver="COG", compress="DEFLATE")
-    os.replace(tmp, path)
+    try:
+        rio_copy(path, tmp, driver="COG", compress="DEFLATE")
+        os.replace(tmp, path)
+    except BaseException:     # el .part puede pesar tanto como el GeoTIFF: no se deja junto al producto
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
 
 
 def export_table_local(table: Any, path: str, fmt: str) -> dict[str, Any]:

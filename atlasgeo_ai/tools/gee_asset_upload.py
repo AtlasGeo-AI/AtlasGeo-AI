@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import uuid
@@ -20,6 +21,7 @@ from typing import Any
 
 VECTOR_EXT = {".geojson", ".json", ".shp", ".gpkg", ".kml", ".csv"}
 RASTER_EXT = {".tif", ".tiff"}
+STAGING_PREFIX = "atlasgeo_uploads/"     # copia intermedia de un GeoTIFF en el bucket del usuario
 MAX_INLINE_BYTES = 8 * 1024 * 1024        # limite practico de la peticion de Earth Engine con las geometrias en linea
 _ID_RE = re.compile(r"^[A-Za-z0-9_\-./]{1,300}$")
 
@@ -118,12 +120,35 @@ def _upload_raster(ee: Any, project: str, path: Path, asset_id: str, bucket: str
         raise ValueError("subir un GeoTIFF exige un bucket de Google Cloud Storage de tu proyecto (parametro `bucket`)")
     from google.cloud import storage
 
-    blob = f"atlasgeo_uploads/{uuid.uuid4().hex[:8]}_{path.name}"
+    blob = f"{STAGING_PREFIX}{uuid.uuid4().hex[:8]}_{path.name}"
     client = storage.Client(project=project or None, credentials=ee.data.get_persistent_credentials())
-    client.bucket(bucket).blob(blob).upload_from_filename(str(path))
+    staged = client.bucket(bucket).blob(blob)
+    staged.upload_from_filename(str(path))
     req = {"name": asset_id, "tilesets": [{"sources": [{"uris": [f"gs://{bucket}/{blob}"]}]}]}
-    res = ee.data.startIngestion(ee.data.newTaskId(1)[0], req)
+    try:
+        res = ee.data.startIngestion(ee.data.newTaskId(1)[0], req)
+    except BaseException:      # sin ingestion, la copia en el bucket solo cuesta almacenamiento
+        with contextlib.suppress(Exception):
+            staged.delete()
+        raise
     return {"task_id": res.get("id") or res.get("taskId") or "", "kind": "raster", "gcs": f"gs://{bucket}/{blob}"}
+
+
+def delete_staged(ee: Any, project: str, uri: str) -> bool:
+    """Borra la copia intermedia de un GeoTIFF en el bucket (gs://<bucket>/atlasgeo_uploads/...) cuando su ingestion
+    ya termino: el asset vive en Earth Engine y el blob solo costaria almacenamiento. Solo toca blobs de AtlasGeo."""
+    bucket, _, blob = uri.removeprefix("gs://").partition("/")
+    if not bucket or not blob.startswith(STAGING_PREFIX):
+        return False
+    from google.cloud import storage
+
+    client = storage.Client(project=project or None, credentials=ee.data.get_persistent_credentials())
+    try:
+        client.bucket(bucket).blob(blob).delete()
+    except Exception as exc:  # noqa: BLE001 - NotFound = ya no estaba: igual cuenta como limpio
+        if type(exc).__name__ != "NotFound":
+            raise
+    return True
 
 
 def upload_asset(ee: Any, project: str, path: str, name: str = "", bucket: str = "") -> dict[str, Any]:
@@ -146,7 +171,8 @@ def upload_asset(ee: Any, project: str, path: str, name: str = "", bucket: str =
         try:
             from atlasgeo_ai.tools import gee_exports
 
-            gee_exports.record(res["task_id"], aid.rsplit("/", 1)[-1], "", kind="asset", target=aid)
+            extra = {"gcs": res["gcs"], "project": project} if res.get("gcs") else {}
+            gee_exports.record(res["task_id"], aid.rsplit("/", 1)[-1], "", kind="asset", target=aid, **extra)
         except Exception:  # noqa: BLE001 - el registro nunca rompe la subida
             pass
     return {"status": "ok", "asset_id": aid, **res,

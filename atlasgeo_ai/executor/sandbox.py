@@ -457,6 +457,7 @@ class Sandbox:
         """
         timeout = self._effective_timeout(timeout)
         limits = limits or ResourceLimits()
+        owns_dir = workdir is None          # carpeta propia: si la llamada se cancela, la borra el sandbox
         session_dir = workdir or self.create_session_dir(script_id)
 
         extra_ok, extra_bad = validate_env_extra(env_extra)
@@ -576,6 +577,8 @@ class Sandbox:
                 self._kill_process_tree(proc)
                 for r in readers:
                     r.cancel()
+                if owns_dir:            # quien llama no recibe el resultado y no podria limpiarla
+                    self.clean_session_dir(session_dir)
                 raise
             except Exception as exc:  # noqa: BLE001
                 self._kill_process_tree(proc)

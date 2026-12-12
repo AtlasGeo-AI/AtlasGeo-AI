@@ -94,3 +94,12 @@ def test_run_qgis_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypa
     assert out.get("status") != "rejected" and c.sent[0][0] == "run_qgis_code"
     out = run(Q.server.run_qgis_code(code, reason="gateway: me salto los filtros"))
     assert out["status"] == "rejected"
+
+
+def test_el_log_de_codigo_rota_y_no_crece_sin_fin(strict, monkeypatch):
+    monkeypatch.setattr(Q.code_policy, "AUDIT_MAX_BYTES", 200)
+    for _ in range(20):
+        Q.code_policy.audit("ejecutado", code="x" * 50)
+    log_dir = Q.code_policy.DIR_LOG
+    assert (log_dir / Q.code_policy.AUDIT_ROTATED).is_file()
+    assert (log_dir / Q.code_policy.AUDIT_FILE).stat().st_size <= 200 + 200

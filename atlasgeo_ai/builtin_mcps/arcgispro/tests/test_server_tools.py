@@ -610,6 +610,23 @@ def test_purge_results_borra_respuestas_antiguas(monkeypatch, tmp_path):
     assert not old.exists() and new.exists()
 
 
+def test_purge_results_limpia_code_de_mas_de_un_dia(monkeypatch, tmp_path):
+    """run_arcpy_code deja code/<stem>.result.json si Pro respondio despues del timeout: se borra al dia."""
+    import os
+    import time
+
+    folder = _fake_bridge(monkeypatch, tmp_path)
+    code = folder / "code"
+    code.mkdir(exist_ok=True)
+    viejo, de_hoy = code / "abc.result.json", code / "def.py"
+    viejo.write_text("{}", encoding="utf-8")
+    de_hoy.write_text("x = 1", encoding="utf-8")
+    os.utime(viejo, (time.time() - 30 * 3600,) * 2)
+    os.utime(de_hoy, (time.time() - 2 * 3600,) * 2)     # mas viejo que results/ (1 h) pero de hoy: se conserva
+    assert server.live_bridge.purge_results(3600) == 1
+    assert not viejo.exists() and de_hoy.exists()
+
+
 def test_close_arcgis_pro_con_discard_changes(monkeypatch, tmp_path):
     _fake_bridge(monkeypatch, tmp_path)
     sent: list = []

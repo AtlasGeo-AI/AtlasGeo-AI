@@ -6,7 +6,6 @@ Los nodos de vista se muestran al terminar; iteradores y agregadores no se ejecu
 from __future__ import annotations
 
 import logging
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,7 @@ from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results
 from atlasgeo_ai.builtin_mcps.envi.idl.codegen import RASTER_LIKE, norm_type
 from atlasgeo_ai.builtin_mcps.envi.ops import code, display
-from atlasgeo_ai.builtin_mcps.envi.ops.tasks import OUTPUTS_SUBDIR, _direction, _key, _output_uri_params, _Rejected
+from atlasgeo_ai.builtin_mcps.envi.ops.tasks import _direction, _key, _output_uri_params, _Rejected, default_out_root
 from atlasgeo_ai.builtin_mcps.envi.session import manager
 from atlasgeo_ai.tools import workflow_formats as formats
 
@@ -129,8 +128,7 @@ def run_model_impl(model: str, params: dict[str, Any] | None, *, output_dir: str
     try:
         data = formats.envi_model(path)
         first = _first_input_dir(params or {})
-        out_root = Path(output_dir) if output_dir else (
-            first / OUTPUTS_SUBDIR if first else Path(tempfile.gettempdir()) / "atlasgeo_envi")
+        out_root = Path(output_dir) if output_dir else default_out_root(first)
         body, finals = model_body(data, params or {}, catalog.catalog(str(exe)), out_root, path.stem, overwrite)
     except (_Rejected, formats.FormatError) as exc:
         return {"error": str(exc)}

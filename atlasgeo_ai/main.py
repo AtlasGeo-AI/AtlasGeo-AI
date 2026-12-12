@@ -347,6 +347,8 @@ class Gateway:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        with contextlib.suppress(Exception):
+            await self.router.aclose()
 
         async def _quiet(coro: Any) -> None:
             with contextlib.suppress(Exception):

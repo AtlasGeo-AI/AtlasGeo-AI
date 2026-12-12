@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import string
 from pathlib import Path
 from typing import Any
@@ -280,7 +281,14 @@ def download(path: str, root: Path) -> dict[str, Any]:
                                          timeout=HTTP_TIMEOUT_S)
     if not resp.ok:
         raise_for_google(resp, auth.quota_project())
-    with resp, target.open("wb") as fh:
-        for block in resp.iter_content(STREAM_CHUNK_BYTES):
-            fh.write(block)
+    # A un .part y luego al nombre final: una descarga cortada no deja un archivo truncado con aspecto de producto.
+    part = target.with_name(target.name + ".part")
+    try:
+        with resp, part.open("wb") as fh:
+            for block in resp.iter_content(STREAM_CHUNK_BYTES):
+                fh.write(block)
+        os.replace(part, target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
     return {"path": str(target), "drive_path": rel, "size": target.stat().st_size}

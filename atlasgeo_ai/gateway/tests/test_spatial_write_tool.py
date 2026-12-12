@@ -196,3 +196,35 @@ def test_respaldo_se_rota(db, aislado, monkeypatch):
     for _ in range(4):
         asyncio.run(global_guard.backup(db))
     assert len(list(db_backups_dir().glob("crud-*.sqlite"))) == 2
+
+
+def test_respaldos_de_bases_homonimas_no_se_pisan(db, aislado, tmp_path):
+    """Dos bases `crud.sqlite` en carpetas distintas tienen su propio cupo de respaldos; uno fallido no queda."""
+    import shutil
+    import sqlite3
+
+    from atlasgeo_ai.gateway import global_guard
+    from atlasgeo_ai.paths import db_backups_dir
+
+    otra = tmp_path / "otra" / db.name
+    otra.parent.mkdir()
+    shutil.copy(db, otra)
+    asyncio.run(global_guard.backup(db))
+    asyncio.run(global_guard.backup(otra))
+    prefijos = {p.name.rsplit("-", 2)[0] for p in db_backups_dir().glob("*.sqlite")}
+    assert len(prefijos) == 2
+
+    class Roto:
+        def backup(self, dst):
+            raise sqlite3.OperationalError("disco lleno")
+
+        def close(self):
+            pass
+
+    real = global_guard.sqlite3.connect
+    global_guard.sqlite3.connect = lambda target, **kw: Roto() if "mode=ro" in str(target) else real(target, **kw)
+    try:
+        assert asyncio.run(global_guard.backup(db))["omitido"] is True
+    finally:
+        global_guard.sqlite3.connect = real
+    assert not list(db_backups_dir().glob("*.part"))

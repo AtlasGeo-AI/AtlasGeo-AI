@@ -199,8 +199,12 @@ async def api_colab_files(path: str = "") -> JSONResponse:
 async def _spool(file: UploadFile, default_name: str) -> Path:
     """Copia lo que sube el navegador a una carpeta temporal propia (la borra `_using_spooled`)."""
     tmp = Path(tempfile.mkdtemp(prefix=SPOOL_PREFIX)) / Path(file.filename or default_name).name
-    with tmp.open("wb") as fh:
-        await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
+    try:
+        with tmp.open("wb") as fh:
+            await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
+    except BaseException:     # subida cortada o disco lleno: la carpeta no llega a `_using_spooled`
+        shutil.rmtree(tmp.parent, ignore_errors=True)
+        raise
     return tmp
 
 

@@ -37,6 +37,7 @@ from typing import Any
 import anyio
 from mcp.server.stdio import stdio_server
 
+from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import transport as _transport
 from atlasgeo_ai.gateway.transport import (
@@ -292,6 +293,7 @@ async def run_daemon(gw: Any, port: int) -> None:
     write_lock_file(pid=os.getpid(), port=port, token=state.token)
     atexit.register(remove_lock_file, os.getpid())
     publish_layout()                       # rutas al dia para los puentes (ArcGIS, ENVI, Metashape, QGIS)
+    cleanup = asyncio.create_task(asyncio.to_thread(tempfiles.sweep_quietly))   # temporales viejos (no hace esperar)
     gw.logger.info(
         "[gateway] daemon compartido escuchando en 127.0.0.1:%s; arrancando backends...", port
     )
@@ -309,6 +311,7 @@ async def run_daemon(gw: Any, port: int) -> None:
         pass
     finally:
         watchdog.cancel()
+        cleanup.cancel()
         with contextlib.suppress(BaseException):
             await watchdog
         server.close()

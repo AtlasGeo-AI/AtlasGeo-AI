@@ -46,15 +46,27 @@ def _is_win() -> bool:
     return platform.system() == "Windows"
 
 
-def _run(cmd: list[str], cwd: Path | None = None) -> tuple[int, str]:
-    proc = subprocess.run(
-        cmd,
-        cwd=str(cwd or REPO_ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+# Topes de tiempo: un `uv sync` bloqueado por la red o un descompresor que pide contrasena no cuelgan la CLI.
+INSTALL_TIMEOUT_S = 900
+EXTRACT_TIMEOUT_S = 300
+DOWNLOAD_TIMEOUT_S = 300
+TIMEOUT_EXIT_CODE = 124
+BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+
+
+def _run(cmd: list[str], cwd: Path | None = None, timeout: float = INSTALL_TIMEOUT_S) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd or REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return TIMEOUT_EXIT_CODE, f"{cmd[0]} no termino en {timeout:.0f} s (¿sin red o bloqueado?)."
     return proc.returncode, (proc.stdout + proc.stderr).strip()
 
 
@@ -331,7 +343,8 @@ def _safe_extract_7z(archive: Path, dest_dir: Path) -> None:
                     ["tar", "-xf", str(archive), "-C", str(staging)]):
             if shutil.which(cmd[0]):
                 try:
-                    if subprocess.run(cmd, capture_output=True, check=False).returncode == 0:
+                    if subprocess.run(cmd, capture_output=True, check=False,
+                                      timeout=EXTRACT_TIMEOUT_S).returncode == 0:
                         done = True
                         break
                 except (OSError, subprocess.SubprocessError):
@@ -439,16 +452,17 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
 
     def _download() -> None:
         if shutil.which("curl"):
-            cmd = ["curl", "-L", "-s", "-S", "--retry", "2", "-o", str(zip_path), url]
-            res = subprocess.run(cmd, capture_output=True, check=False)
-            if res.returncode == 0 and zip_path.exists() and zip_path.stat().st_size > 100_000:
-                return
+            cmd = ["curl", "-L", "-s", "-S", "--retry", "2", "--max-time", str(DOWNLOAD_TIMEOUT_S),
+                   "-o", str(zip_path), url]
+            try:
+                res = subprocess.run(cmd, capture_output=True, check=False, timeout=DOWNLOAD_TIMEOUT_S + 30)
+                if res.returncode == 0 and zip_path.exists() and zip_path.stat().st_size > 100_000:
+                    return
+            except subprocess.TimeoutExpired:
+                pass
 
         # Fallback urllib con User-Agent y chunks de 256KB
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
-        )
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_USER_AGENT})
         with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as f:
             while chunk := resp.read(256 * 1024):
                 f.write(chunk)
@@ -456,6 +470,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     try:
         await asyncio.to_thread(_download)
     except Exception as exc:  # noqa: BLE001
+        zip_path.unlink(missing_ok=True)      # una descarga cortada no se deja en binarios/
         return {"estado": "fallo_descarga", "detalle": str(exc), "url": url}
 
     # Integridad ANTES de descomprimir: un binario nativo sin verificar acaba cargado

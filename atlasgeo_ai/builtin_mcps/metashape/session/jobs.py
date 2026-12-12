@@ -6,19 +6,22 @@ Cada job tiene su carpeta (`<salida>/_atlasgeo_jobs/<id>/`) con `progress.json` 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import shutil
 import subprocess
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, read_text, write_json
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless, manager
 from atlasgeo_ai.paths import metashape_runtime_dir
 from atlasgeo_ai.tools import workflows
+from atlasgeo_ai.tools.config_store import file_lock
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +30,7 @@ PROCS: dict[str, subprocess.Popen] = {}
 _PROGRESS_KEYS = ("state", "stage", "percent", "message", "products", "error", "pasos", "paso_fallido", "workflow",
                   "desde")
 TERMINAL = ("done", "error", "cancelled", "stalled")
+FINISHED_JOB_MAX_AGE_S = 24 * 3600
 
 
 def index_path() -> Path:
@@ -53,6 +57,39 @@ def save_index(idx: dict[str, dict[str, str]]) -> None:
     write_json(index_path(), idx)
 
 
+def _update_index(change: Callable[[dict[str, dict[str, str]]], None]) -> None:
+    """Lectura-modificacion-escritura del indice con lock: dos jobs que arrancan a la vez no se pisan la entrada."""
+    with file_lock(index_path()):
+        idx = load_index()
+        change(idx)
+        save_index(idx)
+
+
+def prune_finished(max_age_s: float = FINISHED_JOB_MAX_AGE_S) -> int:
+    """Quita los jobs terminados hace mas de `max_age_s`: su carpeta `_atlasgeo_jobs/<id>` (progreso, pedido, log;
+    los productos estan en otro sitio) y su entrada del indice. Devuelve cuantos quito."""
+    cutoff = time.time() - max_age_s
+    gone: list[str] = []
+
+    def change(idx: dict[str, dict[str, str]]) -> None:
+        for job_id, entry in list(idx.items()):
+            folder = Path(entry["dir"])
+            data = read_json(folder / "progress.json") if folder.is_dir() else None
+            finished = isinstance(data, dict) and data.get("state") in TERMINAL \
+                and float(data.get("updated_at") or 0) < cutoff
+            if folder.is_dir() and not finished:
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            with contextlib.suppress(OSError):    # _atlasgeo_jobs vacia tampoco se deja junto al .psx (falla si no lo esta)
+                folder.parent.rmdir()
+            idx.pop(job_id)
+            PROCS.pop(job_id, None)
+            gone.append(job_id)
+
+    _update_index(change)
+    return len(gone)
+
+
 def _initial_progress() -> dict[str, Any]:
     return {"state": "running", "stage": "En cola", "percent": 0.0, "message": "", "products": {}, "error": None,
             "updated_at": time.time()}
@@ -75,6 +112,8 @@ def start(op: str, params: dict[str, Any], job_root: Path, *, project: str | Non
         busy = busy_live_job()
         if busy:
             return {"error": f"Tu Metashape ya esta con el job {busy}: espera a que termine o usa target='headless'."}
+    with contextlib.suppress(OSError, ValueError, RuntimeError):   # podar es una ayuda: nunca impide lanzar
+        prune_finished()
     job_id = uuid.uuid4().hex[:8]
     job_dir = job_root / "_atlasgeo_jobs" / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -93,12 +132,11 @@ def start(op: str, params: dict[str, Any], job_root: Path, *, project: str | Non
         with manager.RUN_LOCK:
             err = manager.SESSION.ensure(launch=True)
             if err:
+                shutil.rmtree(job_dir, ignore_errors=True)   # el job no existio: su carpeta no queda "running"
                 return {"error": err}
             rid = manager.SESSION.submit(body)
         entry["rid"] = rid.name
-    idx = load_index()
-    idx[job_id] = entry
-    save_index(idx)
+    _update_index(lambda idx: idx.__setitem__(job_id, entry))
     log.info("job %s (%s, %s) en %s", job_id, op, where, job_dir)
     return {"job_id": job_id, "target": where, "job_dir": str(job_dir),
             "next_step": "consulta el avance con get_job_status(job_id); puede tardar de minutos a horas."}
@@ -135,10 +173,11 @@ def _record_workflow_run(job_id: str, workflow: str, status: dict[str, Any]) -> 
     """La corrida terminada queda en el cerebro enlazada a la ficha del workflow (una sola vez)."""
     if workflows.record_run(workflow, status) is None:
         return
-    idx = load_index()
-    if job_id in idx:
-        idx[job_id]["registrado"] = "1"
-        save_index(idx)
+    def mark(idx: dict[str, dict[str, str]]) -> None:
+        if job_id in idx:
+            idx[job_id]["registrado"] = "1"
+
+    _update_index(mark)
 
 
 def list_all() -> list[dict[str, Any]]:

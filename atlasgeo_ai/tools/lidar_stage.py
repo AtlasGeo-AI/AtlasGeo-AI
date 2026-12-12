@@ -20,6 +20,8 @@ from pathlib import Path
 
 from atlasgeo_ai.paths import free_path, lidar_staging_dir
 
+STALE_WHILE_OPEN_S = 24 * 3600.0   # barrido de la vista previa con la WebUI abierta
+
 
 def staging_dir() -> Path:
     d = lidar_staging_dir()
@@ -55,6 +57,9 @@ def stage_path(input_path: str, suffix: str, ext: str | None = None) -> str:
     `ext` fuerza otra extensión (p. ej. '.tif' para un DTM/CHM generado desde una nube)."""
     src = Path(input_path)
     origin = source_of(src) or str(src)
+    # Con la WebUI abierta dias seguidos, las vistas previas no guardadas (GB) se acumulaban: cada staging nuevo barre
+    # lo que lleva mas de un dia sin tocarse (al arrancar la WebUI el barrido es de una hora).
+    purge_stale(STALE_WHILE_OPEN_S)
     out = staging_dir() / f"{src.stem}{suffix}{ext or src.suffix or '.las'}"
     _meta(out).write_text(json.dumps({"source": origin}), encoding="utf-8")
     return str(out)

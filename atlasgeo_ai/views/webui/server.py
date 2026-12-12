@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import threading
 import warnings
 import webbrowser
 from pathlib import Path
@@ -36,6 +37,7 @@ from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from atlasgeo_ai import __version__
+from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.paths import free_path
 from atlasgeo_ai.tools import console, lidar_stage, projects
 from atlasgeo_ai.views.webui import registry
@@ -505,6 +507,7 @@ def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) ->
         lidar_stage.purge_stale()        # vista previa LiDAR sin guardar: no se acumula entre sesiones
     except OSError:
         pass
+    threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()
     chosen = pick_port(host, port)
     code_dir = Path(__file__).resolve().parents[3]
     url = f"http://{host}:{chosen}/"

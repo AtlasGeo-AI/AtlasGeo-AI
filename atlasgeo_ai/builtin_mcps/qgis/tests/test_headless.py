@@ -167,3 +167,28 @@ def test_la_prueba_del_puerto_es_rapida_con_qgis_cerrado(monkeypatch):
     started = time.monotonic()
     assert run(Q.connection.plugin_listening()) is False
     assert time.monotonic() - started < Q.connection._PROBE_TIMEOUT_S + 0.5
+
+
+def test_cancelar_la_llamada_mata_el_proceso_sin_ventana(monkeypatch, tmp_path):
+    """Si el cliente cancela, python-qgis (y sus hijos GDAL/GRASS) no deben quedar vivos."""
+    import asyncio
+
+    pid_file = tmp_path / "pid.txt"
+    _worker_falso(tmp_path, monkeypatch,
+                  f"import os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)")
+
+    async def lanzar_y_cancelar():
+        task = asyncio.create_task(Q.headless.run("run_processing", {}, 120))
+        for _ in range(100):
+            await asyncio.sleep(0.1)
+            if pid_file.exists() and pid_file.read_text():
+                break
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(lanzar_y_cancelar())
+    import psutil
+
+    pid = int(pid_file.read_text())
+    assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE

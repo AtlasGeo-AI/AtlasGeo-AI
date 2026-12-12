@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.tools import lidar_stage, projects, resources
 from atlasgeo_ai.tools.config_store import AtlasConfig
 from atlasgeo_ai.paths import logs_dir
@@ -1292,6 +1293,7 @@ def _move_to_trash(target: Path) -> None:
             dest = trash / f"{target.stem}_{stamp}-{n}{target.suffix}"
             n += 1
     shutil.move(str(target), str(dest))
+    tempfiles.touch(dest)    # la papelera caduca contando desde que el archivo entro en ella
 
 
 async def h_set_active_workspace(job: "Job", p: dict[str, Any]) -> None:

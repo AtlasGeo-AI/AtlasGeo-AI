@@ -1177,6 +1177,18 @@ def _cmd_ingest(args) -> None:
         raise SystemExit(1)
 
 
+def _cmd_limpiar(args) -> None:
+    """`atlasgeo limpiar [--horas N]`: borra los temporales de AtlasGeo y lo de la papelera con mas de N horas."""
+    from atlasgeo_ai.core import tempfiles
+
+    hours = max(0.0, float(args.horas))
+    rep = tempfiles.sweep(hours * 3600)
+    print(ux.ok(f"Limpieza: {rep['temporales']} temporales y {rep['papelera']} elementos de la papelera "
+                f"({rep['bytes'] / 1e6:.1f} MB liberados)."))
+    print(ux.dim(f"  Se conserva lo usado en las ultimas {hours:g} h; lo que estaba en uso se borra en la proxima."))
+    print()
+
+
 def _cmd_doctor(_args) -> None:
     import importlib.util
     import logging as _logging

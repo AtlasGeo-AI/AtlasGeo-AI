@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import os
 import shutil
@@ -64,6 +65,7 @@ RUNNING: contextvars.ContextVar[str | None] = contextvars.ContextVar("atlasgeo_r
 # confirmacion tras un fallo (que es para el LLM). No es un argumento de tool: el LLM no puede activarlo.
 USER_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("atlasgeo_recipe_user_launch", default=False)
 _TASKS: dict[str, asyncio.Task] = {}
+FINISHED_JOB_MAX_AGE_S = 24 * 3600   # carpeta de un job terminado (progreso, resultados, salida de las cajas Script)
 
 
 def index_path() -> Path:
@@ -83,6 +85,39 @@ def _register(job_id: str, entry: dict[str, Any]) -> None:
         idx = load_index()
         idx[job_id] = entry
         write_json(index_path(), idx)
+
+
+def prune_finished(max_age_s: float = FINISHED_JOB_MAX_AGE_S) -> int:
+    """Borra los jobs terminados hace mas de `max_age_s` (su carpeta y su entrada del indice) y las entradas cuya
+    carpeta ya no existe. Conserva siempre la ultima corrida de cada workflow: `from_step` retoma desde sus resultados.
+    Devuelve cuantos quito."""
+    cutoff = time.time() - max_age_s
+    removed = 0
+    with file_lock(index_path()):
+        idx = load_index()
+        newest: dict[tuple[str, str], tuple[str, str]] = {}
+        for job_id, entry in idx.items():
+            key = (str(entry.get("workspace") or ""), str(entry.get("workflow") or ""))
+            started = str(entry.get("started_at") or "")
+            if key not in newest or started > newest[key][0]:
+                newest[key] = (started, job_id)
+        keep = {job_id for _, job_id in newest.values()} | set(_TASKS)
+        for job_id, entry in list(idx.items()):
+            if job_id in keep:
+                continue
+            folder = Path(entry.get("dir") or "")
+            if not folder.is_dir():
+                idx.pop(job_id)
+                removed += 1
+                continue
+            data = read_json_dict(folder / "progress.json")
+            if data.get("state") in TERMINAL and 0 < float(data.get("ended_at") or 0) < cutoff:
+                shutil.rmtree(folder, ignore_errors=True)
+                idx.pop(job_id)
+                removed += 1
+        if removed:
+            write_json(index_path(), idx)
+    return removed
 
 
 def job_dir(job_id: str) -> Path | None:
@@ -957,6 +992,8 @@ def start(nombre: str, recipe: dict[str, Any], values: dict[str, Any], workspace
           on_done: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:
     """Lanza la receta en segundo plano (requiere un event loop en marcha) y devuelve el job."""
     recipe = recipes.upgrade(recipe)
+    with contextlib.suppress(OSError, ValueError, RuntimeError):   # podar es una ayuda: nunca impide lanzar
+        prune_finished()
     job_id = uuid.uuid4().hex[:8]
     folder = workspace_meta_dir(workspace["path"]) / "workflow_jobs" / job_id
     folder.mkdir(parents=True, exist_ok=True)

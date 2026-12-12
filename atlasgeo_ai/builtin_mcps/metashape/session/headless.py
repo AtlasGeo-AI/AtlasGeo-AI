@@ -109,11 +109,14 @@ def start(payload: dict[str, Any], job_dir: Path) -> subprocess.Popen | str:
         log_f.close()   # el hijo ya heredo el descriptor
 
 
+KILL_TIMEOUT_S = 15
+
+
 def kill(pid: int) -> None:
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False,
-                           creationflags=subprocess.CREATE_NO_WINDOW)
+                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=KILL_TIMEOUT_S)
         else:
             os.kill(pid, 15)
     OWN_PIDS.discard(pid)

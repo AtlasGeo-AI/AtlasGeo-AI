@@ -18,6 +18,7 @@ from atlasgeo_ai.paths import bridge_dir as profile_bridge_dir
 
 HEARTBEAT_MAX_AGE_S = 8.0
 RESULT_MAX_AGE_S = 3600.0      # results/ de peticiones que nadie recogio (timeout) se purgan pasado este tiempo
+CODE_MAX_AGE_S = 24 * 3600.0   # code/: scripts de run_arcpy_code y resultados que Pro escribio despues del timeout
 EXPIRY_MARGIN_S = 5.0          # holgura sobre la espera de Python antes de que el add-in descarte la peticion
 ADDIN_WATCHDOG_MARGIN_S = 30.0  # el watchdog del add-in es SIEMPRE mayor que la espera de Python
 
@@ -96,13 +97,16 @@ def heartbeat(pid: int | None = None) -> dict[str, Any] | None:
 
 
 def purge_results(max_age: float = RESULT_MAX_AGE_S) -> int:
-    """Borra results/ (y .tmp huerfanos de queue/) mas antiguos que `max_age`. Devuelve cuantos borro."""
+    """Borra results/ (y .tmp huerfanos de queue/) mas antiguos que `max_age`, y lo de code/ con mas de un dia (el
+    add-in no lo limpia). Devuelve cuantos borro."""
     removed = 0
-    cutoff = time.time() - max_age
-    for folder, pattern in ((bridge_dir() / "results", "*.json"), (bridge_dir() / "queue", "*.tmp")):
+    now = time.time()
+    for folder, pattern, age in ((bridge_dir() / "results", "*.json", max_age), (bridge_dir() / "queue", "*.tmp", max_age),
+                                 (bridge_dir() / "code", "*", max(max_age, CODE_MAX_AGE_S))):
+        cutoff = now - age
         for f in folder.glob(pattern):
             try:
-                if f.stat().st_mtime < cutoff:
+                if f.is_file() and f.stat().st_mtime < cutoff:
                     f.unlink()
                     removed += 1
             except OSError:

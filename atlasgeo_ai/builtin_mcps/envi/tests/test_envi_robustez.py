@@ -238,3 +238,19 @@ def test_display_con_ruta_hostil_devuelve_error(tmp_path, monkeypatch):
     monkeypatch.setattr(codegen, "q", lambda v: (_ for _ in ()).throw(ValueError("hostil")))
     res = display.display_impl([str(hostil)])
     assert "no valida" in res["error"]
+
+
+def test_salidas_sin_entradas_van_al_workspace_y_no_a_temp(monkeypatch, tmp_path):
+    """Sin entradas de archivo ni output_dir, los productos van a <workspace>/outputs/envi (antes a %TEMP%)."""
+    import pytest
+
+    from atlasgeo_ai.builtin_mcps.envi.ops import tasks
+    from atlasgeo_ai.gateway import workspace
+
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws")
+    monkeypatch.setattr(workspace, "_workspace_root", lambda name: tmp_path / name)
+    assert tasks.default_out_root(None) == tmp_path / "ws" / "outputs" / "envi"
+    assert tasks.default_out_root(tmp_path / "datos") == tmp_path / "datos" / tasks.OUTPUTS_SUBDIR
+    monkeypatch.setattr(workspace, "focus_workspace", lambda: "")
+    with pytest.raises(tasks._Rejected, match="output_dir"):
+        tasks.default_out_root(None)

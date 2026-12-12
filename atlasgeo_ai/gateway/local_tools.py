@@ -373,56 +373,59 @@ async def _handle_validate_script(
     await _jend(orch, job, st, "success" if result.success else "error",
                 "" if result.success else (result.error or (result.stderr or "")[-200:]))
 
-    payload = result.to_dict()
-    payload["feedback"] = (
-        "PILAR 1 (autocorrección): si success=false, corrige el script según stderr/error y "
-        "vuelve a llamar validate_script. No se persiste hasta que exit_code == 0."
-    )
+    payload: dict[str, Any] = {}
+    try:
+        payload = result.to_dict()
+        payload["feedback"] = (
+            "PILAR 1 (autocorrección): si success=false, corrige el script según stderr/error y "
+            "vuelve a llamar validate_script. No se persiste hasta que exit_code == 0."
+        )
 
-    style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
-    if result.success and save and style_note:
-        payload["not_saved"] = style_note
-    elif result.success and save:
-        st = await _jbegin(orch, job, "Persistir script")
-        payload["contract_warnings"] = check_contract_header(script)
-        with contextlib.suppress(Exception):
-            from atlasgeo_ai.tools import script_registry
+        style_note = style_only_reason(script, script_id, parse_contract_header(script).get("DESCRIPTION", ""))
+        if result.success and save and style_note:
+            payload["not_saved"] = style_note
+        elif result.success and save:
+            st = await _jbegin(orch, job, "Persistir script")
+            payload["contract_warnings"] = check_contract_header(script)
+            with contextlib.suppress(Exception):
+                from atlasgeo_ai.tools import script_registry
 
-            similar = script_registry.find_similar(
-                script_id, parse_contract_header(script).get("DESCRIPTION", ""), _scripts_root()
-            )
-            if similar:
-                payload["similar_existing"] = similar
-                payload["similar_hint"] = (
-                    "Ya existen scripts parecidos: la próxima vez reutilízalos con "
-                    "run_generated_script(script_id) en vez de reescribir."
+                similar = script_registry.find_similar(
+                    script_id, parse_contract_header(script).get("DESCRIPTION", ""), _scripts_root()
                 )
-        payload["saved"] = _persist_script(script, script_id, server, result, sandbox.logger)
-        notice = references.description_notice(parse_contract_header(script).get("DESCRIPTION", ""),
-                                               "linea `# DESCRIPTION:` de la cabecera")
-        if notice:
-            payload["aviso_descripcion"] = notice
-        await _jend(orch, job, st, "success", payload["saved"]["path"])
+                if similar:
+                    payload["similar_existing"] = similar
+                    payload["similar_hint"] = (
+                        "Ya existen scripts parecidos: la próxima vez reutilízalos con "
+                        "run_generated_script(script_id) en vez de reescribir."
+                    )
+            payload["saved"] = _persist_script(script, script_id, server, result, sandbox.logger)
+            notice = references.description_notice(parse_contract_header(script).get("DESCRIPTION", ""),
+                                                   "linea `# DESCRIPTION:` de la cabecera")
+            if notice:
+                payload["aviso_descripcion"] = notice
+            await _jend(orch, job, st, "success", payload["saved"]["path"])
 
-    if vault is not None:
-        with contextlib.suppress(Exception):
-            payload["memory"] = vault.log_execution(
-                task=f"validar_script:{script_id}",
-                status="ok" if result.success else "error",
-                summary=(
-                    f"Validación de '{script_id}' en sandbox ({server}). "
-                    f"exit_code={result.exit_code}. "
-                    + ("Script persistido." if payload.get("saved") else "Sin persistir.")
-                ),
-                params={"server": server, "timeout": timeout, "save": save},
-                duration_seconds=getattr(result, "duration", None),
-                tags=["validacion", server],
-                script_id=script_id, server=server,
-            )
-
-    if not keep_sandbox and result.workdir:
-        sandbox.clean_session_dir(Path(result.workdir))
-        payload["workdir"] = "(sandbox limpio)"
+        if vault is not None:
+            with contextlib.suppress(Exception):
+                payload["memory"] = vault.log_execution(
+                    task=f"validar_script:{script_id}",
+                    status="ok" if result.success else "error",
+                    summary=(
+                        f"Validación de '{script_id}' en sandbox ({server}). "
+                        f"exit_code={result.exit_code}. "
+                        + ("Script persistido." if payload.get("saved") else "Sin persistir.")
+                    ),
+                    params={"server": server, "timeout": timeout, "save": save},
+                    duration_seconds=getattr(result, "duration", None),
+                    tags=["validacion", server],
+                    script_id=script_id, server=server,
+                )
+    finally:
+        # Tambien si persistir o registrar falla: la carpeta del sandbox no se queda en %TEMP%.
+        if not keep_sandbox and result.workdir:
+            sandbox.clean_session_dir(Path(result.workdir))
+            payload["workdir"] = "(sandbox limpio)"
 
     outputs = (payload.get("saved") or {}).get("outputs") or []
     return {

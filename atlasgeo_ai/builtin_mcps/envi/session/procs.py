@@ -16,13 +16,21 @@ IDL_PROCS = (*ENVI_PROCS, "idl.exe")
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0   # creationflags: sin consola propia
 _TASKLIST_TIMEOUT_S = 15
+_KILL_TIMEOUT_S = 15
+_WAIT_AFTER_KILL_S = 5
 
 
 def kill_tree(proc: subprocess.Popen) -> None:
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
-    else:
-        proc.kill()
+    """Mata el proceso y sus hijos y lo recoge. Con tope de tiempo: se usa tambien al salir (atexit)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False,
+                           timeout=_KILL_TIMEOUT_S, creationflags=NO_WINDOW)
+        else:
+            proc.kill()
+        proc.wait(timeout=_WAIT_AFTER_KILL_S)       # sin esto, en POSIX el hijo quedaba zombie
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def running(names: tuple[str, ...] = ENVI_PROCS, exclude: set[int] | None = None) -> list[dict[str, Any]]:

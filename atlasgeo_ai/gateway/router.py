@@ -483,13 +483,25 @@ class Router:
                 self._background.add(task)
                 task.add_done_callback(self._background.discard)
 
-    @staticmethod
-    async def _describe_native(client: BackendClient, tool: str, arguments: dict[str, Any]) -> None:
+    async def aclose(self) -> None:
+        """Cancela y espera las ayudas del cerebro en segundo plano (al apagar no quedan llamadas colgadas)."""
+        tasks = list(self._background)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._background.clear()
+
+    async def _describe_native(self, client: BackendClient, tool: str, arguments: dict[str, Any]) -> None:
         """Pide al programa el detalle de un algoritmo nativo recien subido al cerebro y completa su ficha."""
-        with contextlib.suppress(Exception):
+        try:
             result = await asyncio.wait_for(client.call_tool(tool, arguments), NATIVE_DETAILS_TIMEOUT_S)
             await asyncio.to_thread(native_registry.record_details, client.name, tool, arguments,
                                     tool_results.payload(result))
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - es una ayuda: no afecta a la llamada del LLM
+            self.logger.debug("[gateway] no se pudo describir %s.%s", client.name, tool, exc_info=True)
 
     def _description(self, server: str) -> str:
         client = self._clients.get(server)

@@ -720,6 +720,7 @@ atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérf
 
 ```bash
 atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, vault)
+atlasgeo limpiar                                  # borra temporales y papelera con mas de 24 h (--horas N)
 atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlasgeo memory save "nota" --topic titulo --tags gis,crs
 atlasgeo memory save "la banda es swir, no swir1" --sobre gee
@@ -733,6 +734,7 @@ atlasgeo workspace put mi_proyecto nube.laz capa.shp       # copia archivos al w
 atlasgeo workspace files mi_proyecto --categoria rasters
 ```
 
+- **`limpiar [--horas N]`**: borra lo que AtlasGeo dejo en la carpeta temporal del sistema (`atlasgeo*`: sandbox, salidas de QGIS sin ventana, vistas previas de LiDAR, ENVI...) y lo que lleva mas de N horas en la papelera (`~/.atlasgeo/cache/trash`, archivos borrados desde la WebUI). Por defecto 24 h. El gateway y la WebUI hacen el mismo barrido al arrancar; lo que esta en uso se conserva.
 - **`memory search <consulta>`**: consulta el cerebro. `--limit N` limita los resultados (default 10) y `--sources` filtra las fuentes: `scripts,logs,memoria,docs,skills,learning` (default: todas).
 - **`memory save <nota>`**: guarda una lección en el cerebro de APRENDIZAJE. `--topic` pone el título y `--tags a,b` las etiquetas. `--sobre` la conecta a la tool, script, análisis, workflow o programa (`gee`, `qgis`...) del que trata.
 - **`ingest <archivos o carpetas...>`**: convierte Word/PDF/Excel/PPT/HTML/Markdown a Markdown. Una carpeta se recorre entera (sin carpetas ocultas como `.obsidian` ni formatos que MarkItDown no lee); los `[[enlaces]]` entre sus notas quedan como conexiones del cerebro y dos archivos con el mismo nombre en subcarpetas distintas no se pisan. `--destino auto|docs|skill` elige dónde queda y `--nombre` el nombre (solo con un archivo). **Revisión de seguridad**: cada documento se revisa antes de guardarse; si trae frases que el LLM leería como órdenes (prompt-injection) no se guarda y se muestra el hallazgo; `--allow-risky` lo guarda igual (solo si confías en el origen). **Misma función en la WebUI**: pestaña **Documentos**. **Sin `--base` (lo normal), el documento va a tu cerebro de APRENDIZAJE** (`~/.atlasgeo/brain_learning/`), que sobrevive a las actualizaciones de AtlasGeo.

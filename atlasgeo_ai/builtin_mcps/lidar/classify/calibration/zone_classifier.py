@@ -168,11 +168,13 @@ class ZoneProducts:
             with rasterio.open(tmp_out, "w", **prof) as dst:
                 dst.write(arr)
             os.replace(tmp_out, out_path)
-        except OSError:
+        except BaseException as exc:
             try:
                 os.remove(tmp_out)
             except OSError:
                 pass
+            if not isinstance(exc, OSError):   # archivo en uso por el visor: se reintenta en la siguiente vista previa
+                raise
 
 
 def _in_ground_set(las, gx: np.ndarray, gy: np.ndarray, gz: np.ndarray) -> np.ndarray:

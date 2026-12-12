@@ -129,3 +129,25 @@ def test_limits_configurable_by_env(monkeypatch):
     monkeypatch.setenv("ATLASGEO_SANDBOX_TIMEOUT", "7")
     assert ResourceLimits().memory_mb == 256
     assert Sandbox(logger=logging.getLogger("t")).default_timeout == 7.0
+
+
+def test_cancelar_la_llamada_borra_la_carpeta_del_sandbox(tmp_path):
+    """Una llamada cancelada no devuelve resultado: la carpeta de la sesion la borra el propio sandbox."""
+    import asyncio
+    import logging
+
+    from atlasgeo_ai.executor.sandbox import Sandbox
+
+    sb = Sandbox(logging.getLogger("t"), base_dir=tmp_path / "sbx")
+
+    async def run():
+        task = asyncio.create_task(sb.run_python("import time; time.sleep(30)", script_id="largo", timeout=60))
+        await asyncio.sleep(1.5)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(run())
+    assert not any((tmp_path / "sbx").iterdir())

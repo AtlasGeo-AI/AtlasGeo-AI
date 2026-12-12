@@ -348,3 +348,30 @@ def test_receta_guardada_con_execute_code_se_lee_con_run_qgis_code(tmp_path):
     assert receta["steps"][0]["tool"] == "execute_code"                      # el original no se toca
     assert recipes.upgrade({"steps": [{"tool": "run_processing"}]}) == {"steps": [{"tool": "run_processing"}]}
     assert not [p for p in recipes.check(receta) if "execute_code" in p]     # tampoco al validarla sin cargarla
+
+
+def test_poda_los_jobs_terminados_viejos_y_conserva_la_ultima_corrida(tmp_path, monkeypatch):
+    """workflow_jobs y jobs.json no crecen sin fin: se borra lo terminado hace mas de 24 h, salvo la ultima corrida
+    de cada workflow (from_step la necesita) y lo que sigue corriendo."""
+    import json
+    import time
+
+    from atlasgeo_ai.tools import recipe_runner
+
+    monkeypatch.setattr(recipe_runner, "index_path", lambda: tmp_path / "jobs.json")
+    viejo = time.time() - 30 * 3600
+    jobs = {"a1": ("wf", "2026-01-01T00", "done", viejo), "a2": ("wf", "2026-01-02T00", "error", viejo),
+            "b1": ("otro", "2026-01-01T00", "done", viejo), "c1": ("wf", "2026-01-01T12", "done", time.time())}
+    idx = {}
+    for job_id, (wf, started, state, ended) in jobs.items():
+        folder = tmp_path / job_id
+        folder.mkdir()
+        (folder / "progress.json").write_text(json.dumps({"state": state, "ended_at": ended}))
+        idx[job_id] = {"dir": str(folder), "workflow": wf, "workspace": "ws", "started_at": started}
+    idx["perdido"] = {"dir": str(tmp_path / "no_existe"), "workflow": "wf", "workspace": "ws", "started_at": "2025"}
+    (tmp_path / "jobs.json").write_text(json.dumps(idx))
+
+    assert recipe_runner.prune_finished() == 2           # a1 (viejo) y la entrada sin carpeta
+    left = json.loads((tmp_path / "jobs.json").read_text())
+    assert sorted(left) == ["a2", "b1", "c1"]            # a2/b1 = ultima corrida de su workflow; c1 = reciente
+    assert not (tmp_path / "a1").exists()

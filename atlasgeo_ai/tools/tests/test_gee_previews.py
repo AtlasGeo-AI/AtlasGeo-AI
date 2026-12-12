@@ -172,3 +172,18 @@ def test_el_editor_ve_la_ultima_corrida_aunque_ya_termino(tmp_path, monkeypatch)
     assert gee_running.current() == [{"name": "uno", "lang": "js", "running": False, "code": "print(1);"}]
     gee_running.start("print(2);", "js", "dos")                      # empieza otra: la terminada se va
     assert [(r["name"], r["running"]) for r in gee_running.current()] == [("dos", True)]
+
+
+def test_una_corrida_huerfana_no_queda_en_ejecucion_para_siempre(tmp_path, monkeypatch):
+    """Si el gateway murio a medias, su script quedaba "en ejecucion" en el editor; la siguiente corrida lo quita."""
+    import os
+    import time
+
+    from atlasgeo_ai.tools import gee_running
+
+    monkeypatch.setattr(gee_running, "running_dir", lambda: tmp_path)
+    huerfana = tmp_path / "viejo.js"
+    huerfana.write_text("print(1)")
+    os.utime(huerfana, (time.time() - 2 * 3600,) * 2)
+    nueva = gee_running.start("print(2)", "js", "nuevo")
+    assert not huerfana.exists() and nueva.exists()

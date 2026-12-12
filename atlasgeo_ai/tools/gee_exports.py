@@ -13,13 +13,13 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import gee_runtime_dir
+from atlasgeo_ai.tools.config_store import atomic_write_text
 
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 MAX_KEPT = 50
@@ -46,18 +46,10 @@ def _load() -> list[dict[str, Any]]:
 
 
 def _save(items: list[dict[str, Any]]) -> None:
-    p = store_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(items[-MAX_KEPT:], fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, p)
+        atomic_write_text(store_path(), json.dumps(items[-MAX_KEPT:], ensure_ascii=False, indent=1, default=str))
     except OSError:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        pass   # el registro es una ayuda: sin el, la tarea sigue en Earth Engine
 
 
 def record(task_id: str, description: str = "", folder: str = "", **extra: Any) -> None:
@@ -207,6 +199,7 @@ def refresh(ee: Any) -> None:
     """Actualiza el estado de las tareas activas con UNA llamada a Earth Engine."""
     pending = {e["task_id"] for e in _load() if e.get("state") not in TERMINAL}
     if not pending:
+        _delete_finished_staging(ee)
         return
     seen: set[str] = set()
     for t in ee.batch.Task.list():
@@ -216,3 +209,21 @@ def refresh(ee: Any) -> None:
             seen.add(t.id)
     for tid in pending - seen:
         update_state(tid, "FAILED", "Earth Engine ya no conoce la tarea (¿otro proyecto o expiró?).")
+    _delete_finished_staging(ee)
+
+
+def _delete_finished_staging(ee: Any) -> None:
+    """Las subidas de GeoTIFF dejan una copia en el bucket del usuario: al terminar la ingestion (bien o mal) se borra."""
+    items = _load()
+    changed = False
+    for e in items:
+        if e.get("gcs") and e.get("state") in TERMINAL and not e.get("gcs_deleted"):
+            try:
+                from atlasgeo_ai.tools.gee_asset_upload import delete_staged
+
+                e["gcs_deleted"] = delete_staged(ee, str(e.get("project") or ""), str(e["gcs"]))
+                changed = True
+            except Exception:  # noqa: BLE001 - sin permiso o sin red: se reintenta en el siguiente refresco
+                logging.getLogger(__name__).debug("no se pudo borrar %s", e["gcs"], exc_info=True)
+    if changed:
+        _save(items)

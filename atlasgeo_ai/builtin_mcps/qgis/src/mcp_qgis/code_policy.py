@@ -9,6 +9,10 @@ from typing import Any
 
 from src.setting.config import DIR_LOG
 
+AUDIT_FILE = "qgis_code.jsonl"
+AUDIT_ROTATED = "qgis_code.1.jsonl"
+AUDIT_MAX_BYTES = 2 * 1024 * 1024
+
 
 
 _CODE_CALLS = {"n": 0}
@@ -116,7 +120,10 @@ def audit(event: str, **fields: Any) -> None:
     try:
         DIR_LOG.mkdir(parents=True, exist_ok=True)
         row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}
-        with open(DIR_LOG / "qgis_code.jsonl", "a", encoding="utf-8") as fh:
+        target = DIR_LOG / AUDIT_FILE
+        if target.is_file() and target.stat().st_size > AUDIT_MAX_BYTES:   # se guardan dos: el actual y el anterior
+            os.replace(target, target.with_name(AUDIT_ROTATED))
+        with open(target, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:  # noqa: BLE001 - la auditoria nunca debe romper la herramienta
         pass

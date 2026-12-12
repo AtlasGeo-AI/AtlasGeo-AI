@@ -17,6 +17,8 @@ from typing import Any
 
 import numpy as np
 
+from atlasgeo_ai.builtin_mcps.lidar.core.io import _rm_quiet
+
 CLASS_NAMES = {1: "sin clasificar", 2: "suelo", 3: "vegetación baja", 4: "vegetación media", 5: "vegetación alta",
                6: "edificio", 7: "ruido (punto bajo)", 9: "agua", 17: "puente", 18: "ruido alto"}
 BYTES_PER_POINT = 160              # RAM por punto al leer la nube entera (registro LAS + x/y/z/hag float64 + máscaras)
@@ -174,8 +176,7 @@ def complete_classes(input_path: str, output_path: str, *, veg_min: float = 0.3,
         las.write(tmp)
         os.replace(tmp, output_path)
     finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+        _rm_quiet(tmp)   # sin lanzar: un .part bloqueado no debe tapar el error original
     counts = {int(k): int(v) for k, v in zip(*np.unique(cls, return_counts=True))}
     return {"input_path": input_path, "output_path": output_path, "total_points": int(len(cls)), "class_counts": counts,
             "class_names": {k: CLASS_NAMES.get(k, f"clase {k}") for k in counts},

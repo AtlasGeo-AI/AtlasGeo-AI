@@ -153,3 +153,15 @@ def test_catalogo_de_la_api_se_genera_y_busca(perfil):
     assert det["kind"] == "class" and "buildOrthomosaic" in det["members"]
     assert "similar" in api.details_impl("Chunk.noExiste")
     assert "kind" in api.search_impl("x", 5, "raro")["error"]
+
+
+def test_submit_barre_respuestas_de_pedidos_abandonados(tmp_path):
+    """Un pedido abandonado por timeout deja .cancel; si el puente lo termino despues, su .out no queda para siempre."""
+    from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
+    from atlasgeo_ai.builtin_mcps.metashape.session.manager import Session
+
+    (tmp_path / ("req_viejo" + protocol.CANCEL_SUFFIX)).write_text("")
+    (tmp_path / ("req_viejo" + protocol.OUT_SUFFIX)).write_text("{}")
+    (tmp_path / ("req_vivo" + protocol.CANCEL_SUFFIX)).write_text("")     # aun sin respuesta: se conserva la marca
+    Session._sweep(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["req_vivo" + protocol.CANCEL_SUFFIX]

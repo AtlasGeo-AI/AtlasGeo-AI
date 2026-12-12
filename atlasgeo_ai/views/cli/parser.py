@@ -610,6 +610,8 @@ def build_parser() -> argparse.ArgumentParser:
                           help="Tool, script, analisis, workflow o programa (gee, qgis...) del que trata: queda conectada a el")
 
     sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
+    lim = sub.add_parser("limpiar", help="Borra los temporales de AtlasGeo y lo que lleva tiempo en la papelera")
+    lim.add_argument("--horas", type=float, default=24, help="Conserva lo usado en las ultimas N horas (default 24)")
 
     ing = sub.add_parser(
         "ingest",

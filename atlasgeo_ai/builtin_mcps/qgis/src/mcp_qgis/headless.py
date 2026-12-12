@@ -12,6 +12,7 @@ y ``QGIS_PYTHON`` (ruta a ``python-qgis.bat`` si no esta en una instalacion esta
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -64,12 +65,23 @@ def python_qgis() -> str | None:
     return None
 
 
-def _kill(proc: asyncio.subprocess.Process) -> None:
-    """Corta el proceso y sus hijos (el .bat lanza python, que a su vez puede lanzar GDAL/GRASS)."""
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, check=False)
-    else:
+KILL_TIMEOUT_S = 10
+WAIT_AFTER_KILL_S = 5
+
+
+async def _kill(proc: asyncio.subprocess.Process) -> None:
+    """Corta el proceso y sus hijos (el .bat lanza python, que a su vez puede lanzar GDAL/GRASS) y espera su fin.
+    Segura durante una cancelacion: nunca tapa la excepcion original."""
+    if proc.returncode is None and os.name == "nt" and proc.pid:
+        try:
+            await asyncio.to_thread(subprocess.run, ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                    capture_output=True, check=False, timeout=KILL_TIMEOUT_S)
+        except Exception:  # noqa: BLE001 - se intenta proc.kill() despues
+            pass
+    with contextlib.suppress(ProcessLookupError, OSError):
         proc.kill()
+    with contextlib.suppress(BaseException):
+        await asyncio.wait_for(proc.wait(), timeout=WAIT_AFTER_KILL_S)
 
 
 def _parse(stdout: str) -> dict[str, Any]:
@@ -93,8 +105,11 @@ async def run(command: str, params: dict | None, timeout: float) -> Any:
     try:
         stdout, _ = await asyncio.wait_for(proc.communicate(job), timeout=timeout)
     except asyncio.TimeoutError:
-        _kill(proc)
+        await _kill(proc)
         raise TimeoutError(f"{command}: QGIS sin ventana no termino en {timeout:.0f}s.") from None
+    except BaseException:      # llamada cancelada: python-qgis y sus hijos GDAL/GRASS no quedan vivos
+        await _kill(proc)
+        raise
     logger.info("%s: ejecutado en QGIS sin ventana", command)
     response = _parse(stdout.decode("utf-8", "replace"))
     if response.get("status") == "error":

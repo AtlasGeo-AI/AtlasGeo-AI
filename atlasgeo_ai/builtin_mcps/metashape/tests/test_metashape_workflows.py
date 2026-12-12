@@ -535,3 +535,27 @@ def test_calibracion_fija_desde_el_exif_y_realinea(fake_metashape, tmp_path):
     with pytest.raises(OpError, match="focal"):
         calibration.fix_calibration(fake_metashape, ch)
     assert ops_stages.st_align(ctx, ch, {}, lambda pct: None).get("calibracion_fija") is None
+
+
+def test_poda_los_jobs_terminados_hace_mas_de_un_dia(tmp_path, monkeypatch):
+    """`_atlasgeo_jobs` junto al .psx y jobs.json no crecen sin fin; lo que sigue corriendo no se toca."""
+    import json
+    import time
+
+    from atlasgeo_ai.builtin_mcps.metashape.session import jobs
+
+    monkeypatch.setattr(jobs, "index_path", lambda: tmp_path / "jobs.json")
+    root = tmp_path / "proyecto" / "_atlasgeo_jobs"
+    viejo = time.time() - 30 * 3600
+    idx = {}
+    for job_id, state, updated in (("viejo", "done", viejo), ("corriendo", "running", viejo),
+                                   ("reciente", "error", time.time())):
+        (root / job_id).mkdir(parents=True)
+        (root / job_id / "progress.json").write_text(json.dumps({"state": state, "updated_at": updated}))
+        idx[job_id] = {"dir": str(root / job_id), "mode": "headless"}
+    idx["sin_carpeta"] = {"dir": str(root / "no_existe"), "mode": "headless"}
+    (tmp_path / "jobs.json").write_text(json.dumps(idx))
+
+    assert jobs.prune_finished() == 2
+    assert sorted(jobs.load_index()) == ["corriendo", "reciente"]
+    assert not (root / "viejo").exists()
