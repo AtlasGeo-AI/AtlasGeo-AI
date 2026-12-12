@@ -31,15 +31,15 @@ warnings.filterwarnings(
     message=r".*Field 'lifespan' has an incomplete definition.*",
 )
 
-from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from atlasgeo_ai import __version__
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.paths import free_path
-from atlasgeo_ai.tools import console, lidar_stage, projects
+from atlasgeo_ai.tools import console, projects
 from atlasgeo_ai.views.webui import registry
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlasgeo_ai.views.webui.helpers import icons_svg
@@ -88,9 +88,29 @@ for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_
     app.include_router(_r.router)
 
 
+_NO_SESSION_HTML = (
+    "<!doctype html><html lang='es'><meta charset='utf-8'><title>AtlasGeo AI</title>"
+    "<body style='font-family:system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.5'>"
+    "<h1>Sesion no iniciada</h1><p>Por seguridad, la WebUI solo se abre con su enlace de sesion. Ejecuta "
+    "<code>atlasgeo ui</code>: abre el navegador con el enlace (tambien lo imprime en la terminal). Despues este "
+    "navegador recuerda la sesion.</p></body></html>"
+)
+
+
 @app.get("/", response_class=HTMLResponse)
-async def index() -> HTMLResponse:
-    """index.html con el token de sesion inyectado (meta atlasgeo-token): app.js lo envia en cada peticion no segura."""
+async def index(request: Request) -> Response:
+    """index.html con el token de sesion inyectado (meta atlasgeo-token): app.js lo envia en cada peticion no segura.
+
+    Solo a quien tiene sesion: el enlace de `atlasgeo ui` (`/?t=<token>`) deja una cookie y redirige a `/`; sin
+    sesion se muestra como abrirla (otro usuario del equipo no ve el token)."""
+    if _security.valid_token(request.query_params.get(_security.LOGIN_PARAM)):
+        response = RedirectResponse("/", status_code=303)       # el token no queda en la barra ni en el historial
+        response.set_cookie(_security.SESSION_COOKIE, _security.TOKEN, max_age=_security.SESSION_MAX_AGE_S,
+                            httponly=True, samesite="strict")
+        return response
+    if not (_security.valid_token(request.cookies.get(_security.SESSION_COOKIE))
+            or _security.valid_token(request.headers.get(_security.TOKEN_HEADER))):
+        return HTMLResponse(_NO_SESSION_HTML, status_code=401, headers={"Cache-Control": "no-store"})
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     html = html.replace(_security.TOKEN_PLACEHOLDER, _security.TOKEN).replace("__ATLASGEO_VERSION__", __version__)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
@@ -503,17 +523,14 @@ def pick_port(host: str, preferred: int, tries: int = 20) -> int:
 def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:
     import uvicorn
 
-    try:
-        lidar_stage.purge_stale()        # vista previa LiDAR sin guardar: no se acumula entre sesiones
-    except OSError:
-        pass
     threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()
     chosen = pick_port(host, port)
     code_dir = Path(__file__).resolve().parents[3]
     url = f"http://{host}:{chosen}/"
+    login_url = f"{url}?{_security.LOGIN_PARAM}={_security.TOKEN}"   # deja la sesion en el navegador
     if chosen != port:
         print(f"[aviso] el puerto {port} ya está en uso (¿otra AtlasGeo AI UI o un servidor viejo?): uso {chosen}.")
-    print(f"AtlasGeo AI UI en {url}  (Ctrl+C para salir)")
+    print(f"AtlasGeo AI UI en {login_url}  (Ctrl+C para salir)")
     print(f"Código servido desde: {code_dir}")
     if "site-packages" in str(code_dir).lower():
         print("[aviso] es una copia INSTALADA (snapshot): no verás cambios del repo hasta reinstalar con "
@@ -521,7 +538,7 @@ def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) ->
     port = chosen
     if open_browser:
         try:
-            webbrowser.open(url)
+            webbrowser.open(login_url)
         except Exception:  # noqa: BLE001
             pass
     uvicorn.run(app, host=host, port=port, log_level="warning", loop=WEB_EVENT_LOOP)

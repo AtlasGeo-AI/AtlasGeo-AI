@@ -109,11 +109,17 @@ def test_handshake_token_correcto_incorrecto_y_ausente() -> None:
             assert ok and ok["ok"] and ok["auth"]
             assert await daemon.probe_daemon(port) is True
 
-            bad = await daemon.send_control_command(port, {"cmd": "status"}, token="otro")
-            assert bad and bad["ok"] is False
-            absent = await daemon.send_control_command(port, {"cmd": "status"}, token="")
-            assert absent and absent["ok"] is False
+            # Con otro token el cliente no puede verificar al daemon (desafio-respuesta) y ni siquiera le manda nada.
+            assert await daemon.send_control_command(port, {"cmd": "status"}, token="otro") is None
+            assert await daemon.send_control_command(port, {"cmd": "status"}, token="") is None
             assert await daemon.probe_daemon(port, token="otro") is False
+
+            # Un cliente que habla directo (sin desafio) con un token falso sigue siendo rechazado por el daemon.
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(b'{"cmd": "status", "token": "otro"}\n')
+            await writer.drain()
+            assert b'"ok": false' in (await reader.readline()).lower()
+            writer.close()
         finally:
             await _stop_daemon(task)
 
@@ -124,8 +130,11 @@ def test_stop_sin_token_es_rechazado_y_con_token_apaga() -> None:
     async def _run() -> None:
         gw = _FakeGateway()
         port, token, task = await _start_daemon(gw)
-        rejected = await daemon.send_control_command(port, {"cmd": "stop"}, token="")
-        assert rejected and rejected["ok"] is False
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(b'{"cmd": "stop", "token": ""}\n')
+        await writer.drain()
+        assert b'"ok": false' in (await reader.readline()).lower()
+        writer.close()
         await asyncio.sleep(0.1)
         assert not task.done(), "stop sin token NO debe apagar el daemon"
 
@@ -218,3 +227,26 @@ def test_focus_workspace_prioriza_sesion_sobre_env(monkeypatch: pytest.MonkeyPat
     with session.bind(session.SessionInfo("s", "")):             # sesion sin foco: no hereda el env
         assert workspace.focus_workspace() == "activo"
         assert workspace.focus_is_isolated() is False
+
+
+def test_un_impostor_en_el_puerto_no_recibe_el_token() -> None:
+    """Si otro proceso ocupa el puerto del daemon y contesta como si lo fuera, el cliente no le manda el token."""
+    import json
+
+    async def _run() -> None:
+        recibido: list[bytes] = []
+
+        async def impostor(reader, writer):
+            while line := await reader.readline():
+                recibido.append(line)
+                writer.write(b'{"ok": true, "auth": true, "proof": "falsa"}\n')
+                await writer.drain()
+            writer.close()
+
+        server = await asyncio.start_server(impostor, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        async with server:
+            assert await daemon.send_control_command(port, {"cmd": "status"}, token="secreto") is None
+        assert recibido and all("secreto" not in json.loads(r).get("token", "") for r in recibido)
+
+    asyncio.run(_run())

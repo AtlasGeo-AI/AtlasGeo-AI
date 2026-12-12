@@ -354,6 +354,39 @@ async def _reply(writer: asyncio.StreamWriter, response: dict[str, Any]) -> None
     await writer.drain()
 
 
+def _stop_legacy_daemon() -> None:
+    lock = read_lock_file()
+    pid = int((lock or {}).get("pid") or 0)
+    if pid <= 1 or pid == os.getpid():
+        return
+    logger.info("Deteniendo el daemon de la version anterior (pid %s)", pid)
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15,
+                           creationflags=0x08000000)
+        else:
+            os.kill(pid, 15)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+_NO_LINE = object()
+
+
+async def _read_handshake(reader: asyncio.StreamReader) -> Any:
+    """Una linea JSON del cliente (dict, otro valor si no es JSON valido) o `_NO_LINE` si no llego a tiempo."""
+    try:
+        raw = await asyncio.wait_for(reader.readline(), timeout=_HANDSHAKE_TIMEOUT_S)
+    except (asyncio.TimeoutError, ValueError):
+        return _NO_LINE          # sin linea a tiempo, o mas larga que STREAM_LIMIT
+    if not raw:
+        return _NO_LINE
+    try:
+        return json.loads(raw.decode("utf-8", errors="replace"))
+    except ValueError:
+        return None
+
+
 async def _handle_connection(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
@@ -366,16 +399,14 @@ async def _handle_connection(
     ``hello`` abre una sesión MCP (con el workspace de esa ventana); ``status`` y
     ``stop`` son comandos de control de una sola respuesta."""
     try:
-        try:
-            raw = await asyncio.wait_for(reader.readline(), timeout=_HANDSHAKE_TIMEOUT_S)
-        except (asyncio.TimeoutError, ValueError):
-            # Sin linea a tiempo, o handshake mas largo que STREAM_LIMIT.
+        obj = await _read_handshake(reader)
+        if isinstance(obj, dict) and obj.get("cmd") == _transport.CHALLENGE_CMD:
+            # El cliente comprueba que somos el daemon antes de mandar su token; luego llega el handshake real.
+            nonce = str(obj.get("nonce") or "")[: _transport.MAX_NONCE_CHARS]
+            await _reply(writer, {"ok": True, "proof": _transport.daemon_proof(state.token, nonce)})
+            obj = await _read_handshake(reader)
+        if obj is _NO_LINE:
             return
-        if not raw:
-            return
-        obj: Any = None
-        with contextlib.suppress(ValueError):
-            obj = json.loads(raw.decode("utf-8", errors="replace"))
 
         if not isinstance(obj, dict) or "cmd" not in obj:
             await _reply(writer, {"ok": False, "auth": True, "error": "handshake requerido"})
@@ -636,6 +667,15 @@ async def ensure_daemon(port: int, *, allow_spawn: bool = True) -> None:
         info = await _transport.probe_status(port, daemon_token())
         if info and info.get("ok") and info.get("auth"):
             return
+        if info and info.get("legacy"):
+            # Daemon de antes de actualizar: no sabe responder al desafio. Se termina por su PID del lock (es nuestro
+            # propio registro) y se lanza uno nuevo.
+            await asyncio.to_thread(_stop_legacy_daemon)
+            for _ in range(40):
+                if not await _port_accepts(port):
+                    break
+                await asyncio.sleep(0.25)
+            info = None
         if info and info.get("ok") and not info.get("auth"):
             await _transport.send_control_command(port, {"cmd": "stop"})
             for _ in range(40):

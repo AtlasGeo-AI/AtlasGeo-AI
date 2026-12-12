@@ -233,6 +233,11 @@ def bridge_dir(program: str) -> Path:
     return gateway_dir() / "bridges" / program
 
 
+def webui_token_path() -> Path:
+    """Token de sesion de la WebUI (solo el usuario puede leerlo): sin el no se abre la pagina ni se usa la API."""
+    return gateway_dir() / "webui_token"
+
+
 def qgis_token_path() -> Path:
     """Token compartido entre el plugin de QGIS y el cliente MCP."""
     return gateway_dir() / "qgis_mcp_token"
@@ -280,11 +285,9 @@ def workspace_meta_dir(workspace_root: str | Path) -> Path:
     return Path(workspace_root) / WORKSPACE_META_DIR_NAME
 
 
-def lidar_staging_dir() -> Path:
-    """Vista previa de LiDAR aun no guardada: TEMPORAL del sistema (se limpia al arrancar la WebUI)."""
-    import tempfile
-
-    return Path(tempfile.gettempdir()) / "atlasgeo_lidar_staging"
+# Vista previa de LiDAR: subcarpeta junto a la nube original, DENTRO de su workspace (tools/lidar_stage.py). El escaneo
+# del workspace no la cataloga: son resultados que el usuario aun no guardo.
+LIDAR_PREVIEW_DIRNAME = "vista_previa_lidar"
 
 
 def builtin_mcps_dir() -> Path:

@@ -35,6 +35,7 @@ from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
 
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
+from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 
 from src.mcp_qgis import (
     atlasgeo_tools,
@@ -591,6 +592,12 @@ async def run_qgis_code(code: str, reason: str = "") -> dict:
         if problem:
             code_policy.audit("rejected_reason", reason=reason, code=code[:400])
             return {"status": "rejected", "error": problem}
+    if not internal:      # misma revision que run_arcpy_code (lo interno ya la paso en validate_script)
+        violations = ast_inspect(code)
+        if violations:
+            code_policy.audit("rejected_security", reason=reason, code=code[:400])
+            return {"status": "rejected",
+                    "error": "El codigo no pasa la revision de seguridad: " + "; ".join(v.message for v in violations)}
     try:
         response = await qgis_conn.send(headless.CODE_COMMAND, {"code": code})
     except RuntimeError as exc:        # error de ejecucion en QGIS (con traceback acotado): se audita y se propaga

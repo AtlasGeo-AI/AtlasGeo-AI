@@ -103,3 +103,13 @@ def test_el_log_de_codigo_rota_y_no_crece_sin_fin(strict, monkeypatch):
     log_dir = Q.code_policy.DIR_LOG
     assert (log_dir / Q.code_policy.AUDIT_ROTATED).is_file()
     assert (log_dir / Q.code_policy.AUDIT_FILE).stat().st_size <= 200 + 200
+
+
+def test_run_qgis_code_pasa_la_misma_revision_que_arcpy(fake, monkeypatch):
+    """Antes solo run_arcpy_code revisaba el codigo: run_qgis_code mandaba os.system a QGIS sin mirar."""
+    monkeypatch.delenv("ATLASGEO_QGIS_STRICT", raising=False)
+    c = fake({"status": "success", "result": {"ok": True}})
+    out = run(Q.server.run_qgis_code("import os\nos.system('calc')", reason=REASON))
+    assert out["status"] == "rejected" and "seguridad" in out["error"] and c.sent == []
+    out = run(Q.server.run_qgis_code("layer = iface.activeLayer()\nprint(layer.name())", reason=REASON))
+    assert out.get("status") != "rejected"

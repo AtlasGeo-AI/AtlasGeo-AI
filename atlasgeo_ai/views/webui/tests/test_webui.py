@@ -571,12 +571,14 @@ def test_get_de_la_api_desde_otro_sitio_rechazado():
     listar carpetas o forzar un acceso SMB a una ruta UNC)."""
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.views.webui.security import check_request
+    from atlasgeo_ai.views.webui.security import TOKEN, check_request
     from atlasgeo_ai.views.webui.server import app
 
     assert "cross-site" in check_request("127.0.0.1:8787", "GET", sec_fetch_site="cross-site", path="/api/dirs")
     assert "Origin" in check_request("127.0.0.1:8787", "GET", origin="https://evil.example.com", path="/api/dirs")
-    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="same-origin", path="/api/dirs") is None
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="same-origin", path="/api/dirs", token=TOKEN) is None
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="same-origin", path="/api/dirs", cookie=TOKEN) is None
+    assert "Sesion" in check_request("127.0.0.1:8787", "GET", path="/api/dirs")    # sin sesion no se lee la API
     assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="cross-site", path="/") is None   # abrir la WebUI
 
     c = TestClient(app)
@@ -837,3 +839,25 @@ def test_supabase_rechaza_un_token_que_no_lo_parece_y_no_lo_guarda(tmp_path, mon
     assert AtlasConfig().get_supabase_mcp_public()["token_set"] is False          # nada se guardo
     ok = client.post("/api/supabase-mcp", json={"project_ref": ref, "token": "sbp_" + "a" * 40})
     assert ok.status_code == 200 and ok.json()["token_set"] is True
+
+
+
+def test_la_pagina_solo_se_entrega_con_sesion():
+    """El token no se sirve a cualquiera: el enlace de `atlasgeo ui` deja una cookie; sin ella, pagina de aviso."""
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.views.webui import security
+    from atlasgeo_ai.views.webui.server import app
+
+    anon = TestClient(app)
+    anon.headers.pop("X-AtlasGeo-Token", None)
+    r = anon.get("/")
+    assert r.status_code == 401 and security.TOKEN not in r.text
+    assert anon.get("/api/views").status_code == 403
+    r = anon.get("/", params={"t": security.TOKEN}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    assert security.SESSION_COOKIE in r.headers["set-cookie"] and "httponly" in r.headers["set-cookie"].lower()
+    r = anon.get("/")                                            # la cookie ya esta en el cliente
+    assert r.status_code == 200 and security.TOKEN in r.text
+    assert anon.get("/api/views").status_code == 200
+    assert anon.get("/api/wfe/open", params={"path": "x"}).status_code == 405       # abrir receta: solo POST

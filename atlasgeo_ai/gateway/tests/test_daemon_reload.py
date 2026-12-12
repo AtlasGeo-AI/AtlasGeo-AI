@@ -50,8 +50,12 @@ def test_reload_exige_token_y_devuelve_el_informe() -> None:
         gw = _ReloadGateway()
         port, token, task = await _start_daemon(gw)
         try:
-            bad = await daemon.send_control_command(port, {"cmd": "reload"}, token="")
-            assert bad and bad["ok"] is False and gw.reloads == 0
+            assert await daemon.send_control_command(port, {"cmd": "reload"}, token="") is None   # ni lo intenta
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)          # directo, sin token
+            writer.write(b'{"cmd": "reload", "token": ""}\n')
+            await writer.drain()
+            assert b'"ok": false' in (await reader.readline()).lower() and gw.reloads == 0
+            writer.close()
             ok = await daemon.send_control_command(port, {"cmd": "reload"}, token=token)
             assert ok and ok["ok"] and ok["reload"]["iniciados"] == ["supabase_mcp"]
             assert gw.reloads == 1 and not task.done()

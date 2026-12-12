@@ -30,8 +30,41 @@ API_PREFIX = "/api/"
 TOKEN_PLACEHOLDER = "__ATLASGEO_TOKEN__"
 _HOST_RE = re.compile(r"(\[[0-9a-f:]+\]|[a-z0-9.\-]+)(?::(\d{1,5}))?")
 
-# Token por proceso: lo inyecta el servidor en index.html y app.js lo envia en toda peticion no segura.
-TOKEN = os.environ.get("ATLASGEO_WEBUI_TOKEN") or secrets.token_urlsafe(32)
+SESSION_COOKIE = "atlasgeo_session"
+SESSION_MAX_AGE_S = 30 * 24 * 3600
+LOGIN_PARAM = "t"
+
+
+def _load_token() -> str:
+    """Token de sesion ESTABLE (guardado en el perfil con permisos solo del usuario): la cookie del navegador sigue
+    valiendo tras reiniciar la WebUI. Otro usuario de Windows no puede leerlo, asi que no puede usar la API."""
+    env = os.environ.get("ATLASGEO_WEBUI_TOKEN")
+    if env:
+        return env
+    from atlasgeo_ai.paths import webui_token_path
+    from atlasgeo_ai.tools.config_store import atomic_write_text
+
+    path = webui_token_path()
+    try:
+        saved = path.read_text(encoding="utf-8").strip()
+        if len(saved) >= 32:
+            return saved
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(32)
+    try:
+        atomic_write_text(path, token, private=True)
+    except OSError:
+        pass       # sin poder guardarlo, vale solo para este proceso
+    return token
+
+
+# El servidor lo inyecta en index.html (solo a quien ya tiene sesion) y app.js lo envia en toda peticion no segura.
+TOKEN = _load_token()
+
+
+def valid_token(value: str | None) -> bool:
+    return bool(value) and hmac.compare_digest(str(value).encode(), TOKEN.encode())
 
 # CSP general: todo propio; fuentes de Google y teselas OSM permitidas de forma explicita; sin scripts inline.
 CSP = "; ".join([
@@ -89,7 +122,8 @@ def _origin_problem(host: str, origin: str | None, sec_fetch_site: str | None) -
 
 
 def check_request(host: str, method: str, origin: str | None = None,
-                  sec_fetch_site: str | None = None, token: str | None = None, path: str = "") -> str | None:
+                  sec_fetch_site: str | None = None, token: str | None = None, path: str = "",
+                  cookie: str | None = None) -> str | None:
     """None si la peticion es aceptable; si no, el motivo del rechazo.
 
     Los GET de la API tambien rechazan el origen ajeno: hay GET que registran recetas o tocan rutas del
@@ -98,11 +132,18 @@ def check_request(host: str, method: str, origin: str | None = None,
     if _hostname(host) not in _allowed_hosts():
         return f"Host no permitido: {host!r}"
     if method.upper() in SAFE_METHODS:
-        return _origin_problem(host, origin, sec_fetch_site) if path.startswith(API_PREFIX) else None
+        if not path.startswith(API_PREFIX):
+            return None            # pagina y estaticos: la pagina decide (sin sesion muestra como abrirla)
+        why = _origin_problem(host, origin, sec_fetch_site)
+        if why:
+            return why
+        if not (valid_token(token) or valid_token(cookie)):
+            return "Sesion no iniciada: abre la WebUI con `atlasgeo ui` (o con el enlace que imprime)"
+        return None
     why = _origin_problem(host, origin, sec_fetch_site)
     if why:
         return why
-    if not token or not hmac.compare_digest(token.encode(), TOKEN.encode()):
+    if not valid_token(token):
         return "Token de sesion ausente o invalido (cabecera X-AtlasGeo-Token)"
     return None
 
@@ -115,7 +156,7 @@ def install(app) -> None:
         why = check_request(
             request.headers.get("host", ""), request.method,
             request.headers.get("origin"), request.headers.get("sec-fetch-site"),
-            request.headers.get(TOKEN_HEADER), request.url.path,
+            request.headers.get(TOKEN_HEADER), request.url.path, request.cookies.get(SESSION_COOKIE),
         )
         if why:
             response = JSONResponse({"error": why}, status_code=403)

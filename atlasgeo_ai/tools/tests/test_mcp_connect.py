@@ -106,8 +106,8 @@ def test_secretos_enmascarados_en_vistas_y_respuesta(entorno):
     pub = AtlasConfig().list_mcp_connections_public()
     assert TOKEN not in json.dumps(pub)
     assert pub["supabase"]["clients"]["cursor"]["entry"]["headers"]["Authorization"] == "***"
-    # el archivo de AtlasGeo conserva el valor real (lo necesita el cliente) pero es privado
-    assert TOKEN in AtlasConfig().path.read_text(encoding="utf-8")
+    # AtlasGeo conserva el valor real (lo necesita el cliente), cifrado en disco (DPAPI en Windows)
+    assert TOKEN in json.dumps(AtlasConfig().load()["mcp_connections"])
     assert mask_mcp_entry({"url": "https://mcp.supabase.com/mcp?access_token=zzz&project_ref=a"})["url"].count("zzz") == 0
 
 

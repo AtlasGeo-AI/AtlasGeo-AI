@@ -32,6 +32,7 @@ from mcp.types import Tool
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
+from atlasgeo_ai.executor.ast_inspector import warnings_for as ast_warnings
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
 from atlasgeo_ai.gateway import tool_results
 from atlasgeo_ai.gateway import lazy_catalog
@@ -376,6 +377,9 @@ async def _handle_validate_script(
     payload: dict[str, Any] = {}
     try:
         payload = result.to_dict()
+        code_warnings = ast_warnings(script)
+        if code_warnings:
+            payload["avisos_seguridad"] = code_warnings
         payload["feedback"] = (
             "PILAR 1 (autocorrección): si success=false, corrige el script según stderr/error y "
             "vuelve a llamar validate_script. No se persiste hasta que exit_code == 0."

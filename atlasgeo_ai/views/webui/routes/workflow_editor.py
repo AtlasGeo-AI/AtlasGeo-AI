@@ -123,12 +123,13 @@ async def api_recipe(name: str = "") -> JSONResponse:
     return _reply(res)
 
 
-@router.get("/api/wfe/open")
-async def api_open(path: str = "") -> JSONResponse:
-    """Abre la receta del archivo elegido con el dialogo del sistema (Archivo -> Abrir)."""
+@router.post("/api/wfe/open")
+async def api_open(payload: dict[str, Any]) -> JSONResponse:
+    """Abre la receta del archivo elegido con el dialogo del sistema (Archivo -> Abrir). POST: registra la receta en
+    los workflows del usuario, asi que no puede dispararse con un enlace o una imagen de otra pagina."""
     from atlasgeo_ai.tools import workflows
 
-    res = await asyncio.to_thread(workflows.open_recipe_file, path)
+    res = await asyncio.to_thread(workflows.open_recipe_file, str(payload.get("path") or ""))
     return _reply(res)
 
 

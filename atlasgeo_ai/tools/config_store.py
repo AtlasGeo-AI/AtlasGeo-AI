@@ -29,6 +29,7 @@ try:
 except ImportError:  # pragma: no cover
     load_dotenv = None
 
+from atlasgeo_ai.core import secret_store
 from atlasgeo_ai.paths import atlasgeo_config_path, env_file, repo_root, workspace_dir
 
 REPO_ROOT = repo_root()
@@ -335,6 +336,10 @@ def _migrate_workspaces_from_config() -> dict[str, Any]:
     return reg["workspaces"]
 
 
+# Secciones con credenciales: sus secretos se cifran en disco con DPAPI (core.secret_store).
+SECRET_SECTIONS = ("postgis_conns", "supabase_mcp", "mcp_connections")
+
+
 def _has_secrets(data: dict[str, Any]) -> bool:
     for entry in (data.get("postgis_conns") or {}).values():
         if isinstance(entry, dict) and entry.get("password"):
@@ -418,6 +423,9 @@ class AtlasConfig:
             self._load_failed = True
             raise ConfigCorruptError(f"Configuracion invalida (se esperaba un objeto JSON): {self.path}", path=self.path)
         self._load_failed = False
+        for section in SECRET_SECTIONS:      # los secretos se guardan cifrados (DPAPI) y se usan en claro
+            if section in data:
+                data[section] = secret_store.transform(data[section], secret_store.unprotect)
         merged = copy.deepcopy(DEFAULT_CONFIG)
         merged.update(data)
         merged.setdefault("skills", {})
@@ -440,9 +448,11 @@ class AtlasConfig:
         # Con secretos en claro (contraseñas PostGIS / tokens de MCP remotos) el archivo se
         # restringe al usuario; en Windows icacls cuesta ~30 ms, por eso solo entonces.
         private = _has_secrets(data)
+        on_disk = {k: (secret_store.transform(v, secret_store.protect) if k in SECRET_SECTIONS else v)
+                   for k, v in data.items()}
         with file_lock(self.path):
             atomic_write_text(
-                self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", private=private
+                self.path, json.dumps(on_disk, indent=2, ensure_ascii=False) + "\n", private=private
             )
         return str(self.path)
 

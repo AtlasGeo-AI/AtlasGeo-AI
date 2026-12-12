@@ -324,6 +324,37 @@ def _is_call(toks: list[_Tok], i: int) -> bool:
     return i + 1 < len(toks) and toks[i + 1].kind == "punct" and toks[i + 1].value == "("
 
 
+_SQL_TEXT_FUNC_PREFIXES = ("pgr_",)            # pgRouting: reciben el SQL de las aristas/puntos como texto
+_SQL_TEXT_START = re.compile(r"^\s*\(?\s*(SELECT|WITH|VALUES)\b", re.IGNORECASE)
+
+
+def _call_args(toks: list[_Tok], i: int) -> list[_Tok]:
+    """Tokens entre los parentesis de la llamada que empieza en `i` (nombre seguido de '(')."""
+    depth, out = 0, []
+    for t in toks[i + 1:]:
+        if t.kind == "punct" and t.value == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif t.kind == "punct" and t.value == ")":
+            depth -= 1
+            if depth == 0:
+                break
+        out.append(t)
+    return out
+
+
+def _check_sql_text_args(toks: list[_Tok], i: int, name: str, sql: str) -> None:
+    """El SQL que pgRouting recibe como texto tambien pasa la revision de lectura (si no, `pg_read_file` o `dblink`
+    entraban escondidos en un literal)."""
+    for arg in _call_args(toks, i):
+        if arg.kind == "str" and _SQL_TEXT_START.match(arg.value):
+            try:
+                validate_read(arg.value, "postgres")
+            except SQLGuardError as exc:
+                raise SQLGuardError(f"el SQL que recibe {name}() no pasa la revision: {exc.reason}", sql) from None
+
+
 def _check_functions(toks: list[_Tok], dialect: str, *, read: bool, sql: str) -> None:
     slept = 0.0
     for t in toks:
@@ -356,6 +387,8 @@ def _check_functions(toks: list[_Tok], dialect: str, *, read: bool, sql: str) ->
                 bad = f"funcion '{name}' (acceso a archivos/red/sistema o cambio de sesion)"
             elif read and name in _PG_EFFECT_EXACT:
                 bad = f"funcion '{name}' (tiene efectos; usa execute_write_query)"
+            elif name.startswith(_SQL_TEXT_FUNC_PREFIXES):
+                _check_sql_text_args(toks, i, name, sql)
         if bad:
             raise SQLGuardError(f"{bad} no esta permitido.", sql)
 
@@ -603,6 +636,9 @@ def validate_write(sql: str, dialect: str = "postgres", *, confirm_destructive: 
     return normalized
 
 
+# Objetos con codigo que se ejecuta dentro de la base (su cuerpo puede leer archivos o escalar): siempre se confirman.
+_SERVER_CODE_OBJECTS = ("FUNCTION", "PROCEDURE", "TRIGGER", "RULE")
+
 # Palabras tras las que un DELETE sigue siendo DML: CTE (AS/MATERIALIZED), MERGE ... THEN y EXPLAIN ANALYZE/VERBOSE
 # (EXPLAIN ANALYZE ejecuta la sentencia de verdad).
 _DELETE_LEADS = ("AS", "MATERIALIZED", "THEN", "ANALYZE", "ANALYSE", "VERBOSE")
@@ -629,6 +665,12 @@ def destructive_operations(toks: list[_Tok]) -> list[str]:
             ops.append("DELETE (borra filas)")
         elif t.value in ("DISABLE", "NO") and nxt in ("ROW", "FORCE") and first == "ALTER":
             ops.append("desactivar ROW LEVEL SECURITY (expone todas las filas)")
+        elif t.value == "CREATE" and stmt_start:
+            k = i + 1
+            while _word(toks, k) in ("OR", "REPLACE", "CONSTRAINT", "TEMP", "TEMPORARY"):
+                k += 1
+            if _word(toks, k) in _SERVER_CODE_OBJECTS:
+                ops.append(f"CREATE {_word(toks, k)} (codigo que corre en el servidor con los permisos de la base)")
     if _dml_without_where(toks) == "UPDATE":
         ops.append("UPDATE sin WHERE (afecta a todas las filas)")
     return list(dict.fromkeys(ops))

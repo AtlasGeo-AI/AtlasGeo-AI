@@ -137,3 +137,32 @@ def test_custom_blocked_set_still_resolves_aliases():
 
 def test_high_calls_are_blocked_by_default():
     assert HIGH_CALLS <= DEFAULT_BLOCKED_CALLS
+
+
+@pytest.mark.parametrize("code", [
+    "import os\nvars(os)['system']('calc')",
+    "import os\nos.__dict__['system']('calc')",
+    "import os\ngetattr(os, 'sys' + 'tem')('calc')",
+    "import sys\nsys.modules['os'].system('calc')",
+    "import runpy\nrunpy.run_path('x.py')",
+    "import _winapi\n_winapi.CreateProcess(None, 'calc', None, None, 0, 0, None, None, None)",
+    "import webbrowser\nwebbrowser.open('file:///C:/Windows/System32/calc.exe')",
+    "import asyncio.subprocess as sp\nsp.create_subprocess_shell('calc')",
+    "globals()['__builtins__']",
+    "f = lambda m=__builtins__: m",
+])
+def test_escapes_de_la_auditoria_bloqueados(code):
+    assert inspect(code)
+
+
+def test_multiprocessing_y_pickle_solo_avisan():
+    from atlasgeo_ai.executor.ast_inspector import warnings_for
+
+    code = "import multiprocessing, pickle\nmultiprocessing.Pool(2)\npickle.loads(b'')"
+    assert not inspect(code)
+    avisos = warnings_for(code)
+    assert any("pickle.loads" in a for a in avisos) and any("multiprocessing" in a for a in avisos)
+
+
+def test_variables_comunes_no_son_falsos_positivos():
+    assert not inspect("code = 'x'\nprint(code.strip())\nobj = object()\nd = obj.__class__.__name__")

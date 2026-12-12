@@ -684,6 +684,10 @@ atlasgeo ui --port 9000
 ```
 
 - **`--port`**: puerto del servidor web (default `8787`).
+- **Sesion**: `atlasgeo ui` abre el navegador con un enlace de sesion (`http://127.0.0.1:8787/?t=...`, tambien lo
+  imprime). El navegador guarda la sesion en una cookie y despues basta con `http://127.0.0.1:8787/`. Sin sesion, la
+  pagina pide abrirla con `atlasgeo ui`: otra cuenta del mismo equipo no puede usar tu WebUI. El token vive en
+  `~/.atlasgeo/gateway/webui_token` (solo tu usuario puede leerlo).
 
 ---
 
@@ -1044,7 +1048,7 @@ Requiere el extra `lidar` (laspy + xgboost; scikit-learn y scipy vienen de serie
 
 ```
 atlasgeo lidar classify nube.laz                      # ML "auto": aprende de la propia nube, sin calibrar nada -> nube_ml.laz
-atlasgeo lidar classify nube.laz --preview            # no toca el workspace: queda en la vista previa (abrir en WebUI > LiDAR)
+atlasgeo lidar classify nube.laz --preview            # queda en vista_previa_lidar/ junto a la nube (WebUI > LiDAR: guardar o descartar)
 atlasgeo lidar classify nube.laz --save-model zona    # guarda el modelo para reutilizarlo en otras hojas
 atlasgeo lidar classify hoja2.laz --model zona        # aplica el modelo guardado (misma clasificación entre hojas)
 atlasgeo lidar train oficial1.laz oficial2.laz --name zona   # supervisado: aprende de nubes YA clasificadas

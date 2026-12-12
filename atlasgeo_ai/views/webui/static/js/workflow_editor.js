@@ -2864,7 +2864,8 @@
       filter: RECIPE_FILTER, initialDir: S.folder ? S.folder + '/atlas' : '' });
     if (!paths || !paths.length) return;
     try {
-      const d = await api('/api/wfe/open?path=' + encodeURIComponent(paths[0]));
+      const d = await api('/api/wfe/open', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ path: paths[0] }) });
       S.dirty = false;
       loadRecipe(d.recipe || {}, d.nombre);
       S.stamp = d.stamp || '';

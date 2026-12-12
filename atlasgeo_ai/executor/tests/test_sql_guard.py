@@ -424,4 +424,23 @@ def test_consultas_legitimas_siguen_pasando():
     validate_read("SELECT u & 3 FROM t", "postgres")
     validate_read("SELECT replace(nombre, 'a', 'b') FROM t", "postgres")
     validate_write("UPDATE t SET a = 1 WHERE (id = 3)", "postgres")
-    validate_write("CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$", "postgres")
+    validate_write("CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$", "postgres",
+                   confirm_destructive=True)
+    validate_read("SELECT * FROM pgr_dijkstra('SELECT id, source, target, cost FROM red', 1, 2)", "postgres")
+
+
+@pytest.mark.parametrize("sql", [
+    "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $$ SELECT pg_read_file('/etc/passwd') $$",
+    "CREATE OR REPLACE PROCEDURE p() LANGUAGE plpgsql AS $$ BEGIN EXECUTE 'COPY t TO PROGRAM x'; END $$",
+    "CREATE TRIGGER tr AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+    "CREATE RULE r AS ON INSERT TO t DO INSTEAD NOTHING",
+])
+def test_codigo_que_corre_en_el_servidor_pide_confirmacion(sql):
+    with pytest.raises(SQLConfirmationRequired):
+        validate_write(sql, "postgres")
+
+
+def test_sql_escondido_en_pgrouting_se_revisa():
+    with pytest.raises(SQLGuardError, match="pgr_dijkstra"):
+        validate_read("SELECT * FROM pgr_dijkstra('SELECT pg_read_file(''/x'')::int id, 1 source, 1 target, 1 cost', "
+                      "1, 2)", "postgres")

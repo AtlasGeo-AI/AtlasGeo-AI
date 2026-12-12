@@ -196,7 +196,7 @@ def test_config_no_expone_el_token_y_el_registro_es_opt_in(cfg, monkeypatch):
     cfg.set_supabase_mcp(token=TOKEN, project_ref=REF, allow_write=False)
     pub = cfg.get_supabase_mcp_public()
     assert pub["ready"] and pub["token_set"] and TOKEN not in json.dumps(pub)
-    assert TOKEN in cfg.path.read_text(encoding="utf-8")                                 # el archivo es privado
+    assert cfg.load()["supabase_mcp"]["token"] == TOKEN                                  # guardado (cifrado en disco)
     spec = next(s for s in gw_config.get_server_registry() if s.name == "supabase")
     assert spec.env["SUPABASE_ACCESS_TOKEN"] == TOKEN and spec.env["SUPABASE_ALLOW_WRITE"] == "0"
     assert spec.env["SUPABASE_PROJECT_REF"] == REF
