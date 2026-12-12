@@ -57,6 +57,23 @@ def test_la_corrida_queda_en_su_nodo_sin_crear_nodos(flujo):
     assert not store.nodes(type="job")
 
 
+def test_la_corrida_va_al_linaje_y_su_error_al_cerebro(flujo):
+    """Regla 3.1: cada corrida de un workflow queda en lineage.jsonl; si falla, su error se conecta al workflow."""
+    from atlasgeo_ai.brain import lineage
+
+    store, _ = flujo
+    workflows.record_run("Pendiente", {"job_id": "j1", "state": "done", "params": {"dem": "a.tif"}, "duration_s": 3.2})
+    workflows.record_run("Pendiente", {"job_id": "j2", "state": "error", "error": "sin memoria", "paso_fallido": 2})
+    workflows.record_run("Pendiente", {"job_id": "j3", "state": "cancelled"})
+    runs = [r for r in lineage.recent(10) if r.get("name") == "Pendiente"]
+    assert [r["status"] for r in runs] == ["ok", "error", "cancelled"]
+    assert runs[0]["params"] == {"dem": "a.tif"} and runs[0]["duration_s"] == 3.2
+    errores = store.nodes(type="error")
+    assert len(errores) == 1 and "paso 2" in errores[0]["body"]
+    assert ("learned_from", "workflow:pendiente") in {(e["rel"], e["dst"]) for e in store.edges()
+                                                       if e["src"] == errores[0]["id"]}
+
+
 def test_quitar_borra_y_perder_el_archivo_marca_missing(flujo):
     store, path = flujo
     path.unlink()

@@ -11,6 +11,8 @@
 
 from __future__ import annotations
 
+import json
+
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -151,5 +153,27 @@ def test_mascara_por_bits_usa_desplazamiento_y_valor():
 
 
 def test_runner_js_importa_modulos_y_no_expone_gee():
-    assert "'PARAMS', 'require', body" in gee_runner._JS_RUNNER and "GEE_MODULES_JSON" in gee_runner._JS_RUNNER
+    assert "'PARAMS', 'require', body" in gee_runner._JS_RUNNER and "INPUT.modules" in gee_runner._JS_RUNNER
     assert "GEE_CARDS_JSON" not in gee_runner._JS_RUNNER
+    assert "process.env.GEE_" not in gee_runner._JS_RUNNER   # el codigo y el token llegan por stdin, no por entorno
+
+
+def test_run_js_manda_codigo_y_token_por_stdin(monkeypatch):
+    """Un script o un AOI grandes no caben en el entorno de Windows (~32 KB): la entrada va por stdin."""
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen.update(kw)
+
+        class P:
+            returncode, stdout, stderr = 0, '{"stdout": "ok"}', ""
+        return P()
+
+    monkeypatch.setattr(gee_runner, "node_ready", lambda: (True, ""))
+    monkeypatch.setattr(gee_runner.subprocess, "run", fake_run)
+    code = "print(1);" * 10000
+    out = gee_runner.run_js(code, access_token="tok", project="p", timeout=5, params={"a": 1})
+    assert out["stdout"] == "ok"
+    payload = json.loads(seen["input"])
+    assert payload["code"] == code and payload["access_token"] == "tok" and payload["params"] == {"a": 1}
+    assert not any(k.startswith("GEE_") for k in seen["env"])

@@ -522,3 +522,18 @@ def test_llm_no_escribe_en_gpkg_global_existente_sin_confirmar(tmp_path, monkeyp
         asyncio.run(migrate._export_gpkg(
             "src", str(destino), tables=None, where=None, columns=None, source_schema="public", if_exists="append",
             dry_run=False, confirm_replace=False, batch_rows=100, limit_rows=None))
+
+
+def test_connect_kwargs_resuelve_password_env_y_ssl_de_supabase(monkeypatch):
+    """El gateway, la migracion y Colab usan los mismos parametros: password_env y SSL de Supabase incluidos."""
+    from atlasgeo_ai.gateway import postgis
+
+    monkeypatch.setenv("CLAVE_PG", "s3cr3t")
+    supa = {"host": "aws-0-us-east-1.pooler.supabase.com", "port": 5432, "user": "postgres.abc",
+            "password_env": "CLAVE_PG", "dbname": "postgres"}
+    kw = postgis.connect_kwargs(supa)
+    assert kw["password"] == "s3cr3t" and kw["ssl"] == "require"
+    local = {"host": "localhost", "port": 5432, "user": "postgres", "password": "x", "dbname": "gis"}
+    assert "ssl" not in postgis.connect_kwargs(local)
+    assert postgis.connect_kwargs({**local, "sslmode": "verify-full"})["ssl"] == "verify-full"
+    assert postgis.is_supabase_host("db.abc.supabase.co") and not postgis.is_supabase_host("supabase.co.evil.io")

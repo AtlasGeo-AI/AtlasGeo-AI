@@ -198,6 +198,18 @@ def test_router_excepcion_generica_publica_tool_called_y_falla_circuito():
     assert r.circuit._failures.get("fake") == 1
 
 
+def test_router_mcperror_de_validacion_no_abre_el_circuito():
+    """Parametros invalidos del LLM: el backend respondio (esta vivo), no debe quedar marcado caido."""
+    from mcp.shared.exceptions import McpError
+    from mcp.types import ErrorData
+
+    r, _bus = _router_con_cliente(McpError(ErrorData(code=-32602, message="Invalid params")))
+    for _ in range(10):
+        res = asyncio.run(r.call_tool("boom", {}))
+        assert res["isError"] is True and "Invalid params" in res["content"][0]["text"]
+    assert r.circuit._failures.get("fake") is None
+
+
 class _ClientRespuesta(_Client):
     async def call_tool(self, name, arguments):
         return self.exc

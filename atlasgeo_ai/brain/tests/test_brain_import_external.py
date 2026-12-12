@@ -83,13 +83,12 @@ def test_import_idempotente(cfg):
     assert len(b.learning.nodes()) == n and first["nodos"] == n
 
 
-def test_import_a_base_solo_en_desarrollo(cfg):
+def test_import_nunca_escribe_en_el_base(cfg):
+    """Las notas crean lecciones, scripts y errores: el BASE no los admite ni desde un checkout."""
     v = _vault(cfg)
-    prod = _brain(cfg / "p")
-    assert "solo lectura" in import_markdown(v, layer="base", brain=prod)["error"]
     dev = _brain(cfg / "d", True)
-    assert import_markdown(v, layer="base", brain=dev)["nodos"] == 5
-    assert dev.base.stats()["nodes"] == 5 and dev.learning.stats()["nodes"] == 0
+    assert "aprendizaje" in import_markdown(v, layer="base", brain=dev)["error"]
+    assert dev.base.stats()["nodes"] == 0
 
 
 def test_import_errores_de_entrada(cfg):
@@ -140,7 +139,7 @@ def test_export_import_del_grafo_base(cfg, monkeypatch):
     monkeypatch.setattr(knowledge, "brain_base_dir", lambda: cfg / "obsidian_base")
     (cfg / "obsidian_base").mkdir()
     (cfg / "obsidian_base" / "Memoria.md").write_text("x", encoding="utf-8")
-    GraphStore(graph, "base").upsert_node(type="lesson", title="Del desarrollador", body="x")
+    GraphStore(graph, "base").upsert_node(type="skill", title="Del desarrollador", body="x")
     out = cfg / "brain.zip"
     assert knowledge.export_brain(out)["estado"] == "exportado"
     assert "graph/nodes.jsonl" in zipfile.ZipFile(out).namelist()
@@ -148,6 +147,23 @@ def test_export_import_del_grafo_base(cfg, monkeypatch):
     monkeypatch.setattr("atlasgeo_ai.brain.base_root", lambda: graph2)
     assert knowledge.import_brain(out)["estado"] == "importado"
     assert "Del desarrollador" in (graph2 / "nodes.jsonl").read_text(encoding="utf-8")
+
+
+def test_import_rechaza_un_base_con_nodos_que_no_son_skill_ni_doc(cfg, monkeypatch):
+    """Un zip con lecciones, errores o scripts en el grafo no se importa: el BASE solo publica skills y documentos."""
+    import zipfile
+
+    from atlasgeo_ai.tools import knowledge
+
+    graph = cfg / "base_graph"
+    monkeypatch.setattr("atlasgeo_ai.brain.base_root", lambda: graph)
+    monkeypatch.setattr(knowledge, "brain_base_dir", lambda: cfg / "obsidian_base")
+    out = cfg / "malo.zip"
+    with zipfile.ZipFile(out, "w") as zf:
+        zf.writestr("graph/nodes.jsonl", '{"id":"lesson:x","type":"lesson","title":"x","seq":1}\n')
+    rep = knowledge.import_brain(out)
+    assert rep["estado"] == "rechazado" and "lesson" in rep["motivo"]
+    assert not (graph / "nodes.jsonl").exists()
 
 
 def test_ya_no_se_exige_obsidian_en_las_alertas():

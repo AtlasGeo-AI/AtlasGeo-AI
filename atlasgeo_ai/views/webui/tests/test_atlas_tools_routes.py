@@ -107,7 +107,7 @@ def test_dato_de_prueba_desde_una_base_registrada(client, tmp_path, monkeypatch)
 
     calls = []
 
-    async def extract(source, name, table, workspace, *, schema="public", where="", intersects="", output=""):
+    async def extract(source, name, table, workspace, *, schema="public", where="", intersects="", output="", replace=False):
         calls.append((source, name, table))
         Path(output).parent.mkdir(parents=True, exist_ok=True)
         Path(output).write_text("", encoding="utf-8")

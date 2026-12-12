@@ -69,11 +69,16 @@ def import_markdown(
     root: str | Path, *, layer: str = "learning", brain: Brain | None = None,
     include: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
-    """Importa los .md de `root` a la capa indicada.
+    """Importa los .md de `root` al cerebro de APRENDIZAJE.
 
     Por defecto entra TODA la boveda (cualquier carpeta del usuario) salvo carpetas ocultas y `Logs`;
     `include` permite limitar a ciertas carpetas de primer nivel (ej. ("Memoria", "Docs")).
+    Las notas del usuario nunca van al BASE: crea lecciones, scripts y errores, que el BASE no admite
+    (los documentos del desarrollador entran al BASE con `atlasgeo ingest --base`).
     """
+    if layer != "learning":
+        return {"error": "las notas solo se importan al cerebro de aprendizaje (el BASE solo guarda skills y "
+                         "documentos: usa `atlasgeo ingest --base <archivo>`)"}
     brain = brain or Brain()
     store = brain.layer(layer)
     if not store.writable:

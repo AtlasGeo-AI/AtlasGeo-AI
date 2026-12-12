@@ -1246,7 +1246,8 @@ async def _handle_db_extract_layer(args: dict[str, Any]) -> dict[str, Any]:
     try:
         res = await layer_extract.extract(source, str(name or ""), str(args.get("table") or ""), info,
                                           schema=str(args.get("schema") or "public"), where=str(args.get("where") or ""),
-                                          intersects=str(args.get("intersects") or ""), output=output)
+                                          intersects=str(args.get("intersects") or ""), output=output,
+                                          replace=bool(args.get("replace")))
     except (layer_extract.ExtractError, ValueError, KeyError, RuntimeError) as exc:
         return _error(f"[gateway] db_extract_layer: {exc}")
     return _json(res)
@@ -1845,10 +1846,13 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
         last = (await asyncio.to_thread(workflows.last_run, nombre) or {}).get("job_id")
         prior = await asyncio.to_thread(recipe_runner.previous_results, last)
 
+    launched = time.monotonic()
+
     def on_done(progress: dict[str, Any]) -> None:
         workflows.record_run(nombre, {"job_id": progress["job_id"], "state": progress["state"],
                                       "error": progress.get("error"), "paso_fallido": progress.get("paso_fallido"),
-                                      "products": progress.get("products")})
+                                      "products": progress.get("products"), "params": values,
+                                      "duration_s": time.monotonic() - launched})
 
     ws_info = await asyncio.to_thread(workspace.workspace_info, ws)
     job = recipe_runner.start(nombre, recipe, values, ws_info, call=_recipe_call(router),

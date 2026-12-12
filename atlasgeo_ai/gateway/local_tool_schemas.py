@@ -602,6 +602,8 @@ DB_EXTRACT_LAYER_SCHEMA = {
         "intersects": {"type": "string",
                        "description": "Filtro espacial: ruta de una capa (AOI); solo las entidades que la intersectan."},
         "output_name": {"type": "string", "description": "Nombre del GeoPackage en outputs/ (por defecto el de la tabla)."},
+        "replace": {"type": "boolean", "default": False,
+                    "description": "Reemplaza el GeoPackage si ya existe. Solo tras confirmarlo con el usuario."},
     },
     "required": ["source", "table"],
     "additionalProperties": False,

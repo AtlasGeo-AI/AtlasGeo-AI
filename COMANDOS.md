@@ -187,7 +187,8 @@ atlasgeo spatialite create resultados --formato gdb --workspace prueba5     # ba
 atlasgeo spatialite save resultados --capa outputs/ndvi.gpkg=ndvi_clases --capa outputs/nbr.gpkg --workspace prueba5
   # guarda capas como tablas de una base del workspace (--reemplazar para tablas que ya existen)
 atlasgeo spatialite extract vectores --tabla distritos --where "NOMBDIST = 'OXAPAMPA'" --workspace prueba5 --nombre oxapampa
-  # subconjunto filtrado -> outputs/oxapampa.gpkg del workspace, en su UTM (--intersects aoi.geojson = filtro espacial)
+  # subconjunto filtrado -> outputs/oxapampa.gpkg del workspace, en su UTM (--intersects aoi.geojson = filtro espacial;
+  # si el .gpkg ya existe, --reemplazar para pisarlo)
 atlasgeo spatialite remove catastro
 ```
 
@@ -281,7 +282,7 @@ atlasgeo postgis remove prod
 atlasgeo postgis schemas supabase             # esquemas con tablas espaciales (origen de `migrate --origen-esquema`)
 atlasgeo postgis tables supabase --esquema atlasgeo_vectores   # tablas con geometría de ese esquema
 atlasgeo postgis extract supabase --esquema public --tabla predios --where "zona = 'A'" --intersects C:/ws/aoi.geojson --workspace prueba5
-  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base)
+  # igual que spatialite extract, desde PostGIS/Supabase (solo lectura en la base; --reemplazar si el .gpkg ya existe)
 atlasgeo postgis enable supabase --check    # ¿tiene PostGIS el servidor? (no instala nada)
 atlasgeo postgis enable supabase            # instala la extensión PostGIS en el servidor (escritura, a pedido)
 atlasgeo postgis extensions mi_conexion     # extensiones espaciales: lista el estado y deja MARCAR cuáles instalar (pide confirmación)
@@ -657,7 +658,7 @@ atlasgeo brains list                            # tools, scripts, analisis y wor
 atlasgeo brains stats                           # scripts creados vs reutilizados
 atlasgeo brains sync                            # registra tools, scripts y workflows; marca lo borrado por fuera
 atlasgeo brains reindex                         # muestra que quitaria la migracion a referencias (--aplicar la hace)
-atlasgeo brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro (--capa learning|base)
+atlasgeo brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro de aprendizaje
 atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
 atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
@@ -667,9 +668,9 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
 - **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
-- **`import-obsidian <ruta> [--capa learning|base]`**: migra una carpeta de notas `.md` al cerebro (default `learning`; `base` solo desde un checkout del código).
+- **`import-obsidian <ruta>`**: migra una carpeta de notas `.md` al cerebro de aprendizaje (el BASE solo recibe skills y documentos: `atlasgeo ingest --base`).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
-- **`import <origen.zip>`**: importa un cerebro BASE entrenado.
+- **`import <origen.zip>`**: reemplaza el grafo BASE por el del `.zip` (de `brains export`). Si el grafo trae algo que no sea skill o documento, no importa nada.
 
 ---
 

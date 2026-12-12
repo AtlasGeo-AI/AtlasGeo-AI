@@ -296,6 +296,7 @@ async def materialize(name: str, spec: dict[str, Any], workspace: dict[str, Any]
         return await layer_extract.extract(source, str(spec.get(LAYER_SOURCES.get(source, "")) or ""),
                                            str(spec.get("table") or ""), workspace,
                                            schema=str(spec.get("schema") or "public"),
-                                           where=str(spec.get("where") or ""), output=dst)
+                                           where=str(spec.get("where") or ""), output=dst,
+                                           replace=True)   # entrada del workflow: se regenera en cada corrida
     except layer_extract.ExtractError as exc:
         raise DataError(f"entrada '{name}': {exc}") from exc

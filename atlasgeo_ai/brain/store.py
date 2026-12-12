@@ -229,7 +229,10 @@ class GraphStore:
                         if rec.get("deleted"):     # tombstone: el nodo (y sus aristas) dejan de existir
                             self._nodes.pop(rec["id"], None)
                             self._tok_cache.pop(rec["id"], None)
-                            for key in [k for k in self._edges if rec["id"] in (k[0], k[1])]:
+                            # Solo las aristas ANTERIORES al borrado: las aristas se leen antes que los nodos, asi
+                            # que aqui ya estan tambien las de un nodo recreado despues (esas siguen vivas).
+                            for key in [k for k, e in self._edges.items()
+                                        if rec["id"] in (k[0], k[1]) and _as_int(e.get("seq")) < rec["seq"]]:
                                 del self._edges[key]
                             sink.append(rec)
                             continue
@@ -424,6 +427,7 @@ class GraphStore:
             return False
         self._append(NODES_FILE, {"id": node_id, "deleted": True, "layer": self.layer, "seq": self._next_seq()})
         self._nodes.pop(node_id, None)
+        self._tok_cache.pop(node_id, None)
         for key in [k for k in self._edges if node_id in (k[0], k[1])]:
             del self._edges[key]
         return True

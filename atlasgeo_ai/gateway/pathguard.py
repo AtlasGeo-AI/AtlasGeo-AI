@@ -18,6 +18,12 @@ def _abs(path: str | Path) -> Path:
     return p if p.is_absolute() else (Path.cwd() / p)
 
 
+def resolve_root(path: str | Path) -> Path:
+    """Raiz absoluta de un workspace. Unico criterio para todo AtlasGeo: una ruta relativa es relativa a la carpeta
+    desde donde se registra (como la escribe el usuario en la CLI), nunca a la del paquete instalado."""
+    return _abs(Path(str(path)).expanduser()).resolve()
+
+
 def _roots() -> dict[str, Path]:
     from atlasgeo_ai.tools.config_store import AtlasConfig
 

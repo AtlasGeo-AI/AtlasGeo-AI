@@ -115,7 +115,8 @@ async def api_atlas_tools_test_layer(payload: dict[str, Any]) -> JSONResponse:
     output = folder / f"{layer_extract.safe_name(name)}_{layer_extract.safe_name(table)}.gpkg"
     try:
         res = await layer_extract.extract(source, name, table, {"path": str(folder), "name": "datos de prueba"},
-                                          schema=str(payload.get("schema") or "public"), output=output)
+                                          schema=str(payload.get("schema") or "public"), output=output,
+                                          replace=True)   # datos de prueba de una tool: copia descartable
     except (layer_extract.ExtractError, ValueError, KeyError, RuntimeError, OSError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse({"path": res["path"], "features": res["features"], "source": res["source"], "copied": True})

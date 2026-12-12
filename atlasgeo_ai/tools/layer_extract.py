@@ -134,9 +134,12 @@ async def _read_postgis(conn: str, schema: str, table: str, where: str | None, m
     return gpd.GeoDataFrame(pd.DataFrame(attrs), geometry=geoms, crs=f"EPSG:{srid}" if srid else None)
 
 
-def _write(gdf: Any, dst: Path, epsg: int | None, origin: str, where: str | None) -> dict[str, Any]:
+def _write(gdf: Any, dst: Path, epsg: int | None, origin: str, where: str | None, replace: bool) -> dict[str, Any]:
     if gdf.empty:
         raise ExtractError(f"El filtro no devolvio ninguna entidad en {origin}" + (f" ({where})." if where else "."))
+    if dst.exists() and not replace:
+        raise ExtractError(f"{dst.name} ya existe en {dst.parent}: confirma con el usuario y repite con replace=true "
+                           "para reemplazarlo, o elige otro nombre de salida.")
     if epsg and gdf.crs is not None and gdf.crs.to_epsg() != epsg:
         gdf = gdf.to_crs(epsg=epsg)
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -185,8 +188,12 @@ async def preview(source: str, name: str, table: str, *, schema: str = "public",
 
 
 async def extract(source: str, name: str, table: str, workspace: dict[str, Any], *, schema: str = "public",
-                  where: str = "", intersects: str = "", output: str | Path = "") -> dict[str, Any]:
-    """Subconjunto de `table` -> GeoPackage. `output` vacio = `<workspace>/outputs/<tabla>.gpkg`."""
+                  where: str = "", intersects: str = "", output: str | Path = "",
+                  replace: bool = False) -> dict[str, Any]:
+    """Subconjunto de `table` -> GeoPackage. `output` vacio = `<workspace>/outputs/<tabla>.gpkg`.
+
+    Un GeoPackage que ya existe solo se reemplaza con `replace=True` (el usuario lo confirma): una segunda extraccion
+    con otro filtro no debe borrar en silencio la anterior."""
     if source not in SOURCES:
         raise ExtractError(f"origen desconocido '{source}' (usa {' o '.join(SOURCES)}).")
     if not str(name or "").strip() or not str(table or "").strip():
@@ -204,7 +211,7 @@ async def extract(source: str, name: str, table: str, workspace: dict[str, Any],
         gdf = await _read_postgis(name, schema or "public", table, clause, mask)
         origin = f"{name}:{schema or 'public'}.{table}"
     gdf = await asyncio.to_thread(_apply_mask, gdf, mask)
-    res = await asyncio.to_thread(_write, gdf, dst, epsg, origin, clause)
+    res = await asyncio.to_thread(_write, gdf, dst, epsg, origin, clause, replace)
     if intersects:
         res["intersects"] = str(intersects)
     return {**res, "table": table, "workspace": workspace.get("name")}

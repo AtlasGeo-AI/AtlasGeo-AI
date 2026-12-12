@@ -947,6 +947,11 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
                 pass
 
 
+def running_jobs() -> int:
+    """Recetas que siguen corriendo en este proceso (el daemon no se apaga por inactividad mientras haya alguna)."""
+    return sum(1 for task in _TASKS.values() if not task.done())
+
+
 def start(nombre: str, recipe: dict[str, Any], values: dict[str, Any], workspace: dict[str, str], *, call: Call,
           route_of: RouteOf, from_step: int = 1, prior: dict[str, Any] | None = None, overwrite: bool = False,
           on_done: Callable[[dict[str, Any]], Any] | None = None) -> dict[str, Any]:

@@ -17,12 +17,13 @@
 
 from __future__ import annotations
 
+import json
 import zipfile
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import brain_learning_dir, builtin_knowledge_dir
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.tools.config_store import AtlasConfig, atomic_write_text
 
 # Subcarpetas del cerebro de aprendizaje y su propósito.
 LEARNING_SUBDIRS: tuple[tuple[str, str], ...] = (
@@ -161,11 +162,34 @@ _IMPORT_MAX_MEMBER = 100 * 1024 * 1024
 _IMPORT_MAX_TOTAL = 1024 * 1024 * 1024
 
 
-def import_brain(src: str | Path) -> dict[str, Any]:
-    """Importa un cerebro BASE entrenado (.zip) a este entorno.
+def _graph_problem(fname: str, data: bytes) -> str | None:
+    """Motivo por el que un archivo del grafo del zip no puede ir al BASE (None si es valido).
 
-    Fusiona sobre lo existente sin borrar nada.
-    En una instalación del paquete ese BASE queda de solo lectura.
+    El BASE solo guarda skills y documentos (y sus conceptos y secciones): un nodo de otro tipo (leccion, error,
+    script...) es conocimiento del usuario y no se publica."""
+    from atlasgeo_ai.brain.brain import BASE_TYPES
+
+    for n, line in enumerate(data.decode("utf-8", errors="replace").split("\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            return f"{fname}:{n}: registro ilegible"
+        if not isinstance(rec, dict):
+            return f"{fname}:{n}: registro que no es un objeto"
+        if fname == "nodes.jsonl" and not rec.get("deleted") and not rec.get("patch") \
+                and rec.get("type") not in BASE_TYPES:
+            return f"{fname}:{n}: nodo de tipo '{rec.get('type')}' (el BASE solo admite {', '.join(sorted(BASE_TYPES))})"
+    return None
+
+
+def import_brain(src: str | Path) -> dict[str, Any]:
+    """Importa un cerebro BASE entrenado (.zip, de `atlasgeo brains export`) a este entorno.
+
+    REEMPLAZA el grafo BASE por el del zip (es como se publica el BASE entrenado en produccion) y agrega sus
+    archivos. Antes de tocar nada valida que el grafo solo traiga skills y documentos: si no, no importa nada.
+    El grafo se escribe de forma atomica. En una instalación del paquete ese BASE queda de solo lectura.
     """
     src = Path(src).expanduser()
     if not src.exists():
@@ -181,6 +205,17 @@ def import_brain(src: str | Path) -> dict[str, Any]:
     total = 0
     with zipfile.ZipFile(src) as zf:
         from atlasgeo_ai.brain import base_root
+
+        graph: dict[str, bytes] = {}
+        for info in zf.infolist():
+            posix = info.filename.replace("\\", "/")
+            if posix.startswith("graph/") and posix.endswith(".jsonl") and posix.count("/") == 1 \
+                    and info.file_size <= _IMPORT_MAX_MEMBER:
+                graph[Path(posix).name] = zf.read(info)
+        for fname, data in graph.items():
+            why = _graph_problem(fname, data)
+            if why:
+                return {"estado": "rechazado", "origen": str(src), "motivo": why}
 
         for info in zf.infolist():
             member = info.filename
@@ -202,10 +237,12 @@ def import_brain(src: str | Path) -> dict[str, Any]:
                 rejected.append(member)
                 continue
             if name.parts and name.parts[0] == "graph" and name.suffix == ".jsonl":
-                target = base_root() / name.name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(zf.read(member))
-                imported += 1
+                if name.name in graph:
+                    atomic_write_text(base_root() / name.name, graph[name.name].decode("utf-8", errors="replace"),
+                                      newline="")   # sin traducir \n a \r\n en Windows
+                    imported += 1
+                else:
+                    rejected.append(member)
                 continue
             if name.suffix in ("", ".md", ".json", ".py", ".txt"):
                 target = (base / name).resolve()

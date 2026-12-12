@@ -264,6 +264,29 @@ def test_idle_watchdog_shuts_down_after_timeout(monkeypatch: pytest.MonkeyPatch)
     asyncio.run(_run())
 
 
+def test_idle_watchdog_no_apaga_con_recetas_en_curso(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sin ventana LLM pero con una receta de la WebUI corriendo, el daemon sigue vivo."""
+    from atlasgeo_ai.tools import recipe_runner
+
+    monkeypatch.setattr(daemon, "_WATCHDOG_POLL_S", 0.05)
+    monkeypatch.setenv(daemon.ENV_IDLE_TIMEOUT, "0.1")
+    busy = {"n": 1}
+    monkeypatch.setattr(recipe_runner, "running_jobs", lambda: busy["n"])
+
+    async def _run() -> None:
+        state = daemon._DaemonState()
+        state.serve_task = asyncio.create_task(asyncio.sleep(30))
+        watchdog = asyncio.create_task(daemon._idle_watchdog(state, _fake_gw()))
+        await asyncio.sleep(0.4)
+        assert not watchdog.done() and not state.serve_task.cancelled()
+        busy["n"] = 0                                    # termino la receta: ahora si cuenta la inactividad
+        await asyncio.wait_for(watchdog, timeout=5)
+        with pytest.raises(asyncio.CancelledError):
+            await state.serve_task
+
+    asyncio.run(_run())
+
+
 def test_idle_watchdog_does_not_fire_with_connected_clients(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(daemon, "_WATCHDOG_POLL_S", 0.05)
     monkeypatch.setenv(daemon.ENV_IDLE_TIMEOUT, "0.1")

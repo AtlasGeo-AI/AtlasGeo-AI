@@ -33,9 +33,6 @@ _DEFAULT_TERMINATION_TIMEOUT = float(settings.DEFAULTS["ATLASGEO_BACKEND_TERMINA
 # siempre (incluso health_check) hasta reiniciar el gateway.
 _DEFAULT_STDOUT_LIMIT = int(settings.DEFAULTS["ATLASGEO_BACKEND_STDOUT_LIMIT"])
 
-# Backends que abren/controlan software de escritorio: su PID se anota en
-# launched_pids.json para que la WebUI pueda "Matar programa" (solo PIDs de AtlasGeo).
-_SOFTWARE_BACKENDS = ("qgis", "envi", "metashape", "arcgispro")
 
 
 class _JobObject:
@@ -202,7 +199,6 @@ class ManagedProcess:
         )
         self._started_at = time.monotonic()
         self._attach_job()
-        self._register_software_pid()
         self.logger.info("[gateway] '%s' up (pid=%s)", self.spec.name, self.pid)
 
     def _attach_job(self) -> None:
@@ -217,18 +213,6 @@ class ManagedProcess:
         else:
             job.close()
             self._job = None
-
-    def _register_software_pid(self) -> None:
-        """Anota el PID para 'Matar programa' (API de tools.process_control)."""
-        name = self.spec.name.lower()
-        if name not in _SOFTWARE_BACKENDS or self.pid is None:
-            return
-        try:
-            from atlasgeo_ai.tools.process_control import register_pid
-
-            register_pid(name, int(self.pid), self.spec.command)
-        except Exception as exc:  # noqa: BLE001 - el registro es una ayuda, nunca debe romper el arranque
-            self.logger.debug("[gateway] register_pid('%s') omitido: %s", name, exc)
 
     async def wait(self) -> int:
         """Espera a que el proceso termine; devuelve el código de salida."""

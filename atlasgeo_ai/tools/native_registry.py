@@ -25,9 +25,13 @@ from typing import Any
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
 from atlasgeo_ai.paths import native_usage_path
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.tools.config_store import (
+    ConfigCorruptError,
+    atomic_write_text,
+    file_lock,
+    read_json_or_quarantine,
+)
 
-USAGE_FILE = "native_usage.json"
 PROMOTE_AFTER = 3            # corridas que funcionaron para que un algoritmo nativo suba al cerebro
 SUGGEST_TOOL_AFTER = 5       # desde aqui se sugiere guardarlo como tool propia (si siempre se usa igual)
 FOLDER = "Nativos"
@@ -72,9 +76,11 @@ def usage_path() -> Path:
 
 
 def _read() -> dict[str, Any]:
+    """Contadores y detalles. Un archivo corrupto se aparta (.corrupt-<fecha>) antes de empezar de cero: asi la
+    siguiente escritura no borra en silencio todo lo acumulado."""
     try:
-        data = json.loads(usage_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        data = read_json_or_quarantine(usage_path())
+    except (OSError, ConfigCorruptError):
         return {}
     return data if isinstance(data, dict) else {}
 

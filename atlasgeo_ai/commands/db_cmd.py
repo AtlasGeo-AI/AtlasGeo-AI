@@ -299,7 +299,8 @@ def _extract(args, source: str) -> None:
     try:
         res = asyncio.run(layer_extract.extract(
             source, args.alias, args.tabla, info,
-            schema=getattr(args, "esquema", "public"), where=args.where, intersects=args.intersects, output=output))
+            schema=getattr(args, "esquema", "public"), where=args.where, intersects=args.intersects, output=output,
+            replace=args.reemplazar))
     except (layer_extract.ExtractError, ValueError, KeyError, RuntimeError) as exc:
         raise SystemExit(f"Error: {exc}") from exc
     print(f"{res['features']} entidades -> {res['path']} (EPSG:{res['epsg']})")

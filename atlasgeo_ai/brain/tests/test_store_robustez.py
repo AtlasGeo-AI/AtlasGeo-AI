@@ -127,3 +127,28 @@ def test_delete_node_deja_tombstone_y_quita_aristas(tmp_path):
     fresh = _store(tmp_path)
     assert fresh.get_node("script:a") is None and fresh.edges() == []
     json.loads((s.root / NODES_FILE).read_text(encoding="utf-8").splitlines()[-1])
+
+
+def test_nodo_borrado_y_recreado_conserva_sus_aristas_nuevas_al_releer(tmp_path):
+    """Un tombstone solo borra las aristas anteriores a el (antes se perdian todas al reiniciar)."""
+    s = _store(tmp_path)
+    s.upsert_node(type="folder", title="carpeta")
+    s.upsert_node(type="script", title="t")
+    s.add_edge("script:t", "folder:carpeta", "part_of")
+    s.delete_node("script:t")
+    s.upsert_node(type="script", title="t")
+    s.add_edge("script:t", "folder:carpeta", "part_of")
+    assert len(s.edges()) == 1
+
+    fresh = _store(tmp_path)          # proceso nuevo: relee desde disco
+    assert fresh.get_node("script:t") is not None
+    assert [(e["src"], e["dst"]) for e in fresh.edges()] == [("script:t", "folder:carpeta")]
+
+
+def test_tombstone_sigue_borrando_las_aristas_viejas_al_releer(tmp_path):
+    s = _store(tmp_path)
+    s.upsert_node(type="folder", title="c")
+    s.upsert_node(type="script", title="t")
+    s.add_edge("script:t", "folder:c", "part_of")
+    s.delete_node("script:t")
+    assert _store(tmp_path).edges() == []

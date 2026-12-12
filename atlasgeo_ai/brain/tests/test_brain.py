@@ -227,3 +227,15 @@ def test_base_root_respeta_override_y_los_tests_no_tocan_el_repo(monkeypatch, tm
     # conftest redirige a una copia temporal: el grafo versionado del repo no cambia al correr tests
     import os
     assert os.environ.get("ATLASGEO_BRAIN_BASE") is None or "atlasgeo_brain_base_tests_" in os.environ["ATLASGEO_BRAIN_BASE"]
+
+
+def test_link_exige_que_existan_los_dos_nodos(tmp_path):
+    b = _brain(tmp_path, base_writable=True)
+    a = b.add("lesson", "a")
+    with pytest.raises(ValueError):
+        b.link(a["id"], "lesson:no-existe", "related")
+    skill = b.add("skill", "s", layer="base")
+    b.link(a["id"], skill["id"], "related")                     # APRENDIZAJE -> BASE: permitido
+    doc = b.add("doc", "d", layer="base")
+    with pytest.raises(ValueError):
+        b.link(doc["id"], a["id"], "related", layer="base")    # BASE -> APRENDIZAJE: quedaria colgando

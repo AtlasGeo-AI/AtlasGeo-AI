@@ -101,6 +101,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
     if os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"):
         return ".env", {}
     try:
+        from atlasgeo_ai.gateway.postgis import is_supabase_host   # diferido: asyncpg solo si hay conexiones
         from atlasgeo_ai.tools.config_store import AtlasConfig, resolve_postgis_password
 
         cfg = AtlasConfig()
@@ -111,7 +112,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
     if not conns:
         return None
     names = sorted(conns)
-    local = [n for n in names if "supabase.co" not in str(conns[n].get("host", "")) and "pooler.supabase" not in str(conns[n].get("host", ""))]
+    local = [n for n in names if not is_supabase_host(conns[n].get("host", ""))]
     name = next((w for w in wanted if w in conns), (local or names)[0])
     entry = conns[name]
     env = {

@@ -14,10 +14,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import subprocess
 import sys
-import os
 import threading
 import time
 from datetime import datetime
@@ -63,15 +63,38 @@ def _load_registry(registry: Path | None = None) -> dict[str, list[dict[str, Any
 
 
 def _save_registry(data: dict[str, list[dict[str, Any]]], registry: Path | None = None) -> None:
-    path = _registry_path(registry)
+    from atlasgeo_ai.tools.config_store import atomic_write_text
+
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # tmp unico por proceso/hilo: dos escritores concurrentes no pisan el mismo .tmp
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        atomic_write_text(_registry_path(registry), json.dumps(data, ensure_ascii=False))
     except OSError:
         pass  # el registro es una ayuda: sin el, kill_software pide confirmacion
+
+
+def _update_registry(change: Callable[[dict[str, list[dict[str, Any]]]], None], registry: Path | None = None) -> None:
+    """Lectura-modificacion-escritura del registro con lock entre hilos Y procesos (el daemon y los backends de
+    ENVI/Metashape escriben el mismo archivo). Al escribir se podan las filas caducadas: el archivo no crece sin fin."""
+    from atlasgeo_ai.tools.config_store import file_lock
+
+    path = _registry_path(registry)
+    cutoff = time.time() - _REGISTRY_MAX_AGE_S
+    with _registry_lock, contextlib.ExitStack() as stack:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            stack.enter_context(file_lock(path))
+        except (OSError, TimeoutError):
+            pass   # sin lock entre procesos se sigue igual: el registro es una ayuda
+        data = _load_registry(registry)
+        change(data)
+        pruned = {k: [r for r in rows if _row_fresh(r, cutoff)] for k, rows in data.items()}
+        _save_registry({k: rows for k, rows in pruned.items() if rows}, registry)
+
+
+def _row_fresh(row: dict[str, Any], cutoff: float) -> bool:
+    try:
+        return float(row.get("ts", 0)) >= cutoff
+    except (TypeError, ValueError):
+        return False
 
 
 def register_pid(software: str, pid: int, exe: str | None = None, *, registry: Path | None = None) -> None:
@@ -80,12 +103,18 @@ def register_pid(software: str, pid: int, exe: str | None = None, *, registry: P
     # bool es subclase de int: True seria el PID 1
     if key not in KILLABLE or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
         return
-    with _registry_lock:  # lectura-modificacion-escritura atomica entre hilos
-        data = _load_registry(registry)
+
+    def change(data: dict[str, list[dict[str, Any]]]) -> None:
         rows = [r for r in data.get(key, []) if r.get("pid") != pid]
         rows.append({"pid": pid, "exe": exe or "", "ts": time.time()})
         data[key] = rows
-        _save_registry(data, registry)
+
+    _update_registry(change, registry)
+
+
+def forget_pid(software: str, pid: int, *, registry: Path | None = None) -> None:
+    """Quita del registro un PID que ya termino (los lanzadores lo llaman al acabar el proceso)."""
+    _forget_pids(software, [pid], registry)
 
 
 def _registered_rows(software: str, registry: Path | None = None) -> list[tuple[int, float]]:
@@ -123,10 +152,11 @@ def _forget_pids(software: str, pids: list[int], registry: Path | None = None) -
     if not pids:
         return
     key = software.strip().lower()
-    with _registry_lock:
-        data = _load_registry(registry)
+
+    def change(data: dict[str, list[dict[str, Any]]]) -> None:
         data[key] = [r for r in data.get(key, []) if r.get("pid") not in pids]
-        _save_registry(data, registry)
+
+    _update_registry(change, registry)
 
 
 # --- Utilidades ------------------------------------------------------------------------------------------

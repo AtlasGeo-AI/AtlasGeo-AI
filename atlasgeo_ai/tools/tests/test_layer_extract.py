@@ -53,6 +53,16 @@ def test_filtro_por_atributo_y_espacial(base, tmp_path):
         asyncio.run(layer_extract.extract("otra", "global", "distritos", base))
 
 
+def test_no_reemplaza_una_extraccion_anterior_sin_confirmar(base):
+    """Una segunda extraccion con otro filtro no pisa en silencio la anterior: hace falta replace=True."""
+    first = asyncio.run(layer_extract.extract("spatial_db", "global", "distritos", base, where="distrito = 'Oxapampa'"))
+    with pytest.raises(layer_extract.ExtractError, match="ya existe"):
+        asyncio.run(layer_extract.extract("spatial_db", "global", "distritos", base))
+    assert gpd.read_file(first["path"])["distrito"].tolist() == ["Oxapampa"]
+    res = asyncio.run(layer_extract.extract("spatial_db", "global", "distritos", base, replace=True))
+    assert res["features"] == 3
+
+
 
 def test_vista_previa_para_el_mapa_solo_lo_visible_y_con_limite(base, tmp_path):
     res = asyncio.run(layer_extract.preview("spatial_db", "global", "distritos", bbox=[-75.55, -10.55, -75.35, -10.45]))
@@ -77,11 +87,11 @@ def test_tool_del_gateway_y_cli(base, monkeypatch, capsys):
     data = json.loads(res["content"][0]["text"])
     assert data["features"] == 1 and Path(data["path"]).name == "villa_rica.gpkg" and data["epsg"] == 32718
     db_cmd.spatialite_extract(SimpleNamespace(alias="global", tabla="distritos", where="", intersects="",
-                                              workspace="ws1", nombre=""))
+                                              workspace="ws1", nombre="", reemplazar=False))
     assert "3 entidades" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="no existe el workspace"):
         db_cmd.spatialite_extract(SimpleNamespace(alias="global", tabla="distritos", where="", intersects="",
-                                                  workspace="otro", nombre=""))
+                                                  workspace="otro", nombre="", reemplazar=False))
 
 
 def test_firma_de_comandos_de_rustgis():

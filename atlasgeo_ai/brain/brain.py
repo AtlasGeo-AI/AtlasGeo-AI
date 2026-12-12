@@ -29,7 +29,7 @@ from atlasgeo_ai.brain.store import MAX_BODY, GraphStore, slugify
 
 ENV_BRAIN_BASE = "ATLASGEO_BRAIN_BASE"
 MAX_HISTORY = 20
-MAX_SECTIONS = 500         # secciones por documento (antes 40, y en silencio)
+MAX_SECTIONS = 500
 
 
 def base_root() -> Path:
@@ -102,9 +102,21 @@ class Brain:
         self, src: str, dst: str, rel: str, *, weight: float = 1.0, layer: str | None = None,
         accumulate: bool = True,
     ) -> dict[str, Any]:
-        """`accumulate=False` fija el peso (sincronizaciones idempotentes: no infla la arista)."""
+        """`accumulate=False` fija el peso (sincronizaciones idempotentes: no infla la arista).
+
+        Los dos nodos deben existir: en la capa de la arista o, para una arista de APRENDIZAJE, tambien en el BASE
+        (lo aprendido puede apuntar a una skill o un documento de fabrica). Una arista del BASE solo une nodos del
+        BASE: al publicarlo no puede quedar apuntando a datos del usuario. ValueError si falta alguno."""
         store = self.layer(layer) if layer else self.write_store
+        missing = [n for n in (src, dst) if not self._linkable(store, n)]
+        if missing:
+            raise ValueError(f"no se puede enlazar en la capa '{store.layer}': no existe {', '.join(missing)}")
         return store.add_edge(src, dst, rel, weight=weight, accumulate=accumulate)
+
+    def _linkable(self, store: GraphStore, node_id: str) -> bool:
+        if store.get_node(node_id) is not None:
+            return True
+        return store is not self.base and self.base.get_node(node_id) is not None
 
     def _history_meta(self, node_id: str, summary: str, status: str = "") -> dict[str, Any]:
         """Historial de un nodo recurrente (leccion/error por tarea): cada repeticion se agrega en meta en vez de

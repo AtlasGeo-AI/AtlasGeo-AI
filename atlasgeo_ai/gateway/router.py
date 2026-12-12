@@ -18,6 +18,7 @@ import time
 from uuid import uuid4
 from typing import Any
 
+from mcp.shared.exceptions import McpError
 from mcp.types import Tool
 
 from atlasgeo_ai.core.metrics import MetricsCollector
@@ -433,7 +434,10 @@ class Router:
             )
             return {"isError": True, "content": [{"type": "text", "text": f"[gateway] {exc}"}]}
         except Exception as exc:  # noqa: BLE001 - McpError, crash del backend...
-            self.circuit.record_failure(client.name)
+            # Un McpError es la respuesta de un backend VIVO (parametros invalidos, tool desconocida): no lo marca
+            # caido. Solo cuentan los fallos de conexion o de proceso.
+            if not isinstance(exc, McpError):
+                self.circuit.record_failure(client.name)
             self.logger.warning("[gateway] fallo inesperado al llamar '%s': %r", name, exc)
             await self._publish_call(
                 client.name, name, started, success=False,

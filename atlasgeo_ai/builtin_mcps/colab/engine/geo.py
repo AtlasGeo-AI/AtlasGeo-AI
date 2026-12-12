@@ -338,7 +338,8 @@ def _extract(source: str, name: str, table: str, schema: str, where: str, ws: di
     try:
         res = asyncio.run(layer_extract.extract(
             source, name, table, {"name": ws.get("name"), "epsg": ws.get("epsg"), "path": str(folder)},
-            schema=schema or "public", where=where, output=folder / f"{layer_extract.safe_name(table)}.gpkg"))
+            schema=schema or "public", where=where, output=folder / f"{layer_extract.safe_name(table)}.gpkg",
+            replace=True))   # copia de envio temporal: siempre se regenera
     except layer_extract.ExtractError as exc:
         raise ColabError(str(exc)) from exc
     return Path(res["path"])

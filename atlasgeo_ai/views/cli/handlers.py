@@ -139,7 +139,7 @@ def _cmd_brains(args) -> None:
     if args.action == "import-obsidian":
         from atlasgeo_ai.brain.importer import import_markdown
 
-        rep = import_markdown(args.ruta, layer=args.capa)
+        rep = import_markdown(args.ruta)
         if "error" in rep:
             print(ux.err(rep["error"]))
         else:
@@ -199,9 +199,11 @@ def _cmd_brains(args) -> None:
             print(ux.err(f"Origen no encontrado: {rep['path']}"))
         elif rep.get("estado") == "no_zip":
             print(ux.err(f"'{rep['path']}' no es un .zip de cerebro válido."))
+        elif rep.get("estado") == "rechazado":
+            print(ux.err(f"No se importó nada: {rep['motivo']}"))
         else:
             print(ux.ok(f"Cerebro BASE importado ({rep['archivos']} archivos) desde {rep['origen']}"))
-            print(ux.dim("  Fusionado en el cerebro BASE; en producción queda de solo lectura."))
+            print(ux.dim("  El grafo BASE se reemplazó por el del .zip; en producción queda de solo lectura."))
         print()
         return
 

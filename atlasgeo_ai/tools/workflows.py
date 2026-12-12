@@ -505,11 +505,30 @@ def sync_all_brain() -> dict[str, Any]:
 
 
 def record_run(nombre: str, job: dict[str, Any]) -> str | None:
-    """Guarda la ultima corrida en el registro y en el nodo del flujo. No crea nodos: el linaje de cada corrida ya
-    queda en el registro del workflow y en la carpeta de su job."""
-    set_last_run(nombre, {"job_id": job.get("job_id"), "estado": job.get("state"), "error": job.get("error"),
+    """Guarda la ultima corrida en el registro y en el nodo del flujo, y la anota en el linaje (Regla 3.1): parametros,
+    duracion y estado. Si fallo, su error va al cerebro conectado al workflow, como el de una tool."""
+    state = job.get("state")
+    set_last_run(nombre, {"job_id": job.get("job_id"), "estado": state, "error": job.get("error"),
                           "paso_fallido": job.get("paso_fallido"), "project": job.get("project")})
-    return sync_brain(nombre)
+    node = sync_brain(nombre)
+    with contextlib.suppress(Exception):   # el linaje es bitacora: nunca rompe el cierre de la corrida
+        _record_lineage(nombre, job)
+    return node
+
+
+def _record_lineage(nombre: str, job: dict[str, Any]) -> None:
+    state = str(job.get("state") or "")
+    error = job.get("error")
+    if job.get("paso_fallido"):
+        error = f"paso {job['paso_fallido']}: {error or 'sin detalle'}"
+    if state in ("done", "error"):
+        references.record_run(BRAIN_SERVER, nombre, ok=state == "done", params=job.get("params"), error=error,
+                              duration_s=job.get("duration_s"), kind="workflow")
+        return
+    from atlasgeo_ai.brain import lineage   # cancelado/detenido: solo bitacora, no es un error que aprender
+
+    lineage.record(nombre, state or "desconocido", server=BRAIN_SERVER, params=job.get("params") or {},
+                   duration_s=job.get("duration_s"))
 
 
 def remove(nombre: str) -> dict[str, Any]:

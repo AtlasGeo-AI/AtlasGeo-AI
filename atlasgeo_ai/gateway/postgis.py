@@ -72,20 +72,38 @@ def registered_conns() -> dict[str, dict[str, Any]]:
     return _config().get("postgis_conns", {})
 
 
-def _connect_kwargs(entry: dict[str, Any]) -> dict[str, Any]:
-    """Parametros de conexion por separado: un DSN armado con f-string se rompe con contrasenas que
-    llevan `@ : / # %`."""
-    return {
+SUPABASE_HOST_SUFFIXES = ("supabase.co", "supabase.com")
+
+
+def is_supabase_host(host: Any) -> bool:
+    """El host es de Supabase (directo `db.<ref>.supabase.co` o pooler `*.pooler.supabase.com`)."""
+    return str(host or "").strip().lower().endswith(SUPABASE_HOST_SUFFIXES)
+
+
+def connect_kwargs(entry: dict[str, Any]) -> dict[str, Any]:
+    """Parametros asyncpg de una conexion registrada (unica fuente para el gateway, la migracion y Colab).
+
+    Van por separado (un DSN armado con f-string se rompe con contrasenas que llevan `@ : / # %`); la contrasena sale
+    de `password_env` si la entrada lo trae, y Supabase exige SSL aunque la entrada no diga `sslmode`."""
+    from atlasgeo_ai.tools.config_store import resolve_postgis_password
+
+    kw: dict[str, Any] = {
         "host": entry["host"],
         "port": int(entry["port"]),
         "user": entry["user"],
-        "password": entry.get("password", ""),
+        "password": resolve_postgis_password(entry),
         "database": entry["dbname"],
     }
+    mode = str(entry.get("sslmode") or "").strip()
+    if mode:
+        kw["ssl"] = mode
+    elif is_supabase_host(entry["host"]):
+        kw["ssl"] = "require"
+    return kw
 
 
 def _creds_key(entry: dict[str, Any]) -> tuple:
-    return tuple(sorted((k, str(v)) for k, v in _connect_kwargs(entry).items()))
+    return tuple(sorted((k, str(v)) for k, v in connect_kwargs(entry).items()))
 
 
 def connect_failure_reason(exc: BaseException) -> str:
@@ -130,7 +148,7 @@ async def _pool(name: str) -> asyncpg.Pool:
         if name not in _POOLS:
             try:
                 _POOLS[name] = await asyncpg.create_pool(
-                    **_connect_kwargs(conns[name]),
+                    **connect_kwargs(conns[name]),
                     min_size=1,
                     max_size=10,
                     command_timeout=COMMAND_TIMEOUT_S,

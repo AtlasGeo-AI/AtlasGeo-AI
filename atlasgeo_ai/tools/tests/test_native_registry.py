@@ -154,3 +154,13 @@ def test_errores_distintos_con_la_misma_envoltura_van_a_nodos_distintos(perfil):
     titles = sorted(n["title"] for n in perfil.nodes(type="error"))
     assert len(titles) == 2 and all("Error executing" not in t for t in titles)
     assert any("Could not load source layer" in t for t in titles)
+
+
+def test_un_archivo_de_uso_corrupto_se_aparta_y_no_se_pierde(perfil):
+    """Antes, un native_usage.json ilegible se sobrescribia en la siguiente corrida y se perdian todos los contadores."""
+    path = nr.usage_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"counts": {"qgis::native:buffer": 7', encoding="utf-8")   # cortado
+    assert nr._read() == {}
+    copies = list(path.parent.glob(path.name + ".corrupt*"))
+    assert copies and 'native:buffer": 7' in copies[0].read_text(encoding="utf-8")

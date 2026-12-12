@@ -53,7 +53,7 @@ def test_reindex_sin_aplicar_solo_informa(viejo):
 def test_reindex_aplicado_quita_lo_viejo_y_conserva_el_workflow_registrado(viejo):
     rep = brain_sync.reindex(aplicar=True)
     assert rep["sincronizado"]["workflows"] == {"workflows": 1}
-    assert viejo.get_node("script:ndvi") is None and not brain_sync.legacy_scripts_dir().exists()
+    assert viejo.get_node("script:ndvi") is None and not any(brain_sync.legacy_scripts_dir().iterdir())
     assert viejo.get_node("workflow:pendiente")["meta"]["ref"] == "Pendiente"
     assert brain_sync.reindex()["nodos_viejos"] == []                       # idempotente
 
@@ -67,3 +67,14 @@ def test_retira_los_trabajos_y_pasa_sus_lecciones_a_lo_que_usaban(viejo):
     assert brain_sync.retire_jobs() == 2
     assert not viejo.nodes(type="job") and brain_sync.retire_jobs() == 0
     assert {(e["src"], e["rel"], e["dst"]) for e in viejo.edges()} >= {("lesson:l", "learned_from", "workflow:pendiente")}
+
+
+def test_reindex_aplicado_conserva_las_metricas_de_uso(viejo):
+    from atlasgeo_ai.paths import scripts_usage_path
+
+    usage = scripts_usage_path()
+    usage.parent.mkdir(parents=True, exist_ok=True)
+    usage.write_text('{"ndvi": 3}', encoding="utf-8")
+    assert usage.name not in brain_sync.reindex()["copias_de_codigo"]
+    brain_sync.reindex(aplicar=True)
+    assert usage.read_text(encoding="utf-8") == '{"ndvi": 3}'

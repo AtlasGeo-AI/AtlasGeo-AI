@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.brain import references
-from atlasgeo_ai.paths import brain_learning_dir
+from atlasgeo_ai.paths import brain_learning_dir, scripts_usage_path
 from atlasgeo_ai.tools import biblioteca, script_registry, tool_registry, workflows
 
 LEGACY_SCRIPTS_DIR = "scripts"          # copias de codigo que guardaba el cerebro de aprendizaje
@@ -75,7 +75,7 @@ def reindex(aplicar: bool = False) -> dict[str, Any]:
     """Migra el cerebro a referencias. Sin `aplicar` solo informa; con `aplicar` sincroniza y quita lo viejo."""
     nodes = _legacy_nodes()
     folder = legacy_scripts_dir()
-    copies = sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+    copies = sorted(p.name for p in _legacy_copies(folder))
     report: dict[str, Any] = {"nodos_viejos": [n["id"] for n in nodes], "copias_de_codigo": copies,
                               "carpeta_copias": str(folder), "aplicado": aplicar}
     if not aplicar:
@@ -84,6 +84,18 @@ def reindex(aplicar: bool = False) -> dict[str, Any]:
     store = _brain().write_store
     for node in _legacy_nodes():
         store.delete_node(node["id"])
-    if folder.is_dir():
-        shutil.rmtree(folder)
+    for item in _legacy_copies(folder):
+        if item.is_dir():
+            shutil.rmtree(item)
+        else:
+            item.unlink(missing_ok=True)
     return report
+
+
+def _legacy_copies(folder: Path) -> list[Path]:
+    """Copias de codigo viejas de la carpeta; las metricas de uso vigentes (`scripts_usage_path`) viven ahi y se
+    conservan."""
+    if not folder.is_dir():
+        return []
+    keep = scripts_usage_path().resolve()
+    return [p for p in folder.iterdir() if p.resolve() != keep]

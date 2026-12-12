@@ -63,6 +63,11 @@ def js_status() -> dict[str, Any]:
     return {"node": has_node, "npm": has_npm, "installed": ok, "message": msg}
 
 
+# Version fija del cliente JS (probada) y sin scripts de instalacion: npm no ejecuta codigo de terceros al instalar.
+EE_JS_PACKAGE = "@google/earthengine"
+EE_JS_VERSION = "1.7.55"
+
+
 def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
     """Instala `@google/earthengine` en ~/.atlasgeo/binarios/gee_node (una sola vez; descarga de npm)."""
     import shutil
@@ -77,7 +82,8 @@ def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
     d.mkdir(parents=True, exist_ok=True)
     try:
         proc = subprocess.run(  # noqa: S603 - argv fijo, sin shell
-            [npm, "install", "--prefix", str(d), "--no-audit", "--no-fund", "@google/earthengine"],
+            [npm, "install", "--prefix", str(d), "--no-audit", "--no-fund", "--ignore-scripts",
+             f"{EE_JS_PACKAGE}@{EE_JS_VERSION}"],
             capture_output=True, text=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
@@ -92,13 +98,16 @@ def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
 _JS_RUNNER = r"""
 'use strict';
 const ee = require('@google/earthengine');
-const code = process.env.GEE_JS_CODE || '';
-const project = process.env.GEE_PROJECT || null;
-const token = process.env.GEE_ACCESS_TOKEN || '';
-const aoiJson = process.env.GEE_AOI_JSON || '';
-const outDir = process.env.GEE_OUTPUT_DIR || '';
-const PARAMS = JSON.parse(process.env.GEE_PARAMS_JSON || '{}');
-const MODULES = JSON.parse(process.env.GEE_MODULES_JSON || '{}');
+// La entrada llega por stdin como JSON (no por variables de entorno: en Windows el entorno tiene un tope de ~32 KB
+// y un script largo, un AOI detallado o varios modulos lo superaban).
+const INPUT = JSON.parse(require('fs').readFileSync(0, 'utf8') || '{}');
+const code = INPUT.code || '';
+const project = INPUT.project || null;
+const token = INPUT.access_token || '';
+const aoiJson = INPUT.aoi ? JSON.stringify(INPUT.aoi) : '';
+const outDir = INPUT.output_dir || '';
+const PARAMS = INPUT.params || {};
+const MODULES = INPUT.modules || {};
 const logs = []; const pending = []; const taskIds = []; const evalErrors = []; let failed = null;
 
 function fmt(v) {
@@ -197,7 +206,7 @@ function run() {
   const body = code + "\n;return (typeof EXPORT !== 'undefined') ? EXPORT : undefined;";
   const fn = new Function('ee', 'Map', 'print', 'Export', 'ui', 'Chart', 'AOI', 'OUTPUT_DIR', 'PARAMS', 'require', body);
   const value = fn(ee, MapShim, print, ExportShim, stub, stub, AOI, outDir, PARAMS, requireModule);
-  if (process.env.GEE_CAPTURE_EXPORT === '1') exportObject = packExport(value);
+  if (INPUT.capture_export) exportObject = packExport(value);
 }
 
 function finish() {
@@ -217,6 +226,10 @@ ee.data.setAuthToken(null, 'Bearer', token, 3600, [], () => {
   ee.initialize(null, null, start, (e) => { failed = 'No se pudo inicializar Earth Engine: ' + e; finish(); }, null, project);
 }, false);
 """
+
+
+# Variables del sistema que Node necesita; nada mas del entorno del gateway llega al proceso.
+_NODE_ENV_KEYS = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"}
 
 
 def run_js(
@@ -240,31 +253,26 @@ def run_js(
         return {"error": msg}
     if not access_token:
         return {"error": "No hay token de acceso de Earth Engine (inicia sesion con Google en la WebUI)."}
-    env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"}}
-    env.update(
-        {
-            "GEE_JS_CODE": code,
-            "GEE_PROJECT": project,
-            "GEE_ACCESS_TOKEN": access_token,
-            "GEE_AOI_JSON": json.dumps(aoi_geojson) if aoi_geojson else "",
-            "GEE_OUTPUT_DIR": output_dir,
-            "GEE_PARAMS_JSON": json.dumps(params or {}),
-            "GEE_MODULES_JSON": json.dumps(modules or {}),
-            "GEE_CAPTURE_EXPORT": "1" if capture_export else "",
-            "NODE_PATH": str(node_dir() / "node_modules"),
-        }
-    )
+    env = {k: v for k, v in os.environ.items() if k.upper() in _NODE_ENV_KEYS}
+    env["NODE_PATH"] = str(node_dir() / "node_modules")
+    payload = {"code": code, "project": project, "access_token": access_token, "aoi": aoi_geojson or None,
+               "output_dir": output_dir, "params": params or {}, "modules": modules or {},
+               "capture_export": bool(capture_export)}
     try:
-        proc = subprocess.run(  # noqa: S603 - argv fijo, el codigo del LLM va por entorno, no por shell
+        proc = subprocess.run(  # noqa: S603 - argv fijo; el codigo y el token van por stdin, nunca por la shell
             ["node", "-e", _JS_RUNNER],
+            input=json.dumps(payload),
             env=env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=timeout,
             cwd=str(node_dir()),
         )
     except subprocess.TimeoutExpired:
         return {"error": f"Tiempo agotado ({int(timeout)} s) ejecutando el JS.", "timeout": True}
+    except OSError as exc:
+        return {"error": f"No se pudo ejecutar Node.js: {exc}"}
     raw = (proc.stdout or "").strip()
     try:
         data = json.loads(raw) if raw else {}

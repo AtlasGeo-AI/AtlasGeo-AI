@@ -18,7 +18,7 @@ from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.paths import metashape_runtime_dir, publish_layout
-from atlasgeo_ai.tools.process_control import register_pid
+from atlasgeo_ai.tools.process_control import forget_pid, register_pid
 
 log = logging.getLogger(__name__)
 
@@ -83,8 +83,13 @@ def run(payload: dict[str, Any], timeout: float) -> dict[str, Any]:
         res = data if isinstance(data, dict) else {"ok": False, "error": f"Metashape termino sin respuesta "
                                                                      f"(rc={proc.returncode}): {tail}"}
     finally:
+        # Cualquier salida (tambien una excepcion o una cancelacion) cierra Metashape y limpia su pedido.
+        if proc.poll() is None:
+            kill(proc.pid)
         OWN_PIDS.discard(proc.pid)
-    shutil.rmtree(work, ignore_errors=True)
+        with contextlib.suppress(Exception):
+            forget_pid("metashape", proc.pid)
+        shutil.rmtree(work, ignore_errors=True)
     return res
 
 

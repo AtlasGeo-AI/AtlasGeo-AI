@@ -325,9 +325,16 @@ def link_results(results: list[dict[str, Any]], *, base: bool = False) -> int:
         made = 0
         for target in r.get("links") or []:
             dst = by_key.get(slugify(target.split("/")[-1]))
-            if src and dst and dst != src:
-                brain.link(src, dst, "related", accumulate=False, layer="base" if base else None)
-                made += 1
+            if not (src and dst and dst != src):
+                continue
+            # La arista va a la capa del nodo origen: en una tanda al BASE los docs van al BASE y las skills a
+            # APRENDIZAJE, y una arista del BASE hacia una skill de APRENDIZAJE quedaria colgando.
+            layer = "base" if base and brain.layer("base").get_node(src) is not None else None
+            try:
+                brain.link(src, dst, "related", accumulate=False, layer=layer)
+            except ValueError:
+                continue
+            made += 1
         if made:
             r["enlaces"] = made
         total += made

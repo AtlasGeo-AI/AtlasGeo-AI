@@ -23,9 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, repo_root, workspace_dir, workspace_meta_dir
+from atlasgeo_ai.gateway.pathguard import resolve_root
+from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, workspace_dir, workspace_meta_dir
 
-BASE_DIR = repo_root()
 LEGACY_INDEX_DIR = workspace_dir()  # solo compat: lectura de workspaces viejos
 
 # Rastreo dentro de la propia carpeta del workspace (viaja con el proyecto).
@@ -239,8 +239,7 @@ def _workspace_root(name: str) -> Path:
     entry = AtlasConfig().list_workspaces().get(name)
     if not entry:
         raise KeyError(f"workspace no registrado: {name}")
-    root = Path(entry["path"])
-    return root if root.is_absolute() else (BASE_DIR / root).resolve()
+    return resolve_root(entry["path"])
 
 
 def catalog_path(name: str) -> Path:
@@ -273,9 +272,7 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
     if not name or not name.strip():
         raise ValueError("nombre de workspace requerido (ej. mi_proyecto)")
 
-    root = Path(path)
-    if not root.is_absolute():
-        root = (BASE_DIR / root).resolve()
+    root = resolve_root(path)
     if require_utm and not parse_utm(utm_zone):          # antes de crear nada en disco
         final = root / name if (create and root.is_dir() and root.name.lower() != name.lower()) else root
         if not read_workspace_meta(final).get("utm_zone"):
@@ -347,9 +344,7 @@ def refresh_workspace(name: str) -> dict[str, Any]:
     entry = cfg.list_workspaces().get(name)
     if not entry:
         raise KeyError(f"workspace no registrado: {name}")
-    root = Path(entry["path"])
-    if not root.is_absolute():
-        root = (BASE_DIR / root).resolve()
+    root = resolve_root(entry["path"])
     data, truncated = scan_folder_ex(root)
     _write_catalog(name, root, data, truncated=truncated)
     cfg.update_workspace_counts(name, _counts(data), _now())

@@ -113,6 +113,10 @@ class JobOrchestrator:
         self._tasks: dict[str, asyncio.Task] = {}
         self._max_jobs = max_jobs
 
+    def active_count(self) -> int:
+        """Jobs con su tarea todavia en curso."""
+        return sum(1 for task in self._tasks.values() if not task.done())
+
     def create(self, name: str, *, parent_job_id: str | None = None) -> Job:
         job = Job(name=name, parent_job_id=parent_job_id)
         self._jobs[job.id] = job

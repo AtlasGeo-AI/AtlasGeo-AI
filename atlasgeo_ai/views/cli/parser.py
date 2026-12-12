@@ -291,6 +291,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ex.add_argument("--intersects", default="", help="Ruta de una capa (AOI): solo las entidades que la intersectan")
     sp_ex.add_argument("--workspace", required=True, help="Workspace donde se guarda el GeoPackage (en outputs/)")
     sp_ex.add_argument("--nombre", default="", help="Nombre del GeoPackage (por defecto el de la tabla)")
+    sp_ex.add_argument("--reemplazar", action="store_true", help="Reemplaza el GeoPackage si ya existe")
 
     pg = sub.add_parser("postgis", help="Gestiona conexiones PostGIS: add/list/remove/enable/extensions/schemas/tables")
     pg_sub = pg.add_subparsers(dest="action", required=True)
@@ -317,6 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     pg_xt.add_argument("--intersects", default="", help="Ruta de una capa (AOI): solo las entidades que la intersectan")
     pg_xt.add_argument("--workspace", required=True, help="Workspace donde se guarda el GeoPackage (en outputs/)")
     pg_xt.add_argument("--nombre", default="", help="Nombre del GeoPackage (por defecto el de la tabla)")
+    pg_xt.add_argument("--reemplazar", action="store_true", help="Reemplaza el GeoPackage si ya existe")
     pg_en = pg_sub.add_parser(
         "enable", help="Instala la extensión PostGIS en el servidor de una conexión (requisito para migrar a Supabase)")
     pg_en.add_argument("alias", help="Nombre de la conexión PostGIS registrada")
@@ -583,9 +585,7 @@ def build_parser() -> argparse.ArgumentParser:
     br_re.add_argument("--aplicar", action="store_true",
                        help="Quita los nodos viejos y las copias de codigo de brain_learning/scripts")
     br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")
-    br_io.add_argument("ruta", help="Carpeta con las notas .md")
-    br_io.add_argument("--capa", choices=["learning", "base"], default="learning",
-                       help="learning (default) o base (solo desde un checkout del código)")
+    br_io.add_argument("ruta", help="Carpeta con las notas .md (van al cerebro de aprendizaje)")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")

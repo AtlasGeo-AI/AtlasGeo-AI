@@ -23,6 +23,7 @@ import atexit
 import contextlib
 import hmac
 import json
+import logging
 import math
 import os
 import secrets
@@ -46,6 +47,8 @@ from atlasgeo_ai.gateway.transport import (
     stream_pair_from_asyncio,
 )
 from atlasgeo_ai.paths import gateway_lock_path, publish_layout
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "daemon_port",
@@ -140,17 +143,21 @@ def _restrict_permissions(path: Path) -> None:
         if os.name == "nt":
             user = os.environ.get("USERNAME", "").strip()
             if not user:
+                logger.warning("Sin USERNAME: %s conserva los permisos heredados de su carpeta.", path)
                 return
-            subprocess.run(
+            proc = subprocess.run(
                 ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:F"],
                 capture_output=True,
                 timeout=10,
                 creationflags=0x08000000,  # CREATE_NO_WINDOW
             )
+            if proc.returncode != 0:
+                logger.warning("icacls no pudo restringir %s (codigo %s): conserva los permisos heredados.",
+                               path, proc.returncode)
         else:
             os.chmod(path, 0o600)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("No se pudieron restringir los permisos de %s: %s", path, exc)
 
 
 def write_lock_file(pid: int, port: int, token: str = "") -> None:
@@ -313,11 +320,24 @@ async def run_daemon(gw: Any, port: int) -> None:
         gw.logger.info("[gateway] daemon compartido apagado")
 
 
+def _work_in_progress(gw: Any) -> int:
+    """Trabajo vivo dentro del daemon que no depende de una sesion LLM: recetas lanzadas desde la WebUI y jobs del
+    orquestador. Apagar el daemon con trabajo vivo lo mataria a medias (y a sus procesos hijos, por el Job Object)."""
+    from atlasgeo_ai.tools import recipe_runner
+
+    orchestrator = getattr(gw, "orchestrator", None)
+    jobs = orchestrator.active_count() if orchestrator is not None and hasattr(orchestrator, "active_count") else 0
+    return recipe_runner.running_jobs() + jobs
+
+
 async def _idle_watchdog(state: _DaemonState, gw: Any) -> None:
     timeout = idle_timeout_s()
     while True:
         await asyncio.sleep(_WATCHDOG_POLL_S)
         if state.clients == 0 and state.idle_since is not None:
+            if _work_in_progress(gw):
+                state.idle_since = time.monotonic()   # la inactividad se cuenta desde que termina el trabajo
+                continue
             if time.monotonic() - state.idle_since >= timeout:
                 gw.logger.info(
                     "[gateway] %.0fs sin clientes conectados; apagando daemon", timeout
