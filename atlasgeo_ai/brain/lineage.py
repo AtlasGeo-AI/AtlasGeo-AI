@@ -18,6 +18,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.logs import redact
 from atlasgeo_ai.paths import logs_dir
 from atlasgeo_ai.tools.config_store import file_lock
 
@@ -39,6 +40,7 @@ def record(name: str, status: str, *, server: str = "", summary: str = "", sourc
              "summary": summary, "sources": list(sources), "params": params or {},
              "duration_s": round(duration_s, 2) if duration_s is not None else None,
              "error": error, "script": (script or "")[:SCRIPT_CHARS] or None}
+    entry = redact(entry)   # el linaje guarda parametros y SQL: sin contraseñas ni tokens
     line = json.dumps({k: v for k, v in entry.items() if v not in (None, "", [], {})}, ensure_ascii=False,
                       default=str)
     with contextlib.suppress(OSError):

@@ -33,11 +33,9 @@ from atlasgeo_ai.paths import atlasgeo_config_path, env_file, repo_root, workspa
 
 REPO_ROOT = repo_root()
 if load_dotenv is not None:
-    # .env del repo (desarrollo) y .env del perfil del usuario (distribuido,
-    # Cargar .env: prioridad perfil (~/.atlasgeo/.env) > CWD (.env) > REPO (.env)
+    # Prioridad: .env del perfil (~/.atlasgeo/.env) > .env del repo (desarrollo). El .env de la carpeta desde donde se
+    # lanza atlasgeo NO se lee: un .env ajeno (workspace, descarga) podria cambiar rutas de ejecutables o credenciales.
     load_dotenv(REPO_ROOT / ".env")
-    if Path.cwd().resolve() != REPO_ROOT.resolve():
-        load_dotenv(Path.cwd() / ".env", override=True)
     load_dotenv(env_file(), override=True)
 
 # Override opcional (tests); None = atlasgeo_config.json del perfil ACTUAL, calculado al usarlo (respeta ATLASGEO_HOME).

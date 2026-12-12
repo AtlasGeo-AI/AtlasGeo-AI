@@ -78,11 +78,12 @@ def test_canal_interno_firmado_no_se_salta_con_prefijo_de_texto(monkeypatch, str
     assert Q.code_policy.is_internal_call(code, "otro motivo cualquiera") is False
 
 
-def test_canal_interno_modo_compatible_sin_clave(monkeypatch, strict):
+def test_canal_interno_sin_clave_no_acepta_el_prefijo_salvo_modo_legado(monkeypatch, strict):
     monkeypatch.delenv("ATLASGEO_INTERNAL_KEY", raising=False)
-    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is True                       # gateway sin actualizar
-    monkeypatch.setenv("ATLASGEO_QGIS_LEGACY_GATEWAY", "0")
-    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is False
+    monkeypatch.delenv("ATLASGEO_QGIS_LEGACY_GATEWAY", raising=False)
+    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is False                      # por defecto
+    monkeypatch.setenv("ATLASGEO_QGIS_LEGACY_GATEWAY", "1")
+    assert Q.code_policy.is_internal_call("x = 1", "gateway: validate_script") is True                       # gateway antiguo
 
 
 def test_run_qgis_code_con_firma_valida_salta_los_filtros(fake, strict, monkeypatch):

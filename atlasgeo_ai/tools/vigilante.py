@@ -103,17 +103,25 @@ def _record_end(job_id: str) -> None:
         pass
 
 
+# Script constante: el titulo y el texto llegan por variables de entorno y nunca se interpolan en el comando
+# (un error con `$(...)` o un backtick no debe ejecutarse en PowerShell).
+_NOTIFY_SCRIPT = (
+    "Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
+    "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
+    "$n.ShowBalloonTip(10000, $env:ATLASGEO_NOTIFY_TITLE, $env:ATLASGEO_NOTIFY_TEXT, 'Info'); "
+    "Start-Sleep -Seconds 8; $n.Dispose()"
+)
+NOTIFY_TEXT_MAX = 200
+
+
 def notify(title: str, text: str) -> None:
     """Notificacion de Windows (globo de la bandeja), sin modulos extra. Nunca falla."""
     if os.name != "nt":
         return
-    script = ("Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
-              "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
-              f"$n.ShowBalloonTip(10000, {json.dumps(title)}, {json.dumps(text[:200])}, 'Info'); "
-              "Start-Sleep -Seconds 8; $n.Dispose()")
+    env = {**os.environ, "ATLASGEO_NOTIFY_TITLE": title, "ATLASGEO_NOTIFY_TEXT": text[:NOTIFY_TEXT_MAX]}
     try:
-        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script],
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", _NOTIFY_SCRIPT],
+                         env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
         pass
 

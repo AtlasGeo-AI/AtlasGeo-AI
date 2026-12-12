@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.logs import redact
 from atlasgeo_ai.paths import db_backups_dir, logs_dir
 
 MAX_BACKUP_BYTES = 2 * 1024**3          # por encima no se copia (tardaria minutos): se avisa y se sigue
@@ -81,7 +82,8 @@ def audit(event: str, **fields: Any) -> None:
             fields["sql"] = sql[:500] + "..."
         folder = logs_dir()
         folder.mkdir(parents=True, exist_ok=True)
-        line = json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields}, ensure_ascii=False, default=str)
+        record = redact({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **fields})
+        line = json.dumps(record, ensure_ascii=False, default=str)
         with (folder / "global_db_audit.log").open("a", encoding="utf-8") as fh:
             fh.write(line + "\n")
     except OSError:

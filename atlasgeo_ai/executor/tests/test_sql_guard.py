@@ -369,3 +369,59 @@ def test_compat_api_antigua():
     with pytest.raises(SQLInjectionError):
         validate_query("SELECT * FROM x; DROP TABLE x--")
     validate_query("SELECT * FROM x WHERE id=$1")
+
+
+# ---- Bypass encontrados en la auditoria de seguridad (SEC-03..07, SEC-21) ----------------------------------------
+@pytest.mark.parametrize("sql", [
+    """SELECT U&"pg\\005Fread\\005Ffile"('/etc/passwd')""",
+    """SELECT * FROM U&"pg\\005Fauthid\"""",
+    "SELECT U&'\\0041' UESCAPE '!'",
+    "SELECT * FROM ts_stat('SELECT pg_read_file(''/x'')::tsvector')",
+    "SELECT ts_rewrite('a'::tsquery, 'SELECT 1')",
+    "SELECT pg_sleep(5), pg_sleep(5)",
+])
+def test_lectura_postgres_bypass_cerrados(sql):
+    with pytest.raises(SQLGuardError):
+        validate_read(sql, "postgres")
+
+
+@pytest.mark.parametrize("sql", [
+    "CREATE FUNCTION f() RETURNS int LANGUAGE 'c' AS 'x', 'y'",
+    'CREATE FUNCTION f() RETURNS int LANGUAGE "plpython3u" AS $$ return 1 $$',
+    'SET "role" TO postgres',
+    "SET session_authorization TO postgres",
+    "SET default_transaction_read_only = off",
+    "ALTER DATABASE gis SET default_transaction_read_only = off",
+])
+def test_escritura_postgres_bypass_cerrados(sql):
+    with pytest.raises(SQLGuardError):
+        validate_write(sql, "postgres", confirm_destructive=True)
+
+
+@pytest.mark.parametrize("sql,dialect", [
+    ("EXPLAIN ANALYZE DELETE FROM t", "postgres"),
+    ("EXPLAIN (ANALYZE) DELETE FROM t", "postgres"),
+    ("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"),
+    ("UPDATE t SET a = 1 WHERE (1=1)", "postgres"),
+    ("UPDATE t SET a = 1 WHERE 'x' = 'x'", "postgres"),
+    ("ALTER TABLE t DISABLE ROW LEVEL SECURITY", "postgres"),
+    ("INSERT OR REPLACE INTO t VALUES (1)", "sqlite"),
+])
+def test_operaciones_destructivas_escondidas_piden_confirmacion(sql, dialect):
+    with pytest.raises(SQLConfirmationRequired):
+        validate_write(sql, dialect)
+    validate_write(sql, dialect, confirm_destructive=True)
+
+
+def test_sqlite_export_import_de_archivos_bloqueados():
+    for sql in ("SELECT ExportSHP('t','geom','C:/x','UTF-8')", "SELECT ImportSHP('C:/x','t','UTF-8')"):
+        with pytest.raises(SQLGuardError):
+            validate_write(sql, "sqlite")
+
+
+def test_consultas_legitimas_siguen_pasando():
+    validate_read("SELECT pg_sleep(1), pg_sleep(2)", "postgres")
+    validate_read("SELECT u & 3 FROM t", "postgres")
+    validate_read("SELECT replace(nombre, 'a', 'b') FROM t", "postgres")
+    validate_write("UPDATE t SET a = 1 WHERE (id = 3)", "postgres")
+    validate_write("CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN RETURN 1; END $$", "postgres")

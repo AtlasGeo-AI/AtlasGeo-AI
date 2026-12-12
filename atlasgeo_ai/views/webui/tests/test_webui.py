@@ -566,6 +566,27 @@ def test_server_rechaza_host_y_origin_ajenos():
     assert c.post("/api/action", json={"kind": "nope"}).status_code == 400
 
 
+def test_get_de_la_api_desde_otro_sitio_rechazado():
+    """Un <img src=".../api/..."> en una web cualquiera no debe ejecutar GET con efectos (registrar recetas,
+    listar carpetas o forzar un acceso SMB a una ruta UNC)."""
+    from fastapi.testclient import TestClient
+
+    from atlasgeo_ai.views.webui.security import check_request
+    from atlasgeo_ai.views.webui.server import app
+
+    assert "cross-site" in check_request("127.0.0.1:8787", "GET", sec_fetch_site="cross-site", path="/api/dirs")
+    assert "Origin" in check_request("127.0.0.1:8787", "GET", origin="https://evil.example.com", path="/api/dirs")
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="same-origin", path="/api/dirs") is None
+    assert check_request("127.0.0.1:8787", "GET", sec_fetch_site="cross-site", path="/") is None   # abrir la WebUI
+
+    c = TestClient(app)
+    cross = {"sec-fetch-site": "cross-site", "origin": "https://evil.example.com"}
+    r = c.get("/api/wfe/open", params={"path": r"\\atacante\s\x.atlas.json"}, headers=cross)
+    assert r.status_code == 403
+    assert c.get("/api/dirs", params={"path": "C:/Windows"}, headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert c.get("/api/views", headers={"sec-fetch-site": "same-origin"}).status_code == 200
+
+
 def test_index_inyecta_token_y_cabeceras_de_seguridad():
     from fastapi.testclient import TestClient
 

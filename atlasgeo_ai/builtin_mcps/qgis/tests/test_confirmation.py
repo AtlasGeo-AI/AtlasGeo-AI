@@ -34,28 +34,35 @@ def test_remove_layer_confirmado_se_envia(fake, monkeypatch):
     assert c.sent[0][0] == "remove_layer"
 
 
-def test_delete_file_exige_confirmacion(fake, monkeypatch):
+def test_delete_file_exige_confirmacion(fake, monkeypatch, ws):
     c = fake()
 
     async def no(ctx, msg, confirm=False):
         return False
 
     monkeypatch.setattr(Q.confirmation, "confirm_destructive", no)
-    assert run(Q.server.delete_file(None, "D:/x.tif"))["status"] == "cancelled"
+    assert run(Q.server.delete_file(None, str(ws / "x.tif")))["status"] == "cancelled"
     assert c.sent == []
 
 
-def test_sin_elicitation_falla_cerrado_y_exige_confirm_explicito(fake):
+def test_delete_file_fuera_del_workspace_rechazado(fake, ws, tmp_path):
+    c = fake({"status": "success", "result": {"status": "success"}})
+    out = run(Q.server.delete_file(None, str(tmp_path / "fuera.qgz"), confirm=True))
+    assert "error" in out and c.sent == []
+
+
+def test_sin_elicitation_falla_cerrado_y_exige_confirm_explicito(fake, ws):
     """Claude Code no soporta elicitation: sin confirm=True NO se borra nada."""
     c = fake({"status": "success", "result": {"status": "success"}})
-    assert run(Q.server.delete_file(None, "D:/x.qgz"))["status"] == "cancelled"
+    target = str((ws / "x.qgz").resolve())
+    assert run(Q.server.delete_file(None, target))["status"] == "cancelled"
     assert run(Q.server.remove_layer(None, "capa_1"))["status"] == "cancelled"
     assert c.sent == []
-    assert run(Q.server.delete_file(None, "D:/x.qgz", confirm=True)) == {"status": "success"}
-    assert c.sent == [("delete_file", {"path": "D:/x.qgz", "confirm": True})]
+    assert run(Q.server.delete_file(None, target, confirm=True)) == {"status": "success"}
+    assert c.sent == [("delete_file", {"path": target, "confirm": True})]
 
 
-def test_con_elicitation_manda_la_respuesta_del_usuario_no_el_parametro(fake):
+def test_con_elicitation_manda_la_respuesta_del_usuario_no_el_parametro(fake, ws):
     class Resp:
         action = "decline"
         data = None
@@ -65,5 +72,5 @@ def test_con_elicitation_manda_la_respuesta_del_usuario_no_el_parametro(fake):
             return Resp()
 
     c = fake()
-    assert run(Q.server.delete_file(Ctx(), "D:/x.qgz", confirm=True))["status"] == "cancelled"
+    assert run(Q.server.delete_file(Ctx(), str(ws / "x.qgz"), confirm=True))["status"] == "cancelled"
     assert c.sent == []

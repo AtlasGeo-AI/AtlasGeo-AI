@@ -127,8 +127,8 @@ def is_internal_call(code: str, reason: str) -> bool:
 
     * Con `ATLASGEO_INTERNAL_KEY` en el entorno del backend (lo fija el gateway, el LLM no lo ve): solo vale
       `reason = "gateway:<hmac>: ..."` con la firma del codigo; un `gateway:` en texto libre NO cuenta.
-    * Sin esa variable (gateway aun sin actualizar): se mantiene el prefijo `gateway:` por compatibilidad y se
-      audita como inseguro. Desactivable con ATLASGEO_QGIS_LEGACY_GATEWAY=0.
+    * Sin esa variable el prefijo `gateway:` sin firma NO cuenta: el gateway actual siempre firma. Solo para un
+      gateway antiguo se puede reactivar con ATLASGEO_QGIS_LEGACY_GATEWAY=1 (se audita como inseguro).
     """
     from atlasgeo_ai.tools import internal_call
 
@@ -137,7 +137,7 @@ def is_internal_call(code: str, reason: str) -> bool:
         audit("internal_signature_invalid", reason=(reason or "").strip()[:80])
     if state != internal_call.LEGACY:
         return state == internal_call.SIGNED
-    if os.environ.get("ATLASGEO_QGIS_LEGACY_GATEWAY", "1").strip().lower() in ("0", "false", "no", "off"):
+    if os.environ.get("ATLASGEO_QGIS_LEGACY_GATEWAY", "0").strip().lower() not in ("1", "true", "yes", "on"):
         return False
     audit("internal_legacy_prefix", reason=(reason or "").strip()[:80])
     return True

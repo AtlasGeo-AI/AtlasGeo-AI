@@ -26,6 +26,7 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 TEST_HOST = "testserver"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 TOKEN_HEADER = "x-atlasgeo-token"
+API_PREFIX = "/api/"
 TOKEN_PLACEHOLDER = "__ATLASGEO_TOKEN__"
 _HOST_RE = re.compile(r"(\[[0-9a-f:]+\]|[a-z0-9.\-]+)(?::(\d{1,5}))?")
 
@@ -73,13 +74,8 @@ def _hostname(value: str) -> str:
     return m.group(1)
 
 
-def check_request(host: str, method: str, origin: str | None = None,
-                  sec_fetch_site: str | None = None, token: str | None = None) -> str | None:
-    """None si la peticion es aceptable; si no, el motivo del rechazo."""
-    if _hostname(host) not in _allowed_hosts():
-        return f"Host no permitido: {host!r}"
-    if method.upper() in SAFE_METHODS:
-        return None
+def _origin_problem(host: str, origin: str | None, sec_fetch_site: str | None) -> str | None:
+    """Motivo del rechazo si la peticion viene de otro sitio (Sec-Fetch-Site u Origin ajeno)."""
     if sec_fetch_site and sec_fetch_site.lower() == "cross-site":
         return "Peticion cross-site rechazada"
     if origin:
@@ -89,6 +85,23 @@ def check_request(host: str, method: str, origin: str | None = None,
         # host:puerto exacto del servidor (un puerto distinto es otro origen: otra app local).
         if parts.scheme not in ("http", "https") or parts.netloc.lower() != (host or "").strip().lower():
             return f"Origin no permitido: {origin!r}"
+    return None
+
+
+def check_request(host: str, method: str, origin: str | None = None,
+                  sec_fetch_site: str | None = None, token: str | None = None, path: str = "") -> str | None:
+    """None si la peticion es aceptable; si no, el motivo del rechazo.
+
+    Los GET de la API tambien rechazan el origen ajeno: hay GET que registran recetas o tocan rutas del
+    cliente, y una pagina cualquiera podria dispararlos con un <img> (incluso hacia una ruta UNC).
+    La navegacion a la pagina principal desde otro sitio sigue permitida."""
+    if _hostname(host) not in _allowed_hosts():
+        return f"Host no permitido: {host!r}"
+    if method.upper() in SAFE_METHODS:
+        return _origin_problem(host, origin, sec_fetch_site) if path.startswith(API_PREFIX) else None
+    why = _origin_problem(host, origin, sec_fetch_site)
+    if why:
+        return why
     if not token or not hmac.compare_digest(token.encode(), TOKEN.encode()):
         return "Token de sesion ausente o invalido (cabecera X-AtlasGeo-Token)"
     return None
@@ -102,7 +115,7 @@ def install(app) -> None:
         why = check_request(
             request.headers.get("host", ""), request.method,
             request.headers.get("origin"), request.headers.get("sec-fetch-site"),
-            request.headers.get(TOKEN_HEADER),
+            request.headers.get(TOKEN_HEADER), request.url.path,
         )
         if why:
             response = JSONResponse({"error": why}, status_code=403)

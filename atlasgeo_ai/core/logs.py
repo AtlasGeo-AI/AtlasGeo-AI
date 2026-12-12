@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import threading
 from functools import lru_cache
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+
+from typing import Any
 
 from atlasgeo_ai.paths import builtin_mcps_dir, logs_dir, repo_root
 
@@ -31,6 +34,42 @@ _ROUTED_ATTR = "_atlasgeo_routed"
 _FORMATTER = logging.Formatter(fmt=LOG_FORMAT, datefmt=DATE_FORMAT)
 _files: dict[str, logging.Handler | None] = {}
 _files_lock = threading.Lock()
+
+
+# ---- Ocultar secretos antes de escribir un log, el linaje o una auditoria ----------------------------------------
+REDACTED = "***"
+SECRET_KEY_HINTS = ("password", "passwd", "pwd", "token", "secret", "api_key", "apikey", "authorization", "credential")
+_URI_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://[^:/@\s]+):[^@/\s]+@")
+_KEY_VALUE_SECRET = re.compile(
+    r"(?i)\b(password|passwd|pwd|token|access_token|secret|api_?key|apikey)(\s*[=:]\s*['\"]?)([^&\s;,'\"]+)"
+)
+_SUPABASE_TOKEN = re.compile(r"\bsbp_[A-Za-z0-9]{10,}")
+_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+
+
+def is_secret_key(key: object) -> bool:
+    """La clave de un argumento parece un secreto (password, token, api_key...)."""
+    name = str(key).lower()
+    return any(hint in name for hint in SECRET_KEY_HINTS)
+
+
+def redact_text(text: str) -> str:
+    """Oculta credenciales dentro de un texto: ``scheme://user:clave@``, ``password=...``, tokens de Supabase y JWT."""
+    text = _URI_CREDENTIALS.sub(rf"\1:{REDACTED}@", text)
+    text = _KEY_VALUE_SECRET.sub(rf"\1\2{REDACTED}", text)
+    text = _SUPABASE_TOKEN.sub(f"sbp_{REDACTED}", text)
+    return _JWT.sub(REDACTED, text)
+
+
+def redact(value: Any) -> Any:
+    """Copia de ``value`` sin secretos: oculta los valores cuya clave parece secreta y las credenciales en los textos."""
+    if isinstance(value, dict):
+        return {k: REDACTED if is_secret_key(k) else redact(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(redact(v) for v in value)
+    if isinstance(value, str):
+        return redact_text(value)
+    return value
 
 
 def log_dir() -> Path:

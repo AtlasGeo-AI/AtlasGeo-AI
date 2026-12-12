@@ -521,13 +521,17 @@ async def save_project(path: str = "") -> dict:
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
 async def delete_file(ctx: Context, path: str, confirm: bool = False) -> dict:
     """
-    Permanently delete a file from the filesystem.
+    Permanently delete a QGIS project file (.qgz/.qgs) inside a registered workspace.
 
-    * THIS CANNOT BE UNDONE.
+    * THIS CANNOT BE UNDONE. Other file types and paths outside the workspaces are rejected.
     * Use ONLY when explicitly instructed by the user to delete a file.
     * If the client cannot show a confirmation prompt, the call is REJECTED unless `confirm=true`: ask the
       user first, then repeat the call with `confirm=true`.
     """
+    try:
+        path = str(outguard.confine(path, make_parent=False))
+    except outguard.PathAccessError as exc:
+        return {"error": f"Ruta rechazada: {exc}"}
     confirmed = await confirmation.confirm_destructive(
         ctx,
         f"⚠️  PERMANENTLY DELETE '{path}' from disk?\n"

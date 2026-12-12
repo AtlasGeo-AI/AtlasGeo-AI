@@ -194,7 +194,8 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             if sum(i.file_size for i in zf.infolist()) > settings.MAX_UNZIPPED_BYTES:
                 raise RuntimeError(
-                    "el zip descomprimido supera el limite de seguridad (1 GB)"
+                    "el zip descomprimido supera el limite de seguridad "
+                    f"({settings.MAX_UNZIPPED_BYTES / 1024 ** 3:g} GB)"
                 )
             tifs = [n for n in zf.namelist() if n.lower().endswith((".tif", ".tiff"))]
             if len(tifs) == 1:
@@ -202,7 +203,8 @@ def _download(url: str, out_path: str) -> dict[str, Any]:
                 return _saved(used, out_path)
             folder = os.path.splitext(out_path)[0]
             os.makedirs(folder, exist_ok=True)
-            zf.extractall(folder)
+            for name in tifs:   # solo las bandas; ZipFile.extract neutraliza '..' y rutas absolutas
+                zf.extract(name, folder)
             return {
                 "output_dir": folder,
                 "files": sorted(tifs),

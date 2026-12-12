@@ -78,6 +78,9 @@ class QgisMCPServer(QObject, ProcessingCommands, LayerCommands, ProjectCommands,
             self.running = True
             atlas_paths.write_port_file(self.port)
             self._log(f"QGIS MCP server (QtNative) started on {self.host}:{self.port}")
+            if not self.auth_required:
+                self._log("QGIS_MCP_AUTH=0: la autenticacion esta DESACTIVADA; cualquier proceso local puede "
+                          "ejecutar codigo en QGIS. Usalo solo para depurar.", MSG_WARNING)
             return True
         self._log(f"Failed to start server: {self.server.errorString()}", MSG_WARNING)
         self.server = None
