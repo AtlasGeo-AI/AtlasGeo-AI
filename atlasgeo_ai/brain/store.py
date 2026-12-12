@@ -9,7 +9,7 @@
 #   archivo (solo se agrega), por eso varios procesos pueden escribir a la vez.
 # INPUTS: {"root": "Path carpeta del cerebro", "layer": "learning|base"}
 # OUTPUTS: {"nodes/edges": "dicts", "changes(since)": "registros nuevos", "search()": "ranking lexico"}
-# DEPENDENCIES: [json, re, threading, msvcrt|fcntl]
+# DEPENDENCIES: [json, re, threading, core.fsutil]
 # EPSG_TARGET: n/a
 # ==============================================================================
 
@@ -28,11 +28,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-try:  # Windows
-    import msvcrt  # type: ignore[import-not-found]
-except ImportError:  # pragma: no cover - POSIX
-    msvcrt = None  # type: ignore[assignment]
-    import fcntl  # type: ignore[import-not-found]
+from atlasgeo_ai.core.fsutil import os_file_lock
 
 _log = logging.getLogger(__name__)
 
@@ -119,38 +115,10 @@ def _sanitize_node(rec: dict[str, Any], layer: str) -> None:
 
 @contextlib.contextmanager
 def _file_lock(path: Path, timeout: float = _LOCK_TIMEOUT) -> Iterator[None]:
-    """Lock exclusivo ENTRE PROCESOS sobre un archivo auxiliar (msvcrt en Windows, fcntl en POSIX).
-
-    Si no se logra en `timeout`, se continua sin lock (mejor escribir que perder el nodo)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fh = path.open("a+b")
-    locked = False
-    try:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                if msvcrt is not None:
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                locked = True
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    _log.warning("lock del grafo %s no obtenido en %.0fs; se escribe sin lock", path, timeout)
-                    break
-                time.sleep(0.02)
+    """Lock exclusivo ENTRE PROCESOS sobre un archivo auxiliar. Si no se logra en `timeout`, se continua sin lock
+    (mejor escribir que perder el nodo)."""
+    with os_file_lock(path, timeout, strict=False):
         yield
-    finally:
-        if locked:
-            with contextlib.suppress(OSError):
-                if msvcrt is not None:
-                    fh.seek(0)
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        fh.close()
 
 
 class GraphStore:

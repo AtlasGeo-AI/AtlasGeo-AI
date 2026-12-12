@@ -15,16 +15,16 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.tools import gee_brain, gee_keywords, gee_scripts_repo as repos
+from atlasgeo_ai.core.fsutil import read_json_dict, write_json
+from atlasgeo_ai.tools import gee_brain, gee_keywords
+from atlasgeo_ai.tools import gee_scripts_repo as repos
 
 TRACK_INTERVAL_S = 600          # revision periodica: un pedido por repositorio
 FIRST_DELAY_S = 30              # tras arrancar el servidor, para no competir con su inicio
@@ -40,18 +40,11 @@ def _state_path() -> Path:
 
 
 def _load() -> dict[str, Any]:
-    try:
-        return json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return read_json_dict(_state_path())
 
 
 def _save(state: dict[str, Any]) -> None:
-    path = _state_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    write_json(_state_path(), state, indent=1)
 
 
 def _is_script(rel: str) -> bool:

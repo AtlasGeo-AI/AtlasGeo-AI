@@ -19,21 +19,20 @@ import os
 import signal
 from typing import Any
 
-
+from atlasgeo_ai.brain.vault_adapter import BrainVault
 from atlasgeo_ai.core import event_loop
 from atlasgeo_ai.core.activity_store import ActivityStore
 from atlasgeo_ai.core.event_bus import EventBus
 from atlasgeo_ai.core.job_orchestrator import JobOrchestrator
+from atlasgeo_ai.core.logs import setup_process_logging
+from atlasgeo_ai.executor.sandbox import Sandbox
+from atlasgeo_ai.gateway import daemon
 from atlasgeo_ai.gateway.client import BackendClient
 from atlasgeo_ai.gateway.config import ServerSpec, get_server_registry
-from atlasgeo_ai.gateway import daemon
 from atlasgeo_ai.gateway.local_tools import build_local_tools
 from atlasgeo_ai.gateway.process import ManagedProcess
 from atlasgeo_ai.gateway.router import LOCAL, Router
-from atlasgeo_ai.executor.sandbox import Sandbox
 from atlasgeo_ai.gateway.server import GatewayFastMCP
-from atlasgeo_ai.brain.vault_adapter import BrainVault
-from atlasgeo_ai.core.logs import setup_process_logging
 
 SERVER_ID = "gateway"
 logger = logging.getLogger("atlasgeo.supervisor")
@@ -217,13 +216,11 @@ class Gateway:
     async def _reload_locked(self, restart: list[str] | tuple[str, ...] | None = None) -> dict[str, Any]:
         from dotenv import dotenv_values, load_dotenv
 
-        from atlasgeo_ai.gateway.config import get_server_registry, repo_root
+        from atlasgeo_ai.gateway.config import get_server_registry
+        from atlasgeo_ai.paths import env_files
 
-        from atlasgeo_ai.paths import env_file
-
-        env_files = [repo_root() / ".env", env_file()]
-        before = {k: os.environ.get(k) for f in env_files for k in dotenv_values(f)}
-        for f in env_files:
+        before = {k: os.environ.get(k) for f in env_files() for k in dotenv_values(f)}
+        for f in env_files():                    # en recarga, lo editado en el .env manda sobre lo ya cargado
             load_dotenv(f, override=True)
         env_changed = any(os.environ.get(k) != v for k, v in before.items())
 

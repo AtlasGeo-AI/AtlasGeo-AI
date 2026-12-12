@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.gateway import daemon_client
+
 
 @dataclass(frozen=True)
 class _Loader:
@@ -61,11 +63,9 @@ async def open_layer(router: Any, program: str, path: str) -> dict[str, Any]:
 
 async def ask_daemon(program: str, path: str) -> dict[str, Any]:
     """Pide al daemon del gateway (otro proceso: la WebUI y la CLI) que abra `path` en `program`."""
-    from atlasgeo_ai.gateway import daemon
-
     try:
-        resp = await daemon.send_control_command(daemon.daemon_port(), {"cmd": "gis_open", "program": program,
-                                                                        "path": str(path)}, timeout=OPEN_TIMEOUT_S)
+        resp = await daemon_client.send_control_command(daemon_client.daemon_port(), {
+            "cmd": "gis_open", "program": program, "path": str(path)}, timeout=OPEN_TIMEOUT_S)
     except Exception:  # noqa: BLE001 - sin daemon (nadie abrio un cliente LLM) o sin permiso
         return {"error": GATEWAY_DOWN}
     if not isinstance(resp, dict):

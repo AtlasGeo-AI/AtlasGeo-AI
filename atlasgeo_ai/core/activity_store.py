@@ -24,7 +24,7 @@ import weakref
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.paths import activity_events_path
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
 
 EVENTS_FILENAME = "workflow_events.jsonl"
@@ -38,7 +38,7 @@ MAX_EVENT_LINE_BYTES = 64 * 1024
 
 
 def events_path() -> Path:
-    return logs_dir() / EVENTS_FILENAME
+    return activity_events_path()
 
 
 def _num(value: Any, default: float = 0.0) -> float:

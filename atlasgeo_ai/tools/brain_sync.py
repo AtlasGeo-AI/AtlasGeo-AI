@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.brain import references
-from atlasgeo_ai.paths import brain_learning_dir, scripts_usage_path
+from atlasgeo_ai.paths import legacy_brain_scripts_dir, scripts_usage_path
 from atlasgeo_ai.tools import biblioteca, script_registry, tool_registry, workflows
 
 LEGACY_SCRIPTS_DIR = "scripts"          # copias de codigo que guardaba el cerebro de aprendizaje
@@ -53,7 +53,7 @@ def retire_jobs() -> int:
 
 
 def legacy_scripts_dir() -> Path:
-    return brain_learning_dir() / LEGACY_SCRIPTS_DIR
+    return legacy_brain_scripts_dir()
 
 
 def _brain() -> Any:

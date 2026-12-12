@@ -17,11 +17,11 @@ import contextlib
 import json
 import math
 import os
-import threading
 import platform
 import shutil
 import sys
 import tempfile
+import threading
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -29,9 +29,9 @@ from typing import Any
 from uuid import uuid4
 
 from atlasgeo_ai.core import tempfiles
+from atlasgeo_ai.paths import system_log_path
 from atlasgeo_ai.tools import lidar_stage, projects, resources
-from atlasgeo_ai.tools.config_store import AtlasConfig
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, AtlasConfig
 
 CREATE_NO_WINDOW = 0x08000000 if platform.system() == "Windows" else 0
 
@@ -466,8 +466,8 @@ async def h_remove_spatial_db(job: "Job", p: dict[str, Any]) -> None:
 
 
 def _valid_port(raw: Any) -> int:
-    """Puerto TCP numerico (1-65535); vacio -> 5432. SystemExit si no es valido."""
-    text = str(raw if raw not in (None, "") else 5432).strip()
+    """Puerto TCP numerico (1-65535); vacio -> el de PostgreSQL. SystemExit si no es valido."""
+    text = str(raw if raw not in (None, "") else PG_DEFAULT_PORT).strip()
     if not text.isdigit() or not (1 <= int(text) <= 65535):
         raise SystemExit(f"puerto no válido: {text!r} (1-65535)")
     return int(text)
@@ -477,7 +477,7 @@ async def h_add_postgis(job: "Job", p: dict[str, Any]) -> None:
     rep = await asyncio.to_thread(
         resources.add_postgis_conn,
         p["name"],
-        host=p.get("host", "localhost"),
+        host=p.get("host", PG_DEFAULT_HOST),
         port=_valid_port(p.get("port")),
         user=p.get("user", "postgres"),
         password=p.get("password", ""),
@@ -1443,7 +1443,7 @@ class _SystemLog:
     def write(self, line: str) -> None:
         try:
             with self._lock:
-                path = logs_dir() / "system.log"
+                path = system_log_path()
                 if self._fh is None or self._path != path or not path.exists():
                     self._close()
                     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1664,7 +1664,7 @@ def state() -> dict[str, Any]:
         "workflows_cfg": _workflows_config(),
         "confirmaciones": _confirmations(),
         "postgis_conns": [
-            {"name": k, "host": v.get("host", ""), "port": v.get("port", 5432),
+            {"name": k, "host": v.get("host", ""), "port": v.get("port", PG_DEFAULT_PORT),
              "user": v.get("user", ""), "dbname": v.get("dbname", ""),
              "password_set": bool(v.get("password", ""))}
             for k, v in resources.list_postgis_conns(config).items()

@@ -26,7 +26,8 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
-from atlasgeo_ai.paths import workflows_dir
+from atlasgeo_ai.paths import legacy_recipes_dir as _legacy_recipes_dir
+from atlasgeo_ai.paths import workflows_registry_path
 from atlasgeo_ai.tools import recipes
 from atlasgeo_ai.tools import workflow_formats as formats
 from atlasgeo_ai.tools.config_store import file_lock, read_json_or_quarantine, write_json
@@ -41,7 +42,7 @@ SOFTWARE_NAMES = {"metashape": "Metashape", "qgis": "QGIS", "arcgis": "ArcGIS Pr
 
 
 def registro_path() -> Path:
-    return workflows_dir() / "registro.json"
+    return workflows_registry_path()
 
 
 # Subcarpeta de la carpeta de workflows para cada programa.
@@ -52,7 +53,7 @@ NO_FOLDER = ("Aun no hay carpeta de workflows: pidele al usuario que la elija (W
 
 def legacy_recipes_dir() -> Path:
     """Donde guardaba el LLM sus recetas antes de existir la carpeta de workflows (se mueven al elegirla)."""
-    return workflows_dir() / "recipes"
+    return _legacy_recipes_dir()
 
 
 def folder() -> Path | None:
@@ -525,7 +526,7 @@ def _record_lineage(nombre: str, job: dict[str, Any]) -> None:
         references.record_run(BRAIN_SERVER, nombre, ok=state == "done", params=job.get("params"), error=error,
                               duration_s=job.get("duration_s"), kind="workflow")
         return
-    from atlasgeo_ai.brain import lineage   # cancelado/detenido: solo bitacora, no es un error que aprender
+    from atlasgeo_ai.brain import lineage  # cancelado/detenido: solo bitacora, no es un error que aprender
 
     lineage.record(nombre, state or "desconocido", server=BRAIN_SERVER, params=job.get("params") or {},
                    duration_s=job.get("duration_s"))

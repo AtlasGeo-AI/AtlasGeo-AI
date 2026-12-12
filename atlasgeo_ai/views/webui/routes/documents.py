@@ -20,6 +20,8 @@ from typing import Any
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
+from atlasgeo_ai.views.webui.routes.common import UploadTooLarge, copy_upload
+
 router = APIRouter()
 
 MAX_BYTES = 200 * 1024 * 1024   # tope por archivo (criterio practico)
@@ -43,17 +45,10 @@ def _safe_relpath(filename: str) -> Path | None:
 
 
 async def _save_upload(f: UploadFile, dest: Path) -> bool:
-    """Copia el archivo subido a `dest` por bloques; False si supera MAX_BYTES (se borra lo copiado)."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    size = 0
-    with dest.open("wb") as out:
-        while chunk := await f.read(1024 * 1024):
-            size += len(chunk)
-            if size > MAX_BYTES:
-                break
-            out.write(chunk)
-    if size > MAX_BYTES:
-        dest.unlink(missing_ok=True)
+    """Copia el archivo subido a `dest`; False si supera MAX_BYTES (lo copiado se borra)."""
+    try:
+        await asyncio.to_thread(copy_upload, f.file, dest, MAX_BYTES)
+    except UploadTooLarge:
         return False
     return True
 

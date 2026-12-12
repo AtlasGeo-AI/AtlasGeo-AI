@@ -24,7 +24,7 @@ from typing import Any, Callable
 
 from atlasgeo_ai.builtin_mcps.colab.engine import settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import LOGIN_HINT, ColabError, raise_for_google
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.paths import colab_login_log_path
 from atlasgeo_ai.tools import gee_auth
 
 log = logging.getLogger(__name__)
@@ -150,7 +150,7 @@ def login(*, force: bool = False, popen: Callable[..., Any] | None = None) -> di
     popen = popen or subprocess.Popen
     if not force and _has_token():
         return {"status": "ok", "already_logged_in": True, **status()}
-    log_file = logs_dir() / "colab_login.log"
+    log_file = colab_login_log_path()
     log_file.parent.mkdir(parents=True, exist_ok=True)
     try:
         with open(log_file, "w", encoding="utf-8") as out:

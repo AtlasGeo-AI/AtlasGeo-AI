@@ -68,8 +68,7 @@ def test_progress_corrupto_da_estado_unknown_o_coherente(perfil, contenido):
 
 def _sin_matar(monkeypatch):
     matados = []
-    monkeypatch.setattr(headless.subprocess, "run", lambda cmd, **k: matados.append(cmd))
-    monkeypatch.setattr(headless.os, "kill", lambda *a: matados.append(a), raising=False)
+    monkeypatch.setattr(headless, "kill_tree", lambda pid, *a, **k: matados.append(pid))
     return matados
 
 

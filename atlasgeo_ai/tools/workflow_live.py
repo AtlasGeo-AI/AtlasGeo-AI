@@ -14,16 +14,15 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import workflows_dir
-from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, write_json
+from atlasgeo_ai.paths import workflow_editor_live_path, workflow_editor_open_path
 from atlasgeo_ai.tools import workflows
-
+from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, write_json
 
 NO_RUNTIME = "No existe la carpeta runtime de workflows."
 
 
 def _path() -> Path:
-    return workflows_dir() / "editor_live.json"
+    return workflow_editor_live_path()
 
 
 def current() -> dict[str, Any] | None:
@@ -98,7 +97,7 @@ EDITOR_STALE_S = 30            # el editor lo publica cada pocos segundos: si no
 
 
 def _editor_path() -> Path:
-    return workflows_dir() / "editor_open.json"
+    return workflow_editor_open_path()
 
 
 def publish_editor(name: str, recipe: dict[str, Any], dirty: bool, stamp: str = "") -> dict[str, Any]:

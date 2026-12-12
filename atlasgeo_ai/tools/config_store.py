@@ -17,27 +17,22 @@ import json
 import logging
 import os
 import re
-import threading
-import time
-from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
-
-# Renombrado para evitar colision con gateway.config
-try:
-    from dotenv import load_dotenv
-except ImportError:  # pragma: no cover
-    load_dotenv = None
+from typing import Any
 
 from atlasgeo_ai.core import secret_store
-from atlasgeo_ai.paths import atlasgeo_config_path, env_file, repo_root, workspace_dir
+from atlasgeo_ai.core.fsutil import (  # noqa: F401 - API publica de config_store (re-export)
+    atomic_write_text,
+    file_lock,
+    quarantine_corrupt,
+    read_json_dict,
+    restrict_to_owner,
+    write_json,
+)
+from atlasgeo_ai.paths import atlasgeo_config_path, load_env, repo_root, workspaces_registry_path
 
 REPO_ROOT = repo_root()
-if load_dotenv is not None:
-    # Prioridad: .env del perfil (~/.atlasgeo/.env) > .env del repo (desarrollo). El .env de la carpeta desde donde se
-    # lanza atlasgeo NO se lee: un .env ajeno (workspace, descarga) podria cambiar rutas de ejecutables o credenciales.
-    load_dotenv(REPO_ROOT / ".env")
-    load_dotenv(env_file(), override=True)
+load_env()
 
 # Override opcional (tests); None = atlasgeo_config.json del perfil ACTUAL, calculado al usarlo (respeta ATLASGEO_HOME).
 CONFIG_PATH: Path | None = None
@@ -70,7 +65,7 @@ WORKSPACES_PATH: Path | None = None
 
 def workspaces_path() -> Path:
     """Ruta efectiva del registro de workspaces (override o ~/.atlasgeo/workspace/workspaces.json)."""
-    return Path(WORKSPACES_PATH) if WORKSPACES_PATH else workspace_dir() / "workspaces.json"
+    return Path(WORKSPACES_PATH) if WORKSPACES_PATH else workspaces_registry_path()
 
 
 # --------------------------------------------------------------------------
@@ -90,166 +85,6 @@ class ConfigCorruptError(RuntimeError):
         super().__init__(message)
         self.path = str(path) if path else ""
         self.backup = str(backup) if backup else ""
-
-
-_THREAD_LOCKS: dict[str, threading.RLock] = {}
-_THREAD_LOCKS_GUARD = threading.Lock()
-_LOCK_DEPTH: dict[str, int] = {}
-
-
-def _lock_path_for(path: Path) -> Path:
-    return path.with_name(path.name + ".lock")
-
-
-def _os_lock(fh, unlock: bool = False) -> None:
-    fh.seek(0)
-    if os.name == "nt":
-        import msvcrt
-
-        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK if unlock else msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(fh.fileno(), fcntl.LOCK_UN if unlock else (fcntl.LOCK_EX | fcntl.LOCK_NB))
-
-
-@contextmanager
-def file_lock(path: Path | str, timeout: float = 15.0) -> Iterator[None]:
-    """Lock exclusivo y reentrante sobre `path` (hilos + procesos), via archivo
-    `<path>.lock`. Sin dependencias: msvcrt en Windows, fcntl en POSIX."""
-    key = str(Path(path))
-    with _THREAD_LOCKS_GUARD:
-        tlock = _THREAD_LOCKS.setdefault(key, threading.RLock())
-    with tlock:
-        depth = _LOCK_DEPTH.get(key, 0)
-        if depth > 0:  # reentrante: ya tenemos el lock de proceso
-            _LOCK_DEPTH[key] = depth + 1
-            try:
-                yield
-            finally:
-                _LOCK_DEPTH[key] -= 1
-            return
-        lp = _lock_path_for(Path(path))
-        lp.parent.mkdir(parents=True, exist_ok=True)
-        fh = open(lp, "a+b")
-        try:
-            deadline = time.monotonic() + timeout
-            while True:
-                try:
-                    _os_lock(fh)
-                    break
-                except OSError:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"No se pudo bloquear {lp} (otro proceso lo usa)")
-                    time.sleep(0.05)
-            _LOCK_DEPTH[key] = 1
-            try:
-                yield
-            finally:
-                _LOCK_DEPTH[key] = 0
-                try:
-                    _os_lock(fh, unlock=True)
-                except OSError:
-                    pass
-        finally:
-            fh.close()
-
-
-def restrict_to_owner(path: Path | str) -> bool:
-    """Deja el archivo legible/escribible solo por el usuario actual (best-effort).
-
-    POSIX: ``chmod 0600``. Windows: ``icacls /inheritance:r`` + permiso solo para el
-    usuario (los secretos de la config, como contraseñas de PostGIS o el token de
-    Obsidian, no deben heredar los permisos amplios de la carpeta). Devuelve True si
-    se aplicó; nunca lanza.
-    """
-    path = Path(path)
-    try:
-        if os.name != "nt":
-            os.chmod(path, 0o600)
-            return True
-        import getpass
-        import subprocess
-
-        user = os.environ.get("USERNAME") or getpass.getuser()
-        domain = os.environ.get("USERDOMAIN", "")
-        who = f"{domain}\\{user}" if domain else user
-        proc = subprocess.run(
-            ["icacls", str(path), "/inheritance:r", "/grant:r", f"{who}:(F)"],
-            capture_output=True, text=True, timeout=15,
-        )
-        return proc.returncode == 0
-    except Exception:  # noqa: BLE001 - endurecer permisos nunca debe impedir guardar
-        return False
-
-
-def atomic_write_text(
-    path: Path | str,
-    text: str,
-    encoding: str = "utf-8",
-    newline: str | None = None,
-    private: bool = False,
-) -> None:
-    """Escribe a `<path>.<pid>.tmp` y reemplaza con os.replace (todo o nada).
-
-    ``private=True`` restringe el archivo al usuario actual ANTES del reemplazo
-    (los permisos viajan con el archivo; el destino nunca queda legible por otros).
-    """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    try:
-        with open(tmp, "w", encoding=encoding, newline=newline) as fh:
-            fh.write(text)
-            fh.flush()
-            try:
-                os.fsync(fh.fileno())
-            except OSError:
-                pass
-        if private:
-            restrict_to_owner(tmp)
-        last: Exception | None = None
-        for _ in range(20):  # en Windows el destino puede estar abierto un instante
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError as exc:
-                last = exc
-                time.sleep(0.05)
-        raise last  # type: ignore[misc]
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
-
-
-def quarantine_corrupt(path: Path) -> Path:
-    """Renombra `path` a `<path>.corrupt-<ts>` y devuelve la nueva ruta."""
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    dest = path.with_name(f"{path.name}.corrupt-{stamp}")
-    n = 1
-    while dest.exists():
-        dest = path.with_name(f"{path.name}.corrupt-{stamp}-{n}")
-        n += 1
-    os.replace(path, dest)
-    return dest
-
-
-def write_json(path: Path | str, data: Any, indent: int | None = 2, default: Any = None) -> None:
-    """Guarda `data` como JSON con escritura atomica (UTF-8 sin escapar). `default` convierte lo que no es JSON."""
-    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=indent, default=default))
-
-
-def read_json_dict(path: Path | str) -> dict[str, Any]:
-    """Objeto JSON de un archivo de estado; {} si no existe, no se puede leer o no es un objeto. Para estado que
-    se reconstruye solo (jobs, cache, sesiones): un archivo de configuracion usa read_json_or_quarantine."""
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 def read_json_or_quarantine(path: Path) -> Any:

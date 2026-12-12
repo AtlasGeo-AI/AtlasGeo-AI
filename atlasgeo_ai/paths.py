@@ -32,7 +32,11 @@ import os
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.fsutil import atomic_write_text  # solo libreria estandar: sin ciclos
+
 PROFILE_DIR_NAME = ".atlasgeo"
+# Programas con caja de herramientas AtlasGeo-AI (cada uno con su carpeta de tools en el perfil).
+TOOLBOX_PROGRAMS = ("arcgispro", "metashape", "qgis", "rustgis")
 ENV_ATLASGEO_HOME = "ATLASGEO_HOME"          # override de la raiz del perfil (tests, instalaciones portables, CI)
 ENV_FILE_NAME = ".env"
 CONFIG_FILE_NAME = "atlasgeo_config.json"
@@ -79,6 +83,24 @@ def repo_root() -> Path:
 def env_file() -> Path:
     """`.env` del perfil (rutas de programas y variables del usuario)."""
     return user_home() / ENV_FILE_NAME
+
+
+def env_files() -> list[Path]:
+    """`.env` que lee AtlasGeo, de menor a mayor prioridad: el del repo (desarrollo) y el del perfil del usuario.
+    El de la carpeta desde donde se lanza NO se lee: un `.env` ajeno podria cambiar ejecutables o credenciales."""
+    return [repo_root() / ".env", env_file()]
+
+
+def load_env() -> None:
+    """Carga los `.env` de `env_files()` con una sola regla para todo AtlasGeo (gateway, servidores MCP, CLI, WebUI):
+    el del perfil manda sobre el del repo. Sin python-dotenv no hace nada (valen las variables del proceso)."""
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    repo, profile = env_files()
+    load_dotenv(repo)
+    load_dotenv(profile, override=True)
 
 
 def atlasgeo_config_path() -> Path:
@@ -321,6 +343,91 @@ def human_size(size: float) -> str:
     return f"{size:.1f} GB"
 
 
+# --------------------------------------------------------------------------------------- archivos de cada zona
+# Toda ruta de un archivo del perfil sale de aqui (test_rutas_centralizadas lo impone).
+
+
+def lineage_path() -> Path:
+    """Registro de linaje (Regla 3.1): una linea JSON por ejecucion."""
+    return logs_dir() / "lineage.jsonl"
+
+
+def activity_events_path() -> Path:
+    """Eventos de las corridas (workflows, jobs, llamadas) que lee el Registro de la WebUI."""
+    return logs_dir() / "workflow_events.jsonl"
+
+
+def system_log_path() -> Path:
+    return logs_dir() / "system.log"
+
+
+def gateway_log_path() -> Path:
+    return logs_dir() / "gateway.log"
+
+
+def colab_login_log_path() -> Path:
+    return logs_dir() / "colab_login.log"
+
+
+def gee_catalog_index_path() -> Path:
+    return cache_dir() / "index.json"
+
+
+def gee_catalog_cards_path() -> Path:
+    return cache_dir() / "cards.json"
+
+
+def stac_collections_cache_path() -> Path:
+    return cache_dir() / "stac_collections.json"
+
+
+def stac_assets_cache_path() -> Path:
+    return cache_dir() / "stac_assets.json"
+
+
+def workflow_jobs_index_path() -> Path:
+    """Indice de las corridas de workflows (job -> carpeta)."""
+    return workflows_dir() / "jobs.json"
+
+
+def workflows_registry_path() -> Path:
+    return workflows_dir() / "registro.json"
+
+
+def legacy_recipes_dir() -> Path:
+    """Carpeta de recetas de versiones anteriores (antes de la carpeta de workflows que elige el usuario)."""
+    return workflows_dir() / "recipes"
+
+
+def workflow_editor_live_path() -> Path:
+    return workflows_dir() / "editor_live.json"
+
+
+def workflow_editor_open_path() -> Path:
+    return workflows_dir() / "editor_open.json"
+
+
+def workflow_catalog_cache_path() -> Path:
+    return workflows_dir() / "catalog_cache.json"
+
+
+def workflow_algorithms_cache_path() -> Path:
+    return workflows_dir() / "algorithms_cache.json"
+
+
+def biblioteca_registry_path() -> Path:
+    return biblioteca_dir() / "registro.json"
+
+
+def workspaces_registry_path() -> Path:
+    return workspace_dir() / "workspaces.json"
+
+
+def legacy_brain_scripts_dir() -> Path:
+    """Copias de codigo del cerebro viejo (las quita `brain reindex`; ahi vive tambien `scripts_usage_path`)."""
+    return brain_learning_dir() / "scripts"
+
+
 def free_path(path: Path) -> Path:
     """`path` o, si ya existe, `<nombre>_2<ext>`, `<nombre>_3<ext>`...: los productos nunca sobrescriben (regla 3.2)."""
     path = Path(path)
@@ -342,7 +449,7 @@ def layout() -> dict[str, Any]:
         "root": user_home().as_posix(),
         "logs": logs_dir().as_posix(),
         "bridges": {p: bridge_dir(p).as_posix() for p in BRIDGE_PROGRAMS},
-        "tools": {p: tools_dir(p).as_posix() for p in ("arcgispro", "metashape", "qgis", "rustgis")},
+        "tools": {p: tools_dir(p).as_posix() for p in TOOLBOX_PROGRAMS},
         "qgis": {"token": qgis_token_path().as_posix(), "port_file": qgis_port_path().as_posix()},
     }
 
@@ -356,13 +463,7 @@ def publish_layout() -> Path:
             return target
     except OSError:
         pass
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, target)      # en Windows falla si un puente tiene paths.json abierto en ese instante
-    finally:
-        tmp.unlink(missing_ok=True)
+    atomic_write_text(target, text)      # reintenta si un puente tiene paths.json abierto en ese instante
     return target
 
 

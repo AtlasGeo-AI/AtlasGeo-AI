@@ -12,7 +12,6 @@ y ``QGIS_PYTHON`` (ruta a ``python-qgis.bat`` si no esta en una instalacion esta
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import os
@@ -21,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
+from atlasgeo_ai.core.procs import kill_async
 from src.setting.config import QGIS_TOOLS_PATH
 
 logger = logging.getLogger(__name__)
@@ -65,23 +65,9 @@ def python_qgis() -> str | None:
     return None
 
 
-KILL_TIMEOUT_S = 10
-WAIT_AFTER_KILL_S = 5
-
-
 async def _kill(proc: asyncio.subprocess.Process) -> None:
-    """Corta el proceso y sus hijos (el .bat lanza python, que a su vez puede lanzar GDAL/GRASS) y espera su fin.
-    Segura durante una cancelacion: nunca tapa la excepcion original."""
-    if proc.returncode is None and os.name == "nt" and proc.pid:
-        try:
-            await asyncio.to_thread(subprocess.run, ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                                    capture_output=True, check=False, timeout=KILL_TIMEOUT_S)
-        except Exception:  # noqa: BLE001 - se intenta proc.kill() despues
-            pass
-    with contextlib.suppress(ProcessLookupError, OSError):
-        proc.kill()
-    with contextlib.suppress(BaseException):
-        await asyncio.wait_for(proc.wait(), timeout=WAIT_AFTER_KILL_S)
+    """Corta el proceso y sus hijos (el .bat lanza python, que a su vez puede lanzar GDAL/GRASS) y espera su fin."""
+    await kill_async(proc)
 
 
 def _parse(stdout: str) -> dict[str, Any]:

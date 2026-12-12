@@ -21,20 +21,7 @@ from typing import Any
 
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import workspace
-
-# Permitido antes de elegir workspace: elegir/crear/ver workspaces, comprobar el estado y CONSULTAR
-# (solo lectura) el cerebro y lo existente. Un workspace solo hace falta cuando se va a usar o guardar archivos.
-ALLOWED_TOOLS = frozenset({
-    "workspace_list", "workspace_select", "workspace_create", "workspace_catalog", "workspace_refresh",
-    "biblioteca_list", "biblioteca_find", "resolve_resource", "workflow_list", "workflow_info", "workflow_validate",
-    "workflow_save", "workflow_job",
-    "gateway_health", "atlasgeo_get_paths",
-    "search_memory", "read_memory", "buscar_en_cerebro", "leer_nota_cerebro", "listar_notas_cerebro",
-    "atlas_servers", "atlas_describe",
-    "learning_stats", "find_tool_for_task", "list_generated_scripts", "list_skills", "read_skill",
-    "list_components", "atlasgeo_tool_template", "atlasgeo_tool_template_arcgis",
-    "atlasgeo_tool_template_metashape", "atlasgeo_tool_template_rustgis",
-})
+from atlasgeo_ai.gateway.tool_policy import NO_WORKSPACE_TOOLS as ALLOWED_TOOLS
 
 
 def _enabled() -> bool:

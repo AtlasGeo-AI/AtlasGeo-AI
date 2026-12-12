@@ -447,8 +447,31 @@ def table(rows: list[tuple[str, str, str]], title: str = "") -> None:
         print(f"   {col(icon.get(status, '·'))}  {label_:<24} {col(value)}")
 
 
+def data_table(title: str, columns: list[str], rows: list[list[str]]) -> None:
+    """Tabla de datos para la terminal: con Rich si esta instalado, si no en texto plano."""
+    try:
+        from rich.console import Console
+        from rich.table import Table
+        from rich.text import Text
+    except ImportError:
+        print(title)
+        print("  " + " | ".join(columns))
+        for row in rows:
+            print("  " + " | ".join(str(cell) for cell in row))
+        print()
+        return
+    out = Table(title=Text(title), title_justify="left")
+    for col in columns:
+        out.add_column(col)
+    for row in rows:
+        # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup (un "[/x]" suelto lanza MarkupError).
+        out.add_row(*(Text(str(cell)) for cell in row))
+    Console().print(out)
+    print()
+
+
 __all__ = [
-    "ask", "ask_secret", "confirm", "checklist", "table",
+    "ask", "ask_secret", "confirm", "checklist", "table", "data_table",
     "enable_ansi", "c", "g", "y", "r", "bold", "dim",
     "ok", "err", "warn", "info",
     "Spinner", "step", "step_run", "phase", "sub", "blank",

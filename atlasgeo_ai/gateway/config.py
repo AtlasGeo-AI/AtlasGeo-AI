@@ -17,22 +17,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from atlasgeo_ai.paths import (
-    env_file,
+    load_env,
     logs_dir,
     obsidian_vault_dir,
     repo_root,
 )
+from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 
-
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(repo_root() / ".env")
-    # Instalado con `uv tool install`/.whl, repo_root() es site-packages: el .env del usuario vive en su perfil
-    # y manda sobre el del repo (misma precedencia que tools.config_store).
-    load_dotenv(env_file(), override=True)
-except ImportError:  # pragma: no cover
-    pass
+load_env()
 
 BASE_DIR = repo_root()
 _log = logging.getLogger("atlasgeo.gateway.config")
@@ -101,7 +93,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
     if os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"):
         return ".env", {}
     try:
-        from atlasgeo_ai.gateway.postgis import is_supabase_host   # diferido: asyncpg solo si hay conexiones
+        from atlasgeo_ai.gateway.postgis import is_supabase_host  # diferido: asyncpg solo si hay conexiones
         from atlasgeo_ai.tools.config_store import AtlasConfig, resolve_postgis_password
 
         cfg = AtlasConfig()
@@ -116,7 +108,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
     name = next((w for w in wanted if w in conns), (local or names)[0])
     entry = conns[name]
     env = {
-        "POSTGRES_HOST": str(entry.get("host") or "localhost"), "POSTGRES_PORT": str(entry.get("port") or 5432),
+        "POSTGRES_HOST": str(entry.get("host") or PG_DEFAULT_HOST), "POSTGRES_PORT": str(entry.get("port") or PG_DEFAULT_PORT),
         "POSTGRES_USER": str(entry.get("user") or "postgres"), "POSTGRES_DB": str(entry.get("dbname") or ""),
         "POSTGRES_PASSWORD": resolve_postgis_password(entry),
     }

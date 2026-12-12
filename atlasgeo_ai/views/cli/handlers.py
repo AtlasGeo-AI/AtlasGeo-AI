@@ -209,12 +209,12 @@ def _cmd_brains(args) -> None:
 
 
 def _cmd_setup(args) -> None:
+    from atlasgeo_ai.paths import ensure_user_environment
     from atlasgeo_ai.tools.clients import (
         CLIENTS,
         build_client_payload,
         remove_client_config,
     )
-    from atlasgeo_ai.paths import ensure_user_environment
 
     ux.enable_ansi()
 
@@ -876,20 +876,9 @@ def _install_procs_pids() -> list[int]:
 
 
 def _kill_tree(pid: int) -> bool:
-    import os
-    import subprocess
+    from atlasgeo_ai.core.procs import kill_tree
 
-    try:
-        if os.name == "nt":
-            r = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                               timeout=30, check=False)
-            return r.returncode == 0
-        import signal as _signal
-
-        os.kill(pid, _signal.SIGTERM)
-        return True
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return kill_tree(pid)
 
 
 def _cmd_gateway_stop(args) -> None:
@@ -1020,20 +1009,11 @@ def _wait_daemon_down(port: int, timeout: float = 20.0) -> bool:
     return False
 
 
-def _request_reload(timeout: float = 180.0) -> dict | None:
+def _request_reload() -> dict | None:
     """Pide al daemon compartido la recarga en caliente. None si no hay daemon (o no respondio)."""
-    import asyncio
+    from atlasgeo_ai.gateway import daemon_client
 
-    from atlasgeo_ai.gateway import daemon as gw_daemon
-
-    async def _go():
-        return await gw_daemon.send_control_command(
-            gw_daemon.daemon_port(), {"cmd": "reload"}, timeout=timeout)
-
-    try:
-        return asyncio.run(_go())
-    except Exception:  # noqa: BLE001 - sin daemon / puerto cerrado
-        return None
+    return daemon_client.request_reload()
 
 
 def _print_reload(resp: dict | None, *, announce_missing: bool = True) -> bool:

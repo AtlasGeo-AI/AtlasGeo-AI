@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import time
 from pathlib import Path
@@ -42,6 +43,38 @@ async def daemon_command(command: dict[str, Any], timeout: float = DAEMON_TIMEOU
     if isinstance(resp, dict):
         resp.pop("auth", None)
     return resp
+
+
+MAX_UPLOAD_MB = int(os.environ.get("ATLASGEO_WEBUI_MAX_UPLOAD_MB", "2048") or "2048")   # tope de toda subida
+UPLOAD_CHUNK_BYTES = 1024 * 1024
+
+
+class UploadTooLarge(Exception):
+    """La subida supera el tope (lo copiado ya se borro)."""
+
+
+def max_upload_bytes() -> int:
+    return MAX_UPLOAD_MB * 1024 * 1024
+
+
+def copy_upload(src: Any, dest: Path, budget: int | None = None, *, exclusive: bool = False) -> int:
+    """Copia por bloques un archivo subido (su `.file`) a `dest`; devuelve los bytes escritos. Si pasa de `budget`
+    (por defecto el tope de la WebUI) o algo falla, borra lo copiado y lanza (UploadTooLarge o el error original).
+    `exclusive`: no pisa un archivo que ya existe."""
+    limit = max_upload_bytes() if budget is None else budget
+    written = 0
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with dest.open("xb" if exclusive else "wb") as out:
+            while chunk := src.read(UPLOAD_CHUNK_BYTES):
+                written += len(chunk)
+                if written > limit:
+                    raise UploadTooLarge()
+                out.write(chunk)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return written
 
 
 def workspace_roots(*, only_active: bool = True) -> dict[str, Path]:

@@ -16,12 +16,11 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
-from datetime import datetime
-
 from atlasgeo_ai.core.activity_store import read_events, read_tool_usage
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.paths import gateway_log_path
 
 _LINE_RE = re.compile(
     r"^(?P<ts>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) - \S+ - \S+ - \[gateway\] (?P<rest>.*)$"
@@ -326,7 +325,7 @@ def _from_log(tail_lines: int = 1000) -> dict[str, Any]:
     ``calls`` agregado sobre TODA la ventana leída (no solo los últimos
     ``_MAX_ACTIVITY`` del feed): total, éxitos, errores y latencia media —
     la base de datos del dashboard de salud (Fase 7)."""
-    path = logs_dir() / "gateway.log"
+    path = gateway_log_path()
     backends: dict[str, dict[str, Any]] = {}
     activity: list[dict[str, Any]] = []
     call_stats: dict[str, dict[str, float]] = {}

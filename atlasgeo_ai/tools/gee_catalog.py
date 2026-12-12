@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
-from atlasgeo_ai.paths import gee_catalog_dir
+from atlasgeo_ai.paths import gee_catalog_cards_path, gee_catalog_dir, gee_catalog_index_path
 from atlasgeo_ai.tools.config_store import atomic_write_text
 
 STAC_BASE = "https://storage.googleapis.com/earthengine-stac/catalog"
@@ -100,11 +100,11 @@ def cache_dir() -> Path:
 
 
 def _index_path() -> Path:
-    return cache_dir() / "index.json"
+    return gee_catalog_index_path()
 
 
 def _cards_path() -> Path:
-    return cache_dir() / "cards.json"
+    return gee_catalog_cards_path()
 
 
 def _fetch_json(url: str) -> dict[str, Any]:

@@ -17,6 +17,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
+from atlasgeo_ai.core.procs import kill_tree
 from atlasgeo_ai.paths import metashape_runtime_dir, publish_layout
 from atlasgeo_ai.tools.process_control import forget_pid, register_pid
 
@@ -109,14 +110,6 @@ def start(payload: dict[str, Any], job_dir: Path) -> subprocess.Popen | str:
         log_f.close()   # el hijo ya heredo el descriptor
 
 
-KILL_TIMEOUT_S = 15
-
-
 def kill(pid: int) -> None:
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False,
-                           creationflags=subprocess.CREATE_NO_WINDOW, timeout=KILL_TIMEOUT_S)
-        else:
-            os.kill(pid, 15)
+    kill_tree(pid)
     OWN_PIDS.discard(pid)

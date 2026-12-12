@@ -15,6 +15,8 @@ import argparse
 
 from atlasgeo_ai import __version__
 from atlasgeo_ai.tools.clients import CLIENT_NAMES
+from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
 
 _CLIENTS = list(CLIENT_NAMES)
 
@@ -297,8 +299,8 @@ def build_parser() -> argparse.ArgumentParser:
     pg_sub = pg.add_subparsers(dest="action", required=True)
     pg_add = pg_sub.add_parser("add", help="Almacena credenciales de una conexión PostGIS")
     pg_add.add_argument("--alias", required=True, help="Nombre corto (lo verá el LLM)")
-    pg_add.add_argument("--host", default="localhost", help="Host del servidor PostgreSQL")
-    pg_add.add_argument("--port", type=_port, default=5432, help="Puerto (default 5432)")
+    pg_add.add_argument("--host", default=PG_DEFAULT_HOST, help="Host del servidor PostgreSQL")
+    pg_add.add_argument("--port", type=_port, default=PG_DEFAULT_PORT, help=f"Puerto (default {PG_DEFAULT_PORT})")
     pg_add.add_argument("--user", default="postgres", help="Usuario (default postgres)")
     pg_add.add_argument("--password", default="", help="Contraseña")
     pg_add.add_argument("--dbname", default="postgis_db", help="Base de datos a la que conectar")
@@ -592,7 +594,7 @@ def build_parser() -> argparse.ArgumentParser:
     br_imp.add_argument("origen", help="Ruta del .zip a importar")
 
     ui = sub.add_parser("ui", help="Abre el panel FastAPI de administración (dashboard + consola en vivo)")
-    ui.add_argument("--port", type=_port, default=8787)
+    ui.add_argument("--port", type=_port, default=WEBUI_DEFAULT_PORT)
 
     mem = sub.add_parser("memory", help="Busca y guarda notas en el cerebro de AtlasGeo AI")
     mem_sub = mem.add_subparsers(dest="action", required=True)

@@ -126,9 +126,9 @@ def prepare(path: str | Path, server: str | None = None) -> dict[str, Any]:
 async def request_import(name: str, code: str, server: str, test_parameters: dict[str, Any],
                          overwrite: bool) -> dict[str, Any] | None:
     """Pide al daemon del gateway que pruebe y guarde la tool; None si el gateway no esta en marcha."""
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client
 
-    return await daemon.send_control_command(daemon.daemon_port(), {"cmd": "tool_import", "args": {
+    return await daemon_client.send_control_command(daemon_client.daemon_port(), {"cmd": "tool_import", "args": {
         "code": code, "name": name, "server": server, "test_parameters": test_parameters, "overwrite": overwrite}},
         timeout=IMPORT_TIMEOUT_S)
 

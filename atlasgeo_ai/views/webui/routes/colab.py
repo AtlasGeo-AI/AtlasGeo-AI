@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, notebook, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.gateway import gis_open
-from atlasgeo_ai.views.webui.routes.common import workspace_roots
+from atlasgeo_ai.views.webui.routes.common import copy_upload, workspace_roots
 
 log = logging.getLogger(__name__)
 SHUTDOWN_REASON = "WebUI cerrada"
@@ -199,10 +199,9 @@ async def api_colab_files(path: str = "") -> JSONResponse:
 async def _spool(file: UploadFile, default_name: str) -> Path:
     """Copia lo que sube el navegador a una carpeta temporal propia (la borra `_using_spooled`)."""
     tmp = Path(tempfile.mkdtemp(prefix=SPOOL_PREFIX)) / Path(file.filename or default_name).name
-    try:
-        with tmp.open("wb") as fh:
-            await asyncio.to_thread(shutil.copyfileobj, file.file, fh)
-    except BaseException:     # subida cortada o disco lleno: la carpeta no llega a `_using_spooled`
+    try:                       # mismo tope que el resto de subidas de la WebUI
+        await asyncio.to_thread(copy_upload, file.file, tmp)
+    except BaseException:     # subida cortada, demasiado grande o disco lleno: la carpeta no llega a `_using_spooled`
         shutil.rmtree(tmp.parent, ignore_errors=True)
         raise
     return tmp

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import ensure_user_environment, env_file
-from atlasgeo_ai.tools.config_store import REPO_ROOT
+from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, REPO_ROOT
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
@@ -892,8 +892,8 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
 
     print(f"  PostgreSQL detectado: {det['psql']} ({det['origen']})")
     try:
-        host = input("  Host [localhost]: ").strip() or "localhost"
-        port = input("  Puerto [5432]: ").strip() or "5432"
+        host = input(f"  Host [{PG_DEFAULT_HOST}]: ").strip() or PG_DEFAULT_HOST
+        port = input(f"  Puerto [{PG_DEFAULT_PORT}]: ").strip() or str(PG_DEFAULT_PORT)
         user = input("  Usuario [postgres]: ").strip() or "postgres"
         dbname = input("  Base de datos [postgres]: ").strip() or "postgres"
         password = getpass.getpass("  Contraseña (no se muestra): ").strip()

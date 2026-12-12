@@ -29,6 +29,7 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Reference
+from atlasgeo_ai.core.fsutil import atomic_write_text, file_lock
 from atlasgeo_ai.executor.sandbox import parse_contract_header
 
 _ORIGIN_PRIORITY = {"runtime": 0, "base": 1}
@@ -346,10 +347,7 @@ def _usage_key(scripts: dict[str, Any], script_id: str, server: str) -> str:
 def _update(script_id: str, server: str, mutate) -> None:
     path = usage_path()
     with _lock:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        from atlasgeo_ai.brain.store import _file_lock  # lock entre procesos (gateway, WebUI, CLI)
-
-        with _file_lock(path.with_name(path.name + ".lock")):
+        with file_lock(path):                           # lock entre procesos (gateway, WebUI, CLI)
             data = _load(path, quarantine=True)
             scripts = data.setdefault("scripts", {})
             key = _usage_key(scripts, script_id, server)
@@ -358,9 +356,7 @@ def _update(script_id: str, server: str, mutate) -> None:
                       "failures": 0, "last_run": None, "versions": 0},
             )
             mutate(rec)
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            os.replace(tmp, path)
+            atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def record_created(script_id: str, server: str, *, replaced: bool = False) -> None:

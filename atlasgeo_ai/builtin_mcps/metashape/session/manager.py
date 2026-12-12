@@ -19,11 +19,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.envi.session.procs import kill_tree, running
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless
+from atlasgeo_ai.core.procs import kill_popen as kill_tree
+from atlasgeo_ai.core.procs import running
 from atlasgeo_ai.paths import publish_layout
 from atlasgeo_ai.tools.process_control import register_pid
 

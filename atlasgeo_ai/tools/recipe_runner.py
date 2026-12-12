@@ -31,7 +31,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from atlasgeo_ai.paths import workflows_dir, workspace_meta_dir
+from atlasgeo_ai.paths import workflow_jobs_index_path, workspace_meta_dir
 from atlasgeo_ai.tools import recipe_data, recipes, script_step, timer_step
 from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, read_json_or_quarantine, write_json
 
@@ -69,7 +69,7 @@ FINISHED_JOB_MAX_AGE_S = 24 * 3600   # carpeta de un job terminado (progreso, re
 
 
 def index_path() -> Path:
-    return workflows_dir() / "jobs.json"
+    return workflow_jobs_index_path()
 
 
 def load_index() -> dict[str, dict[str, Any]]:
@@ -627,8 +627,8 @@ async def _run_control(job: _Job, recipe: dict[str, Any], step: dict[str, Any], 
             raise _StepFailed(n, sid, str(exc)) from exc
         job.keep_result(sid, result)
     elif kind == "workspace":
-        from atlasgeo_ai.gateway.pathguard import workspace_roots
         from atlasgeo_ai.gateway import workspace as workspace_api
+        from atlasgeo_ai.gateway.pathguard import workspace_roots
 
         try:
             resolved_artifact = recipes.resolve(step["artifact"], context)

@@ -40,7 +40,7 @@ from atlasgeo_ai import __version__
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.paths import free_path
 from atlasgeo_ai.tools import console, projects
-from atlasgeo_ai.views.webui import registry
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, registry
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlasgeo_ai.views.webui.helpers import icons_svg
 
@@ -73,15 +73,23 @@ from atlasgeo_ai.views.webui.routes import colab as _r_colab  # noqa: E402
 from atlasgeo_ai.views.webui.routes import connections as _r_conn  # noqa: E402
 from atlasgeo_ai.views.webui.routes import documents as _r_docs  # noqa: E402
 from atlasgeo_ai.views.webui.routes import gee as _r_gee  # noqa: E402
-from atlasgeo_ai.views.webui.routes import supabase as _r_supabase  # noqa: E402
-from atlasgeo_ai.views.webui.routes import tools as _r_tools  # noqa: E402
-from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe  # noqa: E402
 from atlasgeo_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
 from atlasgeo_ai.views.webui.routes import logs as _r_logs  # noqa: E402
 from atlasgeo_ai.views.webui.routes import map_layers as _r_map  # noqa: E402
 from atlasgeo_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
 from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
-from atlasgeo_ai.views.webui.routes.common import _abs, runner, take_secret, within_workspace  # noqa: E402
+from atlasgeo_ai.views.webui.routes import supabase as _r_supabase  # noqa: E402
+from atlasgeo_ai.views.webui.routes import tools as _r_tools  # noqa: E402
+from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe  # noqa: E402
+from atlasgeo_ai.views.webui.routes.common import (  # noqa: E402
+    UploadTooLarge,
+    _abs,
+    copy_upload,
+    max_upload_bytes,
+    runner,
+    take_secret,
+    within_workspace,
+)
 
 for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
            _r_wfe, _r_map, _r_colab):
@@ -338,33 +346,6 @@ def _shell(cmd: list[str]) -> None:
 # patrón que /api/parse-conn), no un Job. Solo lectura, nunca escribe nada.
 # ---------------------------------------------------------------------------
 
-MAX_UPLOAD_MB = int(os.environ.get("ATLASGEO_WEBUI_MAX_UPLOAD_MB", "2048") or "2048")
-
-
-class _UploadTooLarge(Exception):
-    pass
-
-
-def _copy_upload(src, dest: Path, budget: int) -> int:
-    """Copia por bloques; devuelve los bytes escritos o lanza _UploadTooLarge (borrando el parcial)."""
-    written = 0
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with dest.open("xb") as out:
-            while True:
-                chunk = src.read(1024 * 1024)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > budget:
-                    raise _UploadTooLarge()
-                out.write(chunk)
-    except BaseException:
-        dest.unlink(missing_ok=True)
-        raise
-    return written
-
-
 @app.post("/api/upload")
 async def api_upload(
     files: list[UploadFile] = File(...),
@@ -393,7 +374,7 @@ async def api_upload(
     if not isinstance(rel_list, list):
         rel_list = []
 
-    budget = MAX_UPLOAD_MB * 1024 * 1024
+    budget = max_upload_bytes()
     saved = 0
     names: list[str] = []
     saved_paths: list[Path] = []
@@ -409,9 +390,9 @@ async def api_upload(
             continue
         try:
             dest = free_path(dest)
-            budget -= await asyncio.to_thread(_copy_upload, f.file, dest, budget)
-        except _UploadTooLarge:
-            return JSONResponse({"error": f"la subida supera el tope de {MAX_UPLOAD_MB} MB "
+            budget -= await asyncio.to_thread(copy_upload, f.file, dest, budget, exclusive=True)
+        except UploadTooLarge:
+            return JSONResponse({"error": f"la subida supera el tope de {max_upload_bytes() // 2**20} MB "
                                           "(ATLASGEO_WEBUI_MAX_UPLOAD_MB)", "saved": saved}, status_code=413)
         except OSError as exc:
             return JSONResponse({"error": f"no se pudo guardar {rel}: {exc}", "saved": saved}, status_code=500)
@@ -520,7 +501,7 @@ def pick_port(host: str, preferred: int, tries: int = 20) -> int:
     raise OSError(f"no hay puertos libres entre {preferred} y {preferred + tries - 1}")
 
 
-def run_server(port: int = 8787, host: str = HOST, open_browser: bool = True) -> None:
+def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST, open_browser: bool = True) -> None:
     import uvicorn
 
     threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()

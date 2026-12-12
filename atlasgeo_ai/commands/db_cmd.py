@@ -23,33 +23,7 @@ from atlasgeo_ai.tools.resources import (
     remove_postgis_conn,
     remove_spatial_db,
 )
-
-try:  # rich es opcional (fallback a texto plano)
-    from rich.console import Console
-    from rich.table import Table
-    from rich.text import Text
-
-    _HAS_RICH = True
-except Exception:  # noqa: BLE001
-    _HAS_RICH = False
-
-def _table(title: str, columns: list[str], rows: list[list[str]]) -> None:
-    if _HAS_RICH:
-        table = Table(title=Text(title), title_justify="left")
-        for col in columns:
-            table.add_column(col)
-        for row in rows:
-            # Text(...) evita que Rich interprete "[...]" de rutas/alias como markup
-            # (un "[/x]" suelto lanza MarkupError y tumbaba el comando).
-            table.add_row(*(Text(str(cell)) for cell in row))
-        Console().print(table)
-    else:
-        print(title)
-        print("  " + " | ".join(columns))
-        for row in rows:
-            print("  " + " | ".join(row))
-    print()
-
+from atlasgeo_ai.views.cli.ux import data_table as _table
 
 # ---------------------------------------------------------------------------
 # SpatiaLite

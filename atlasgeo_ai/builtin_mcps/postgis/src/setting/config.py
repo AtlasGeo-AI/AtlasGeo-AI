@@ -1,22 +1,17 @@
 import os
 
-from atlasgeo_ai.paths import repo_root
+from atlasgeo_ai.paths import load_env
+from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 
-# Cargar el .env de la raiz del repo (AGENTS.md: los MCP resuelven su configuracion con python-dotenv).
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(repo_root() / ".env")
-except ImportError:  # python-dotenv es opcional: las variables de entorno del proceso siguen valiendo
-    pass
+load_env()   # .env del repo y del perfil, misma regla que el resto de AtlasGeo
 
 # Credenciales de conexión a PostGIS (configurables vía .env).
 DB_USER = os.getenv("POSTGRES_USER", "postgres")
 # SIN contraseña por defecto: una credencial inventada ("postgres") enmascara el error real y fomenta dejar
 # instancias con la clave de fabrica. Si falta, get_pool() lanza un error claro (ver require_password).
 DB_PASSWORD = os.getenv("POSTGRES_PASSWORD") or None
-DB_HOST = os.getenv("POSTGRES_HOST", "localhost")
-DB_PORT = os.getenv("POSTGRES_PORT", "5432")
+DB_HOST = os.getenv("POSTGRES_HOST", PG_DEFAULT_HOST)
+DB_PORT = os.getenv("POSTGRES_PORT", str(PG_DEFAULT_PORT))
 DB_NAME = os.getenv("POSTGRES_DB", "postgis_db")
 
 # Tiempos maximos (segundos / ms) del pool: ninguna consulta del LLM puede colgar el servidor.

@@ -18,4 +18,15 @@ Separacion estricta:
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+from importlib.metadata import PackageNotFoundError, version
+
+
+def _package_version() -> str:
+    """Version del paquete instalado (pyproject.toml es la unica fuente); "0+desconocida" sin instalar."""
+    try:
+        return version("atlasgeo-ai")
+    except PackageNotFoundError:
+        return "0+desconocida"
+
+
+__version__ = _package_version()

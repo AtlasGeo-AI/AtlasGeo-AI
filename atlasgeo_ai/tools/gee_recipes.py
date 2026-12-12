@@ -13,13 +13,13 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import zipfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.fsutil import read_json_dict, write_json
 from atlasgeo_ai.paths import workspace_meta_dir
 
 # ------------------------------------------------------------------------------
@@ -318,11 +318,7 @@ def context_path(workspace: str = "") -> Path | None:
 
 
 def _read_json(p: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}           # context.json corrupto (lista, texto...): se ignora
+    return read_json_dict(p)                          # context.json corrupto (lista, texto...): se ignora
 
 
 def load_context(workspace: str = "") -> dict[str, Any]:
@@ -341,17 +337,7 @@ def _write_context(ctx: dict[str, Any], workspace: str) -> dict[str, Any]:
         raise ValueError("elige un workspace registrado: el area y el asset se guardan en cada workspace")
     data = {"aoi": ctx.get("aoi"), "asset": ctx.get("asset") or "",
             "updated": datetime.now().isoformat(timespec="seconds")}
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")                  # atomico: un corte no deja el contexto a medias
-    try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    write_json(p, data, indent=1)                       # atomico: un corte no deja el contexto a medias
     return load_context(workspace)
 
 

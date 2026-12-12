@@ -6,19 +6,13 @@ from pathlib import Path
 
 from atlasgeo_ai.core.logs import log_dir
 from atlasgeo_ai.paths import (
-    repo_root,
+    load_env,
     qgis_port_path,
     qgis_token_path,
     tools_dir,
 )
 
-# Cargar .env del proyecto raíz para rutas centralizadas
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(repo_root() / ".env")
-except ImportError:
-    pass
+load_env()   # .env del repo y del perfil, misma regla que el resto de AtlasGeo
 
 # Logs centralizados en el perfil del usuario (~/.atlasgeo/logs)
 DIR_LOG = log_dir()

@@ -15,20 +15,19 @@ import contextlib
 import json
 import re
 import time
-from uuid import uuid4
 from typing import Any
+from uuid import uuid4
 
 from mcp.shared.exceptions import McpError
 from mcp.types import Tool
 
 from atlasgeo_ai.core.metrics import MetricsCollector
-from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.gateway import settings, tool_results
-from atlasgeo_ai.gateway import workspace_gate, write_guard
+from atlasgeo_ai.gateway import settings, tool_results, workspace_gate, write_guard
+from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
+from atlasgeo_ai.gateway.tool_policy import SESSION_WORKSPACE_TOOLS as _WORKSPACE_TOOLS
 from atlasgeo_ai.tools import native_registry, tool_registry
-
 
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
 NATIVE_DETAILS_TIMEOUT_S = 30.0   # tope para pedir el detalle de un algoritmo nativo (en segundo plano)
@@ -165,14 +164,6 @@ def _caller() -> dict[str, str]:
     return {"client": info.client, "session": info.id}
 
 
-# Tools que dependen del workspace en foco: GEE (area/asset activos y carpeta de salida) y ArcGIS Pro (donde se guarda el
-# .aprx por defecto): cada workspace maneja lo suyo.
-_WORKSPACE_TOOLS = {
-    ("gee", "gee_status"), ("gee", "gee_download_export"), ("gee", "gee_run_code"), ("gee", "gee_export"),
-    ("gee", "gee_preview"), ("colab", "colab_download"), ("colab", "colab_drive_download"),
-    ("colab", "colab_get_layer"), ("colab", "colab_report"),
-    ("arcgispro", "save_arcgis_project"), ("arcgispro", "load_layers_in_arcgis"),
-}
 
 
 def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | None) -> dict[str, Any] | None:

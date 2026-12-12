@@ -14,12 +14,12 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.fsutil import write_json
 from atlasgeo_ai.paths import workspace_meta_dir
 
 PREVIEWS_FILE = "gee_previews.json"
@@ -45,10 +45,7 @@ def _read(p: Path) -> list[dict[str, Any]]:
 
 
 def _write(p: Path, items: list[dict[str, Any]]) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")                  # atomico: el visor nunca lee un archivo a medias
-    tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
+    write_json(p, items, indent=None)                   # atomico: el visor nunca lee un archivo a medias
     kept = {d.get("id") for d in items}
     graphs = p.parent / GRAPHS_DIR
     if graphs.is_dir():                                 # el grafo se va con su vista previa

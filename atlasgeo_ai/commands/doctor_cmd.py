@@ -20,6 +20,8 @@ import socket
 import subprocess
 import sys
 
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
+
 Check = tuple[str, str, str]
 
 
@@ -116,7 +118,7 @@ def check_extras() -> list[Check]:
     return out
 
 
-def check_ports(gateway_port: int | None = None, ui_port: int = 8787) -> list[Check]:
+def check_ports(gateway_port: int | None = None, ui_port: int = WEBUI_DEFAULT_PORT) -> list[Check]:
     out: list[Check] = []
     if gateway_port is None:
         try:

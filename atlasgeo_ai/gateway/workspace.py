@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.fsutil import atomic_write_text
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.pathguard import resolve_root
 from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME, WORKSPACE_META_DIR_NAME, workspace_dir, workspace_meta_dir
@@ -176,9 +177,6 @@ def parse_utm(value: Any) -> dict[str, Any]:
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """Escritura atomica (tmp + replace) reutilizando el helper de config_store."""
-    from atlasgeo_ai.tools.config_store import atomic_write_text
-
     atomic_write_text(path, text)
 
 

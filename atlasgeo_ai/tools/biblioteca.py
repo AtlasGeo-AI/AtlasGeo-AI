@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway.workspace import CATEGORY_ORDER, scan_folder_ex, slugify
-from atlasgeo_ai.paths import biblioteca_dir
+from atlasgeo_ai.paths import biblioteca_dir, biblioteca_registry_path
 from atlasgeo_ai.tools import biblioteca_geo
 from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 from atlasgeo_ai.tools.workflows import workflow_software
@@ -51,7 +51,7 @@ _NAME_RE = re.compile(r"^[\w .\-()áéíóúñÁÉÍÓÚÑ]{1,60}$")
 
 
 def registro_path() -> Path:
-    return biblioteca_dir() / "registro.json"
+    return biblioteca_registry_path()
 
 
 def _catalog_path(slug: str) -> Path:

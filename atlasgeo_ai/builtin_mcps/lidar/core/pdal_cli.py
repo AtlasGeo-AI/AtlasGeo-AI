@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
+from atlasgeo_ai.core.procs import kill_popen
 
 # Valor «sin dato» único de todos los GeoTIFF que escribe el módulo LiDAR.
 NODATA = -9999.0
@@ -127,22 +128,8 @@ def check_cancel() -> None:
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
-    """Mata pdal y sus hijos (taskkill /T en Windows): si no, sigue consumiendo RAM/CPU tras cancelar."""
-    try:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=20)
-        else:
-            proc.kill()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    try:
-        proc.kill()
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=10)
-    except subprocess.SubprocessError:
-        pass
+    """Mata pdal y sus hijos: si no, sigue consumiendo RAM/CPU tras cancelar."""
+    kill_popen(proc)
 
 _EXE_CACHE: dict[tuple[str, str], str] = {}
 

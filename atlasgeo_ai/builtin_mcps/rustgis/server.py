@@ -20,8 +20,6 @@ import logging
 import os
 import shutil
 import socket
-import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -36,6 +34,7 @@ from mcp.types import TextContent, Tool
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops as toolbox_ops
 from atlasgeo_ai.builtin_mcps.server_kit import traced_tools
 from atlasgeo_ai.core.logs import setup_process_logging
+from atlasgeo_ai.core.procs import list_processes
 
 log = logging.getLogger(__name__)
 
@@ -77,17 +76,7 @@ def relay_open(port: int | None = None) -> bool:
 
 def app_running() -> bool:
     """¿Hay una ventana/proceso de RustGIS (no el CLI)? Solo Windows; en otros sistemas devuelve False."""
-    if sys.platform != "win32":
-        return False
-    try:
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=5).stdout
-    except Exception:  # noqa: BLE001
-        return False
-    for line in out.splitlines():
-        name = line.split(",", 1)[0].strip('" ').lower()
-        if "rustgis" in name and "cli" not in name:
-            return True
-    return False
+    return any("rustgis" in name.lower() and "cli" not in name.lower() for name, _ in list_processes())
 
 
 def wanted_mode() -> str:

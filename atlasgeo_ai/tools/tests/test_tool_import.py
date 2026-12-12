@@ -89,7 +89,7 @@ def _args(path, **kw):
 
 def test_comando_tools_import(archivo, monkeypatch, capsys):
     from atlasgeo_ai.commands import tools_cmd
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client as daemon
 
     sent = []
 
@@ -110,7 +110,7 @@ def test_comando_tools_import(archivo, monkeypatch, capsys):
 
 def test_comando_tools_import_sin_gateway_o_cancelado(archivo, monkeypatch, capsys):
     from atlasgeo_ai.commands import tools_cmd
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client as daemon
     from atlasgeo_ai.views.cli import ux
 
     async def no_daemon(*a, **kw):

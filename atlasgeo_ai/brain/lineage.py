@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.core.logs import redact
-from atlasgeo_ai.paths import logs_dir
+from atlasgeo_ai.paths import lineage_path
 from atlasgeo_ai.tools.config_store import file_lock
 
 LINEAGE_FILE = "lineage.jsonl"
@@ -29,7 +29,7 @@ SCRIPT_CHARS = 4000                  # la consulta o script exacto, acotado
 
 
 def path() -> Path:
-    return logs_dir() / LINEAGE_FILE
+    return lineage_path()
 
 
 def record(name: str, status: str, *, server: str = "", summary: str = "", sources: Iterable[str] = (),

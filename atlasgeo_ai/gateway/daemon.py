@@ -40,6 +40,16 @@ from mcp.server.stdio import stdio_server
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import transport as _transport
+from atlasgeo_ai.gateway.daemon_client import (  # noqa: F401 - API publica de daemon (re-export)
+    DEFAULT_PORT,
+    ENV_PORT,
+    _pid_alive,
+    daemon_port,
+    daemon_token,
+    probe_daemon,
+    read_lock_file,
+    send_control_command,
+)
 from atlasgeo_ai.gateway.transport import (
     HANDSHAKE_TIMEOUT_S,
     STREAM_LIMIT,
@@ -71,8 +81,6 @@ __all__ = [
     "ENV_PORT",
 ]
 
-DEFAULT_PORT = 8791
-ENV_PORT = "ATLASGEO_GATEWAY_DAEMON_PORT"
 ENV_IDLE_TIMEOUT = "ATLASGEO_GATEWAY_IDLE_TIMEOUT_S"
 ENV_NO_DAEMON = "ATLASGEO_GATEWAY_NO_DAEMON"
 ENV_ROLE = "ATLASGEO_GATEWAY_ROLE"
@@ -80,16 +88,6 @@ DEFAULT_IDLE_TIMEOUT_S = 1800.0
 DAEMON_SPAWN_TIMEOUT_S = 30.0
 _WATCHDOG_POLL_S = 5.0  # module-level para que los tests lo puedan acelerar
 _HANDSHAKE_TIMEOUT_S = HANDSHAKE_TIMEOUT_S  # idem: 1a línea de cada conexión
-
-
-def daemon_port() -> int:
-    """Puerto del daemon; un valor mal escrito en el env cae al default."""
-    raw = os.getenv(ENV_PORT, "").strip()
-    try:
-        port = int(raw) if raw else DEFAULT_PORT
-    except ValueError:
-        return DEFAULT_PORT
-    return port if 0 < port < 65536 else DEFAULT_PORT
 
 
 def idle_timeout_s() -> float:
@@ -108,34 +106,6 @@ def no_daemon_mode() -> bool:
 # --------------------------------------------------------------- Lock file
 
 
-def _pid_alive(pid: Any) -> bool:
-    """True si el proceso `pid` existe. En Windows NO usa os.kill(pid, 0)
-    (allí termina el proceso): consulta el handle con ctypes."""
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return False
-    if os.name == "nt":
-        import ctypes
-
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return ctypes.GetLastError() == 5  # acceso denegado => existe
-        try:
-            code = ctypes.c_ulong()
-            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-                return code.value == 259  # STILL_ACTIVE
-            return True
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
 
 
 def _restrict_permissions(path: Path) -> None:
@@ -171,20 +141,6 @@ def write_lock_file(pid: int, port: int, token: str = "") -> None:
     _restrict_permissions(path)
 
 
-def read_lock_file(*, validate_pid: bool = True) -> dict[str, Any] | None:
-    """Contenido de daemon.json, o None si no existe, está corrupto o su pid ya
-    no está vivo (lock obsoleto de un daemon que murió sin limpiar)."""
-    try:
-        data = json.loads(gateway_lock_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    if validate_pid and not _pid_alive(data.get("pid")):
-        return None
-    return data
-
-
 def remove_lock_file(owner_pid: int | None = None) -> None:
     """Borra daemon.json. Con `owner_pid` solo si el lock sigue siendo de ese pid."""
     if owner_pid is not None:
@@ -193,27 +149,6 @@ def remove_lock_file(owner_pid: int | None = None) -> None:
             return
     with contextlib.suppress(OSError):
         gateway_lock_path().unlink()
-
-
-def daemon_token() -> str:
-    """Token de la instalación según daemon.json ('' si no hay daemon vivo)."""
-    lock = read_lock_file()
-    token = lock.get("token") if lock else ""
-    return token if isinstance(token, str) else ""
-
-
-async def probe_daemon(port: int, token: str | None = None) -> bool:
-    """Handshake real contra el daemon (lee el token del lock si no se da)."""
-    return await _transport.probe_daemon(port, daemon_token() if token is None else token)
-
-
-async def send_control_command(
-    port: int, command: dict[str, Any], token: str | None = None, timeout: float = 5.0
-) -> dict[str, Any] | None:
-    """Comando de control autenticado (status/stop); None si no hay daemon."""
-    return await _transport.send_control_command(
-        port, command, timeout=timeout, token=daemon_token() if token is None else token
-    )
 
 
 # --------------------------------------------------------------- Daemon

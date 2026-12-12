@@ -992,12 +992,11 @@ def template() -> dict[str, Any]:
         "inputs": {
             "dem": {"type": "path", "description": "DEM de entrada"},
             "aoi": {"type": "path", "description": "Poligono del area de interes"},
-            "epsg": {"type": "integer", "default": 32718, "description": "CRS UTM de salida"},
         },
         "steps": [
             {"id": "reproject", "tool": "run_processing", "server": "qgis",
              "arguments": {"algorithm": "gdal:warpreproject",
-                           "parameter": {"INPUT": "${inputs.dem}", "TARGET_CRS": "EPSG:${inputs.epsg}",
+                           "parameter": {"INPUT": "${inputs.dem}", "TARGET_CRS": "EPSG:${workspace.epsg}",
                                          "OUTPUT": "TEMPORARY_OUTPUT"}}},
             {"id": "clip", "tool": "run_processing", "server": "qgis",
              "arguments": {"algorithm": "gdal:cliprasterbymasklayer",

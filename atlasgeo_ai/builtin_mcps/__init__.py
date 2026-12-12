@@ -7,13 +7,7 @@ Al importar cualquier servidor se carga el `.env` raíz y su log queda enrutado 
 """
 
 from atlasgeo_ai.core.logs import install_server_logs
-from atlasgeo_ai.paths import repo_root
+from atlasgeo_ai.paths import load_env
 
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv(repo_root() / ".env")
-except ImportError:
-    pass
-
+load_env()
 install_server_logs()

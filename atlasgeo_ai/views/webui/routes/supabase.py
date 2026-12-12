@@ -46,15 +46,9 @@ def _subset(value: Any, as_list: bool) -> dict[str, Any] | None:
 
 def _reload_daemon_quiet() -> bool:
     """Recarga en caliente del daemon (si hay uno vivo) para que el backend aparezca/desaparezca sin reiniciar."""
-    from atlasgeo_ai.gateway import daemon
+    from atlasgeo_ai.gateway import daemon_client
 
-    async def _go():
-        return await daemon.send_control_command(daemon.daemon_port(), {"cmd": "reload"}, timeout=120.0)
-
-    try:
-        resp = asyncio.run(_go())
-    except Exception:  # noqa: BLE001
-        return False
+    resp = daemon_client.request_reload()
     return bool(resp and resp.get("ok"))
 
 

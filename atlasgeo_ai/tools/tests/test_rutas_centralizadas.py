@@ -26,6 +26,10 @@ FORBIDDEN = (
     re.compile(r"user_home\(\)\s*/"),
     re.compile(r"""Path\.home\(\)\s*/\s*["']\.atlasgeo"""),
     re.compile(r"""["']ATLASGEO_HOME["']"""),
+    # Un archivo fijo colgado de una zona del perfil (`logs_dir() / "x.log"`): va como funcion en paths.py. Las rutas
+    # con un nombre variable (`workspace_dir() / nombre`) si pueden armarse fuera.
+    re.compile(r"""\b(?:logs|cache|workflows|biblioteca|workspace|brain_learning|gateway|trash|skills)_dir\(\)\s*/\s*"""
+               r"""(?:["'][^"'{}]+["']|[A-Z][A-Z0-9_]+\b)"""),
 )
 SOURCE_SUFFIXES = {".py", ".cs"}
 

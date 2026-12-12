@@ -134,12 +134,6 @@ def _gate_message(est_rows: int | None) -> str:
     )
 
 
-def _pg_ident(name: str) -> str:
-    if not isinstance(name, str) or not name or "\x00" in name:
-        raise ValueError(f"identificador SQL no valido: {name!r}")
-    return '"' + name.replace('"', '""') + '"'
-
-
 async def preflight_postgis(
     conn: str, table: str, schema: str = "public", geom_column: str = "geom",
     where: str = "", tabla_completa: bool = False,
@@ -179,7 +173,7 @@ async def preflight_postgis(
         report["mensaje"] = _gate_message(est_rows)
         return report
 
-    src = f"SELECT {_pg_ident(geom_column)} AS g FROM {_pg_ident(schema)}.{_pg_ident(table)}"
+    src = f"SELECT {spatial.quote_ident(geom_column)} AS g FROM {spatial.quote_ident(schema)}.{spatial.quote_ident(table)}"
     if where:
         src += f" WHERE ({where})"
     report["subconjunto"] = {"filtro": where or "(tabla completa)"}

@@ -662,7 +662,9 @@ def test_upload_no_sobrescribe_ni_sale_del_workspace(tmp_path, monkeypatch):
                files=[("files", ("a.txt", b"x", "text/plain"))])
     assert r.status_code == 400
     # tope de tamano
-    monkeypatch.setattr(server, "MAX_UPLOAD_MB", 0)
+    from atlasgeo_ai.views.webui.routes import common as webui_common
+
+    monkeypatch.setattr(webui_common, "MAX_UPLOAD_MB", 0)
     r = c.post("/api/upload", data={"workspace": "demo", "ingest": "0"},
                files=[("files", ("grande.bin", b"x" * 10, "application/octet-stream"))])
     assert r.status_code == 413 and not (ws / "grande.bin").exists()

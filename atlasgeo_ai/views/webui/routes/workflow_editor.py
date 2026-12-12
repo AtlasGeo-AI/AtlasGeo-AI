@@ -17,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from atlasgeo_ai.paths import workflow_algorithms_cache_path, workflow_catalog_cache_path
 from atlasgeo_ai.tools.config_store import read_json_dict, write_json
 from atlasgeo_ai.tools.recipes import LAYER_SOURCES
 from atlasgeo_ai.views.webui.routes.common import daemon_command
@@ -30,9 +31,8 @@ BAD_LAYER_SOURCE = "source debe ser " + " o ".join(LAYER_SOURCES)        # lanza
 
 
 def _cache_path() -> Path:
-    from atlasgeo_ai.paths import workflows_dir
 
-    return workflows_dir() / "catalog_cache.json"
+    return workflow_catalog_cache_path()
 
 
 async def _daemon_catalog() -> dict[str, Any] | None:
@@ -188,9 +188,8 @@ async def api_describe(payload: dict[str, Any]) -> JSONResponse:
 
 
 def _algorithms_cache() -> Path:
-    from atlasgeo_ai.paths import workflows_dir
 
-    return workflows_dir() / "algorithms_cache.json"
+    return workflow_algorithms_cache_path()
 
 
 def _remember_algorithms(tool: str, items: list[dict[str, Any]]) -> None:
