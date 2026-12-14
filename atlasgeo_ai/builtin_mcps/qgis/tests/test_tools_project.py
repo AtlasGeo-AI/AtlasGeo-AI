@@ -13,7 +13,7 @@ def test_save_project_y_exportes_respetan_la_guarda(monkeypatch, ws, tmp_path):
 
     monkeypatch.setattr(Q.connection, "send", fake_send)
     fuera = str(tmp_path / "fuera" / "p.qgz")
-    assert run(Q.server.save_project(fuera))["status"] == "error"
+    assert "error" in run(Q.server.save_project(fuera))
     assert "error" in run(Q.server.export_map_image(str(tmp_path / "fuera" / "m.png")))
     assert "error" in run(Q.server.export_qgis_layout(str(tmp_path / "fuera" / "l.pdf")))
     assert "error" in run(Q.server.export_layers_to_gpkg(str(tmp_path / "fuera" / "g.gpkg"), [{"layer_id": "a", "name": "n"}]))

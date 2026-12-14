@@ -455,9 +455,9 @@ async def load_postgis_layer(
     for label, value in (("connection", connection), ("schema", schema), ("table", table), ("geom_column", geom_column),
                          ("key_column", key_column)):
         if value and not _PG_NAME.match(value):
-            return {"status": "error", "message": f"{label} no es un nombre valido: {value!r}"}
+            return {"error": f"{label} no es un nombre valido: {value!r}"}
     if ";" in sql or len(sql) > 500:
-        return {"status": "error", "message": "sql debe ser solo una condicion WHERE (sin ';', maximo 500 caracteres)"}
+        return {"error": "sql debe ser solo una condicion WHERE (sin ';', maximo 500 caracteres)"}
     return await qgis_conn.send("load_postgis_layer", {
         "connection": connection, "schema": schema, "table": table, "geom_column": geom_column,
         "name": name or f"{schema}.{table}", "key_column": key_column, "sql": sql,
@@ -516,7 +516,7 @@ async def save_project(path: str = "") -> dict:
     if path:
         path, rejected = outguard.confined_output(path)
         if rejected:
-            return {"status": "error", "message": rejected["error"]}
+            return rejected
     return await qgis_conn.send("save_project", {"path": path})
 
 
