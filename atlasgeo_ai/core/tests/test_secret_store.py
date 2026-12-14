@@ -8,7 +8,7 @@ import os
 import pytest
 
 from atlasgeo_ai.core import secret_store
-from atlasgeo_ai.tools import config_store
+from atlasgeo_ai.core import config_store
 
 windows = pytest.mark.skipif(os.name != "nt", reason="DPAPI solo existe en Windows")
 

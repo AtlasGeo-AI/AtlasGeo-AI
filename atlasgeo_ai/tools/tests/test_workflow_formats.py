@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, workflow_formats as formats, workflows
+from atlasgeo_ai.tools import workflow_formats as formats, workflows
+from atlasgeo_ai.core import config_store
 
 MODEL3 = """<!DOCTYPE model>
 <Option type="Map">

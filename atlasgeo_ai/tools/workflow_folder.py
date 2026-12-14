@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.tools import workflows
-from atlasgeo_ai.tools.config_store import file_lock
+from atlasgeo_ai.core.config_store import file_lock
 
 # Editores que se ofrecen si estan instalados (comando en el PATH).
 KNOWN_EDITORS = {"code": "VS Code", "antigravity": "Antigravity", "cursor": "Cursor", "windsurf": "Windsurf",

@@ -137,7 +137,7 @@ def test_supervised_training_from_classified_cloud(tmp_path):
 
 
 def test_staging_commit_never_overwrites_and_discard_returns_source(tmp_path):
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     src = tmp_path / "ws" / "nube.las"
     src.parent.mkdir()
@@ -165,7 +165,7 @@ def test_web_flow_classify_preview_then_save_download_discard(tmp_path):
 
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     ws = tmp_path / "ws"
@@ -251,7 +251,7 @@ def test_web_zones_job_can_be_stopped(tmp_path):
 
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     ws = tmp_path / "ws"

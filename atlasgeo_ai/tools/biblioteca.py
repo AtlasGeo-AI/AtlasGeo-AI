@@ -19,7 +19,7 @@ from typing import Any
 from atlasgeo_ai.gateway.workspace import CATEGORY_ORDER, scan_folder_ex, slugify
 from atlasgeo_ai.paths import biblioteca_dir, biblioteca_registry_path
 from atlasgeo_ai.tools import biblioteca_geo
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock, read_json_or_quarantine
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 from atlasgeo_ai.tools.workflows import workflow_software
 
 GRUPOS_FOTOS = "grupos_fotos"   # una entrada por carpeta con fotos con GPS (p. ej. un vuelo de dron)

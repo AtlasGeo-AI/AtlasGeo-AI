@@ -10,7 +10,7 @@ import sys
 
 from atlasgeo_ai.commands import gateway_reload
 from atlasgeo_ai.tools import supabase_mcp as sm
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 
 
 def _show(pub: dict) -> None:

@@ -15,7 +15,7 @@ from pathlib import Path
 from atlasgeo_ai.gateway.pathguard import within_workspace
 from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME as PREVIEW_DIRNAME
 from atlasgeo_ai.paths import free_path
-from atlasgeo_ai.tools.config_store import file_lock
+from atlasgeo_ai.core.config_store import file_lock
 
 META_SUFFIX = ".json"
 ZONES_SUFFIX = "_zonas"                 # recortes de MDT/DSM por zona de un resultado

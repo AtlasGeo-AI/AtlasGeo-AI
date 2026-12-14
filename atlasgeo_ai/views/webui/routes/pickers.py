@@ -135,7 +135,7 @@ def _locate_roots() -> list[tuple[Path, int]]:
     known: list[str] = []
     try:
         from atlasgeo_ai.tools import biblioteca
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         known += [str(v.get("path") or "") for v in AtlasConfig().list_workspaces().values()]
         known += [str(c.get("path") or "") for c in biblioteca.listing()]

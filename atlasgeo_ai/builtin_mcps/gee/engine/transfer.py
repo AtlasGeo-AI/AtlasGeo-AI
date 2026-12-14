@@ -137,7 +137,7 @@ def _resolve_crs(crs: str, bbox: list[float], workspace_name: str = "") -> tuple
     if c in ("workspace", "utm", "auto"):
         epsg = None
         try:
-            from atlasgeo_ai.tools.config_store import AtlasConfig
+            from atlasgeo_ai.core.config_store import AtlasConfig
 
             entry = AtlasConfig().list_workspaces().get(workspace_name) if workspace_name else None
             epsg = int((entry or {}).get("epsg") or 0) or None

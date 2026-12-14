@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.core.ux import data_table as _table
 
 

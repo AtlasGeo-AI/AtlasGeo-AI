@@ -188,7 +188,7 @@ def pending(workspace: str, mark_seen: bool = True) -> list[dict[str, Any]]:
             ev["visto"] = mark_seen
         events.append(ev)
     if mark_seen and out:
-        from atlasgeo_ai.tools.config_store import atomic_write_text
+        from atlasgeo_ai.core.config_store import atomic_write_text
 
         atomic_write_text(path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events))
     return out

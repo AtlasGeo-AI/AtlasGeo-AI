@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from atlasgeo_ai.tools import clients
-from atlasgeo_ai.tools.config_store import AtlasConfig, mask_mcp_entry
+from atlasgeo_ai.core.config_store import AtlasConfig, mask_mcp_entry
 
 DEFAULT_NAME = "supabase"
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")

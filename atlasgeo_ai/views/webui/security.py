@@ -33,7 +33,7 @@ def _load_token() -> str:
     if env:
         return env
     from atlasgeo_ai.paths import webui_token_path
-    from atlasgeo_ai.tools.config_store import atomic_write_text
+    from atlasgeo_ai.core.config_store import atomic_write_text
 
     path = webui_token_path()
     try:

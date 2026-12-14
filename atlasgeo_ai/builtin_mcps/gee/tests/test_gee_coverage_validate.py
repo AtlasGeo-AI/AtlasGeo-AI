@@ -36,7 +36,7 @@ def test_resolve_crs(monkeypatch):
 
 
 def test_resolve_crs_del_workspace(monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     cfg = MagicMock()
     cfg.list_workspaces.return_value = {"w": {"epsg": 32717}}

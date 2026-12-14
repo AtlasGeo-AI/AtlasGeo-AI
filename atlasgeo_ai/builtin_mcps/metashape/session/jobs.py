@@ -21,7 +21,7 @@ from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_js
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless, manager
 from atlasgeo_ai.paths import metashape_runtime_dir
 from atlasgeo_ai.tools import workflows
-from atlasgeo_ai.tools.config_store import file_lock
+from atlasgeo_ai.core.config_store import file_lock
 
 log = logging.getLogger(__name__)
 

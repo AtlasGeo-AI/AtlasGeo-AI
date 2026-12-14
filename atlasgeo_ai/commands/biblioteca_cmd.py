@@ -218,7 +218,7 @@ def workflow_open(args) -> None:
 
 def workflow_template(args) -> None:
     from atlasgeo_ai.tools import recipes
-    from atlasgeo_ai.tools.config_store import atomic_write_text
+    from atlasgeo_ai.core.config_store import atomic_write_text
 
     path = Path(args.archivo).expanduser()
     if not path.name.endswith(recipes.SUFFIX):

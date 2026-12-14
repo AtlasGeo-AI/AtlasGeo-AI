@@ -15,7 +15,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import tools as toolbox
 from atlasgeo_ai.paths import tools_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text
+from atlasgeo_ai.core.config_store import atomic_write_text
 
 SERVER = "rustgis"
 PLUGIN_ID = "atlasgeoai"

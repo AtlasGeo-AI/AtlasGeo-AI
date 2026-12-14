@@ -9,7 +9,7 @@ from pathlib import Path
 
 from atlasgeo_ai.paths import builtin_skills_dir
 from atlasgeo_ai.tools import resources
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.core.ux import data_table as _table
 
 

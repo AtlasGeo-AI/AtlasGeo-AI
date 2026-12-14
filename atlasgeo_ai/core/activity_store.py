@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import activity_events_path
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 
 EVENTS_FILENAME = "workflow_events.jsonl"
 USAGE_FILENAME = "tool_usage.json"   # contadores por herramienta; sobreviven a la rotacion del JSONL

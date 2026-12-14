@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from atlasgeo_ai.gateway import workflow_catalog
-from atlasgeo_ai.tools import config_store, recipe_runner, workflow_folder, workflows
+from atlasgeo_ai.tools import recipe_runner, workflow_folder, workflows
+from atlasgeo_ai.core import config_store
 
 
 @pytest.fixture()

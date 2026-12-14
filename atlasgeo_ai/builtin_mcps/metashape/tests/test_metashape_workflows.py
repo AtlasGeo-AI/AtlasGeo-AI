@@ -15,7 +15,8 @@ import pytest
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch, calibration, crs, dispatch
 from atlasgeo_ai.builtin_mcps.metashape.ops import processing, project, workflow
 from atlasgeo_ai.builtin_mcps.metashape.tests.conftest import wait_job
-from atlasgeo_ai.tools import automatizacion, config_store, resources, vigilante, workflows
+from atlasgeo_ai.tools import automatizacion, resources, vigilante, workflows
+from atlasgeo_ai.core import config_store
 
 RECETA = """<?xml version="1.0" encoding="UTF-8"?>
 <batchjobs version="2.2.1" save_project="true">
@@ -471,7 +472,7 @@ def test_add_photos_conserva_o_fija_el_utm(fake_metashape, tmp_path):
 
 def test_add_photos_y_process_photos_toman_el_utm_del_workspace(env, monkeypatch):
     from atlasgeo_ai.builtin_mcps.metashape.ops import common
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     tmp, photos = env
     monkeypatch.setattr(common, "workspace_containing", lambda p: "Obra" if str(tmp) in str(p) else None)

@@ -45,7 +45,7 @@ def _reload_daemon_quiet() -> bool:
 
 @router.get("/api/supabase-mcp")
 async def api_supabase_mcp() -> JSONResponse:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return JSONResponse(AtlasConfig().get_supabase_mcp_public())
 
@@ -54,7 +54,7 @@ async def api_supabase_mcp() -> JSONResponse:
 async def api_supabase_mcp_save(payload: dict[str, Any]) -> JSONResponse:
     """Guarda token (opcional si ya hay uno), proyecto y permiso de escritura. El token no se devuelve."""
     from atlasgeo_ai.tools import supabase_mcp as sm
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ref = str(payload.get("project_ref") or "").strip()
     if not sm._REF_RE.match(ref):
@@ -84,7 +84,7 @@ async def api_supabase_mcp_save(payload: dict[str, Any]) -> JSONResponse:
 @router.post("/api/supabase-mcp/test")
 async def api_supabase_mcp_test() -> JSONResponse:
     from atlasgeo_ai.tools import supabase_mcp as sm
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     c = AtlasConfig().get_supabase_mcp()
     s = sm.Settings(token=c["token"], project_ref=c["project_ref"], allow_write=c["allow_write"],
@@ -99,7 +99,7 @@ async def api_supabase_mcp_test() -> JSONResponse:
 
 @router.post("/api/supabase-mcp/clear")
 async def api_supabase_mcp_clear() -> JSONResponse:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     had = await asyncio.to_thread(AtlasConfig().clear_supabase_mcp)
     reloaded = await asyncio.to_thread(_reload_daemon_quiet)
@@ -120,7 +120,7 @@ async def api_mcp_clients() -> JSONResponse:
 @router.get("/api/mcp-connections")
 async def api_mcp_connections() -> JSONResponse:
     """Conexiones MCP guardadas en atlasgeo_config.json, con los secretos enmascarados."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return JSONResponse({"connections": AtlasConfig().list_mcp_connections_public()})
 

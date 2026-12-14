@@ -33,7 +33,7 @@ from atlasgeo_ai import __version__
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.paths import free_path
 from atlasgeo_ai.tools import projects
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, jobs, registry
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlasgeo_ai.views.webui.helpers import icons_svg

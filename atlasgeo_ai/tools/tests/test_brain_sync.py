@@ -9,7 +9,8 @@ import json
 import pytest
 
 from atlasgeo_ai.brain import brain as brain_mod
-from atlasgeo_ai.tools import brain_sync, config_store, workflow_folder, workflows
+from atlasgeo_ai.tools import brain_sync, workflow_folder, workflows
+from atlasgeo_ai.core import config_store
 
 RECIPE = {"atlasgeo_workflow": 1, "name": "Pendiente",
           "steps": [{"id": "slope", "tool": "run_processing", "arguments": {"algorithm": "native:slope"}}]}

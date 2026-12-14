@@ -73,9 +73,9 @@ def test_workspaces_registry_not_in_config():
     NO dentro de atlasgeo_config.json (que guarda solo configuracion del sistema)."""
     import json
 
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.paths import user_home
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
 
     config = AtlasConfig()
     # El registro es un archivo propio (workspaces.json); el conftest lo aísla del perfil real, así que aquí se escribe
@@ -152,7 +152,8 @@ def test_projects_single_registry_no_dup_files(monkeypatch, tmp_path):
     """Al registrar un proyecto NO se crea .atlasgeo/atlasgeo.json: el estado vive solo en workspaces.json."""
     import json
 
-    from atlasgeo_ai.tools import config_store, resources
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.tools import resources
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     monkeypatch.setattr(config_store, "WORKSPACES_PATH", ws_reg)
@@ -177,8 +178,8 @@ def test_projects_single_registry_no_dup_files(monkeypatch, tmp_path):
 
 def test_active_workspace_config_store(monkeypatch, tmp_path):
     """Los workspaces activos se guardan en workspaces.json (pueden ser varios)."""
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -220,9 +221,9 @@ def test_workspace_tools_use_active(monkeypatch, tmp_path):
     import asyncio
     import json
 
+    from atlasgeo_ai.core import config_store
     from atlasgeo_ai.gateway import local_tools
     from atlasgeo_ai.gateway import workspace as gw_ws
-    from atlasgeo_ai.tools import config_store
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -250,8 +251,8 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
     """Registra VARIAS BDs espaciales en un solo job (nombre = stem del archivo)."""
     import asyncio
 
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
     dbs = tmp_path / "dbs"
@@ -398,8 +399,8 @@ def test_views_include_filters_and_edit_buttons():
 
 
 def test_rename_workspace_config_store(monkeypatch, tmp_path):
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -420,8 +421,8 @@ def test_rename_workspace_config_store(monkeypatch, tmp_path):
 def test_edit_mcp_and_skill_handlers(monkeypatch, tmp_path):
     import asyncio
 
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg_path = tmp_path / "perfil" / "atlasgeo_config.json"
     monkeypatch.setattr(config_store, "CONFIG_PATH", cfg_path)
@@ -438,8 +439,8 @@ def test_edit_spatial_db_and_postgis_handlers(monkeypatch, tmp_path):
 
     db = tmp_path / "catastro.gpkg"
     db.write_text("x", encoding="utf-8")
-    from atlasgeo_ai.tools import config_store
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
     cfg = AtlasConfig()
@@ -823,7 +824,7 @@ def test_supabase_rechaza_un_token_que_no_lo_parece_y_no_lo_guarda(tmp_path, mon
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     client = TestClient(server.app)

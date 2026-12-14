@@ -14,7 +14,8 @@ import pyogrio
 import pytest
 from shapely.geometry import box
 
-from atlasgeo_ai.tools import config_store, db_store, recipe_runner, recipes
+from atlasgeo_ai.tools import db_store, recipe_runner, recipes
+from atlasgeo_ai.core import config_store
 
 
 @pytest.fixture()

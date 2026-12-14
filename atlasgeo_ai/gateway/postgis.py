@@ -52,7 +52,7 @@ _POOLS: dict[str, asyncpg.Pool] = {}
 
 def _config() -> dict[str, Any]:
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         return AtlasConfig().load()
     except Exception:  # noqa: BLE001
@@ -76,7 +76,7 @@ def connect_kwargs(entry: dict[str, Any]) -> dict[str, Any]:
 
     Van por separado (un DSN armado con f-string se rompe con contrasenas que llevan `@ : / # %`); la contrasena sale
     de `password_env` si la entrada lo trae, y Supabase exige SSL aunque la entrada no diga `sslmode`."""
-    from atlasgeo_ai.tools.config_store import resolve_postgis_password
+    from atlasgeo_ai.core.config_store import resolve_postgis_password
 
     kw: dict[str, Any] = {
         "host": entry["host"],

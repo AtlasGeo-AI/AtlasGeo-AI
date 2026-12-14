@@ -54,7 +54,7 @@ def _load_registry(registry: Path | None = None) -> dict[str, list[dict[str, Any
 
 
 def _save_registry(data: dict[str, list[dict[str, Any]]], registry: Path | None = None) -> None:
-    from atlasgeo_ai.tools.config_store import atomic_write_text
+    from atlasgeo_ai.core.config_store import atomic_write_text
 
     try:
         atomic_write_text(_registry_path(registry), json.dumps(data, ensure_ascii=False))
@@ -65,7 +65,7 @@ def _save_registry(data: dict[str, list[dict[str, Any]]], registry: Path | None 
 def _update_registry(change: Callable[[dict[str, list[dict[str, Any]]]], None], registry: Path | None = None) -> None:
     """Lectura-modificacion-escritura del registro con lock entre hilos Y procesos (el daemon y los backends de
     ENVI/Metashape escriben el mismo archivo). Al escribir se podan las filas caducadas: el archivo no crece sin fin."""
-    from atlasgeo_ai.tools.config_store import file_lock
+    from atlasgeo_ai.core.config_store import file_lock
 
     path = _registry_path(registry)
     cutoff = time.time() - _REGISTRY_MAX_AGE_S

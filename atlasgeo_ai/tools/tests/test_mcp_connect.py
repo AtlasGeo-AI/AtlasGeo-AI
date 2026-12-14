@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.tools import clients, mcp_connect
-from atlasgeo_ai.tools.config_store import AtlasConfig, mask_mcp_entry
+from atlasgeo_ai.core.config_store import AtlasConfig, mask_mcp_entry
 
 URL = "https://mcp.supabase.com/mcp?project_ref=abcd1234&read_only=true"
 SUPA = {"mcpServers": {"supabase": {"url": URL}}}
@@ -23,7 +23,7 @@ TOKEN = "sbp_0123456789secretotoken"
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     # CONFIG_PATH se fija al importar: cada test usa su propio atlasgeo_config.json (sin estado compartido).
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")

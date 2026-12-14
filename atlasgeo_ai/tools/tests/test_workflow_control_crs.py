@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipe_data, recipe_runner, recipes, timer_step
+from atlasgeo_ai.tools import recipe_data, recipe_runner, recipes, timer_step
+from atlasgeo_ai.core import config_store
 
 
 @pytest.fixture()

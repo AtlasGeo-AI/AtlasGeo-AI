@@ -72,7 +72,7 @@ def copy_upload(src: Any, dest: Path, budget: int | None = None, *, exclusive: b
 
 def workspace_roots(*, only_active: bool = True) -> dict[str, Path]:
     """Workspaces con los que se puede trabajar desde la WebUI: por defecto SOLO los activos."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg = AtlasConfig()
     active = set(cfg.get_active_workspaces())

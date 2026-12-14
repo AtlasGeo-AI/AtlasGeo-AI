@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import human_size, workspace_meta_dir
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 
 log = logging.getLogger(__name__)
 

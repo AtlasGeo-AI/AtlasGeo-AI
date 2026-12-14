@@ -124,7 +124,7 @@ def _restrict_permissions(path: Path) -> None:
 
 def write_lock_file(pid: int, port: int, token: str = "") -> None:
     """Escritura atómica (tmp + replace) de daemon.json con permisos restringidos."""
-    from atlasgeo_ai.tools.config_store import atomic_write_text
+    from atlasgeo_ai.core.config_store import atomic_write_text
 
     path = gateway_lock_path()
     payload = {"pid": pid, "port": port, "started": time.time(), "token": token}

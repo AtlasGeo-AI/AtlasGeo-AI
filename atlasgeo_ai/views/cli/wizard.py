@@ -122,7 +122,8 @@ def _scan() -> dict[str, Any]:
     from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
     from atlasgeo_ai.commands import doctor_cmd
     from atlasgeo_ai.paths import user_home
-    from atlasgeo_ai.tools import config_store, gee_auth, gee_runner
+    from atlasgeo_ai.tools import gee_auth, gee_runner
+    from atlasgeo_ai.core import config_store
     from atlasgeo_ai.tools.clients import detect
     from atlasgeo_ai.tools.installer import (
         _detect_arcgis_pro,
@@ -321,7 +322,7 @@ def _base(res: Result, plan: Plan, sc: dict[str, Any]) -> None:
     from atlasgeo_ai.paths import ensure_user_environment
     from atlasgeo_ai.tools import knowledge
     from atlasgeo_ai.tools.clients import autoconfigure
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     ux.phase("Instalando", "◈")
     env = ux.step_run("Perfil y carpetas en ~/.atlasgeo", ensure_user_environment, pause=0.1)
@@ -456,7 +457,7 @@ def _metashape(res: Result) -> None:
 
 def _supabase(res: Result, plan: Plan) -> None:
     from atlasgeo_ai.tools import supabase_mcp as sm
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     if not (plan.sb_ref and plan.sb_token):
         res.add("Supabase", "pendiente de datos", "warn")

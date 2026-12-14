@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import ensure_user_environment, env_file
-from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, REPO_ROOT
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, REPO_ROOT
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
@@ -188,7 +188,7 @@ def _install_spatialite_ext(yes: bool = False) -> dict[str, Any]:
 async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
     """Versión async del instalador (no bloquea el event loop del gateway)."""
     from atlasgeo_ai.gateway import spatial
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     # 1) Ya registrado en config Y carga de VERDAD (no solo que el archivo
     # exista: a un .dll le pueden faltar dependencias -- ver spatial.py,
@@ -418,7 +418,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
 
     from atlasgeo_ai.gateway import spatial
     from atlasgeo_ai.paths import binarios_dir
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     dest_dir = binarios_dir()
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -870,7 +870,7 @@ def _setup_postgis_local(yes: bool = False) -> dict[str, Any]:
         }
 
     alias = "postgis_local"
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg = AtlasConfig()
     if alias in cfg.list_postgis_conns() and not ask_yes(

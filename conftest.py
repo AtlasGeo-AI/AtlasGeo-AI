@@ -52,7 +52,7 @@ except ImportError:  # sin starlette/httpx no hay tests de WebUI
 
 @pytest.fixture(autouse=True)
 def _aislar_registro_de_workspaces(tmp_path_factory, monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     reg = tmp_path_factory.mktemp("ws_registry") / "workspaces.json"
     monkeypatch.setattr(config_store, "WORKSPACES_PATH", reg)

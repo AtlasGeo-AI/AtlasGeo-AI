@@ -53,7 +53,7 @@ def test_alias_existente_no_se_sobrescribe_sin_confirmar(monkeypatch, pg_instala
         def add_postgis_conn(self, *a, **k):
             raise AssertionError("no debe sobrescribir")
 
-    monkeypatch.setattr("atlasgeo_ai.tools.config_store.AtlasConfig", FakeCfg)
+    monkeypatch.setattr("atlasgeo_ai.core.config_store.AtlasConfig", FakeCfg)
     monkeypatch.setattr("builtins.input", lambda *a: (_ for _ in ()).throw(AssertionError("no debe preguntar")))
     out = installer._setup_postgis_local(yes=True)
     assert out["estado"] == "alias_existente" and out["conn"] == "postgis_local"

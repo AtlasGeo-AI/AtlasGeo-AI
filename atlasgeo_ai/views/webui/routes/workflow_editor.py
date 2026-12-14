@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from atlasgeo_ai.paths import workflow_algorithms_cache_path, workflow_catalog_cache_path
-from atlasgeo_ai.tools.config_store import read_json_dict, write_json
+from atlasgeo_ai.core.config_store import read_json_dict, write_json
 from atlasgeo_ai.tools.recipes import LAYER_SOURCES
 from atlasgeo_ai.views.webui.routes.common import daemon_command
 

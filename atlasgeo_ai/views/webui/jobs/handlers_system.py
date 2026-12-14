@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.tools import projects, resources
-from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, AtlasConfig
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, AtlasConfig
 from atlasgeo_ai.views.webui.jobs.job import Job
 from atlasgeo_ai.views.webui.jobs.process import _exec, _move_to_trash, _py, _within_workspace
 
@@ -24,7 +24,7 @@ async def h_remove_skill(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.tools.config_store import REPO_ROOT
+    from atlasgeo_ai.core.config_store import REPO_ROOT
 
     uv = shutil.which("uv")
     if uv:

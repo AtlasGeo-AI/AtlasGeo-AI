@@ -18,7 +18,7 @@ def resolve_root(path: str | Path) -> Path:
 
 
 def _roots() -> dict[str, Path]:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     out: dict[str, Path] = {}
     for name, w in AtlasConfig().list_workspaces().items():

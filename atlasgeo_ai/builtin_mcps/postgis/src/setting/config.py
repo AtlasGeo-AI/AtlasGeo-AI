@@ -1,7 +1,7 @@
 import os
 
 from atlasgeo_ai.paths import load_env
-from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 
 load_env()   # .env del repo y del perfil, misma regla que el resto de AtlasGeo
 

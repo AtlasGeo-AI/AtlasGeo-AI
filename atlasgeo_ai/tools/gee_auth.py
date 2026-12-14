@@ -31,7 +31,7 @@ CONFIG_SECTION = "gee"           # seccion de atlasgeo_config.json con el proyec
 
 def read_config() -> dict[str, Any]:
     """Ajustes de Earth Engine (proyecto, lenguaje de los scripts, repositorios del Code Editor...)."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig, ConfigCorruptError
+    from atlasgeo_ai.core.config_store import AtlasConfig, ConfigCorruptError
 
     try:
         return AtlasConfig().get_section(CONFIG_SECTION)
@@ -41,7 +41,7 @@ def read_config() -> dict[str, Any]:
 
 def update_config(**changes: Any) -> dict[str, Any]:
     """Lee-modifica-escribe atomico de la seccion de GEE. Devuelve la config resultante."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return AtlasConfig().update_section(CONFIG_SECTION, changes)
 

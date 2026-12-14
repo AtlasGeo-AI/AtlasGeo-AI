@@ -23,7 +23,7 @@ def test_ruta_directa_junto_a_la_nube_y_sin_pisar(tmp_path):
 
 
 def _ws(tmp_path, name="ws_lidar"):
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     AtlasConfig().register_workspace(name, path=str(tmp_path), slug=name, counts={})
     return tmp_path
@@ -72,7 +72,7 @@ def test_el_escaneo_del_workspace_no_cataloga_la_vista_previa():
 def test_ruta_stage_path_con_save_devuelve_ruta_del_workspace(tmp_path):
     from fastapi.testclient import TestClient
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.views.webui import server
 
     ws = tmp_path / "ws"

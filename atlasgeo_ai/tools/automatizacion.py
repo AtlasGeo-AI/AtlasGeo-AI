@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import workspace_meta_dir
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 
 ERRORES = ("resolver", "confirmar")
 DEFAULTS: dict[str, Any] = {"errores": "confirmar", "vigilante": False}

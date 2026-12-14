@@ -152,7 +152,7 @@ def _automation(name: str) -> dict[str, Any]:
 
 def _workflows_listing() -> list[dict[str, Any]]:
     from atlasgeo_ai.tools import workflows
-    from atlasgeo_ai.tools.config_store import ConfigCorruptError
+    from atlasgeo_ai.core.config_store import ConfigCorruptError
 
     try:
         return workflows.listing()
@@ -162,7 +162,7 @@ def _workflows_listing() -> list[dict[str, Any]]:
 
 def _workflows_config() -> dict[str, Any]:
     from atlasgeo_ai.tools import workflow_folder
-    from atlasgeo_ai.tools.config_store import ConfigCorruptError
+    from atlasgeo_ai.core.config_store import ConfigCorruptError
 
     try:
         return workflow_folder.config()

@@ -746,7 +746,7 @@ def test_workspace_en_foco_decide_la_carpeta_del_proyecto_por_defecto(monkeypatc
         list_workspaces=lambda: {"A": {"path": str(a)}, "B": {"path": str(b)}},
         get_active_workspaces=lambda: ["A", "B"],
     )
-    import atlasgeo_ai.tools.config_store as store
+    import atlasgeo_ai.core.config_store as store
 
     monkeypatch.setattr(store, "AtlasConfig", lambda: cfg)
     roots = (a, b)

@@ -9,7 +9,7 @@ from atlasgeo_ai.builtin_mcps.metashape.session import jobs, manager
 from atlasgeo_ai.gateway.pathguard import workspace_containing
 from atlasgeo_ai.paths import metashape_runtime_dir
 from atlasgeo_ai.tools import automatizacion
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 
 QUALITIES = ("low", "medium", "high", "ultra")
 

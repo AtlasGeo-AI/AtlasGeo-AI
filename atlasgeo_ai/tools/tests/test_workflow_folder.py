@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, workflow_folder, workflows
+from atlasgeo_ai.tools import workflow_folder, workflows
+from atlasgeo_ai.core import config_store
 
 RECIPE = {"atlasgeo_workflow": 1, "name": "Pendiente",
           "steps": [{"id": "slope", "tool": "run_processing", "arguments": {"algorithm": "native:slope"}}]}
@@ -114,7 +115,8 @@ def test_webui_muestra_la_carpeta_y_los_botones(perfil):
 def test_abrir_receta_desde_un_archivo(tmp_path, monkeypatch):
     import json
 
-    from atlasgeo_ai.tools import config_store, workflow_folder, workflows
+    from atlasgeo_ai.tools import workflow_folder, workflows
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
@@ -140,7 +142,8 @@ def test_el_llm_edita_la_receta_abierta_sin_pisar_cambios(tmp_path, monkeypatch)
     import json
 
     from atlasgeo_ai.gateway import local_tools
-    from atlasgeo_ai.tools import config_store, workflow_folder, workflow_live, workflows
+    from atlasgeo_ai.tools import workflow_folder, workflow_live, workflows
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")

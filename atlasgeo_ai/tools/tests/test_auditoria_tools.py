@@ -13,7 +13,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import clients, config_store, installer
+from atlasgeo_ai.tools import clients, installer
+from atlasgeo_ai.core import config_store
 from atlasgeo_ai.tools import process_control as pc
 
 

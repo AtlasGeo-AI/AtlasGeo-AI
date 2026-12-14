@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.brain import Brain, GraphStore
 from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE
-from atlasgeo_ai.tools import config_store
+from atlasgeo_ai.core import config_store
 
 
 def _write_raw(root: Path, fname: str, lines: list) -> None:

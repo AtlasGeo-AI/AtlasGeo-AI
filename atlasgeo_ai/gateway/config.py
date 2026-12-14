@@ -14,7 +14,7 @@ from atlasgeo_ai.paths import (
     logs_dir,
     repo_root,
 )
-from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 
 load_env()
 
@@ -85,7 +85,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
         return ".env", {}
     try:
         from atlasgeo_ai.gateway.postgis import is_supabase_host  # diferido: asyncpg solo si hay conexiones
-        from atlasgeo_ai.tools.config_store import AtlasConfig, resolve_postgis_password
+        from atlasgeo_ai.core.config_store import AtlasConfig, resolve_postgis_password
 
         cfg = AtlasConfig()
         conns = dict(cfg.list_postgis_conns() or {})
@@ -109,7 +109,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
 def _supabase_mcp_settings() -> dict | None:
     """Config del puente Supabase (token + project_ref) o None si el usuario no la hizo (opt-in)."""
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         sb = AtlasConfig().get_supabase_mcp()
     except Exception:  # noqa: BLE001 - config ilegible: el backend simplemente no se registra

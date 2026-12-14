@@ -12,7 +12,7 @@ LIDAR_EXTS = (".las", ".laz")
 
 def list_lidar_files(workspace: str | None = None) -> list[dict[str, Any]]:
     from atlasgeo_ai.gateway.workspace import get_catalog
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     names = [workspace] if workspace else sorted(AtlasConfig().list_workspaces())
     out: list[dict[str, Any]] = []
@@ -45,7 +45,7 @@ def scan_lidar_files(workspace: str | None = None, max_dirs: int = 4000) -> list
     import os
 
     from atlasgeo_ai.gateway.workspace import EXCLUDED_DIRS
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     entries = AtlasConfig().list_workspaces()
     names = [workspace] if workspace else sorted(entries)

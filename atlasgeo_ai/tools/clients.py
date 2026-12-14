@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.paths import repo_root
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 
 REPO_ROOT = repo_root()
 GATEWAY_PATH = REPO_ROOT / "atlasgeo_ai" / "main.py"

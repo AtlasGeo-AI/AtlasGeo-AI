@@ -48,7 +48,7 @@ MAX_RESULT_BYTES = 64 * 1024 * 1024
 
 def _config() -> dict[str, Any]:
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         return AtlasConfig().load()
     except Exception:  # noqa: BLE001
@@ -212,7 +212,7 @@ def ext_path() -> str | None:
         if resolved:
             return resolved
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         cfg = AtlasConfig().get_mod_spatialite()
         if cfg:

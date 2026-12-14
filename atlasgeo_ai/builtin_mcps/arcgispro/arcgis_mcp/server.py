@@ -693,7 +693,7 @@ def _active_workspace_root(roots: tuple, preferred: str | None = None) -> str | 
     """Carpeta del workspace ``preferred`` (el FOCO de la sesion, que pasa el gateway) si cae dentro de las raices
     permitidas; si no, la del primer workspace ACTIVO de AtlasGeo que lo haga (None si no hay)."""
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         cfg = AtlasConfig()
         workspaces = cfg.list_workspaces()

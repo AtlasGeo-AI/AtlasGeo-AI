@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.tools.config_store import (
+from atlasgeo_ai.core.config_store import (
     PG_DEFAULT_DBNAME,
     PG_DEFAULT_HOST,
     PG_DEFAULT_PORT,

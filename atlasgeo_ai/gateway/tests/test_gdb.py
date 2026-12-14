@@ -106,7 +106,8 @@ def test_es_de_solo_lectura_y_no_se_adjunta(entorno):
 
 
 def test_registrar_y_quitar_no_toca_la_gdb_del_usuario(entorno, tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import config_store, resources
+    from atlasgeo_ai.tools import resources
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
     rep = resources.add_spatial_db("campo_gdb", str(entorno))

@@ -115,7 +115,7 @@ def test_pathguard_workspace_con_ruta_vacia_no_convierte_cwd_en_workspace(monkey
         def list_workspaces(self):
             return {"vacio": {"path": ""}, "nulo": {"path": None}, "num": {"path": 5}}
 
-    import atlasgeo_ai.tools.config_store as cs
+    import atlasgeo_ai.core.config_store as cs
 
     monkeypatch.setattr(cs, "AtlasConfig", lambda: _Cfg())
     assert pathguard._roots() == {}

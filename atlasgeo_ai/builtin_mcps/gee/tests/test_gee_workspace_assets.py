@@ -22,7 +22,7 @@ def test_workspace_target_usa_el_de_la_sesion_y_nunca_uno_global(tmp_path, monke
     (root / "aoi").mkdir(parents=True)
     aoi = root / "aoi" / "a.geojson"
     aoi.write_text("{}")
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     monkeypatch.setattr(AtlasConfig, "list_workspaces", lambda self: {"Prueba2": {"path": str(root)}})
     assert regions._workspace_target(str(aoi)) == ("Prueba2", root)             # sin sesion: el que contiene el AOI

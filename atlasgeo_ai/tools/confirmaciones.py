@@ -13,7 +13,7 @@ from typing import Any
 
 from atlasgeo_ai.tools import workflow_args
 
-from atlasgeo_ai.tools.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
 
 FILE = "confirmaciones.json"
 ESPERANDO = "esperando_confirmacion"

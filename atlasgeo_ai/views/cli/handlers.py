@@ -14,7 +14,7 @@ from atlasgeo_ai.commands import gateway_reload
 from atlasgeo_ai.core import ux
 from atlasgeo_ai.tools import projects, resources
 from atlasgeo_ai.tools.clients import autoconfigure, detect
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.views.cli.common import _print
 
 

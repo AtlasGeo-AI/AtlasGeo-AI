@@ -212,7 +212,7 @@ def write_workspace_meta(root: Path | str, **fields: Any) -> dict[str, Any]:
 
 def set_workspace_utm(name: str, utm_zone: str) -> dict[str, Any]:
     """Cambia (o con '' quita) la zona UTM de un workspace: archivo del proyecto + registro del perfil."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     info = parse_utm(utm_zone)
     root = workspace_root(name)
@@ -224,7 +224,7 @@ def set_workspace_utm(name: str, utm_zone: str) -> dict[str, Any]:
 
 def workspace_root(name: str) -> Path:
     """Ruta real de la carpeta del workspace registrado `name` (KeyError si no existe)."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     entry = AtlasConfig().list_workspaces().get(name)
     if not entry:
@@ -257,7 +257,7 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
     `origen` etiqueta el registro: "creado" (AtlasGeo lo creó) o "mapeado"
     (directorio externo del usuario).
     """
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     if not name or not name.strip():
         raise ValueError("nombre de workspace requerido (ej. mi_proyecto)")
@@ -328,7 +328,7 @@ def _write_catalog(name: str, root: Path, catalog: dict[str, list[dict[str, Any]
 
 
 def refresh_workspace(name: str) -> dict[str, Any]:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg = AtlasConfig()
     entry = cfg.list_workspaces().get(name)
@@ -347,7 +347,7 @@ def get_catalog(name: str) -> dict[str, Any]:
     Compat: si el workspace es viejo y su catálogo aún vive en el perfil
     (~/.atlasgeo/workspace/<slug>.json), lo lee y lo migra a la carpeta.
     """
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     entry = AtlasConfig().list_workspaces().get(name)
     if not entry:
@@ -367,14 +367,14 @@ def get_catalog(name: str) -> dict[str, Any]:
 
 
 def list_workspaces() -> dict[str, dict[str, Any]]:
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return AtlasConfig().list_workspaces()
 
 
 def active_workspaces() -> list[str]:
     """Workspaces ACTIVOS del perfil (varios). Foco de trabajo global."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return AtlasConfig().get_active_workspaces()
 
@@ -409,7 +409,7 @@ def focus_workspace() -> str:
 
 def set_active_workspaces(names: list[str]) -> dict[str, Any]:
     """Define la lista de workspaces activos (validando que existan)."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     return AtlasConfig().set_active_workspaces(names)
 
@@ -417,7 +417,7 @@ def set_active_workspaces(names: list[str]) -> dict[str, Any]:
 def remove_workspace(name: str) -> bool:
     import contextlib
 
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     cfg = AtlasConfig()
     entry = cfg.list_workspaces().get(name)

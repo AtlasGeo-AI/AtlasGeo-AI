@@ -18,7 +18,7 @@ from typing import Any
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
 from atlasgeo_ai.paths import native_usage_path
-from atlasgeo_ai.tools.config_store import (
+from atlasgeo_ai.core.config_store import (
     ConfigCorruptError,
     atomic_write_text,
     file_lock,

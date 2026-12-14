@@ -162,7 +162,7 @@ def _skill_markdown(markdown: str, slug: str) -> str:
 def _write_skill(markdown: str, slug: str, source: str, skills_dir: Path | None) -> dict[str, Any]:
     from atlasgeo_ai.brain.markdown import front_matter
     from atlasgeo_ai.paths import user_skills_dir
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
 
     root = (Path(skills_dir) if skills_dir else user_skills_dir()) / slug
     root.mkdir(parents=True, exist_ok=True)

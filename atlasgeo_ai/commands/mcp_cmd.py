@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from atlasgeo_ai.paths import builtin_mcps_dir
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.core.ux import data_table as _table
 
 

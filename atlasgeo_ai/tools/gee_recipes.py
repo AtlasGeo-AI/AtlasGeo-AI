@@ -300,7 +300,7 @@ def _workspace_root(workspace: str) -> Path | None:
     if not name:
         return None
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         raw = str((AtlasConfig().list_workspaces().get(name) or {}).get("path") or "").strip()
     except Exception:  # noqa: BLE001 - sin config legible no hay workspace

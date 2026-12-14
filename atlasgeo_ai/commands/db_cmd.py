@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from atlasgeo_ai.gateway import spatial
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.tools.resources import (
     add_postgis_conn,
     add_spatial_db,

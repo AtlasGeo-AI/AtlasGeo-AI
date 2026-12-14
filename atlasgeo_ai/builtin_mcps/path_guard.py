@@ -29,7 +29,7 @@ def _resolve(raw: str | Path) -> Path | None:
 def registered_workspace_dirs() -> list[str]:
     """Carpetas existentes de los workspaces registrados; [] si el registro no se puede leer."""
     try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         entries = AtlasConfig().list_workspaces().values()
     except Exception:  # noqa: BLE001 - un registro ilegible no puede impedir arrancar: quedan las raices de entorno

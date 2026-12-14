@@ -22,7 +22,7 @@ class FakeCfg:
 def cfg(monkeypatch):
     for k in ("POSTGRES_DB", "POSTGRES_HOST", "ATLASGEO_POSTGIS_CONN"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr("atlasgeo_ai.tools.config_store.AtlasConfig", FakeCfg)
+    monkeypatch.setattr("atlasgeo_ai.core.config_store.AtlasConfig", FakeCfg)
     FakeCfg.conns, FakeCfg.default = {}, ""
     return FakeCfg
 

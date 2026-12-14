@@ -23,7 +23,7 @@ from atlasgeo_ai.paths import legacy_recipes_dir as _legacy_recipes_dir
 from atlasgeo_ai.paths import workflows_registry_path
 from atlasgeo_ai.tools import recipes
 from atlasgeo_ai.tools import workflow_formats as formats
-from atlasgeo_ai.tools.config_store import file_lock, read_json_or_quarantine, write_json
+from atlasgeo_ai.core.config_store import file_lock, read_json_or_quarantine, write_json
 
 WORKFLOW_EXTS = formats.WORKFLOW_EXTS
 SOFTWARE = formats.SOFTWARE

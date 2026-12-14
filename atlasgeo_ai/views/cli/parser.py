@@ -7,7 +7,7 @@ import argparse
 
 from atlasgeo_ai import __version__
 from atlasgeo_ai.tools.clients import CLIENT_NAMES
-from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
 
 _CLIENTS = list(CLIENT_NAMES)

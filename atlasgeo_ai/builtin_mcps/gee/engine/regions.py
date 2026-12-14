@@ -80,7 +80,7 @@ def _workspace_target(region: str, workspace: str = "") -> tuple[str, Path] | No
     pasa solo) o, si no, el que contiene el AOI (`region`). Nunca el de otra sesion/WebUI. None si no hay."""
     try:
         from atlasgeo_ai.gateway.pathguard import workspace_containing
-        from atlasgeo_ai.tools.config_store import AtlasConfig
+        from atlasgeo_ai.core.config_store import AtlasConfig
 
         name = (workspace or "").strip()
         if not name and region and not str(region).lstrip().startswith("{"):

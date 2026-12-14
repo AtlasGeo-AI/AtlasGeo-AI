@@ -13,7 +13,7 @@ from pathlib import Path
 
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.tools import resources
-from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.views.webui.jobs.job import Job
 
 CREATE_NO_WINDOW = 0x08000000 if platform.system() == "Windows" else 0

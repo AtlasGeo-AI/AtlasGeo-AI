@@ -174,7 +174,7 @@ def test_puente_stdio_lista_status_y_herramientas(upstream, monkeypatch):
 
 @pytest.fixture()
 def cfg(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import config_store
+    from atlasgeo_ai.core import config_store
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
     for k in ("SUPABASE_ACCESS_TOKEN", "SUPABASE_PROJECT_REF"):

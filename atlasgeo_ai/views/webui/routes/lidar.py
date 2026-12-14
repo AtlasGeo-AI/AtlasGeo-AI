@@ -24,7 +24,7 @@ MAX_PREVIEW_SIDE = 4000
 async def api_lidar_files(workspace: str = "") -> JSONResponse:
     """Nubes .las/.laz leidas del disco (incluye las que acaba de crear un job), SOLO de workspaces
     activos. Con `workspace` devuelve unicamente las de ese workspace (debe estar activo)."""
-    from atlasgeo_ai.tools.config_store import AtlasConfig
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.tools.lidar_files import scan_lidar_files
 
     active = AtlasConfig().get_active_workspaces()

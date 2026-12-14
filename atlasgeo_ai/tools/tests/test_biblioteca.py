@@ -14,7 +14,8 @@ import pytest
 import rasterio
 from rasterio.transform import from_origin
 
-from atlasgeo_ai.tools import biblioteca, config_store, resources, workflows
+from atlasgeo_ai.tools import biblioteca, resources, workflows
+from atlasgeo_ai.core import config_store
 
 BATCH = ('<?xml version="1.0" encoding="UTF-8"?>\n<batchjobs version="2.2.1" save_project="true">\n'
          '  <job name="AlignPhotos" target="all"><mask_tiepoints>false</mask_tiepoints></job>\n'

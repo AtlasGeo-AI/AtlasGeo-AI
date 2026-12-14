@@ -12,7 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipes, workflow_folder, workflows
+from atlasgeo_ai.tools import recipes, workflow_folder, workflows
+from atlasgeo_ai.core import config_store
 from atlasgeo_ai.tools.tool_outputs import PROCESSING_TOOLS
 
 REPO = Path(__file__).resolve().parents[3]

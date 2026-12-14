@@ -14,7 +14,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.gateway import workspace as ws_mod
-from atlasgeo_ai.tools import config_store, ingest, resources
+from atlasgeo_ai.tools import ingest, resources
+from atlasgeo_ai.core import config_store
 from atlasgeo_ai.tools.lidar_files import list_lidar_files
 from atlasgeo_ai.views.webui import jobs
 

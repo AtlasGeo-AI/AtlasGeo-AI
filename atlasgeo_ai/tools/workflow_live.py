@@ -9,7 +9,7 @@ from typing import Any
 
 from atlasgeo_ai.paths import workflow_editor_live_path, workflow_editor_open_path
 from atlasgeo_ai.tools import workflows
-from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, write_json
+from atlasgeo_ai.core.config_store import file_lock, read_json_dict, write_json
 
 NO_RUNTIME = "No existe la carpeta runtime de workflows."
 

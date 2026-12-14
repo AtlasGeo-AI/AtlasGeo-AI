@@ -14,7 +14,7 @@ from typing import Any
 
 from atlasgeo_ai.brain.brain import base_layer_writable
 from atlasgeo_ai.paths import brain_learning_dir
-from atlasgeo_ai.tools.config_store import AtlasConfig, atomic_write_text
+from atlasgeo_ai.core.config_store import AtlasConfig, atomic_write_text
 
 log = logging.getLogger(__name__)
 

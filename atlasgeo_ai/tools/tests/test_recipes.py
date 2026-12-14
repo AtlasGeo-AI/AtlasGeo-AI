@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import config_store, recipe_runner, recipes, workflows
+from atlasgeo_ai.tools import recipe_runner, recipes, workflows
+from atlasgeo_ai.core import config_store
 
 RECIPE = {
     "atlasgeo_workflow": 1,

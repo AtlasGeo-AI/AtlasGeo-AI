@@ -7,7 +7,7 @@ import sys
 from typing import Any
 
 from atlasgeo_ai.tools import projects, resources
-from atlasgeo_ai.tools.config_store import PG_DEFAULT_PORT, AtlasConfig
+from atlasgeo_ai.core.config_store import PG_DEFAULT_PORT, AtlasConfig
 from atlasgeo_ai.views.webui.jobs.handlers_workflows import _automation, _confirmations, _workflows_config, _workflows_listing
 from atlasgeo_ai.views.webui.jobs.handlers_workspaces import _biblioteca_listing
 
