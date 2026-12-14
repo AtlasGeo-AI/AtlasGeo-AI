@@ -207,7 +207,7 @@ def _classify_ground_pdal_impl(
         return {"error": f"Falló la clasificación de suelo con PDAL: {exc}"}
 
 
-def _classify_ground_impl(
+def classify_ground_impl(
     input_path: str,
     output_path: str,
     cell_size: float = 1.0,

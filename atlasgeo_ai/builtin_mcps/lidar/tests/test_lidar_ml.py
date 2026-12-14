@@ -25,10 +25,10 @@ from atlasgeo_ai.builtin_mcps.lidar.classify.ml.train import train_model  # noqa
 from atlasgeo_ai.builtin_mcps.lidar.classify.zones import classify_zones  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.core.deps import _PDAL_EXE  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.points.info import _has_class_sample, _las_preview_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.points.info import has_class_sample, las_preview_impl  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.raster.clean import clean_object_traces  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import _generate_dem_tiled_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.dem import generate_dem_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import generate_dem_tiled_impl  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.tests.support import patch_lidar  # noqa: E402
 from atlasgeo_ai.tools import lidar_stage  # noqa: E402
 
@@ -239,7 +239,7 @@ def test_zone_stop_keeps_finished_zones(tmp_path):
 
 def test_preview_streams_and_counts_all_points(tmp_path):
     truth = _make_las(tmp_path / "a.las")
-    rep = _las_preview_impl(str(tmp_path / "a.las"), 3000)
+    rep = las_preview_impl(str(tmp_path / "a.las"), 3000)
     assert rep["sampled"] and 2500 < rep["sample_size"] <= 3000 and rep["total_points"] == len(truth)
     assert sum(rep["classification_counts"].values()) == len(truth)
     assert 0 <= min(p[0] for p in rep["points"]) and max(p[0] for p in rep["points"]) <= 1
@@ -396,8 +396,8 @@ def test_tiled_dsm_equals_whole_cloud_and_tiled_dtm_is_close(tmp_path):
 
     src = tmp_path / "g.las"
     _ground_cloud(src)
-    whole = _generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
-    tiled = _generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
+    whole = generate_dem_impl(str(src), str(tmp_path / "w_dsm.tif"), 1.0, "dsm", None)
+    tiled = generate_dem_tiled_impl(str(src), str(tmp_path / "t_dsm.tif"), 1.0, "dsm", None, 60.0)
     assert "error" not in whole and "error" not in tiled, (whole, tiled)
     assert tiled["tiles"] > 1 and tiled["tiles_with_data"] > 1
     with rasterio.open(whole["output_path"]) as a, rasterio.open(tiled["output_path"]) as b:
@@ -405,8 +405,8 @@ def test_tiled_dsm_equals_whole_cloud_and_tiled_dtm_is_close(tmp_path):
         assert np.array_equal(a.read(1), b.read(1))
     if _PDAL_EXE is None:
         return
-    w2 = _generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
-    t2 = _generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
+    w2 = generate_dem_impl(str(src), str(tmp_path / "w_dtm.tif"), 1.0, "dtm", [2], method="tin")
+    t2 = generate_dem_tiled_impl(str(src), str(tmp_path / "t_dtm.tif"), 1.0, "dtm", [2], 60.0)
     assert "error" not in w2 and "error" not in t2, (w2, t2)
     with rasterio.open(w2["output_path"]) as a, rasterio.open(t2["output_path"]) as b:
         A, B = a.read(1, masked=True), b.read(1, masked=True)
@@ -546,12 +546,12 @@ def test_class_probe_fails_fast_on_unclassified_cloud(tmp_path):
     L = laspy.read(str(raw))
     L.classification = np.zeros(len(L.points), dtype=np.uint8)
     L.write(str(raw))
-    assert _has_class_sample(str(raw), [2]) is False
+    assert has_class_sample(str(raw), [2]) is False
     # suelo solo en una parte pequeña del archivo: el muestreo repartido igual lo encuentra
     L.classification = np.where(np.arange(len(L.points)) % 40 == 0, 2, 0).astype(np.uint8)
     L.write(str(tmp_path / "parcial.las"))
-    assert _has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
-    assert _has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
+    assert has_class_sample(str(tmp_path / "parcial.las"), [2]) is True
+    assert has_class_sample(str(tmp_path / "no_existe.las"), [2]) is None
 
 
 def test_tools_ml_del_servidor_llaman_al_clasificador(monkeypatch):

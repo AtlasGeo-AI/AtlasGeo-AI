@@ -63,11 +63,11 @@ def lidar_classify(args) -> None:
 
         rep = complete.complete_classes(str(src), out)
     else:
-        from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
-        from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl
+        from atlasgeo_ai.builtin_mcps.lidar.classify.ground import classify_ground_impl
+        from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import classify_noise_impl, classify_vegetation_impl
 
-        impl = {"ground": _classify_ground_impl, "noise": _classify_noise_impl,
-                "vegetation": _classify_vegetation_impl}[method]
+        impl = {"ground": classify_ground_impl, "noise": classify_noise_impl,
+                "vegetation": classify_vegetation_impl}[method]
         rep = impl(str(src), out)
     if "error" in rep:
         _fail(rep["error"])
@@ -121,7 +121,7 @@ def lidar_models(_args) -> None:
 
 
 def lidar_dem(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import generate_dem_impl
     from atlasgeo_ai.tools import lidar_stage
 
     src = Path(args.input)
@@ -134,7 +134,7 @@ def lidar_dem(args) -> None:
         _fail(f"Ya existe {out}; elige otra ruta con -o.")
     print(ux.rule(f"LiDAR · {args.surface.upper()} a {args.resolution:g} m"))
     print(ux.dim(f"  {src}  ->  {out}"))
-    rep = _generate_dem_impl(str(src), out, args.resolution, args.surface, None,
+    rep = generate_dem_impl(str(src), out, args.resolution, args.surface, None,
                              clean_objects=not args.sin_huellas, fill_gaps=not args.sin_relleno)
     if "error" in rep:
         _fail(rep["error"])
@@ -152,9 +152,9 @@ def lidar_dem(args) -> None:
 
 
 def lidar_info(args) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import las_info_impl
 
-    rep = _las_info_impl(args.input)
+    rep = las_info_impl(args.input)
     if "error" in rep:
         _fail(rep["error"])
     print(ux.rule("LiDAR · info"))

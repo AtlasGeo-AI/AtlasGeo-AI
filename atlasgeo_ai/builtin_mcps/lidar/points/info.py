@@ -17,7 +17,7 @@ from atlasgeo_ai.builtin_mcps.lidar.core.spatial import _grid_index
 MAX_PREVIEW_POINTS = 1_000_000
 
 
-def _las_info_impl(path: str) -> dict[str, Any]:
+def las_info_impl(path: str) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `las_info`, reutilizable por la WebUI.
 
     Ver docstring de la tool `las_info` para el contrato completo.
@@ -74,7 +74,7 @@ def _las_info_impl(path: str) -> dict[str, Any]:
         return {"error": f"No se pudo leer '{path}': {exc}"}
 
 
-def _point_density_impl(path: str, cell_size: float = 1.0, allow_geographic: bool = False) -> dict[str, Any]:
+def point_density_impl(path: str, cell_size: float = 1.0, allow_geographic: bool = False) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `point_density`, reutilizable por la WebUI.
 
     Ver docstring de la tool `point_density` para el contrato completo.
@@ -118,7 +118,7 @@ def _point_density_impl(path: str, cell_size: float = 1.0, allow_geographic: boo
         return {"error": f"Falló el cálculo de densidad: {exc}"}
 
 
-def _has_class_sample(path: str, classes: list[int], windows: int = 100, n: int = 20000) -> bool | None:
+def has_class_sample(path: str, classes: list[int], windows: int = 100, n: int = 20000) -> bool | None:
     """¿Hay puntos de esas clases? Revisa `windows` tramos repartidos por el archivo (≈2 M de puntos, segundos incluso en 7 GB)
     en vez de leerlo entero. None = no se pudo comprobar (no bloquea)."""
     try:
@@ -135,7 +135,7 @@ def _has_class_sample(path: str, classes: list[int], windows: int = 100, n: int 
         return None
 
 
-def _las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None = None) -> dict[str, Any]:
+def las_preview_impl(path: str, max_points: int = 30000, ref_path: str | None = None) -> dict[str, Any]:
     """Lógica plana (sin async/MCP) de `las_preview`, reutilizable por la WebUI.
 
     Lee la nube por bloques y, si supera `max_points`, toma una muestra ALEATORIA (nunca se envían millones de

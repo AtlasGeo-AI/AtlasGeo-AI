@@ -107,11 +107,11 @@ def _lidar_float(raw: Any) -> float | None:
 
 
 async def h_lidar_info(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import las_info_impl
 
     path = _lidar_path(p)
     job.emit("sys", f"Leyendo metadatos de {path}")
-    rep = await asyncio.to_thread(_las_info_impl, path)
+    rep = await asyncio.to_thread(las_info_impl, path)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit("ok", f"{rep['point_count']} puntos · formato {rep['point_format_id']} · LAS {rep['las_version']}")
@@ -123,7 +123,7 @@ async def h_lidar_info(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
+    from atlasgeo_ai.builtin_mcps.lidar.classify.ground import classify_ground_impl
 
     input_path = _lidar_path(p)
     output_path = _lidar_out(p, input_path, "_ground")
@@ -133,7 +133,7 @@ async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
     pdal_method = (p.get("pdal_method") or "smrf").strip().lower()
     job.emit("sys", f"Clasificando suelo (motor={engine}) en {input_path}")
     rep = await asyncio.to_thread(
-        _classify_ground_impl, input_path, output_path, cell_size, height_threshold, engine, pdal_method
+        classify_ground_impl, input_path, output_path, cell_size, height_threshold, engine, pdal_method
     )
     if "error" in rep:
         raise SystemExit(rep["error"])
@@ -148,12 +148,12 @@ async def h_lidar_classify_ground(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_classify_noise(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl
+    from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import classify_noise_impl
 
     input_path = _lidar_path(p)
     output_path = _lidar_out(p, input_path, "_sinruido")
     job.emit("sys", f"Detectando ruido en {input_path}")
-    rep = await asyncio.to_thread(_classify_noise_impl, input_path, output_path)
+    rep = await asyncio.to_thread(classify_noise_impl, input_path, output_path)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit("ok", f"[{rep['method']}] Ruido (clase 7): {rep['noise_points']}/{rep['total_points']} ({rep['noise_pct']}%) -> {rep['output_path']}")
@@ -161,12 +161,12 @@ async def h_lidar_classify_noise(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_classify_vegetation(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_vegetation_impl
+    from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import classify_vegetation_impl
 
     input_path = _lidar_path(p)
     output_path = _lidar_out(p, input_path, "_veg")
     job.emit("sys", f"Clasificando vegetación por altura en {input_path}")
-    rep = await asyncio.to_thread(_classify_vegetation_impl, input_path, output_path)
+    rep = await asyncio.to_thread(classify_vegetation_impl, input_path, output_path)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit("ok", f"Vegetación baja {rep['low_vegetation']} · media {rep['medium_vegetation']} · alta {rep['high_vegetation']} -> {rep['output_path']}")
@@ -359,7 +359,7 @@ async def h_lidar_train_model(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.points.edit import _filter_points_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.edit import filter_points_impl
 
     input_path = _lidar_path(p)
     output_path = _lidar_out(p, input_path, "_filtered")
@@ -372,7 +372,7 @@ async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
     sor_std_ratio = float(p.get("sor_std_ratio") or 2.0)
     job.emit("sys", f"Filtrando puntos de {input_path}")
     rep = await asyncio.to_thread(
-        _filter_points_impl, input_path, output_path, keep, remove, min_z, max_z, sor, sor_k, sor_std_ratio
+        filter_points_impl, input_path, output_path, keep, remove, min_z, max_z, sor, sor_k, sor_std_ratio
     )
     if "error" in rep:
         raise SystemExit(rep["error"])
@@ -390,12 +390,12 @@ async def h_lidar_filter_points(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_point_density(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.points.info import _point_density_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.info import point_density_impl
 
     path = _lidar_path(p)
     cell_size = float(p.get("cell_size") or 1.0)
     job.emit("sys", f"Calculando densidad de puntos en {path}")
-    rep = await asyncio.to_thread(_point_density_impl, path, cell_size)
+    rep = await asyncio.to_thread(point_density_impl, path, cell_size)
     if "error" in rep:
         raise SystemExit(rep["error"])
     d = rep["density_points_per_m2"]
@@ -407,12 +407,12 @@ async def h_lidar_point_density(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.core.deps import _RASTERIO_AVAILABLE, _RASTERIO_ERROR
-    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl
-    from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import _generate_dem_tiled_impl
+    from atlasgeo_ai.builtin_mcps.lidar.core.deps import RASTERIO_AVAILABLE, RASTERIO_ERROR
+    from atlasgeo_ai.builtin_mcps.lidar.raster.dem import generate_dem_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import generate_dem_tiled_impl
 
-    if not _RASTERIO_AVAILABLE:
-        raise SystemExit("No se puede generar el DEM (GeoTIFF). " + _RASTERIO_ERROR)
+    if not RASTERIO_AVAILABLE:
+        raise SystemExit("No se puede generar el DEM (GeoTIFF). " + RASTERIO_ERROR)
     input_path = _lidar_path(p)
     surface = (p.get("surface") or "dtm").strip().lower()
     resolution = float(p.get("resolution") or 1.0)
@@ -426,10 +426,10 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
         classes = [2]                      # WebUI: un DTM es SOLO suelo (sin caer en «todos los puntos» si no hay clasificación)
     job.emit("sys", "Clases usadas: " + (", ".join(map(str, classes)) if classes else "todas") + f" · nube: {Path(input_path).name}")
     if classes:                                       # fallar en segundos (no tras leer 7 GB) si la nube no trae esas clases
-        from atlasgeo_ai.builtin_mcps.lidar.points.info import _has_class_sample
+        from atlasgeo_ai.builtin_mcps.lidar.points.info import has_class_sample
 
         job.emit("sys", "Comprobando que la nube tenga suelo clasificado…")
-        if await asyncio.to_thread(_has_class_sample, input_path, classes) is False:
+        if await asyncio.to_thread(has_class_sample, input_path, classes) is False:
             raise SystemExit(f"'{Path(input_path).name}' no tiene puntos de la(s) clase(s) {', '.join(map(str, classes))} "
                              "(¿es la nube original sin clasificar?). Abre el RESULTADO clasificado y genera el producto desde ahí, "
                              "o clasifica primero (paso 3).")
@@ -447,12 +447,12 @@ async def h_lidar_generate_dem(job: "Job", p: dict[str, Any]) -> None:
     if _lidar_flag(p.get("tiled")):
         tile_m = float(p.get("tile_size") or 500)
         job.emit("sys", f"Modo POR TESELAS ({tile_m:g} m): usa menos RAM, pero pueden aparecer diferencias mínimas en los bordes de las teselas")
-        rep = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, output_path, resolution, surface, classes, tile_m,
+        rep = await asyncio.to_thread(generate_dem_tiled_impl, input_path, output_path, resolution, surface, classes, tile_m,
                                       _lidar_progress(job), clean, clean_slope, fill)
         for w in rep.get("tiles_skipped") or []:
             job.emit("warn", f"Tesela omitida ({w})")
     else:
-        rep = await asyncio.to_thread(lambda: _generate_dem_impl(input_path, output_path, resolution, surface, classes, clean_objects=clean,
+        rep = await asyncio.to_thread(lambda: generate_dem_impl(input_path, output_path, resolution, surface, classes, clean_objects=clean,
                                                                   clean_max_slope=clean_slope, fill_gaps=fill))
     if "error" in rep:
         raise SystemExit(rep["error"])
@@ -551,7 +551,7 @@ async def h_lidar_auto_dtm(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.raster.chm import _canopy_height_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.chm import canopy_height_impl
 
     input_path = _lidar_path(p)
     resolution = float(p.get("resolution") or 1.0)
@@ -561,7 +561,7 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
         output_path = (lidar_stage.stage_path(input_path, "_chm", ".tif") if _lidar_stage_on(p)
                        else str(Path(input_path).with_suffix("")) + "_chm.tif")
     # Si «Procesar» ya generó el MDT y el DSM de esta nube, el CHM es su diferencia (no se vuelve a leer la nube)
-    from atlasgeo_ai.builtin_mcps.lidar.raster.chm import _chm_from_rasters_impl
+    from atlasgeo_ai.builtin_mcps.lidar.raster.chm import chm_from_rasters_impl
 
     def _sib(suffix: str) -> str:
         return (lidar_stage.stage_path(input_path, suffix, ".tif") if _lidar_stage_on(p)
@@ -572,29 +572,29 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
     rep = None
     if Path(mdt_p).is_file() and Path(dsm_p).is_file():
         job.emit("sys", "Generando CHM = DSM − MDT con los rasters ya generados (paso Productos)")
-        rep = await asyncio.to_thread(_chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
+        rep = await asyncio.to_thread(chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
         if "error" in rep:
             job.emit("warn", f"{rep['error']} Se calcula desde la nube.")
             rep = None
     if rep is None and _lidar_flag(p.get("tiled")):
-        from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import _generate_dem_tiled_impl
+        from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import generate_dem_tiled_impl
 
         tile_m = float(p.get("tile_size") or 500)
         job.emit("sys", f"CHM por TESELAS ({tile_m:g} m): se generan primero el DSM y el MDT por teselas (pueden aparecer diferencias mínimas en los bordes)")
         progress = _lidar_progress(job)
         for surf, outp in (("dsm", dsm_p), ("dtm", mdt_p)):
-            r = await asyncio.to_thread(_generate_dem_tiled_impl, input_path, outp, resolution, surf, None, tile_m, progress,
+            r = await asyncio.to_thread(generate_dem_tiled_impl, input_path, outp, resolution, surf, None, tile_m, progress,
                                        str(p.get("clean") if p.get("clean") is not None else "1").strip().lower() not in ("0", "false", "no", "off"),
                                        float(p.get("clean_slope") or 8.0))
             if "error" in r:
                 raise SystemExit(r["error"])
-        rep = await asyncio.to_thread(_chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
+        rep = await asyncio.to_thread(chm_from_rasters_impl, dsm_p, mdt_p, output_path, 120.0, threshold)
         if "error" in rep:
             raise SystemExit(rep["error"])
     if rep is None:
         job.emit("sys", f"Generando CHM (resolución {resolution}m) desde {input_path}"
                         + " (sin MDT/DSM previos: genera antes el MDT y el DSM para reutilizarlos)")
-        rep = await asyncio.to_thread(_canopy_height_impl, input_path, output_path, resolution, 120.0, threshold)
+        rep = await asyncio.to_thread(canopy_height_impl, input_path, output_path, resolution, 120.0, threshold)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit("ok", f"CHM -> {rep['output_path']} · altura máx {rep['height_max']} m · media {rep['height_mean']} m")
@@ -603,7 +603,7 @@ async def h_lidar_chm(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_lidar_clip_points(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.builtin_mcps.lidar.points.edit import _clip_points_impl
+    from atlasgeo_ai.builtin_mcps.lidar.points.edit import clip_points_impl
 
     input_path = _lidar_path(p)
     try:
@@ -612,7 +612,7 @@ async def h_lidar_clip_points(job: "Job", p: dict[str, Any]) -> None:
         raise SystemExit("bbox inválido: usa minx,miny,maxx,maxy (números)") from None
     output_path = (p.get("output_path") or "").strip() or _lidar_output_path(input_path, "_clip")
     job.emit("sys", f"Recortando {input_path} con bbox {bbox}")
-    rep = await asyncio.to_thread(_clip_points_impl, input_path, output_path, bbox)
+    rep = await asyncio.to_thread(clip_points_impl, input_path, output_path, bbox)
     if "error" in rep:
         raise SystemExit(rep["error"])
     job.emit("ok", f"Conservados {rep['kept_points']}/{rep['total_points']} puntos ({rep['kept_pct']}%) -> {rep['output_path']}")

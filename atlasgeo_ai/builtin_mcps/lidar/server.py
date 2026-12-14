@@ -15,13 +15,13 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl
+from atlasgeo_ai.builtin_mcps.lidar.classify.ground import classify_ground_impl
 from atlasgeo_ai.builtin_mcps.lidar.classify import ml
-from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl
-from atlasgeo_ai.builtin_mcps.lidar.points.edit import _clip_points_impl, _filter_points_impl
-from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl, _las_preview_impl, _point_density_impl
-from atlasgeo_ai.builtin_mcps.lidar.raster.chm import _canopy_height_impl
-from atlasgeo_ai.builtin_mcps.lidar.raster.dem import _generate_dem_impl
+from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import classify_noise_impl, classify_vegetation_impl
+from atlasgeo_ai.builtin_mcps.lidar.points.edit import clip_points_impl, filter_points_impl
+from atlasgeo_ai.builtin_mcps.lidar.points.info import las_info_impl, las_preview_impl, point_density_impl
+from atlasgeo_ai.builtin_mcps.lidar.raster.chm import canopy_height_impl
+from atlasgeo_ai.builtin_mcps.lidar.raster.dem import generate_dem_impl
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 
 mcp = AtlasGeoFastMCP("lidar", "LiDAR-Server")
@@ -36,7 +36,7 @@ async def las_info(path: str) -> dict[str, Any]:
     clases presentes (ASPRS), el bounding box 3D, el EPSG/CRS declarado en el
     header (si existe) y el formato de punto (point format id).
     """
-    return await asyncio.to_thread(_las_info_impl, path)
+    return await asyncio.to_thread(las_info_impl, path)
 
 
 @mcp.tool()
@@ -84,7 +84,7 @@ async def classify_ground(
     `output_path` (LAS/LAZ), nunca sobrescribe `input_path`.
     """
     return await asyncio.to_thread(
-        _classify_ground_impl,
+        classify_ground_impl,
         input_path,
         output_path,
         cell_size,
@@ -109,7 +109,7 @@ async def point_density(path: str, cell_size: float = 1.0, allow_geographic: boo
     DEM o clasificar el suelo. Requiere CRS proyectado en metros (con grados
     devuelve error salvo `allow_geographic=True`).
     """
-    return await asyncio.to_thread(_point_density_impl, path, cell_size, allow_geographic)
+    return await asyncio.to_thread(point_density_impl, path, cell_size, allow_geographic)
 
 
 @mcp.tool()
@@ -130,7 +130,7 @@ async def generate_dem(
     Requiere `laspy` y `rasterio`; si falta `rasterio` degrada con un mensaje
     claro.
     """
-    return await asyncio.to_thread(_generate_dem_impl, input_path, output_path, resolution, surface)
+    return await asyncio.to_thread(generate_dem_impl, input_path, output_path, resolution, surface)
 
 
 @mcp.tool()
@@ -168,7 +168,7 @@ async def filter_points(
     posible, cuántos puntos no cumplió cada criterio individualmente.
     """
     return await asyncio.to_thread(
-        _filter_points_impl,
+        filter_points_impl,
         input_path,
         output_path,
         keep_classifications,
@@ -187,7 +187,7 @@ async def las_preview(path: str, max_points: int = 30000) -> dict[str, Any]:
     con X/Y/Z normalizados a [0,1], más el histograma de clases presentes. Si la
     nube tiene más de `max_points` puntos, se submuestrea aleatoriamente.
     """
-    return await asyncio.to_thread(_las_preview_impl, path, max_points)
+    return await asyncio.to_thread(las_preview_impl, path, max_points)
 
 
 @mcp.tool()
@@ -204,7 +204,7 @@ async def canopy_height_model(
     (corre classify_ground antes). Los huecos del DTM se rellenan con vecinas.
     """
     return await asyncio.to_thread(
-        _canopy_height_impl, input_path, output_path, resolution, max_height, vegetation_threshold
+        canopy_height_impl, input_path, output_path, resolution, max_height, vegetation_threshold
     )
 
 
@@ -212,13 +212,13 @@ async def canopy_height_model(
 async def clip_points(input_path: str, output_path: str, bbox: list[float]) -> dict[str, Any]:
     """Recorta una nube LAS/LAZ por rectángulo `bbox=[minx, miny, maxx, maxy]` (en el CRS
     de la nube) y escribe un LAS nuevo (nunca sobrescribe el original)."""
-    return await asyncio.to_thread(_clip_points_impl, input_path, output_path, bbox)
+    return await asyncio.to_thread(clip_points_impl, input_path, output_path, bbox)
 
 
 @mcp.tool()
 async def classify_noise(input_path: str, output_path: str, mean_k: int = 8, multiplier: float = 3.0) -> dict[str, Any]:
     """Clasifica como ruido (clase 7) los puntos aislados (outliers estadísticos). Usa PDAL si está; si no, scipy."""
-    return await asyncio.to_thread(_classify_noise_impl, input_path, output_path, mean_k, multiplier)
+    return await asyncio.to_thread(classify_noise_impl, input_path, output_path, mean_k, multiplier)
 
 
 @mcp.tool()
@@ -227,7 +227,7 @@ async def classify_vegetation(
 ) -> dict[str, Any]:
     """Clasifica vegetación baja (3), media (4) y alta (5) por altura sobre el suelo. Requiere suelo (clase 2):
     ejecuta antes classify_ground. `low`/`high` son los umbrales en metros."""
-    return await asyncio.to_thread(_classify_vegetation_impl, input_path, output_path, low, high, cell_size)
+    return await asyncio.to_thread(classify_vegetation_impl, input_path, output_path, low, high, cell_size)
 
 
 @mcp.tool()

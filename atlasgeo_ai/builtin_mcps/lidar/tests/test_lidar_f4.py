@@ -14,13 +14,13 @@ rasterio = pytest.importorskip("rasterio")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.lidar.classify.ground import _classify_ground_impl  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import _classify_noise_impl, _classify_vegetation_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.ground import classify_ground_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.classify.noise_veg import classify_noise_impl, classify_vegetation_impl  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.core.deps import _PDAL_EXE  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import _fill_nodata_nearest  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.points.edit import _clip_points_impl  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.points.info import _las_info_impl, _las_preview_impl  # noqa: E402
-from atlasgeo_ai.builtin_mcps.lidar.raster.chm import _canopy_height_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.points.edit import clip_points_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.points.info import las_info_impl, las_preview_impl  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.chm import canopy_height_impl  # noqa: E402
 from atlasgeo_ai.builtin_mcps.lidar.tests.support import patch_lidar  # noqa: E402
 
 def _make_las(path: Path, with_ground: bool = True) -> str:
@@ -51,7 +51,7 @@ def _make_las(path: Path, with_ground: bool = True) -> str:
 def test_canopy_height_model(tmp_path):
     src = _make_las(tmp_path / "nube.las")
     out = tmp_path / "chm.tif"
-    res = _canopy_height_impl(src, str(out), resolution=1.0, vegetation_threshold=2.0)
+    res = canopy_height_impl(src, str(out), resolution=1.0, vegetation_threshold=2.0)
     assert "error" not in res, res
     assert res["height_max"] == pytest.approx(12.0, abs=0.01)
     assert res["shape"] == [20, 20] or res["shape"][0] >= 19
@@ -65,14 +65,14 @@ def test_canopy_height_model(tmp_path):
 
 def test_chm_exige_suelo_clasificado(tmp_path):
     src = _make_las(tmp_path / "sin_suelo.las", with_ground=False)
-    res = _canopy_height_impl(src, str(tmp_path / "chm.tif"))
+    res = canopy_height_impl(src, str(tmp_path / "chm.tif"))
     assert "classify_ground" in res["error"]
 
 
 def test_chm_errores_de_entrada(tmp_path):
-    assert "No existe" in _canopy_height_impl(str(tmp_path / "no.las"), str(tmp_path / "o.tif"))["error"]
+    assert "No existe" in canopy_height_impl(str(tmp_path / "no.las"), str(tmp_path / "o.tif"))["error"]
     src = _make_las(tmp_path / "n.las")
-    assert "resolution" in _canopy_height_impl(src, str(tmp_path / "o.tif"), resolution=0)["error"]
+    assert "resolution" in canopy_height_impl(src, str(tmp_path / "o.tif"), resolution=0)["error"]
 
 
 def test_fill_nodata_nearest_rellena_huecos():
@@ -88,7 +88,7 @@ def test_fill_nodata_nearest_rellena_huecos():
 def test_clip_points(tmp_path):
     src = _make_las(tmp_path / "nube.las")
     out = tmp_path / "clip.las"
-    res = _clip_points_impl(src, str(out), [0, 0, 10, 10])
+    res = clip_points_impl(src, str(out), [0, 0, 10, 10])
     assert "error" not in res, res
     assert 0 < res["kept_points"] < res["total_points"]
     clipped = laspy.read(str(out))
@@ -97,9 +97,9 @@ def test_clip_points(tmp_path):
 
 def test_clip_points_errores_y_no_sobrescribe(tmp_path):
     src = _make_las(tmp_path / "nube.las")
-    assert "sobrescriben" in _clip_points_impl(src, src, [0, 0, 5, 5])["error"]
-    assert "min < max" in _clip_points_impl(src, str(tmp_path / "o.las"), [5, 5, 0, 0])["error"]
-    res = _clip_points_impl(src, str(tmp_path / "o.las"), [500, 500, 600, 600])
+    assert "sobrescriben" in clip_points_impl(src, src, [0, 0, 5, 5])["error"]
+    assert "min < max" in clip_points_impl(src, str(tmp_path / "o.las"), [5, 5, 0, 0])["error"]
+    res = clip_points_impl(src, str(tmp_path / "o.las"), [500, 500, 600, 600])
     assert "ningún punto" in res["error"] and "cloud_bounds" in res
 
 
@@ -114,10 +114,10 @@ def test_classify_ground_funciona_sin_pdal_con_laz(tmp_path):
     laz_path = tmp_path / "n.laz"
     laspy.read(las_path).write(str(laz_path))
     out = tmp_path / "ground.laz"
-    rep = _classify_ground_impl(str(laz_path), str(out), engine="auto")
+    rep = classify_ground_impl(str(laz_path), str(out), engine="auto")
     assert "error" not in rep, rep
     assert rep["method"] != "pdal" and out.is_file() and rep["ground_points"] > 0
-    assert "error" not in _las_info_impl(str(laz_path))
+    assert "error" not in las_info_impl(str(laz_path))
 
 
 def test_laz_sin_backend_da_error_claro_que_no_menciona_pdal_como_causa(tmp_path, monkeypatch):
@@ -125,14 +125,14 @@ def test_laz_sin_backend_da_error_claro_que_no_menciona_pdal_como_causa(tmp_path
     laz_path = tmp_path / "x.laz"
     laz_path.write_bytes(b"LASF")
     monkeypatch.setattr(laspy.LazBackend, "detect_available", staticmethod(lambda: ()))
-    rep = _las_info_impl(str(laz_path))
+    rep = las_info_impl(str(laz_path))
     assert "lazrs" in rep["error"] and "pdal no es necesario" in rep["error"].lower()
-    assert "error" not in _las_info_impl(las_path)          # .las no se ve afectado
+    assert "error" not in las_info_impl(las_path)          # .las no se ve afectado
 
 
 def test_engine_pdal_forzado_sin_pdal_explica_que_auto_funciona(tmp_path, monkeypatch):
     patch_lidar(monkeypatch, "_PDAL_AVAILABLE", False)
-    rep = _classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "o.las"), engine="pdal")
+    rep = classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "o.las"), engine="pdal")
     assert "PDAL no está disponible" in rep["error"]
 
 
@@ -144,7 +144,7 @@ def test_pdal_por_linea_de_comandos_sin_paquete_pip(tmp_path, monkeypatch):
     if not exe:
         pytest.skip("sin ejecutable pdal (QGIS/OSGeo4W/conda)")
     patch_lidar(monkeypatch, "pdal", None)          # simula que el paquete pip 'pdal' no está
-    rep = _classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "g.las"), engine="pdal")
+    rep = classify_ground_impl(_make_las(tmp_path / "n.las"), str(tmp_path / "g.las"), engine="pdal")
     assert "error" not in rep, rep
     assert rep["engine"] == "pdal" and rep["ground_points"] > 300 and rep["pdal_backend"].startswith("pdal")
 
@@ -161,7 +161,7 @@ def test_classify_noise_marca_outliers_aislados(tmp_path, monkeypatch, use_pdal)
     x[:3], y[:3], z[:3] = [5.0, 15.0, 2.0], [5.0, 15.0, 18.0], [400.0, 500.0, 600.0]   # tres puntos volando
     las.x, las.y, las.z = x, y, z
     las.write(src)
-    rep = _classify_noise_impl(src, str(tmp_path / "ruido.las"))
+    rep = classify_noise_impl(src, str(tmp_path / "ruido.las"))
     assert "error" not in rep, rep
     assert rep["noise_points"] >= 3
     assert 7 in set(np.asarray(laspy.read(str(tmp_path / "ruido.las")).classification).tolist())
@@ -172,15 +172,15 @@ def test_classify_vegetation_por_altura(tmp_path):
     las = laspy.read(src)
     las.classification = np.where(np.asarray(las.classification) == 5, 1, las.classification)   # arbol sin clasificar
     las.write(src)
-    rep = _classify_vegetation_impl(src, str(tmp_path / "veg.las"))
+    rep = classify_vegetation_impl(src, str(tmp_path / "veg.las"))
     assert "error" not in rep, rep
     assert rep["high_vegetation"] == 4                       # 12 m sobre el suelo -> clase 5
-    assert "classify_ground" in _classify_vegetation_impl(
+    assert "classify_ground" in classify_vegetation_impl(
         _make_las(tmp_path / "s.las", with_ground=False), str(tmp_path / "x.las"))["error"]
 
 
 def test_preview_incluye_z_normalizada(tmp_path):
-    rep = _las_preview_impl(_make_las(tmp_path / "n.las"), max_points=1000)
+    rep = las_preview_impl(_make_las(tmp_path / "n.las"), max_points=1000)
     assert len(rep["points"][0]) == 4 and 0.0 <= min(p[3] for p in rep["points"]) and max(p[3] for p in rep["points"]) == 1.0
     assert rep["extent"]["z"] == pytest.approx(12.0, abs=0.01)
 

@@ -8,10 +8,10 @@ from typing import Any
 import numpy as np
 
 from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
-from atlasgeo_ai.builtin_mcps.lidar.core.deps import MAX_GRID_CELLS, NODATA, _PDAL_ERROR, _PDAL_EXE, _RASTERIO_AVAILABLE, _RASTERIO_ERROR, _missing_deps, from_origin, log, rasterio
+from atlasgeo_ai.builtin_mcps.lidar.core.deps import MAX_GRID_CELLS, NODATA, _PDAL_ERROR, _PDAL_EXE, RASTERIO_AVAILABLE, RASTERIO_ERROR, _missing_deps, from_origin, log, rasterio
 from atlasgeo_ai.builtin_mcps.lidar.core.io import _SAME_FILE_ERROR, _atomic_out, _ensure_parent, _header_cells, _pos, _ram_error, _read_las, _rm_quiet, _same_file
 from atlasgeo_ai.builtin_mcps.lidar.raster.postprocess import _clean_dem_file
-from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import _generate_dem_tiled_impl
+from atlasgeo_ai.builtin_mcps.lidar.raster.tiles import generate_dem_tiled_impl
 
 
 def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, classes: list[int],
@@ -85,7 +85,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
         raise
 
 
-def _generate_dem_impl(
+def generate_dem_impl(
     input_path: str,
     output_path: str,
     resolution: float = 1.0,
@@ -110,8 +110,8 @@ def _generate_dem_impl(
     missing = _missing_deps()
     if missing:
         return {"error": "No se puede generar el DEM. " + " ".join(missing)}
-    if not _RASTERIO_AVAILABLE:
-        return {"error": "No se puede generar el DEM (GeoTIFF). " + _RASTERIO_ERROR}
+    if not RASTERIO_AVAILABLE:
+        return {"error": "No se puede generar el DEM (GeoTIFF). " + RASTERIO_ERROR}
     if surface not in ("dtm", "dsm"):
         return {"error": "surface debe ser 'dtm' o 'dsm'."}
     if not os.path.isfile(input_path):
@@ -125,7 +125,7 @@ def _generate_dem_impl(
     cells = _header_cells(input_path, resolution)
     if cells is not None and cells > MAX_GRID_CELLS:
         # la grilla densa no cabe en RAM: se procesa por teselas (RAM acotada) en vez de reventar la memoria
-        rep = _generate_dem_tiled_impl(input_path, output_path, resolution, surface, list(classes) if classes else None,
+        rep = generate_dem_tiled_impl(input_path, output_path, resolution, surface, list(classes) if classes else None,
                                        clean_objects=clean_objects, clean_max_slope=clean_max_slope, fill_gaps=fill_gaps)
         if "error" not in rep:
             rep["engine_note"] = (f"La grilla ({cells:,} celdas) supera el tope de {MAX_GRID_CELLS:,}: se generó por "

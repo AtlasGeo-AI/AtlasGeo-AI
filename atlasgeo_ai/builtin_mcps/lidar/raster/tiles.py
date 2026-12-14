@@ -21,7 +21,7 @@ from atlasgeo_ai.builtin_mcps.lidar.raster.postprocess import _point_counts, _po
 MAX_TILES = 50_000
 
 
-def _generate_dem_tiled_impl(
+def generate_dem_tiled_impl(
     input_path: str,
     output_path: str,
     resolution: float = 1.0,
