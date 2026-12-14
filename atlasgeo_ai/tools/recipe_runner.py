@@ -776,6 +776,101 @@ def _predecessors(recipe: dict[str, Any]) -> dict[str, set[str]]:
     return preds
 
 
+def _plan_units(recipe: dict[str, Any], schedule: list[Any], loop_bodies: dict[str, list[dict[str, Any]]]
+                ) -> tuple[dict[str, tuple[int, dict[str, Any]]], dict[str, set[str]]]:
+    """Unidades que se programan (cada paso fuera de un For y cada For con su cuerpo) y de que unidades depende cada
+    una: (unidades {id: (n, paso)}, dependencias {id: {ids}})."""
+    preds = _predecessors(recipe)
+    unit_of = {s["id"]: s["id"] for _, s, *_ in schedule}
+    for loop_id, body in loop_bodies.items():
+        unit_of.update({b["id"]: loop_id for b in body})
+    units = {s["id"]: (n, s) for n, s, *_ in schedule}
+    needs = {uid: {unit_of[p] for member, owner in unit_of.items() if owner == uid
+                   for p in preds.get(member, set()) if p in unit_of} - {uid} for uid in units}
+    return units, needs
+
+
+def _loop_summary(previous: dict[str, Any] | None, collected: dict[str, list[Any]]) -> dict[str, Any]:
+    """Resultado de un For al terminar: los de su cuerpo por vuelta y que elementos salieron validos o no (segun los
+    indicadores ok/valid/is_valid de sus pasos)."""
+    aggregates = {body_id: _aggregate_loop_values(items) for body_id, items in collected.items()}
+    summary = dict(previous or {})
+    summary["results"] = aggregates
+    source_items = summary.get("items") or []
+    valid_items, invalid_items, unvalidated_items = [], [], []
+    for item_index, item in enumerate(source_items):
+        flags = [vals[item_index].get(flag) for vals in collected.values()
+                 if item_index < len(vals) and isinstance(vals[item_index], dict)
+                 for flag in ("ok", "valid", "is_valid")
+                 if isinstance(vals[item_index].get(flag), bool)]
+        if flags and all(flags):
+            valid_items.append(item)
+        elif flags:
+            invalid_items.append(item)
+        else:
+            unvalidated_items.append(item)
+    summary.update(valid_items=valid_items, invalid_items=invalid_items, unvalidated_items=unvalidated_items,
+                   valid_count=len(valid_items), invalid_count=len(invalid_items),
+                   all_valid=len(valid_items) == len(source_items), any_valid=bool(valid_items),
+                   processed_count=len(valid_items) + len(invalid_items))
+    for aggregate in aggregates.values():
+        if "valid_count" in aggregate:
+            for key in ("valid_count", "invalid_count", "all_valid", "any_valid"):
+                summary.setdefault(key, aggregate[key])
+            break
+    return summary
+
+
+async def _run_units(job: _Job, units: dict[str, Any], needs: dict[str, set[str]],
+                     run_unit: Callable[[str], Awaitable[None]], running: set[int]) -> None:
+    """Lanza cada unidad cuando terminaron aquellas de las que depende (las ramas corren en paralelo). Un Stop, un
+    Cancelar o un fallo inesperado cortan las demas ramas y las marca como interrumpidas."""
+    pending = list(units)
+    finished: set[str] = set()
+    tasks: dict[asyncio.Task[None], str] = {}
+    try:
+        while pending or tasks:
+            ready = [u for u in pending if needs[u] <= finished]
+            if not ready and not tasks:              # dependencia circular: sigue en el orden de la receta
+                ready = pending[:1]
+            for uid in ready:
+                pending.remove(uid)
+                tasks[asyncio.create_task(run_unit(uid))] = uid
+            done_tasks, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done_tasks:
+                finished.add(tasks.pop(task))
+                task.result()                        # Stop, Cancelar o un fallo inesperado cortan la receta
+    except BaseException:
+        cut = set(running)                           # ramas que quedan a medias por un Stop o un Cancelar
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        for n in cut:
+            job.step(n, status="cancelled", detail="interrumpido: otra rama detuvo o cancelo la receta")
+        raise
+
+
+def _save_outcome(job: _Job, recipe: dict[str, Any], context: dict[str, Any], failures: list[_StepFailed]) -> None:
+    """Estado final de una receta que llego al final: sus salidas y si termino bien, con pasos fallidos o con
+    salidas que no se pudieron resolver."""
+    products, avisos = {}, []
+    for name, value in (recipe.get("outputs") or {}).items():
+        try:
+            products[name] = recipes.resolve(value, context)
+        except recipes.ResolveError as exc:
+            avisos.append(f"outputs.{name}: {exc}")
+    if failures:
+        first = min(failures, key=lambda f: f.n)
+        detail = " | ".join(f"paso {f.n} ({f.sid}): {f.error}" for f in failures)
+        job.save(state="error", stage="Terminado con errores", percent=100.0, products=products,
+                 paso_fallido=first.n, error=detail)
+    elif avisos:
+        job.save(state="error", stage="Salidas incompletas", percent=100.0, products=products,
+                 error="No se pudieron resolver todas las salidas: " + " ".join(avisos), message=" ".join(avisos))
+    else:
+        job.save(state="done", stage="Terminado", percent=100.0, products=products)
+
+
 async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], workspace: dict[str, str],
                from_step: int, prior: dict[str, Any], call: Call, route_of: RouteOf, overwrite: bool,
                on_done: Callable[[dict[str, Any]], Any] | None) -> None:
@@ -797,13 +892,7 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
         await _prepare_inputs(job, recipe, values, workspace)
         schedule, loop_bodies = _expand_for_steps(recipe)
         progress["total"] = len(schedule)
-        preds = _predecessors(recipe)
-        unit_of = {s["id"]: s["id"] for _, s, *_ in schedule}
-        for loop_id, body in loop_bodies.items():
-            unit_of.update({b["id"]: loop_id for b in body})
-        units = {s["id"]: (n, s) for n, s, *_ in schedule}
-        needs = {uid: {unit_of[p] for member, owner in unit_of.items() if owner == uid
-                       for p in preds.get(member, set()) if p in unit_of} - {uid} for uid in units}
+        units, needs = _plan_units(recipe, schedule, loop_bodies)
 
         def lock_of(step: dict[str, Any]) -> asyncio.Lock | None:
             if step.get("control"):
@@ -858,34 +947,6 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
                 if lock is not None:
                     lock.release()
 
-        def finish_loop(loop_id: str, collected: dict[str, list[Any]]) -> None:
-            aggregates = {body_id: _aggregate_loop_values(items) for body_id, items in collected.items()}
-            loop_summary = dict(context["steps"].get(loop_id) or {})
-            loop_summary["results"] = aggregates
-            source_items = loop_summary.get("items") or []
-            valid_items, invalid_items, unvalidated_items = [], [], []
-            for item_index, item in enumerate(source_items):
-                flags = [vals[item_index].get(flag) for vals in collected.values()
-                         if item_index < len(vals) and isinstance(vals[item_index], dict)
-                         for flag in ("ok", "valid", "is_valid")
-                         if isinstance(vals[item_index].get(flag), bool)]
-                if flags and all(flags):
-                    valid_items.append(item)
-                elif flags:
-                    invalid_items.append(item)
-                else:
-                    unvalidated_items.append(item)
-            loop_summary.update(valid_items=valid_items, invalid_items=invalid_items,
-                                unvalidated_items=unvalidated_items, valid_count=len(valid_items),
-                                invalid_count=len(invalid_items), all_valid=len(valid_items) == len(source_items),
-                                any_valid=bool(valid_items), processed_count=len(valid_items) + len(invalid_items))
-            for aggregate in aggregates.values():
-                if "valid_count" in aggregate:
-                    for key in ("valid_count", "invalid_count", "all_valid", "any_valid"):
-                        loop_summary.setdefault(key, aggregate[key])
-                    break
-            job.keep_result(loop_id, loop_summary)
-
         async def run_unit(uid: str) -> None:
             n, step = units[uid]
             outcome = await execute(n, step, context, skipped_by_branch, blocked, f"{uid} ({step.get('tool', 'control')})")
@@ -906,47 +967,10 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
                     collected[body_step["id"]].append(
                         prior.get(body_step["id"]) if outcome == "reused"
                         else context["steps"].get(body_step["id"]) if outcome == "done" else None)
-            finish_loop(uid, collected)
+            job.keep_result(uid, _loop_summary(context["steps"].get(uid), collected))
 
-        pending = list(units)
-        finished: set[str] = set()
-        tasks: dict[asyncio.Task[None], str] = {}
-        try:
-            while pending or tasks:
-                ready = [u for u in pending if needs[u] <= finished]
-                if not ready and not tasks:              # dependencia circular: sigue en el orden de la receta
-                    ready = pending[:1]
-                for uid in ready:
-                    pending.remove(uid)
-                    tasks[asyncio.create_task(run_unit(uid))] = uid
-                done_tasks, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for task in done_tasks:
-                    finished.add(tasks.pop(task))
-                    task.result()                        # Stop, Cancelar o un fallo inesperado cortan la receta
-        except BaseException:
-            cut = set(running)                           # ramas que quedan a medias por un Stop o un Cancelar
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            for n in cut:
-                job.step(n, status="cancelled", detail="interrumpido: otra rama detuvo o cancelo la receta")
-            raise
-        products, avisos = {}, []
-        for name, value in (recipe.get("outputs") or {}).items():
-            try:
-                products[name] = recipes.resolve(value, context)
-            except recipes.ResolveError as exc:
-                avisos.append(f"outputs.{name}: {exc}")
-        if failures:
-            first = min(failures, key=lambda f: f.n)
-            detail = " | ".join(f"paso {f.n} ({f.sid}): {f.error}" for f in failures)
-            job.save(state="error", stage="Terminado con errores", percent=100.0, products=products,
-                     paso_fallido=first.n, error=detail)
-        elif avisos:
-            job.save(state="error", stage="Salidas incompletas", percent=100.0, products=products,
-                     error="No se pudieron resolver todas las salidas: " + " ".join(avisos), message=" ".join(avisos))
-        else:
-            job.save(state="done", stage="Terminado", percent=100.0, products=products)
+        await _run_units(job, units, needs, run_unit, running)
+        _save_outcome(job, recipe, context, failures)
     except _Stopped as exc:
         if exc.n:
             job.step(exc.n, status="stopped")
