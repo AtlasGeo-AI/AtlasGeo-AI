@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ctypes
 import itertools
+import logging
 import math
 import os
 import sys
@@ -19,6 +20,8 @@ import threading
 import time
 
 from atlasgeo_ai import __version__
+
+log = logging.getLogger(__name__)
 
 _ANSI = False
 
@@ -32,7 +35,7 @@ def enable_ansi() -> None:
             try:
                 reconfigure(encoding="utf-8", errors="replace")
             except Exception:  # noqa: BLE001
-                pass
+                log.debug("enable_ansi: fallo no critico ignorado", exc_info=True)
     if sys.platform == "win32":
         try:
             os.system("")  # activa procesamiento ANSI en la consola actual

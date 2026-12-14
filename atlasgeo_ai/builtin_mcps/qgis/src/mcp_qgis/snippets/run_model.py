@@ -8,7 +8,7 @@
 # EPSG_TARGET: el de las capas del modelo
 # ==============================================================================
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 
 import processing  # noqa: E402
 from qgis.core import QgsProcessingModelAlgorithm  # noqa: E402

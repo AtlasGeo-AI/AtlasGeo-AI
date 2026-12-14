@@ -67,7 +67,7 @@ def load_credentials() -> Any | None:
 
     try:
         raw = _keyring().get_password(KEYRING_SERVICE, KEYRING_USER)
-    except Exception as exc:  # noqa: BLE001 - almacen del sistema no disponible: se explica
+    except Exception as exc:  # almacen del sistema no disponible: se explica
         raise ColabError(f"No se pudo leer el almacen de credenciales del sistema: {exc}") from exc
     if not raw:
         return None
@@ -81,7 +81,7 @@ def load_credentials() -> Any | None:
 def save_credentials(creds: Any) -> None:
     try:
         _keyring().set_password(KEYRING_SERVICE, KEYRING_USER, creds.to_json())
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise ColabError(f"No se pudo guardar el token en el almacen de credenciales del sistema: {exc}") from exc
 
 

@@ -26,7 +26,7 @@ from atlasgeo_ai.gateway import lazy_catalog
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.router import Router
 
-_LOG = logging.getLogger("atlasgeo.gateway")
+_LOG = logging.getLogger(__name__)
 GATEWAY_NAME = "atlasgeo-gateway"
 GATEWAY_VERSION = __version__
 
@@ -161,7 +161,7 @@ class GatewayFastMCP(FastMCP):
         try:
             await session.send_tool_list_changed()
         except Exception:  # noqa: BLE001 - sesion cerrada o cliente sin soporte: no es un error
-            pass
+            _LOG.debug("sesion cerrada o cliente sin soporte: no es un error", exc_info=True)
 
     async def _note_client(self) -> None:
         """Registra UNA vez por sesion que cliente LLM esta conectado (clientInfo del initialize) para el Workflow.
@@ -181,14 +181,14 @@ class GatewayFastMCP(FastMCP):
             try:
                 await bus.publish("client_seen", {"session": info.id, "client": info.client})
             except Exception:  # noqa: BLE001 - la telemetria nunca rompe una peticion
-                pass
+                _LOG.debug("la telemetria nunca rompe una peticion", exc_info=True)
 
     async def list_tools(self) -> list[Tool]:
         await self._note_client()
         try:
             self._sessions.add(self._mcp_server.request_context.session)
         except Exception:  # noqa: BLE001 - sin contexto de peticion (tests): no hay a quien avisar
-            pass
+            _LOG.debug("sin contexto de peticion (tests): no hay a quien avisar", exc_info=True)
         # Un cliente que lista durante el arranque veria solo las tools locales y no volveria a listar.
         wait = getattr(self._router, "wait_backends_ready", None)
         if wait is not None and not await wait(_list_tools_wait_s()):

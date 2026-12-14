@@ -1,21 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_local_tools
-# DESCRIPTION: Herramientas locales del gateway:
-#   Fase 2 (Sandbox de Validación):
-#   - validate_script: ejecuta código Python en el sandbox aislado, devuelve el
-#     feedback (exit_code/stdout/stderr/error) para el bucle de autocorrección y,
-#     si save=True y exit_code==0, persiste el script en la carpeta de scripts de la Biblioteca.
-#   - list_generated_scripts: lista los scripts persistidos por servidor.
-#   Fase 3 (Memoria en Obsidian):
-#   - ensure_vault_structure: crea la estructura AtlasGeo AI/{Logs,Scripts,Memoria,Docs}.
-#   - log_execution: linaje de una tarea al registro + su leccion o error al cerebro.
-#   - ingest_document: convierte un archivo a markdown y lo parte en notas pequeñas.
-#   - read_memory: devuelve las lecciones, errores y scripts recientes del cerebro (los trabajos no).
-#   validate_script con save=True también crea la ficha del script en el vault.
-# INPUTS: {"router": "Router", "sandbox": "Sandbox", "vault": "VaultManager", "logger": "Logger"}
-# OUTPUTS: {"list[(Tool, handler)]": "tools locales para router.register_local"}
-# DEPENDENCIES: [mcp, gateway.sandbox, gateway.vault, gateway.config]
-# ==============================================================================
+"""Tools locales del gateway (las que no viven en un servidor MCP): scripts, cerebro, workspaces, bases y trabajos.
+
+`build_local_tools` devuelve la lista (Tool, handler) que registra el enrutador. Cada handler valida sus
+argumentos y devuelve el contenido MCP; lo que guarda en el cerebro pasa por `KnowledgeService`."""
 
 from __future__ import annotations
 
@@ -31,78 +17,71 @@ from typing import Any
 from mcp.types import Tool
 
 from atlasgeo_ai.brain import references
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.ast_inspector import warnings_for as ast_warnings
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
-from atlasgeo_ai.gateway import tool_results
-from atlasgeo_ai.gateway import lazy_catalog
-from atlasgeo_ai.gateway import gdb, global_guard, postgis
-from atlasgeo_ai.gateway import spatial
-from atlasgeo_ai.gateway import workspace
-from atlasgeo_ai.gateway import workspace_gate
-from atlasgeo_ai.gateway.vault import VaultManager
-from atlasgeo_ai.tools.script_registry import style_only_reason
-
-from atlasgeo_ai.tools import biblioteca, internal_call, workflow_args
-from atlasgeo_ai.gateway.local_tool_schemas import (  # noqa: F401  (contratos extraidos; se re-exportan)
+from atlasgeo_ai.gateway import gdb, global_guard, lazy_catalog, postgis, spatial, tool_results, workspace, workspace_gate
+from atlasgeo_ai.gateway.local_tool_schemas import (  # contratos extraidos; se re-exportan
     ALLOWED_SERVERS,
-    VALIDATE_SCRIPT_SCHEMA,
-    RUN_SCRIPT_SCHEMA,
-    FIND_TOOL_SCHEMA,
-    ATLAS_SERVERS_SCHEMA,
-    ATLAS_DESCRIBE_SCHEMA,
     ATLAS_CALL_SCHEMA,
-    LIST_SCRIPTS_SCHEMA,
-    LIST_COMPONENTS_SCHEMA,
-    LIST_SKILLS_SCHEMA,
-    READ_SKILL_SCHEMA,
-    LOG_EXECUTION_SCHEMA,
-    INGEST_DOCUMENT_SCHEMA,
-    DISTILL_DOCUMENT_SCHEMA,
-    SAVE_TO_BRAIN_SCHEMA,
-    ENSURE_VAULT_SCHEMA,
-    READ_MEMORY_SCHEMA,
-    GATEWAY_HEALTH_SCHEMA,
-    MEMORY_SEARCH_SCHEMA,
-    BRAIN_SEARCH_SCHEMA,
-    BRAIN_READ_SCHEMA,
-    BRAIN_LIST_SCHEMA,
-    SPATIAL_DB_LIST_SCHEMA,
-    SPATIAL_DB_SCHEMA_SCHEMA,
-    SPATIAL_DB_QUERY_SCHEMA,
-    SPATIAL_DB_WRITE_SCHEMA,
-    SPATIAL_DB_CREATE_INDEX_SCHEMA,
-    SPATIAL_DB_EXTENT_SCHEMA,
-    DB_CREATE_SCHEMA,
-    DB_EXTRACT_LAYER_SCHEMA,
-    DB_SAVE_LAYERS_SCHEMA,
-    GEOMETRY_PREFLIGHT_SCHEMA,
-    POSTGIS_LIST_SCHEMA,
-    POSTGIS_SCHEMA_SCHEMA,
-    POSTGIS_QUERY_SCHEMA,
-    DB_MIGRATE_SCHEMA,
-    ENABLE_EXTENSION_SCHEMA,
+    ATLAS_DESCRIBE_SCHEMA,
+    ATLAS_SERVERS_SCHEMA,
     ATLASGEO_EXPERTS_SCHEMA,
     ATLASGEO_PATHS_SCHEMA,
-    RELOAD_SCHEMA,
     BIBLIOTECA_FIND_SCHEMA,
-    RESOLVE_RESOURCE_SCHEMA,
+    BRAIN_LIST_SCHEMA,
+    BRAIN_READ_SCHEMA,
+    BRAIN_SEARCH_SCHEMA,
+    DB_CREATE_SCHEMA,
+    DB_EXTRACT_LAYER_SCHEMA,
+    DB_MIGRATE_SCHEMA,
+    DB_SAVE_LAYERS_SCHEMA,
+    DISTILL_DOCUMENT_SCHEMA,
     EMPTY_SCHEMA,
+    ENABLE_EXTENSION_SCHEMA,
+    FIND_TOOL_SCHEMA,
+    GATEWAY_HEALTH_SCHEMA,
+    GEOMETRY_PREFLIGHT_SCHEMA,
+    INGEST_DOCUMENT_SCHEMA,
     JOB_CONFIRMATION_SCHEMA,
     JOB_WATCH_SCHEMA,
+    LIST_COMPONENTS_SCHEMA,
+    LIST_SCRIPTS_SCHEMA,
+    LIST_SKILLS_SCHEMA,
+    LOG_EXECUTION_SCHEMA,
+    MEMORY_SEARCH_SCHEMA,
+    POSTGIS_LIST_SCHEMA,
+    POSTGIS_QUERY_SCHEMA,
+    POSTGIS_SCHEMA_SCHEMA,
+    READ_MEMORY_SCHEMA,
+    READ_SKILL_SCHEMA,
+    RELOAD_SCHEMA,
+    RESOLVE_RESOURCE_SCHEMA,
+    RUN_SCRIPT_SCHEMA,
+    SAVE_TO_BRAIN_SCHEMA,
+    SPATIAL_DB_CREATE_INDEX_SCHEMA,
+    SPATIAL_DB_EXTENT_SCHEMA,
+    SPATIAL_DB_LIST_SCHEMA,
+    SPATIAL_DB_QUERY_SCHEMA,
+    SPATIAL_DB_SCHEMA_SCHEMA,
+    SPATIAL_DB_WRITE_SCHEMA,
+    VALIDATE_SCRIPT_SCHEMA,
+    WORKFLOW_CANVAS_SCHEMA,
     WORKFLOW_INFO_SCHEMA,
+    WORKFLOW_JOB_SCHEMA,
     WORKFLOW_LIST_SCHEMA,
     WORKFLOW_RUN_SCHEMA,
     WORKFLOW_SAVE_SCHEMA,
-    WORKFLOW_CANVAS_SCHEMA,
-    WORKFLOW_JOB_SCHEMA,
     WORKFLOW_VALIDATE_SCHEMA,
-    WORKSPACE_LIST_SCHEMA,
     WORKSPACE_CATALOG_SCHEMA,
+    WORKSPACE_CREATE_SCHEMA,
+    WORKSPACE_LIST_SCHEMA,
     WORKSPACE_REFRESH_SCHEMA,
     WORKSPACE_SELECT_SCHEMA,
-    WORKSPACE_CREATE_SCHEMA,
 )
+from atlasgeo_ai.tools import biblioteca, internal_call, workflow_args
+from atlasgeo_ai.tools.script_registry import style_only_reason
 
 # ---------------------------------------------------------------------------
 # Handlers
@@ -260,7 +239,7 @@ def _code_failed(res: Any) -> bool:
     return False
 
 
-async def _save_toolbox_tool(router, vault, server: str, script: str, script_id: str, args: dict[str, Any], orch,
+async def _save_toolbox_tool(router, knowledge, server: str, script: str, script_id: str, args: dict[str, Any], orch,
                              job) -> dict[str, Any]:
     """El servidor del programa valida la tool y la instala en su caja AtlasGeo-AI; aqui se deja su referencia en el
     cerebro y en la metrica de uso. El codigo no se copia al cerebro: vive en la caja."""
@@ -301,7 +280,7 @@ async def _save_toolbox_tool(router, vault, server: str, script: str, script_id:
 
 
 async def _handle_validate_script(
-    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any],
+    router, sandbox: Sandbox, knowledge: KnowledgeService | None, args: dict[str, Any],
     orch=None, job=None,
 ) -> dict[str, Any]:
     script = args.get("script")
@@ -337,7 +316,7 @@ async def _handle_validate_script(
     spec = TOOLBOX_SERVERS.get(server)
     if spec is not None:
         if save and spec.tool_mark in script:
-            return await _save_toolbox_tool(router, vault, server, script, script_id, args, orch, job)
+            return await _save_toolbox_tool(router, knowledge, server, script, script_id, args, orch, job)
         if spec.run_code_tool is None:
             if save:
                 return _error(f"[gateway] {_not_a_tool(spec)}")
@@ -410,9 +389,9 @@ async def _handle_validate_script(
                 payload["aviso_descripcion"] = notice
             await _jend(orch, job, st, "success", payload["saved"]["path"])
 
-        if vault is not None:
+        if knowledge is not None:
             with contextlib.suppress(Exception):
-                payload["memory"] = vault.log_execution(
+                payload["memory"] = knowledge.log_execution(
                     task=f"validar_script:{script_id}",
                     status="ok" if result.success else "error",
                     summary=(
@@ -533,8 +512,6 @@ def _gee_import_tools(query: str) -> list[dict[str, Any]]:
 
 
 async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]:
-    from atlasgeo_ai.gateway import lazy_catalog
-
     query = args["query"]
     programa = (args.get("programa") or "").strip().lower() or None
     found = _brain_candidates(query, programa)
@@ -598,7 +575,7 @@ async def _handle_find_tool(args: dict[str, Any], router=None) -> dict[str, Any]
 
 
 async def _handle_run_script(
-    router, sandbox: Sandbox, vault: VaultManager | None, args: dict[str, Any], orch=None, job=None
+    router, sandbox: Sandbox, knowledge: KnowledgeService | None, args: dict[str, Any], orch=None, job=None
 ) -> dict[str, Any]:
     """Ejecuta un script YA guardado por su id (sin reenviar el código: ahorra tokens)."""
     from atlasgeo_ai.tools import script_registry
@@ -782,24 +759,15 @@ async def _handle_read_skill(args: dict[str, Any]) -> dict[str, Any]:
     return _error(result["error"]) if "error" in result else _json(result)
 
 
-async def _handle_ensure_vault(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
-    report = vault.ensure_structure()
-    return {
-        "isError": False,
-        "content": [{"type": "text", "text": json.dumps(report, indent=2, ensure_ascii=False)}],
-    }
-
-
 def _rescan_focus_workspace_sync() -> str:
     """Reescanea el workspace en foco para que el catalogo refleje los archivos que dejo la tarea.
 
     Best-effort: cualquier fallo (sin workspace, carpeta ausente...) se informa en una linea y NUNCA hace fallar a
     ``log_execution``. Devuelve '' si no hay nada que reescanear."""
     try:
-        from atlasgeo_ai.gateway.workspace import focus_workspace
         from atlasgeo_ai.tools import resources
 
-        name = focus_workspace()
+        name = workspace.focus_workspace()
         if not name:
             return ""
         rep = resources.rescan_workspace(name)
@@ -810,9 +778,9 @@ def _rescan_focus_workspace_sync() -> str:
         return f"(No se pudo reescanear el workspace: {exc})"
 
 
-async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_log_execution(knowledge: KnowledgeService, args: dict[str, Any]) -> dict[str, Any]:
     try:
-        note = vault.log_execution(
+        note = knowledge.log_execution(
             task=args["task"],
             status=args.get("status", "ok"),
             summary=args["summary"],
@@ -837,7 +805,7 @@ async def _handle_log_execution(vault: VaultManager, args: dict[str, Any]) -> di
     return {"isError": False, "content": [{"type": "text", "text": text}]}
 
 
-async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_ingest_document(knowledge: KnowledgeService, args: dict[str, Any]) -> dict[str, Any]:
     from atlasgeo_ai.tools.ingest import IngestError, ingest_file
 
     try:
@@ -846,7 +814,7 @@ async def _handle_ingest_document(vault: VaultManager, args: dict[str, Any]) -> 
             args["file_path"],
             destino=args.get("destino", "auto"),
             name=args.get("doc_name"),
-            vault=vault,
+            knowledge=knowledge,
         )
     except IngestError as exc:
         return _error(f"[gateway] ingest_document falló: {exc}")
@@ -897,9 +865,9 @@ async def _handle_save_to_brain(args: dict[str, Any]) -> dict[str, Any]:
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(out, ensure_ascii=False)}]}
 
 
-async def _handle_read_memory(vault, args: dict[str, Any]) -> dict[str, Any]:
+async def _handle_read_memory(knowledge, args: dict[str, Any]) -> dict[str, Any]:
     """Lo último que AtlasGeo aprendió (lecciones, ejecuciones, scripts) desde el cerebro."""
-    result = vault.read_recent(int(args.get("limit", 10)))
+    result = knowledge.read_recent(int(args.get("limit", 10)))
     return {"isError": False, "content": [{"type": "text", "text": json.dumps(result, indent=2, ensure_ascii=False)}]}
 
 
@@ -2029,6 +1997,7 @@ async def _handle_atlasgeo_experts(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
+    from atlasgeo_ai.brain import base_root, learning_root
     from atlasgeo_ai.paths import (
         atlasgeo_config_path,
         brain_learning_dir,
@@ -2038,11 +2007,9 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
         user_skills_dir,
         workspace_dir,
     )
-    from atlasgeo_ai.brain import base_root, learning_root
-    from atlasgeo_ai.tools.knowledge import brain_base_dir, writable_brain
+    from atlasgeo_ai.tools.knowledge import writable_brain
 
     profile = user_home()
-    base = brain_base_dir()
     learning = brain_learning_dir()
     payload = {
         "cerebro_escritura": writable_brain(),
@@ -2056,8 +2023,6 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
             "logs": str(logs_dir()),
             "workspace": str(workspace_dir()),
             "skills": str(user_skills_dir()),
-            "brain_base": str(base),
-            "brain_base_scripts": str(base / "scripts"),
             "brain_learning": str(learning),
             "binarios": str(spatial.binarios_dir()),
             "mod_spatialite": spatial.ext_path() or "",
@@ -2079,7 +2044,7 @@ async def _handle_atlasgeo_paths(args: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def build_local_tools(
-    router, sandbox: Sandbox, vault: VaultManager, logger: Any, reload=None, orchestrator=None
+    router, sandbox: Sandbox, knowledge: KnowledgeService, logger: Any, reload=None, orchestrator=None
 ) -> list[tuple[Tool, Any]]:
     """Devuelve las herramientas locales listas para router.register_local().
 
@@ -2108,7 +2073,7 @@ def build_local_tools(
             lambda args: _tracked(
                 orchestrator,
                 f"validar_script:{args.get('script_id', '?')}",
-                lambda job: _handle_validate_script(router, sandbox, vault, args, orchestrator, job),
+                lambda job: _handle_validate_script(router, sandbox, knowledge, args, orchestrator, job),
                 params={"server": args.get("server", "executor"), "save": bool(args.get("save"))},
             ),
         ),
@@ -2131,7 +2096,7 @@ def build_local_tools(
             Tool(
                 name="list_components",
                 description=(
-                    "Descubrimiento híbrido (Fase 4): lista los MCPs y skills disponibles con "
+                    "Descubrimiento híbrido: lista los MCPs y skills disponibles con "
                     "su origen ('builtin' de fábrica o 'user' del perfil ~/.atlasgeo). PRIMER PASO "
                     "del protocolo check-first: antes de crear algo, mira aquí qué tools/skills "
                     "ya existen para reutilizar."
@@ -2165,18 +2130,6 @@ def build_local_tools(
         ),
         (
             Tool(
-                name="ensure_vault_structure",
-                description=(
-                    "Crea automáticamente la estructura de la bóveda de Obsidian si no existe: "
-                    "AtlasGeo AI/Logs/, AtlasGeo AI/Scripts/, AtlasGeo AI/Memoria/ y AtlasGeo AI/Docs/, con sus "
-                    "notas índice. Idempotente (Fase 3)."
-                ),
-                inputSchema=ENSURE_VAULT_SCHEMA,
-            ),
-            lambda args: _handle_ensure_vault(vault, args),
-        ),
-        (
-            Tool(
                 name="log_execution",
                 description=(
                     "Guarda en el cerebro una LECCION o un ERROR de la tarea (memory_note corta, 1-3 frases, sin "
@@ -2188,13 +2141,13 @@ def build_local_tools(
                 ),
                 inputSchema=LOG_EXECUTION_SCHEMA,
             ),
-            lambda args: _handle_log_execution(vault, args),
+            lambda args: _handle_log_execution(knowledge, args),
         ),
         (
             Tool(
                 name="ingest_document",
                 description=(
-                    "Ingiere un documento (PDF, DOCX, XLSX, ...) en la bóveda: lo convierte a "
+                    "Ingiere un documento (PDF, DOCX, XLSX, ...) en el cerebro: lo convierte a "
                     "Markdown localmente (MarkItDown, sin tokens de LLM). Clasifica solo: normas/"
                     "teoría -> notas por sección en Docs del cerebro; "
                     "procedimiento ejecutable -> skill en ~/.atlasgeo/skills/. NOTA: subir el "
@@ -2202,7 +2155,7 @@ def build_local_tools(
                 ),
                 inputSchema=INGEST_DOCUMENT_SCHEMA,
             ),
-            lambda args: _handle_ingest_document(vault, args),
+            lambda args: _handle_ingest_document(knowledge, args),
         ),
         (
             Tool(
@@ -2237,13 +2190,13 @@ def build_local_tools(
                 ),
                 inputSchema=READ_MEMORY_SCHEMA,
             ),
-            lambda args: _handle_read_memory(vault, args),
+            lambda args: _handle_read_memory(knowledge, args),
         ),
         (
             Tool(
                 name="gateway_health",
                 description=(
-                    "Salud del gateway (Fase 7): estado por backend (up/down/degraded), nº de "
+                    "Salud del gateway: estado por backend (up/down/degraded), nº de "
                     "llamadas, tasa de error, latencia media y estado del circuit breaker. "
                     "Úsala para diagnosticar 'algo no responde' antes de asumir que es un bug tuyo."
                 ),
@@ -2264,7 +2217,7 @@ def build_local_tools(
             lambda args: _tracked(
                 orchestrator,
                 f"reusar_script:{args.get('script_id', '?')}",
-                lambda job: _handle_run_script(router, sandbox, vault, args, orchestrator, job),
+                lambda job: _handle_run_script(router, sandbox, knowledge, args, orchestrator, job),
             ),
         ),
         (
@@ -2609,8 +2562,7 @@ def build_local_tools(
             Tool(
                 name="atlasgeo_get_paths",
                 description=(
-                    "Devuelve las rutas FISICAS en disco de AtlasGeo AI: bóveda de Obsidian "
-                    "(vault y sus subcarpetas Logs/Scripts/Memoria/Docs), perfil del usuario "
+                    "Devuelve las rutas FISICAS en disco de AtlasGeo AI: perfil del usuario "
                     "(~/.atlasgeo), cerebros (BASE y APRENDIZAJE), scripts guardados y logs. "
                     "Incluye el cerebro de escritura "
                     "(siempre learning: el BASE solo guarda skills y documentos). ÚSALA cuando necesites saber "

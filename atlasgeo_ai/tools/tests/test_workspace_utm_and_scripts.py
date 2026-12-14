@@ -21,9 +21,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import parse_contract_header  # noqa: E402
-from atlasgeo_ai.gateway import workspace as ws  # noqa: E402
-from atlasgeo_ai.tools import config_store, console, resources, script_registry as reg  # noqa: E402
+from atlasgeo_ai.executor.sandbox import parse_contract_header
+from atlasgeo_ai.gateway import workspace as ws
+from atlasgeo_ai.tools import config_store, console, resources
+from atlasgeo_ai.tools import script_registry as reg
 
 
 @pytest.fixture()
@@ -133,7 +134,6 @@ def aislado(profile, monkeypatch):
     registered = []
     monkeypatch.setattr(reg, "remember", lambda path, server: registered.append((Path(path).stem, Path(path).suffix)) or "")
     # Sin los scripts reales del cerebro BASE del repo (ya se resuelven: antes fallaban con KeyError).
-    monkeypatch.setattr(reg, "brain_script_dirs", lambda: [])
     return registered
 
 

@@ -31,7 +31,7 @@ STDOUT_TAIL = 4000
 # codigo del usuario.
 CONTEXT_FILE = "atlas_context.json"
 _PRELUDE = ("import json\nimport sys as _atlas_sys\n"
-            "_ATLAS = json.load(open(_atlas_sys.argv[1], encoding='utf-8'))\n"
+            "with open(_atlas_sys.argv[1], encoding='utf-8') as _atlas_f:\n    _ATLAS = json.load(_atlas_f)\n"
             "ARGS, WORKSPACE, OUTPUTS = _ATLAS['args'], _ATLAS['workspace'], _ATLAS['outputs']\n")
 
 

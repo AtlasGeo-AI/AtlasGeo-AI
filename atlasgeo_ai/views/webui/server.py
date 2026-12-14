@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import logging
 import asyncio
 import json
 import os
@@ -51,7 +52,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 app = FastAPI(title="AtlasGeo AI Console", version=__version__)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-from atlasgeo_ai.views.webui.brain_api import router as _brain_router  # noqa: E402
+from atlasgeo_ai.views.webui.brain_api import router as _brain_router
 
 app.include_router(_brain_router)
 
@@ -64,24 +65,24 @@ async def _revalidate_static(request, call_next):
     return response
 
 
-from atlasgeo_ai.views.webui import security as _security  # noqa: E402
+from atlasgeo_ai.views.webui import security as _security
 
 _security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
 
-from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools  # noqa: E402
-from atlasgeo_ai.views.webui.routes import colab as _r_colab  # noqa: E402
-from atlasgeo_ai.views.webui.routes import connections as _r_conn  # noqa: E402
-from atlasgeo_ai.views.webui.routes import documents as _r_docs  # noqa: E402
-from atlasgeo_ai.views.webui.routes import gee as _r_gee  # noqa: E402
-from atlasgeo_ai.views.webui.routes import lidar as _r_lidar  # noqa: E402
-from atlasgeo_ai.views.webui.routes import logs as _r_logs  # noqa: E402
-from atlasgeo_ai.views.webui.routes import map_layers as _r_map  # noqa: E402
-from atlasgeo_ai.views.webui.routes import pickers as _r_pickers  # noqa: E402
-from atlasgeo_ai.views.webui.routes import processes as _r_proc  # noqa: E402
-from atlasgeo_ai.views.webui.routes import supabase as _r_supabase  # noqa: E402
-from atlasgeo_ai.views.webui.routes import tools as _r_tools  # noqa: E402
-from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe  # noqa: E402
-from atlasgeo_ai.views.webui.routes.common import (  # noqa: E402
+from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools
+from atlasgeo_ai.views.webui.routes import colab as _r_colab
+from atlasgeo_ai.views.webui.routes import connections as _r_conn
+from atlasgeo_ai.views.webui.routes import documents as _r_docs
+from atlasgeo_ai.views.webui.routes import gee as _r_gee
+from atlasgeo_ai.views.webui.routes import lidar as _r_lidar
+from atlasgeo_ai.views.webui.routes import logs as _r_logs
+from atlasgeo_ai.views.webui.routes import map_layers as _r_map
+from atlasgeo_ai.views.webui.routes import pickers as _r_pickers
+from atlasgeo_ai.views.webui.routes import processes as _r_proc
+from atlasgeo_ai.views.webui.routes import supabase as _r_supabase
+from atlasgeo_ai.views.webui.routes import tools as _r_tools
+from atlasgeo_ai.views.webui.routes import workflow_editor as _r_wfe
+from atlasgeo_ai.views.webui.routes.common import (
     UploadTooLarge,
     _abs,
     copy_upload,
@@ -90,6 +91,8 @@ from atlasgeo_ai.views.webui.routes.common import (  # noqa: E402
     take_secret,
     within_workspace,
 )
+
+log = logging.getLogger(__name__)
 
 for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
            _r_wfe, _r_map, _r_colab):
@@ -162,10 +165,8 @@ async def api_flow_icons() -> JSONResponse:
 
 @app.get("/api/gateway/activity")
 async def api_gateway_activity() -> JSONResponse:
-    """Estado de los backends + actividad reciente del gateway (Fase 2.3),
-    reconstruido de gateway.log — el gateway corre en otro proceso, ver
-    obsidian/AtlasGeo AI/Memoria/errores_frecuentes.md. Polling desde el frontend
-    (vista Workflow) para simular tiempo real sin un canal push nuevo."""
+    """Estado de los backends + actividad reciente del gateway, leido de su registro de eventos (el gateway
+    corre en otro proceso). La vista Workflow lo consulta por polling."""
     from atlasgeo_ai.tools.gateway_activity import gateway_activity
 
     return JSONResponse(gateway_activity())
@@ -321,9 +322,9 @@ async def api_open(payload: dict[str, Any]) -> JSONResponse:
     try:
         if os.name == "nt":
             if mode == "explorer":
-                os.startfile(str(path if path.is_dir() else path.parent))  # noqa: S606
+                os.startfile(str(path if path.is_dir() else path.parent))
             else:
-                os.startfile(str(path))  # noqa: S606
+                os.startfile(str(path))
         elif sys.platform == "darwin":
             _shell(["open"] + (["-R"] if mode == "explorer" else []) + [str(path)])
         else:
@@ -416,7 +417,7 @@ async def api_upload(
     try:
         await asyncio.to_thread(resources.rescan_workspace, workspace)
     except Exception:  # noqa: BLE001
-        pass
+        log.debug("api_upload: fallo no critico ignorado", exc_info=True)
     return JSONResponse({"ok": True, "saved": saved, "workspace": workspace,
                          "created": False, "files": names, "ingested": ingested})
 
@@ -465,14 +466,14 @@ def _mem_info() -> dict[str, Any]:
                 used = (stat.ullTotalPhys - stat.ullAvailPhys) / 1024 ** 3
                 return {"used_gb": round(used, 1), "total_gb": round(total, 1)}
         except Exception:  # noqa: BLE001
-            pass
+            log.debug("_mem_info: fallo no critico ignorado", exc_info=True)
     return {"used_gb": None, "total_gb": None}
 
 
 def _telemetry() -> dict[str, Any]:
     """CPU %, memoria usada/total y conteo de nodos vivos del sistema."""
     try:
-        import psutil  # noqa: PLC0415
+        import psutil
 
         mem = psutil.virtual_memory()
         return {
@@ -521,5 +522,5 @@ def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST, open_browser: b
         try:
             webbrowser.open(login_url)
         except Exception:  # noqa: BLE001
-            pass
+            log.debug("run_server: fallo no critico ignorado", exc_info=True)
     uvicorn.run(app, host=host, port=port, log_level="warning", loop=WEB_EVENT_LOOP)

@@ -2,11 +2,11 @@
 # SCRIPT_ID: gateway_postgis
 # DESCRIPTION: Acceso multi-base a servidores PostGIS para el gateway. Registra
 #   conexiones en atlasgeo_config.json (postgis_conns) con sus credenciales y ofrece
-#   pool asyncpg por conexiÃ³n. Mismo principio que spatial_db_* para SpatiaLite:
+#   pool asyncpg por conexión. Mismo principio que spatial_db_* para SpatiaLite:
 #   el usuario registra UNA o VARIAS conexiones por proyecto (CLI o Web UI) y el
 #   LLM consulta cualquiera por su NOMBRE registrado. El orden de coordenadas
-#   asumido en geometrÃ­as es [Longitud, Latitud].
-# INPUTS: {"name": "nombre de la conexiÃ³n registrada", "sql": "consulta"}
+#   asumido en geometrías es [Longitud, Latitud].
+# INPUTS: {"name": "nombre de la conexión registrada", "sql": "consulta"}
 # OUTPUTS: {"dict list|str": "filas textuales o mensaje de error"}
 # DEPENDENCIES: [asyncpg, cli.config_store]
 # EPSG_TARGET: dynamic
@@ -55,7 +55,7 @@ _POOL_LOOPS: dict[str, asyncio.AbstractEventLoop] = {}
 # Credenciales con las que se creo cada pool: si el usuario las cambia, el pool viejo se cierra.
 _POOL_KEYS: dict[str, tuple] = {}
 
-# Cache de pools por nombre de conexiÃ³n (se reutilizan entre consultas).
+# Cache de pools por nombre de conexión (se reutilizan entre consultas).
 _POOLS: dict[str, asyncpg.Pool] = {}
 
 
@@ -207,7 +207,7 @@ async def execute(
     params: tuple = (),
     fetch_mode: Literal["all", "val", "status"] = "all",
 ) -> Any:
-    """Ejecuta una consulta sobre la conexiÃ³n registrada (pool asyncpg).
+    """Ejecuta una consulta sobre la conexión registrada (pool asyncpg).
 
     SIEMPRE dentro de una transaccion ``readonly=True``: el gateway no escribe en PostGIS."""
     pool = await _pool(name)
@@ -232,7 +232,7 @@ async def execute(
 
 
 async def query(name: str, sql: str, params: tuple = (), limit: int = 20) -> Any:
-    """Consulta de lectura (SELECT/WITH) sobre una conexiÃ³n registrada."""
+    """Consulta de lectura (SELECT/WITH) sobre una conexión registrada."""
     sql = validate_read(sql, "postgres")   # una sentencia, solo SELECT/WITH, sin funciones peligrosas
     try:
         limit = int(limit)
@@ -316,7 +316,7 @@ async def table_schema(name: str, table: str, schema: str = "public") -> list[di
 
 
 def conns_to_json(conns: dict[str, dict[str, Any]], *, reveal: bool = False) -> str:
-    """Lista de conexiones SIN exponer contraseÃ±as (por defecto)."""
+    """Lista de conexiones SIN exponer contraseñas (por defecto)."""
     safe: dict[str, dict[str, Any]] = {}
     for name, c in conns.items():
         entry = {"host": c["host"], "port": c["port"], "user": c["user"], "dbname": c["dbname"]}

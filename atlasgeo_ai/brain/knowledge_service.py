@@ -1,43 +1,19 @@
-# ==============================================================================
-# SCRIPT_ID: brain_vault_adapter
-# DESCRIPTION: BrainVault: sustituto directo de gateway.vault.VaultManager que
-#   guarda en el cerebro propio (grafo) en vez de escribir notas .md en una
-#   boveda de Obsidian. Mantiene la MISMA interfaz que usan el gateway, el
-#   JobOrchestrator y la ingesta (log_execution, ingest_text,
-#   ensure_structure, ...), asi AtlasGeo deja de depender de Obsidian sin reescribir
-#   a sus llamadores. Cada llamada agrega nodos/aristas en vivo al cerebro.
-# INPUTS: {"logger": "Logger", "brain": "Brain opcional"}
-# OUTPUTS: {"ids de nodo": "en lugar de rutas de notas"}
-# DEPENDENCIES: [brain.brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Servicio de conocimiento del gateway: lo que el gateway, el JobOrchestrator y la ingesta guardan y leen del cerebro.
+
+Cada llamada agrega nodos y aristas en vivo al grafo; no escribe archivos sueltos."""
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.brain import brain as _brain_mod
 from atlasgeo_ai.brain.brain import Brain
-
-_HEADING_RE = re.compile(r"^(#{2,6})\s+(.+?)\s*$", re.MULTILINE)
-
-
-def split_markdown(content: str) -> list[tuple[str, str]]:
-    """Divide un Markdown por cabeceras H2+ en (titulo, cuerpo) con contenido util."""
-    matches = list(_HEADING_RE.finditer(content))
-    sections: list[tuple[str, str]] = []
-    for i, m in enumerate(matches):
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(content)
-        body = content[m.end():end].strip()
-        if len(body) >= 20:
-            sections.append((m.group(2).strip(), body))
-    return sections
+from atlasgeo_ai.brain.markdown import split_markdown
 
 
-class BrainVault:
-    """Misma interfaz que VaultManager, respaldada por el grafo del cerebro."""
+class KnowledgeService:
+    """Escribe y lee el conocimiento del gateway en el cerebro: linaje y lecciones, documentos y lo reciente."""
 
     def __init__(self, logger: Any = None, brain: Brain | None = None) -> None:
         self.logger = logger
@@ -80,10 +56,9 @@ class BrainVault:
         return self.brain.note(title, body, **kw)["id"]
 
     def ingest_text(
-        self, content: str, doc_name: str, *, source: str = "", layer: str | None = None, **_vault_compat: Any,
+        self, content: str, doc_name: str, *, source: str = "", layer: str | None = None,
     ) -> dict[str, Any]:
-        """`**_vault_compat` absorbe `dest_root`/`update_index` de la interfaz de VaultManager: el
-        cerebro no escribe archivos ni indices, asi que no tienen efecto aqui."""
+        """Guarda un documento Markdown como nodo `doc` con un nodo por seccion (capa de aprendizaje por defecto)."""
         sections = split_markdown(content)
         doc = self.brain.record_document(doc_name, content, source=source, sections=sections, layer=layer)
         self._log(f"[brain] documento '{doc['title']}' ingerido ({len(sections)} secciones"

@@ -22,9 +22,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.ast_inspector import inspect  # noqa: E402
-from atlasgeo_ai.executor.sandbox import Sandbox  # noqa: E402
-from atlasgeo_ai.executor.sql_guard import SQLGuardError, validate_read, validate_write  # noqa: E402
+from atlasgeo_ai.executor.ast_inspector import inspect
+from atlasgeo_ai.executor.sandbox import Sandbox
+from atlasgeo_ai.executor.sql_guard import SQLGuardError, validate_read, validate_write
 
 
 # ------------------------------------------------------------------ sql_guard

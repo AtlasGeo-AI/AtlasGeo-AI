@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.ast_inspector import inspect  # noqa: E402
+from atlasgeo_ai.executor.ast_inspector import inspect
 
 
 def test_eval_is_detected():

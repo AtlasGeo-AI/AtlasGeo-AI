@@ -44,7 +44,7 @@ _MM = Qgis.LayoutUnit.Millimeters
 
 def find_layout(name):
     """Layout del proyecto con ese nombre (o None)."""
-    return QgsProject.instance().layoutManager().layoutByName(name)  # noqa: F821
+    return QgsProject.instance().layoutManager().layoutByName(name)
 
 
 def layout_map(layout, map_id=""):
@@ -94,7 +94,7 @@ def place(item, x, y, width=None, height=None):
 
 def resolve_layers(ids):
     """Capas por id, o las visibles del proyecto sin ids. Devuelve (capas, ids que no existen)."""
-    prj = QgsProject.instance()  # noqa: F821
+    prj = QgsProject.instance()
     if ids:
         found = [(i, prj.mapLayer(i)) for i in ids]
         return [lyr for _, lyr in found if lyr is not None], [i for i, lyr in found if lyr is None]
@@ -104,7 +104,7 @@ def resolve_layers(ids):
 
 def layers_extent(layers):
     """Extension combinada de las capas, en el CRS del proyecto, con un 5 % de aire."""
-    prj = QgsProject.instance()  # noqa: F821
+    prj = QgsProject.instance()
     ext = QgsRectangle()
     for lyr in layers:
         ext.combineExtentWith(QgsCoordinateTransform(lyr.crs(), prj.crs(), prj).transformBoundingBox(lyr.extent()))

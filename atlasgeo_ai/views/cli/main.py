@@ -19,8 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.views.cli import ux  # noqa: E402
-from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
+from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.views.cli.handlers import (
     _cmd_add_workspace,
     _cmd_arcgis,
     _cmd_biblioteca,
@@ -61,7 +61,7 @@ from atlasgeo_ai.views.cli.handlers import (  # noqa: E402, F401
     _cmd_ui,
     _cmd_workspace,
 )
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.views.cli.parser import build_parser
 
 
 def _run_command(name: str, args: argparse.Namespace) -> None:
@@ -141,13 +141,13 @@ def main(argv: list[str] | None = None) -> None:
     except BrokenPipeError:
         # `atlasgeo doctor | head`: el lector cerro la tuberia; no es un error.
         with contextlib.suppress(Exception):
-            sys.stdout = open(os.devnull, "w")  # noqa: SIM115 - evita el 2o error al vaciar stdout
+            sys.stdout = open(os.devnull, "w")  # evita el 2o error al vaciar stdout
         sys.exit(0)
     except EOFError:
         print(ux.err("  Se esperaba una respuesta interactiva pero no hay entrada disponible "
                      "(usa --default / -y para modo desatendido)."), file=sys.stderr)
         sys.exit(1)
-    except Exception as exc:  # noqa: BLE001 - ultimo recurso: mensaje claro en vez de traceback
+    except Exception as exc:  # ultimo recurso: mensaje claro en vez de traceback
         if _debug():
             raise
         print(ux.err(f"  Error inesperado ({type(exc).__name__}): {exc}"), file=sys.stderr)

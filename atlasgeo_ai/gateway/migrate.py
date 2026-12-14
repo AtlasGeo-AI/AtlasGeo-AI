@@ -315,7 +315,7 @@ class _SqliteSource(_Source):
         try:
             async with conn.execute(sql) as cur:
                 return int((await cur.fetchone())[0])
-        except Exception as exc:  # noqa: BLE001 - sqlite3.Error / aiosqlite.Error
+        except Exception as exc:  # sqlite3.Error / aiosqlite.Error
             raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
 
     async def rows(self, spec, batch, limit):
@@ -393,7 +393,7 @@ class _GdbSource(_Source):
     async def count(self, spec):
         try:
             return await asyncio.to_thread(gdb.count, self.db_path, spec.src, spec.where)
-        except Exception as exc:  # noqa: BLE001 - GDAL lanza varios tipos segun el fallo
+        except Exception as exc:  # GDAL lanza varios tipos segun el fallo
             raise MigrationError(f"filtro invalido en '{spec.src}': {exc}") from exc
 
     async def rows(self, spec, batch, limit):

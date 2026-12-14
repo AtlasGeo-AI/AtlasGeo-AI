@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.tools import console  # noqa: E402
-from atlasgeo_ai.views.webui.views import system  # noqa: E402
+from atlasgeo_ai.tools import console
+from atlasgeo_ai.views.webui.views import system
 
 
 @pytest.fixture()

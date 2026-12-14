@@ -86,7 +86,7 @@ def _read_path(path: str, table: str | None, where: str | None, mask: Any, limit
                 info = pyogrio.read_info(path, layer=table)
                 bbox = tuple(mask.to_crs(info["crs"]).total_bounds) if info.get("crs") else None
             return pyogrio.read_dataframe(path, layer=table, where=where, bbox=bbox, max_features=limit)
-    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido
+    except Exception as exc:  # tabla o filtro invalido
         raise ExtractError(f"no se pudo leer '{table or Path(path).name}' de '{label}': {exc}") from exc
 
 

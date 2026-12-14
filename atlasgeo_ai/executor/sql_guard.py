@@ -32,13 +32,8 @@ class SQLGuardError(ValueError):
 
     def __init__(self, reason: str, sql: str = "") -> None:
         self.reason = reason
-        self.pattern = reason          # compat con el antiguo SQLInjectionError
         snippet = " ".join((sql or "").split())[:200]
         super().__init__(f"Consulta SQL rechazada por sql_guard: {reason}" + (f" | SQL: {snippet!r}" if snippet else ""))
-
-
-# Compat: nombre antiguo.
-SQLInjectionError = SQLGuardError
 
 
 class SQLConfirmationRequired(SQLGuardError):
@@ -692,16 +687,3 @@ def split_statements(sql: str, dialect: str = "postgres") -> list[str]:
     return [clean[g[0].start : g[-1].end].strip() for g in groups if g]
 
 
-def validate_query(sql: str, dialect: str = "postgres") -> None:
-    """Compat con la API antigua: valida como LECTURA o como ESCRITURA segun la sentencia.
-
-    Lanza ``SQLGuardError`` (alias ``SQLInjectionError``). Preferir ``validate_read`` / ``validate_write``.
-    """
-    if not sql or not sql.strip():
-        return
-    d = _dialect(dialect)
-    toks, _ = _split_single(sql, d)
-    if _word(toks, 0) in ("SELECT", "WITH", "VALUES", "PRAGMA"):
-        validate_read(sql, d)
-    else:
-        validate_write(sql, d, confirm_destructive=True)

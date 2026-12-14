@@ -23,8 +23,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))   # se ejecuta como script: raiz del repo
 
-from atlasgeo_ai.builtin_mcps.envi.core import install  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session.procs import kill_tree  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.core import install
+from atlasgeo_ai.builtin_mcps.envi.session.procs import kill_tree
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "atlasgeo_bridge.pro"

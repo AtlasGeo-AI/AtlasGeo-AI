@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from datetime import date
 from typing import Any
 
@@ -46,15 +45,6 @@ def _check_orbit(orbit_pass: str) -> tuple[str, str | None]:
             f"orbit_pass debe ser {' o '.join(ORBIT_PASSES)} (o vacio para ambas).",
         )
     return o, None
-
-
-def _scale_or(scale: Any, default: float) -> float:
-    """`scale` si es un numero finito > 0; si no (0, negativo, NaN, inf, texto), el valor por defecto."""
-    try:
-        s = float(scale)
-    except (TypeError, ValueError):
-        return float(default)
-    return s if math.isfinite(s) and s > 0 else float(default)
 
 
 def _safe_name(text: str) -> str:

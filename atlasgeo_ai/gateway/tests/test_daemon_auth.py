@@ -22,8 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import check_first, daemon, session, workspace  # noqa: E402
-from atlasgeo_ai.gateway.transport import handshake, stream_pair_from_asyncio  # noqa: E402
+from atlasgeo_ai.gateway import check_first, daemon, session, workspace
+from atlasgeo_ai.gateway.transport import handshake, stream_pair_from_asyncio
 
 
 class _FakeRouter:

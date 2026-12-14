@@ -19,10 +19,10 @@ from qgis.core import (
     QgsStyle,
 )
 
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 lid, mode, bands = P["layer_id"], P["mode"], list(P["bands"] or [])
 lo, hi, ramp = P["min_value"], P["max_value"], P["color_ramp"]
-lyr = QgsProject.instance().mapLayer(lid)  # noqa: F821
+lyr = QgsProject.instance().mapLayer(lid)
 if not isinstance(lyr, QgsRasterLayer):
     _result = {"error": "la capa no es un raster"}
 else:
@@ -35,7 +35,7 @@ else:
         try:
             a, z = prov.cumulativeCut(b, 0.02, 0.98, lyr.extent(), sample)
             return a, z
-        except Exception:
+        except Exception:  # noqa: BLE001 - API de QGIS que cambia entre versiones: se usa la alternativa
             st = prov.bandStatistics(b, QgsRasterBandStats.Min | QgsRasterBandStats.Max, lyr.extent(), sample)
             return st.minimumValue, st.maximumValue
 

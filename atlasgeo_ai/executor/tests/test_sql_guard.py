@@ -18,11 +18,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sql_guard import (  # noqa: E402
+from atlasgeo_ai.executor.sql_guard import (
     SQLConfirmationRequired,
     SQLGuardError,
-    SQLInjectionError,
-    validate_query,
     validate_read,
     validate_write,
 )
@@ -363,12 +361,6 @@ def test_motivo_es_accionable_y_trunca_sql():
         validate_read("SELECT 1; " + "x" * 1000, "postgres")
     assert "una sola sentencia" in ei.value.reason.lower() or "mas de una" in ei.value.reason
     assert len(str(ei.value)) < 600
-
-
-def test_compat_api_antigua():
-    with pytest.raises(SQLInjectionError):
-        validate_query("SELECT * FROM x; DROP TABLE x--")
-    validate_query("SELECT * FROM x WHERE id=$1")
 
 
 # ---- Bypass encontrados en la auditoria de seguridad (SEC-03..07, SEC-21) ----------------------------------------

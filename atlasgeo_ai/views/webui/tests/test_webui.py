@@ -19,9 +19,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from atlasgeo_ai.paths import logs_dir
-from atlasgeo_ai.views.webui import registry  # noqa: E402
-from atlasgeo_ai.views.webui.routes import connections, logs  # noqa: E402
-from atlasgeo_ai.tools import console  # noqa: E402
+from atlasgeo_ai.views.webui import registry
+from atlasgeo_ai.views.webui.routes import connections, logs
+from atlasgeo_ai.tools import console
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 

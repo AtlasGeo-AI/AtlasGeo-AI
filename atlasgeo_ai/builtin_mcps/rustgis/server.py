@@ -412,7 +412,7 @@ async def _call_tool(name: str, arguments: dict[str, Any] | None) -> list[Any]:
                     "Ayuda > MCP Relay activo y repite la orden."
                 ) from exc
             session = await _child.ensure()
-        except Exception as exc:  # noqa: BLE001 - nunca devolver un error sin texto
+        except Exception as exc:  # nunca devolver un error sin texto
             raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
     mode = _child.mode or "standalone"
     # El aviso completo sale una vez por tramo sin ventana (list_tools ya pudo haber arrancado el hijo).

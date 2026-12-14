@@ -17,9 +17,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.commands import db_cmd  # noqa: E402
-from atlasgeo_ai.gateway import geom_preflight, migrate, postgis  # noqa: E402
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.commands import db_cmd
+from atlasgeo_ai.gateway import geom_preflight, migrate, postgis
+from atlasgeo_ai.views.cli.parser import build_parser
 
 
 def _report(estado="ok", invalidas=0):

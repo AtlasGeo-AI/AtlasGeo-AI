@@ -136,7 +136,7 @@ def render(path: str | Path, bands: list[int] | None = None, vmin: float | None 
         data, valid, bounds, band_count = _read(path, bands, max(64, int(max_side)))
     except PreviewError:
         raise
-    except Exception as exc:  # noqa: BLE001 - archivo danado o formato no soportado: el mensaje va al usuario
+    except Exception as exc:  # archivo danado o formato no soportado: el mensaje va al usuario
         raise PreviewError(f"no se pudo leer el raster: {exc}") from exc
     if not valid.any():
         raise PreviewError("el raster no tiene pixeles con datos.")

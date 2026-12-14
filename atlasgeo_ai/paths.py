@@ -192,16 +192,6 @@ def brain_graph_dir() -> Path:
     return brain_learning_dir() / "graph"
 
 
-def brain_docs_dir() -> Path:
-    """Documentos ingeridos al cerebro de aprendizaje."""
-    return brain_learning_dir() / "docs"
-
-
-def brain_memory_dir() -> Path:
-    """Lecciones y errores del cerebro de aprendizaje."""
-    return brain_learning_dir() / "memoria"
-
-
 def scripts_usage_path() -> Path:
     return brain_learning_dir() / "scripts" / "_uso_scripts.json"
 
@@ -225,11 +215,6 @@ def gee_catalog_dir() -> Path:
 def metashape_catalog_path() -> Path:
     """Catalogo de la API de Metashape (se regenera al cambiar el ejecutable)."""
     return cache_dir() / "metashape" / "catalog.json"
-
-
-def builtin_knowledge_dir() -> Path:
-    """Archivos auxiliares del cerebro BASE (el conocimiento en si es el grafo atlasgeo_ai/brain_base/*.jsonl)."""
-    return cache_dir() / "brain_base"
 
 
 # ------------------------------------------------------------------------------------------------ gateway
@@ -324,11 +309,6 @@ def is_development_repo() -> bool:
     """True si AtlasGeo corre desde un checkout (con .git / pyproject.toml) y no desde un paquete instalado."""
     root = repo_root()
     return (root / ".git").is_dir() or (root / "pyproject.toml").is_file()
-
-
-def obsidian_vault_dir() -> Path:
-    """Notas del gateway (interfaz de la antigua boveda): hoy viven en el cerebro de APRENDIZAJE."""
-    return brain_learning_dir()
 
 
 # ------------------------------------------------------------------------------------------------ utilidades
@@ -478,7 +458,7 @@ def ensure_user_environment() -> dict[str, Any]:
         root.mkdir(parents=True, exist_ok=True)
         created_dirs.append(str(root))
 
-    for path in [root / name for name, _desc in PROFILE_SUBDIRS] + [brain_graph_dir(), brain_memory_dir(), brain_docs_dir()]:
+    for path in [root / name for name, _desc in PROFILE_SUBDIRS] + [brain_graph_dir()]:
         if not path.exists():
             path.mkdir(parents=True, exist_ok=True)
             created_dirs.append(str(path))

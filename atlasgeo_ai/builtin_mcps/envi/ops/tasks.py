@@ -26,14 +26,14 @@ def default_out_root(first_input: Path | None) -> Path:
     de archivo, `outputs/envi` del workspace en foco (los productos nunca van a la carpeta temporal del sistema)."""
     if first_input is not None:
         return first_input / OUTPUTS_SUBDIR
-    from atlasgeo_ai.gateway.workspace import _workspace_root, focus_workspace
+    from atlasgeo_ai.gateway.workspace import workspace_root, focus_workspace
 
     name = focus_workspace()
     if not name:
         raise _Rejected("La tarea no tiene entradas de archivo y no hay un workspace activo: indica output_dir o "
                         "elige un workspace (workspace_select).")
     try:
-        return _workspace_root(name).joinpath(*WORKSPACE_OUTPUTS)
+        return workspace_root(name).joinpath(*WORKSPACE_OUTPUTS)
     except KeyError as exc:
         raise _Rejected(f"El workspace '{name}' no esta registrado: indica output_dir.") from exc
 

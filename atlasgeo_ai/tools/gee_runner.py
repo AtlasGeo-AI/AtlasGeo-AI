@@ -81,7 +81,7 @@ def install_js_client(timeout: float = 300.0) -> dict[str, Any]:
     d = node_dir()
     d.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.run(  # noqa: S603 - argv fijo, sin shell
+        proc = subprocess.run(  # argv fijo, sin shell
             [npm, "install", "--prefix", str(d), "--no-audit", "--no-fund", "--ignore-scripts",
              f"{EE_JS_PACKAGE}@{EE_JS_VERSION}"],
             capture_output=True, text=True, timeout=timeout,
@@ -259,7 +259,7 @@ def run_js(
                "output_dir": output_dir, "params": params or {}, "modules": modules or {},
                "capture_export": bool(capture_export)}
     try:
-        proc = subprocess.run(  # noqa: S603 - argv fijo; el codigo y el token van por stdin, nunca por la shell
+        proc = subprocess.run(  # argv fijo; el codigo y el token van por stdin, nunca por la shell
             ["node", "-e", _JS_RUNNER],
             input=json.dumps(payload),
             env=env,

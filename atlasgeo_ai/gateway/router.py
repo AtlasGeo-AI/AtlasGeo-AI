@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -28,6 +29,8 @@ from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
 from atlasgeo_ai.gateway.tool_policy import SESSION_WORKSPACE_TOOLS as _WORKSPACE_TOOLS
 from atlasgeo_ai.tools import native_registry, tool_registry
+
+log = logging.getLogger(__name__)
 
 LOCAL = "__local__"  # nombre de "servidor" para tools propias del gateway
 NATIVE_DETAILS_TIMEOUT_S = 30.0   # tope para pedir el detalle de un algoritmo nativo (en segundo plano)
@@ -50,7 +53,7 @@ SHARED_TOOL_PICKERS = {"export_layers_to_gpkg": _pick_export_layers_to_gpkg}
 
 
 class CircuitBreaker:
-    """Registra fallos de conexión consecutivos por backend (Fase 1.2): tras
+    """Registra fallos de conexión consecutivos por backend: tras
     ``threshold`` fallos seguidos se abre (OPEN) durante ``timeout`` segundos
     y se dejan de reenviar llamadas a ese backend sin ni siquiera intentarlo,
     para no encadenar errores al LLM. Pasado el timeout se deja pasar un
@@ -237,7 +240,7 @@ class Router:
             try:
                 cb()
             except Exception:  # noqa: BLE001 - avisar del cambio nunca rompe el registro
-                pass
+                log.debug("avisar del cambio nunca rompe el registro", exc_info=True)
 
     def register(self, client: BackendClient) -> None:
         """Indexa las herramientas de un backend en la tabla de rutas.
@@ -374,7 +377,7 @@ class Router:
             except asyncio.CancelledError:
                 await self._publish_call(LOCAL, name, started, success=False, error="cancelada", call_id=call_id)
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 await self._publish_call(
                     LOCAL, name, started, success=False, error=str(exc) or type(exc).__name__, call_id=call_id
                 )
@@ -569,7 +572,7 @@ class Router:
         }
 
     def health(self) -> dict[str, Any]:
-        """Salud agregada de todos los backends (Fase 7): usado por la tool MCP
+        """Salud agregada de todos los backends: usado por la tool MCP
         local ``gateway_health`` para que el LLM pueda diagnosticar el sistema
         sin depender de la WebUI (proceso separado, sin memoria compartida)."""
         return {

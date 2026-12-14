@@ -44,7 +44,7 @@ _PROC_HEADING_RE = re.compile(
     r"tutorial|how[- ]to|guía paso|metodología|receta)\b",
     re.IGNORECASE | re.MULTILINE,
 )
-_LOGGER = logging.getLogger("atlasgeo.ingest")
+_LOGGER = logging.getLogger(__name__)
 
 
 class IngestError(RuntimeError):
@@ -141,7 +141,7 @@ def read_markdown(
         markdown = (converter or _default_converter)(src)
     except IngestError:
         raise
-    except Exception as exc:  # noqa: BLE001 - MarkItDown lanza errores variados por formato
+    except Exception as exc:  # MarkItDown lanza errores variados por formato
         raise IngestError(f"no se pudo convertir '{src.name}': {type(exc).__name__}: {exc}") from exc
     if not markdown or not markdown.strip():
         raise IngestError(f"'{src.name}' no produjo texto (¿PDF escaneado sin OCR?)")
@@ -157,7 +157,7 @@ def read_markdown(
 
 def _skill_markdown(markdown: str, slug: str) -> str:
     """SKILL.md con UNA sola cabecera: conserva la del documento y agrega solo `name`/`description` si faltan."""
-    from atlasgeo_ai.brain.importer import front_matter
+    from atlasgeo_ai.brain.markdown import front_matter
 
     meta, body = front_matter(markdown)
     missing = [f"{key}: {value}" for key, value in (("name", slug), ("description", _description(body)))
@@ -171,7 +171,7 @@ def _skill_markdown(markdown: str, slug: str) -> str:
 
 
 def _write_skill(markdown: str, slug: str, source: str, skills_dir: Path | None) -> dict[str, Any]:
-    from atlasgeo_ai.brain.importer import front_matter
+    from atlasgeo_ai.brain.markdown import front_matter
     from atlasgeo_ai.paths import user_skills_dir
     from atlasgeo_ai.tools.config_store import AtlasConfig
 
@@ -191,16 +191,13 @@ def _write_skill(markdown: str, slug: str, source: str, skills_dir: Path | None)
     return {"skill": slug, "path": str(skill_md), "node_id": node_id, "actualizada": updated}
 
 
-def _write_docs(markdown: str, name: str, source: str, vault: Any, docs_root: Path | None,
-                base: bool = False) -> dict[str, Any]:
-    if vault is None:
-        # Por defecto el documento entra al CEREBRO (aprendizaje; al BASE solo con base=True); la ruta con
-        # `vault` explícito es la vieja bóveda de notas (solo para exportar/compat).
-        from atlasgeo_ai.brain.vault_adapter import BrainVault
+def _write_docs(markdown: str, name: str, source: str, knowledge: Any, base: bool = False) -> dict[str, Any]:
+    """El documento entra al cerebro: al de aprendizaje, o al BASE solo con base=True."""
+    from atlasgeo_ai.brain.knowledge_service import KnowledgeService
 
-        out = BrainVault(_LOGGER).ingest_text(markdown, name, source=source, layer="base" if base else None)
-        return {**out, "node_id": out["full_doc"]}
-    return vault.ingest_text(markdown, name, source=source, dest_root=Path(docs_root) if docs_root else None)
+    service = knowledge or KnowledgeService(_LOGGER)
+    out = service.ingest_text(markdown, name, source=source, layer="base" if base else None)
+    return {**out, "node_id": out["full_doc"]}
 
 
 def ingest_file(
@@ -209,10 +206,9 @@ def ingest_file(
     destino: str = "auto",
     name: str | None = None,
     fallback_name: str | None = None,
-    vault: Any = None,
+    knowledge: Any = None,
     converter: Callable[[Path], str] | None = None,
     skills_dir: Path | None = None,
-    docs_root: Path | None = None,
     base: bool = False,
     allow_risky: bool = False,
 ) -> dict[str, Any]:
@@ -224,7 +220,7 @@ def ingest_file(
 
     `base=True` (solo desde un checkout del código) lo guarda en el cerebro BASE; por defecto va al de aprendizaje.
     El resultado trae `node_id` (nodo creado en el cerebro) y `links` (destinos de sus [[enlaces]])."""
-    from atlasgeo_ai.brain.importer import WIKILINK, front_matter
+    from atlasgeo_ai.brain.markdown import WIKILINK, front_matter
 
     if destino not in VALID_DESTINOS:
         raise IngestError(f"destino inválido '{destino}' (usa: {', '.join(VALID_DESTINOS)})")
@@ -240,7 +236,7 @@ def ingest_file(
         declared = front_matter(markdown)[0].get("name")
         out = _write_skill(markdown, _slug(name or declared or fallback_name or src.stem), str(src), skills_dir)
     else:
-        out = _write_docs(markdown, _slug(name or fallback_name or src.stem), str(src), vault, docs_root, base)
+        out = _write_docs(markdown, _slug(name or fallback_name or src.stem), str(src), knowledge, base)
 
     return {
         "file": src.name,
@@ -356,6 +352,6 @@ def ingest_many(paths: list[str | Path], **kw: Any) -> list[dict[str, Any]]:
             results.append({"ok": True, "nombre": out_name, **ingest_file(p, **naming, **kw)})
         except IngestError as exc:
             results.append({"ok": False, "file": p.name, "error": str(exc), "revision_lines": exc.revision_lines})
-    if kw.get("vault") is None and kw.get("skills_dir") is None:
+    if kw.get("skills_dir") is None:
         link_results(results, base=bool(kw.get("base")))
     return results

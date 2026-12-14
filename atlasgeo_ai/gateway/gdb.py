@@ -54,7 +54,7 @@ def _layers(path: str | Path) -> list[tuple[str, str | None]]:
 
     try:
         return [(str(name), gtype) for name, gtype in pyogrio.list_layers(str(path)).tolist()]
-    except Exception as exc:  # noqa: BLE001 - GDAL lanza varios tipos segun el fallo
+    except Exception as exc:  # GDAL lanza varios tipos segun el fallo
         raise ValueError(f"no se pudo leer la Geodatabase {Path(path).name}: {exc}") from exc
 
 

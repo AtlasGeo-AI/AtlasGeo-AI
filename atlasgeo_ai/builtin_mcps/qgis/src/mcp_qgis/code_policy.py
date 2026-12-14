@@ -2,12 +2,15 @@
 canal interno firmado del gateway y auditoria JSONL. No ejecuta nada: solo decide y registra."""
 
 import json
+import logging
 import os
 import re
 import time
 from typing import Any
 
 from src.setting.config import DIR_LOG
+
+log = logging.getLogger(__name__)
 
 AUDIT_FILE = "qgis_code.jsonl"
 AUDIT_ROTATED = "qgis_code.1.jsonl"
@@ -126,7 +129,7 @@ def audit(event: str, **fields: Any) -> None:
         with open(target, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:  # noqa: BLE001 - la auditoria nunca debe romper la herramienta
-        pass
+        log.debug("la auditoria nunca debe romper la herramienta", exc_info=True)
 
 
 def is_internal_call(code: str, reason: str) -> bool:

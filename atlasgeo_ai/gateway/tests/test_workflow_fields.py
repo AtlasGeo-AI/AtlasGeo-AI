@@ -13,7 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from atlasgeo_ai.gateway import workflow_catalog, workflow_fields as wf
+from atlasgeo_ai.gateway import workflow_catalog
+from atlasgeo_ai.gateway import workflow_fields as wf
 
 MCPS = Path(__file__).resolve().parents[2] / "builtin_mcps"
 
@@ -200,9 +201,9 @@ def test_cajas_de_arcgis_faciles_de_llenar():
 
 
 def test_cajas_de_lidar_faciles_de_llenar(tmp_path, monkeypatch):
+    import geopandas as gpd
     import laspy
     import numpy as np
-    import geopandas as gpd
     from pyproj import CRS
     from shapely.geometry import box
 
@@ -265,7 +266,6 @@ def test_workflow_run_muestra_solo_los_campos_del_programa():
 
 
 def test_run_generated_script_toma_el_script_validado_de_un_archivo(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import script_registry
 
     scripts = tmp_path / "scripts" / "executor"
     scripts.mkdir(parents=True)
@@ -274,7 +274,6 @@ def test_run_generated_script_toma_el_script_validado_de_un_archivo(tmp_path, mo
     suelto = tmp_path / "prueba.py"
     suelto.write_text("print('ok')", encoding="utf-8")
     monkeypatch.setattr("atlasgeo_ai.tools.biblioteca.scripts_dir", lambda: tmp_path / "scripts")
-    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
     hit = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(validado))
     assert [i["id"] for i in hit["items"]] == ["ndvi_lotes"]
     miss = workflow_catalog.lookup(workflow_catalog.LOOKUP_SCRIPT, str(suelto))

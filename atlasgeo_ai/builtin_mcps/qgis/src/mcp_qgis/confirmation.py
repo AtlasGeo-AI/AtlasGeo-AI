@@ -36,6 +36,6 @@ async def confirm_destructive(ctx: Context, message: str, confirm: bool = False)
             },
         )
         return response.action == "accept" and bool((response.data or {}).get("confirm"))
-    except Exception:
+    except Exception:  # noqa: BLE001 - un cliente sin elicitation falla de formas distintas
         logger.info("Elicitation no disponible en el cliente: se exige confirm=True explicito")
         return confirm is True

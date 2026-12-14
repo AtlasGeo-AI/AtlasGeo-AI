@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -24,6 +25,8 @@ from typing import Any
 
 from atlasgeo_ai.paths import workspace_meta_dir
 from atlasgeo_ai.tools import workflow_args
+
+log = logging.getLogger(__name__)
 
 WAKE = {"done": "fin", "error": "error", "cancelled": "cancelado", "stopped": "detenido", "stalled": "atascado"}
 DEFAULT_INTERVAL_S = 15
@@ -100,7 +103,7 @@ def _record_end(job_id: str) -> None:
 
         jobs.status(job_id)
     except Exception:  # noqa: BLE001 - registrar es una ayuda: el evento se entrega igual
-        pass
+        log.debug("registrar es una ayuda: el evento se entrega igual", exc_info=True)
 
 
 # Script constante: el titulo y el texto llegan por variables de entorno y nunca se interpolan en el comando

@@ -5,7 +5,7 @@
 #   (tokens, no texto), fuentes de search_memory validadas y documentos grandes troceados
 #   en notas encadenadas (sin truncado silencioso).
 # INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de brain.brain/hooks/vault_adapter"}
+# OUTPUTS: {"asserts": "comportamiento de brain.brain/hooks/knowledge_service"}
 # DEPENDENCIES: [pytest]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -19,11 +19,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain import Brain, GraphStore, get_brain  # noqa: E402
-from atlasgeo_ai.brain import brain as brain_mod  # noqa: E402
-from atlasgeo_ai.brain.hooks import DEFAULT_SOURCES, search_memory_sync  # noqa: E402
-from atlasgeo_ai.brain.store import MAX_BODY  # noqa: E402
-from atlasgeo_ai.brain.vault_adapter import BrainVault  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore, get_brain
+from atlasgeo_ai.brain import brain as brain_mod
+from atlasgeo_ai.brain.hooks import DEFAULT_SOURCES, search_memory_sync
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
+from atlasgeo_ai.brain.store import MAX_BODY
 
 
 @pytest.fixture()
@@ -145,9 +145,9 @@ def test_documento_grande_se_trocea_en_notas_encadenadas(tmp_path):
 
 def test_ingest_text_devuelve_secciones_y_aviso_de_troceo(tmp_path):
     b = Brain(learning=GraphStore(tmp_path / "l", "learning"), base=GraphStore(tmp_path / "b", "base", writable=False))
-    v = BrainVault(brain=b)
+    v = KnowledgeService(brain=b)
     md = "# T\n\n## Alcance\n" + "texto del alcance de la norma tecnica\n" * 3 + "\n## Otro\n" + "mas texto aqui y alla\n" * 3
-    res = v.ingest_text(md, "Norma", source="n.md", dest_root=tmp_path, update_index=False)
+    res = v.ingest_text(md, "Norma", source="n.md")
     assert len(res["section_notes"]) == res["section_count"] == 2
     assert res["truncated"] is False and res["sections_dropped"] == 0
     big = v.ingest_text("# Gigante\n" + "palabra " * 80_000, "Gigante")

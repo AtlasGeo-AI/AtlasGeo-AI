@@ -22,9 +22,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import Sandbox  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
-from atlasgeo_ai.tools import script_registry as reg  # noqa: E402
+from atlasgeo_ai.executor.sandbox import Sandbox
+from atlasgeo_ai.gateway import local_tools
+from atlasgeo_ai.tools import script_registry as reg
 
 HEADER = """# ==============================================================================
 # SCRIPT_ID: {sid}
@@ -47,7 +47,6 @@ def env(tmp_path, monkeypatch):
     runtime = tmp_path / "gen"
     (runtime / "executor").mkdir(parents=True)
     monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(runtime))
-    monkeypatch.setattr(reg, "brain_script_dirs", lambda: [])
     return runtime
 
 
@@ -100,24 +99,6 @@ def test_fallo_del_script_cuenta_como_failure(env, tmp_path):
     assert payload["success"] is False
     rec = json.loads(reg.usage_path().read_text(encoding="utf-8"))["scripts"]["roto"]
     assert rec["runs"] == 1 and rec["failures"] == 1
-
-
-def test_registro_unifica_cerebros_con_prioridad_runtime(env, tmp_path, monkeypatch):
-    base = tmp_path / "base_scripts"
-    base.mkdir()
-    (base / "solo_base.py").write_text(_script("solo_base", "viene del BASE"), encoding="utf-8")
-    (base / "saludo.py").write_text(_script("saludo", "version base"), encoding="utf-8")
-    (env / "executor" / "saludo.py").write_text(_script("saludo", "version runtime"), encoding="utf-8")
-    monkeypatch.setattr(reg, "brain_script_dirs", lambda: [("base", base)])
-
-    entries = {e["script_id"]: e for e in reg.iter_scripts(env)}
-    assert entries["solo_base"]["origin"] == "base"
-    assert entries["saludo"]["origin"] == "runtime"          # gana el runtime
-    res, payload = _run(_sandbox(tmp_path), {"script_id": "solo_base"})  # se ejecuta el del BASE
-    assert payload["success"] and payload["reused_script"]["origin"] == "base"
-
-    listed = json.loads(asyncio.run(local_tools._handle_list_scripts({}))["content"][0]["text"])
-    assert {"executor", "brain"} <= set(listed)
 
 
 def test_versionado_al_reemplazar(env, tmp_path):

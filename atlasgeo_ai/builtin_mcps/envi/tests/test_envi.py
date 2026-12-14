@@ -19,10 +19,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.envi.core import catalog, install  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.ops import code, landsat, tasks  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session import manager  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
+from atlasgeo_ai.builtin_mcps.envi.idl import codegen, results
+from atlasgeo_ai.builtin_mcps.envi.ops import code, landsat, tasks
+from atlasgeo_ai.builtin_mcps.envi.session import manager
 
 HAS_ENVI = install.find_exe() is not None
 

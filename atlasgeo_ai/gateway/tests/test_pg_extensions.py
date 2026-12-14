@@ -20,9 +20,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
-import asyncpg  # noqa: E402
+import asyncpg
 
-from atlasgeo_ai.gateway import local_tools, migrate, pg_extensions, postgis  # noqa: E402
+from atlasgeo_ai.gateway import local_tools, migrate, pg_extensions, postgis
 
 CONNS = {
     "supa": {"host": "aws-0-us-east-1.pooler.supabase.com", "port": 5432, "user": "postgres.abc", "password": "x", "dbname": "postgres"},

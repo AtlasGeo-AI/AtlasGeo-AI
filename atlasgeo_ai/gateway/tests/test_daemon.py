@@ -24,10 +24,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import daemon  # noqa: E402
-from atlasgeo_ai.gateway.transport import stream_pair_from_asyncio  # noqa: E402
-from mcp.shared.message import SessionMessage  # noqa: E402
-from mcp.types import JSONRPCMessage  # noqa: E402
+from mcp.shared.message import SessionMessage
+from mcp.types import JSONRPCMessage
+
+from atlasgeo_ai.gateway import daemon
+from atlasgeo_ai.gateway.transport import stream_pair_from_asyncio
 
 
 def _fake_gw() -> object:
@@ -207,38 +208,6 @@ def test_stream_pair_from_asyncio_roundtrip() -> None:
 
         assert len(received) == 1
         assert received[0].message == message
-
-    asyncio.run(_run())
-
-
-def test_stream_pair_seed_line_is_processed_first() -> None:
-    """seed_line (la primera línea ya leída y espiada para distinguir control
-    de MCP, ver daemon._handle_connection) no se pierde: llega como el primer
-    mensaje del read_stream."""
-
-    async def _run() -> None:
-        class _NullWriter:
-            def write(self, _data: bytes) -> None:
-                pass
-
-            async def drain(self) -> None:
-                pass
-
-            def close(self) -> None:
-                pass
-
-        class _EmptyReader:
-            async def readline(self) -> bytes:
-                return b""
-
-        seed = '{"jsonrpc":"2.0","id":7,"method":"ping","params":{}}'
-        async with stream_pair_from_asyncio(_EmptyReader(), _NullWriter(), seed_line=seed) as (
-            read_stream,
-            _write_stream,
-        ):
-            async with read_stream:
-                first = await read_stream.receive()
-        assert first.message == JSONRPCMessage.model_validate_json(seed)
 
     asyncio.run(_run())
 

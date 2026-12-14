@@ -20,11 +20,10 @@ from typing import Any
 import numpy as np
 
 from atlasgeo_ai.builtin_mcps.lidar.classify.ml.features import FEATURE_NAMES
+from atlasgeo_ai.paths import lidar_models_dir
 
 
 def models_dir() -> Path:
-    from atlasgeo_ai.paths import lidar_models_dir
-
     return lidar_models_dir()
 
 

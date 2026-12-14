@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: core_event_bus
-# DESCRIPTION: Bus de eventos interno async (Fase 1.3 del plan de desarrollo).
+# DESCRIPTION: Bus de eventos interno async.
 #   Desacopla el gateway (router, jobs, backends) de sus consumidores (WebUI vía
 #   WebSocket, JobOrchestrator, futuras métricas) sin que estos tengan que
 #   hacer polling. Publicar es "fire and forget": si nadie está suscrito al
@@ -102,7 +102,3 @@ class EventBus:
     async def _drain(self, queue: asyncio.Queue[Event]) -> AsyncIterator[Event]:
         while True:
             yield await queue.get()
-
-    @property
-    def subscriber_count(self) -> int:
-        return len(self._subscribers)

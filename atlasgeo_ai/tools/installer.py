@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: cli_installer
-# DESCRIPTION: Instalador de dependencias del CLI de AtlasGeo AI (Fase 4).
+# DESCRIPTION: Instalador de dependencias del CLI de AtlasGeo AI.
 #   Detecta uv / dependencias del repo y ofrece instalarlos con
 #   confirmacion '[\s/N]' en la terminal. Ejecuta comandos del SO SOLO tras la
 #   confirmacion del usuario. Determinista, sin LLM.

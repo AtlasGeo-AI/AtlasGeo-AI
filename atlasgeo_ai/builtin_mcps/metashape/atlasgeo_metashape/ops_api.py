@@ -56,8 +56,8 @@ def run_code(ctx: Context, p: Dict[str, Any]) -> Dict[str, Any]:
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            exec(compile(code, "<atlasgeo>", "exec"), ns)  # noqa: S102 - tool de ultimo recurso, aprobada por el usuario
-    except Exception as exc:  # noqa: BLE001 - se devuelve lo impreso hasta el error (sirve para depurar)
+            exec(compile(code, "<atlasgeo>", "exec"), ns)  # tool de ultimo recurso, aprobada por el usuario
+    except Exception as exc:  # se devuelve lo impreso hasta el error (sirve para depurar)
         line = traceback.extract_tb(exc.__traceback__)[-1].lineno
         printed = buf.getvalue()[-_MAX_OUTPUT // 4:]
         raise OpError(f"{type(exc).__name__}: {exc} (linea {line} del codigo)"

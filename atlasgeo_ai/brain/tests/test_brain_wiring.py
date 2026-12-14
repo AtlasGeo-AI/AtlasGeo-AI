@@ -1,11 +1,11 @@
 # ==============================================================================
 # SCRIPT_ID: brain_wiring_tests
-# DESCRIPTION: Tests de la integracion del cerebro en AtlasGeo (B2): BrainVault
-#   (sustituto de VaultManager), tools MCP de memoria/cerebro sobre el grafo,
+# DESCRIPTION: Tests de la integracion del cerebro en AtlasGeo (B2): KnowledgeService
+#   (servicio de conocimiento del gateway), tools MCP de memoria/cerebro sobre el grafo,
 #   validate/run de scripts que enlazan y hacen "latir" nodos, lineage de jobs con
 #   su reporte, ingesta de documentos y ganchos de instalacion. Cerebro en tmp_path.
 # INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de brain.vault_adapter/hooks y su uso en el gateway"}
+# OUTPUTS: {"asserts": "cobertura de brain.knowledge_service/hooks y su uso en el gateway"}
 # DEPENDENCIES: [pytest]
 # EPSG_TARGET: n/a
 # ==============================================================================
@@ -22,14 +22,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain import Brain, GraphStore  # noqa: E402
-from atlasgeo_ai.brain.hooks import learn_installed, search_memory_sync  # noqa: E402
-from atlasgeo_ai.brain.vault_adapter import BrainVault, split_markdown  # noqa: E402
-from atlasgeo_ai.core.event_bus import EventBus  # noqa: E402
-from atlasgeo_ai.core.job_orchestrator import JobOrchestrator  # noqa: E402
-from atlasgeo_ai.executor.sandbox import Sandbox  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
-from atlasgeo_ai.tools import script_registry  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore
+from atlasgeo_ai.brain.hooks import learn_installed, search_memory_sync
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
+from atlasgeo_ai.brain.markdown import split_markdown
+from atlasgeo_ai.core.event_bus import EventBus
+from atlasgeo_ai.core.job_orchestrator import JobOrchestrator
+from atlasgeo_ai.executor.sandbox import Sandbox
+from atlasgeo_ai.gateway import local_tools
 
 HEADER = (
     "# ==============================================================================\n"
@@ -57,7 +57,7 @@ def _text(res) -> dict:
     return json.loads(res["content"][0]["text"])
 
 
-# ------------------------------------------------------------------ BrainVault
+# ------------------------------------------------------------------ KnowledgeService
 
 
 def test_split_markdown_ignora_secciones_vacias():
@@ -65,8 +65,8 @@ def test_split_markdown_ignora_secciones_vacias():
     assert [t for t, _ in split_markdown(md)] == ["Alcance", "Fin"]
 
 
-def test_brain_vault_interfaz_compatible(brain):
-    v = BrainVault(logging.getLogger("t"), brain)
+def test_knowledge_service_guarda_y_lee(brain):
+    v = KnowledgeService(logging.getLogger("t"), brain)
     assert v.ensure_structure()["estado"] == "ok"
     jid = v.log_execution(task="Análisis", status="ok", summary="listo", sources=["a.tif"], memory_note="Usa UTM.")
     doc = v.ingest_text("# Norma\n\n## Alcance\nTexto del alcance de la norma técnica.\n", "Norma", source="n.docx")
@@ -82,7 +82,7 @@ def test_brain_vault_interfaz_compatible(brain):
 
 
 def test_read_memory_y_search_memory(brain):
-    v = BrainVault(None, brain)
+    v = KnowledgeService(None, brain)
     v.log_execution(task="Reproyección de capas", status="ok", summary="usé UTM 18S", memory_note="Siempre UTM.")
     assert _text(_run(local_tools._handle_read_memory(v, {"limit": 3})))["memoria"]
     res = _text(_run(local_tools._handle_memory_search({"query": "reproyeccion utm"})))
@@ -92,7 +92,7 @@ def test_read_memory_y_search_memory(brain):
 
 
 def test_log_execution_no_crea_trabajos_y_la_leccion_se_encuentra(brain):
-    v = BrainVault(None, brain)
+    v = KnowledgeService(None, brain)
     v.log_execution(task="NDVI Landsat Oxapampa", status="ok", summary="ndvi landsat oxapampa listo",
                     memory_note="En Landsat el ndvi usa nir y red en reflectancia.")
     assert not brain.learning.nodes(type="job")
@@ -123,8 +123,7 @@ def test_tools_del_cerebro_buscar_leer_listar(brain):
 def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
     runtime = tmp_path / "gen"
     monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(runtime))
-    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
-    vault = BrainVault(None, brain)
+    vault = KnowledgeService(None, brain)
     sandbox = Sandbox(logger=logging.getLogger("t"))
     code = HEADER.format(sid="hola_mundo", desc="Imprime hola") + "print('hola brain')\n"
 
@@ -146,10 +145,10 @@ def test_validate_y_run_enlazan_y_hacen_latir(brain, tmp_path, monkeypatch):
 def test_lineage_del_job_va_al_registro_y_no_al_cerebro(brain, tmp_path):
     from atlasgeo_ai.brain import lineage
 
-    vault = BrainVault(None, brain)
+    vault = KnowledgeService(None, brain)
     out = tmp_path / "o.png"
     out.write_bytes(b"png")
-    orch = JobOrchestrator(EventBus(), vault=vault)
+    orch = JobOrchestrator(EventBus(), knowledge=vault)
 
     async def fn(job):
         return {"isError": False, "output_files": [str(out)], "content": []}

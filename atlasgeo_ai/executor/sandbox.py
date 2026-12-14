@@ -1,10 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: gateway_sandbox
-# DESCRIPTION: Sandbox de validación de scripts (Fase 2). Ejecuta código Python
+# DESCRIPTION: Sandbox de validación de scripts. Ejecuta código Python
 #   en un directorio temporal aislado mediante un subproceso (asyncio), captura
 #   stdout/stderr con timeout (mata el árbol de procesos al expirar), usa un
 #   entorno limpio sin variables sensibles, lista los archivos producidos y
-#   limpia el directorio al final (REGLA 2.3). Fase 5.1: además aplica límites
+#   limpia el directorio al final (REGLA 2.3). Además aplica límites
 #   de recursos (CPU/memoria) al subproceso vía ``ResourceLimits`` — POSIX con
 #   ``resource.setrlimit`` en un ``preexec_fn``, Windows con un Job Object
 #   (ctypes), best-effort en ambos casos (nunca rompe el sandbox si falla).
@@ -189,7 +189,7 @@ class SandboxResult:
 
 @dataclass
 class ResourceLimits:
-    """Límites de recursos aplicados al subproceso del Sandbox (Fase 5.1).
+    """Límites de recursos aplicados al subproceso del Sandbox.
 
     Best-effort en ambas plataformas: si el mecanismo nativo de límites no
     está disponible o falla al aplicarse, el sandbox degrada a "sin límite"

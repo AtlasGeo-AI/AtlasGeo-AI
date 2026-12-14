@@ -16,15 +16,17 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import WORKSPACE_META_DIR_NAME, human_size, workspace_meta_dir
+from atlasgeo_ai.paths import human_size, workspace_meta_dir
 from atlasgeo_ai.tools.config_store import AtlasConfig
 
-ATLASGEO_DIR = WORKSPACE_META_DIR_NAME
+log = logging.getLogger(__name__)
+
 ATLASGEO_MD = "ATLASGEO.md"
 # Legacy: atlasgeo.json se generaba antes como metadatos duplicados. Ya no se
 # crea; si quedó de una versión anterior se elimina al registrar/rescanear.
@@ -74,7 +76,7 @@ def render_atlasgeo_md(name: str, path: str, catalog: dict[str, list[dict[str, A
         if wm.get("utm_zone"):
             lines.append(f"- **Zona UTM de trabajo:** `{wm['utm_zone']}` (EPSG:{wm.get('epsg')}) — usa este CRS para áreas y distancias")
     except Exception:  # noqa: BLE001 - dato opcional
-        pass
+        log.debug("dato opcional", exc_info=True)
     lines.append("")
     total = 0
     for cat, files in catalog.items():

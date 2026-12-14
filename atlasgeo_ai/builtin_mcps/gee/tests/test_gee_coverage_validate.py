@@ -20,10 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer  # noqa: E402
-from atlasgeo_ai.tools import gee_exports  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-import os  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer
+from atlasgeo_ai.tools import gee_exports
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+import os
 
 T0 = 1_787_000_000_000  # una hora UTC cualquiera (ms)
 

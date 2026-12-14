@@ -142,7 +142,7 @@ def save_layers(db: str, layers: list[dict[str, Any]], workspace: dict[str, Any]
             raise StoreError(f"No existe la capa a guardar: {source}")
         try:
             gdf = gpd.read_file(source)
-        except Exception as exc:  # noqa: BLE001 - raster u otro formato no vectorial
+        except Exception as exc:  # raster u otro formato no vectorial
             raise StoreError(f"'{source.name}' no es una capa vectorial: {exc}") from exc
         if table in existing:                                      # confirmado: reemplazar la tabla
             import fiona

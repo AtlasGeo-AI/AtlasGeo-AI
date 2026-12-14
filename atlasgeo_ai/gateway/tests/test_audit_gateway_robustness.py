@@ -22,8 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import local_tools as lt  # noqa: E402
-from atlasgeo_ai.gateway import pathguard, spatial, workspace  # noqa: E402
+from atlasgeo_ai.gateway import local_tools as lt
+from atlasgeo_ai.gateway import pathguard, spatial, workspace
 
 
 def _plain_db(path: Path, rows: int = 3) -> Path:
@@ -74,7 +74,7 @@ def test_funcion_de_archivo_spatialite_no_llega_al_motor(tmp_path):
 
 def _fake_ws(monkeypatch, root: Path, catalog: dict):
     monkeypatch.setattr(workspace, "active_workspaces", lambda: ["ws"])
-    monkeypatch.setattr(workspace, "_workspace_root", lambda name: root)
+    monkeypatch.setattr(workspace, "workspace_root", lambda name: root)
     monkeypatch.setattr(workspace, "get_catalog", lambda name: catalog)
 
 

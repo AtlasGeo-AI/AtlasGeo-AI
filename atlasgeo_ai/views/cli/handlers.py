@@ -18,11 +18,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.tools import projects, resources  # noqa: E402
-from atlasgeo_ai.tools.clients import autoconfigure, detect  # noqa: E402
-from atlasgeo_ai.tools.config_store import AtlasConfig  # noqa: E402
-from atlasgeo_ai.views.cli import ux  # noqa: E402
-from atlasgeo_ai.views.cli.common import _print  # noqa: E402
+from atlasgeo_ai.tools import projects, resources
+from atlasgeo_ai.tools.clients import autoconfigure, detect
+from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.views.cli.common import _print
 
 
 def _cmd_detect(_args) -> None:
@@ -75,14 +75,15 @@ def _print_install_report(rep: dict) -> None:
                 print(ux.warn(f"{key}: {value}"))
             else:
                 print(ux.dim(f"{key}: {value}"))
-    for key, comp in (("spatialite", "SpatiaLite"), ("postgis", "PostGIS")):
+    for key in ("spatialite", "postgis"):
         info = rep.get(key) or {}
         if not info:
             continue
         estado = info.get("estado", str(info))
         if estado in ("instalado", "detectado", "ya_instalado", "instalador_lanzado",
                       "configurado", "ya_configurado", "descargado"):
-            print(ux.ok(f"{key}: {estado} -> {info.get('ruta') or info.get('archivo') or info.get('token') or ''}".rstrip(" -> ")))
+            destino = info.get("ruta") or info.get("archivo") or info.get("token") or ""
+            print(ux.ok(f"{key}: {estado}" + (f" -> {destino}" if destino else "")))
         elif estado in ("omitido", "sin_token", "no_soportado", "solo_windows"):
             print(ux.warn(f"{key}: {estado}  {info.get('detalle', '')}"))
         else:
@@ -118,7 +119,7 @@ def _cmd_brains(args) -> None:
         if legacy:
             print(ux.warn("Las carpetas de notas 'conectadas' ya no se usan; se quitaron de tu configuracion:"))
             for ruta in legacy:
-                print(ux.dim(f'  {ruta}  ->  atlasgeo brains import-obsidian "{ruta}"'))
+                print(ux.dim(f'  {ruta}  ->  atlasgeo ingest "{ruta}"'))
         print()
         return
     if args.action == "list":
@@ -134,17 +135,6 @@ def _cmd_brains(args) -> None:
             gone = ux.warn(" (ya no existe)") if meta.get("missing") else ""
             print(f"  {meta['server']:<10} {meta['kind']:<9} {ux.bold(meta['ref'])}{gone}")
             print(ux.dim(f"  {'':<20} {meta.get('run_with', '')}"))
-        print()
-        return
-    if args.action == "import-obsidian":
-        from atlasgeo_ai.brain.importer import import_markdown
-
-        rep = import_markdown(args.ruta)
-        if "error" in rep:
-            print(ux.err(rep["error"]))
-        else:
-            print(ux.ok(f"Importados {rep['nodos']} nodos y {rep['aristas']} enlaces a la capa {rep['layer']}"))
-            print(ux.dim("  " + ", ".join(f"{k}={v}" for k, v in sorted(rep["por_tipo"].items()))))
         print()
         return
     if args.action == "sync":
@@ -665,10 +655,10 @@ def _cmd_memory_search(args) -> None:
 
     try:
         results = search_memory_sync(args.query, sources, args.limit)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(ux.err(f"Error buscando en memoria: {exc}"))
         print()
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     ux.enable_ansi()
     print(ux.rule(f"Memoria — resultados para «{args.query}»"))
@@ -698,10 +688,10 @@ def _cmd_memory_save(args) -> None:
             raise SystemExit(1)
         node = brain.learn("lesson", topic, args.nota, about=about, tags=tags) if about else brain.note(
             topic, args.nota, tags=tags)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(ux.err(f"No se pudo guardar la nota: {exc}"))
         print()
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
     print(ux.ok(f"Nota guardada en el cerebro ({node['layer']}): {node['id']}"))
     print()
 
@@ -741,8 +731,7 @@ def _cmd_gateway_status(_args) -> None:
     jobs y actividad reciente.
 
     El gateway (atlasgeo-gateway) corre en un proceso separado de esta CLI, sin
-    memoria compartida (ver obsidian/AtlasGeo AI/Memoria/errores_frecuentes.md) —
-    por eso la parte de backends/actividad LEE el JSONL de eventos
+    memoria compartida: por eso la parte de backends/actividad LEE el JSONL de eventos
     (core/activity_store.py); la parte de "daemon compartido" sí es una sonda
     en vivo (TCP local) porque para eso existe (ver gateway/daemon.py).
     """
@@ -1171,14 +1160,13 @@ def _cmd_limpiar(args) -> None:
 
 def _cmd_doctor(_args) -> None:
     import importlib.util
-    import logging as _logging
     import platform
     from pathlib import Path as _Path
 
     from atlasgeo_ai.gateway.config import get_server_registry
     from atlasgeo_ai.gateway.spatial import spatialite_enabled
-    from atlasgeo_ai.gateway.vault import VaultManager
-    from atlasgeo_ai.paths import obsidian_vault_dir, repo_root
+    from atlasgeo_ai.paths import is_development_repo, repo_root
+    from atlasgeo_ai.tools import knowledge
 
     ux.enable_ansi()
     print(ux.rule("AtlasGeo AI — Diagnóstico del sistema"))
@@ -1204,13 +1192,13 @@ def _cmd_doctor(_args) -> None:
     print(f"\n  {ux.bold('Entorno Python')}")
     print(ux.ok(f"versión {platform.python_version()}"))
     print(f"    {ux.dim('ejecutable')} {sys.executable}")
-    venv_dir = (repo_root() / ".venv").resolve()
-    current_prefix = _Path(sys.prefix).resolve()
-    in_repo_venv = current_prefix == venv_dir or venv_dir in current_prefix.parents
-    if in_repo_venv:
-        print(ux.ok("es el .venv del proyecto"))
-    else:
-        print(ux.warn(f"no parece ser el .venv del proyecto ({venv_dir})"))
+    if is_development_repo():   # en una instalacion del paquete no hay .venv del proyecto que comparar
+        venv_dir = (repo_root() / ".venv").resolve()
+        current_prefix = _Path(sys.prefix).resolve()
+        if current_prefix == venv_dir or venv_dir in current_prefix.parents:
+            print(ux.ok("es el .venv del proyecto"))
+        else:
+            print(ux.warn(f"no parece ser el .venv del proyecto ({venv_dir})"))
 
     # --- Dependencias opcionales ---
     print(f"\n  {ux.bold('Dependencias opcionales')}")
@@ -1244,20 +1232,18 @@ def _cmd_doctor(_args) -> None:
         line = f"{label:<18} {detail}"
         print({"ok": ux.ok, "warn": ux.warn, "err": ux.err}[level](line))
 
-    # --- Vault (Obsidian) ---
-    print(f"\n  {ux.bold('Vault (Obsidian)')}")
+    # --- Cerebro ---
+    print(f"\n  {ux.bold('Cerebro')}")
     try:
-        vault_root = obsidian_vault_dir()
-        vm = VaultManager(_logging.getLogger("atlasgeo.cli.doctor"), str(vault_root))
-        print(ux.ok(f"raíz  {vault_root}") if vault_root.is_dir()
-              else ux.err(f"raíz no existe: {vault_root}"))
-        for label, d in (
-            ("Logs", vm.logs_dir), ("Memoria", vm.memoria_dir),
-            ("Scripts", vm.scripts_dir), ("Docs", vm.docs_dir),
-        ):
-            print(ux.ok(f"{label:<10} {d}") if d.is_dir() else ux.warn(f"{label:<10} falta: {d}"))
-    except Exception as exc:  # noqa: BLE001
-        print(ux.err(f"Error verificando vault: {exc}"))
+        st = knowledge.status()
+        learning = st["learning"]
+        print(ux.ok(f"aprendizaje  {learning['dir']}") if learning["existe"]
+              else ux.warn(f"aprendizaje  falta: {learning['dir']}"))
+        nodes = st.get("grafo") or {}
+        if nodes:
+            print(f"    {ux.dim('nodos')} aprendizaje={nodes.get('aprendizaje', 0)}  base={nodes.get('base', 0)}")
+    except Exception as exc:  # noqa: BLE001 - el diagnostico informa el fallo y sigue
+        print(ux.err(f"Error verificando el cerebro: {exc}"))
 
     print()
 

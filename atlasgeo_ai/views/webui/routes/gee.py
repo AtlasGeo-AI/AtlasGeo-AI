@@ -477,7 +477,7 @@ async def api_gee_run(payload: dict[str, Any]) -> JSONResponse:
 
 
 @router.delete("/api/gee/previews")
-async def api_gee_preview_remove(workspace: str = "", id: str = "") -> JSONResponse:  # noqa: A002 - nombre del parametro HTTP
+async def api_gee_preview_remove(workspace: str = "", id: str = "") -> JSONResponse:  # nombre del parametro HTTP
     from atlasgeo_ai.tools import gee_previews
 
     return JSONResponse({"removed": await asyncio.to_thread(gee_previews.remove, workspace, id)})

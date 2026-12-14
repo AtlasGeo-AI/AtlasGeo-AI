@@ -2,10 +2,10 @@
 # SCRIPT_ID: gateway_spatial
 # DESCRIPTION: Acceso multi-base a bases de datos espaciales (SpatiaLite,
 #   GeoPackage, SQLite) para el gateway. Registra rutas en atlasgeo_config.json
-#   (spatial_dbs) y ofrece conexiÃ³n aiosqlite con carga opcional de la
-#   extensiÃ³n mod_spatialite (la ext habilita funciones ST_*). Todas las tools
+#   (spatial_dbs) y ofrece conexión aiosqlite con carga opcional de la
+#   extensión mod_spatialite (la ext habilita funciones ST_*). Todas las tools
 #   aceptan como destino un NOMBRE registrado o una RUTA directa al archivo.
-#   El orden de coordenadas asumido en geometrÃ­as es [Longitud, Latitud].
+#   El orden de coordenadas asumido en geometrías es [Longitud, Latitud].
 # INPUTS: {"name|path": "nombre registrado o ruta a la BD", "sql": "consulta"}
 # OUTPUTS: {"dict list|str": "filas textuales o mensaje de error"}
 # DEPENDENCIES: [aiosqlite, cli.config_store]
@@ -33,7 +33,7 @@ from atlasgeo_ai.paths import repo_root
 
 BASE_DIR = repo_root()
 
-log = logging.getLogger("atlasgeo.gateway.spatial")
+log = logging.getLogger(__name__)
 
 # Extensiones de archivo que se tratan como BD espacial.
 SUPPORTED_EXTS = (".sqlite", ".sqlite3", ".db", ".gpkg", ".gdb", ".spatialite")
@@ -97,7 +97,7 @@ def _active_workspace_roots() -> list[Path]:
     roots: list[Path] = []
     for name in workspace.active_workspaces():
         try:
-            roots.append(workspace._workspace_root(name).resolve())
+            roots.append(workspace.workspace_root(name).resolve())
         except Exception:  # noqa: BLE001 - un workspace roto no debe tumbar la resolucion
             continue
     return roots
@@ -110,7 +110,7 @@ def workspace_dbs() -> dict[str, str]:
     out: dict[str, str] = {}
     for ws_name in workspace.active_workspaces():
         try:
-            root = workspace._workspace_root(ws_name)
+            root = workspace.workspace_root(ws_name)
             root_real = root.resolve()
             entries = list(workspace.get_catalog(ws_name)["catalog"].get("bases_datos_espaciales", []))
         except Exception:  # noqa: BLE001
@@ -229,7 +229,7 @@ def ext_path() -> str | None:
             if resolved:
                 return resolved
     except Exception:  # noqa: BLE001
-        pass
+        log.debug("ext_path: fallo no critico ignorado", exc_info=True)
     if sys.platform == "win32":
         candidates = (
             Path("C:/OSGeo4W/bin/mod_spatialite.dll"),

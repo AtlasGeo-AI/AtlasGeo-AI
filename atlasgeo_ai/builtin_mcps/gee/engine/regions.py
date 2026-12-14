@@ -30,7 +30,7 @@ def _region_from_asset(asset_id: str, region_filter: str = "") -> dict[str, Any]
     try:
         fc = ee.FeatureCollection(asset_id)
         data = fc.limit(MAX_ASSET_REGION_FEATURES).getInfo() or {}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise ValueError(f"no pude leer el asset '{asset_id}': {gee_auth._explain(str(exc))}") from exc
     feats = [f for f in (data.get("features") or []) if f.get("geometry")]
     needle = (region_filter or "").strip().lower()

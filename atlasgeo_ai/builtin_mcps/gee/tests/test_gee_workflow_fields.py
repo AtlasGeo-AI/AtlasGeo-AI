@@ -16,8 +16,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
-from atlasgeo_ai.gateway import workflow_catalog as wc  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.gateway import workflow_catalog as wc
 
 
 def _schema(name, props):

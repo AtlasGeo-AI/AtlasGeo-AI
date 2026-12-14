@@ -17,8 +17,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai import paths  # noqa: E402
-from atlasgeo_ai.tools import config_store  # noqa: E402
+from atlasgeo_ai import paths
+from atlasgeo_ai.tools import config_store
 
 
 def test_archivo_vacio_no_es_corrupcion(tmp_path, monkeypatch):

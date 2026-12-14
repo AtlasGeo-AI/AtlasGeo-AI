@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: gateway_discovery
-# DESCRIPTION: Descubrimiento hibrido de componentes del gateway (Fase 4).
+# DESCRIPTION: Descubrimiento hibrido de componentes del gateway.
 #   Escanea DOS origenes para cada tipo de componente y etiqueta su procedencia:
 #     - MCPs  : builtin_mcps/ (fabrica).
 #     - Skills: builtin_skills/ (fabrica) + ~/.atlasgeo/skills/ (usuario), desde tools.skills.
@@ -65,7 +65,7 @@ def discover_skills() -> dict[str, dict]:
 
 
 def discover_components() -> dict:
-    """Inventario completo de componentes disponibles (Fase 4)."""
+    """Inventario completo de componentes disponibles."""
     return {
         "mcps": discover_mcps(),
         "skills": discover_skills(),

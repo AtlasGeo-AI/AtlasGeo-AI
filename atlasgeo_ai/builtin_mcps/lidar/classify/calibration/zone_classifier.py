@@ -203,7 +203,7 @@ def make_zone_classifier(cfg: dict[str, Any], resolution: float = 1.0, consensus
     key0 = (prof0["label"], bool(prof0["objects_dense"])) if prof0 else None
     configs: dict[tuple[str, bool], dict[str, Any]] = {key0: cfg} if key0 else {}
     cfg_lock = threading.Lock()                     # varias zonas pueden procesarse a la vez (hilos): una calibración por tipo
-    quiet = lambda m: progress(re.sub(r"^\[\s*\d+%\]\s*", "", m))  # noqa: E731  (sin porcentajes internos)
+    quiet = lambda m: progress(re.sub(r"^\[\s*\d+%\]\s*", "", m))  # sin porcentajes internos
 
     def classify(las, name: str, core: list[float] | None = None):
         import laspy

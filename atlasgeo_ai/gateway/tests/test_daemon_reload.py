@@ -19,10 +19,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import daemon  # noqa: E402
-from atlasgeo_ai.gateway.tests.test_daemon_auth import _FakeGateway, _start_daemon, _stop_daemon  # noqa: E402,F401
-from atlasgeo_ai.views.cli import handlers  # noqa: E402
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.gateway import daemon
+from atlasgeo_ai.gateway.tests.test_daemon_auth import _FakeGateway, _start_daemon, _stop_daemon
+from atlasgeo_ai.views.cli import handlers
+from atlasgeo_ai.views.cli.parser import build_parser
 
 REPORT = {"estado": "ok", "iniciados": ["supabase_mcp"], "reiniciados": [], "detenidos": [],
           "mantenidos": ["qgis", "gee"], "errores": []}

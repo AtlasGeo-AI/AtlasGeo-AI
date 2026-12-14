@@ -1,14 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: cli_console
-# DESCRIPTION: Motor async de trabajos para la UI FastAPI de AtlasGeo AI. Cada
-#   accion (skill, dependencias, escanear workspace)
-#   se ejecuta como un Job con salida por streaming: las lineas van a un buffer
-#   (snapshot) y a un queue async que alimenta un endpoint SSE. Sin LLM.
-# INPUTS: {"kind": "nombre del handler + params"}
-# OUTPUTS: {"JobRunner": "start/stream/list + handlers"}
-# DEPENDENCIES: [asyncio, subprocess, cli.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Motor de trabajos de la WebUI: cada accion (instalar dependencias, procesos LiDAR, escanear un workspace...)
+corre como un Job cuya salida se guarda en un buffer y se transmite por SSE. Sin LLM."""
 
 from __future__ import annotations
 
@@ -41,8 +32,6 @@ async def _exec(cmd: list[str], cwd: Path | None, job: "Job", env: dict[str, str
     job.emit("cmd", "> " + " ".join(cmd))
     run_env = None
     if env:
-        import os
-
         run_env = {**os.environ, **env}
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -512,8 +501,7 @@ async def h_project_remove(job: "Job", p: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 # LiDAR (LAS/LAZ): la lógica vive en los subpaquetes de atlasgeo_ai/builtin_mcps/lidar/ (points, classify, raster)
 # como funciones planas (_xxx_impl), reutilizadas aquí sin pasar por MCP/LLM
-# (el gateway MCP y la WebUI son procesos separados, ver
-# obsidian/AtlasGeo AI/Memoria/errores_frecuentes.md).
+# (el gateway MCP y la WebUI son procesos separados).
 # ---------------------------------------------------------------------------
 
 
@@ -524,6 +512,10 @@ def _lidar_path(p: dict[str, Any], key: str = "path") -> str:
     if not (_within_workspace(Path(raw)) or lidar_stage.is_staged(raw)):
         raise SystemExit("ruta fuera de workspaces registrados")
     return raw
+
+
+def _lidar_flag(raw: Any) -> bool:
+    return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _lidar_output_path(input_path: str, suffix: str) -> str:
@@ -538,7 +530,7 @@ def _lidar_out(p: dict[str, Any], input_path: str, suffix: str, need_bytes: floa
     explicit = (p.get("output_path") or "").strip()
     if explicit:
         out = explicit
-    elif str(p.get("stage") or "").strip().lower() in ("1", "true", "yes", "on"):
+    elif _lidar_flag(p.get("stage")):
         out = lidar_stage.stage_path(input_path, suffix)
     else:
         out = _lidar_output_path(input_path, suffix)
@@ -564,7 +556,7 @@ def _round_up(v: float, step: float = 0.1) -> float:
 
 
 def _lidar_stage_on(p: dict[str, Any]) -> bool:
-    return str(p.get("stage") or "").strip().lower() in ("1", "true", "yes", "on")
+    return _lidar_flag(p.get("stage"))
 
 
 def _lidar_progress(job: "Job"):
@@ -580,10 +572,6 @@ def _lidar_progress(job: "Job"):
             loop.call_soon_threadsafe(job.emit, "sys", msg)
 
     return progress
-
-
-def _lidar_flag(raw: Any) -> bool:
-    return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _lidar_int_list(raw: Any) -> list[int] | None:
@@ -758,11 +746,11 @@ async def h_lidar_classify_zones(job: "Job", p: dict[str, Any]) -> None:
         res_m = float(p.get("resolution") or 1.0)
         products = None
         want_mdt = str(p.get("mdt") or "1").strip().lower() not in ("0", "false", "no", "off")
-        want_dsm = str(p.get("dsm") or "0").strip().lower() in ("1", "true", "yes", "on")
-        full_cloud = str(p.get("full") or "0").strip().lower() in ("1", "true", "yes", "on")
+        want_dsm = _lidar_flag(p.get("dsm"))
+        full_cloud = _lidar_flag(p.get("full"))
         if not full_cloud:                       # por defecto la nube se adelgaza al repartirla (rápido y con poca RAM)
             thin_cell = calibration.thin_cell_for(res_m)
-            keep_top = want_dsm or str(p.get("keep_top") or "0").strip().lower() in ("1", "true", "yes", "on")
+            keep_top = want_dsm or _lidar_flag(p.get("keep_top"))
         if want_mdt or want_dsm:
             base_out = _lidar_out(p, input_path, "_suelo_zonas", need_bytes=0)
             mdt_path = (lidar_stage.stage_path(input_path, "_mdt", ".tif") if _lidar_stage_on(p)
@@ -1011,7 +999,7 @@ async def h_lidar_auto_dtm(job: "Job", p: dict[str, Any]) -> None:
             params = json.loads(p["params"]) if isinstance(p["params"], str) else dict(p["params"])
         except ValueError:
             raise SystemExit("'params' inválido (JSON)") from None
-    calibrate_only = str(p.get("calibrate_only") or "").strip().lower() in ("1", "true", "yes", "on")
+    calibrate_only = _lidar_flag(p.get("calibrate_only"))
     try:
         if calibrate_only:
             if bbox is None:

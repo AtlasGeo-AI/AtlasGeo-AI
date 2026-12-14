@@ -71,7 +71,7 @@ def workspaces_path() -> Path:
 # --------------------------------------------------------------------------
 # Persistencia segura: escritura atomica + lock entre procesos + JSON corrupto
 # --------------------------------------------------------------------------
-_log = logging.getLogger("atlasgeo_ai.config_store")
+_log = logging.getLogger(__name__)
 
 
 class ConfigCorruptError(RuntimeError):

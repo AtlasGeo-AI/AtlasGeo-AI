@@ -21,13 +21,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from mcp.types import Tool  # noqa: E402
+from mcp.types import Tool
 
-from atlasgeo_ai.core.activity_store import ActivityStore, read_events  # noqa: E402
-from atlasgeo_ai.core.event_bus import EventBus  # noqa: E402
-from atlasgeo_ai.core.job_orchestrator import JobOrchestrator  # noqa: E402
-from atlasgeo_ai.gateway.router import Router  # noqa: E402
-from atlasgeo_ai.tools.gateway_activity import _from_events  # noqa: E402
+from atlasgeo_ai.core.activity_store import ActivityStore, read_events
+from atlasgeo_ai.core.event_bus import EventBus
+from atlasgeo_ai.core.job_orchestrator import JobOrchestrator
+from atlasgeo_ai.gateway.router import Router
+from atlasgeo_ai.tools.gateway_activity import _from_events
 
 LOG = logging.getLogger("test_workflow_events")
 
@@ -148,7 +148,7 @@ def _evt(name, payload, ts):
 
 def test_from_events_running_jobs_y_backends():
     now = datetime(2026, 9, 18, 12, 0, 30)
-    t = lambda s: (datetime(2026, 9, 18, 12, 0, 0) + timedelta(seconds=s)).isoformat(timespec="seconds")  # noqa: E731
+    t = lambda s: (datetime(2026, 9, 18, 12, 0, 0) + timedelta(seconds=s)).isoformat(timespec="seconds")
     events = [
         _evt("backend_up", {"server": "qgis", "tools": 10}, t(0)),
         _evt("tool_started", {"call_id": "a1", "server": "qgis", "tool": "run_processing", "arg_keys": ["alg"]}, t(5)),

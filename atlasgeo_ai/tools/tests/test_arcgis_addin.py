@@ -21,8 +21,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.builtin_mcps.arcgispro.arcgis_mcp import live_bridge  # noqa: E402
-from atlasgeo_ai.commands import arcgis_cmd  # noqa: E402
+from atlasgeo_ai.builtin_mcps.arcgispro.arcgis_mcp import live_bridge
+from atlasgeo_ai.commands import arcgis_cmd
 
 
 @pytest.fixture()

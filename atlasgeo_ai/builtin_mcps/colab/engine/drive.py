@@ -157,7 +157,7 @@ def _scoped_token() -> str:
     scoped = Credentials.from_authorized_user_info(info, [DRIVE_FILE_SCOPE])
     try:
         scoped.refresh(Request())
-    except Exception as exc:  # noqa: BLE001 - red o sesion revocada: el mensaje dice que hacer
+    except Exception as exc:  # red o sesion revocada: el mensaje dice que hacer
         raise ColabError(f"No se pudo obtener el acceso a Drive: {exc}") from exc
     return str(scoped.token)
 

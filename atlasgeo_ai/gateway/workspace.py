@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -25,12 +26,12 @@ from typing import Any
 from atlasgeo_ai.core.fsutil import atomic_write_text
 from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.pathguard import resolve_root
-from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME, WORKSPACE_META_DIR_NAME, workspace_dir, workspace_meta_dir
+from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME, workspace_dir, workspace_meta_dir
+
+log = logging.getLogger(__name__)
 
 LEGACY_INDEX_DIR = workspace_dir()  # solo compat: lectura de workspaces viejos
 
-# Rastreo dentro de la propia carpeta del workspace (viaja con el proyecto).
-ATLASGEO_DIR = WORKSPACE_META_DIR_NAME
 CATALOG_FILE = "catalog.json"
 WORKSPACE_FILE = "workspace.json"   # ajustes del proyecto que viajan con la carpeta (zona UTM, origen...)
 
@@ -139,7 +140,7 @@ def scan_folder(root: Path) -> dict[str, list[dict[str, Any]]]:
 
 
 # ---------------------------------------------------------------------------
-# Ãndice de workspaces (metadatos en atlasgeo_config.json + catÃ¡logo en disco)
+# Índice de workspaces (metadatos en atlasgeo_config.json + catálogo en disco)
 # ---------------------------------------------------------------------------
 
 
@@ -223,15 +224,15 @@ def set_workspace_utm(name: str, utm_zone: str) -> dict[str, Any]:
     from atlasgeo_ai.tools.config_store import AtlasConfig
 
     info = parse_utm(utm_zone)
-    root = _workspace_root(name)
+    root = workspace_root(name)
     meta = write_workspace_meta(root, utm_zone=info.get("utm_zone", ""), epsg=info.get("epsg", ""),
                                 hemisphere=info.get("hemisphere", ""))
     AtlasConfig().update_workspace_fields(name, utm_zone=info.get("utm_zone", ""), epsg=info.get("epsg", ""))
     return {"workspace": name, **info, "file": str(workspace_file(root)), "meta": meta}
 
 
-def _workspace_root(name: str) -> Path:
-    """Ruta real de la carpeta del workspace (para el rastreo portable)."""
+def workspace_root(name: str) -> Path:
+    """Ruta real de la carpeta del workspace registrado `name` (KeyError si no existe)."""
     from atlasgeo_ai.tools.config_store import AtlasConfig
 
     entry = AtlasConfig().list_workspaces().get(name)
@@ -242,7 +243,7 @@ def _workspace_root(name: str) -> Path:
 
 def catalog_path(name: str) -> Path:
     """Ruta del catálogo DENTRO de la carpeta del workspace (.atlasgeo/catalog.json)."""
-    return workspace_meta_dir(_workspace_root(name)) / CATALOG_FILE
+    return workspace_meta_dir(workspace_root(name)) / CATALOG_FILE
 
 
 def legacy_catalog_path(name: str) -> Path:
@@ -370,7 +371,7 @@ def get_catalog(name: str) -> dict[str, Any]:
         try:
             _write_catalog(name, Path(entry["path"]), data.get("catalog", {}))
         except Exception:  # noqa: BLE001
-            pass
+            log.debug("get_catalog: fallo no critico ignorado", exc_info=True)
     return data
 
 

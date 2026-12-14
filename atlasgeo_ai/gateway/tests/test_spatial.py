@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import spatial  # noqa: E402
+from atlasgeo_ai.gateway import spatial
 
 _HAS_SPATIALITE = spatial.spatialite_enabled()
 requires_spatialite = pytest.mark.skipif(not _HAS_SPATIALITE, reason="mod_spatialite no disponible en esta maquina")

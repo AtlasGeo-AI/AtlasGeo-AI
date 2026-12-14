@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import logging
 import os
 import shutil
 import time
@@ -34,6 +35,8 @@ from typing import Any, Awaitable, Callable
 from atlasgeo_ai.paths import workflow_jobs_index_path, workspace_meta_dir
 from atlasgeo_ai.tools import recipe_data, recipes, script_step, timer_step
 from atlasgeo_ai.tools.config_store import file_lock, read_json_dict, read_json_or_quarantine, write_json
+
+log = logging.getLogger(__name__)
 
 Call = Callable[[str, dict[str, Any]], Awaitable[tuple[dict[str, Any] | None, str | None]]]
 RouteOf = Callable[[str], "str | None"]
@@ -979,7 +982,7 @@ async def _run(job: _Job, recipe: dict[str, Any], values: dict[str, Any], worksp
             try:
                 on_done(dict(job.progress))
             except Exception:  # noqa: BLE001 - registrar la corrida es una ayuda
-                pass
+                log.debug("registrar la corrida es una ayuda", exc_info=True)
 
 
 def running_jobs() -> int:

@@ -39,7 +39,7 @@ def allowed_roots() -> list[Path]:
             p = str((entry or {}).get("path", "")).strip()
             if p:
                 raw.append(p)
-    except Exception:
+    except Exception:  # noqa: BLE001 - un registro ilegible no puede impedir arrancar
         logger.warning("No se pudo leer el registro de workspaces; solo valen las raices de %s", ENV_ALLOWED_ROOTS, exc_info=True)
     roots: list[Path] = []
     for r in raw:

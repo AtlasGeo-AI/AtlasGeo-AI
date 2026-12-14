@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import config_store, knowledge, resources  # noqa: E402
-from atlasgeo_ai.tools.config_store import AtlasConfig  # noqa: E402
+from atlasgeo_ai.tools import config_store, knowledge, resources
+from atlasgeo_ai.tools.config_store import AtlasConfig
 
 
 @pytest.fixture()
@@ -65,14 +65,11 @@ def test_remove_skill_no_borra_fuera_del_perfil(profile):
 # -------------------------------------------------------------- import_brain
 
 
-def test_import_brain_rechaza_zip_slip(tmp_path, monkeypatch):
-    base = tmp_path / "base"
-    base.mkdir()
-    monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
-    monkeypatch.setattr(knowledge, "ensure_brains", lambda: None)
+def test_import_brain_solo_escribe_el_grafo(tmp_path, monkeypatch):
     import atlasgeo_ai.brain as brain_pkg
 
-    monkeypatch.setattr(brain_pkg, "base_root", lambda: tmp_path / "graph_root")
+    graph = tmp_path / "graph_root"
+    monkeypatch.setattr(brain_pkg, "base_root", lambda: graph)
 
     z = tmp_path / "evil.zip"
     with zipfile.ZipFile(z, "w") as zf:
@@ -80,13 +77,12 @@ def test_import_brain_rechaza_zip_slip(tmp_path, monkeypatch):
         zf.writestr("sub/../../evil2.md", "pwn")
         zf.writestr("/abs_evil.md", "pwn")
         zf.writestr("C:/win_evil.md", "pwn")
-        zf.writestr("notas/ok.md", "bien")
+        zf.writestr("graph/../../evil3.jsonl", "pwn")
+        zf.writestr("graph/nodes.jsonl", '{"id":"skill:x","type":"skill","title":"x","seq":1}\n')
     rep = knowledge.import_brain(z)
-    assert rep["estado"] == "importado"
-    assert rep["archivos"] == 1
-    assert len(rep["rechazados"]) == 4
-    assert (base / "notas" / "ok.md").read_text(encoding="utf-8") == "bien"
-    assert not (tmp_path / "evil.md").exists()
+    assert rep["estado"] == "importado" and rep["archivos"] == 1
+    assert [p.name for p in graph.iterdir()] == ["nodes.jsonl"]
+    assert not (tmp_path / "evil.md").exists() and not (tmp_path / "evil3.jsonl").exists()
     assert not (tmp_path / "evil2.md").exists()
     assert not list(tmp_path.rglob("win_evil.md"))
     assert not list(tmp_path.rglob("abs_evil.md"))

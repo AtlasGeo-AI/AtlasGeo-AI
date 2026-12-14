@@ -23,8 +23,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
-from atlasgeo_ai.gateway import migrate, postgis  # noqa: E402
-from atlasgeo_ai.gateway.tests.test_migrate import FakeTarget, entorno  # noqa: E402,F401  (fixture reutilizado)
+from atlasgeo_ai.gateway import migrate, postgis
+from atlasgeo_ai.gateway.tests.test_migrate import FakeTarget, entorno  # noqa: F401  (fixture reutilizado)
 
 
 class NoPostgis(FakeTarget):

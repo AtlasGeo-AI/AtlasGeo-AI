@@ -61,7 +61,7 @@ class CodeCommands:
             }
             captured = io.StringIO()
             with contextlib.redirect_stdout(captured):
-                exec(code, namespace)  # noqa: S102 - codigo revisado por el servidor MCP (code_policy)
+                exec(code, namespace)  # codigo revisado por el servidor MCP (code_policy)
             output = captured.getvalue()
             result = namespace.get("_result")
 
@@ -73,7 +73,7 @@ class CodeCommands:
             if not output and result is None:
                 response["message"] = "Código ejecutado correctamente"
             return response
-        except (Exception, SystemExit) as e:
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - el codigo del LLM puede lanzar cualquier error y se devuelve como resultado
             # SystemExit (sys.exit()/quit() en el codigo del LLM) no debe cerrar ni tumbar QGIS.
             return {"error": f"Error de ejecución: {(str(e) or type(e).__name__)}",
                     "traceback": traceback.format_exc()[-TRACEBACK_CHARS:]}

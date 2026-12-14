@@ -1,12 +1,11 @@
 # ==============================================================================
 # SCRIPT_ID: core_job_orchestrator
-# DESCRIPTION: Ciclo de vida de trabajos orquestados por el gateway (Fase 2.1
-#   del plan de desarrollo): scripts, consultas o pipelines multi-paso
+# DESCRIPTION: Ciclo de vida de trabajos orquestados por el gateway: scripts, consultas o pipelines multi-paso
 #   lanzados por herramientas MCP que quieren progreso/estado visible en la
-#   WebUI en tiempo real (vía EventBus) y linaje automático en Obsidian al
+#   WebUI en tiempo real (vía EventBus) y linaje automático en el cerebro al
 #   terminar (Regla Memory-First). Distinto de `atlasgeo_ai.tools.console.Job`,
 #   que es el motor de trabajos deterministas de la WebUI (skills,
-#   dependencias, etc.) — ese ya funciona y no se toca aquí.
+#   dependencias, etc.).
 # INPUTS: {"name": "str", "parent_job_id": "str | None"}
 # OUTPUTS: {"Job": "id, status, steps, output_files"}
 # DEPENDENCIES: [asyncio]
@@ -96,18 +95,18 @@ def _first_text(result: dict[str, Any]) -> str:
 
 class JobOrchestrator:
     """Registro central de Jobs con notificación por EventBus y linaje
-    automático en Obsidian al finalizar (éxito o error)."""
+    automático en el cerebro al finalizar (éxito o error)."""
 
     def __init__(
         self,
         event_bus: EventBus,
-        vault: Any = None,
+        knowledge: Any = None,
         logger: Any = None,
         *,
         max_jobs: int = 200,
     ) -> None:
         self.event_bus = event_bus
-        self.vault = vault
+        self.knowledge = knowledge
         self.logger = logger
         self._jobs: dict[str, Job] = {}
         self._tasks: dict[str, asyncio.Task] = {}
@@ -197,7 +196,7 @@ class JobOrchestrator:
         lineage: bool = True,
     ) -> Job:
         """Ejecuta ``coro_fn(job)`` como task supervisada: publica job_started/
-        job_done en el EventBus y registra linaje automático en el vault
+        job_done en el EventBus y registra linaje automático en el cerebro
         (Regla Memory-First) al terminar, sin que el llamador tenga que
         acordarse de hacerlo."""
         task = asyncio.get_running_loop().create_task(
@@ -274,10 +273,10 @@ class JobOrchestrator:
     def _log_lineage(
         self, job: Job, sources: list[str], params: dict[str, Any], duration: float
     ) -> None:
-        if self.vault is None:
+        if self.knowledge is None:
             return
         with contextlib.suppress(Exception):
-            note_path = self.vault.log_execution(
+            note_path = self.knowledge.log_execution(
                 task=job.name,
                 status=job.status,
                 summary=(

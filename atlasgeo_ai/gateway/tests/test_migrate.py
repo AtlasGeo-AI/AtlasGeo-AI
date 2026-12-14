@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
 pytest.importorskip("aiosqlite")
-from atlasgeo_ai.gateway import migrate, postgis, spatial  # noqa: E402
+from atlasgeo_ai.gateway import migrate, postgis, spatial
 
 
 def wkb_point(x: float, y: float) -> bytes:

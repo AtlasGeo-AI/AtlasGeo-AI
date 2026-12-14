@@ -658,7 +658,6 @@ atlasgeo brains list                            # tools, scripts, analisis y wor
 atlasgeo brains stats                           # scripts creados vs reutilizados
 atlasgeo brains sync                            # registra tools, scripts y workflows; marca lo borrado por fuera
 atlasgeo brains reindex                         # muestra que quitaria la migracion a referencias (--aplicar la hace)
-atlasgeo brains import-obsidian "C:\notas"      # migra notas .md (Obsidian) al cerebro de aprendizaje
 atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
 atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
 ```
@@ -668,9 +667,10 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
 - **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
-- **`import-obsidian <ruta>`**: migra una carpeta de notas `.md` al cerebro de aprendizaje (el BASE solo recibe skills y documentos: `atlasgeo ingest --base`).
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
-- **`import <origen.zip>`**: reemplaza el grafo BASE por el del `.zip` (de `brains export`). Si el grafo trae algo que no sea skill o documento, no importa nada.
+- **`import <origen.zip>`**: reemplaza el grafo BASE por el del `.zip` (de `brains export`); del zip solo se leen los archivos `graph/*.jsonl`. Si el grafo trae algo que no sea skill o documento, no importa nada.
+
+Para traer notas `.md` (por ejemplo de Obsidian) usa `atlasgeo ingest <carpeta>`: sus `[[enlaces]]` quedan como conexiones del cerebro.
 
 ---
 
@@ -723,7 +723,7 @@ atlasgeo gateway stop --all    # además cierra relays, daemon y backends huérf
 ## 9. Diagnóstico y utilidades
 
 ```bash
-atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, vault)
+atlasgeo doctor                                   # salud del sistema (servidores, deps, binarios, cerebro)
 atlasgeo limpiar                                  # borra temporales y papelera con mas de 24 h (--horas N)
 atlasgeo memory search "reproyeccion UTM" --limit 5 --sources scripts,learning
 atlasgeo memory save "nota" --topic titulo --tags gis,crs

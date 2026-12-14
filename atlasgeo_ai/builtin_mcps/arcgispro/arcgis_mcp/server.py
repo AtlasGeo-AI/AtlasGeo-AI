@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import sys
@@ -52,6 +53,7 @@ from typing import Any, Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from arcgis_mcp import atlasgeo_tools, live_bridge, symbology
 from arcgis_mcp.bridge import (
     BridgeConfigError,
     WorkerFailure,
@@ -60,8 +62,9 @@ from arcgis_mcp.bridge import (
     arcpy_python_path,
     run_job,
 )
-from arcgis_mcp import atlasgeo_tools, live_bridge, symbology
 from arcgis_mcp.pathguard import PathAccessError, PathGuard
+
+log = logging.getLogger(__name__)
 
 
 def _create_server(**settings: Any) -> FastMCP:
@@ -704,7 +707,7 @@ def _active_workspace_root(roots: tuple, preferred: str | None = None) -> str | 
                         os.path.normcase(str(root)) + os.sep):
                     return path
     except Exception:  # noqa: BLE001 - sin paquete atlasgeo_ai o sin config: se usa otra regla
-        pass
+        log.debug("sin paquete atlasgeo_ai o sin config: se usa otra regla", exc_info=True)
     return None
 
 

@@ -435,7 +435,7 @@ def db_tables(source: str, name: str, schema: str = "") -> list[dict[str, Any]]:
 
         try:
             return asyncio.run(postgis.list_user_tables(name, schema))
-        except Exception as exc:  # noqa: BLE001 - conexion caida o mal registrada: el usuario ve el motivo
+        except Exception as exc:  # conexion caida o mal registrada: el usuario ve el motivo
             raise ColabError(f"No se pudo leer '{name}': {exc}") from exc
     if source == "spatial_db":
         import pyogrio
@@ -446,7 +446,7 @@ def db_tables(source: str, name: str, schema: str = "") -> list[dict[str, Any]]:
         try:
             with quiet_measured():
                 listed = pyogrio.list_layers(spatial.resolve_db_path(name))
-        except Exception as exc:  # noqa: BLE001 - base movida o ilegible
+        except Exception as exc:  # base movida o ilegible
             raise ColabError(f"No se pudo leer '{name}': {exc}") from exc
         return [{"schema": "", "table": str(row[0]), "geometry": str(row[1]) if row[1] else None} for row in listed]
     raise ColabError(f"Origen desconocido {source!r}: usa {' o '.join(DB_SOURCES)}.")
@@ -478,7 +478,7 @@ def _extract_table(source: str, name: str, table: str, schema: str, where: str, 
 
     try:
         frame = _attribute_rows(source, name, table, schema, str(where or "").strip())
-    except Exception as exc:  # noqa: BLE001 - tabla o filtro invalido: el usuario ve el motivo
+    except Exception as exc:  # tabla o filtro invalido: el usuario ve el motivo
         raise ColabError(f"No se pudo leer la tabla '{table}' de '{name}': {exc}") from exc
     dest = folder / f"{safe_name(table)}.csv"
     frame.to_csv(dest, index=False, encoding="utf-8")

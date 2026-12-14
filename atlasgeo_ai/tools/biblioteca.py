@@ -267,8 +267,8 @@ def catalog(nombre: str) -> dict[str, Any]:
         raise KeyError(f"'{nombre}' no esta en la Biblioteca.")
     try:
         data = json.loads(_catalog_path(entry["slug"]).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise FileNotFoundError(f"'{nombre}' sin catalogo: ejecuta `atlasgeo biblioteca rescan \"{nombre}\"`.")
+    except (OSError, ValueError) as exc:
+        raise FileNotFoundError(f"'{nombre}' sin catalogo: ejecuta `atlasgeo biblioteca rescan \"{nombre}\"`.") from exc
     return data if isinstance(data, dict) else {}
 
 

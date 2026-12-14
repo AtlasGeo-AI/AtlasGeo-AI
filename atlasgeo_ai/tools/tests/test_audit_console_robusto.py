@@ -20,7 +20,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from atlasgeo_ai.tools import console  # noqa: E402
+from atlasgeo_ai.tools import console
 
 
 @pytest.fixture(autouse=True)

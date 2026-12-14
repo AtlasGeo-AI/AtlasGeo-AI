@@ -9,8 +9,8 @@
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 import os
 
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 p = P["path"]
 os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
-canvas.saveAsImage(p)  # noqa: F821 - canvas lo da el plugin
+canvas.saveAsImage(p)  # canvas lo da el plugin
 _result = {"status": "ok", "path": p, "exists": os.path.isfile(p)}

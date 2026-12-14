@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.views.cli.parser import build_parser
 
 DOC = Path(__file__).resolve().parents[4] / "COMANDOS.md"
 

@@ -7,7 +7,7 @@
 # EPSG_TARGET: n/a
 # ==============================================================================
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 
 from qgis.core import QgsProject, QgsVectorLayer  # noqa: E402
 

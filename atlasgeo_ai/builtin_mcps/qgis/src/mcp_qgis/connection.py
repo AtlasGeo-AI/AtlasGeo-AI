@@ -60,7 +60,7 @@ async def get_qgis_connection() -> QgisMCPClient:
 
                 _connection_validated_at = now
                 return _qgis_connection
-            except Exception:
+            except Exception:  # noqa: BLE001 - cualquier fallo del socket viejo obliga a reconectar
                 logger.warning("Existing connection is no longer valid, reconnecting")
                 with contextlib.suppress(Exception):
                     await _qgis_connection.disconnect()

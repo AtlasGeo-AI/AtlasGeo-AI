@@ -20,7 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
-from atlasgeo_ai.gateway import postgis as pgw  # noqa: E402
+from atlasgeo_ai.gateway import postgis as pgw
 
 
 class FakePool:

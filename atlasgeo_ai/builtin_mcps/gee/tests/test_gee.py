@@ -23,11 +23,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, inputs, op_search, regions, transfer  # noqa: E402
-import time  # noqa: E402
-import urllib.request  # noqa: E402
-from atlasgeo_ai.tools import gee_auth  # noqa: E402
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf  # noqa: E402
+from atlasgeo_ai.builtin_mcps.gee.engine import dataset, ee_session, inputs, op_search, regions, transfer
+import time
+import urllib.request
+from atlasgeo_ai.tools import gee_auth
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
 
 BBOX = [-76.30, -10.80, -76.20, -10.70]
 

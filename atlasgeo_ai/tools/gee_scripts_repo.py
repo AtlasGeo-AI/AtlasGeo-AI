@@ -190,7 +190,7 @@ def _gitiles(ee: Any, url: str) -> str | None:
     """Respuesta de Gitiles (None si no existe)."""
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {_token(ee)}"})
     try:
-        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:  # noqa: S310 - HOST fijo de Google
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:  # HOST fijo de Google
             return resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -385,7 +385,7 @@ def _note(path: str, repo_hint: str = "", error: str | None = None) -> None:
 
         gee_exports.note("script", path, repo_hint, error)
     except Exception:  # noqa: BLE001 - el registro nunca rompe la subida
-        pass
+        _log.debug("el registro nunca rompe la subida", exc_info=True)
 
 
 def _commit(ee: Any, repo: str, changes: dict[str, str | None], message: str,

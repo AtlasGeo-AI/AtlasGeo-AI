@@ -242,7 +242,7 @@ def polygon_bbox(path: str, epsg: int | None = 4326) -> list[float]:
         gdf = _read_polygon(path)
     except DataError:
         raise
-    except Exception as exc:  # noqa: BLE001 - archivo ilegible: el mensaje va al usuario
+    except Exception as exc:  # archivo ilegible: el mensaje va al usuario
         raise DataError(f"No se pudo leer el poligono {Path(path).name}: {exc}") from exc
     if gdf.empty:
         raise DataError(f"{Path(path).name} no tiene ninguna geometria.")

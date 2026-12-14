@@ -372,7 +372,7 @@ def test_cancelar_pdal_con_un_archivo_aun_retenido_da_la_cancelacion(tmp_path, m
 
     def matar_y_retener(proc):
         matar(proc)
-        retenidos.append(open(Path(proc.args[2]).parent / "err.txt", encoding="utf-8"))  # noqa: SIM115
+        retenidos.append(open(Path(proc.args[2]).parent / "err.txt", encoding="utf-8"))
 
     monkeypatch.setattr(pdal_cli, "_kill_tree", matar_y_retener)
     t0 = time.time()

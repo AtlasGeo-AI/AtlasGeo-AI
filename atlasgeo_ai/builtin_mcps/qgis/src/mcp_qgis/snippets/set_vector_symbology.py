@@ -27,13 +27,13 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor
 
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 MAX_CATEGORIES = 100
 METHODS = {"quantile": QgsClassificationQuantile, "jenks": QgsClassificationJenks,
            "equal": QgsClassificationEqualInterval, "pretty": QgsClassificationPrettyBreaks,
            "stddev": QgsClassificationStandardDeviation}
 
-lyr = QgsProject.instance().mapLayer(P["layer_id"])  # noqa: F821
+lyr = QgsProject.instance().mapLayer(P["layer_id"])
 mode, fld, qml = P["mode"], P["field"], P["qml_path"]
 colors = [P["color"], P["outline_color"], *(P["value_colors"] or {}).values()]
 bad_colors = [c for c in colors if c and not QColor(c).isValid()]
@@ -109,5 +109,5 @@ else:
                                for r in rend.ranges()]}
 if isinstance(_result, dict) and _result.get("status") == "ok":
     lyr.triggerRepaint()
-    if iface is not None:  # noqa: F821 - None sin ventana
-        iface.layerTreeView().refreshLayerSymbology(lyr.id())  # noqa: F821
+    if iface is not None:  # None sin ventana
+        iface.layerTreeView().refreshLayerSymbology(lyr.id())

@@ -65,7 +65,7 @@ async def check_clip_size(algorithm: str, parameter: dict) -> None:
         return
     try:
         est = (await snippet_runner.run_snippet(snippet_runner.build_snippet("estimate_clip", input=parameter["INPUT"], mask=parameter["MASK"]))).get("estimate")
-    except Exception:
+    except Exception:  # noqa: BLE001 - la comprobacion es opcional: si falla se ejecuta sin ella
         logger.debug("No se pudo estimar el tamano del recorte; se ejecuta sin comprobarlo", exc_info=True)
         return
     if est and est.get("gb", 0) > _MAX_OUTPUT_GB:
@@ -97,7 +97,7 @@ async def check_geographic_distance(algorithm: str, parameter: dict, confirm_geo
         return
     try:
         crs = await snippet_runner.run_snippet(snippet_runner.build_snippet("layer_crs", layer=parameter["INPUT"]))
-    except Exception:
+    except Exception:  # noqa: BLE001 - la comprobacion es opcional: si falla se ejecuta sin ella
         logger.debug("No se pudo leer el CRS de %r; se ejecuta sin comprobarlo", parameter["INPUT"], exc_info=True)
         return
     if crs.get("geographic"):

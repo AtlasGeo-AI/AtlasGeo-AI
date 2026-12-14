@@ -9,8 +9,8 @@
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 from qgis.core import QgsRasterBandStats, QgsRasterLayer
 
-P: dict  # noqa: F842 - inyectado por el servidor
-lyr = QgsProject.instance().mapLayer(P["layer_id"])  # noqa: F821
+P: dict  # inyectado por el servidor
+lyr = QgsProject.instance().mapLayer(P["layer_id"])
 if not isinstance(lyr, QgsRasterLayer):
     _result = {"error": "la capa no es un raster"}
 else:

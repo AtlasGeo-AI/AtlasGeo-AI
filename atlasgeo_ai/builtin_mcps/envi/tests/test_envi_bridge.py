@@ -21,8 +21,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.envi.ops import session_ops  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager, procs  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.ops import session_ops
+from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager, procs
 
 
 @pytest.fixture()

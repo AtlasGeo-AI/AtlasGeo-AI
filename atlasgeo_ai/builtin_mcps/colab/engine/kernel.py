@@ -56,7 +56,7 @@ class Kernel:
             runtime = self._new_runtime()
             try:
                 _ = runtime.kernel_client                 # leer la propiedad conecta y, si hace falta, crea el kernel
-            except Exception as exc:  # noqa: BLE001 - red o proxy: se explica
+            except Exception as exc:  # red o proxy: se explica
                 raise ColabError(f"No se pudo conectar con el kernel de la maquina: {exc}") from exc
             self._runtime = runtime
             self.kernel_id = runtime.kernel_id

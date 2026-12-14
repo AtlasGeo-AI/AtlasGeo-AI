@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import re
 import uuid
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 VECTOR_EXT = {".geojson", ".json", ".shp", ".gpkg", ".kml", ".csv"}
 RASTER_EXT = {".tif", ".tiff"}
@@ -47,7 +50,7 @@ def _exists(ee: Any, asset_id: str) -> bool:
     try:
         ee.data.getAsset(asset_id)
         return True
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         low = str(exc).lower()
         if "not found" in low or "does not exist" in low:
             return False
@@ -145,7 +148,7 @@ def delete_staged(ee: Any, project: str, uri: str) -> bool:
     client = storage.Client(project=project or None, credentials=ee.data.get_persistent_credentials())
     try:
         client.bucket(bucket).blob(blob).delete()
-    except Exception as exc:  # noqa: BLE001 - NotFound = ya no estaba: igual cuenta como limpio
+    except Exception as exc:  # NotFound = ya no estaba: igual cuenta como limpio
         if type(exc).__name__ != "NotFound":
             raise
     return True
@@ -174,7 +177,7 @@ def upload_asset(ee: Any, project: str, path: str, name: str = "", bucket: str =
             extra = {"gcs": res["gcs"], "project": project} if res.get("gcs") else {}
             gee_exports.record(res["task_id"], aid.rsplit("/", 1)[-1], "", kind="asset", target=aid, **extra)
         except Exception:  # noqa: BLE001 - el registro nunca rompe la subida
-            pass
+            log.debug("el registro nunca rompe la subida", exc_info=True)
     return {"status": "ok", "asset_id": aid, **res,
             "note": "La ingestion corre en Google; el asset aparece en la lista cuando la tarea llega a COMPLETED."}
 

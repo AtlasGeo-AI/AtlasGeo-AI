@@ -164,10 +164,10 @@ class QgisMCPServer(QObject, ProcessingCommands, LayerCommands, ProjectCommands,
                 if result is DEFERRED:
                     return None
                 return {"status": "success", "result": result}
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 - un comando que falla se responde como error, el servidor sigue vivo
                 self._log(f"Error in {cmd_type}: {e!s}", MSG_CRITICAL)
                 return {"status": "error", "message": str(e)}
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - un comando que falla se responde como error, el servidor sigue vivo
             self._log(f"Error executing command: {e!s}", MSG_CRITICAL)
             return {"status": "error", "message": str(e)}
 

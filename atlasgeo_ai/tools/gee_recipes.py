@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import zipfile
 from datetime import datetime
@@ -21,6 +22,8 @@ from typing import Any
 
 from atlasgeo_ai.core.fsutil import read_json_dict, write_json
 from atlasgeo_ai.paths import workspace_meta_dir
+
+log = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------------------
 # Mascara SCL
@@ -138,7 +141,7 @@ def load_region(source: str, name_filter: str = "", *, max_vertices: int = 3000)
 
         area_km2 = round(float(gpd.GeoSeries([geom], crs=4326).to_crs(6933).area.iloc[0]) / 1e6, 2)
     except Exception:  # noqa: BLE001 - el area es informativa
-        pass
+        log.debug("el area es informativa", exc_info=True)
     if name_filter:
         name = f"{name}_{name_filter.strip()}"
     return {"geometry": mapping(geom), "bbox": [round(v, 6) for v in geom.bounds], "name": slug(name),

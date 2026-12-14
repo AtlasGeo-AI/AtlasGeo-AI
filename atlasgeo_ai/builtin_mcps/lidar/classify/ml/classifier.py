@@ -124,7 +124,7 @@ class RasgoModel:
     def _xgb_predict(self, Xc):
         try:
             return self.clf.predict_proba(Xc)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if self.clf.get_params().get("device") == "cpu":
                 raise
             self.clf.set_params(device="cpu")                                 # se acabó la VRAM: sigue en la CPU

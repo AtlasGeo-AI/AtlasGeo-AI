@@ -7,6 +7,8 @@ nivel de modulo, asi que sus funciones de despacho reciben el modulo arcpy
 from __future__ import annotations
 
 import importlib.util
+import os as _os
+import types as _types
 from pathlib import Path
 
 import pytest
@@ -168,7 +170,7 @@ def test_search_tools_tolera_propiedad_que_lanza_y_cachea_indice(tmp_path):
 
     class _Boom(types.ModuleType):
         @property
-        def Explota(self):  # noqa: N802
+        def Explota(self):
             raise RuntimeError("licencia")
 
     fake = types.ModuleType("fake_arcpy_boom")
@@ -407,8 +409,6 @@ def test_resolve_contenedor_entero_expande_todas_sus_capas_y_valida_planos(tmp_p
 
 
 # ---------------------------------------------------------------- Tanda B: toolboxes, extensiones y mensajes
-import os as _os
-import types as _types
 
 
 def _fresh_arcpy(**attrs):

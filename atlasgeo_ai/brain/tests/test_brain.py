@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain import Brain, GraphStore, slugify  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore, slugify
 
 
 def _store(tmp_path: Path, name="g", layer="learning", writable=True) -> GraphStore:

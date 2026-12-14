@@ -586,8 +586,6 @@ def build_parser() -> argparse.ArgumentParser:
     br_re = br_sub.add_parser("reindex", help="Migra el cerebro viejo a referencias (sin --aplicar solo informa)")
     br_re.add_argument("--aplicar", action="store_true",
                        help="Quita los nodos viejos y las copias de codigo de brain_learning/scripts")
-    br_io = br_sub.add_parser("import-obsidian", help="Migra una carpeta de notas .md (Obsidian) al cerebro")
-    br_io.add_argument("ruta", help="Carpeta con las notas .md (van al cerebro de aprendizaje)")
     br_exp = br_sub.add_parser("export", help="Exporta el cerebro BASE entrenado a un .zip (para subir a producción)")
     br_exp.add_argument("destino", help="Ruta del .zip de salida (ej. brain_base.zip)")
     br_imp = br_sub.add_parser("import", help="Importa un cerebro BASE entrenado (.zip) a este entorno")
@@ -611,7 +609,7 @@ def build_parser() -> argparse.ArgumentParser:
     mem_save.add_argument("--sobre", default=None,
                           help="Tool, script, analisis, workflow o programa (gee, qgis...) del que trata: queda conectada a el")
 
-    sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, vault)")
+    sub.add_parser("doctor", help="Diagnóstico rápido de salud del sistema (servidores, deps, binarios, cerebro)")
     lim = sub.add_parser("limpiar", help="Borra los temporales de AtlasGeo y lo que lleva tiempo en la papelera")
     lim.add_argument("--horas", type=float, default=24, help="Conserva lo usado en las ultimas N horas (default 24)")
 

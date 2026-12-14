@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import logging
 import sys
 from pathlib import Path
 
@@ -20,8 +19,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway.vault import VaultManager  # noqa: E402
-from atlasgeo_ai.tools import ingest  # noqa: E402
+from atlasgeo_ai.brain.brain import Brain
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
+from atlasgeo_ai.brain.store import GraphStore
+from atlasgeo_ai.tools import ingest
 
 TEORIA = """# Norma técnica de proyecciones
 
@@ -64,30 +65,19 @@ def _doc(tmp_path: Path, name="norma.docx") -> Path:
     return p
 
 
-def _vault(tmp_path: Path) -> VaultManager:
-    return VaultManager(logging.getLogger("t"), str(tmp_path / "vault"))
+def _knowledge(tmp_path: Path) -> KnowledgeService:
+    brain = Brain(learning=GraphStore(tmp_path / "learning", "learning"),
+                  base=GraphStore(tmp_path / "base", "base", writable=False))
+    return KnowledgeService(brain=brain)
 
 
-def test_ingest_docs_sin_docs_root_escribe_en_el_vault(tmp_path):
-    vault = _vault(tmp_path)
-    rep = ingest.ingest_file(
-        _doc(tmp_path), vault=vault, converter=lambda p: TEORIA,
-    )
+def test_ingest_docs_entra_al_cerebro_de_aprendizaje(tmp_path):
+    knowledge = _knowledge(tmp_path)
+    rep = ingest.ingest_file(_doc(tmp_path), knowledge=knowledge, converter=lambda p: TEORIA)
     assert rep["destino"] == "docs" and rep["clasificado_auto"] is True
-    assert Path(rep["full_doc"]).is_file()
-    assert (vault.docs_dir / "norma" / "_indice.md").is_file()
-    assert rep["section_count"] >= 2
-
-
-def test_ingest_docs_con_docs_root_no_toca_el_vault(tmp_path):
-    vault = _vault(tmp_path)
-    learning = tmp_path / "learning_docs"
-    rep = ingest.ingest_file(
-        _doc(tmp_path), vault=vault,
-        converter=lambda p: TEORIA, docs_root=learning,
-    )
-    assert Path(rep["full_doc"]).is_relative_to(learning)
-    assert not (vault.docs_dir / "norma").exists()  # el BASE queda solo lectura
+    assert rep["layer"] == "learning" and rep["section_count"] >= 2
+    assert rep["node_id"] in {n["id"] for n in knowledge.brain.learning.nodes()}
+    assert not knowledge.brain.base.nodes()                 # el BASE queda solo lectura
 
 
 def test_ingest_skill_escribe_skill_md(tmp_path):
@@ -103,7 +93,7 @@ def test_ingest_skill_escribe_skill_md(tmp_path):
 
 def test_destino_forzado_ignora_la_heuristica(tmp_path):
     rep = ingest.ingest_file(
-        _doc(tmp_path), destino="docs", vault=_vault(tmp_path),
+        _doc(tmp_path), destino="docs", knowledge=_knowledge(tmp_path),
         converter=lambda p: PROCEDIMIENTO,
     )
     assert rep["destino"] == "docs" and rep["clasificado_auto"] is False
@@ -135,7 +125,7 @@ def test_ingest_many_no_se_detiene_ante_un_fallo(tmp_path):
     ok = _doc(tmp_path, "a.docx")
     res = ingest.ingest_many(
         [tmp_path / "no_existe.pdf", ok],
-        vault=_vault(tmp_path), converter=lambda p: TEORIA,
+        knowledge=_knowledge(tmp_path), converter=lambda p: TEORIA,
     )
     assert [r["ok"] for r in res] == [False, True]
 

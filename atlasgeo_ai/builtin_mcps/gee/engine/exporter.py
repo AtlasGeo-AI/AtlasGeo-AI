@@ -249,7 +249,7 @@ def export(
         try:
             got = export_image_local(obj, path, fmt, grid) if grid else export_table_local(obj, path, fmt)
             return {"status": "ok", "destination": "local", "format": fmt, **got}
-        except Exception as exc:  # noqa: BLE001 - con 'auto' un resultado grande sigue por Drive
+        except Exception as exc:  # con 'auto' un resultado grande sigue por Drive
             formats = IMAGE_FORMATS if kind == "image" else TABLE_FORMATS
             if requested != "auto" or not _too_large(exc) or "drive" not in formats[fmt]:
                 raise

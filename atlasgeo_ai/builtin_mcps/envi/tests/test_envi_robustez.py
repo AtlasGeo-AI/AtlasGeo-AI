@@ -19,10 +19,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.envi.core import catalog, install  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.idl import codegen  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.ops import display, tasks  # noqa: E402
-from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager  # noqa: E402
+from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
+from atlasgeo_ai.builtin_mcps.envi.idl import codegen
+from atlasgeo_ai.builtin_mcps.envi.ops import display, tasks
+from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager
 
 
 # ----------------------------- literales IDL -----------------------------
@@ -248,7 +248,7 @@ def test_salidas_sin_entradas_van_al_workspace_y_no_a_temp(monkeypatch, tmp_path
     from atlasgeo_ai.gateway import workspace
 
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws")
-    monkeypatch.setattr(workspace, "_workspace_root", lambda name: tmp_path / name)
+    monkeypatch.setattr(workspace, "workspace_root", lambda name: tmp_path / name)
     assert tasks.default_out_root(None) == tmp_path / "ws" / "outputs" / "envi"
     assert tasks.default_out_root(tmp_path / "datos") == tmp_path / "datos" / tasks.OUTPUTS_SUBDIR
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "")

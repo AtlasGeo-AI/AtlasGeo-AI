@@ -21,8 +21,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import clients, config_store, installer  # noqa: E402
-from atlasgeo_ai.tools import process_control as pc  # noqa: E402
+from atlasgeo_ai.tools import clients, config_store, installer
+from atlasgeo_ai.tools import process_control as pc
 
 
 # ------------------------------------------------------------ process_control

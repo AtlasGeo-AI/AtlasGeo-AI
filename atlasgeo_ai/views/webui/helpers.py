@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-_ESCAPE = {  # noqa: C408
+_ESCAPE = {
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",

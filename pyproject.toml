@@ -93,8 +93,9 @@ target-version = "py312"
 extend-exclude = ["graphify-out", "atlasgeo_ai/views/webui/static/js/vendor"]
 
 [tool.ruff.lint]
-# Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso). Estilo: sin imponer.
-select = ["E9", "F"]
+# Errores reales (sintaxis, nombres indefinidos, imports/variables sin uso), `except Exception` justificado con
+# `# noqa: BLE001`, imports al inicio y ningun `noqa` sobrante. Estilo: sin imponer.
+select = ["E9", "F", "BLE", "E402", "RUF100"]
 
 [tool.ruff.lint.per-file-ignores]
 # Fragmentos que el servidor ejecuta en QGIS anteponiendo `P = {...}` (parametros inyectados).
@@ -102,6 +103,8 @@ select = ["E9", "F"]
 # Recetas de fabrica de GEE: gee_run_code les inyecta `ee`, `gee`, `AOI` y `PARAMS`.
 "atlasgeo_ai/builtin_mcps/gee/recipes/*.py" = ["F821"]
 "atlasgeo_ai/builtin_mcps/arcgispro/arcgis_mcp/templates/run_tool_live.py" = ["F821"]
+# El aviso de `mcp` se filtra antes de importar FastAPI y las vistas.
+"atlasgeo_ai/views/webui/server.py" = ["E402"]
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore::PendingDeprecationWarning", "ignore::DeprecationWarning"]

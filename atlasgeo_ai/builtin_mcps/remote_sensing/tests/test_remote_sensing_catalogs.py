@@ -18,8 +18,8 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.remote_sensing import server as rs  # noqa: E402
-from atlasgeo_ai.builtin_mcps.remote_sensing import catalog, raster  # noqa: E402
+from atlasgeo_ai.builtin_mcps.remote_sensing import server as rs
+from atlasgeo_ai.builtin_mcps.remote_sensing import catalog, raster
 
 AZ = "https://modiseuwest.blob.core.windows.net/modis-061-cogs/MOD13Q1/a.tif"
 

@@ -83,7 +83,7 @@ def _dem_tin_pdal_impl(input_path: str, output_path: str, resolution: float, cla
             }
         os.replace(tmp_tif, output_path)
         return rep
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         _rm_quiet(tmp_tif)                       # solo el temporal: el archivo previo del usuario no se toca
         if isinstance(exc, pdal_cli.PipelineCancelled):
             raise                                # cancelado por el usuario: no caer al promedio por celda

@@ -20,9 +20,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai import main as gw_main  # noqa: E402
-from atlasgeo_ai.gateway import config as gw_config  # noqa: E402
-from atlasgeo_ai.gateway.config import ServerSpec  # noqa: E402
+from atlasgeo_ai import main as gw_main
+from atlasgeo_ai.gateway import config as gw_config
+from atlasgeo_ai.gateway.config import ServerSpec
 
 FAILING: set[str] = set()
 STARTED: list[str] = []

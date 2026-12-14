@@ -108,7 +108,7 @@ def same_file(a: str, b: str) -> bool:
             return os.path.samefile(a, b)
     except OSError:
         pass
-    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(str(p))))  # noqa: E731
+    norm = lambda p: os.path.normcase(os.path.realpath(os.path.abspath(str(p))))
     return norm(a) == norm(b)
 
 

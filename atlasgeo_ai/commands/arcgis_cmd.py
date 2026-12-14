@@ -13,12 +13,15 @@
 
 from __future__ import annotations
 
-from atlasgeo_ai.views.cli.ux import show_result
-
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
+
+from atlasgeo_ai.views.cli.ux import show_result
+
+log = logging.getLogger(__name__)
 
 ADDIN_DIR = Path(__file__).resolve().parents[1] / "builtin_mcps" / "arcgispro" / "addin" / "dist"
 ADDIN_NAME = "AtlasBridge"
@@ -96,7 +99,7 @@ def addins_folder() -> Path:
             if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:   # CSIDL_PERSONAL
                 docs = Path(buf.value)
         except Exception:  # noqa: BLE001
-            pass
+            log.debug("addins_folder: fallo no critico ignorado", exc_info=True)
     return docs / "ArcGIS" / "AddIns" / "ArcGISPro"
 
 

@@ -21,8 +21,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import clients, mcp_connect  # noqa: E402
-from atlasgeo_ai.tools.config_store import AtlasConfig, mask_mcp_entry  # noqa: E402
+from atlasgeo_ai.tools import clients, mcp_connect
+from atlasgeo_ai.tools.config_store import AtlasConfig, mask_mcp_entry
 
 URL = "https://mcp.supabase.com/mcp?project_ref=abcd1234&read_only=true"
 SUPA = {"mcpServers": {"supabase": {"url": URL}}}

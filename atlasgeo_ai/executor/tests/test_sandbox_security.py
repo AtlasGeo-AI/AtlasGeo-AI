@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import (  # noqa: E402
+from atlasgeo_ai.executor.sandbox import (
     ResourceLimits,
     Sandbox,
     build_safe_env,

@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import config as gw_config  # noqa: E402
-from atlasgeo_ai.tools import config_store, resources  # noqa: E402
+from atlasgeo_ai.gateway import config as gw_config
+from atlasgeo_ai.tools import config_store, resources
 
 
 @pytest.fixture()

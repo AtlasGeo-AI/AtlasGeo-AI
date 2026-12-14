@@ -13,7 +13,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 MAX_ASSETS = 500
 MAX_DEPTH = 2          # raiz -> carpeta -> carpeta: suficiente para ver el contenido sin recorrer todo el arbol
@@ -34,7 +37,7 @@ def roots(ee: Any, project: str) -> list[str]:
             if rid and rid not in out:
                 out.append(rid)
     except Exception:  # noqa: BLE001 - algunas cuentas no tienen raices legacy
-        pass
+        log.debug("algunas cuentas no tienen raices legacy", exc_info=True)
     return out
 
 

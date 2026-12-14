@@ -15,7 +15,7 @@ from pathlib import Path
 import processing
 from qgis.core import QgsProcessingContext, QgsProcessingFeedback, QgsProcessingParameterDefinition
 
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 TEMPORARY = "TEMPORARY_OUTPUT"
 
 
@@ -46,7 +46,7 @@ else:
             for dest in alg.destinationParameterDefinitions():
                 values.setdefault(dest.name(), TEMPORARY)
             context = QgsProcessingContext()
-            context.setProject(QgsProject.instance())  # noqa: F821
+            context.setProject(QgsProject.instance())
             result = processing.run(alg, values, context=context, feedback=QgsProcessingFeedback())
             _result = {
                 "status": "ok", "name": alg.name(), "display_name": alg.displayName(), "group": alg.group(),

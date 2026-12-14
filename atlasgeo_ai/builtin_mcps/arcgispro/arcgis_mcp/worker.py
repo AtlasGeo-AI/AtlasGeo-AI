@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 import os
 import re
 import shutil
@@ -34,6 +35,8 @@ import sys
 import traceback
 from pathlib import Path
 from typing import Any, Callable
+
+log = logging.getLogger(__name__)
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -178,7 +181,7 @@ def _persist_lazy_raster(result: Any, out_raster: Any, toolbox: str, tool_name: 
         )
     try:
         result.save(str(out_raster))
-    except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+    except Exception as exc:  # encapsulado en el envelope JSON
         raise ArcpyExecutionError(f"arcpy.{toolbox}.{tool_name}: no se pudo guardar el raster en {out_raster!r}: {exc}") from exc
     return {"out_raster": str(out_raster)}
 
@@ -248,7 +251,7 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
             raise ArcpyDispatchError(
                 f"Argumentos invalidos para arcpy.{toolbox}.{tool_name}: {exc}"
             ) from exc
-        except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+        except Exception as exc:  # encapsulado en el envelope JSON
             detail = _gp_messages(arcpy_module, 2)
             raise ArcpyExecutionError(
                 f"arcpy.{toolbox}.{tool_name} fallo: {_clean(exc)}" + (f" | GetMessages(2): {detail}" if detail else "")
@@ -262,7 +265,7 @@ def run_generic_tool(arcpy_module: Any, params: dict) -> Any:
                 try:
                     check_in(ext)
                 except Exception:  # noqa: BLE001 - devolver la licencia es best-effort
-                    pass
+                    log.debug("devolver la licencia es best-effort", exc_info=True)
 
     coerced = coerce_result(result)
     if not messages:
@@ -376,7 +379,7 @@ def _write_output(arcpy_module: Any, out_path: Any, call: Callable[[], Any]) -> 
     _prepare_output(arcpy_module, out_path)
     try:
         return coerce_result(call())
-    except Exception as exc:  # noqa: BLE001 - se re-lanza con una pista, o tal cual
+    except Exception as exc:  # se re-lanza con una pista, o tal cual
         wrapped = _explain_write_error(exc, out_path)
         if wrapped is exc:
             raise
@@ -403,7 +406,7 @@ def curated_copy_dataset(arcpy_module: Any, params: dict) -> Any:
     try:
         result = arcpy_module.management.Copy(in_data=params["in_path"], out_data=params["out_path"])
         return coerce_result(result)
-    except Exception as exc:  # noqa: BLE001 - se reintenta por conversion solo si es el limite de Copy
+    except Exception as exc:  # se reintenta por conversion solo si es el limite de Copy
         if "000979" not in str(exc):          # "Cannot copy between different workspaces"
             raise
         first_error = exc
@@ -424,7 +427,7 @@ def curated_copy_dataset(arcpy_module: Any, params: dict) -> Any:
             result = arcpy_module.management.CopyRaster(src, dst)
         else:
             raise first_error
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         wrapped = _explain_write_error(exc, dst)
         raise ArcpyExecutionError(f"Copy fallo ({first_error}) y la conversion alternativa tambien: {wrapped}") from exc
     return coerce_result(result)
@@ -535,7 +538,7 @@ def _index_cache_file(arcpy_module: Any) -> Path | None:
     try:
         version = (arcpy_module.GetInstallInfo() or {}).get("Version")
     except Exception:  # noqa: BLE001
-        pass
+        log.debug("_index_cache_file: fallo no critico ignorado", exc_info=True)
     if not version:
         return None
     override = os.environ.get("ATLASGEO_ARCPY_INDEX_CACHE_DIR", "").strip()
@@ -757,7 +760,7 @@ def _blank_aprx(arcpy_module: Any) -> Any:
     try:
         info = arcpy_module.GetInstallInfo() or {}
     except Exception:  # noqa: BLE001
-        pass
+        log.debug("_blank_aprx: fallo no critico ignorado", exc_info=True)
     root = Path(str(info.get("InstallDir") or ""))
     candidate = root / "Resources" / "ArcToolBox" / "Services" / "routingservices" / "data" / "Blank.aprx"
     if candidate.is_file():
@@ -787,7 +790,7 @@ def _open_or_create_project(arcpy_module: Any, project_path: str, create: bool =
         project.defaultGeodatabase = gdb
         project.save()
     except Exception:  # noqa: BLE001 - el proyecto sirve igual sin gdb por defecto
-        pass
+        log.debug("el proyecto sirve igual sin gdb por defecto", exc_info=True)
     return project, True
 
 
@@ -927,7 +930,7 @@ def curated_run_toolbox_tool(arcpy_module: Any, params: dict) -> dict:
         raise ArcpyDispatchError(f"No es una caja de herramientas ({', '.join(_TOOLBOX_SUFFIXES)}): {toolbox!r}")
     try:
         module = arcpy_module.ImportToolbox(toolbox, alias)
-    except Exception as exc:  # noqa: BLE001 - encapsulado en el envelope JSON
+    except Exception as exc:  # encapsulado en el envelope JSON
         raise ArcpyExecutionError(f"ArcGIS Pro no pudo importar la caja {toolbox}: {exc}") from exc
     fn = getattr(module, tool, None) or getattr(arcpy_module, f"{tool}_{alias}", None)
     if fn is None or not callable(fn):
@@ -937,7 +940,7 @@ def curated_run_toolbox_tool(arcpy_module: Any, params: dict) -> dict:
         result = fn(**dict(params.get("params") or {}))
     except TypeError as exc:
         raise ArcpyDispatchError(f"Parametros invalidos para {tool}: {exc}") from exc
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         detail = _gp_messages(arcpy_module, 2)
         raise ArcpyExecutionError(f"{tool} fallo: {_clean(exc)}" + (f" | GetMessages(2): {detail}" if detail else "")) from exc
     return {"tool": tool, "toolbox": toolbox, "result": coerce_result(result), "messages": _gp_messages(arcpy_module)}

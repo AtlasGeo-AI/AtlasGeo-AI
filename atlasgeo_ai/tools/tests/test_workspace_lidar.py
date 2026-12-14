@@ -21,9 +21,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import workspace as ws_mod  # noqa: E402
-from atlasgeo_ai.tools import config_store, console, ingest, resources  # noqa: E402
-from atlasgeo_ai.tools.lidar_files import list_lidar_files  # noqa: E402
+from atlasgeo_ai.gateway import workspace as ws_mod
+from atlasgeo_ai.tools import config_store, console, ingest, resources
+from atlasgeo_ai.tools.lidar_files import list_lidar_files
 
 
 @pytest.fixture()

@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: atlasgeo_gateway_main
 # DESCRIPTION: Punto de entrada del gateway. Lanza y monitoriza los subprocesos
-#   MCP (qgis, spatialite, obsidian, ...), conecta el cliente stdio unificado a
+#   MCP (qgis, spatialite, postgis, ...), conecta el cliente stdio unificado a
 #   cada uno (list_tools), construye el enrutador central y expone el servidor
 #   MCP del gateway (FastMCP) por stdio para que los LLM clients se conecten a
 #   UN solo MCP.
@@ -19,7 +19,7 @@ import os
 import signal
 from typing import Any
 
-from atlasgeo_ai.brain.vault_adapter import BrainVault
+from atlasgeo_ai.brain.knowledge_service import KnowledgeService
 from atlasgeo_ai.core import event_loop
 from atlasgeo_ai.core.activity_store import ActivityStore
 from atlasgeo_ai.core.event_bus import EventBus
@@ -35,7 +35,7 @@ from atlasgeo_ai.gateway.router import LOCAL, Router
 from atlasgeo_ai.gateway.server import GatewayFastMCP
 
 SERVER_ID = "gateway"
-logger = logging.getLogger("atlasgeo.supervisor")
+logger = logging.getLogger(__name__)
 
 ENV_BACKEND_START_TIMEOUT = "ATLASGEO_BACKEND_START_TIMEOUT_S"
 DEFAULT_BACKEND_START_TIMEOUT_S = 180.0
@@ -78,8 +78,8 @@ class Gateway:
         self.event_bus = EventBus(logger=logger, store=ActivityStore())
         self.router = Router(logger, event_bus=self.event_bus)
         self.sandbox = Sandbox(logger=logger)
-        self.vault = BrainVault(logger=logger)
-        self.orchestrator = JobOrchestrator(self.event_bus, vault=self.vault, logger=logger)
+        self.knowledge = KnowledgeService(logger=logger)
+        self.orchestrator = JobOrchestrator(self.event_bus, knowledge=self.knowledge, logger=logger)
         self.managed: dict[str, ManagedProcess] = {}
         self.clients: dict[str, BackendClient] = {}
         self._super_tasks: dict[str, asyncio.Task] = {}
@@ -90,11 +90,11 @@ class Gateway:
     # ---------------------------------------------------------- Arranque
 
     def _register_local_tools(self) -> None:
-        self.vault.ensure_structure()
+        self.knowledge.ensure_structure()
         self._ensure_self_describing_config()
         self._local_tools = list(
             build_local_tools(
-                self.router, self.sandbox, self.vault, self.logger,
+                self.router, self.sandbox, self.knowledge, self.logger,
                 reload=self.reload, orchestrator=self.orchestrator,
             )
         )
@@ -176,10 +176,8 @@ class Gateway:
             self.logger.warning("[gateway] no se pudo sincronizar el cerebro: %s", exc)
 
     def _ensure_self_describing_config(self) -> None:
-        """Persiste en atlasgeo_config.json la ruta física de la bóveda y de los
-        cerebros (idempotente). Así cualquier cliente que lea el archivo (p. ej.
-        un LLM inspeccionando la config) sabe DÓNDE está la bóveda en disco y
-        dónde se guarda el conocimiento, no solo la URL de red de Obsidian."""
+        """Persiste en atlasgeo_config.json la ruta de los cerebros (idempotente): quien lea el archivo sabe
+        dónde se guarda el conocimiento."""
         from atlasgeo_ai.tools.knowledge import config_brains
 
         with contextlib.suppress(Exception):

@@ -1,6 +1,6 @@
 # ==============================================================================
 # SCRIPT_ID: cli_knowledge
-# DESCRIPTION: Gestion de los DOS cerebros de AtlasGeo AI (Fase 2).
+# DESCRIPTION: Gestion de los DOS cerebros de AtlasGeo AI.
 #   Cerebro BASE  -> grafo atlasgeo_ai/brain_base/*.jsonl (conocimiento del
 #                    desarrollador, versionado en el repo).
 #   Cerebro APRENDIZAJE -> ~/.atlasgeo/brain_learning/ (conocimiento del usuario,
@@ -18,32 +18,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import zipfile
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import brain_learning_dir, builtin_knowledge_dir
+from atlasgeo_ai.paths import brain_learning_dir
 from atlasgeo_ai.tools.config_store import AtlasConfig, atomic_write_text
 
-# Subcarpetas del cerebro de aprendizaje y su propósito.
-LEARNING_SUBDIRS: tuple[tuple[str, str], ...] = (
-    ("memoria", "Lecciones aprendidas, errores frecuentes y reglas del usuario"),
-    ("docs", "Documentos ingeridos (MarkItDown) y síntesis de conocimiento"),
-)
-
-# Subcarpetas de los archivos auxiliares del cerebro BASE (en el perfil, no en el repo).
-BASE_SUBDIRS: tuple[tuple[str, str], ...] = (
-    ("Scripts", "Scripts validados en desarrollo y versionados"),
-    ("Memoria", "Lecciones aprendidas y errores frecuentes del desarrollador"),
-    ("Docs", "Documentos de referencia y normas"),
-)
-
-
-def brain_base_dir() -> Path:
-    """Archivos auxiliares del cerebro BASE (en el perfil, no en el repo). El conocimiento BASE es el grafo
-    atlasgeo_ai/brain_base/*.jsonl, que viaja en el paquete."""
-    return builtin_knowledge_dir()
-
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Escritura
@@ -69,21 +52,6 @@ def writable_brain() -> str:
 # Estructura
 # ---------------------------------------------------------------------------
 
-def _brain_subdirs(brain: str) -> dict[str, Path]:
-    root = brain_base_dir() if brain == "base" else brain_learning_dir()
-    subs = BASE_SUBDIRS if brain == "base" else LEARNING_SUBDIRS
-    # Claves normalizadas en minusculas ("scripts"): BASE usa nombres con mayuscula en disco
-    # ("Scripts") y indexar por el nombre real provocaba KeyError.
-    return {n.lower(): root / n for n, _ in subs}
-
-
-def _brain_scripts_dir(brain: str) -> Path:
-    return _brain_subdirs(brain)["scripts"]
-
-
-
-
-
 def ensure_brains() -> dict[str, Any]:
     """Asegura la estructura del cerebro de APRENDIZAJE (el BASE es un grafo versionado en el paquete). Devuelve un reporte."""
     created: list[str] = []
@@ -91,11 +59,6 @@ def ensure_brains() -> dict[str, Any]:
     if not root.exists():
         root.mkdir(parents=True, exist_ok=True)
         created.append(str(root))
-    for name, _desc in LEARNING_SUBDIRS:
-        path = root / name
-        if not path.exists():
-            path.mkdir(parents=True, exist_ok=True)
-            created.append(str(path))
     return {
         "base": {
             "dir": "grafo atlasgeo_ai/brain_base (en el paquete)",
@@ -110,7 +73,6 @@ def ensure_brains() -> dict[str, Any]:
             "versionado": False,
             "solo_lectura": False,
         },
-        "learning_subdirs": {n: str(root / n) for n, _ in LEARNING_SUBDIRS},
         "created": created,
     }
 
@@ -134,14 +96,9 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
     Si `dest` termina en .zip se crea un zip; si es una carpeta, se crea `brain_base.zip` dentro."""
     from atlasgeo_ai.brain import base_root
 
-    base = brain_base_dir()
     graph = base_root()
     graph_files = sorted(graph.glob("*.jsonl")) if graph.is_dir() else []
-    files = []
-    if base.exists():
-        # Logs es linaje runtime (bitacora de ejecuciones), no conocimiento: se excluye.
-        files = [p for p in base.rglob("*") if p.is_file() and not p.relative_to(base).parts[0].startswith("Logs")]
-    if not graph_files and not files:
+    if not graph_files:
         return {"estado": "vacio", "dir": str(graph)}
 
     dest = Path(dest).expanduser()
@@ -152,10 +109,8 @@ def export_brain(dest: str | Path) -> dict[str, Any]:
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in graph_files:  # el grafo del cerebro BASE viaja bajo graph/
             zf.write(path, arcname=Path("graph") / path.name)
-        for path in files:
-            zf.write(path, arcname=path.relative_to(base))
 
-    return {"estado": "exportado", "destino": str(dest), "archivos": len(graph_files) + len(files)}
+    return {"estado": "exportado", "destino": str(dest), "archivos": len(graph_files)}
 
 
 _IMPORT_MAX_MEMBER = 100 * 1024 * 1024
@@ -187,80 +142,49 @@ def _graph_problem(fname: str, data: bytes) -> str | None:
 def import_brain(src: str | Path) -> dict[str, Any]:
     """Importa un cerebro BASE entrenado (.zip, de `atlasgeo brains export`) a este entorno.
 
-    REEMPLAZA el grafo BASE por el del zip (es como se publica el BASE entrenado en produccion) y agrega sus
-    archivos. Antes de tocar nada valida que el grafo solo traiga skills y documentos: si no, no importa nada.
-    El grafo se escribe de forma atomica. En una instalación del paquete ese BASE queda de solo lectura.
+    REEMPLAZA el grafo BASE por el del zip (es como se publica el BASE entrenado en produccion). Antes de tocar
+    nada valida que el grafo solo traiga skills y documentos: si no, no importa nada. Solo se leen los archivos
+    `graph/*.jsonl`; el resto del zip se ignora. El grafo se escribe de forma atomica.
     """
+    from atlasgeo_ai.brain import base_root
+
     src = Path(src).expanduser()
     if not src.exists():
         return {"estado": "no_encontrado", "path": str(src)}
     if not zipfile.is_zipfile(src):
         return {"estado": "no_zip", "path": str(src)}
 
-    ensure_brains()
-    base = brain_base_dir()
-    base_resolved = base.resolve()
-    imported = 0
+    graph: dict[str, bytes] = {}
     rejected: list[str] = []
     total = 0
     with zipfile.ZipFile(src) as zf:
-        from atlasgeo_ai.brain import base_root
-
-        graph: dict[str, bytes] = {}
         for info in zf.infolist():
             posix = info.filename.replace("\\", "/")
-            if posix.startswith("graph/") and posix.endswith(".jsonl") and posix.count("/") == 1 \
-                    and info.file_size <= _IMPORT_MAX_MEMBER:
-                graph[Path(posix).name] = zf.read(info)
-        for fname, data in graph.items():
-            why = _graph_problem(fname, data)
-            if why:
-                return {"estado": "rechazado", "origen": str(src), "motivo": why}
-
-        for info in zf.infolist():
-            member = info.filename
-            if member.endswith("/"):
-                continue
-            # Anti zip-slip: nada de rutas absolutas, unidades ni componentes "..".
-            posix = member.replace("\\", "/")
-            name = Path(posix)
-            if (
-                posix.startswith("/")
-                or name.is_absolute()
-                or name.drive
-                or ".." in posix.split("/")
-            ):
-                rejected.append(member)
+            if not (posix.startswith("graph/") and posix.endswith(".jsonl") and posix.count("/") == 1):
                 continue
             total += info.file_size
             if info.file_size > _IMPORT_MAX_MEMBER or total > _IMPORT_MAX_TOTAL:
-                rejected.append(member)
+                rejected.append(info.filename)
                 continue
-            if name.parts and name.parts[0] == "graph" and name.suffix == ".jsonl":
-                if name.name in graph:
-                    atomic_write_text(base_root() / name.name, graph[name.name].decode("utf-8", errors="replace"),
-                                      newline="")   # sin traducir \n a \r\n en Windows
-                    imported += 1
-                else:
-                    rejected.append(member)
-                continue
-            if name.suffix in ("", ".md", ".json", ".py", ".txt"):
-                target = (base / name).resolve()
-                if not target.is_relative_to(base_resolved):
-                    rejected.append(member)
-                    continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(zf.read(member))
-                imported += 1
+            graph[Path(posix).name] = zf.read(info)
+    if not graph:
+        return {"estado": "rechazado", "origen": str(src), "motivo": "el zip no trae el grafo (graph/*.jsonl)"}
+    for fname, data in graph.items():
+        why = _graph_problem(fname, data)
+        if why:
+            return {"estado": "rechazado", "origen": str(src), "motivo": why}
+    for fname, data in graph.items():
+        atomic_write_text(base_root() / fname, data.decode("utf-8", errors="replace"),
+                          newline="")   # sin traducir \n a \r\n en Windows
     if rejected:
-        return {"estado": "importado", "origen": str(src), "archivos": imported,
-                "rechazados": rejected[:20], "aviso": f"{len(rejected)} miembro(s) rechazado(s) por ruta insegura o tamaño"}
-    return {"estado": "importado", "origen": str(src), "archivos": imported}
+        return {"estado": "importado", "origen": str(src), "archivos": len(graph),
+                "rechazados": rejected[:20], "aviso": f"{len(rejected)} archivo(s) del grafo rechazado(s) por tamaño"}
+    return {"estado": "importado", "origen": str(src), "archivos": len(graph)}
 
 
 def drop_legacy_external_notes() -> list[str]:
     """Quita de la config la clave `external_notes` (fuente "conectar notas", retirada) y devuelve
-    las rutas que tenia para que el usuario pueda importarlas con `brains import-obsidian`."""
+    las rutas que tenia para que el usuario pueda subirlas al cerebro con `atlasgeo ingest <carpeta>`."""
     cfg = AtlasConfig()
     data = cfg.load()
     legacy = [str(p) for p in data.get("external_notes") or []]
@@ -280,7 +204,7 @@ def status() -> dict[str, Any]:
         st = get_brain().stats()
         graph = {"aprendizaje": st["learning"]["nodes"], "base": st["base"]["nodes"]}
     except Exception:  # noqa: BLE001
-        pass
+        log.debug("status: fallo no critico ignorado", exc_info=True)
     learning_files = sum(1 for p in learning.rglob("*") if p.is_file()) if learning.exists() else 0
     return {
         "grafo": graph,
@@ -301,7 +225,6 @@ def status() -> dict[str, Any]:
 
 
 __all__ = [
-    "brain_base_dir",
     "ensure_brains",
     "status",
     "config_brains",

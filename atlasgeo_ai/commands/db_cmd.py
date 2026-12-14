@@ -300,7 +300,7 @@ def postgis_schemas(args) -> None:
         raise SystemExit(f"Error: '{args.alias}' no es una conexion PostGIS registrada (atlasgeo postgis list).")
     try:
         schemas = asyncio.run(migrate.list_source_schemas(args.alias))
-    except Exception as exc:  # noqa: BLE001 - sin conexion, sin PostGIS, credenciales...
+    except Exception as exc:  # sin conexion, sin PostGIS, credenciales...
         raise SystemExit(f"Error: {exc}") from exc
     _table(f"Esquemas con tablas espaciales en '{args.alias}'", ["esquema"], [[name] for name in schemas])
 

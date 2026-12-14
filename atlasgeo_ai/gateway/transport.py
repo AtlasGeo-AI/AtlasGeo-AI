@@ -40,15 +40,11 @@ HANDSHAKE_TIMEOUT_S = 10.0
 
 @asynccontextmanager
 async def stream_pair_from_asyncio(
-    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *, seed_line: str | None = None
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
 ):
     """Adapta un socket TCP (asyncio.StreamReader/Writer) al mismo contrato que
     mcp.server.stdio.stdio_server(): produce ``(read_stream, write_stream)`` de
     anyio listos para pasar a ``Server.run(...)`` o a un ``ClientSession``.
-
-    ``seed_line``: una línea ya leída de ``reader`` (p. ej. porque el llamador
-    tuvo que espiarla para distinguir un mensaje MCP de un comando de control)
-    que se procesa primero, antes de seguir leyendo del socket.
     """
     read_stream_writer, read_stream = anyio.create_memory_object_stream(0)
     write_stream, write_stream_reader = anyio.create_memory_object_stream(0)
@@ -65,12 +61,6 @@ async def stream_pair_from_asyncio(
     async def sock_reader() -> None:
         try:
             async with read_stream_writer:
-                if seed_line is not None:
-                    parsed = _parse_line(seed_line)
-                    if parsed is not None:
-                        await read_stream_writer.send(
-                            parsed if isinstance(parsed, Exception) else SessionMessage(parsed)
-                        )
                 while True:
                     raw = await reader.readline()
                     if not raw:

@@ -1,10 +1,10 @@
 # ==============================================================================
 # SCRIPT_ID: core_metrics
-# DESCRIPTION: Métricas de salud por backend (Fase 7 del plan de desarrollo):
+# DESCRIPTION: Métricas de salud por backend:
 #   nº de llamadas, éxitos/errores, latencia media y último error. Alimentado
 #   por Router._publish_call en cada tool_called. Expuesto al LLM como tool MCP
 #   local (no a la WebUI: WebUI y gateway son procesos separados sin memoria
-#   compartida — ver obsidian/AtlasGeo AI/Memoria/errores_frecuentes.md).
+#   compartida).
 #   El estado up/degraded/down se calcula sobre una VENTANA deslizante (ultimos
 #   N eventos dentro de X segundos), no sobre contadores acumulados: un backend
 #   que fallo hace horas y ya responde bien vuelve a "up".

@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip("scipy")
 
-from atlasgeo_ai.builtin_mcps.lidar.raster.gaps import fill_gaps_smooth, ground_spacing  # noqa: E402
+from atlasgeo_ai.builtin_mcps.lidar.raster.gaps import fill_gaps_smooth, ground_spacing
 RES = 0.5
 NOD = -9999.0
 

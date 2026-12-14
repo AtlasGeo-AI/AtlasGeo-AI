@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import vetting  # noqa: E402
+from atlasgeo_ai.tools import vetting
 
 
 def test_vet_text_marca_injection_y_acepta_texto_limpio():

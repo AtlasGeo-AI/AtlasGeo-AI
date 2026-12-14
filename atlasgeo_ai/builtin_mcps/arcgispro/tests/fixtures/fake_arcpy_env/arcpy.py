@@ -14,7 +14,7 @@ class _Result:
     def __init__(self, value):
         self._value = value
 
-    def getOutput(self, index):  # noqa: D401 - firma que imita arcpy.Result
+    def getOutput(self, index):  # firma que imita arcpy.Result
         return self._value
 
     def __str__(self):

@@ -18,8 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import parse_contract_header  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
+from atlasgeo_ai.executor.sandbox import parse_contract_header
+from atlasgeo_ai.gateway import local_tools
 
 SCRIPT = '''# ==============================================================================
 # SCRIPT_ID: ndvi_sentinel
@@ -61,10 +61,8 @@ def _seed(base: Path) -> None:
 
 def _solo_runtime(monkeypatch, tmp_path):
     """Aísla el catálogo: solo el runtime de la prueba (sin cerebros reales)."""
-    from atlasgeo_ai.tools import script_registry
 
     monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(tmp_path))
-    monkeypatch.setattr(script_registry, "brain_script_dirs", lambda: [])
 
 
 def test_list_scripts_devuelve_contrato(tmp_path, monkeypatch):

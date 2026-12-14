@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.tools import gee_lib, gee_runner, gee_scripts_repo  # noqa: E402
+from atlasgeo_ai.tools import gee_lib, gee_runner, gee_scripts_repo
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="requiere Node.js")
 

@@ -22,8 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-import atlasgeo_ai.views.webui.views  # noqa: E402,F401  (registra todas las vistas)
-from atlasgeo_ai.views.webui import registry  # noqa: E402
+import atlasgeo_ai.views.webui.views  # noqa: F401  (registra todas las vistas)
+from atlasgeo_ai.views.webui import registry
 
 STATE = {
     "spatial_dbs": [

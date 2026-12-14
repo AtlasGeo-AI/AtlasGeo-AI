@@ -163,9 +163,9 @@ class ProcessingCommands:
                 import processing
             try:
                 results = processing.run(algorithm, params, context=context, feedback=feedback)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 detail = feedback.htmlLog() if hasattr(feedback, "htmlLog") else ""
-                raise Exception(f"{exc}" + (f" | log: {detail}" if detail else ""))
+                raise RuntimeError(f"{exc}" + (f" | log: {detail}" if detail else "")) from exc
             return {"algorithm": algorithm, "output": adopt_temporary_layers(algorithm, results, context)}
         except Exception as e:
-            raise Exception(f"Processing error: {e!s}")
+            raise RuntimeError(f"Processing error: {e!s}") from e

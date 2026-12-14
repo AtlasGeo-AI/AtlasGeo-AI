@@ -26,7 +26,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.builtin_mcps.odm import server as odm  # noqa: E402
+from atlasgeo_ai.builtin_mcps.odm import server as odm
 
 CALLS: list[dict] = []
 

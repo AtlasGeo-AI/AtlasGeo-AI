@@ -1,7 +1,7 @@
 # ==============================================================================
 # SCRIPT_ID: executor_ast_inspector
 # DESCRIPTION: Inspector estático (AST) que analiza código Python ANTES de su
-#   ejecución en el Sandbox (Fase 5.2) y detecta llamadas a funciones/módulos
+#   ejecución en el Sandbox y detecta llamadas a funciones/módulos
 #   potencialmente peligrosos (os.system, subprocess, sockets, eval/exec,
 #   ctypes, importación dinámica). No ejecuta el código, solo lo parsea.
 #   Resuelve alias de import (``import os as o``, ``from os import system``,
@@ -69,20 +69,6 @@ PATH_GUARDED_CALLS: frozenset[str] = frozenset(
         "shutil.rmtree", "shutil.move", "os.remove", "os.unlink", "os.rmdir",
         "os.removedirs", "os.rename", "os.replace",
     }
-)
-
-# Riesgo medio para la revisión de terceros (vetting).
-MEDIUM_CALLS: frozenset[str] = (
-    PROCESS_CALLS
-    | NETWORK_CALLS
-    | PATH_GUARDED_CALLS
-    | frozenset(
-        {
-            "urllib.request.urlopen", "requests.get", "requests.post", "requests.put",
-            "requests.delete", "httpx.get", "httpx.post", "pickle.load", "pickle.loads",
-            "marshal.load", "marshal.loads",
-        }
-    )
 )
 
 # Solo se AVISA (no se bloquea): los usan scripts legitimos, pero ejecutan codigo al deserializar (pickle, marshal) o
@@ -197,7 +183,7 @@ class _CallVisitor(ast.NodeVisitor):
 
     # ------------------------------------------------------------- imports
 
-    def visit_Import(self, node: ast.Import) -> None:  # noqa: N802 (nombre exigido por NodeVisitor)
+    def visit_Import(self, node: ast.Import) -> None:  # nombre exigido por NodeVisitor
         for a in node.names:
             if a.asname:
                 self.aliases[a.asname] = a.name
@@ -209,7 +195,7 @@ class _CallVisitor(ast.NodeVisitor):
             if self._module_blocked(a.name) or self._is_blocked(a.name):
                 self._flag(a.name, node, f"Importación de módulo bloqueado: '{a.name}'")
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:  # noqa: N802
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         mod = node.module or ""
         if node.level or not mod:
             return
@@ -227,7 +213,7 @@ class _CallVisitor(ast.NodeVisitor):
 
     # ------------------------------------------------------ nombres y llamadas
 
-    def visit_Assign(self, node: ast.Assign) -> None:  # noqa: N802
+    def visit_Assign(self, node: ast.Assign) -> None:
         self.generic_visit(node)
         if isinstance(node.value, (ast.Name, ast.Attribute)):
             resolved = self._resolve(node.value)
@@ -236,13 +222,13 @@ class _CallVisitor(ast.NodeVisitor):
                     if isinstance(t, ast.Name):
                         self.aliases[t.id] = resolved
 
-    def visit_Subscript(self, node: ast.Subscript) -> None:  # noqa: N802
+    def visit_Subscript(self, node: ast.Subscript) -> None:
         key = node.slice
         if isinstance(key, ast.Constant) and key.value in _DANGEROUS_ATTRS:    # globals()['__builtins__']
             self._flag(str(key.value), node, f"Acceso a atributo peligroso: '{key.value}'")
         self.generic_visit(node)
 
-    def visit_Name(self, node: ast.Name) -> None:  # noqa: N802
+    def visit_Name(self, node: ast.Name) -> None:
         if isinstance(node.ctx, ast.Load) and node.id in _DANGEROUS_ATTRS:   # lambda m=__builtins__: ...
             self._flag(node.id, node, f"Acceso a atributo peligroso: '{node.id}'")
         if isinstance(node.ctx, ast.Load):
@@ -253,7 +239,7 @@ class _CallVisitor(ast.NodeVisitor):
     def _is_module(self, node: ast.expr) -> bool:
         return isinstance(node, ast.Name) and node.id in self.modules
 
-    def visit_Attribute(self, node: ast.Attribute) -> None:  # noqa: N802
+    def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr in _DANGEROUS_ATTRS:
             self._flag(node.attr, node, f"Acceso a atributo peligroso: '{node.attr}'")
         if node.attr == "__dict__" and self._is_module(node.value):    # os.__dict__['system']: escape por diccionario
@@ -264,7 +250,7 @@ class _CallVisitor(ast.NodeVisitor):
             return  # no descender: evita reportar también el prefijo
         self.generic_visit(node)
 
-    def visit_Call(self, node: ast.Call) -> None:  # noqa: N802
+    def visit_Call(self, node: ast.Call) -> None:
         func_name = self._resolve(node.func)
         if func_name in ("getattr", "builtins.getattr") and len(node.args) >= 2:
             self._check_getattr(node)

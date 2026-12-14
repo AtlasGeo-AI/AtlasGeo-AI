@@ -21,6 +21,8 @@ from typing import Any
 from atlasgeo_ai.paths import gee_runtime_dir
 from atlasgeo_ai.tools.config_store import atomic_write_text
 
+log = logging.getLogger(__name__)
+
 TERMINAL = {"COMPLETED", "FAILED", "CANCELLED"}
 MAX_KEPT = 50
 _ES = {
@@ -60,7 +62,7 @@ def record(task_id: str, description: str = "", folder: str = "", **extra: Any) 
                       "started_at": _now(), "updated_at": _now(), "error": None, **extra})
         _save(items)
     except Exception:  # noqa: BLE001 - el registro nunca rompe una exportacion
-        pass
+        log.debug("el registro nunca rompe una exportacion", exc_info=True)
 
 
 KINDS = {"export": "Exportación", "asset": "Subida de asset", "script": "Script al Code Editor"}

@@ -82,8 +82,6 @@ CSP = "; ".join([
     "form-action 'self'",
     "frame-ancestors 'self'",
 ])
-# HTML ajeno (reportes): sin origen propio ni acceso a la API.
-CSP_REPORT = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",

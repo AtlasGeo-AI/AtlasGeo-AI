@@ -97,7 +97,7 @@ def test_preview_max_points_se_acota(nube):
 
 def test_las_vacio_no_revienta(tmp_path):
     vacio = _las(tmp_path / "vacio.las", empty=True)
-    o = lambda n: str(tmp_path / n)  # noqa: E731
+    o = lambda n: str(tmp_path / n)
     for rep in (
         _las_info_impl(vacio),
         _point_density_impl(vacio),

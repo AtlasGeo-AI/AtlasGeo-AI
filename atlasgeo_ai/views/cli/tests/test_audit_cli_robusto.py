@@ -19,9 +19,9 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from atlasgeo_ai.views.cli import main as cli_main  # noqa: E402
-from atlasgeo_ai.views.cli.common import _print  # noqa: E402
-from atlasgeo_ai.views.cli.parser import build_parser  # noqa: E402
+from atlasgeo_ai.views.cli import main as cli_main
+from atlasgeo_ai.views.cli.common import _print
+from atlasgeo_ai.views.cli.parser import build_parser
 
 
 def _ns(**kw):

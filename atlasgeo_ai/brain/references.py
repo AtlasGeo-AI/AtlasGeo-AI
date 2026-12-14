@@ -159,7 +159,7 @@ def _prune(brain: Any, container: str) -> None:
 
 def _place(brain: Any, r: Reference) -> str | None:
     """Crea (si falta) la cadena mcp -> carpetas de la referencia y devuelve su contenedor inmediato."""
-    parent = brain._ensure(f"mcp:{slugify(r.server)}", "mcp", r.server) if r.under_mcp else None  # noqa: SLF001
+    parent = brain._ensure(f"mcp:{slugify(r.server)}", "mcp", r.server) if r.under_mcp else None
     for folder in r.folders:
         fid = folder_id(r.server, folder.path)
         brain.add("folder", folder.title, node_id=fid, summary=folder.summary,

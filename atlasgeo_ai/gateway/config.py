@@ -19,7 +19,6 @@ from pathlib import Path
 from atlasgeo_ai.paths import (
     load_env,
     logs_dir,
-    obsidian_vault_dir,
     repo_root,
 )
 from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
@@ -27,11 +26,11 @@ from atlasgeo_ai.tools.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 load_env()
 
 BASE_DIR = repo_root()
-_log = logging.getLogger("atlasgeo.gateway.config")
+_log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# EspecificaciÃ³n de un servidor MCP backend
+# Especificación de un servidor MCP backend
 # ---------------------------------------------------------------------------
 
 
@@ -65,7 +64,6 @@ class ServerSpec:
 # Rutas base compartidas (fuente inmutable en el paquete, datos en ~/.atlasgeo)
 # ---------------------------------------------------------------------------
 
-OBSIDIAN_VAULT_PATH = str(obsidian_vault_dir())   # notas del gateway (VaultManager): el cerebro de APRENDIZAJE
 LOGS_PATH = str(logs_dir())
 
 
@@ -156,7 +154,7 @@ def _arcgis_allowed_roots() -> str:
             if path and Path(path).is_dir() and path not in roots:
                 roots.append(path)
     except Exception:  # noqa: BLE001
-        pass
+        _log.debug("_arcgis_allowed_roots: fallo no critico ignorado", exc_info=True)
     return os.pathsep.join(roots)
 
 
@@ -200,10 +198,7 @@ def _envi_configured() -> bool:
 
 
 def get_server_registry() -> list[ServerSpec]:
-    """Devuelve la tabla de servidores MCP disponibles (segÃºn rutas resueltas).
-
-    Ampliar aquÃ­ cuando se instalen nuevos MCPs (postgis, executor, ...).
-    """
+    """Tabla de servidores MCP del gateway (según rutas resueltas); un servidor nuevo se agrega aquí."""
     python = _python()
     base_env = _base_env()
 

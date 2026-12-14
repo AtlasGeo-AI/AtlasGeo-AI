@@ -18,9 +18,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-from atlasgeo_ai.brain import Brain, GraphStore  # noqa: E402
+from atlasgeo_ai.brain import Brain, GraphStore
 
 
 def _script(brain, name: str, server: str, body: str = "") -> None:

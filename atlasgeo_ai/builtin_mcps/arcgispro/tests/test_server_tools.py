@@ -10,12 +10,12 @@ from __future__ import annotations
 import asyncio
 import os
 
-BS = chr(92)
-
 import pytest
 
 from arcgis_mcp import server
 from arcgis_mcp.bridge import WorkerFailure
+
+BS = chr(92)
 
 
 @pytest.fixture(autouse=True)

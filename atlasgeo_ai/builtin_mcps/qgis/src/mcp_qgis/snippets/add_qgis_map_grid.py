@@ -13,7 +13,7 @@ import math
 
 from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsLayoutItemMapGrid
 
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 MAX_LINES_PER_AXIS = 100
 GRID_FONT_PT = 7.0
 G = QgsLayoutItemMapGrid
@@ -23,17 +23,17 @@ FRAMES = {"exterior_ticks": G.FrameStyle.ExteriorTicks, "interior_ticks": G.Fram
           "line_border": G.FrameStyle.LineBorder, "none": G.FrameStyle.NoFrame}
 
 name, kind, iv = P["layout_name"], P["grid_type"], float(P["interval"])
-lay = find_layout(name)  # noqa: F821
-mp = layout_map(lay, P["map_item"]) if lay is not None else None  # noqa: F821
+lay = find_layout(name)
+mp = layout_map(lay, P["map_item"]) if lay is not None else None
 if lay is None:
     _result = {"error": f"no existe el layout '{name}' (crealo con create_qgis_layout)"}
 elif mp is None:
-    _result = {"error": "el layout no tiene ese marco de mapa", "map_items": map_ids(lay)}  # noqa: F821
+    _result = {"error": "el layout no tiene ese marco de mapa", "map_items": map_ids(lay)}
 else:
     wgs84 = QgsCoordinateReferenceSystem("EPSG:4326")
     ext = mp.extent()
     if kind == "graticule":
-        ext = QgsCoordinateTransform(mp.crs(), wgs84, QgsProject.instance()).transformBoundingBox(ext)  # noqa: F821
+        ext = QgsCoordinateTransform(mp.crs(), wgs84, QgsProject.instance()).transformBoundingBox(ext)
     lines = max(math.ceil(ext.width() / iv), math.ceil(ext.height() / iv))
     if kind == "measured" and mp.crs().isGeographic():
         _result = {"error": "el mapa esta en coordenadas geograficas: usa grid_type='graticule' (intervalo en grados)"}
@@ -61,14 +61,14 @@ else:
         grid.setStyle(STYLES[P["style"]])
         grid.setFrameStyle(FRAMES[P["frame_style"]])
         grid.setAnnotationEnabled(bool(P["annotations"]))
-        f = page_factor(lay)  # noqa: F821
+        f = page_factor(lay)
         grid.setFrameWidth(grid.frameWidth() * f)
         grid.setFramePenSize(grid.framePenSize() * f)
         line = grid.lineSymbol().clone()
         line.setWidth(line.width() * f)
         grid.setLineSymbol(line)
         grid.setAnnotationFrameDistance(grid.annotationFrameDistance() * f)
-        grid.setAnnotationTextFormat(text_format(GRID_FONT_PT * f if P["font_size"] is None else P["font_size"]))  # noqa: F821
+        grid.setAnnotationTextFormat(text_format(GRID_FONT_PT * f if P["font_size"] is None else P["font_size"]))
         for side in (G.BorderSide.Left, G.BorderSide.Right):
             grid.setAnnotationDirection(G.AnnotationDirection.Vertical, side)
         for side in (G.BorderSide.Left, G.BorderSide.Right, G.BorderSide.Top, G.BorderSide.Bottom):

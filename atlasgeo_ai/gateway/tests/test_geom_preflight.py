@@ -20,8 +20,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import geom_preflight as gp  # noqa: E402
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
+from atlasgeo_ai.gateway import geom_preflight as gp
+from atlasgeo_ai.gateway import local_tools
 
 
 # ---------------------------------------------------------------- funciones puras

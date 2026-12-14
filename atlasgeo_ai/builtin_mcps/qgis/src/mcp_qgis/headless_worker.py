@@ -157,7 +157,7 @@ def run_qgis_code(params):
     try:
         with contextlib.redirect_stdout(captured):
             exec(compile(str(params.get("code") or ""), "<run_qgis_code>", "exec"), namespace)
-    except (Exception, SystemExit) as exc:
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - el codigo del LLM puede lanzar cualquier error y se devuelve como resultado
         return {"error": f"Error de ejecución: {(str(exc) or type(exc).__name__)}",
                 "traceback": traceback.format_exc()[-_TRACEBACK_CHARS:]}
     response = {"status": "success", "mode": "headless"}

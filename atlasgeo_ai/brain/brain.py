@@ -8,7 +8,7 @@
 #     (~/.atlasgeo/brain_learning/graph/). Es el que la WebUI muestra en 3D
 #     creciendo en tiempo real.
 #   Lo aprendido se escribe SIEMPRE en APRENDIZAJE; el BASE solo guarda skills y
-#   documentos (y solo desde un checkout del repo, de forma explicita). Reemplaza a Obsidian como almacen de memoria: scripts,
+#   documentos (y solo desde un checkout del repo, de forma explicita). Es el almacen de memoria de AtlasGeo: scripts,
 #   lecciones, errores, documentos y jobs son nodos enlazados del grafo.
 # INPUTS: {"tipo/titulo/cuerpo": "nodos", "src/dst/rel": "aristas"}
 # OUTPUTS: {"nodos": "dict", "search": "resultados con capa y score"}
@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from atlasgeo_ai.brain.store import MAX_BODY, GraphStore, slugify
-
 
 ENV_BRAIN_BASE = "ATLASGEO_BRAIN_BASE"
 MAX_HISTORY = 20
@@ -265,7 +264,7 @@ def _chunks(text: str, size: int) -> list[str]:
     return out
 
 
-_BRAIN_CACHE: dict[tuple[str, str, str], Brain] = {}
+_BRAIN_CACHE: dict[tuple[str, str, bool], Brain] = {}
 _BRAIN_CACHE_MAX = 8
 _BRAIN_LOCK = threading.Lock()
 

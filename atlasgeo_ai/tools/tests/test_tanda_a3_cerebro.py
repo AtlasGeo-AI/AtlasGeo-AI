@@ -17,8 +17,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import check_contract_header  # noqa: E402
-from atlasgeo_ai.tools import script_registry as reg, skill_kb  # noqa: E402
+from atlasgeo_ai.executor.sandbox import check_contract_header
+from atlasgeo_ai.tools import script_registry as reg, skill_kb
 
 
 @pytest.fixture()
@@ -81,9 +81,9 @@ areas:
 
 
 def test_parser_lista_de_bloque_y_bom():
-    meta = skill_kb._parse_frontmatter("name: x\nareas:\n  - lidar\n  - dem\nsoftware: [a, b]\n")  # noqa: SLF001
+    meta = skill_kb._parse_frontmatter("name: x\nareas:\n  - lidar\n  - dem\nsoftware: [a, b]\n")
     assert meta["areas"] == ["lidar", "dem"] and meta["software"] == ["a", "b"]
-    assert skill_kb._as_list("a, b") == ["a", "b"]  # noqa: SLF001
+    assert skill_kb._as_list("a, b") == ["a", "b"]
 
 
 def test_iter_skill_files_lee_frontmatter_largo(tmp_path):

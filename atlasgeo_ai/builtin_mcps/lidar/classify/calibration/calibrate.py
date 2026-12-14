@@ -13,15 +13,23 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import time
 from typing import Any
 
 import numpy as np
 
-from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.metrics import _cover, _score, holdout, local_spikes, thin_mean
-from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import NOISE, NO_NOISE, ONLY_GROUND, _ground_stage, candidates, terrain_profile
+from atlasgeo_ai.builtin_mcps.lidar.classify.calibration.profile import (
+    NO_NOISE,
+    NOISE,
+    ONLY_GROUND,
+    _ground_stage,
+    candidates,
+    terrain_profile,
+)
+from atlasgeo_ai.builtin_mcps.lidar.core import pdal_cli
 from atlasgeo_ai.builtin_mcps.lidar.core.progress import Cancelled, Progress, _noop
 from atlasgeo_ai.builtin_mcps.lidar.core.spatial import lowest_per_cell
 
@@ -99,8 +107,6 @@ def deps_error() -> str | None:
 def _pdal(spec: list[dict[str, Any]], timeout: int = 3600, cancel: Progress = _noop) -> None:
     """Ejecuta un pipeline de PDAL como subproceso CANCELABLE: `cancel("")` se consulta cada ~0,4 s y, si el usuario
     pulsó Detener (lanza `Cancelled`), el proceso de PDAL se mata en el acto en vez de seguir minutos."""
-    import subprocess
-
     exe = pdal_cli.find_pdal_exe()
     if exe is None:
         raise RuntimeError("No se encontró PDAL.")

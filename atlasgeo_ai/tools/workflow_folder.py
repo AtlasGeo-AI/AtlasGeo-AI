@@ -139,7 +139,7 @@ def _system_open(path: Path, reveal: bool = False) -> None:
         if reveal and path.is_file():
             _launch(["explorer", f"/select,{path}"])
         else:
-            os.startfile(str(path))  # noqa: S606 - ruta de un workflow registrado o de su carpeta
+            os.startfile(str(path))  # ruta de un workflow registrado o de su carpeta
     elif sys.platform == "darwin":
         _launch(["open", "-R", str(path)] if reveal else ["open", str(path)])
     else:

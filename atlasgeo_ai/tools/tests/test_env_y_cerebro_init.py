@@ -18,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import installer, knowledge  # noqa: E402
+from atlasgeo_ai.tools import installer, knowledge
 
 
 @pytest.mark.parametrize("value", [
@@ -37,12 +37,10 @@ def test_env_var_ida_y_vuelta(tmp_path, value):
     assert env.read_text(encoding="utf-8").count("RUTA") == 1
 
 
-def test_init_no_toca_el_cerebro_base(tmp_path, monkeypatch):
-    base = tmp_path / "repo" / "brain_base"
+def test_init_crea_solo_el_cerebro_de_aprendizaje(tmp_path, monkeypatch):
     learning = tmp_path / "perfil" / "brain_learning"
-    monkeypatch.setattr(knowledge, "brain_base_dir", lambda: base)
     monkeypatch.setattr(knowledge, "brain_learning_dir", lambda: learning)
     monkeypatch.setattr(knowledge, "base_writable", lambda: False)
     rep = knowledge.ensure_brains()
-    assert not base.exists()
-    assert learning.exists() and rep["base"]["solo_lectura"] is True
+    assert learning.is_dir() and not any(learning.iterdir())
+    assert rep["base"]["solo_lectura"] is True and rep["created"] == [str(learning)]

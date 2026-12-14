@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE, GraphStore, slugify  # noqa: E402
+from atlasgeo_ai.brain.store import EDGES_FILE, NODES_FILE, GraphStore, slugify
 
 
 def _store(tmp_path, name="g"):

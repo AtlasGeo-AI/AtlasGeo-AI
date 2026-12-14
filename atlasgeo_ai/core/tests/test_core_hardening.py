@@ -72,13 +72,13 @@ def test_job_orchestrator_no_acumula_tasks_y_lineage_va_a_hilo() -> None:
 
     seen_threads: list[str] = []
 
-    class _Vault:
+    class _Knowledge:
         def log_execution(self, **kw):
             seen_threads.append(threading.current_thread().name)
             return "nota"
 
     async def _run() -> None:
-        orch = JobOrchestrator(EventBus(), vault=_Vault())
+        orch = JobOrchestrator(EventBus(), knowledge=_Knowledge())
         for i in range(5):
             job = orch.create(f"j{i}")
 

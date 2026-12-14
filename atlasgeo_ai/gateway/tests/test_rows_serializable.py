@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import local_tools  # noqa: E402
+from atlasgeo_ai.gateway import local_tools
 
 
 def test_filas_dict_de_postgis_devuelven_valores_y_no_claves():

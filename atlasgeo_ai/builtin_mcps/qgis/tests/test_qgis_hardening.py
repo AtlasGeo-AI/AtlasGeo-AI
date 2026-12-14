@@ -15,7 +15,7 @@ from unittest.mock import MagicMock as _MagicMock
 
 import pytest
 
-import qgis_testkit as base  # noqa: E402  (pytest agrega tests/ a sys.path)
+import qgis_testkit as base  # pytest agrega tests/ a sys.path
 from qgis_testkit import _plugin, _server_with_socket
 
 Q = base.Q

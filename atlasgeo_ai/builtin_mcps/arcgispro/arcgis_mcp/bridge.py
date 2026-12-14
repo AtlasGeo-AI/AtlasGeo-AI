@@ -13,11 +13,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 300.0
 _ARCGISPRO_DIR = Path(__file__).resolve().parent.parent  # .../arcgispro (padre de arcgis_mcp/)
@@ -120,7 +123,7 @@ async def _terminate(proc: "asyncio.subprocess.Process") -> None:
                 capture_output=True, timeout=10, check=False,
             )
         except Exception:  # noqa: BLE001 - se intenta proc.kill() despues
-            pass
+            log.debug("se intenta proc.kill() despues", exc_info=True)
     try:
         proc.kill()
     except (ProcessLookupError, OSError):

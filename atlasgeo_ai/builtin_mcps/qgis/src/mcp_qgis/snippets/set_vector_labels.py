@@ -16,10 +16,10 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor
 
-P: dict  # noqa: F842 - inyectado por el servidor
+P: dict  # inyectado por el servidor
 lid, fld, is_expr = P["layer_id"], P["field"], P["expression"]
 size, col, halo, on = P["size"], P["color"], P["halo"], P["enabled"]
-lyr = QgsProject.instance().mapLayer(lid)  # noqa: F821
+lyr = QgsProject.instance().mapLayer(lid)
 if not isinstance(lyr, QgsVectorLayer):
     _result = {"error": "la capa no es un vector"}
 elif not on:

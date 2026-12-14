@@ -11,7 +11,7 @@ from qgis.PyQt.QtSvg import QSvgRenderer
 from qgis.PyQt.QtWidgets import QDialog, QLineEdit, QListWidget, QListWidgetItem, QToolButton, QVBoxLayout
 
 try:  # Qt6: QShortcut vive en QtGui; Qt5: en QtWidgets
-    from qgis.PyQt.QtGui import QShortcut  # noqa: F401 - lo usa plugin.py (atajo Ctrl+Alt+K)
+    from qgis.PyQt.QtGui import QShortcut  # lo usa plugin.py (atajo Ctrl+Alt+K)
 except ImportError:
     from qgis.PyQt.QtWidgets import QShortcut  # noqa: F401 - lo usa plugin.py (atajo Ctrl+Alt+K)
 

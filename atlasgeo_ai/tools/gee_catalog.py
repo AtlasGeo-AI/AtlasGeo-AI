@@ -108,7 +108,7 @@ def _cards_path() -> Path:
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as resp:  # noqa: S310 - URL fija del catalogo publico
+    with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as resp:  # URL fija del catalogo publico
         return json.loads(resp.read().decode("utf-8"))
 
 

@@ -52,7 +52,7 @@ class QgisMCPClient:
                     await self._drop()
                     return False
                 return True
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cualquier fallo de conexion se informa como 'no conectado'
                 logger.warning("No se pudo conectar a QGIS en %s:%s: %s", self.host, self.port, exc)
                 return False
 
@@ -92,7 +92,7 @@ class QgisMCPClient:
                 writer.close()
                 await writer.wait_closed()
             except Exception:  # noqa: BLE001
-                pass
+                logger.debug("_drop: fallo no critico ignorado", exc_info=True)
 
     async def disconnect(self):
         await self._drop()

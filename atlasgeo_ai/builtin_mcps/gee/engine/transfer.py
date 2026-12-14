@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import logging
 import os
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -36,7 +37,7 @@ def _fetch(
         try:
             with opener(
                 url, timeout=min(300, remaining)
-            ) as resp:  # noqa: S310 - URL temporal firmada por Earth Engine
+            ) as resp:  # URL temporal firmada por Earth Engine
                 chunks: list[bytes] = []
                 got = 0
                 while True:
@@ -225,8 +226,6 @@ def _saved(used: str, wanted: str) -> dict[str, Any]:
 
 def _geojson_to_gpkg_bytes(data: bytes, layer: str) -> bytes:
     """GEE no exporta GPKG: se baja GeoJSON y se convierte aqui (un solo GeoPackage final)."""
-    import tempfile
-
     import geopandas as gpd
 
     gdf = gpd.read_file(io.BytesIO(data))

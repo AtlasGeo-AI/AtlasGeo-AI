@@ -29,10 +29,11 @@ import json
 import logging
 import os
 import re
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.fastmcp import Context
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
@@ -103,7 +104,7 @@ async def get_algorithm_details(alg_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: bool = True, confirm_geographic: bool = False) -> dict:
+async def run_processing(algorithm: str, parameter: Annotated[dict, Field(default_factory=dict)], load_outputs: bool = True, confirm_geographic: bool = False) -> dict:
     """
     Execute a QGIS processing algorithm (the FIRST choice: hundreds of native, GDAL, GRASS and SAGA algorithms).
 
@@ -134,7 +135,7 @@ async def run_processing(algorithm: str, parameter: dict = {}, load_outputs: boo
 
 
 @mcp.tool()
-async def qgis_run_model(model_path: str, parameters: dict = {}, load_outputs: bool = True) -> dict:
+async def qgis_run_model(model_path: str, parameters: Annotated[dict, Field(default_factory=dict)], load_outputs: bool = True) -> dict:
     """
     Run a model from the QGIS Model Designer (.model3) AS IS with its inputs (adapter of AtlasGeo workflows:
     prefer workflow_run with the registered alias). `parameters`: {input_name: value}; an unknown name is rejected
@@ -675,7 +676,7 @@ async def resource_project() -> str:
     try:
         data = await qgis_conn.send("get_project_context", {})
         return json.dumps(data, ensure_ascii=False, indent=2)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - el recurso responde el error en vez de romper la sesion
         log.warning("recurso qgis://project no disponible: %s", exc)
         return json.dumps({"error": str(exc)})
 
@@ -694,7 +695,7 @@ async def resource_selection(layer_id: str) -> str:
     try:
         data = await qgis_conn.send("get_selection", {"layer_id": layer_id})
         return json.dumps(data, ensure_ascii=False, indent=2)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - el recurso responde el error en vez de romper la sesion
         log.warning("recurso qgis://selection/%s no disponible: %s", layer_id, exc)
         return json.dumps({"error": str(exc)})
 

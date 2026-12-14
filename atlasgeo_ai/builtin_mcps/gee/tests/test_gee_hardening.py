@@ -22,9 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, inputs, regions, settings, transfer  # noqa: E402
-import os  # noqa: E402
-from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
+import os
+
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, inputs, regions, settings, transfer
+from atlasgeo_ai.tools import gee_auth, gee_recipes
 
 
 @pytest.fixture(autouse=True)
@@ -101,12 +102,6 @@ def test_nombres_reservados_de_windows_no_son_ruta_de_dispositivo():
 
 
 # ---- parametros extremos --------------------------------------------------------------------------------------------
-
-@pytest.mark.parametrize("scale", [float("nan"), float("inf"), -3.0, 0.0, "diez"])
-def test_scale_invalido_cae_a_la_resolucion_nativa(scale):
-    assert inputs._scale_or(scale, 10) == 10.0
-    assert inputs._scale_or(30, 10) == 30.0
-
 
 def test_bbox_nan_inf_y_fechas_raras():
     for bb in ([float("nan"), 0, 1, 1], [0, 0, float("inf"), 1], [0, 0, 1], None, "abc", [-181, 0, 0, 1]):
