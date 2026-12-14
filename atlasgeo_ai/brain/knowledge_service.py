@@ -42,14 +42,16 @@ class KnowledgeService:
         params: dict[str, Any] | None = None, script: str | None = None,
         duration_seconds: float | None = None, tags: list[str] | None = None,
         memory_note: str | None = None, script_id: str | None = None, server: str | None = None,
-    ) -> str:
+    ) -> str | None:
+        """Registra el linaje de la tarea; devuelve el id del nodo que aprendio el cerebro (leccion o error), o None
+        si no hubo nada que aprender."""
         node = self.brain.record_execution(
             task, status, summary, sources=sources or [], params=params, script=script,
             duration_seconds=duration_seconds, tags=tags or [], memory_note=memory_note, script_id=script_id,
             server=server,
         )
-        learned = node["id"] if node else "sin leccion ni error"
-        self._log(f"[brain] ejecución registrada en el linaje; cerebro: {learned}")
+        learned = node["id"] if node else None
+        self._log(f"[brain] ejecución registrada en el linaje; cerebro: {learned or 'sin leccion ni error'}")
         return learned
 
     def note(self, title: str, body: str, **kw: Any) -> str:

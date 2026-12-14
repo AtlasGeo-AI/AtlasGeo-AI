@@ -74,6 +74,10 @@ def cmd_sync_brain(args) -> None:
     from atlasgeo_ai.tools import skill_kb
 
     rep = skill_kb.sync_to_brain(builtin_skills_dir())
+    if rep.get("read_only"):
+        print("El cerebro BASE es de solo lectura en una instalacion del paquete y ya trae las skills de fabrica: "
+              "nada que sincronizar (sync-brain es para el desarrollador, desde un checkout del codigo).")
+        return
     for name in rep["synced"]:
         print(f"  + {name}")
     for s in rep["skipped"]:

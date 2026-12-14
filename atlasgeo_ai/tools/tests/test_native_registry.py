@@ -164,3 +164,10 @@ def test_un_archivo_de_uso_corrupto_se_aparta_y_no_se_pierde(perfil):
     assert nr._read() == {}
     copies = list(path.parent.glob(path.name + ".corrupt*"))
     assert copies and 'native:buffer": 7' in copies[0].read_text(encoding="utf-8")
+
+def test_misma_herramienta_en_otra_caja_no_es_el_mismo_algoritmo(perfil):
+    """Solo en Metashape se compara por el metodo: en ArcGIS Pro analysis.Buffer y otra.Buffer son distintos."""
+    _run(nr.PROMOTE_AFTER, "run_arcpy_tool", {"toolbox": "analysis", "tool_name": "Buffer", "params": {}}, "arcgispro")
+    otra = {"toolbox": "otra", "tool_name": "Buffer"}
+    assert nr.record_details("arcgispro", "get_arcpy_tool_details", otra,
+                             {"name": "Buffer", "description": "Otra herramienta."}) is None

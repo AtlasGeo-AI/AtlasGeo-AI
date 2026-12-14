@@ -61,6 +61,9 @@ CALLS = {
 DETAILS = {"get_algorithm_details": ("alg_id",), "get_envi_task_details": ("task_name",),
            "get_metashape_api_details": ("name",), "get_arcpy_tool_details": ("toolbox", "tool_name")}
 _OBJECT = re.compile(r"[a-z_]+")   # objeto simple de Metashape (chunk, point_cloud): su clase es Chunk, PointCloud
+# Programas cuyo detalle se pide por clase (Chunk.buildModel) y la corrida se anota por objeto (chunk.buildModel): ahi
+# se comparan por el metodo. En los demas el sufijo no basta (analysis.Buffer y otra.Buffer son algoritmos distintos).
+_METHOD_MATCH_SERVERS = frozenset({"metashape"})
 _OWN_TOOLBOX = "atlasgeoai"   # las tools de la caja AtlasGeo-AI son del usuario: las registra tool_registry
 
 
@@ -136,9 +139,10 @@ def record_details(server: str, call: str, arguments: dict[str, Any] | None, pay
 
 def _promoted(data: dict[str, Any], server: str, ref: str) -> dict[str, Any] | None:
     """La corrida anotada del algoritmo si ya subio al cerebro (por su id o, en Metashape, por su metodo)."""
+    by_method = server in _METHOD_MATCH_SERVERS
     for entry in data.get("runs", {}).values():
-        same = entry["ref"].lower() == ref.lower() or entry["ref"].rsplit(".", 1)[-1].lower() == \
-            ref.rsplit(".", 1)[-1].lower()
+        same = entry["ref"].lower() == ref.lower() or (
+            by_method and entry["ref"].rsplit(".", 1)[-1].lower() == ref.rsplit(".", 1)[-1].lower())
         if entry.get("server") == server and same and int(entry.get("ok", 0)) >= PROMOTE_AFTER:
             return entry
     return None

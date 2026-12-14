@@ -106,3 +106,23 @@ def test_call_tool_fallido_deja_su_motivo_y_el_panel_lo_sigue_leyendo():
     assert lineas == ["[gateway] call_tool 'spatial_db_query' -> '__local__' (fail, 141.0ms): no such table: tabla_x"]
     m = gateway_activity._CALL_RE.match(lineas[0].removeprefix("[gateway] "))
     assert m and m.group("state") == "fail" and m.group("error") == "no such table: tabla_x"
+
+
+def test_job_sin_nada_que_aprender_no_publica_nodo_del_cerebro() -> None:
+    """`brain_node` es el id de la leccion o el error que guardo el cerebro: None si no hubo nada que aprender."""
+    class _Knowledge:
+        def log_execution(self, **kw):
+            return None
+
+    async def _run() -> dict:
+        orch = JobOrchestrator(EventBus(), knowledge=_Knowledge())
+        job = orch.create("j")
+
+        async def fn(_j):
+            return {"output_files": []}
+
+        await orch.run(job, fn)
+        return job.to_dict()
+
+    out = asyncio.run(_run())
+    assert out["brain_node"] is None and "memory_note" not in out

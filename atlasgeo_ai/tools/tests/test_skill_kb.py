@@ -145,3 +145,18 @@ def test_las_skills_reales_siguen_el_formato_de_instruccion_y_son_neutrales():
     flagged = {"falta_seccion_recomendada", "software_especifico", "fuente_sin_uso"}
     bad = [str(i) for f in files for i in skill_kb.validate_skill(f) if i.code in flagged]
     assert not bad, "\n".join(bad)
+
+
+def test_sync_en_una_instalacion_no_duplica_las_skills_en_aprendizaje(tmp_path):
+    """BASE de solo lectura (instalacion del paquete): las skills de fabrica ya estan ahi, no se copian a APRENDIZAJE."""
+    from atlasgeo_ai.brain.brain import Brain
+    from atlasgeo_ai.brain.store import GraphStore
+
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    _write(skills, GOOD, "bueno.md")
+    brain = Brain(learning=GraphStore(tmp_path / "L", "learning", writable=True),
+                  base=GraphStore(tmp_path / "B", "base", writable=False))
+    rep = skill_kb.sync_to_brain(skills, brain, TODAY)
+    assert rep["read_only"] and rep["synced"] == []
+    assert brain.learning.get_node("skill:demo_skill") is None

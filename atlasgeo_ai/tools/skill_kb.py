@@ -257,16 +257,18 @@ def validate_dir(root: Path, today: date | None = None) -> list[Issue]:
 
 
 def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = None) -> dict[str, Any]:
-    """Sube al cerebro (capa de escritura) cada skill VALIDA como nodo `skill` + concepto por area.
+    """Sube al cerebro BASE cada skill VALIDA como nodo `skill` + concepto por area.
 
-    Una skill con errores no se sincroniza. Devuelve {synced, skipped, issues}."""
+    Una skill con errores no se sincroniza. Devuelve {synced, skipped, pruned}. En una instalacion del paquete el BASE
+    es de solo lectura y ya trae las skills de fabrica: no se copia nada (copiarlas a APRENDIZAJE duplicaria cada
+    `skill:x` en las dos capas) y se devuelve `read_only=True`."""
     from atlasgeo_ai.brain import get_brain
     from atlasgeo_ai.brain.store import slugify
 
     brain = brain or get_brain()
-    # Las skills respaldadas son conocimiento del desarrollador: van al BASE cuando es escribible (modo desarrollo);
-    # si no, al cerebro de aprendizaje.
-    layer = "base" if brain.base.writable else "learning"
+    if not brain.base.writable:
+        return {"synced": [], "skipped": [], "pruned": [], "read_only": True}
+    layer = "base"
     synced: list[str] = []
     skipped: list[dict[str, Any]] = []
     files = iter_skill_files(root)
@@ -301,14 +303,9 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
 
 
 def _prune_missing_skills(root: Path, brain: Any, layer: str = "base") -> list[str]:
-    """Borra del cerebro los nodos `skill` cuyo archivo origen ya no existe.
-
-    Solo actua sobre la capa BASE (el desarrollador que entrena): en una instalacion del paquete la capa de
-    escritura es APRENDIZAJE y ahi no se toca nada. Una skill que sigue existiendo pero hoy no
-    valida NO se poda (su archivo existe)."""
+    """Borra del cerebro BASE los nodos `skill` cuyo archivo origen ya no existe. Una skill que sigue existiendo pero
+    hoy no valida NO se poda (su archivo existe)."""
     store = brain.layer(layer)
-    if getattr(store, "layer", "") != "base":
-        return []
     prefix = "builtin_skills/"
     pruned: list[str] = []
     for node in list(store.nodes(type="skill")):

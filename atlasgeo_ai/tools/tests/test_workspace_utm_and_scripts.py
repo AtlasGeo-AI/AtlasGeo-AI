@@ -242,3 +242,12 @@ def test_api_upload_ya_no_crea_proyectos(profile):
                data={"project": "nuevo", "target_path": str(profile / "nuevo"), "utm_zone": "18S", "ingest": "0"})
     assert r.status_code == 400
     assert not (profile / "nuevo").exists()
+
+
+def test_persist_reusable_registra_el_servidor_de_su_carpeta(profile, monkeypatch):
+    """Un servidor con caracteres raros se guarda en su carpeta saneada y se registra con ESE nombre: si no,
+    sync_brain crearia otro nodo y marcaria el primero como perdido."""
+    seen = []
+    monkeypatch.setattr(reg, "remember", lambda path, server: seen.append(server) or "")
+    res = reg.persist_reusable(PY, "mi_script", "Mi Server", "Calcula algo util", runtime_root=profile / "gs")
+    assert Path(res["path"]).parent.name == "Mi_Server" and seen == ["Mi_Server"]

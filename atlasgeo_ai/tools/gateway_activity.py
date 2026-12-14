@@ -156,7 +156,7 @@ def from_events(
                 "id": p["id"], "name": p.get("name", "?"), "status": "running",
                 "steps": [], "started_at": ts, "finished_at": None, "error": None,
                 "params": p.get("params") or {}, "sources": p.get("sources") or [],
-                "output_files": [], "memory_note": None,
+                "output_files": [], "brain_node": None,
             }
         elif name == "job_step" and p.get("id") in jobs:
             steps = jobs[p["id"]]["steps"]
@@ -170,7 +170,7 @@ def from_events(
             jobs[p["id"]].update(
                 status=p.get("status", "success"), finished_at=ts, error=p.get("error"),
                 output_files=p.get("output_files") or [],
-                memory_note=p.get("memory_note"),
+                brain_node=p.get("brain_node"),
             )
 
     for server, st in call_stats.items():

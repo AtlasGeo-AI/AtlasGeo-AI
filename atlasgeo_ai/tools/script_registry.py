@@ -271,12 +271,12 @@ def persist_reusable(
     if previous is not None:
         out["replaced_version"] = str(previous)
     try:
-        record_created(sid, server, replaced=previous is not None)
+        record_created(sid, srv_dir, replaced=previous is not None)
     except Exception:  # noqa: BLE001 - la metrica no debe impedir guardar
         log.debug("la metrica no debe impedir guardar", exc_info=True)
     if register:
         with contextlib.suppress(Exception):     # el cerebro es un indice: el script ya quedo guardado
-            out["brain"] = remember(dest, server)
+            out["brain"] = remember(dest, srv_dir)   # el mismo servidor que la carpeta (lo que relee sync_brain)
     return out
 
 

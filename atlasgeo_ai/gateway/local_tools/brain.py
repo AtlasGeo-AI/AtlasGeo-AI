@@ -224,7 +224,7 @@ async def _handle_log_execution(knowledge: KnowledgeService, args: dict[str, Any
     except Exception as exc:  # noqa: BLE001
         return _error(f"[gateway] log_execution falló: {exc}")
     text = (
-        f"Linaje registrado (REGLA 3.1). Cerebro: {note}."
+        f"Linaje registrado (REGLA 3.1). Cerebro: {note or 'sin leccion ni error'}."
     )
     # log_execution es lo ULTIMO de cada tarea: aqui se reescanea el workspace para que el catalogo vea lo generado.
     rescan = await asyncio.to_thread(_rescan_focus_workspace_sync)
