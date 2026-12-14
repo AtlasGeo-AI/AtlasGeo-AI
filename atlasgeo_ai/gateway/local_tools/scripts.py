@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -15,12 +14,13 @@ from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 from atlasgeo_ai.executor.ast_inspector import warnings_for as ast_warnings
 from atlasgeo_ai.executor.sandbox import Sandbox, check_contract_header, parse_contract_header
 from atlasgeo_ai.gateway import tool_results
+from atlasgeo_ai.gateway.local_tools.common import _clamp_timeout, _error, _internal_reason, _jbegin, _jend, _safe_script_id
 from atlasgeo_ai.gateway.local_tools.schemas import (
     ALLOWED_SERVERS,
 )
-from atlasgeo_ai.gateway.local_tools.common import _clamp_timeout, _error, _internal_reason, _jbegin, _jend, _safe_script_id
 from atlasgeo_ai.tools import biblioteca
 from atlasgeo_ai.tools.script_registry import style_only_reason
+from atlasgeo_ai.tools.tool_registry import TOOLBOX_SERVERS, ToolboxServer
 
 
 def _scripts_root() -> Path | None:
@@ -72,37 +72,6 @@ def _persist_script(
         logger.warning("[sandbox] no se pudo registrar '%s' en el cerebro: %s", script_id, exc)
         saved["brain_error"] = str(exc)
     return saved
-
-
-@dataclass(frozen=True)
-class ToolboxServer:
-    """Programa con caja de herramientas AtlasGeo-AI: como se reconoce una tool en el codigo, que tool del servidor
-    la valida e instala, cual da su plantilla y cual ejecuta el codigo que no es una tool (None: el programa no
-    ejecuta codigo suelto y ese codigo se prueba en el sandbox local)."""
-
-    label: str
-    tool_mark: str
-    tool_shape: str
-    save_tool: str
-    template_tool: str
-    run_code_tool: str | None
-    code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
-    description_hint: str = "atributo `description` de la clase"   # donde declara la tool que hace
-
-
-TOOLBOX_SERVERS = {
-    "qgis": ToolboxServer("QGIS", "QgsProcessingAlgorithm", "una clase QgsProcessingAlgorithm", "save_atlasgeo_tool",
-                          "atlasgeo_tool_template", "run_qgis_code", description_hint="`shortHelpString()` de la tool"),
-    "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
-                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code",
-                               description_hint="`self.description` en `__init__`"),
-    "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
-                               "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
-                               "run_metashape_code", code_takes_reason=False),
-    "rustgis": ToolboxServer("RustGIS", "def execute(self, ctx", "una clase con parameters (cada uno con su kind) y "
-                             "execute(self, ctx, params)", "save_atlasgeo_tool_rustgis", "atlasgeo_tool_template_rustgis",
-                             None),
-}
 
 
 def _not_a_tool(spec: ToolboxServer) -> str:

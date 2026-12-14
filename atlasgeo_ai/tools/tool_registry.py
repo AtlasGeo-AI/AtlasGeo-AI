@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,37 @@ TOOLBOX_NAME = "AtlasGeo-AI"
 # Herramienta nativa que ejecuta una tool de la caja y el argumento que la nombra (para contar sus usos).
 RUN_ARGS = {"run_processing": "algorithm", "run_arcpy_tool": "tool_name", "run_metashape_tool": "tool",
             "run_rustgis_tool": "tool", "colab_run_script": "script_id"}
+
+
+@dataclass(frozen=True)
+class ToolboxServer:
+    """Programa con caja de herramientas AtlasGeo-AI: como se reconoce una tool en el codigo, que tool del servidor
+    la valida e instala, cual da su plantilla y cual ejecuta el codigo que no es una tool (None: el programa no
+    ejecuta codigo suelto y ese codigo se prueba en el sandbox local)."""
+
+    label: str
+    tool_mark: str
+    tool_shape: str
+    save_tool: str
+    template_tool: str
+    run_code_tool: str | None
+    code_takes_reason: bool = True     # la tool de codigo exige `reason` (QGIS, ArcGIS); la de Metashape no lo tiene
+    description_hint: str = "atributo `description` de la clase"   # donde declara la tool que hace
+
+
+TOOLBOX_SERVERS = {
+    "qgis": ToolboxServer("QGIS", "QgsProcessingAlgorithm", "una clase QgsProcessingAlgorithm", "save_atlasgeo_tool",
+                          "atlasgeo_tool_template", "run_qgis_code", description_hint="`shortHelpString()` de la tool"),
+    "arcgispro": ToolboxServer("ArcGIS Pro", "def getParameterInfo", "una clase con getParameterInfo y execute",
+                               "save_atlasgeo_tool_arcgis", "atlasgeo_tool_template_arcgis", "run_arcpy_code",
+                               description_hint="`self.description` en `__init__`"),
+    "metashape": ToolboxServer("Metashape", "def execute(self, ctx", "una clase con parameters y execute(self, ctx, "
+                               "params)", "save_atlasgeo_tool_metashape", "atlasgeo_tool_template_metashape",
+                               "run_metashape_code", code_takes_reason=False),
+    "rustgis": ToolboxServer("RustGIS", "def execute(self, ctx", "una clase con parameters (cada uno con su kind) y "
+                             "execute(self, ctx, params)", "save_atlasgeo_tool_rustgis", "atlasgeo_tool_template_rustgis",
+                             None),
+}
 
 
 def _read_card(path: Path) -> dict[str, Any] | None:

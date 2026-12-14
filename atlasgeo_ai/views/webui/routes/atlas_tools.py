@@ -27,7 +27,7 @@ async def api_atlas_tools() -> JSONResponse:
 
     tools = [{**tool_registry.summary(card), "name": card.get("name"), "path": card.get("path"),
               "updated": card.get("updated")} for card in tool_registry.iter_tools()]
-    servers = {server: spec.label for server, spec in tool_import.toolbox_servers().items()}
+    servers = {server: spec.label for server, spec in tool_registry.TOOLBOX_SERVERS.items()}
     return JSONResponse({"tools": tools, "servers": servers,
                          "listed_only": {colab_scripts.SERVER: colab_scripts.TOOLS_LABEL}})
 
