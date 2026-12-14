@@ -1,4 +1,4 @@
-"""Auditoria del motor de jobs de la WebUI (tools/console.py): subprocesos huerfanos al cancelar, lineas de
+"""Auditoria del motor de jobs de la WebUI (tools/jobs.py): subprocesos huerfanos al cancelar, lineas de
 salida enormes y emit() desde hilos. Sin red, sin LLM; subprocesos = el propio interprete de Python."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from atlasgeo_ai.tools import console
+from atlasgeo_ai.views.webui import jobs
 
 
 @pytest.fixture(autouse=True)
@@ -35,8 +35,8 @@ def test_exec_cancelado_mata_el_subproceso(tmp_path):
     )
 
     async def main():
-        job = console.Job("t", "t")
-        task = asyncio.create_task(console._exec([sys.executable, str(script), str(latido)], None, job))
+        job = jobs.Job("t", "t")
+        task = asyncio.create_task(jobs._exec([sys.executable, str(script), str(latido)], None, job))
         for _ in range(100):
             if latido.exists():
                 break
@@ -62,8 +62,8 @@ def test_exec_linea_enorme_sin_salto_no_aborta_el_job(tmp_path):
     )
 
     async def main():
-        job = console.Job("t", "t")
-        rc = await asyncio.wait_for(console._exec([sys.executable, "-c", codigo], None, job), timeout=30)
+        job = jobs.Job("t", "t")
+        rc = await asyncio.wait_for(jobs._exec([sys.executable, "-c", codigo], None, job), timeout=30)
         return rc, job
 
     rc, job = asyncio.run(main())
@@ -75,8 +75,8 @@ def test_exec_linea_enorme_sin_salto_no_aborta_el_job(tmp_path):
 
 def test_exec_comando_inexistente_lanza_oserror_manejable(tmp_path):
     async def main():
-        job = console.Job("t", "t")
-        await console._exec([str(tmp_path / "no_existe.exe")], None, job)
+        job = jobs.Job("t", "t")
+        await jobs._exec([str(tmp_path / "no_existe.exe")], None, job)
 
     with pytest.raises(OSError):
         asyncio.run(main())
@@ -84,7 +84,7 @@ def test_exec_comando_inexistente_lanza_oserror_manejable(tmp_path):
 
 def test_emit_desde_hilos_numera_sin_duplicados(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
-    job = console.Job("t", "t")
+    job = jobs.Job("t", "t")
 
     def trabajador():
         for i in range(200):

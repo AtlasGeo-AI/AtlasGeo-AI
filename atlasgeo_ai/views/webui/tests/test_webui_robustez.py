@@ -126,8 +126,8 @@ def test_post_con_cuerpo_no_objeto_es_422(client):
 
 
 def test_error_500_no_filtra_traza(client, monkeypatch):
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
 
-    monkeypatch.setattr(console, "state", lambda: (_ for _ in ()).throw(RuntimeError("SECRETO_INTERNO")))
+    monkeypatch.setattr(jobs, "state", lambda: (_ for _ in ()).throw(RuntimeError("SECRETO_INTERNO")))
     r = client.get("/api/state")
     assert r.status_code == 500 and "SECRETO_INTERNO" not in r.text and "Traceback" not in r.text

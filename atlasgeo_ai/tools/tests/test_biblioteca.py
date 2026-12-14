@@ -268,10 +268,9 @@ def test_tools_del_gateway(perfil, oxapampa):
 
 
 def test_cli_y_webui(perfil, oxapampa, capsys):
-    from atlasgeo_ai.tools import console
     from atlasgeo_ai.views.cli.main import _run_command
     from atlasgeo_ai.views.cli.parser import build_parser
-    from atlasgeo_ai.views.webui import registry
+    from atlasgeo_ai.views.webui import jobs, registry
 
     def cli(*argv):
         args = build_parser().parse_args(list(argv))
@@ -283,14 +282,14 @@ def test_cli_y_webui(perfil, oxapampa, capsys):
     cli("workflow", "show", "flujo_dron")
     out = capsys.readouterr().out
     assert "Oxapampa" in out and "EPSG:32718" in out and "AlignPhotos" in out
-    state = console.state()
+    state = jobs.state()
     html = registry.render("biblioteca", state)
     assert "Oxapampa" in html and 'name="crs"' in html and "EPSG:4326" in html and "descripcion" not in html
     assert 'data-catalog-src="biblioteca"' in html
     wf_html = registry.render("workflows", state)
     assert "flujo_dron" in wf_html and 'data-kind="add-workflow"' in wf_html and "Metashape" in wf_html and "paso" in wf_html
     for kind in ("add-biblioteca", "rescan-biblioteca", "remove-biblioteca", "add-workflow", "remove-workflow"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 # ---- carpeta de scripts ----------------------------------------------------------------------------------------

@@ -14,8 +14,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.gateway import workspace as ws_mod
-from atlasgeo_ai.tools import config_store, console, ingest, resources
+from atlasgeo_ai.tools import config_store, ingest, resources
 from atlasgeo_ai.tools.lidar_files import list_lidar_files
+from atlasgeo_ai.views.webui import jobs
 
 
 @pytest.fixture()
@@ -122,7 +123,7 @@ def test_job_lidar_recorta_y_recatalogo_el_workspace(profile):
     las = _las(profile / "nube.las")
     resources.rescan_workspace("demo")
     job = _Job()
-    asyncio.run(console.h_lidar_clip_points(job, {"path": str(las), "bbox": "0,0,10,10"}))
+    asyncio.run(jobs.h_lidar_clip_points(job, {"path": str(las), "bbox": "0,0,10,10"}))
     assert (profile / "nube_clip.las").is_file()
     names = {f["path"] for f in ws_mod.get_catalog("demo")["catalog"]["nubes_puntos"]}
     assert names == {"nube.las", "nube_clip.las"}                      # re-catalogado solo
@@ -133,7 +134,7 @@ def test_job_lidar_chm_genera_producto_en_el_workspace(profile):
     pytest.importorskip("rasterio")
     las = _las(profile / "nube.las")
     job = _Job()
-    asyncio.run(console.h_lidar_chm(job, {"path": str(las), "resolution": "2"}))
+    asyncio.run(jobs.h_lidar_chm(job, {"path": str(las), "resolution": "2"}))
     assert (profile / "nube_chm.tif").is_file()
     rasters = {f["path"] for f in ws_mod.get_catalog("demo")["catalog"]["rasters"]}
     assert "nube_chm.tif" in rasters
@@ -142,9 +143,9 @@ def test_job_lidar_chm_genera_producto_en_el_workspace(profile):
 def test_job_lidar_rechaza_rutas_fuera_de_workspaces(profile, tmp_path):
     fuera = _las(tmp_path / "fuera.las")
     with pytest.raises(SystemExit, match="fuera de workspaces"):
-        asyncio.run(console.h_lidar_clip_points(_Job(), {"path": str(fuera), "bbox": "0,0,1,1"}))
+        asyncio.run(jobs.h_lidar_clip_points(_Job(), {"path": str(fuera), "bbox": "0,0,1,1"}))
     with pytest.raises(SystemExit, match="bbox inválido"):
-        asyncio.run(console.h_lidar_clip_points(_Job(), {"path": str(profile / "x.las"), "bbox": "a,b"}))
+        asyncio.run(jobs.h_lidar_clip_points(_Job(), {"path": str(profile / "x.las"), "bbox": "a,b"}))
 
 
 def test_vista_lidar_lista_nubes_y_ofrece_subida(profile):

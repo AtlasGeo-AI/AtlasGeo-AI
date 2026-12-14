@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.tools import console
+from atlasgeo_ai.views.webui import jobs
 from atlasgeo_ai.views.webui.views import system
 
 
@@ -68,7 +68,7 @@ class _Job:
 
 def test_jobs_registrados_y_con_titulo():
     for kind in ("install-arcgis-addin", "install-envi-extension", "install-metashape-bridge"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 def test_job_de_metashape_instala_y_avisa(monkeypatch):
@@ -77,7 +77,7 @@ def test_job_de_metashape_instala_y_avisa(monkeypatch):
     monkeypatch.setattr(metashape_cmd, "install", lambda: {"ok": True, "installed_to": "C:/x/scripts",
                                                            "bridge_version": "1.0.0"})
     job = _Job()
-    asyncio.run(console.h_install_metashape_bridge(job, {}))
+    asyncio.run(jobs.h_install_metashape_bridge(job, {}))
     assert job.lines[1][0] == "ok" and "C:/x/scripts" in job.lines[1][1]
 
 
@@ -87,7 +87,7 @@ def test_job_de_envi_instala_y_avisa(monkeypatch):
     monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": True, "installed_to": "C:/x/atlasgeo_bridge.sav",
                                                       "bridge_version": "2.1.0"})
     job = _Job()
-    asyncio.run(console.h_install_envi_extension(job, {}))
+    asyncio.run(jobs.h_install_envi_extension(job, {}))
     assert job.lines[1][0] == "ok" and "atlasgeo_bridge.sav" in job.lines[1][1]
 
 
@@ -96,4 +96,4 @@ def test_job_de_envi_falla_con_el_mensaje(monkeypatch):
 
     monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": False, "error": "¿ENVI abierto? cierralo"})
     with pytest.raises(SystemExit, match="ENVI abierto"):
-        asyncio.run(console.h_install_envi_extension(_Job(), {}))
+        asyncio.run(jobs.h_install_envi_extension(_Job(), {}))

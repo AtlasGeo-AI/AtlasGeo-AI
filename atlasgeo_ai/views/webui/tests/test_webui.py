@@ -11,9 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from atlasgeo_ai.paths import logs_dir
-from atlasgeo_ai.views.webui import registry
+from atlasgeo_ai.views.webui import jobs, registry
 from atlasgeo_ai.views.webui.routes import connections, logs
-from atlasgeo_ai.tools import console
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -27,7 +26,7 @@ def test_all_views_registered():
 
 
 def test_views_render_fragments():
-    state = console.state()
+    state = jobs.state()
     for v in registry.all_views():
         html = registry.render(v["key"], state)
         assert len(html) > 50
@@ -221,7 +220,8 @@ def test_workspace_tools_use_active(monkeypatch, tmp_path):
     import asyncio
     import json
 
-    from atlasgeo_ai.gateway import local_tools, workspace as gw_ws
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway import workspace as gw_ws
     from atlasgeo_ai.tools import config_store
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
@@ -263,8 +263,8 @@ def test_add_spatial_dbs_handler(monkeypatch, tmp_path):
         con.commit()
         con.close()
 
-    job = console.Job("add-spatial-dbs", "Cargar BDs")
-    asyncio.run(console.h_add_spatial_dbs(job, {"files": [
+    job = jobs.Job("add-spatial-dbs", "Cargar BDs")
+    asyncio.run(jobs.h_add_spatial_dbs(job, {"files": [
         str(dbs / "catastro.gpkg"), str(dbs / "predios.sqlite"), str(dbs / "noexiste.db"),
     ]}))
 
@@ -326,7 +326,7 @@ def test_parse_conn_endpoint(tmp_path):
 def test_job_emit_writes_system_log(monkeypatch, tmp_path):
     """Cada línea del job se persiste en ~/.atlasgeo/logs/system.log (consola en vivo)."""
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    job = console.Job("test-x", "X")
+    job = jobs.Job("test-x", "X")
     job.emit("ok", "mensaje_de_prueba")
     logp = logs_dir() / "system.log"
     assert logp.exists()
@@ -374,9 +374,9 @@ def test_logs_parse_python_and_mcp_levels(tmp_path):
 
 def test_views_include_filters_and_edit_buttons():
     """Las vistas CRUD exponen input[data-filter] y template[data-edit-tpl]."""
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
 
-    state = console.state()
+    state = jobs.state()
     for key, table in (("workspaces", "tbl-workspaces"), ("skills", "tbl-skills")):
         html = registry.render(key, state)
         assert f'data-filter="#{table}"' in html
@@ -428,8 +428,8 @@ def test_edit_mcp_and_skill_handlers(monkeypatch, tmp_path):
     cfg = AtlasConfig()
     cfg.register_skill("gis_ml", path=str(tmp_path), active=True)
 
-    job = console.Job("edit-skill", "Editar skill")
-    asyncio.run(console.h_edit_skill(job, {"name": "gis_ml", "active": "0"}))
+    job = jobs.Job("edit-skill", "Editar skill")
+    asyncio.run(jobs.h_edit_skill(job, {"name": "gis_ml", "active": "0"}))
     assert cfg.list_skills()["gis_ml"]["active"] is False
 
 
@@ -447,10 +447,10 @@ def test_edit_spatial_db_and_postgis_handlers(monkeypatch, tmp_path):
     cfg.add_postgis_conn("geo", host="192.168.1.5", port=5432,
                          user="admin", password="x", dbname="sig")
 
-    job = console.Job("edit-spatial-db", "Editar BD")
-    asyncio.run(console.h_edit_spatial_db(job, {"name": "catastro", "path": str(db)}))
-    job = console.Job("edit-postgis", "Editar PostGIS")
-    asyncio.run(console.h_edit_postgis(job, {
+    job = jobs.Job("edit-spatial-db", "Editar BD")
+    asyncio.run(jobs.h_edit_spatial_db(job, {"name": "catastro", "path": str(db)}))
+    job = jobs.Job("edit-postgis", "Editar PostGIS")
+    asyncio.run(jobs.h_edit_postgis(job, {
         "name": "geo", "new_name": "geo_prod", "host": "10.0.0.1", "port": "5433",
     }))
     conns = cfg.list_postgis_conns()
@@ -471,12 +471,12 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     gw_ws.add_workspace("ws_archivos", str(proj))
 
     src = proj / "ndvi.tif"
-    job = console.Job("rename-file", "Renombrar")
-    asyncio.run(console.h_rename_file(job, {"path": str(src), "new_name": "ndvi2.tif"}))
+    job = jobs.Job("rename-file", "Renombrar")
+    asyncio.run(jobs.h_rename_file(job, {"path": str(src), "new_name": "ndvi2.tif"}))
     assert (proj / "ndvi2.tif").exists()
 
-    job = console.Job("delete-file", "Eliminar")
-    asyncio.run(console.h_delete_file(job, {"path": str(proj / "ndvi2.tif")}))
+    job = jobs.Job("delete-file", "Eliminar")
+    asyncio.run(jobs.h_delete_file(job, {"path": str(proj / "ndvi2.tif")}))
     assert not (proj / "ndvi2.tif").exists()
     from atlasgeo_ai.paths import trash_dir
     assert (trash_dir() / "ndvi2.tif").exists()
@@ -484,9 +484,9 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     # Fuera de workspaces -> error
     out = tmp_path / "fuera.txt"
     out.write_text("x", encoding="utf-8")
-    job = console.Job("rename-file", "Renombrar")
+    job = jobs.Job("rename-file", "Renombrar")
     try:
-        asyncio.run(console.h_rename_file(job, {"path": str(out), "new_name": "x.txt"}))
+        asyncio.run(jobs.h_rename_file(job, {"path": str(out), "new_name": "x.txt"}))
         assert False, "debió fallar (fuera de workspace)"
     except SystemExit:
         pass

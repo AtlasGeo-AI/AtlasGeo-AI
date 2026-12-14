@@ -12,8 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.tools import clients, config_store, console
+from atlasgeo_ai.tools import clients, config_store
 from atlasgeo_ai.tools.config_store import AtlasConfig, ConfigCorruptError
+from atlasgeo_ai.views.webui import jobs
 
 
 @pytest.fixture()
@@ -121,7 +122,7 @@ def test_toml_valido_conserva_resto_y_crlf(tmp_path):
 
 def test_poda_de_jobs_no_descarta_los_en_ejecucion(monkeypatch):
     async def run():
-        runner = console.JobRunner()
+        runner = jobs.JobRunner()
         runner._max = 2
         gate = asyncio.Event()
 
@@ -131,8 +132,8 @@ def test_poda_de_jobs_no_descarta_los_en_ejecucion(monkeypatch):
         async def fast(job, p):
             return None
 
-        monkeypatch.setitem(console.HANDLERS, "t-slow", slow)
-        monkeypatch.setitem(console.HANDLERS, "t-fast", fast)
+        monkeypatch.setitem(jobs.HANDLERS, "t-slow", slow)
+        monkeypatch.setitem(jobs.HANDLERS, "t-fast", fast)
         slow_ids = [runner.start("t-slow") for _ in range(3)]
         for _ in range(4):
             runner.start("t-fast")
@@ -151,14 +152,14 @@ def test_no_se_puede_borrar_ni_renombrar_la_raiz_del_workspace(profile, tmp_path
     f = root / "sub" / "a.txt"
     f.write_text("x", encoding="utf-8")
     AtlasConfig().register_workspace("ws", path=str(root), slug="ws", counts={})
-    assert console._within_workspace(f, allow_root=False)
-    assert not console._within_workspace(root, allow_root=False)
-    assert console._within_workspace(root)            # lectura de la raiz sigue permitida
-    job = console.Job("delete-file", "t")
+    assert jobs._within_workspace(f, allow_root=False)
+    assert not jobs._within_workspace(root, allow_root=False)
+    assert jobs._within_workspace(root)            # lectura de la raiz sigue permitida
+    job = jobs.Job("delete-file", "t")
     with pytest.raises(SystemExit):
-        asyncio.run(console.h_delete_file(job, {"path": str(root)}))
+        asyncio.run(jobs.h_delete_file(job, {"path": str(root)}))
     with pytest.raises(SystemExit):
-        asyncio.run(console.h_rename_file(job, {"path": str(root), "new_name": "otro"}))
+        asyncio.run(jobs.h_rename_file(job, {"path": str(root), "new_name": "otro"}))
     assert root.exists()
 
 
@@ -167,7 +168,7 @@ def test_papelera_no_sobrescribe(profile, tmp_path):
         f = tmp_path / f"d{i}" / "mapa.txt"
         f.parent.mkdir()
         f.write_text(f"v{i}", encoding="utf-8")
-        console._move_to_trash(f)
+        jobs._move_to_trash(f)
     from atlasgeo_ai.paths import trash_dir
 
     trash = trash_dir()

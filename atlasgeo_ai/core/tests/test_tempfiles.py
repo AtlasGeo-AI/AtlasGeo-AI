@@ -76,12 +76,12 @@ def test_una_copia_reciente_con_fecha_vieja_no_se_borra(tmp_path, monkeypatch):
 
 def test_mover_a_la_papelera_cuenta_desde_hoy(tmp_path, monkeypatch):
     """`move` conserva la fecha original: sin `touch`, un archivo viejo se borraria al primer barrido."""
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
 
     trash = tmp_path / "trash"
     monkeypatch.setattr("atlasgeo_ai.paths.trash_dir", lambda: trash)
     viejo = tmp_path / "dato.las"
     viejo.write_bytes(b"x")
     _usar(viejo, time.time() - 100 * 3600)
-    console._move_to_trash(viejo)
+    jobs._move_to_trash(viejo)
     assert time.time() - (trash / "dato.las").stat().st_mtime < 60

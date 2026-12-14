@@ -90,25 +90,25 @@ def test_editor_y_abrir(perfil, monkeypatch):
 
 
 def test_webui_muestra_la_carpeta_y_los_botones(perfil):
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
     from atlasgeo_ai.views.webui.views import registry
 
-    html = registry.render("workflows", console.state())
+    html = registry.render("workflows", jobs.state())
     assert 'data-modal-tpl="tpl-wf-folder"' in html and "Aún no hay carpeta de workflows" in html
     assert html.count('data-kind="set-workflows-folder"') == 2 and 'name="nombre"' in html     # usar o crear
     assert "set-workflows-editor" not in html and 'id="wf-editor"' not in html       # sin elegir editor de texto
     (perfil / "base").mkdir()
     job = type("Job", (), {"emit": lambda self, *a: None})()
-    asyncio.run(console.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
+    asyncio.run(jobs.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
     assert workflows.folder() == (perfil / "base" / "Mis workflows").resolve()
     with pytest.raises(SystemExit, match="Ya existe"):
-        asyncio.run(console.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
+        asyncio.run(jobs.h_set_workflows_folder(job, {"path": str(perfil / "base"), "nombre": "Mis workflows"}))
     (workflows.folder() / "atlas" / "p.atlas.json").write_text(json.dumps(RECIPE), encoding="utf-8")
-    html = registry.render("workflows", console.state())
+    html = registry.render("workflows", jobs.state())
     assert "Pendiente" in html and 'data-job="open-workflow"' in html and 'data-job="open-workflow-folder"' in html
     assert 'data-kind="add-workflow"' in html and "Mis workflows" in html
     for kind in ("set-workflows-folder", "open-workflow", "open-workflow-folder"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 def test_abrir_receta_desde_un_archivo(tmp_path, monkeypatch):

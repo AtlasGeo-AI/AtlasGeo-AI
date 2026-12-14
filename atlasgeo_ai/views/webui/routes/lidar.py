@@ -10,7 +10,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
-from atlasgeo_ai.tools import console, lidar_stage
+from atlasgeo_ai.tools import lidar_stage
+from atlasgeo_ai.views.webui import jobs
 from atlasgeo_ai.views.webui.routes.common import _abs, _within, clamp_int, clean_path
 
 router = APIRouter()
@@ -136,7 +137,7 @@ async def api_lidar_commit(payload: dict[str, Any]) -> JSONResponse:
         dest = await asyncio.to_thread(lidar_stage.commit, str(path), str(payload.get("name") or ""))
     except (FileNotFoundError, OSError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    name = console._workspace_containing(Path(dest))
+    name = jobs._workspace_containing(Path(dest))
     if name:
         from atlasgeo_ai.tools import resources
 

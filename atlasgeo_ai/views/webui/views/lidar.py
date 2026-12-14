@@ -1,7 +1,7 @@
 """Vista LiDAR de la WebUI: visor 3D ligero de la nube (muestra submuestreada, coloreada por clase o altura) y
 barra de botones para clasificar (ML, ruido, vegetación; el suelo va por el flujo calibrado) y generar
 productos (MDT, DSM, CHM, vegetación; densidad e info en Avanzado). Cada botón lanza un Job determinista (sin
-LLM) via atlasgeo_ai/tools/console.py (h_lidar_*); la lógica vive en los subpaquetes de builtin_mcps/lidar/.
+LLM) via atlasgeo_ai/views/webui/jobs/handlers_lidar.py (h_lidar_*); la lógica vive en los subpaquetes de builtin_mcps/lidar/.
 La interacción está en static/js/lidar3d.js."""
 
 from __future__ import annotations

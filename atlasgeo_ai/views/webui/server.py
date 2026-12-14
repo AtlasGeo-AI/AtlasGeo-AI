@@ -1,13 +1,13 @@
 """Servidor FastAPI de la WebUI de AtlasGeo AI. Sirve los estaticos (index.html + css + js) y expone endpoints
 JSON: estado, vistas modulares (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
 busqueda de archivos, subida por drag&drop y apertura local. La logica de trabajo vive en
-atlasgeo_ai/tools/console.py. Sin LLM."""
+atlasgeo_ai/tools/jobs.py. Sin LLM."""
 
 from __future__ import annotations
 
-import logging
 import asyncio
 import json
+import logging
 import os
 import re
 import sys
@@ -32,8 +32,9 @@ from sse_starlette.sse import EventSourceResponse
 from atlasgeo_ai import __version__
 from atlasgeo_ai.core import tempfiles
 from atlasgeo_ai.paths import free_path
-from atlasgeo_ai.tools import console, projects
-from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, registry
+from atlasgeo_ai.tools import projects
+from atlasgeo_ai.tools.config_store import AtlasConfig
+from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, jobs, registry
 from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
 from atlasgeo_ai.views.webui.helpers import icons_svg
 
@@ -121,7 +122,7 @@ async def index(request: Request) -> Response:
 
 @app.get("/api/state")
 async def api_state() -> JSONResponse:
-    return JSONResponse(console.state())
+    return JSONResponse(jobs.state())
 
 
 @app.get("/api/views")
@@ -168,7 +169,7 @@ async def api_gateway_activity() -> JSONResponse:
 async def api_view(key: str) -> JSONResponse:
     if key not in registry.VIEWS:
         return JSONResponse({"error": f"vista no registrada: {key}"}, status_code=404)
-    return JSONResponse({"key": key, "html": registry.render(key, console.state())})
+    return JSONResponse({"key": key, "html": registry.render(key, jobs.state())})
 
 
 @app.post("/api/action")
@@ -181,10 +182,10 @@ async def api_action(payload: dict[str, Any]) -> JSONResponse:
         secret = take_secret(str(ref))
         if secret:
             params["password"] = secret
-    if not isinstance(kind, str) or kind not in console.HANDLERS:
+    if not isinstance(kind, str) or kind not in jobs.HANDLERS:
         return JSONResponse({"error": f"accion desconocida: {kind}"}, status_code=400)
     job_id = runner.start(kind, params)
-    return JSONResponse({"job_id": job_id, "title": console.TITLES.get(kind, kind)})
+    return JSONResponse({"job_id": job_id, "title": jobs.TITLES.get(kind, kind)})
 
 
 @app.get("/api/jobs")
@@ -214,7 +215,7 @@ async def api_job_stream(job_id: str):
 
 # ---------------------------------------------------------------------------
 # Log centralizado en vivo para el panel Consola. La consola muestra TODO lo
-# que ocurre en AtlasGeo: los jobs del console (system.log), el gateway y las
+# que ocurre en AtlasGeo: los jobs de la WebUI (system.log), el gateway y las
 # conexiones MCP (gateway.log) y los logs propios de cada MCP (qgis.log,
 # postgis.log, spatialite.log, ...). Cada línea se etiqueta con su nivel y su
 # origen (qué servidor la produjo).
@@ -222,12 +223,12 @@ async def api_job_stream(job_id: str):
 
 @app.get("/api/workspace/{name}/catalog")
 async def api_workspace_catalog(name: str) -> JSONResponse:
-    return JSONResponse(console.workspace_catalog(name))
+    return JSONResponse(jobs.workspace_catalog(name))
 
 
 @app.get("/api/biblioteca/{name}/catalog")
 async def api_biblioteca_catalog(name: str) -> JSONResponse:
-    return JSONResponse(console.biblioteca_catalog(name))
+    return JSONResponse(jobs.biblioteca_catalog(name))
 
 
 @app.get("/api/project/{name}/resume")
@@ -274,7 +275,7 @@ def _search_files(roots: list[tuple[str, Path]], ql: str) -> list[dict[str, Any]
 async def api_search(q: str = "", workspace: str = "") -> JSONResponse:
     from atlasgeo_ai.tools import resources
 
-    workspaces = resources.list_workspaces(console.AtlasConfig())
+    workspaces = resources.list_workspaces(AtlasConfig())
     roots: list[tuple[str, Path]] = []
     for name in sorted(workspaces):
         if workspace and name != workspace:
@@ -355,7 +356,7 @@ async def api_upload(
     """
     from atlasgeo_ai.tools import resources
 
-    workspaces = resources.list_workspaces(console.AtlasConfig())
+    workspaces = resources.list_workspaces(AtlasConfig())
     if workspace not in workspaces:
         return JSONResponse({"error": "indica un workspace registrado donde subir los archivos"}, status_code=400)
     target = _abs(workspaces[workspace]["path"]).resolve()

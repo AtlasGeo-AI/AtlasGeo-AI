@@ -15,8 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.executor.sandbox import parse_contract_header
 from atlasgeo_ai.gateway import workspace as ws
-from atlasgeo_ai.tools import config_store, console, resources
+from atlasgeo_ai.tools import config_store, resources
 from atlasgeo_ai.tools import script_registry as reg
+from atlasgeo_ai.views.webui import jobs
 
 
 @pytest.fixture()
@@ -99,12 +100,12 @@ def test_webui_job_crear_y_editar_con_zona(profile):
             self.lines.append((kind, msg))
 
     j = Job()
-    asyncio.run(console.h_add_workspace(j, {"name": "web", "path": str(profile / "web"), "create": True, "utm_zone": "18S"}))
+    asyncio.run(jobs.h_add_workspace(j, {"name": "web", "path": str(profile / "web"), "create": True, "utm_zone": "18S"}))
     assert any("18S" in m for _, m in j.lines)
-    asyncio.run(console.h_edit_workspace(Job(), {"name": "web", "new_name": "", "utm_zone": "17S"}))
+    asyncio.run(jobs.h_edit_workspace(Job(), {"name": "web", "new_name": "", "utm_zone": "17S"}))
     assert resources.list_workspaces(config_store.AtlasConfig())["web"]["epsg"] == 32717
     with pytest.raises(SystemExit):
-        asyncio.run(console.h_edit_workspace(Job(), {"name": "web", "utm_zone": "99S"}))
+        asyncio.run(jobs.h_edit_workspace(Job(), {"name": "web", "utm_zone": "99S"}))
 
 
 def test_el_llm_ve_la_zona_en_workspace_list(profile):
@@ -215,7 +216,7 @@ def test_webui_y_cli_exigen_la_zona(profile):
             pass
 
     with pytest.raises(SystemExit) as e:
-        asyncio.run(console.h_add_workspace(Job(), {"name": "w", "path": str(profile / "w"), "create": True}))
+        asyncio.run(jobs.h_add_workspace(Job(), {"name": "w", "path": str(profile / "w"), "create": True}))
     assert "obligatoria" in str(e.value)
     assert not (profile / "w").exists()
 

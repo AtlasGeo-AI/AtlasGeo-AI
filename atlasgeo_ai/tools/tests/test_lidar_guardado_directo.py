@@ -110,13 +110,13 @@ def test_sin_espacio_se_rechaza_antes_de_procesar(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="Sin espacio"):
         lidar_stage.ensure_space(tmp_path, 9.5 * 2**20)                                       # con el margen ya no
 
-    from atlasgeo_ai.tools import console
+    from atlasgeo_ai.views.webui import jobs
 
     src = tmp_path / "nube.las"
     src.write_bytes(b"x" * (20 * 2**20))                                                      # 20 MB > 10 MB libres
     with pytest.raises(SystemExit, match="Sin espacio"):
-        console._lidar_out({"output_path": str(tmp_path / "o.las")}, str(src), "_ml")
-    assert console._lidar_out({"output_path": str(tmp_path / "o.las")}, str(src), "_ml", need_bytes=0)
+        jobs._lidar_out({"output_path": str(tmp_path / "o.las")}, str(src), "_ml")
+    assert jobs._lidar_out({"output_path": str(tmp_path / "o.las")}, str(src), "_ml", need_bytes=0)
 
 
 def test_estimacion_por_zonas(tmp_path):

@@ -293,23 +293,22 @@ def test_job_watch_respeta_el_modo_vigilante(ws):
 
 
 def test_cli_y_webui_de_automatizacion(ws, capsys):
-    from atlasgeo_ai.tools import console
     from atlasgeo_ai.views.cli.main import _run_command
     from atlasgeo_ai.views.cli.parser import build_parser
-    from atlasgeo_ai.views.webui import registry
+    from atlasgeo_ai.views.webui import jobs, registry
 
     _run_command("workspace", build_parser().parse_args(["workspace", "config", "Obra", "--errores", "resolver",
                                                          "--vigilante", "on", "--geoide", "EGM2008",
                                                          "--calibracion-fija", "on"]))
     out = capsys.readouterr().out
     assert "errores=resolver" in out and "geoide=EGM2008" in out and automatizacion.get("Obra")["vigilante"] is True
-    html = registry.render("workspaces", console.state())
+    html = registry.render("workspaces", jobs.state())
     assert 'data-kind="set-automation"' in html and "resuelve solo" in html and "EGM2008" in html
     assert 'data-modal-select="Obra"' in html and '<template id="tpl-automation">' in html   # boton en la fila
     assert 'name="altura_fotos"' not in html and 'name="geoide"' in html and 'name="calibracion_fija"' in html
     assert '&quot;vigilante&quot;: true' in html and '&quot;geoide&quot;: &quot;EGM2008&quot;' in html
     for kind in ("set-automation", "validate-workflow", "decide-confirmation"):
-        assert kind in console.HANDLERS and kind in console.TITLES
+        assert kind in jobs.HANDLERS and kind in jobs.TITLES
 
 
 # ---- Politica "pedir confirmacion": propuesta, decision del usuario y bloqueo del reintento ---------------------
@@ -426,17 +425,17 @@ def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
 
 
 def test_cli_y_webui_de_confirmaciones(ws, tmp_path, capsys):
-    from atlasgeo_ai.tools import confirmaciones, console
+    from atlasgeo_ai.tools import confirmaciones
     from atlasgeo_ai.views.cli.main import _run_command
     from atlasgeo_ai.views.cli.parser import build_parser
-    from atlasgeo_ai.views.webui import registry
+    from atlasgeo_ai.views.webui import jobs, registry
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")
     workflows.add(str(xml), "Receta")
     _fallo("Receta")
     item = confirmaciones.proponer("Obra", "Receta", "Retomo en el DEM con calidad media")
-    html = registry.render("workspaces", console.state())
+    html = registry.render("workspaces", jobs.state())
     assert "Confirmaciones pendientes" in html and "Retomo en el DEM" in html
     assert 'data-job="decide-confirmation"' in html and 'data-decision="aprobar"' in html
     _run_command("confirmacion", build_parser().parse_args(["confirmacion", "list"]))

@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.gateway.pathguard import _abs, within_workspace  # noqa: F401  (criterio unico, reexportado)
-from atlasgeo_ai.tools import console
+from atlasgeo_ai.views.webui import jobs
 
-runner = console.JobRunner()
+runner = jobs.JobRunner()
 
 
 _within = within_workspace   # alias historico (server.py, routes/lidar.py)
