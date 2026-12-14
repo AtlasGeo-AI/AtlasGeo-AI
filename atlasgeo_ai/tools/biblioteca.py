@@ -16,11 +16,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.gateway.workspace import CATEGORY_ORDER, scan_folder_ex, slugify
+from atlasgeo_ai.core.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 from atlasgeo_ai.paths import biblioteca_dir, biblioteca_registry_path
 from atlasgeo_ai.tools import biblioteca_geo
-from atlasgeo_ai.core.config_store import atomic_write_text, file_lock, read_json_or_quarantine
 from atlasgeo_ai.tools.workflows import workflow_software
+from atlasgeo_ai.workspaces.workspace import CATEGORY_ORDER, scan_folder_ex, slugify
 
 GRUPOS_FOTOS = "grupos_fotos"   # una entrada por carpeta con fotos con GPS (p. ej. un vuelo de dron)
 # Lo que NO va en la Biblioteca (tiene su propia seccion): bases de datos y vectores -> "Bases de datos";
@@ -112,7 +112,7 @@ def set_scripts_folder(nombre: str | None) -> dict[str, Any]:
 def parse_crs(value: str) -> dict[str, Any]:
     """Sistema de la carpeta: EPSG:4326 (geograficas) o una zona UTM WGS84 ('18S', '32718', 'EPSG:32718').
     ValueError si no se entiende o esta vacio."""
-    from atlasgeo_ai.gateway.workspace import parse_utm
+    from atlasgeo_ai.workspaces.workspace import parse_utm
 
     raw = str(value or "").strip()
     if not raw:
@@ -168,7 +168,7 @@ def _write_catalog(nombre: str, entry: dict[str, Any], catalog: dict[str, list[d
 
 def _check_scope(root: Path) -> str | None:
     """La Biblioteca no se mezcla con los workspaces (alcances distintos) ni consigo misma."""
-    from atlasgeo_ai.gateway.pathguard import workspace_containing, workspace_roots
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing, workspace_roots
 
     ws = workspace_containing(root)
     if ws:
@@ -315,7 +315,7 @@ def find(texto: str = "", tipo: str | None = None, bbox: list[float] | None = No
 
 def resolve(nombre: str, workspace: str | None = None) -> dict[str, Any]:
     """Archivo por nombre (o parte de el): primero el workspace en foco, despues la Biblioteca."""
-    from atlasgeo_ai.gateway import workspace as ws_mod
+    from atlasgeo_ai.workspaces import workspace as ws_mod
 
     key = (nombre or "").strip().lower()
     if not key:

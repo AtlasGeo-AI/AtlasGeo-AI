@@ -331,7 +331,7 @@ def _gpkg_origen(tmp_path):
 def test_exporta_a_geopackage_plan_real_y_modos(tmp_path, monkeypatch):
     import pyogrio
 
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: True)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: True)
     monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
     src, out = _gpkg_origen(tmp_path), tmp_path / "salida" / "nuevo.gpkg"
 
@@ -362,7 +362,7 @@ def test_exporta_a_geopackage_plan_real_y_modos(tmp_path, monkeypatch):
 def test_exporta_solo_una_parte_con_where_y_columns(tmp_path, monkeypatch):
     import pyogrio
 
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: True)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: True)
     monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
     src, out = _gpkg_origen(tmp_path), tmp_path / "parte.gpkg"
     rep = run(migrate.migrate(str(src), str(out), tables=["distritos"], where={"distritos": "pob > 6"},
@@ -373,7 +373,7 @@ def test_exporta_solo_una_parte_con_where_y_columns(tmp_path, monkeypatch):
 
 
 def test_exportar_fuera_de_un_workspace_se_rechaza(tmp_path, monkeypatch):
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: False)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: False)
     with pytest.raises(migrate.MigrationError, match="workspace"):
         run(migrate.migrate(str(_gpkg_origen(tmp_path)), str(tmp_path / "x.gpkg"), dry_run=False))
     assert not (tmp_path / "x.gpkg").exists()
@@ -456,7 +456,7 @@ def test_segunda_columna_geometrica_se_copia_como_wkt_y_no_como_hexadecimal():
 
 def test_geopackage_destino_en_cualquier_carpeta_si_esta_registrado_o_lo_pide_el_usuario(tmp_path, monkeypatch):
     """Una base de datos no tiene que vivir en un workspace: registrada, o pedida por el usuario (WebUI/CLI), vale."""
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.within_workspace", lambda p, allow_root=True: False)
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.within_workspace", lambda p, allow_root=True: False)
     monkeypatch.setattr(migrate.spatial, "resolve_db_path", lambda name: str(name))
     monkeypatch.setattr(migrate.spatial, "registered_dbs", lambda: {})
     src = _gpkg_origen(tmp_path)
@@ -505,7 +505,8 @@ def test_la_herramienta_del_llm_no_activa_allow_any_path(monkeypatch):
 def test_llm_no_escribe_en_gpkg_global_existente_sin_confirmar(tmp_path, monkeypatch):
     import sqlite3
 
-    from atlasgeo_ai.gateway import migrate, pathguard
+    from atlasgeo_ai.gateway import migrate
+    from atlasgeo_ai.workspaces import pathguard
 
     destino = tmp_path / "global.gpkg"
     sqlite3.connect(destino).close()

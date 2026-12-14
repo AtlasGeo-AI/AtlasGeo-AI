@@ -257,7 +257,7 @@ def fetch(colab: Any, root: Path, *, remote: str = "", variable: str = "") -> di
 # ------------------------------------------------------------------ enviar una capa a la maquina
 
 def _workspace(name: str) -> dict[str, Any]:
-    from atlasgeo_ai.gateway.workspace import workspace_info
+    from atlasgeo_ai.workspaces.workspace import workspace_info
 
     if not str(name or "").strip():
         return {"name": None, "epsg": None}
@@ -269,8 +269,8 @@ def _workspace(name: str) -> dict[str, Any]:
 
 def _allowed_roots() -> list[Path]:
     """Carpetas de donde se pueden enviar archivos: los workspaces y la biblioteca global."""
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
     from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     return [Path(p).resolve() for p in workspace_roots().values()] + [
         Path(c["path"]).resolve() for c in biblioteca.carpetas().values()]
@@ -279,8 +279,8 @@ def _allowed_roots() -> list[Path]:
 def layer_sources() -> dict[str, list[str]]:
     """Lo que se puede enviar a la maquina: bases registradas (locales y remotas), workspaces y biblioteca global."""
     from atlasgeo_ai.gateway import postgis, spatial
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
     from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     return {"spatial_db": sorted(spatial.registered_dbs()), "postgis": sorted(postgis.registered_conns()),
             "workspace": sorted(workspace_roots()), "biblioteca": sorted(biblioteca.carpetas())}
@@ -289,8 +289,8 @@ def layer_sources() -> dict[str, list[str]]:
 def layer_files(scope: str, name: str) -> list[dict[str, str]]:
     """Capas (vectoriales y raster) y tablas (CSV, Excel, Parquet) de un workspace o de una carpeta de la biblioteca
     global (ruta absoluta)."""
-    from atlasgeo_ai.gateway import workspace
     from atlasgeo_ai.tools import biblioteca
+    from atlasgeo_ai.workspaces import workspace
 
     if scope not in FILE_SCOPES:
         raise ColabError(f"Elige {' o '.join(FILE_SCOPES)}.")

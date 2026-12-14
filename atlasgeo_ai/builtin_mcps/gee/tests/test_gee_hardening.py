@@ -48,7 +48,7 @@ def test_seccion_gee_corrupta_no_tumba_el_estado(contenido):
 
 
 def _ws(tmp_path, name="demo"):
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
 
     carpeta = tmp_path / name
     carpeta.mkdir()

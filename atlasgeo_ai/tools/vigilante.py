@@ -40,8 +40,8 @@ def resolve_job(job: str) -> tuple[str, Path] | None:
 
 
 def events_path(job_dir: Path) -> Path:
-    from atlasgeo_ai.gateway.pathguard import workspace_containing, workspace_roots
     from atlasgeo_ai.paths import metashape_runtime_dir
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing, workspace_roots
 
     ws = workspace_containing(job_dir)
     root = workspace_roots().get(ws) if ws else None
@@ -167,7 +167,7 @@ def watch(job: str, interval: float = DEFAULT_INTERVAL_S, stall_min: float = DEF
 
 def pending(workspace: str, mark_seen: bool = True) -> list[dict[str, Any]]:
     """Eventos que requieren al LLM y aun no se atendieron (cola para sesiones cerradas u otros clientes)."""
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     root = workspace_roots().get(workspace)
     if root is None:

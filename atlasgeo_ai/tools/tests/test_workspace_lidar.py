@@ -13,11 +13,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import workspace as ws_mod
-from atlasgeo_ai.tools import ingest, resources
 from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import ingest, resources
 from atlasgeo_ai.tools.lidar_files import list_lidar_files
 from atlasgeo_ai.views.webui import jobs
+from atlasgeo_ai.workspaces import workspace as ws_mod
 
 
 @pytest.fixture()
@@ -77,7 +77,7 @@ def test_list_lidar_files_del_catalogo(profile):
 def test_list_lidar_files_tolera_catalogos_antiguos(profile, monkeypatch):
     """Catálogos previos a la categoría nubes_puntos guardaban los LAS en 'otros'."""
     monkeypatch.setattr(
-        "atlasgeo_ai.gateway.workspace.get_catalog",
+        "atlasgeo_ai.workspaces.workspace.get_catalog",
         lambda name: {"path": str(profile), "catalog": {"otros": [
             {"path": "viejo.las", "size": 9}, {"path": "notas.bin", "size": 1}]}},
     )

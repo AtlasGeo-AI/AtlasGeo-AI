@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from atlasgeo_ai.core import config_store
 from atlasgeo_ai.gateway import workflow_catalog
 from atlasgeo_ai.tools import recipe_runner, workflow_folder, workflows
-from atlasgeo_ai.core import config_store
 
 
 @pytest.fixture()
@@ -88,8 +88,8 @@ def test_describe_consulta_al_programa_conectado():
 
 
 def test_ejecutar_desde_la_webui_en_un_workspace(perfil, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard, workspace
     from atlasgeo_ai.tools import confirmaciones
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     ws = perfil / "ws"
     ws.mkdir()
@@ -151,8 +151,9 @@ def test_api_avance_cancelar_y_ultima_corrida(perfil, monkeypatch):
 
 def test_el_usuario_relanza_aunque_la_ultima_corrida_fallara(perfil, monkeypatch):
     """La compuerta 'confirmar tras un fallo' frena al LLM, no al usuario que pulsa Ejecutar en la WebUI."""
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
     from atlasgeo_ai.tools import confirmaciones
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     ws = perfil / "ws"
     ws.mkdir()

@@ -308,7 +308,7 @@ def test_run_code_js_exporta_el_grafo_serializado(tool, monkeypatch):
 
 
 def _ws(tmp_path):
-    from atlasgeo_ai.gateway import workspace as gw
+    from atlasgeo_ai.workspaces import workspace as gw
 
     gw.add_workspace("tws", str(tmp_path))
     return tmp_path

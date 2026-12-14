@@ -89,7 +89,7 @@ def _target(db: str, workspace: dict[str, Any]) -> Path:
     """Base de destino por nombre registrado o ruta (relativa: al workspace de la ejecucion). Debe estar dentro de un
     workspace registrado: las bases globales no se tocan."""
     from atlasgeo_ai.gateway import spatial
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     entry = spatial.registered_dbs().get(db)
     path = Path(entry["path"]) if entry else Path(db).expanduser()

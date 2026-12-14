@@ -19,8 +19,8 @@ from typing import Any, Callable
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, outputs, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
-from atlasgeo_ai.gateway.pathguard import within_workspace, workspace_roots
 from atlasgeo_ai.paths import biblioteca_dir
+from atlasgeo_ai.workspaces.pathguard import within_workspace, workspace_roots
 
 log = logging.getLogger(__name__)
 

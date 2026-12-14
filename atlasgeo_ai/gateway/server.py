@@ -15,8 +15,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, Tool
 
 from atlasgeo_ai import __version__
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.gateway import lazy_catalog
-from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway.router import Router
 
 _LOG = logging.getLogger(__name__)

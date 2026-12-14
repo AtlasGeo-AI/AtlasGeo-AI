@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.tools import recipe_runner, recipes, workflows
 from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import recipe_runner, recipes, workflows
 
 RECIPE = {
     "atlasgeo_workflow": 1,
@@ -154,8 +154,9 @@ class Router:
 
 @pytest.fixture()
 def gateway(perfil, monkeypatch):
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
     from atlasgeo_ai.tools import confirmaciones
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     ws = perfil / "ws"
     ws.mkdir()

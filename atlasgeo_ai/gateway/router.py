@@ -15,8 +15,8 @@ from uuid import uuid4
 from mcp.shared.exceptions import McpError
 from mcp.types import Tool
 
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.core.metrics import MetricsCollector
-from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import settings, tool_results, workspace_gate, write_guard
 from atlasgeo_ai.gateway.check_first import CheckFirst
 from atlasgeo_ai.gateway.client import BackendClient, BackendDownError
@@ -168,7 +168,7 @@ def _with_session_workspace(server: str, tool: str, arguments: dict[str, Any] | 
         return arguments
     args = dict(arguments or {})
     if not str(args.get("workspace") or "").strip():
-        from atlasgeo_ai.gateway.workspace import focus_workspace
+        from atlasgeo_ai.workspaces.workspace import focus_workspace
 
         ws = focus_workspace()
         if ws:

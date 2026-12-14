@@ -3,7 +3,8 @@ salida), para que cada workspace maneje lo suyo y no se mezclen."""
 
 from __future__ import annotations
 
-from atlasgeo_ai.gateway import router, workspace
+from atlasgeo_ai.gateway import router
+from atlasgeo_ai.workspaces import workspace
 
 
 def test_inyecta_el_workspace_de_la_sesion(monkeypatch):

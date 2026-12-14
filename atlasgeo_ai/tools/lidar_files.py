@@ -11,8 +11,8 @@ LIDAR_EXTS = (".las", ".laz")
 
 
 def list_lidar_files(workspace: str | None = None) -> list[dict[str, Any]]:
-    from atlasgeo_ai.gateway.workspace import get_catalog
     from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.workspaces.workspace import get_catalog
 
     names = [workspace] if workspace else sorted(AtlasConfig().list_workspaces())
     out: list[dict[str, Any]] = []
@@ -44,8 +44,8 @@ def scan_lidar_files(workspace: str | None = None, max_dirs: int = 4000) -> list
     las nubes que crea un job de la WebUI, el gateway o el propio usuario. Salta carpetas excluidas."""
     import os
 
-    from atlasgeo_ai.gateway.workspace import EXCLUDED_DIRS
     from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.workspaces.workspace import EXCLUDED_DIRS
 
     entries = AtlasConfig().list_workspaces()
     names = [workspace] if workspace else sorted(entries)

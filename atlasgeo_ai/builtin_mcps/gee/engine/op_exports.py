@@ -26,7 +26,7 @@ def _download_export_impl(
     if out_dir is None:
         return {"error": "No hay workspace donde guardar: elige uno (workspace_select) o indica `workspace`."}
     if output_dir:
-        from atlasgeo_ai.gateway.pathguard import within_workspace
+        from atlasgeo_ai.workspaces.pathguard import within_workspace
 
         if not within_workspace(out_dir):
             return {"error": "output_dir debe estar dentro de un workspace registrado."}

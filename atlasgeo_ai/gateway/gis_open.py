@@ -33,7 +33,7 @@ LOADERS: dict[str, _Loader] = {
 
 async def open_layer(router: Any, program: str, path: str) -> dict[str, Any]:
     from atlasgeo_ai.gateway import tool_results
-    from atlasgeo_ai.gateway.pathguard import workspace_containing
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
     loader = LOADERS.get(str(program or ""))
     if loader is None:

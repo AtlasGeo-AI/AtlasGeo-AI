@@ -69,7 +69,8 @@ def test_vista_previa_para_el_mapa_solo_lo_visible_y_con_limite(base, tmp_path):
 
 def test_tool_del_gateway_y_cli(base, monkeypatch, capsys):
     from atlasgeo_ai.commands import db_cmd
-    from atlasgeo_ai.gateway import local_tools, pathguard, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import pathguard, workspace
 
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws1")
     monkeypatch.setattr(pathguard, "workspace_roots", lambda: {"ws1": Path(base["path"])})

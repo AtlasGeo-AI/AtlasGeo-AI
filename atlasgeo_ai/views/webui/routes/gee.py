@@ -103,7 +103,7 @@ async def api_gee_logout() -> JSONResponse:
 @router.get("/api/gee/workspace-vectors")
 async def api_gee_workspace_vectors() -> JSONResponse:
     """Archivos de poligonos de los workspaces ACTIVOS (del catalogo de cada workspace)."""
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
 
     items: list[dict[str, Any]] = []
     for name, root in workspace_roots().items():
@@ -130,8 +130,8 @@ SHP_SIDECARS = (".dbf", ".shx", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".qpj", 
 async def api_gee_workspace_vector_delete(workspace: str, path: str) -> JSONResponse:
     """Borra del disco un asset local (vector) de un workspace ACTIVO, con los archivos que lo acompanan
     (.dbf/.shx/.prj... de un shapefile). Irreversible: la WebUI pide confirmacion antes."""
-    from atlasgeo_ai.gateway import workspace as ws
     from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.workspaces import workspace as ws
 
     root = workspace_roots().get(workspace)
     if root is None:
@@ -198,8 +198,8 @@ async def api_gee_context(workspace: str = "") -> JSONResponse:
 async def api_gee_aoi(payload: dict[str, Any]) -> JSONResponse:
     """Area dibujada en el mapa (GeoJSON geometry). Se guarda DENTRO del workspace elegido
     (`<workspace>/aoi/<nombre>.geojson`; solo workspaces activos) y queda como area activa para el LLM."""
-    from atlasgeo_ai.gateway import workspace as ws
     from atlasgeo_ai.tools import gee_recipes
+    from atlasgeo_ai.workspaces import workspace as ws
 
     geom = payload.get("geometry")
     if not isinstance(geom, dict):
@@ -286,7 +286,7 @@ async def api_gee_asset_upload(request: Request) -> JSONResponse:
                                     status_code=400)
             return _reply(await asyncio.to_thread(_go, tmp, main))
     if ws_path:
-        from atlasgeo_ai.gateway.pathguard import within_workspace
+        from atlasgeo_ai.workspaces.pathguard import within_workspace
 
         main = Path(ws_path)
         if not main.is_file() or not within_workspace(main):

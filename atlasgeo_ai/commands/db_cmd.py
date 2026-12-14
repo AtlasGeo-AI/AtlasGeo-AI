@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from atlasgeo_ai.gateway import spatial
 from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.core.ux import data_table as _table
+from atlasgeo_ai.gateway import spatial
 from atlasgeo_ai.tools.resources import (
     add_postgis_conn,
     add_spatial_db,
@@ -16,7 +17,6 @@ from atlasgeo_ai.tools.resources import (
     remove_postgis_conn,
     remove_spatial_db,
 )
-from atlasgeo_ai.core.ux import data_table as _table
 
 # ---------------------------------------------------------------------------
 # SpatiaLite
@@ -154,8 +154,8 @@ def postgis_extensions(args) -> None:
     import asyncio
     import sys
 
-    from atlasgeo_ai.gateway import migrate, pg_extensions
     from atlasgeo_ai.core import ux
+    from atlasgeo_ai.gateway import migrate, pg_extensions
 
     try:
         st = asyncio.run(pg_extensions.extension_status(args.alias))
@@ -217,7 +217,7 @@ def spatialite_tables(args) -> None:
 
 def _workspace_info(name: str) -> dict:
     """{name, path, epsg} de un workspace registrado (o termina con el error)."""
-    from atlasgeo_ai.gateway import workspace
+    from atlasgeo_ai.workspaces import workspace
 
     info = workspace.workspace_info(name)
     if info is None:

@@ -24,9 +24,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from atlasgeo_ai.core.config_store import file_lock, read_json_dict, read_json_or_quarantine, write_json
 from atlasgeo_ai.paths import workflow_jobs_index_path, workspace_meta_dir
 from atlasgeo_ai.tools import recipe_data, recipes, script_step, timer_step
-from atlasgeo_ai.core.config_store import file_lock, read_json_dict, read_json_or_quarantine, write_json
 
 log = logging.getLogger(__name__)
 
@@ -622,8 +622,8 @@ async def _run_control(job: _Job, recipe: dict[str, Any], step: dict[str, Any], 
             raise _StepFailed(n, sid, str(exc)) from exc
         job.keep_result(sid, result)
     elif kind == "workspace":
-        from atlasgeo_ai.gateway import workspace as workspace_api
-        from atlasgeo_ai.gateway.pathguard import workspace_roots
+        from atlasgeo_ai.workspaces import workspace as workspace_api
+        from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
         try:
             resolved_artifact = recipes.resolve(step["artifact"], context)
@@ -713,7 +713,7 @@ async def _run_tool(job: _Job, recipe: dict[str, Any], step: dict[str, Any], n: 
     result: dict[str, Any] = {}
     repeat_count = int(step.get("repeat", 1))
     for repeat_index in range(repeat_count):
-        from atlasgeo_ai.gateway import session
+        from atlasgeo_ai.core import session
         current = session.current()
         info = session.SessionInfo(id=current.id, workspace=workspace["name"], client=current.client) if current else None
         if info:

@@ -223,7 +223,7 @@ def test_workspace_tools_use_active(monkeypatch, tmp_path):
 
     from atlasgeo_ai.core import config_store
     from atlasgeo_ai.gateway import local_tools
-    from atlasgeo_ai.gateway import workspace as gw_ws
+    from atlasgeo_ai.workspaces import workspace as gw_ws
 
     ws_reg = tmp_path / "perfil" / "workspace" / "workspaces.json"
     ws_reg.parent.mkdir(parents=True, exist_ok=True)
@@ -464,7 +464,7 @@ def test_rename_delete_file_handlers(monkeypatch, tmp_path):
     import asyncio
 
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
-    from atlasgeo_ai.gateway import workspace as gw_ws
+    from atlasgeo_ai.workspaces import workspace as gw_ws
 
     proj = tmp_path / "ws_archivos"
     proj.mkdir()

@@ -9,8 +9,10 @@ import logging
 import pytest
 from mcp.types import Tool
 
-from atlasgeo_ai.gateway import session, workspace, workspace_gate
+from atlasgeo_ai.core import session
+from atlasgeo_ai.gateway import workspace_gate
 from atlasgeo_ai.gateway.router import Router
+from atlasgeo_ai.workspaces import workspace
 
 
 @pytest.fixture(autouse=True)

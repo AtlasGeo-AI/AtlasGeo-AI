@@ -13,8 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import human_size, workspace_meta_dir
 from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.paths import human_size, workspace_meta_dir
 
 log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ def render_atlasgeo_md(name: str, path: str, catalog: dict[str, list[dict[str, A
         f"- **AtlasGeo:** `{atlasgeo_directory(path)}`",
     ]
     try:
-        from atlasgeo_ai.gateway.workspace import read_workspace_meta
+        from atlasgeo_ai.workspaces.workspace import read_workspace_meta
 
         wm = read_workspace_meta(path)
         if wm.get("utm_zone"):

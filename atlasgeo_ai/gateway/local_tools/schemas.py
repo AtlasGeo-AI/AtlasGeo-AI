@@ -3,8 +3,8 @@ workspace_*, ...): los contratos (datos), separados de los handlers (logica)."""
 
 from __future__ import annotations
 
-from atlasgeo_ai.gateway import workspace
 from atlasgeo_ai.tools import recipes
+from atlasgeo_ai.workspaces import workspace
 
 ALLOWED_SERVERS = ("qgis", "arcgispro", "metashape", "rustgis", "spatialite", "postgis", "executor")
 

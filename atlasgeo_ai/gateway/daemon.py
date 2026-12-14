@@ -5,7 +5,7 @@ JSON-RPC compartido y atlasgeo_ai/main.py para el árbol de decisión (sondeo ->
 Seguridad: cada instalación tiene un TOKEN (secrets.token_urlsafe) que el daemon genera al arrancar y guarda
 en daemon.json con permisos restringidos. La PRIMERA línea de toda conexión debe ser un handshake JSON con ese
 token (hello/status/stop); sin token válido el daemon cierra. El relay manda además su ATLASGEO_WORKSPACE para
-tener foco POR SESIÓN (gateway/session.py)."""
+tener foco POR SESIÓN (core/session.py)."""
 
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ from typing import Any
 import anyio
 from mcp.server.stdio import stdio_server
 
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.core import tempfiles
-from atlasgeo_ai.gateway import session as _session
 from atlasgeo_ai.gateway import transport as _transport
 from atlasgeo_ai.gateway.daemon_client import (  # noqa: F401 - API publica de daemon (re-export)
     DEFAULT_PORT,

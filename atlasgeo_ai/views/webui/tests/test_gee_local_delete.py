@@ -9,7 +9,7 @@ from atlasgeo_ai.views.webui.routes import gee as r
 
 def _setup(tmp_path, monkeypatch):
     monkeypatch.setattr(r, "workspace_roots", lambda **k: {"ws": tmp_path.resolve()})
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
     monkeypatch.setattr(ws, "refresh_workspace", lambda name: {})
     from atlasgeo_ai.tools import gee_recipes
     monkeypatch.setattr(gee_recipes, "load_context", lambda w="": {"aoi": None})

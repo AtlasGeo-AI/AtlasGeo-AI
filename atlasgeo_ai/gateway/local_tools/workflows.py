@@ -6,10 +6,11 @@ import asyncio
 import time
 from typing import Any
 
-from atlasgeo_ai.gateway import tool_results, workspace
+from atlasgeo_ai.gateway import tool_results
 from atlasgeo_ai.gateway.local_tools.common import _error, _json
 from atlasgeo_ai.gateway.local_tools.workspaces import _focus_settings
 from atlasgeo_ai.tools import workflow_args
+from atlasgeo_ai.workspaces import workspace
 
 
 async def _handle_workflow_list(args: dict[str, Any]) -> dict[str, Any]:
@@ -189,7 +190,7 @@ def _adapter_call(data: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
 
 def _workspace_of(project: str | None) -> str | None:
     if project:
-        from atlasgeo_ai.gateway.pathguard import workspace_containing
+        from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
         name = workspace_containing(project)
         if name:
@@ -255,8 +256,8 @@ def _recipe_call(router: Any) -> Any:
 
 async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
     """Receta de AtlasGeo: valida (formato, entradas y tools del gateway) y la lanza como job en segundo plano."""
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
     from atlasgeo_ai.tools import confirmaciones, recipe_runner, recipes, workflows
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     nombre = data["nombre"]
     if recipe_runner.RUNNING.get():

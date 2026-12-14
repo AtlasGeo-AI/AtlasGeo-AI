@@ -8,8 +8,9 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.knowledge_service import KnowledgeService
-from atlasgeo_ai.gateway import lazy_catalog, workspace
+from atlasgeo_ai.gateway import lazy_catalog
 from atlasgeo_ai.gateway.local_tools.common import _error, _json
+from atlasgeo_ai.workspaces import workspace
 
 BRAIN_REUSE_NOTE = ("Ya existe en el cerebro: ejecutalo de frente con `ejecutar`, pasando solo sus `entradas` (rutas, "
                     "fechas, area, umbrales...). No busques en el catalogo ni escribas otro.")

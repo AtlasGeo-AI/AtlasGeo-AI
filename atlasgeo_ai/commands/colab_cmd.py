@@ -13,7 +13,7 @@ from typing import Any, Callable
 from atlasgeo_ai.builtin_mcps.colab.engine import auth, drive, geo, notebook, report, runtimes, scripts, session, settings
 from atlasgeo_ai.builtin_mcps.colab.engine.errors import ColabError
 from atlasgeo_ai.gateway import gis_open
-from atlasgeo_ai.gateway.pathguard import workspace_roots
+from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
 NOTEBOOK_CELL_SEPARATOR = "\n\n"
 

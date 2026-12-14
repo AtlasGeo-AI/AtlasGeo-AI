@@ -8,10 +8,9 @@ import io
 import zipfile
 
 
-
 def test_workspace_en_carpeta_existente_no_queda_creado(tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import workspace
     from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.workspaces import workspace
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
     datos = tmp_path / "mis_datos"
@@ -77,8 +76,8 @@ def test_odm_rechaza_zip_bomb(tmp_path, monkeypatch):
 
 
 def test_migracion_notas_conectadas_se_limpia_y_avisa(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import knowledge
     from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.tools import knowledge
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "perfil" / "atlasgeo_config.json")
     cfg = config_store.AtlasConfig()

@@ -9,7 +9,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_bbox
-from atlasgeo_ai.builtin_mcps.gee.engine.settings import MAX_ASSET_REGION_FEATURES, _EE_ASSET_RE
+from atlasgeo_ai.builtin_mcps.gee.engine.settings import _EE_ASSET_RE, MAX_ASSET_REGION_FEATURES
 from atlasgeo_ai.tools import gee_auth, gee_recipes
 
 log = logging.getLogger(__name__)
@@ -79,8 +79,8 @@ def _workspace_target(region: str, workspace: str = "") -> tuple[str, Path] | No
     """(nombre, raiz) del workspace donde guardar el resultado: el de la sesion (`workspace`, que el gateway
     pasa solo) o, si no, el que contiene el AOI (`region`). Nunca el de otra sesion/WebUI. None si no hay."""
     try:
-        from atlasgeo_ai.gateway.pathguard import workspace_containing
         from atlasgeo_ai.core.config_store import AtlasConfig
+        from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
         name = (workspace or "").strip()
         if not name and region and not str(region).lstrip().startswith("{"):

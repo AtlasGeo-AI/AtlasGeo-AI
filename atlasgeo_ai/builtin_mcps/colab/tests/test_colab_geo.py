@@ -210,9 +210,9 @@ class FakeColab:
 def workspace(tmp_path, monkeypatch):
     root = tmp_path / "ws"
     root.mkdir()
-    monkeypatch.setattr("atlasgeo_ai.gateway.workspace.workspace_info",
+    monkeypatch.setattr("atlasgeo_ai.workspaces.workspace.workspace_info",
                         lambda name: {"name": name, "path": str(root), "epsg": 32718} if name == "ws" else None)
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard.workspace_roots", lambda: {"ws": root})
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard.workspace_roots", lambda: {"ws": root})
     monkeypatch.setattr("atlasgeo_ai.tools.biblioteca.carpetas", lambda: {})
     return root
 
@@ -427,7 +427,7 @@ def test_abrir_en_qgis_solo_archivos_de_un_workspace(tmp_path, monkeypatch):
     capa.write_text("x")
     fuera = tmp_path / "fuera.gpkg"
     fuera.write_text("x")
-    monkeypatch.setattr("atlasgeo_ai.gateway.pathguard._roots", lambda: {"ws": root.resolve()})
+    monkeypatch.setattr("atlasgeo_ai.workspaces.pathguard._roots", lambda: {"ws": root.resolve()})
     ok = FakeClient({"content": [{"type": "text", "text": json.dumps({"status": "ok"})}]})
     res = asyncio.run(gis_open.open_layer(FakeRouter(ok), "qgis", str(capa)))
     assert res["program"] == "QGIS" and ok.calls == [("load_layer_from_path", {"path": str(capa.resolve()), "name": "pozos"})]

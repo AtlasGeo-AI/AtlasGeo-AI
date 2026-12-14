@@ -83,7 +83,7 @@ def validate_db_file(path: str | Path) -> str:
 
 def _active_workspace_roots() -> list[Path]:
     """Carpetas de los workspaces ACTIVOS (a las que se confina el acceso por ruta directa)."""
-    from atlasgeo_ai.gateway import workspace
+    from atlasgeo_ai.workspaces import workspace
 
     roots: list[Path] = []
     for name in workspace.active_workspaces():
@@ -96,7 +96,7 @@ def _active_workspace_roots() -> list[Path]:
 
 def workspace_dbs() -> dict[str, str]:
     """BDs espaciales del catalogo de los workspaces activos, por nombre ``<workspace>:<archivo sin ext>``."""
-    from atlasgeo_ai.gateway import workspace
+    from atlasgeo_ai.workspaces import workspace
 
     out: dict[str, str] = {}
     for ws_name in workspace.active_workspaces():

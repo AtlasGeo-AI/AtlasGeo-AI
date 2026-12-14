@@ -14,8 +14,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import check_first, daemon, session, workspace
+from atlasgeo_ai.core import session
+from atlasgeo_ai.gateway import check_first, daemon
 from atlasgeo_ai.gateway.transport import handshake, stream_pair_from_asyncio
+from atlasgeo_ai.workspaces import workspace
 
 
 class _FakeRouter:

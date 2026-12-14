@@ -10,8 +10,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import workspace_meta_dir
 from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.paths import workspace_meta_dir
 
 ERRORES = ("resolver", "confirmar")
 DEFAULTS: dict[str, Any] = {"errores": "confirmar", "vigilante": False}
@@ -26,7 +26,7 @@ FOTO_DEFAULTS: dict[str, Any] = {"geoide": "", "calibracion_fija": False}
 
 
 def _root(workspace: str) -> Path:
-    from atlasgeo_ai.gateway import workspace as ws_mod
+    from atlasgeo_ai.workspaces import workspace as ws_mod
 
     entry = ws_mod.list_workspaces().get(workspace)
     if not entry:
@@ -101,7 +101,7 @@ def set_(workspace: str, errores: str | None = None, vigilante: bool | None = No
 
 def for_path(path: str | Path) -> dict[str, Any] | None:
     """Configuracion del workspace que contiene `path` (p. ej. la carpeta de un job), o None si no esta en uno."""
-    from atlasgeo_ai.gateway.pathguard import workspace_containing
+    from atlasgeo_ai.workspaces.pathguard import workspace_containing
 
     name = workspace_containing(path)
     return get(name) if name else None

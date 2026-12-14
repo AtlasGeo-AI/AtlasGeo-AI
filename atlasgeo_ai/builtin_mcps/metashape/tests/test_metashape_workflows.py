@@ -15,8 +15,8 @@ import pytest
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import batch, calibration, crs, dispatch
 from atlasgeo_ai.builtin_mcps.metashape.ops import processing, project, workflow
 from atlasgeo_ai.builtin_mcps.metashape.tests.conftest import wait_job
-from atlasgeo_ai.tools import automatizacion, resources, vigilante, workflows
 from atlasgeo_ai.core import config_store
+from atlasgeo_ai.tools import automatizacion, resources, vigilante, workflows
 
 RECETA = """<?xml version="1.0" encoding="UTF-8"?>
 <batchjobs version="2.2.1" save_project="true">
@@ -364,7 +364,8 @@ def test_rechazar_y_proponer_de_nuevo_reemplaza(ws, tmp_path):
 
 
 def test_tool_job_confirmation_y_workflow_run_bloqueado(ws, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import local_tools, workspace
+    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.workspaces import workspace
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")
@@ -401,7 +402,8 @@ def test_workflow_run_con_calltoolresult_real(ws, tmp_path, monkeypatch):
     """El router real devuelve CallToolResult (pydantic), no dict: no debe romper y debe leer job_id y errores."""
     from mcp.types import CallToolResult, TextContent
 
-    from atlasgeo_ai.gateway import local_tools, tool_results, workspace
+    from atlasgeo_ai.gateway import local_tools, tool_results
+    from atlasgeo_ai.workspaces import workspace
 
     xml = tmp_path / "r.xml"
     xml.write_text(RECETA, encoding="utf-8")

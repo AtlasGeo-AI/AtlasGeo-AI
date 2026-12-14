@@ -13,8 +13,8 @@ from atlasgeo_ai.core.config_store import (
     PG_DEFAULT_HOST,
     PG_DEFAULT_PORT,
     PG_DEFAULT_USER,
-    AtlasConfig,
     REPO_ROOT,
+    AtlasConfig,
     sanitize_name,
 )
 from atlasgeo_ai.paths import user_skills_dir
@@ -56,9 +56,8 @@ def remove_skill(name: str) -> dict[str, Any]:
 
 def add_spatial_db(name: str, path: str) -> dict[str, Any]:
     """Registra una BD espacial tras validar que es un SQLite/GeoPackage real (cabecera)."""
-    from atlasgeo_ai.gateway.spatial import validate_db_file
-
     from atlasgeo_ai.gateway import gdb
+    from atlasgeo_ai.gateway.spatial import validate_db_file
 
     target = Path(path)
     if not target.is_absolute():
@@ -139,7 +138,8 @@ def remove_postgis_conn(name: str) -> dict[str, Any]:
 def add_workspace(name: str, path: str, *, create: bool = False,
                   origen: str | None = None, utm_zone: str = "", require_utm: bool = False) -> dict[str, Any]:
     from atlasgeo_ai.tools import projects
-    from atlasgeo_ai.gateway.workspace import UtmRequired, add_workspace as _add, get_catalog
+    from atlasgeo_ai.workspaces.workspace import UtmRequired, get_catalog
+    from atlasgeo_ai.workspaces.workspace import add_workspace as _add
 
     if origen is None:
         origen = "creado" if create else "mapeado"
@@ -162,7 +162,7 @@ def add_workspace(name: str, path: str, *, create: bool = False,
 
 def set_workspace_utm(name: str, utm_zone: str) -> dict[str, Any]:
     """Define (o con '' quita) la zona UTM de trabajo de un workspace."""
-    from atlasgeo_ai.gateway.workspace import set_workspace_utm as _set
+    from atlasgeo_ai.workspaces.workspace import set_workspace_utm as _set
 
     try:
         return _set(name, utm_zone)
@@ -174,7 +174,7 @@ def set_workspace_utm(name: str, utm_zone: str) -> dict[str, Any]:
 
 def rescan_workspace(name: str) -> dict[str, Any]:
     from atlasgeo_ai.tools import projects
-    from atlasgeo_ai.gateway.workspace import get_catalog, refresh_workspace
+    from atlasgeo_ai.workspaces.workspace import get_catalog, refresh_workspace
 
     try:
         rep = refresh_workspace(name)
@@ -196,7 +196,7 @@ def put_files(
     """Copia archivos/carpetas DENTRO de un workspace (nunca fuera), re-cataloga y, si
     hay documentos (Word/PDF/...), los convierte a Markdown sin LLM. Lo usa la CLI
     (`atlasgeo workspace put`); la WebUI hace lo mismo desde /api/upload."""
-    from atlasgeo_ai.gateway.workspace import EXCLUDED_DIRS
+    from atlasgeo_ai.workspaces.workspace import EXCLUDED_DIRS
 
     ws = AtlasConfig().list_workspaces().get(workspace)
     if ws is None:
@@ -287,7 +287,7 @@ def rename_workspace(old: str, new: str) -> dict[str, Any]:
 
 def remove_workspace(name: str) -> dict[str, Any]:
     from atlasgeo_ai.tools import projects
-    from atlasgeo_ai.gateway.workspace import remove_workspace as _remove
+    from atlasgeo_ai.workspaces.workspace import remove_workspace as _remove
 
     if not _remove(name):
         return {"workspace": name, "estado": "no_registrado"}

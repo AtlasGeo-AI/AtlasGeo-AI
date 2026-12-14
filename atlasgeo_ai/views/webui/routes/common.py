@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.gateway.pathguard import _abs, within_workspace  # noqa: F401  (criterio unico, reexportado)
 from atlasgeo_ai.views.webui import jobs
+from atlasgeo_ai.workspaces.pathguard import _abs, within_workspace  # noqa: F401  (criterio unico, reexportado)
 
 runner = jobs.JobRunner()
 

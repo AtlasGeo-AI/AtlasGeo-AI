@@ -8,8 +8,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.gateway import workspace, workspace_gate
+from atlasgeo_ai.gateway import workspace_gate
 from atlasgeo_ai.gateway.local_tools.common import _error, _json
+from atlasgeo_ai.workspaces import workspace
 
 
 async def _handle_workspace_list(args: dict[str, Any]) -> dict[str, Any]:

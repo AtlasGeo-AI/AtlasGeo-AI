@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from atlasgeo_ai.core.config_store import AtlasConfig
+
 
 def _abs(path: str | Path) -> Path:
     p = Path(str(path))
@@ -18,8 +20,6 @@ def resolve_root(path: str | Path) -> Path:
 
 
 def _roots() -> dict[str, Path]:
-    from atlasgeo_ai.core.config_store import AtlasConfig
-
     out: dict[str, Path] = {}
     for name, w in AtlasConfig().list_workspaces().items():
         try:

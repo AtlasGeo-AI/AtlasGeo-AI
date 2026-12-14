@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import time
 
-from atlasgeo_ai.gateway import session as _session
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.gateway.tool_policy import DISCOVERY_TOOLS, GATED_TOOLS  # API del modulo
 
 DEFAULT_TTL = 900.0   # 15 min (criterio practico: una tarea suele resolverse en esa ventana)

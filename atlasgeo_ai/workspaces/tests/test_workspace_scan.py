@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.gateway import workspace
+from atlasgeo_ai.workspaces import workspace
 
 
 def _tree(root: Path) -> None:

@@ -10,9 +10,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from atlasgeo_ai.gateway import session as _session
-from atlasgeo_ai.gateway import workspace
+from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.gateway.tool_policy import NO_WORKSPACE_TOOLS as ALLOWED_TOOLS
+from atlasgeo_ai.workspaces import workspace
 
 
 def _enabled() -> bool:

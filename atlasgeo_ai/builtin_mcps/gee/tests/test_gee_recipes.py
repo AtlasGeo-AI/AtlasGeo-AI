@@ -17,8 +17,7 @@ gpd = pytest.importorskip("geopandas")
 shp = pytest.importorskip("shapely.geometry")
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_run_code, regions, transfer  # noqa: E402
-from atlasgeo_ai.tools import gee_runner  # noqa: E402
-from atlasgeo_ai.tools import gee_auth, gee_recipes  # noqa: E402
+from atlasgeo_ai.tools import gee_auth, gee_recipes, gee_runner  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -93,7 +92,7 @@ def test_region_muy_detallada_se_simplifica(tmp_path):
 
 
 def test_contexto_area_dibujada_y_asset(tmp_path):
-    from atlasgeo_ai.gateway import workspace as gw
+    from atlasgeo_ai.workspaces import workspace as gw
 
     (tmp_path / "ws").mkdir()
     (tmp_path / "otro").mkdir()
@@ -132,7 +131,7 @@ def client():
 
 
 def test_area_desde_el_workspace(client, tmp_path):
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
 
     carpeta = tmp_path / "proyecto"
     carpeta.mkdir()
@@ -168,7 +167,7 @@ def test_la_ui_ya_no_calcula_ni_guarda_analisis(client):
 
 
 def test_area_dibujada_se_guarda_en_el_workspace(client, tmp_path):
-    from atlasgeo_ai.gateway import workspace as ws
+    from atlasgeo_ai.workspaces import workspace as ws
 
     geom = {"type": "Polygon", "coordinates": [[[-75.55, -10.62], [-75.5, -10.62], [-75.5, -10.57], [-75.55, -10.57], [-75.55, -10.62]]]}
     # sin workspace no se guarda en ningun lado: se pide elegir o crear uno

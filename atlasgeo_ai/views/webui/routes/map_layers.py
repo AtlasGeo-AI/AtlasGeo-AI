@@ -53,8 +53,8 @@ def _vector_entries(root: Path, rel: str) -> list[dict[str, str]]:
 
 
 def _workspace_layers(workspace: str) -> dict[str, Any]:
-    from atlasgeo_ai.gateway import workspace as ws
     from atlasgeo_ai.tools.raster_preview import RASTER_EXTS
+    from atlasgeo_ai.workspaces import workspace as ws
 
     root = workspace_roots().get(workspace)
     if root is None:

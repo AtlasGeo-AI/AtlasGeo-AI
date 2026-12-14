@@ -70,8 +70,8 @@ def workspace_add(args) -> None:
 
 def workspace_rescan(args) -> None:
     """Re-escanea el workspace activo (o el indicado por alias)."""
-    from atlasgeo_ai.gateway.workspace import focus_workspace
     from atlasgeo_ai.tools import resources
+    from atlasgeo_ai.workspaces.workspace import focus_workspace
 
     name = getattr(args, "alias", None) or focus_workspace()
     if not name:
@@ -185,7 +185,7 @@ def workspace_put(args) -> None:
 
 def workspace_files(args) -> None:
     """Lista los archivos catalogados (opcionalmente de una categoría)."""
-    from atlasgeo_ai.gateway.workspace import CATEGORY_ORDER, get_catalog
+    from atlasgeo_ai.workspaces.workspace import CATEGORY_ORDER, get_catalog
 
     try:
         data = get_catalog(args.alias)

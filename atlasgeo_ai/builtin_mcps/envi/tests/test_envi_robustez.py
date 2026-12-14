@@ -16,7 +16,6 @@ from atlasgeo_ai.builtin_mcps.envi.idl import codegen
 from atlasgeo_ai.builtin_mcps.envi.ops import display, tasks
 from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager
 
-
 # ----------------------------- literales IDL -----------------------------
 
 @pytest.mark.parametrize("valor", ["a\nspawn,'calc'", "a\rb", "x\x00y"])
@@ -237,7 +236,7 @@ def test_salidas_sin_entradas_van_al_workspace_y_no_a_temp(monkeypatch, tmp_path
     import pytest
 
     from atlasgeo_ai.builtin_mcps.envi.ops import tasks
-    from atlasgeo_ai.gateway import workspace
+    from atlasgeo_ai.workspaces import workspace
 
     monkeypatch.setattr(workspace, "focus_workspace", lambda: "ws")
     monkeypatch.setattr(workspace, "workspace_root", lambda name: tmp_path / name)

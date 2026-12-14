@@ -2,8 +2,9 @@
 
 import asyncio
 
-from atlasgeo_ai.gateway import local_tools, workspace
+from atlasgeo_ai.gateway import local_tools
 from atlasgeo_ai.tools import resources
+from atlasgeo_ai.workspaces import workspace
 
 
 class _Vault:

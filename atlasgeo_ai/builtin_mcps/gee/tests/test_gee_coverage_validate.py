@@ -13,10 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 pytest.importorskip("geopandas")
 
-from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer
-from atlasgeo_ai.tools import gee_exports
-from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
 import os
+
+from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_exports, op_search, op_validate, regions, settings, transfer
+from atlasgeo_ai.builtin_mcps.gee.tests import stac_fixtures as sf
+from atlasgeo_ai.tools import gee_exports
 
 T0 = 1_787_000_000_000  # una hora UTC cualquiera (ms)
 
@@ -78,7 +79,7 @@ def _tif(path, data, nodata=-9999.0, epsg=4326):
 
 @pytest.fixture()
 def en_workspace(monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     monkeypatch.setattr(pathguard, "within_workspace", lambda *a, **k: True)
 
@@ -112,7 +113,7 @@ def test_validate_sin_nodata_ni_epsg(tmp_path, en_workspace):
 
 
 def test_validate_rechaza_fuera_de_workspace(tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     monkeypatch.setattr(pathguard, "within_workspace", lambda *a, **k: False)
     assert "workspace" in op_validate._validate_impl(_tif(tmp_path / "e.tif", np.ones((2, 2))))["error"]

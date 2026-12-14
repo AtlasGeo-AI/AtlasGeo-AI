@@ -106,8 +106,8 @@ def test_es_de_solo_lectura_y_no_se_adjunta(entorno):
 
 
 def test_registrar_y_quitar_no_toca_la_gdb_del_usuario(entorno, tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import resources
     from atlasgeo_ai.core import config_store
+    from atlasgeo_ai.tools import resources
 
     monkeypatch.setattr(config_store, "CONFIG_PATH", tmp_path / "atlasgeo_config.json")
     rep = resources.add_spatial_db("campo_gdb", str(entorno))
@@ -127,7 +127,7 @@ def test_registrar_una_carpeta_gdb_invalida_da_mensaje_claro(tmp_path):
 
 
 def test_migrar_la_gdb_a_geopackage_plan_y_ejecucion(entorno, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import pathguard
+    from atlasgeo_ai.workspaces import pathguard
 
     monkeypatch.setattr(pathguard, "within_workspace", lambda p: True)       # el destino real va dentro de un workspace
     salida = tmp_path / "salida.gpkg"

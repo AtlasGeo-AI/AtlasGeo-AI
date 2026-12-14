@@ -815,7 +815,7 @@ async def _export_gpkg(
     Una base de datos puede vivir en cualquier carpeta: se acepta un GeoPackage REGISTRADO, uno dentro de un workspace,
     o cualquier ruta cuando la pide el USUARIO (``allow_any_path``: WebUI y CLI). La herramienta del LLM no lo activa:
     el LLM no puede crear archivos en rutas sueltas del disco."""
-    from atlasgeo_ai.gateway.pathguard import within_workspace
+    from atlasgeo_ai.workspaces.pathguard import within_workspace
 
     path = Path(target).expanduser()
     if not (allow_any_path or within_workspace(path) or _is_registered_db(path)):

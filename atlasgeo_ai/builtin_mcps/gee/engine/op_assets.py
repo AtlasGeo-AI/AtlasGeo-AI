@@ -26,8 +26,8 @@ def _list_assets_impl(parent: str = "", limit: int = 200) -> dict[str, Any]:
 
 
 def _upload_asset_impl(path: str, name: str, bucket: str) -> dict[str, Any]:
-    from atlasgeo_ai.gateway.pathguard import within_workspace
     from atlasgeo_ai.tools import gee_asset_upload
+    from atlasgeo_ai.workspaces.pathguard import within_workspace
 
     pth = Path(str(path or "").strip()).expanduser()
     if not pth.is_file():

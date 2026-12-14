@@ -11,9 +11,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.tools import workflow_args
-
 from atlasgeo_ai.core.config_store import atomic_write_text, file_lock
+from atlasgeo_ai.tools import workflow_args
 
 FILE = "confirmaciones.json"
 ESPERANDO = "esperando_confirmacion"
@@ -114,7 +113,7 @@ def get(workspace: str, cid: str) -> dict[str, Any] | None:
 
 def listing(workspace: str | None = None, estado: str | None = ESPERANDO) -> list[dict[str, Any]]:
     """Confirmaciones (por defecto las que esperan al usuario) de un workspace o de todos."""
-    from atlasgeo_ai.gateway import workspace as ws_mod
+    from atlasgeo_ai.workspaces import workspace as ws_mod
 
     names = [workspace] if workspace else list(ws_mod.list_workspaces())
     out = []

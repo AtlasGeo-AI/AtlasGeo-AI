@@ -64,7 +64,7 @@ def test_dos_vistas_previas_con_el_mismo_nombre_no_se_pisan(tmp_path):
 
 
 def test_el_escaneo_del_workspace_no_cataloga_la_vista_previa():
-    from atlasgeo_ai.gateway.workspace import EXCLUDED_DIRS
+    from atlasgeo_ai.workspaces.workspace import EXCLUDED_DIRS
 
     assert lidar_stage.PREVIEW_DIRNAME in EXCLUDED_DIRS
 

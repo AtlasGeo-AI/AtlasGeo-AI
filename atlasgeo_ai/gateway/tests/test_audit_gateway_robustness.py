@@ -15,7 +15,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.gateway import local_tools as lt
-from atlasgeo_ai.gateway import pathguard, spatial, workspace
+from atlasgeo_ai.gateway import spatial
+from atlasgeo_ai.workspaces import pathguard, workspace
 
 
 def _plain_db(path: Path, rows: int = 3) -> Path:

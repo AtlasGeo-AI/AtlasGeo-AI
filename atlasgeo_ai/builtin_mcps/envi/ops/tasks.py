@@ -26,7 +26,7 @@ def default_out_root(first_input: Path | None) -> Path:
     de archivo, `outputs/envi` del workspace en foco (los productos nunca van a la carpeta temporal del sistema)."""
     if first_input is not None:
         return first_input / OUTPUTS_SUBDIR
-    from atlasgeo_ai.gateway.workspace import workspace_root, focus_workspace
+    from atlasgeo_ai.workspaces.workspace import focus_workspace, workspace_root
 
     name = focus_workspace()
     if not name:

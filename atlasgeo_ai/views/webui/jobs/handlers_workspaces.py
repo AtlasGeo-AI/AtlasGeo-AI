@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from atlasgeo_ai.tools import resources
 from atlasgeo_ai.core.config_store import AtlasConfig
+from atlasgeo_ai.tools import resources
 from atlasgeo_ai.views.webui.jobs.job import Job
 
 
@@ -87,8 +87,8 @@ async def h_scripts_biblioteca(job: "Job", p: dict[str, Any]) -> None:
 
 
 def _biblioteca_listing() -> list[dict[str, Any]]:
-    from atlasgeo_ai.tools import biblioteca
     from atlasgeo_ai.core.config_store import ConfigCorruptError
+    from atlasgeo_ai.tools import biblioteca
 
     try:
         return biblioteca.listing()
@@ -152,7 +152,7 @@ async def h_set_active_workspace(job: "Job", p: dict[str, Any]) -> None:
 
 
 def workspace_catalog(name: str) -> dict[str, Any]:
-    from atlasgeo_ai.gateway import workspace
+    from atlasgeo_ai.workspaces import workspace
 
     try:
         data = workspace.get_catalog(name)

@@ -535,10 +535,10 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
 
 async def run_recipe(router: Any, args: dict[str, Any]) -> dict[str, Any]:
     """Lanza una receta en `args['workspace']` (sesion propia para que sus pasos usen ese workspace)."""
+    from atlasgeo_ai.core import session as _session
     from atlasgeo_ai.gateway.local_tools import workflows
-    from atlasgeo_ai.gateway import session as _session
-    from atlasgeo_ai.gateway.pathguard import workspace_roots
     from atlasgeo_ai.tools import recipe_runner
+    from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     ws = str(args.get("workspace") or "").strip()
     if ws not in workspace_roots():

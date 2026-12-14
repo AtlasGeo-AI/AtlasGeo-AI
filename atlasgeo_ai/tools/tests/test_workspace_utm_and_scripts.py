@@ -13,12 +13,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.executor.sandbox import parse_contract_header
-from atlasgeo_ai.gateway import workspace as ws
-from atlasgeo_ai.tools import resources
 from atlasgeo_ai.core import config_store
+from atlasgeo_ai.executor.sandbox import parse_contract_header
+from atlasgeo_ai.tools import resources
 from atlasgeo_ai.tools import script_registry as reg
 from atlasgeo_ai.views.webui import jobs
+from atlasgeo_ai.workspaces import workspace as ws
 
 
 @pytest.fixture()
