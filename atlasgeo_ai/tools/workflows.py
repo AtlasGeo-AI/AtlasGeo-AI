@@ -192,10 +192,34 @@ def registered_paths(software: str | None = None) -> list[str]:
     return [w["path"] for w in _load()["workflows"].values() if not software or w.get("software") == software]
 
 
-def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]]:
-    from atlasgeo_ai.tools import workflow_folder
+def scan() -> list[str]:
+    """Registra los workflows nuevos de las subcarpetas (no los ya registrados ni los que el usuario quito)."""
+    base = folder()
+    if base is None or not base.is_dir():
+        return []
+    reg = _load()
+    known = {str(Path(w["path"]).resolve()) for w in reg["workflows"].values()}
+    ignored = set(reg.get("ignorados") or [])
+    added = []
+    for sub in SOFTWARE_DIRS.values():
+        subdir = base / sub
+        if not subdir.is_dir():
+            continue
+        for path in sorted(subdir.iterdir()):
+            key = str(path.resolve())
+            if not path.is_file() or key in known or key in ignored or workflow_software(path) is None:
+                continue
+            software = workflow_software(path)
+            alias = free_alias(_default_alias(path, read_steps(path, software)))
+            res = add(key, alias)
+            if res.get("estado") == "ok":
+                added.append(res["nombre"])
+                known.add(key)
+    return added
 
-    workflow_folder.scan()                 # lo nuevo en la carpeta de workflows se registra solo
+
+def listing(software: str | None = None, texto: str = "") -> list[dict[str, Any]]:
+    scan()                 # lo nuevo en la carpeta de workflows se registra solo
     words = [w for w in (texto or "").lower().split() if w]
     out = []
     for nombre, item in sorted(_load()["workflows"].items()):
