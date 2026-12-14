@@ -25,24 +25,28 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.tools import gee_brain
+from atlasgeo_ai.tools.gee_refs import (
+    LEGACY_SUFFIX,
+    TOOLS_REPO_NAME,
+    USER_CONFIG_KEY,
+    RepoError,
+    is_own,
+    label,
+    owner,
+    ref_of,
+    tools_repo,
+)
+
 HOST = "https://earthengine.googlesource.com/"
-LEGACY_SUFFIX = ".js"                        # lo subido antes por AtlasGeo llevaba extension; el Code Editor no
 MAX_BYTES = 512 * 1024
 HTTP_TIMEOUT_S = 30
-USER_CONFIG_KEY = "user"                    # users/<usuario> del Code Editor: con el se listan todos sus repositorios
-LEGACY_CONFIG_KEYS = ("tools_repo", "scripts_repo")   # configuraciones anteriores (ruta de un repositorio)
-TOOLS_REPO_NAME = "AtlasGeo-AI"             # el repositorio de tools se reconoce por su nombre
-USER_HINT = "Configura tu usuario del Code Editor (users/<usuario>) en WebUI > Sistema > Configuracion > Earth Engine."
 FOLLOWED_CONFIG_KEY = "followed_repos"      # repositorios compartidos que el usuario registro: [{repo, write}]
 _REPO_RE = re.compile(r"^users/[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+$")
 _USER_RE = re.compile(r"users/[A-Za-z0-9_.\-]+")
 _SEG_RE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 _GITILES_PREFIX = ")]}'"                    # Gitiles antepone esto al JSON
 _log = logging.getLogger(__name__)
-
-
-class RepoError(ValueError):
-    """Referencia a un repositorio o script que no se puede usar (se explica al usuario)."""
 
 
 def parse_repo(text: str) -> str:
@@ -65,29 +69,12 @@ def parse_user(text: str) -> str:
     return user
 
 
-def code_editor_user() -> str:
-    """`users/<usuario>` configurado (o deducido de la configuracion anterior, que guardaba la ruta de un repositorio)."""
-    from atlasgeo_ai.tools import gee_auth
-
-    cfg = gee_auth.read_config()
-    if cfg.get(USER_CONFIG_KEY):
-        return str(cfg[USER_CONFIG_KEY])
-    legacy = next((str(cfg[k]) for k in LEGACY_CONFIG_KEYS if cfg.get(k)), "")
-    return legacy.rsplit("/", 1)[0] if legacy else ""
-
-
 def set_user(text: str) -> str:
     from atlasgeo_ai.tools import gee_auth
 
     user = parse_user(text) if (text or "").strip() else ""
     gee_auth.update_config(**{USER_CONFIG_KEY: user})
     return user
-
-
-def tools_repo() -> str:
-    """Repositorio de tools de AtlasGeo-AI: el que se llama AtlasGeo-AI en tu cuenta del Code Editor."""
-    user = code_editor_user()
-    return f"{user}/{TOOLS_REPO_NAME}" if user else ""
 
 
 def followed() -> dict[str, bool]:
@@ -143,16 +130,8 @@ def unfollow_repo(text: str) -> dict[str, Any]:
         return {"error": f"No tienes registrado {repo} (registrados: {', '.join(entries) or 'ninguno'})."}
     del entries[repo]
     _save_followed(entries)
-    remember(lambda: _gee_brain().forget_repo(repo))
+    remember(lambda: gee_brain.forget_repo(repo))
     return {"status": "ok", "unfollowed": repo, "repos": followed_repos()}
-
-
-def owner() -> str:
-    """`users/<usuario>` del usuario del Code Editor."""
-    user = code_editor_user()
-    if not user:
-        raise RepoError(USER_HINT)
-    return user
 
 
 def clean_path(path: str) -> str:
@@ -235,21 +214,6 @@ def list_repos(ee: Any) -> list[dict[str, Any]]:
     return own + [{"repo": r, "name": r, "tools": False, "followed": True, "write": w} for r, w in followed().items()]
 
 
-def is_own(repo: str) -> bool:
-    return repo.startswith(owner() + "/")
-
-
-def label(repo: str) -> str:
-    """Como se nombra el repositorio en una referencia: el nombre corto si es tuyo, completo si lo sigues."""
-    return repo.rsplit("/", 1)[1] if is_own(repo) else repo
-
-
-def ref_of(repo: str, rel: str) -> str:
-    """Referencia de un script: `<repo>/<ruta>` si es tuyo, `users/<u>/<repo>:<ruta>` si es de un repositorio seguido."""
-    rel = rel.removesuffix(LEGACY_SUFFIX)
-    return f"{repo.rsplit('/', 1)[1]}/{rel}" if is_own(repo) else f"{repo}:{rel}"
-
-
 def resolve_ref(ee: Any, ref: str, allow_repo_only: bool = False) -> tuple[str, str]:
     """(repo, ruta) de `<repo>/<carpeta>/<nombre>` o `users/<u>/<repo>:<ruta>`."""
     text = (ref or "").strip().replace("\\", "/").strip("/")
@@ -300,7 +264,7 @@ def browse(ee: Any, ref: str = "") -> dict[str, Any]:
                         "code": _remote_file(ee, repo, candidate)}
         inside = [f for f in files if not rel or f.startswith(rel + "/")]
         if not rel:
-            remember(lambda: _gee_brain().reconcile(label(repo), [ref_of(repo, f) for f in files],
+            remember(lambda: gee_brain.reconcile(label(repo), [ref_of(repo, f) for f in files],
                                                     tools=repo == tools_repo()))
         if rel and not inside:
             return {"error": f"no existe {rel} en {repo}"}
@@ -332,12 +296,6 @@ def all_scripts(ee: Any) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------------------ referencias en el cerebro
-
-def _gee_brain() -> Any:
-    from atlasgeo_ai.tools import gee_brain
-
-    return gee_brain
-
 
 def remember(action: Callable[[], Any]) -> None:
     """Actualiza las referencias del cerebro. Es un indice: si falla, lo hecho en el repositorio ya quedo hecho."""
@@ -459,9 +417,9 @@ def push_script(ee: Any, ref: str, code: str, overwrite: bool = False, tool: boo
         _note(ref, error=str(exc))
         return {"error": str(exc)}
     _note(rel, repo_hint=repo)
-    remember(lambda: _gee_brain().register(ref_of(repo, rel), code, tool=tool, repo=repo))
+    remember(lambda: gee_brain.register(ref_of(repo, rel), code, tool=tool, repo=repo))
     out = {**out, "pushed": rel, "ref": ref_of(repo, rel), "note": "Recarga la pestaña Scripts del Code Editor para verlo."}
-    notice = _gee_brain().description_notice(code)
+    notice = gee_brain.description_notice(code)
     return {**out, "aviso_descripcion": notice} if notice else out
 
 
@@ -484,8 +442,8 @@ def move_script(ee: Any, source: str, target: str, overwrite: bool = False, tool
             out = _commit(ee, src_repo, {present: None}, f"AtlasGeo: {present} movido a {dst_repo}")
     except Exception as exc:  # noqa: BLE001
         return {"error": str(exc)}
-    remember(lambda: _gee_brain().forget(ref_of(src_repo, src_rel)))
-    remember(lambda: _gee_brain().register(ref_of(dst_repo, dst_rel), code, tool=tool, repo=dst_repo))
+    remember(lambda: gee_brain.forget(ref_of(src_repo, src_rel)))
+    remember(lambda: gee_brain.register(ref_of(dst_repo, dst_rel), code, tool=tool, repo=dst_repo))
     return {"status": "ok", "moved": ref_of(src_repo, src_rel), "to": ref_of(dst_repo, dst_rel),
             "deleted": out.get("deleted", [])}
 
@@ -501,7 +459,7 @@ def delete_script(ee: Any, ref: str) -> dict[str, Any]:
         _commit(ee, repo, {present: None}, f"AtlasGeo: borrar {present}")
     except Exception as exc:  # noqa: BLE001
         return {"error": str(exc)}
-    remember(lambda: _gee_brain().forget(ref_of(repo, rel)))
+    remember(lambda: gee_brain.forget(ref_of(repo, rel)))
     return {"status": "ok", "deleted": ref_of(repo, rel), "note": "Sigue en el historial git del repositorio."}
 
 

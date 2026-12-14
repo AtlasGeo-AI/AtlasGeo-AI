@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from atlasgeo_ai.brain import brain as brain_mod
-from atlasgeo_ai.tools import gee_brain, gee_scripts_repo
+from atlasgeo_ai.tools import gee_brain, gee_refs
 
 TOOLS = "users/u/AtlasGeo-AI"
 NUBES = """// AtlasGeo-AI: mascara de nubes por sensor (lo mantiene AtlasGeo; no lo edites aqui).
@@ -26,7 +26,7 @@ var EXPORT = {ndvi: img, rgb: img};
 @pytest.fixture()
 def cerebro(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(gee_scripts_repo, "code_editor_user", lambda: "users/u")
+    monkeypatch.setattr(gee_refs, "code_editor_user", lambda: "users/u")
     brain_mod.clear_brain_cache()
     yield brain_mod.get_brain()
     brain_mod.clear_brain_cache()

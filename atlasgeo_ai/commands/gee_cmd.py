@@ -72,11 +72,11 @@ def _ee_or_fail() -> Any:
 def cmd_tools(args) -> None:
     """Sube o actualiza las tools de AtlasGeo-AI (preproceso/nubes, escenas/buscar, mosaicos/cobertura) en tu
     repositorio de tools del Code Editor, para importarlas con require en tus scripts."""
-    from atlasgeo_ai.tools import gee_lib, gee_scripts_repo
+    from atlasgeo_ai.tools import gee_lib, gee_refs, gee_scripts_repo
 
     repo = gee_scripts_repo.tools_repo()
     if not repo:
-        _fail({"error": gee_scripts_repo.USER_HINT})
+        _fail({"error": gee_refs.USER_HINT})
     res = gee_lib.sync(_ee_or_fail(), repo)
     if "error" in res:
         _fail(res)
@@ -114,8 +114,8 @@ def cmd_move(args) -> None:
 
 
 def cmd_delete(args) -> None:
-    from atlasgeo_ai.tools import gee_scripts_repo
     from atlasgeo_ai.core import ux
+    from atlasgeo_ai.tools import gee_scripts_repo
 
     if not args.yes and not ux.confirm(f"Borrar {args.ruta} del Code Editor? (queda en el historial git)"):
         print("Cancelado.")

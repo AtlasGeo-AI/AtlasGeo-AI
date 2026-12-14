@@ -345,9 +345,9 @@ async def api_gee_asset_task(task_id: str) -> JSONResponse:
 @router.get("/api/gee/scripts-repo")
 async def api_gee_scripts_repo() -> JSONResponse:
     """Tu usuario del Code Editor y el repositorio de tools que le corresponde (`repo`)."""
-    from atlasgeo_ai.tools import gee_scripts_repo
+    from atlasgeo_ai.tools import gee_refs
 
-    return JSONResponse({"user": gee_scripts_repo.code_editor_user(), "repo": gee_scripts_repo.tools_repo()})
+    return JSONResponse({"user": gee_refs.code_editor_user(), "repo": gee_refs.tools_repo()})
 
 
 @router.post("/api/gee/scripts-repo")

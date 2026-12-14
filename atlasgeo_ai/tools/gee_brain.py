@@ -15,6 +15,7 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
+from atlasgeo_ai.tools import gee_refs
 
 SERVER = "gee"
 _SKIP_LINE = re.compile(r"^(Valores para el Code Editor|Dibuja tu area|Uso:|\s*var |\s*$|(tags|palabras clave|keywords)\s*:)",
@@ -79,12 +80,10 @@ _ROLES = {"tools": "Repositorio de tools de AtlasGeo-AI", "analisis": "Repositor
 
 
 def _role(ref: str) -> str:
-    from atlasgeo_ai.tools import gee_scripts_repo
-
     repo = split_ref(ref)[0]
     if repo.startswith("users/"):
         return "seguido"
-    tools = gee_scripts_repo.tools_repo()
+    tools = gee_refs.tools_repo()
     return "tools" if tools and repo == tools.rsplit("/", 1)[1] else "analisis"
 
 
@@ -104,11 +103,9 @@ def _folders(ref: str, tools: bool) -> tuple[Folder, ...]:
 
 def _used_ref(path: str) -> str:
     """Referencia de un require: `<repo>/<ruta>` si el modulo es del usuario, completa si es de otro usuario."""
-    from atlasgeo_ai.tools import gee_scripts_repo
-
     repo, _, rel = path.partition(":")
     try:
-        return gee_scripts_repo.ref_of(repo, rel)
+        return gee_refs.ref_of(repo, rel)
     except Exception:  # noqa: BLE001 - sin repositorio de tools configurado no se sabe el dueño: forma completa
         return f"{repo}:{rel}"
 
@@ -123,7 +120,7 @@ def register(ref: str, code: str, *, tool: bool, repo: str = "") -> None:
     """Crea o actualiza la referencia del script/tool `ref` en su repositorio y carpeta, y la enlaza (`uses`) solo a
     las tools que importa con require. La descripcion y las palabras clave las da el usuario en el encabezado; lo que
     falte se deduce del codigo (sin LLM)."""
-    from atlasgeo_ai.tools import gee_keywords, gee_lib
+    from atlasgeo_ai.tools import gee_keywords
     from atlasgeo_ai.tools.gee_recipes import export_dict_keys, recipe_params
 
     words = gee_keywords.keywords(code)
@@ -134,7 +131,7 @@ def register(ref: str, code: str, *, tool: bool, repo: str = "") -> None:
         server=SERVER, ref=ref, kind="tool" if tool else "analisis", summary=summary,
         run_with=run_with(ref, tool=tool, repo=repo), runnable=not tool,
         params=tuple(p["name"] for p in recipe_params(code)), outputs=tuple(export_dict_keys(code)) or ("EXPORT",),
-        keywords=tuple(words), uses=tuple(_used_ref(path) for path in gee_lib.required(code)),
+        keywords=tuple(words), uses=tuple(_used_ref(path) for path in gee_refs.required(code)),
         folders=_folders(ref, tool), source=ref,
         meta={"read": True, "description": "usuario" if written else "deducida del codigo"}))
 
