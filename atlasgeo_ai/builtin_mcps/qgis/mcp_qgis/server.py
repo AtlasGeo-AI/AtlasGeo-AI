@@ -491,14 +491,14 @@ async def remove_layer(ctx: Context, layer_id: str, confirm: bool = False) -> di
 @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
 async def remove_temporary_layers(ctx: Context, confirm: bool = False) -> dict:
     """
-    Remove from the project ALL temporary layers (memory results of intermediate run_processing steps).
+    Remove from the project the temporary layers AtlasGeo added (memory results of intermediate run_processing steps).
 
-    * Files on disk are never touched; layers saved to a file (`is_temporary=false` in `get_project_context`) stay.
+    * Files on disk are never touched; layers saved to a file and memory layers the user created by hand stay.
     * Use it after the final product was written, so the project does not pile up buffers/reprojections.
     * Destructive to the project state: asks for confirmation; without a prompt it needs `confirm=true`.
     """
     confirmed = await confirmation.confirm_destructive(
-        ctx, "Remove ALL temporary (memory) layers from the project? Layers saved to files are kept.", confirm
+        ctx, "Remove the temporary layers AtlasGeo added to the project? Layers saved to files and your own memory layers are kept.", confirm
     )
     if not confirmed:
         return {"status": "cancelled", "message": "Operation not confirmed. Ask the user and repeat the call with confirm=true."}
