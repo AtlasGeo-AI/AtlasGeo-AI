@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atlasgeo_ai.gateway import spatial
+from atlasgeo_ai.databases import spatial
 from atlasgeo_ai.gateway.local_tools.common import _error
 from atlasgeo_ai.tools import biblioteca
 

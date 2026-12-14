@@ -91,7 +91,7 @@ async def api_atlas_tools_test_layer(payload: dict[str, Any]) -> JSONResponse:
     """Dato de prueba desde una base registrada. QGIS lee una capa de un GeoPackage/SpatiaLite local directamente
     (`base.gpkg|layername=capa`): no se copia nada. En los demas casos (PostGIS, otros programas) la capa se copia a
     un GeoPackage temporal en ~/.atlasgeo/tools/_test_data/ que se borra al terminar la prueba."""
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.paths import tool_test_data_dir
     from atlasgeo_ai.tools import layer_extract
 

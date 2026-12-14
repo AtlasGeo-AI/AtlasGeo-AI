@@ -30,7 +30,7 @@ def is_system_schema(schema: str) -> bool:
     return schema in RESERVED_SCHEMAS or schema.startswith(SYSTEM_SCHEMA_PREFIXES)
 
 
-# Techo duro de filas por consulta (igual que gateway/spatial.py y el schema JSON de las tools).
+# Techo duro de filas por consulta (igual que databases/spatial.py y el schema JSON de las tools).
 MAX_ROW_LIMIT = 500
 MAX_RESULT_BYTES = 64 * 1024 * 1024   # tope acumulado por resultado (una fila con 1 GB de texto no debe agotar la RAM)
 

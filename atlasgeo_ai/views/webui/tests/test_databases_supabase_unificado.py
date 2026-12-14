@@ -193,7 +193,7 @@ def test_el_js_de_migrar_arma_el_destino_y_el_esquema_de_origen():
 
 
 def test_endpoint_de_esquemas_solo_para_servidores(monkeypatch):
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
     from atlasgeo_ai.views.webui.routes import supabase as route
 
     seen = {}

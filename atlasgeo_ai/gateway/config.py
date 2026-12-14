@@ -84,7 +84,7 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
     if os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"):
         return ".env", {}
     try:
-        from atlasgeo_ai.gateway.postgis import is_supabase_host  # diferido: asyncpg solo si hay conexiones
+        from atlasgeo_ai.databases.postgis import is_supabase_host  # diferido: asyncpg solo si hay conexiones
         from atlasgeo_ai.core.config_store import AtlasConfig, resolve_postgis_password
 
         cfg = AtlasConfig()

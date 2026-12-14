@@ -17,8 +17,8 @@ from typing import Any, AsyncIterator, Callable
 
 import asyncpg
 
-from atlasgeo_ai.gateway import gdb, postgis, spatial
-from atlasgeo_ai.gateway.postgis import connect_failure_reason, is_supabase_host, is_system_schema
+from atlasgeo_ai.databases import gdb, postgis, spatial
+from atlasgeo_ai.databases.postgis import connect_failure_reason, is_supabase_host, is_system_schema
 
 BATCH_ROWS = 5000
 MAX_TABLES = 200

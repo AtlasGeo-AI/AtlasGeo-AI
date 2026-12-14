@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 pytest.importorskip("asyncpg")
 pytest.importorskip("aiosqlite")
-from atlasgeo_ai.gateway import migrate, postgis, spatial
+from atlasgeo_ai.gateway import migrate
+from atlasgeo_ai.databases import postgis, spatial
 
 
 def wkb_point(x: float, y: float) -> bytes:
@@ -520,7 +521,7 @@ def test_llm_no_escribe_en_gpkg_global_existente_sin_confirmar(tmp_path, monkeyp
 
 def test_connect_kwargs_resuelve_password_env_y_ssl_de_supabase(monkeypatch):
     """El gateway, la migracion y Colab usan los mismos parametros: password_env y SSL de Supabase incluidos."""
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
 
     monkeypatch.setenv("CLAVE_PG", "s3cr3t")
     supa = {"host": "aws-0-us-east-1.pooler.supabase.com", "port": 5432, "user": "postgres.abc",

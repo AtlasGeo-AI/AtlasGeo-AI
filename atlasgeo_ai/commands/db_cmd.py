@@ -8,7 +8,7 @@ from pathlib import Path
 
 from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.core.ux import data_table as _table
-from atlasgeo_ai.gateway import spatial
+from atlasgeo_ai.databases import spatial
 from atlasgeo_ai.tools.resources import (
     add_postgis_conn,
     add_spatial_db,
@@ -31,7 +31,7 @@ def spatialite_add(args) -> None:
         # `atlasgeo spatialite add datos.gpkg`); si no existe, relativa al repo.
         cwd_path = (Path.cwd() / path).resolve()
         path = cwd_path if cwd_path.is_file() else (repo_root() / path).resolve()
-    from atlasgeo_ai.gateway import gdb
+    from atlasgeo_ai.databases import gdb
 
     if not (path.is_file() or gdb.is_gdb(path)):
         print(f"Error: '{path}' no existe o no es un archivo (una Geodatabase es la CARPETA que termina en .gdb).")
@@ -287,7 +287,8 @@ def postgis_schemas(args) -> None:
     """`atlasgeo postgis schemas <alias>`: esquemas con tablas espaciales (el origen de `migrate --origen-esquema`)."""
     import asyncio
 
-    from atlasgeo_ai.gateway import migrate, postgis
+    from atlasgeo_ai.gateway import migrate
+    from atlasgeo_ai.databases import postgis
 
     if args.alias not in postgis.registered_conns():
         raise SystemExit(f"Error: '{args.alias}' no es una conexion PostGIS registrada (atlasgeo postgis list).")
@@ -312,7 +313,8 @@ def db_preflight(args) -> None:
     Codigo de salida: 0 todo bien, 1 hay invalidas o no se pudo validar, 2 falta el filtro en una tabla grande."""
     import asyncio
 
-    from atlasgeo_ai.gateway import geom_preflight, postgis
+    from atlasgeo_ai.gateway import geom_preflight
+    from atlasgeo_ai.databases import postgis
 
     target = {"conn": args.base} if args.base in postgis.registered_conns() else {"db": args.base}
     try:

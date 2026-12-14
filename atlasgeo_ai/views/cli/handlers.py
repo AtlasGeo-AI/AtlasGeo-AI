@@ -1128,7 +1128,7 @@ def _cmd_doctor(_args) -> None:
     from pathlib import Path as _Path
 
     from atlasgeo_ai.gateway.config import get_server_registry
-    from atlasgeo_ai.gateway.spatial import spatialite_enabled
+    from atlasgeo_ai.databases.spatial import spatialite_enabled
     from atlasgeo_ai.paths import is_development_repo, repo_root
     from atlasgeo_ai.tools import knowledge
 

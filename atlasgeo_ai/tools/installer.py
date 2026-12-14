@@ -187,7 +187,7 @@ def _install_spatialite_ext(yes: bool = False) -> dict[str, Any]:
 
 async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
     """Versión async del instalador (no bloquea el event loop del gateway)."""
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.core.config_store import AtlasConfig
 
     # 1) Ya registrado en config Y carga de VERDAD (no solo que el archivo
@@ -416,7 +416,7 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     import subprocess
     import urllib.request
 
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.paths import binarios_dir
     from atlasgeo_ai.core.config_store import AtlasConfig
 

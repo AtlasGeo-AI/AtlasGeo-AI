@@ -31,7 +31,7 @@ def ws(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("fmt, ext", [("gpkg", ".gpkg"), ("spatialite", ".sqlite"), ("gdb", ".gdb")])
 def test_crear_guardar_y_reemplazar(ws, fmt, ext):
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     res = db_store.create(fmt, "resultados", ws)
     path = Path(ws["path"]) / "outputs" / f"resultados{ext}"

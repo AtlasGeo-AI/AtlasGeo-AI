@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.gateway import gdb, global_guard, postgis, spatial
+from atlasgeo_ai.gateway import global_guard
+from atlasgeo_ai.databases import gdb, postgis, spatial
 from atlasgeo_ai.gateway.local_tools.common import _error, _json
 from atlasgeo_ai.workspaces import workspace
 

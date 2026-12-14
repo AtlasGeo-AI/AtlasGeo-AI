@@ -235,7 +235,7 @@ def test_entrada_desde_una_base_se_extrae_al_workspace(perfil, monkeypatch):
     import geopandas as gpd
     from shapely.geometry import box
 
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     db = Path(perfil["path"]).parent / "global.gpkg"
     gpd.GeoDataFrame({"distrito": ["Yanacancha", "Chaupimarca"]},

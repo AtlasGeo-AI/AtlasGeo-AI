@@ -10,7 +10,8 @@ from typing import Any
 
 import asyncpg
 
-from atlasgeo_ai.gateway import migrate, postgis
+from atlasgeo_ai.gateway import migrate
+from atlasgeo_ai.databases import postgis
 from atlasgeo_ai.gateway.migrate import MigrationError, is_supabase_host, postgis_install_sql
 
 # Lista cerrada. `requires` se instala antes si falta (solo nombres de esta misma lista o "postgis").

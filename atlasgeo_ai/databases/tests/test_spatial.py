@@ -1,4 +1,4 @@
-"""Tests de gateway/spatial.py: limite de filas aplicado en SQL (nunca fetchall de la tabla entera), creacion de
+"""Tests de databases/spatial.py: limite de filas aplicado en SQL (nunca fetchall de la tabla entera), creacion de
 indices B-Tree y R-Tree, extent de una capa, JOIN entre BDs via ATTACH, y que mod_spatialite se verifique de
 verdad (no solo que el archivo exista). Los tests que requieren mod_spatialite se saltan si no esta disponible
 en la maquina."""
@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from atlasgeo_ai.gateway import spatial
+from atlasgeo_ai.databases import spatial
 
 _HAS_SPATIALITE = spatial.spatialite_enabled()
 requires_spatialite = pytest.mark.skipif(not _HAS_SPATIALITE, reason="mod_spatialite no disponible en esta maquina")

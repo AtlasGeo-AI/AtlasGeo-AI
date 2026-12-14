@@ -163,7 +163,7 @@ def test_cajas_de_remote_sensing_faciles_de_llenar(monkeypatch):
 
 
 def test_cajas_de_qgis_faciles_de_llenar(monkeypatch):
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
 
     capa = wf.field_ui("set_raster_style", "layer_id", {"type": "string"})
     assert capa["title"] == "Capa"

@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from atlasgeo_ai.gateway import local_tools, spatial
+from atlasgeo_ai.gateway import local_tools
+from atlasgeo_ai.databases import spatial
 
 requires_spatialite = pytest.mark.skipif(not spatial.spatialite_enabled(), reason="mod_spatialite no disponible en esta maquina")
 

@@ -182,7 +182,7 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
         return all(w in " ".join(str(t) for t in texts).lower() for w in words)
 
     if kind in (LOOKUP_SPATIAL_DB, LOOKUP_ANY_DB):    # bases registradas (y, en any_db, las conexiones PostGIS)
-        from atlasgeo_ai.gateway import postgis, spatial
+        from atlasgeo_ai.databases import postgis, spatial
 
         rows = [{"id": n, "title": n, "description": str(e.get("path") or ""), "group": "Base local"}
                 for n, e in sorted(spatial.registered_dbs().items()) if match(n, e.get("path"))]
@@ -216,7 +216,7 @@ def lookup(kind: str, query: str = "", collection: str = "") -> dict[str, Any]:
                  "software": str(w.get("software") or "")} for w in workflows.listing(texto=query)]
         return {"items": rows[:LOOKUP_LIMIT], **({} if rows else {"message": "No hay workflows registrados."})}
     if kind == LOOKUP_POSTGIS_CONN:                   # conexiones registradas por el usuario (sin credenciales)
-        from atlasgeo_ai.gateway import postgis
+        from atlasgeo_ai.databases import postgis
 
         words = str(query or "").lower().split()
         names = [n for n in sorted(postgis.registered_conns()) if all(w in n.lower() for w in words)]

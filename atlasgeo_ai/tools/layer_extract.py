@@ -83,7 +83,7 @@ def _read_path(path: str, table: str | None, where: str | None, mask: Any, limit
 
 
 def _read_spatial_db(name: str, table: str, where: str | None, mask: Any, limit: int | None = None) -> Any:
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     try:
         db_path = spatial.resolve_db_path(name)
@@ -99,7 +99,7 @@ async def _read_postgis(conn: str, schema: str, table: str, where: str | None, m
     from shapely import wkb
 
     from atlasgeo_ai.executor.sql_guard import validate_read
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
 
     layers = await postgis.list_layers(conn, schema)
     layer = next((r for r in layers if r["table"] == table), None)

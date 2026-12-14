@@ -95,7 +95,7 @@ def test_quitar_una_tool(client, tmp_path):
 
 
 def test_dato_de_prueba_desde_una_base_registrada(client, tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.tools import layer_extract
 
     calls = []

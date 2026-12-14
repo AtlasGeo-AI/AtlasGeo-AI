@@ -56,8 +56,8 @@ def remove_skill(name: str) -> dict[str, Any]:
 
 def add_spatial_db(name: str, path: str) -> dict[str, Any]:
     """Registra una BD espacial tras validar que es un SQLite/GeoPackage real (cabecera)."""
-    from atlasgeo_ai.gateway import gdb
-    from atlasgeo_ai.gateway.spatial import validate_db_file
+    from atlasgeo_ai.databases import gdb
+    from atlasgeo_ai.databases.spatial import validate_db_file
 
     target = Path(path)
     if not target.is_absolute():

@@ -251,7 +251,7 @@ def catalog_backends() -> dict[str, dict[str, Any]]:
     except Exception:  # noqa: BLE001 - config ilegible: se muestra al menos lo opcional
         log.debug("config ilegible: se muestra al menos lo opcional", exc_info=True)
     try:                # conexiones PostGIS registradas en la WebUI: las sirven las tools nativas postgis_conn_*
-        from atlasgeo_ai.gateway.postgis import registered_conns
+        from atlasgeo_ai.databases.postgis import registered_conns
 
         if registered_conns():
             out.setdefault("postgis", {"status": "idle", "tools": len(POSTGIS_LOCAL_TOOLS), "last_seen": None,

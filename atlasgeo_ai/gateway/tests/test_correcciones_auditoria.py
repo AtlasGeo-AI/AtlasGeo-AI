@@ -21,7 +21,7 @@ def test_workspace_en_carpeta_existente_no_queda_creado(tmp_path, monkeypatch):
 
 
 def test_postgis_corta_por_bytes_acumulados():
-    from atlasgeo_ai.gateway import postgis
+    from atlasgeo_ai.databases import postgis
 
     class Rec(dict):
         pass

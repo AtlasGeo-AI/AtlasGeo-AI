@@ -18,9 +18,10 @@ from typing import Any
 
 import aiosqlite
 
+from atlasgeo_ai.databases import gdb
 from atlasgeo_ai.executor.sql_guard import validate_read, validate_write
-from atlasgeo_ai.gateway import gdb
 from atlasgeo_ai.paths import repo_root
+from atlasgeo_ai.workspaces import workspace
 
 BASE_DIR = repo_root()
 
@@ -83,8 +84,6 @@ def validate_db_file(path: str | Path) -> str:
 
 def _active_workspace_roots() -> list[Path]:
     """Carpetas de los workspaces ACTIVOS (a las que se confina el acceso por ruta directa)."""
-    from atlasgeo_ai.workspaces import workspace
-
     roots: list[Path] = []
     for name in workspace.active_workspaces():
         try:
@@ -96,8 +95,6 @@ def _active_workspace_roots() -> list[Path]:
 
 def workspace_dbs() -> dict[str, str]:
     """BDs espaciales del catalogo de los workspaces activos, por nombre ``<workspace>:<archivo sin ext>``."""
-    from atlasgeo_ai.workspaces import workspace
-
     out: dict[str, str] = {}
     for ws_name in workspace.active_workspaces():
         try:
@@ -562,7 +559,7 @@ async def query(
 
     Para SELECT/WITH el limite se empuja AL SQL (subquery + LIMIT), nunca se
     trae la tabla entera a memoria de Python antes de truncar -- critico para
-    tablas de millones de filas (mismo patron que gateway/postgis.py:query).
+    tablas de millones de filas (mismo patron que databases/postgis.py:query).
     PRAGMA se ejecuta tal cual y se trunca del lado Python (sus resultados
     son metadatos, siempre chicos, nunca una tabla de datos).
 

@@ -241,7 +241,7 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
     if kind == workflow_catalog.LOOKUP_SPATIAL_TABLE:     # capas de la base local elegida en la caja
         if not collection.strip():
             return JSONResponse({"items": [], "message": "Elige primero la base."})
-        from atlasgeo_ai.gateway import spatial
+        from atlasgeo_ai.databases import spatial
 
         try:
             import pyogrio
@@ -255,7 +255,7 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
         return JSONResponse({"items": [{"id": n, "title": n, "description": "", "group": ""}
                                        for n in names[:workflow_catalog.LOOKUP_LIMIT]]})
     if kind == workflow_catalog.LOOKUP_POSTGIS_TABLE:     # tablas con geometria de la conexion elegida en la caja
-        from atlasgeo_ai.gateway import postgis
+        from atlasgeo_ai.databases import postgis
 
         if not collection.strip():
             return JSONResponse({"items": [], "message": "Elige primero la conexión."})
@@ -277,7 +277,7 @@ async def api_lookup(kind: str = "", q: str = "", collection: str = "") -> JSONR
 @router.get("/api/wfe/sources")
 async def api_sources() -> JSONResponse:
     """Bases espaciales que se pueden usar como entrada de una receta (registradas por el usuario)."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
 
     dbs = await asyncio.to_thread(spatial.registered_dbs)
     conns = await asyncio.to_thread(postgis.registered_conns)
@@ -287,7 +287,7 @@ async def api_sources() -> JSONResponse:
 @router.get("/api/wfe/layers")
 async def api_layers(source: str = "", name: str = "", schema: str = "public") -> JSONResponse:
     """Capas con geometria de una base registrada (para elegir la tabla de una entrada)."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
 
     try:
         if source == "postgis":
@@ -332,7 +332,7 @@ async def api_db_layer_geojson(payload: dict[str, Any]) -> JSONResponse:
 @router.get("/api/wfe/fields")
 async def api_fields(source: str = "", name: str = "", table: str = "", schema: str = "public") -> JSONResponse:
     """Campos de una tabla de una base registrada (para armar el filtro campo = valor sin escribir SQL)."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
 
     try:
         if source == "postgis":

@@ -20,7 +20,8 @@ gpd = pytest.importorskip("geopandas")
 shapely = pytest.importorskip("shapely")
 import pandas as pd  # noqa: E402
 
-from atlasgeo_ai.gateway import gdb, migrate, spatial  # noqa: E402
+from atlasgeo_ai.databases import gdb, spatial  # noqa: E402
+from atlasgeo_ai.gateway import migrate  # noqa: E402
 from atlasgeo_ai.paths import ENV_ATLASGEO_HOME  # noqa: E402
 
 

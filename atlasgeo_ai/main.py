@@ -344,7 +344,7 @@ class Gateway:
         await asyncio.gather(*(_quiet(c.disconnect()) for c in list(self.clients.values())))
         await asyncio.gather(*(_quiet(m.stop()) for m in list(self.managed.values())))
         with contextlib.suppress(Exception):
-            from atlasgeo_ai.gateway import postgis as _postgis
+            from atlasgeo_ai.databases import postgis as _postgis
 
             await _postgis.close_all_pools()
         self._super_tasks.clear()

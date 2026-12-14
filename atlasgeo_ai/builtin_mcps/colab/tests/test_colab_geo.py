@@ -261,7 +261,7 @@ def test_tabla_sin_geometria_de_una_base_llega_como_dataframe(workspace, monkeyp
     with sqlite3.connect(db) as con:
         con.execute("CREATE TABLE lecturas (estacion TEXT, valor REAL)")
         con.executemany("INSERT INTO lecturas VALUES (?, ?)", [("A", 1.5), ("B", 2.0), ("A", 3.0)])
-    monkeypatch.setattr("atlasgeo_ai.gateway.spatial.resolve_db_path", lambda name: str(db))
+    monkeypatch.setattr("atlasgeo_ai.databases.spatial.resolve_db_path", lambda name: str(db))
     assert {"schema": "", "table": "lecturas", "geometry": None} in geo.db_tables("spatial_db", "medidas")
     colab = FakeColab()
     geo.send_layer(colab, "spatial_db", name="medidas", table="lecturas", where="estacion = 'A'", workspace="ws")

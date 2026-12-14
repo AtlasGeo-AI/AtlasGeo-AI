@@ -18,7 +18,7 @@ from atlasgeo_ai.tools import layer_extract
 
 @pytest.fixture()
 def base(tmp_path, monkeypatch):
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
 
     db = tmp_path / "global.gpkg"
     gpd.GeoDataFrame({"distrito": ["Oxapampa", "Villa Rica", "Huancabamba"]},

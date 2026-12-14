@@ -57,7 +57,7 @@ def _create_empty(path: Path, fmt: str) -> None:
 
 def _register(name: str, path: Path) -> str | None:
     """Registra la base (nombre = `name`); None si no se pudo (p. ej. una .gdb todavia sin capas)."""
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.tools.resources import add_spatial_db
 
     target = str(path.resolve())
@@ -88,7 +88,7 @@ def create(fmt: str, name: str, workspace: dict[str, Any]) -> dict[str, Any]:
 def _target(db: str, workspace: dict[str, Any]) -> Path:
     """Base de destino por nombre registrado o ruta (relativa: al workspace de la ejecucion). Debe estar dentro de un
     workspace registrado: las bases globales no se tocan."""
-    from atlasgeo_ai.gateway import spatial
+    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
     entry = spatial.registered_dbs().get(db)

@@ -278,7 +278,7 @@ def _allowed_roots() -> list[Path]:
 
 def layer_sources() -> dict[str, list[str]]:
     """Lo que se puede enviar a la maquina: bases registradas (locales y remotas), workspaces y biblioteca global."""
-    from atlasgeo_ai.gateway import postgis, spatial
+    from atlasgeo_ai.databases import postgis, spatial
     from atlasgeo_ai.tools import biblioteca
     from atlasgeo_ai.workspaces.pathguard import workspace_roots
 
@@ -425,7 +425,7 @@ def db_tables(source: str, name: str, schema: str = "") -> list[dict[str, Any]]:
     """Tablas de una base registrada, con o sin geometria (las sin geometria llegan como DataFrame). En PostGIS y
     Supabase, de todos los esquemas del usuario (o solo de `schema`): [{schema, table, geometry}]."""
     if source == "postgis":
-        from atlasgeo_ai.gateway import postgis
+        from atlasgeo_ai.databases import postgis
 
         try:
             return asyncio.run(postgis.list_user_tables(name, schema))
@@ -434,7 +434,7 @@ def db_tables(source: str, name: str, schema: str = "") -> list[dict[str, Any]]:
     if source == "spatial_db":
         import pyogrio
 
-        from atlasgeo_ai.gateway import spatial
+        from atlasgeo_ai.databases import spatial
         from atlasgeo_ai.tools.layer_extract import quiet_measured
 
         try:
@@ -453,13 +453,13 @@ def _attribute_rows(source: str, name: str, table: str, schema: str, where: str)
     if source == "spatial_db":
         import pyogrio
 
-        from atlasgeo_ai.gateway import spatial
+        from atlasgeo_ai.databases import spatial
 
         return pyogrio.read_dataframe(spatial.resolve_db_path(name), layer=table, where=where or None,
                                       read_geometry=False)
     from atlasgeo_ai.executor.sql_guard import validate_read
-    from atlasgeo_ai.gateway import postgis
-    from atlasgeo_ai.gateway.spatial import quote_ident
+    from atlasgeo_ai.databases import postgis
+    from atlasgeo_ai.databases.spatial import quote_ident
 
     sql = f"SELECT to_jsonb(t) AS row FROM {quote_ident(schema)}.{quote_ident(table)} AS t"
     rows = asyncio.run(postgis.execute(name, validate_read(sql + (f" WHERE ({where})" if where else ""), "postgres"),

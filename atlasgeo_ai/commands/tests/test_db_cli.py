@@ -11,7 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from atlasgeo_ai.commands import db_cmd
-from atlasgeo_ai.gateway import geom_preflight, migrate, postgis
+from atlasgeo_ai.gateway import geom_preflight, migrate
+from atlasgeo_ai.databases import postgis
 from atlasgeo_ai.views.cli.parser import build_parser
 
 

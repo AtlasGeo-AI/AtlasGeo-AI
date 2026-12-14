@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from typing import Any, Iterable
 
-from atlasgeo_ai.gateway import gdb, postgis, spatial
+from atlasgeo_ai.databases import gdb, postgis, spatial
 
 SMALL_TABLE_ROWS = 10_000        # por debajo, validar la tabla entera es barato y un indice no compensa
 HEAVY_VERTICES = 100_000         # poligonos de este tamano pueden agotar el tiempo de espera al repararlos/intersectarlos
