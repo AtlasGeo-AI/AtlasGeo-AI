@@ -31,13 +31,13 @@ async def api_gee_status() -> JSONResponse:
 async def api_gee_exports(refresh: bool = False, sync: bool = False) -> JSONResponse:
     """Exportaciones a Drive (tareas que siguen en Google). Con ?refresh=1 consulta su estado a Earth Engine y
     con ?sync=1 quita las COMPLETED cuyo archivo ya no esta en tu Drive."""
-    from atlasgeo_ai.tools import gee_exports
+    from atlasgeo_ai.tools import gee_auth, gee_exports
 
     def _go() -> dict[str, Any]:
         warn = None
         active = refresh and any(e["active"] for e in gee_exports.list_exports())
         if active or (sync and gee_exports.list_exports()):
-            ee, warn = gee_exports.init_ee()
+            ee, warn = gee_auth.initialize_ee()
             if ee is not None:
                 if active:
                     try:
@@ -232,10 +232,10 @@ async def api_gee_aoi_clear(workspace: str = "") -> JSONResponse:
 @router.get("/api/gee/assets")
 async def api_gee_assets(parent: str = "") -> JSONResponse:
     """Assets del usuario en su proyecto/cuenta de Earth Engine (solo metadatos), para elegir uno como entrada."""
-    from atlasgeo_ai.tools import gee_assets, gee_auth, gee_exports
+    from atlasgeo_ai.tools import gee_assets, gee_auth
 
     def _go() -> dict[str, Any]:
-        ee, err = gee_exports.init_ee()
+        ee, err = gee_auth.initialize_ee()
         if ee is None:
             return {"error": err or "Earth Engine no esta listo"}
         try:
@@ -247,9 +247,9 @@ async def api_gee_assets(parent: str = "") -> JSONResponse:
 
 
 def _ee_project() -> tuple[Any, str, str | None]:
-    from atlasgeo_ai.tools import gee_auth, gee_exports
+    from atlasgeo_ai.tools import gee_auth
 
-    ee, err = gee_exports.init_ee()
+    ee, err = gee_auth.initialize_ee()
     return ee, (gee_auth.status().get("project") or ""), err
 
 

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.tools import projects, resources
 from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, AtlasConfig
+from atlasgeo_ai.tools import projects, resources
 from atlasgeo_ai.views.webui.jobs.job import Job
-from atlasgeo_ai.views.webui.jobs.process import _exec, _move_to_trash, _py, _within_workspace
+from atlasgeo_ai.views.webui.jobs.process import _exec, _move_to_trash, _within_workspace
 
 
 async def h_remove_skill(job: "Job", p: dict[str, Any]) -> None:
@@ -25,18 +24,16 @@ async def h_remove_skill(job: "Job", p: dict[str, Any]) -> None:
 
 async def h_install_deps(job: "Job", p: dict[str, Any]) -> None:
     from atlasgeo_ai.core.config_store import REPO_ROOT
+    from atlasgeo_ai.tools import installer
 
-    uv = shutil.which("uv")
-    if uv:
-        job.emit("sys", "uv sync (instala dependencias del proyecto)...")
-        code = await _exec([uv, "sync"], REPO_ROOT, job)
-        if code != 0:
-            raise SystemExit("uv sync falló")
-    else:
-        job.emit("sys", "pip install -e . (sin uv)...")
-        code = await _exec([_py(), "-m", "pip", "install", "-e", "."], REPO_ROOT, job)
-        if code != 0:
-            raise SystemExit("pip install falló")
+    cmd = installer.project_sync_command()
+    if cmd is None:
+        job.emit("ok", installer.PACKAGE_DEPS_NOTE)
+        return
+    label = installer.command_label(cmd)
+    job.emit("sys", f"{label} (instala dependencias del proyecto)...")
+    if await _exec(cmd, REPO_ROOT, job) != 0:
+        raise SystemExit(f"{label} falló")
     job.emit("ok", "Dependencias del proyecto instaladas")
 
 

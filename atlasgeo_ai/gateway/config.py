@@ -8,13 +8,14 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
+from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 from atlasgeo_ai.paths import (
     load_env,
     logs_dir,
     repo_root,
 )
-from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 
 load_env()
 
@@ -84,8 +85,8 @@ def _postgis_binding() -> tuple[str, dict[str, str]] | None:
     if os.getenv("POSTGRES_DB") or os.getenv("POSTGRES_HOST"):
         return ".env", {}
     try:
-        from atlasgeo_ai.databases.postgis import is_supabase_host  # diferido: asyncpg solo si hay conexiones
         from atlasgeo_ai.core.config_store import AtlasConfig, resolve_postgis_password
+        from atlasgeo_ai.databases.postgis import is_supabase_host  # diferido: asyncpg solo si hay conexiones
 
         cfg = AtlasConfig()
         conns = dict(cfg.list_postgis_conns() or {})
@@ -173,181 +174,80 @@ def _envi_configured() -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _builtin_spec(
+    name: str, entry: tuple[str, ...], description: str, *, folder: str | None = None,
+    args: tuple[str, ...] | None = None, extra_env: dict[str, str] | None = None, **kw: Any,
+) -> ServerSpec:
+    """Servidor incluido en AtlasGeo: corre con el Python de AtlasGeo, en su carpeta y con PYTHONPATH = repo + carpeta.
+    `entry` es la ruta del archivo de entrada dentro de la carpeta; `args` lo reemplaza si se lanza como modulo."""
+    server_dir = _server_dir(folder or name)
+    entry_path = server_dir.joinpath(*entry)
+    return ServerSpec(
+        name=name, command=_python(), args=args or (str(entry_path),), cwd=server_dir,
+        env={**_base_env(), **(extra_env or {}), "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(server_dir)},
+        description=description, entry_check=entry_path, **kw,
+    )
+
+
 def get_server_registry() -> list[ServerSpec]:
     """Tabla de servidores MCP del gateway (según rutas resueltas); un servidor nuevo se agrega aquí."""
-    python = _python()
-    base_env = _base_env()
-
-    qgis_src = _server_dir("qgis", "mcp_qgis", "server.py")
-    postgis_src = _server_dir("postgis", "server.py")
-    lidar_src = _server_dir("lidar", "server.py")
-    remote_sensing_src = _server_dir("remote_sensing", "server.py")
-    odm_src = _server_dir("odm", "server.py")
-    gee_src = _server_dir("gee", "server.py")
-    colab_src = _server_dir("colab", "server.py")
-    postgis_bind = _postgis_binding()
-    postgis_ready = postgis_bind is not None
-
+    server = ("server.py",)
     servers = [
-        ServerSpec(
-            name="qgis",
-            command=python,
-            args=(str(qgis_src),),
-            cwd=_server_dir("qgis"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("qgis"))},
-            description="QGIS Desktop integration (PyQGIS + Processing)",
-            entry_check=qgis_src,
-        ),
-        ServerSpec(
-            name="lidar",
-            command=python,
-            args=(str(lidar_src),),
-            cwd=_server_dir("lidar"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("lidar"))},
-            description="LiDAR: nubes de puntos LAS/LAZ (laspy) — degrada con mensaje claro si falta laspy/rasterio",
-            entry_check=lidar_src,
-        ),
-        ServerSpec(
-            name="remote_sensing",
-            command=python,
-            args=(str(remote_sensing_src),),
-            cwd=_server_dir("remote_sensing"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("remote_sensing"))},
-            description="Sensores remotos: STAC/Sentinel-2 (pystac-client + rasterio) — degrada si faltan",
-            entry_check=remote_sensing_src,
-        ),
-        ServerSpec(
-            name="odm",
-            command=python,
-            args=(str(odm_src),),
-            cwd=_server_dir("odm"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("odm"))},
-            description="Fotogrametría: cliente NodeODM/WebODM (stdlib, sin deps nuevas)",
-            entry_check=odm_src,
-        ),
-        ServerSpec(
-            name="gee",
-            command=python,
-            args=(str(gee_src),),
-            cwd=_server_dir("gee"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("gee"))},
-            description="Google Earth Engine: composites, indices y series calculados en la nube (earthengine-api; pide login con Google)",
-            entry_check=gee_src,
-        ),
-        ServerSpec(
-            name="colab",
-            command=python,
-            args=(str(colab_src),),
-            cwd=_server_dir("colab"),
-            env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("colab"))},
-            description="Google Colab: Python en la maquina gratuita del usuario (analisis, estadistica, modelos, Earth Engine)",
-            entry_check=colab_src,
-        ),
+        _builtin_spec("qgis", ("mcp_qgis", "server.py"), "QGIS Desktop integration (PyQGIS + Processing)"),
+        _builtin_spec("lidar", server,
+                      "LiDAR: nubes de puntos LAS/LAZ (laspy) — degrada con mensaje claro si falta laspy/rasterio"),
+        _builtin_spec("remote_sensing", server,
+                      "Sensores remotos: STAC/Sentinel-2 (pystac-client + rasterio) — degrada si faltan"),
+        _builtin_spec("odm", server, "Fotogrametría: cliente NodeODM/WebODM (stdlib, sin deps nuevas)"),
+        _builtin_spec("gee", server, "Google Earth Engine: composites, indices y series calculados en la nube "
+                                     "(earthengine-api; pide login con Google)"),
+        _builtin_spec("colab", server, "Google Colab: Python en la maquina gratuita del usuario (analisis, "
+                                       "estadistica, modelos, Earth Engine)"),
     ]
     # MCP de PostGIS: se ata a UNA base (la del .env o una conexion registrada); sus tools no llevan `conn`.
-    if postgis_ready:
+    postgis_bind = _postgis_binding()
+    if postgis_bind is not None:
         bind_name, bind_env = postgis_bind
-        servers.append(
-            ServerSpec(
-                name="postgis",
-                command=python,
-                args=(str(postgis_src),),
-                cwd=_server_dir("postgis"),
-                env={
-                    **base_env,
-                    **bind_env,
-                    "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("postgis")),
-                },
-                description=f"PostGIS async (PostgreSQL + extension espacial) sobre la conexion '{bind_name}'",
-                entry_check=postgis_src,
-            )
-        )
+        servers.append(_builtin_spec(
+            "postgis", server, f"PostGIS async (PostgreSQL + extension espacial) sobre la conexion '{bind_name}'",
+            extra_env=bind_env))
 
-    # MCP de ArcGIS Pro: solo si el usuario define ARCPY_PYTHON_PATH en .env
-    # (el intérprete de la instalación de ArcGIS Pro con arcpy). Se invoca como
-    # módulo (`-m arcgis_mcp.server`, no como script) porque usa imports
-    # relativos dentro del paquete `arcgis_mcp/`.
+    # MCP de ArcGIS Pro: solo si hay un Python de ArcGIS Pro con arcpy (ARCPY_PYTHON_PATH). Se lanza como modulo
+    # (`-m arcgis_mcp.server`) porque usa imports relativos dentro del paquete `arcgis_mcp/`.
     if _arcgis_configured():
-        arcgispro_dir = _server_dir("arcgispro")
-        servers.append(
-            ServerSpec(
-                name="arcgispro",
-                command=python,
-                args=("-m", "arcgis_mcp.server"),
-                cwd=arcgispro_dir,
-                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(arcgispro_dir)},
-                description="ArcGIS Pro (arcpy vía worker subprocess async por job, PathGuard)",
-                entry_check=arcgispro_dir / "arcgis_mcp" / "server.py",
-            )
-        )
+        servers.append(_builtin_spec(
+            "arcgispro", ("arcgis_mcp", "server.py"), "ArcGIS Pro (arcpy vía worker subprocess async por job, PathGuard)",
+            args=("-m", "arcgis_mcp.server")))
 
     # MCP de Metashape (fotogrametría): solo si hay una instalacion (autodetectada o del .env).
     if _metashape_configured():
-        metashape_src = _server_dir("metashape", "server.py")
-        servers.append(
-            ServerSpec(
-                name="metashape",
-                command=python,
-                args=(str(metashape_src),),
-                cwd=_server_dir("metashape"),
-                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("metashape"))},
-                description="Agisoft Metashape: tu ventana (AtlasGeo Bridge) o headless; etapas, GCP, multiespectral y API completa",
-                entry_check=metashape_src,
-            )
-        )
+        servers.append(_builtin_spec(
+            "metashape", server,
+            "Agisoft Metashape: tu ventana (AtlasGeo Bridge) o headless; etapas, GCP, multiespectral y API completa"))
 
     # MCP de ENVI (teledeteccion, catalogo ENVITask): solo si hay una instalacion utilizable.
     if _envi_configured():
-        envi_src = _server_dir("envi", "server.py")
-        servers.append(
-            ServerSpec(
-                name="envi",
-                command=python,
-                args=(str(envi_src),),
-                cwd=_server_dir("envi"),
-                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("envi"))},
-                description="ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en tu ventana de ENVI "
-                            "(extension AtlasGeo Bridge) o en una que abre AtlasGeo",
-                entry_check=envi_src,
-            )
-        )
+        servers.append(_builtin_spec(
+            "envi", server, "ENVI: catalogo nativo de ENVITask (buscar/detalle/ejecutar) en tu ventana de ENVI "
+                            "(extension AtlasGeo Bridge) o en una que abre AtlasGeo"))
 
     # MCP de RustGIS (opcional): solo si hay rustgis-cli. Trabaja en la ventana abierta (attach) o en un proyecto propio.
     rustgis_exe = _rustgis_cli()
     if rustgis_exe:
-        rustgis_src = _server_dir("rustgis", "server.py")
-        servers.append(
-            ServerSpec(
-                name="rustgis",
-                command=python,
-                args=(str(rustgis_src),),
-                cwd=_server_dir("rustgis"),
-                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("rustgis")),
-                     "RUSTGIS_CLI_PATH": rustgis_exe},
-                description="RustGIS: GIS de escritorio en Rust (trabaja en la ventana abierta o en un proyecto propio; tools rustgis_*)",
-                entry_check=rustgis_src,
-                init_timeout=60.0,
-            )
-        )
+        servers.append(_builtin_spec(
+            "rustgis", server, "RustGIS: GIS de escritorio en Rust (trabaja en la ventana abierta o en un proyecto "
+                               "propio; tools rustgis_*)",
+            extra_env={"RUSTGIS_CLI_PATH": rustgis_exe}, init_timeout=60.0))
 
     # MCP de Supabase (servidor alojado, via puente de AtlasGeo): opt-in, solo si el usuario guardo token + proyecto.
     sb = _supabase_mcp_settings()
     if sb is not None:
-        sb_src = _server_dir("supabase_remote", "server.py")
-        servers.append(
-            ServerSpec(
-                name="supabase",
-                command=python,
-                args=(str(sb_src),),
-                cwd=_server_dir("supabase_remote"),
-                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(_server_dir("supabase_remote")),
-                     "SUPABASE_ACCESS_TOKEN": sb["token"], "SUPABASE_PROJECT_REF": sb["project_ref"],
-                     "SUPABASE_ALLOW_WRITE": "1" if sb["allow_write"] else "0",
-                     "SUPABASE_FEATURES": ",".join(sb["features"])},
-                description="Supabase (MCP alojado a traves de AtlasGeo: proyecto fijado, solo lectura por defecto, sin Node)",
-                entry_check=sb_src,
-                init_timeout=60.0,
-            )
-        )
+        servers.append(_builtin_spec(
+            "supabase", server, "Supabase (MCP alojado a traves de AtlasGeo: proyecto fijado, solo lectura por "
+                                "defecto, sin Node)",
+            folder="supabase_remote", init_timeout=60.0,
+            extra_env={"SUPABASE_ACCESS_TOKEN": sb["token"], "SUPABASE_PROJECT_REF": sb["project_ref"],
+                       "SUPABASE_ALLOW_WRITE": "1" if sb["allow_write"] else "0",
+                       "SUPABASE_FEATURES": ",".join(sb["features"])}))
 
     return [s for s in servers if s.ready and not s.requires_token]

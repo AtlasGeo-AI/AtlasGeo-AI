@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from atlasgeo_ai.builtin_mcps.gee.engine.settings import API_DEADLINE_MS
 from atlasgeo_ai.tools import gee_auth
 
 log = logging.getLogger(__name__)
@@ -26,42 +25,10 @@ def _get_ee() -> tuple[Any, str | None]:
     st = gee_auth.status()
     key = (st.get("project"), _credentials_mtime())
     if _state["ee"] is not None and _state.get("key") == key:
-        return (
-            _state["ee"],
-            None,
-        )  # misma sesion; si cambian proyecto o credenciales se reinicializa
-    if not st["installed"]:
-        return (
-            None,
-            'Falta earthengine-api. Instalalo: uv pip install "earthengine-api>=1.0".',
-        )
-    if not st["logged_in"]:
-        return (
-            None,
-            "No has iniciado sesion con Google. Usa el boton «Conectar con Google» de la WebUI (pestaña GEE) o `atlasgeo gee login`.",
-        )
-    if not st["project"]:
-        return (
-            None,
-            "Falta el ID de tu proyecto de Google Cloud: `atlasgeo gee project <id>` (o en la WebUI).",
-        )
-    try:
-        import ee  # type: ignore
-
-        ee.Initialize(project=st["project"])
-        try:
-            ee.data.setDeadline(
-                API_DEADLINE_MS
-            )  # sin esto una llamada colgada bloquea el hilo para siempre
-        except Exception as exc:  # noqa: BLE001 - versiones sin setDeadline
-            log.warning("no se pudo fijar el deadline: %s", exc)
-    except Exception as exc:  # noqa: BLE001
-        _state["ee"], _state["key"] = None, None
-        return None, "No se pudo inicializar Earth Engine: " + gee_auth._explain(
-            str(exc)
-        )
-    _state["ee"], _state["key"] = ee, key
-    return ee, None
+        return _state["ee"], None       # misma sesion; si cambian proyecto o credenciales se reinicializa
+    ee, err = gee_auth.initialize_ee(st)
+    _state["ee"], _state["key"] = (ee, key) if ee is not None else (None, None)
+    return ee, err
 
 
 def _access_token(ee: Any) -> str:

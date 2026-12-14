@@ -34,3 +34,13 @@ def install_roots() -> list[Path]:
 def bin_dirs() -> list[str]:
     """Carpetas `bin` de esas instalaciones (la general y la de la app de QGIS)."""
     return list(dict.fromkeys(str(d) for r in install_roots() for d in (r / "bin", r / "apps" / "qgis" / "bin")))
+
+
+def find_executable(*names: str) -> str | None:
+    """El primer ejecutable con alguno de esos nombres en las carpetas `bin` de las instalaciones (None si no hay)."""
+    for folder in bin_dirs():
+        for name in names:
+            candidate = Path(folder) / name
+            if candidate.is_file():
+                return str(candidate)
+    return None

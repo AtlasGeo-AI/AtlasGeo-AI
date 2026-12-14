@@ -14,8 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.paths import ensure_user_environment, env_file
 from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT, REPO_ROOT
+from atlasgeo_ai.paths import ensure_user_environment, env_file, is_development_repo
 
 
 def ask_yes(prompt: str, default: bool = False) -> bool:
@@ -101,19 +101,35 @@ def install_deps() -> dict[str, Any]:
     )
 
     # 1. Dependencias del repo (uv sync o pip install -e .)
-    uv = shutil.which("uv")
-    if uv:
-        code, out = _run([uv, "sync"])
-        report["steps"].append(
-            {"deps_repo": "sync_ok" if code == 0 else "sync_fallo", "salida": out[:400]}
-        )
-    else:
-        code, out = _run([sys.executable or "python", "-m", "pip", "install", "-e", "."])
-        report["steps"].append(
-            {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
-        )
-
+    report["steps"].append(sync_project_deps())
     return report
+
+
+PACKAGE_DEPS_NOTE = ("Instalacion del paquete: sus dependencias llegaron con el paquete y no hay repo que sincronizar "
+                     "(para actualizar, actualiza el paquete).")
+
+
+def project_sync_command() -> list[str] | None:
+    """Comando que instala las dependencias del repo (`uv sync`, o `pip install -e .` sin uv). None en una
+    instalacion del paquete: ahi no hay repo y `pip install -e .` no tiene sentido."""
+    if not is_development_repo():
+        return None
+    uv = shutil.which("uv")
+    return [uv, "sync"] if uv else [sys.executable or "python", "-m", "pip", "install", "-e", "."]
+
+
+def command_label(cmd: list[str]) -> str:
+    """El comando para mostrarlo (`uv sync`), sin la ruta absoluta del ejecutable."""
+    return " ".join([Path(cmd[0]).stem, *cmd[1:]])
+
+
+def sync_project_deps() -> dict[str, Any]:
+    """Instala las dependencias del repo (paso de `init` y de `install deps`)."""
+    cmd = project_sync_command()
+    if cmd is None:
+        return {"deps_repo": "paquete_instalado", "salida": PACKAGE_DEPS_NOTE}
+    code, out = _run(cmd)
+    return {"deps_repo": "sync_ok" if code == 0 else "sync_fallo", "comando": command_label(cmd), "salida": out[:400]}
 
 
 def _find_spatialite_lib() -> str | None:
@@ -187,8 +203,8 @@ def _install_spatialite_ext(yes: bool = False) -> dict[str, Any]:
 
 async def _install_spatialite_ext_async(yes: bool = False) -> dict[str, Any]:
     """Versión async del instalador (no bloquea el event loop del gateway)."""
-    from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.core.config_store import AtlasConfig
+    from atlasgeo_ai.databases import spatial
 
     # 1) Ya registrado en config Y carga de VERDAD (no solo que el archivo
     # exista: a un .dll le pueden faltar dependencias -- ver spatial.py,
@@ -416,9 +432,9 @@ async def _download_spatialite_windows_async() -> dict[str, Any]:
     import subprocess
     import urllib.request
 
+    from atlasgeo_ai.core.config_store import AtlasConfig
     from atlasgeo_ai.databases import spatial
     from atlasgeo_ai.paths import binarios_dir
-    from atlasgeo_ai.core.config_store import AtlasConfig
 
     dest_dir = binarios_dir()
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -959,17 +975,7 @@ def install_component(component: str, yes: bool = False) -> dict[str, Any]:
     report: dict[str, Any] = {"steps": []}
 
     if component == "deps":
-        uv = shutil.which("uv")
-        if uv:
-            code, out = _run([uv, "sync"])
-            report["steps"].append(
-                {"deps_repo": "sync_ok" if code == 0 else "sync_fallo", "salida": out[:400]}
-            )
-        else:
-            code, out = _run([sys.executable or "python", "-m", "pip", "install", "-e", "."])
-            report["steps"].append(
-                {"deps_repo(pip)": "install_ok" if code == 0 else "install_fallo", "salida": out[:400]}
-            )
+        report["steps"].append(sync_project_deps())
         return report
 
     if component == "spatialite":

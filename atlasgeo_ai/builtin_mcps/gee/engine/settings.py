@@ -8,10 +8,8 @@ import re
 ORBIT_PASSES = ("ASCENDING", "DESCENDING")
 
 
-# Tiempos: cada llamada a la API de GEE y la descarga completa (limite total, no solo por socket).
-API_DEADLINE_MS = 120_000
-
-
+# Tiempo de la descarga completa (limite total, no solo por socket). El de cada llamada a la API es
+# gee_auth.API_DEADLINE_MS.
 DOWNLOAD_DEADLINE_S = 600.0
 
 

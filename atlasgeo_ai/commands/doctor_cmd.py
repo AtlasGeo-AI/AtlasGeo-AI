@@ -4,14 +4,13 @@ PDAL, GPU y puertos del gateway y la WebUI. Cada comprobacion devuelve (nivel, e
 
 from __future__ import annotations
 
-import glob
 import importlib.util
-import os
 import shutil
 import socket
 import subprocess
 import sys
 
+from atlasgeo_ai.builtin_mcps import osgeo_install
 from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
 
 Check = tuple[str, str, str]
@@ -60,11 +59,13 @@ def check_arcgis() -> list[Check]:
              ".".join(map(str, v)) + ("" if ok else f" (el puente en vivo pide >= {'.'.join(map(str, arcgis_bridge.MIN_PRO))})"))]
 
 
+QGIS_EXECUTABLES = ("qgis", "qgis-bin", "qgis-ltr", "qgis-ltr-bin")
+
+
 def check_qgis() -> list[Check]:
-    exe = shutil.which("qgis") or shutil.which("qgis-bin") or shutil.which("qgis-ltr")
-    if not exe and os.name == "nt":
-        hits = sorted(glob.glob(r"C:\Program Files\QGIS*\bin\qgis-bin.exe") + glob.glob(r"C:\OSGeo4W*\bin\qgis-bin.exe"))
-        exe = hits[-1] if hits else None
+    exe = next((hit for name in QGIS_EXECUTABLES if (hit := shutil.which(name))), None)
+    if not exe:
+        exe = osgeo_install.find_executable(*(f"{name}.exe" for name in QGIS_EXECUTABLES))
     return [("ok", "QGIS", exe)] if exe else [("warn", "QGIS", "no detectado (el MCP de QGIS no podra conectar)")]
 
 

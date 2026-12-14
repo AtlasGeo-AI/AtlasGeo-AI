@@ -127,24 +127,6 @@ def list_exports() -> list[dict[str, Any]]:
     return out
 
 
-def init_ee() -> tuple[Any, str | None]:
-    """Earth Engine inicializado con la sesion/proyecto de AtlasGeo, o (None, mensaje)."""
-    from atlasgeo_ai.tools import gee_auth
-
-    st = gee_auth.status()
-    if not st.get("installed"):
-        return None, "Falta earthengine-api."
-    if not st.get("logged_in") or not st.get("project"):
-        return None, "Conecta Google Earth Engine y elige el proyecto en esta vista."
-    try:
-        import ee  # type: ignore
-
-        ee.Initialize(project=st["project"])
-        return ee, None
-    except Exception as exc:  # noqa: BLE001
-        return None, gee_auth._explain(str(exc))
-
-
 def _drive_export_names(ee: Any) -> set[str]:
     """Nombres de los archivos de exportacion que siguen en Drive (sin papelera), con la sesion de Earth Engine."""
     from googleapiclient.discovery import build

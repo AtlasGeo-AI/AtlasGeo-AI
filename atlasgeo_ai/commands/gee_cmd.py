@@ -61,9 +61,9 @@ def cmd_install_js(args) -> None:
 
 
 def _ee_or_fail() -> Any:
-    from atlasgeo_ai.tools import gee_exports
+    from atlasgeo_ai.tools import gee_auth
 
-    ee, err = gee_exports.init_ee()
+    ee, err = gee_auth.initialize_ee()
     if err:
         _fail({"error": err})
     return ee

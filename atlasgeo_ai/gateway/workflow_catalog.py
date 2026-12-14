@@ -106,9 +106,9 @@ def _whole_words(query: str, entry: dict[str, Any]) -> int:
 
 def _stored_gee_code(script_id: str) -> str:
     """Codigo de un script del Code Editor (`<repo>/<carpeta>/<nombre>`)."""
-    from atlasgeo_ai.tools import gee_exports, gee_scripts_repo
+    from atlasgeo_ai.tools import gee_auth, gee_scripts_repo
 
-    ee, err = gee_exports.init_ee()
+    ee, err = gee_auth.initialize_ee()
     if err:
         raise ValueError(err)
     repo, rel = gee_scripts_repo.resolve_ref(ee, script_id)
