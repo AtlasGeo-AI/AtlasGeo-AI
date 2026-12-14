@@ -32,7 +32,7 @@ def _version_tuple(raw: Any) -> tuple[int, ...]:
 
 
 def expected_bridge_version() -> str:
-    """Version minima esperada del add-in: ``bridge_version`` de addin/variants.json (fuente unica con build.py y arcgis_cmd)."""
+    """Version minima esperada del add-in: ``bridge_version`` de addin/variants.json (fuente unica con build.py y bridge_setup)."""
     try:
         data = json.loads((Path(__file__).resolve().parents[1] / "addin" / "variants.json").read_text(encoding="utf-8"))
         return str(data.get("bridge_version") or "")

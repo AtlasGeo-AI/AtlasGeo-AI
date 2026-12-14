@@ -14,8 +14,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 from atlasgeo_ai.builtin_mcps.arcgispro.arcgis_mcp import live_bridge
-from atlasgeo_ai.commands import arcgis_cmd
 
 
 @pytest.fixture()
@@ -24,40 +24,40 @@ def carpetas(tmp_path, monkeypatch):
     dist.mkdir()
     for variant in ("net6", "net8"):
         (dist / f"AtlasBridge_{variant}.esriAddinX").write_bytes(variant.encode())
-    monkeypatch.setattr(arcgis_cmd, "ADDIN_DIR", dist)
-    monkeypatch.setattr(arcgis_cmd, "addins_folder", lambda: tmp_path / "Documents" / "ArcGIS" / "AddIns" / "ArcGISPro")
+    monkeypatch.setattr(arcgis_bridge, "ADDIN_DIR", dist)
+    monkeypatch.setattr(arcgis_bridge, "addins_folder", lambda: tmp_path / "Documents" / "ArcGIS" / "AddIns" / "ArcGISPro")
     return tmp_path
 
 
 @pytest.mark.parametrize("version,variant", [((3, 1, 0), "net6"), ((3, 2, 4), "net6"), ((3, 3, 0), "net8"), ((3, 4, 9), "net8"), ((3, 6, 1), "net8")])
 def test_la_variante_depende_del_net_de_pro(version, variant):
-    assert arcgis_cmd.variant_for(version) == variant
+    assert arcgis_bridge.variant_for(version) == variant
 
 
 def test_instala_la_variante_correcta_y_desinstala(carpetas):
-    rep = arcgis_cmd.install((3, 5, 0))
+    rep = arcgis_bridge.install((3, 5, 0))
     assert rep["ok"] and rep["variant"] == "net8"
     target = Path(rep["installed_to"])
     assert target.read_bytes() == b"net8" and target.name == "AtlasBridge.esriAddinX"
-    assert arcgis_cmd.install((3, 1, 2))["variant"] == "net6" and target.read_bytes() == b"net6"    # reinstalar cambia de variante
-    assert arcgis_cmd.uninstall()["removed"] is True and not target.exists()
-    assert arcgis_cmd.uninstall()["removed"] is False
+    assert arcgis_bridge.install((3, 1, 2))["variant"] == "net6" and target.read_bytes() == b"net6"    # reinstalar cambia de variante
+    assert arcgis_bridge.uninstall()["removed"] is True and not target.exists()
+    assert arcgis_bridge.uninstall()["removed"] is False
 
 
 def test_rechaza_pro_anterior_a_3_1_y_pro_ausente(carpetas, monkeypatch):
-    assert "anterior a 3.1" in arcgis_cmd.install((3, 0, 5))["error"]
-    monkeypatch.setattr(arcgis_cmd, "pro_version", lambda: None)
-    assert "No se encontro ArcGIS Pro" in arcgis_cmd.install()["error"]
+    assert "anterior a 3.1" in arcgis_bridge.install((3, 0, 5))["error"]
+    monkeypatch.setattr(arcgis_bridge, "pro_version", lambda: None)
+    assert "No se encontro ArcGIS Pro" in arcgis_bridge.install()["error"]
 
 
 def test_falta_la_variante_compilada_da_instrucciones(carpetas):
     (carpetas / "dist" / "AtlasBridge_net8.esriAddinX").unlink()
-    rep = arcgis_cmd.install((3, 5, 0))
+    rep = arcgis_bridge.install((3, 5, 0))
     assert not rep["ok"] and "build.py --only net8" in rep["error"]
 
 
 def test_los_addins_compilados_del_repo_son_zips_validos():
-    dist = Path(arcgis_cmd.__file__).resolve().parents[1] / "builtin_mcps" / "arcgispro" / "addin" / "dist"
+    dist = Path(arcgis_bridge.__file__).resolve().parent / "addin" / "dist"
     packages = list(dist.glob("AtlasBridge_*.esriAddinX"))
     if not packages:
         pytest.skip("add-in no compilado (python atlasgeo_ai/builtin_mcps/arcgispro/addin/build.py)")
@@ -95,18 +95,18 @@ def test_submit_action_encola_accion_generica_con_pid(tmp_path, monkeypatch):
 
 def test_status_avisa_si_el_addin_en_ejecucion_es_mas_viejo(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path))
-    monkeypatch.setattr(arcgis_cmd, "pro_version", lambda: (3, 5, 0))
+    monkeypatch.setattr(arcgis_bridge, "pro_version", lambda: (3, 5, 0))
     folder = live_bridge.bridge_dir() / "heartbeats"
     folder.mkdir(parents=True)
     (folder / "7.json").write_text(json.dumps({"time": time.time(), "pid": 7, "project": "P", "version": "1.4.0"}), encoding="utf-8")
-    rep = arcgis_cmd.status()
+    rep = arcgis_bridge.status()
     assert rep["bridge_outdated"] is True and rep["bridge_version"] == "1.4.0" and "bridge_hint" in rep
-    (folder / "7.json").write_text(json.dumps({"time": time.time(), "pid": 7, "bridge_version": arcgis_cmd.BRIDGE_VERSION}), encoding="utf-8")
-    assert arcgis_cmd.status()["bridge_outdated"] is False
+    (folder / "7.json").write_text(json.dumps({"time": time.time(), "pid": 7, "bridge_version": arcgis_bridge.BRIDGE_VERSION}), encoding="utf-8")
+    assert arcgis_bridge.status()["bridge_outdated"] is False
 
 
 def test_matriz_de_variantes_unica_es_coherente_con_build_y_csproj():
-    addin = Path(arcgis_cmd.__file__).resolve().parents[1] / "builtin_mcps" / "arcgispro" / "addin"
+    addin = Path(arcgis_bridge.__file__).resolve().parent / "addin"
     matrix = json.loads((addin / "variants.json").read_text(encoding="utf-8"))
     assert {v["name"] for v in matrix["variants"]} == {"net6", "net8"}
     assert f'<Version>{matrix["bridge_version"]}</Version>' in (addin / "AtlasBridge.csproj").read_text(encoding="utf-8")

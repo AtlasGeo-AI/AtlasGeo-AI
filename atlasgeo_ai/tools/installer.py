@@ -678,9 +678,9 @@ def _install_arcgis_addin() -> dict[str, Any]:
     """Instala el add-in del puente en vivo (variante segun la version de Pro). Nunca lanza: es un extra
     del paso de ArcGIS; si falla, `atlasgeo arcgis install-addin` da el motivo y permite reintentar."""
     try:
-        from atlasgeo_ai.commands import arcgis_cmd
+        from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-        return arcgis_cmd.install()
+        return arcgis_bridge.install()
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 

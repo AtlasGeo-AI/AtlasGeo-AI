@@ -74,18 +74,18 @@ def _safe(fn, default):
 
 
 def _arcgis_bridge() -> dict[str, Any]:
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-    st = arcgis_cmd.status()
+    st = arcgis_bridge.status()
     return {"present": bool(st.get("pro_version")), "installed": bool(st.get("addin_installed")),
             "current": not st.get("bridge_outdated"), "alive": bool(st.get("bridge_alive")),
             "version": st.get("pro_version")}
 
 
 def _envi_bridge() -> dict[str, Any]:
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    st = envi_cmd.status()
+    st = envi_bridge.status()
     if st.get("ok") is False:
         return {"present": False}
     return {"present": True, "installed": bool(st.get("extension_installed")), "current": bool(st.get("extension_current")),
@@ -93,9 +93,9 @@ def _envi_bridge() -> dict[str, Any]:
 
 
 def _metashape_bridge() -> dict[str, Any]:
-    from atlasgeo_ai.commands import metashape_cmd
+    from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
 
-    st = metashape_cmd.status()
+    st = metashape_bridge.status()
     if st.get("ok") is False:
         return {"present": False}
     return {"present": True, "installed": bool(st.get("bridge_installed")), "current": bool(st.get("bridge_current")),

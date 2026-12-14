@@ -223,31 +223,31 @@ def envi_falso(tmp_path, monkeypatch, buzon):
 
 
 def test_install_status_uninstall_extension(envi_falso, buzon):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
     envi_falso.mkdir(parents=True)
     (envi_falso / "atlasgeo_bridge.pro").write_text("; v1\n", encoding="utf-8")   # version .pro antigua
-    r = envi_cmd.install()
+    r = envi_bridge.install()
     assert r["ok"] and Path(r["installed_to"]) == envi_falso / "atlasgeo_bridge.sav"
     assert (envi_falso / "atlasgeo_bridge.sav").read_bytes() == bridge.SAV.read_bytes()
     assert not (envi_falso / "atlasgeo_bridge.pro").exists() and (buzon / "box").is_dir()
 
-    st = envi_cmd.status()
+    st = envi_bridge.status()
     assert st["extension_installed"] and st["extension_current"] and "extension_hint" not in st
     assert st["envi_version"] == "5.6" and st["bridge_alive"] is False
     _anunciar(buzon)
-    assert envi_cmd.status()["bridge_alive"] is True
+    assert envi_bridge.status()["bridge_alive"] is True
 
-    assert envi_cmd.uninstall()["removed"] is True
-    assert envi_cmd.uninstall()["removed"] is False
+    assert envi_bridge.uninstall()["removed"] is True
+    assert envi_bridge.uninstall()["removed"] is False
 
 
 def test_status_avisa_si_la_extension_es_de_otra_version(envi_falso):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
     envi_falso.mkdir(parents=True)
     (envi_falso / "atlasgeo_bridge.sav").write_bytes(b"SR viejo")
-    st = envi_cmd.status()
+    st = envi_bridge.status()
     assert st["extension_current"] is False and "install-extension" in st["extension_hint"]
 
 

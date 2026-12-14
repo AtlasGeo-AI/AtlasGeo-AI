@@ -48,16 +48,16 @@ def check_envi() -> list[Check]:
 
 
 def check_arcgis() -> list[Check]:
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-    v = arcgis_cmd.pro_version()
+    v = arcgis_bridge.pro_version()
     if sys.platform != "win32":
         return [("warn", "ArcGIS Pro", "solo existe en Windows")]
     if v is None:
         return [("warn", "ArcGIS Pro", "no detectado")]
-    ok = v[:2] >= arcgis_cmd.MIN_PRO
+    ok = v[:2] >= arcgis_bridge.MIN_PRO
     return [("ok" if ok else "warn", "ArcGIS Pro",
-             ".".join(map(str, v)) + ("" if ok else f" (el puente en vivo pide >= {'.'.join(map(str, arcgis_cmd.MIN_PRO))})"))]
+             ".".join(map(str, v)) + ("" if ok else f" (el puente en vivo pide >= {'.'.join(map(str, arcgis_bridge.MIN_PRO))})"))]
 
 
 def check_qgis() -> list[Check]:

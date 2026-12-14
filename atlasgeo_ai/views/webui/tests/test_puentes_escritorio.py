@@ -72,9 +72,9 @@ def test_jobs_registrados_y_con_titulo():
 
 
 def test_job_de_metashape_instala_y_avisa(monkeypatch):
-    from atlasgeo_ai.commands import metashape_cmd
+    from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
 
-    monkeypatch.setattr(metashape_cmd, "install", lambda: {"ok": True, "installed_to": "C:/x/scripts",
+    monkeypatch.setattr(metashape_bridge, "install", lambda: {"ok": True, "installed_to": "C:/x/scripts",
                                                            "bridge_version": "1.0.0"})
     job = _Job()
     asyncio.run(jobs.h_install_metashape_bridge(job, {}))
@@ -82,9 +82,9 @@ def test_job_de_metashape_instala_y_avisa(monkeypatch):
 
 
 def test_job_de_envi_instala_y_avisa(monkeypatch):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": True, "installed_to": "C:/x/atlasgeo_bridge.sav",
+    monkeypatch.setattr(envi_bridge, "install", lambda: {"ok": True, "installed_to": "C:/x/atlasgeo_bridge.sav",
                                                       "bridge_version": "2.1.0"})
     job = _Job()
     asyncio.run(jobs.h_install_envi_extension(job, {}))
@@ -92,8 +92,8 @@ def test_job_de_envi_instala_y_avisa(monkeypatch):
 
 
 def test_job_de_envi_falla_con_el_mensaje(monkeypatch):
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
-    monkeypatch.setattr(envi_cmd, "install", lambda: {"ok": False, "error": "¿ENVI abierto? cierralo"})
+    monkeypatch.setattr(envi_bridge, "install", lambda: {"ok": False, "error": "¿ENVI abierto? cierralo"})
     with pytest.raises(SystemExit, match="ENVI abierto"):
         asyncio.run(jobs.h_install_envi_extension(_Job(), {}))

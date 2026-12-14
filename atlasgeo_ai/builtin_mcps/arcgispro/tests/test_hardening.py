@@ -11,10 +11,9 @@ import sys
 import time
 
 import pytest
-
 from arcgis_mcp import bridge, live_bridge, server, worker
-from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
 
+from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
 from atlasgeo_ai.paths import ENV_ATLASGEO_HOME, bridge_dir
 
 
@@ -208,17 +207,17 @@ def test_code_block_exige_confirmacion(tmp_path, monkeypatch):
     assert out["status"] == "ok" and len(llamadas) == 1
 
 
-# ---- atlasgeo_ai.commands.arcgis_cmd -----------------------------------------------------------------------------
+# ---- atlasgeo_ai.builtin_mcps.arcgispro.bridge_setup -----------------------------------------------------------------
 
 
 @pytest.fixture()
 def cmd(monkeypatch, tmp_path):
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
-    monkeypatch.setattr(arcgis_cmd, "addins_folder", lambda: tmp_path / "AddIns")
-    monkeypatch.setattr(arcgis_cmd, "ADDIN_DIR", tmp_path / "dist")
+    monkeypatch.setattr(arcgis_bridge, "addins_folder", lambda: tmp_path / "AddIns")
+    monkeypatch.setattr(arcgis_bridge, "ADDIN_DIR", tmp_path / "dist")
     (tmp_path / "dist").mkdir()
-    return arcgis_cmd
+    return arcgis_bridge
 
 
 def test_matriz_de_variantes_que_no_es_objeto_usa_el_respaldo(cmd, tmp_path, monkeypatch):

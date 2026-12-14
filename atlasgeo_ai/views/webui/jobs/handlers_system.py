@@ -54,10 +54,10 @@ async def h_install_arcgis(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_install_arcgis_addin(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.commands import arcgis_cmd
+    from atlasgeo_ai.builtin_mcps.arcgispro import bridge_setup as arcgis_bridge
 
     job.emit("sys", "Copiando el add-in «AtlasGeo AI Bridge» a Documentos\\ArcGIS\\AddIns\\ArcGISPro...")
-    res = await asyncio.to_thread(arcgis_cmd.install)
+    res = await asyncio.to_thread(arcgis_bridge.install)
     if not res.get("ok"):
         raise SystemExit(res.get("error", "no se pudo instalar el add-in"))
     job.emit("ok", f"Add-in instalado ({res.get('variant')}) en {res.get('installed_to')}")
@@ -65,10 +65,10 @@ async def h_install_arcgis_addin(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_install_envi_extension(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.commands import envi_cmd
+    from atlasgeo_ai.builtin_mcps.envi import bridge_setup as envi_bridge
 
     job.emit("sys", "Copiando la extensión «AtlasGeo Bridge» a la carpeta de extensiones de ENVI...")
-    res = await asyncio.to_thread(envi_cmd.install)
+    res = await asyncio.to_thread(envi_bridge.install)
     if not res.get("ok"):
         raise SystemExit(res.get("error", "no se pudo instalar la extensión"))
     job.emit("ok", f"Extensión {res.get('bridge_version')} instalada en {res.get('installed_to')}")
@@ -76,10 +76,10 @@ async def h_install_envi_extension(job: "Job", p: dict[str, Any]) -> None:
 
 
 async def h_install_metashape_bridge(job: "Job", p: dict[str, Any]) -> None:
-    from atlasgeo_ai.commands import metashape_cmd
+    from atlasgeo_ai.builtin_mcps.metashape import bridge_setup as metashape_bridge
 
     job.emit("sys", "Copiando «AtlasGeo Bridge» a la carpeta de scripts de Metashape...")
-    res = await asyncio.to_thread(metashape_cmd.install)
+    res = await asyncio.to_thread(metashape_bridge.install)
     if not res.get("ok"):
         raise SystemExit(res.get("error", "no se pudo instalar el puente"))
     job.emit("ok", f"Puente {res.get('bridge_version')} instalado en {res.get('installed_to')}")
