@@ -159,10 +159,11 @@ def test_cancelacion_mata_al_worker_y_su_arbol(monkeypatch):
     async def fake_exec(*a, **k):
         return FakeProc()
 
-    taskkills: list = []
+    from atlasgeo_ai.core import procs
+
+    trees: list = []
     monkeypatch.setattr(bridge.asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(bridge.sys, "platform", "win32")
-    monkeypatch.setattr(bridge.subprocess, "run", lambda cmd, **k: taskkills.append(cmd))
+    monkeypatch.setattr(procs, "kill_tree", lambda pid, timeout=None: trees.append(pid) or True)
 
     async def scenario():
         task = asyncio.ensure_future(bridge.run_job("ping", {}, interpreter="python.exe", timeout=60))
@@ -173,7 +174,7 @@ def test_cancelacion_mata_al_worker_y_su_arbol(monkeypatch):
 
     asyncio.run(scenario())
     assert killed == ["kill"]
-    assert taskkills == [["taskkill", "/T", "/F", "/PID", "4321"]]
+    assert trees == [4321]          # el arbol del worker (arcpy lanza hijos), no solo el proceso
 
 
 def test_worker_env_aisla_interprete_arcgis_pro(monkeypatch, tmp_path):

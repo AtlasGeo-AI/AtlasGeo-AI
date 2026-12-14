@@ -81,3 +81,14 @@ async def kill_async(proc: asyncio.subprocess.Process, timeout: float = KILL_TIM
         proc.kill()
     with contextlib.suppress(BaseException):
         await asyncio.wait_for(proc.wait(), timeout=WAIT_AFTER_KILL_S)
+
+
+async def communicate_or_kill(proc: asyncio.subprocess.Process, payload: bytes | None,
+                              timeout: float) -> tuple[bytes, bytes]:
+    """`proc.communicate(payload)` con tope de tiempo. Si vence (asyncio.TimeoutError) o la llamada se cancela, el
+    proceso y todos sus hijos se terminan antes de propagar la excepcion: un worker nunca queda huerfano."""
+    try:
+        return await asyncio.wait_for(proc.communicate(payload), timeout=timeout)
+    except BaseException:
+        await kill_async(proc)
+        raise

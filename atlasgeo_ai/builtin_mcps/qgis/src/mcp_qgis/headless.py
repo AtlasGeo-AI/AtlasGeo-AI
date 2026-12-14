@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
-from atlasgeo_ai.core.procs import kill_async
+from atlasgeo_ai.core.procs import communicate_or_kill
 from src.setting.config import QGIS_TOOLS_PATH
 
 logger = logging.getLogger(__name__)
@@ -65,11 +65,6 @@ def python_qgis() -> str | None:
     return None
 
 
-async def _kill(proc: asyncio.subprocess.Process) -> None:
-    """Corta el proceso y sus hijos (el .bat lanza python, que a su vez puede lanzar GDAL/GRASS) y espera su fin."""
-    await kill_async(proc)
-
-
 def _parse(stdout: str) -> dict[str, Any]:
     line = next((ln for ln in reversed(stdout.splitlines()) if ln.startswith(MARKER)), None)
     if line is None:
@@ -88,14 +83,10 @@ async def run(command: str, params: dict | None, timeout: float) -> Any:
     proc = await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         env={**os.environ, TOOLS_ENV: str(QGIS_TOOLS_PATH)}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    try:
-        stdout, _ = await asyncio.wait_for(proc.communicate(job), timeout=timeout)
+    try:   # al vencer o cancelarse, python-qgis y sus hijos GDAL/GRASS no quedan vivos
+        stdout, _ = await communicate_or_kill(proc, job, timeout)
     except asyncio.TimeoutError:
-        await _kill(proc)
         raise TimeoutError(f"{command}: QGIS sin ventana no termino en {timeout:.0f}s.") from None
-    except BaseException:      # llamada cancelada: python-qgis y sus hijos GDAL/GRASS no quedan vivos
-        await _kill(proc)
-        raise
     logger.info("%s: ejecutado en QGIS sin ventana", command)
     response = _parse(stdout.decode("utf-8", "replace"))
     if response.get("status") == "error":

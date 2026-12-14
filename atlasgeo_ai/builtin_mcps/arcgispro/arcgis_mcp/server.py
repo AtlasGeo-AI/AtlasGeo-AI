@@ -738,19 +738,9 @@ def _default_project_path(workspace: str | None = None) -> str:
 
 def _pro_running() -> bool:
     """True si hay un proceso ArcGISPro.exe en marcha (con o sin el add-in)."""
-    if not sys.platform.startswith("win"):
-        return False
-    try:
-        import subprocess
+    from atlasgeo_ai.core.procs import running
 
-        out = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq ArcGISPro.exe", "/NH", "/FO", "CSV"],
-            capture_output=True, text=True, timeout=10, check=False,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ).stdout
-        return "arcgispro.exe" in out.lower()
-    except Exception:  # noqa: BLE001 - si no se puede saber, se asume que no hay
-        return False
+    return bool(running(("ArcGISPro.exe",)))
 
 
 def _open_in_pro(project_path: str) -> dict[str, Any]:
