@@ -8,7 +8,7 @@ import re
 import time
 from typing import Any
 
-from src.setting.config import DIR_LOG
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.config import DIR_LOG
 
 log = logging.getLogger(__name__)
 

@@ -13,7 +13,7 @@ from atlasgeo_ai.executor.sql_guard import (
     validate_read,
     validate_write,
 )
-from src.setting.config import (
+from atlasgeo_ai.builtin_mcps.postgis.config import (
     COMMAND_TIMEOUT_S,
     DB_HOST,
     DB_NAME,

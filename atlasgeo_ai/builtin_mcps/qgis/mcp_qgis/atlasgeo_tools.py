@@ -9,8 +9,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from src.mcp_qgis import connection, snippet_runner
-from src.setting.config import QGIS_TOOLS_PATH
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import connection, snippet_runner
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.config import QGIS_TOOLS_PATH
 
 PROVIDER_ID = "atlasgeoai"
 REFRESH_COMMAND = "refresh_atlasgeo_tools"

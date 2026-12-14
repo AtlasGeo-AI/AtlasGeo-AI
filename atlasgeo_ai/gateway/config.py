@@ -178,8 +178,8 @@ def get_server_registry() -> list[ServerSpec]:
     python = _python()
     base_env = _base_env()
 
-    qgis_src = _server_dir("qgis", "src", "mcp_qgis", "server.py")
-    postgis_src = _server_dir("postgis", "src", "postgis", "server.py")
+    qgis_src = _server_dir("qgis", "mcp_qgis", "server.py")
+    postgis_src = _server_dir("postgis", "server.py")
     lidar_src = _server_dir("lidar", "server.py")
     remote_sensing_src = _server_dir("remote_sensing", "server.py")
     odm_src = _server_dir("odm", "server.py")

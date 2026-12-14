@@ -32,7 +32,7 @@ _TRACEBACK_CHARS = 1500
 _SEARCH_LIMIT = 15
 TEMP_DIR = os.path.join(tempfile.gettempdir(), "atlasgeo_qgis_sin_ventana")
 TOOLS_ENV = "ATLASGEO_QGIS_TOOLS_DIR"
-_PROVIDER_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+_PROVIDER_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),   # .../qgis
                               "plugin_mcp_qgis", "atlasgeo_provider.py")
 
 

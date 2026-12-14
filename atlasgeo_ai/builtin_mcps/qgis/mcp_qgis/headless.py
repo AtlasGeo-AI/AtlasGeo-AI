@@ -21,7 +21,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps import osgeo_install
 from atlasgeo_ai.core.procs import communicate_or_kill
-from src.setting.config import QGIS_TOOLS_PATH
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.config import QGIS_TOOLS_PATH
 
 logger = logging.getLogger(__name__)
 

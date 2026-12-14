@@ -11,9 +11,9 @@ import logging
 import time
 from typing import Any
 
-from src.mcp_qgis import headless
-from src.mcp_qgis.client import QgisMCPClient
-from src.setting.config import HOST, TIMEOUT_DEFAULT, TIMEOUT_LONG, resolve_port
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import headless
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.client import QgisMCPClient
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.config import HOST, TIMEOUT_DEFAULT, TIMEOUT_LONG, resolve_port
 
 logger = logging.getLogger(__name__)
 

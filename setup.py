@@ -27,7 +27,7 @@ BUILTIN = builtin_mcps_dir()
 
 # ---- Servidores directos (modo direct, para depuracion) ----
 MCP_SERVERS = {
-    "qgis": {"path": BUILTIN / "qgis" / "src" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
+    "qgis": {"path": BUILTIN / "qgis" / "mcp_qgis" / "server.py", "desc": "QGIS Desktop integration"},
 }
 
 GATEWAY_PATH = REPO_ROOT / "atlasgeo_ai" / "main.py"

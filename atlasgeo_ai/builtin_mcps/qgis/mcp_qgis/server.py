@@ -38,7 +38,7 @@ from pydantic import Field
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
 from atlasgeo_ai.executor.ast_inspector import inspect as ast_inspect
 
-from src.mcp_qgis import (
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import (
     atlasgeo_tools,
     code_policy,
     confirmation,
@@ -47,8 +47,8 @@ from src.mcp_qgis import (
     processing_guards,
     snippet_runner,
 )
-from src.mcp_qgis import connection as qgis_conn   # alias: `load_postgis_layer` tiene un parametro llamado `connection`
-from src.mcp_qgis.lifespan import server_lifespan
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import connection as qgis_conn   # alias: `load_postgis_layer` tiene un parametro llamado `connection`
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.lifespan import server_lifespan
 
 log = logging.getLogger(__name__)
 

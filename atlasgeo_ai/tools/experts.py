@@ -47,8 +47,8 @@ MCP_SERVERS: dict[str, str] = {
     "gee": "gee/server.py",
     "colab": "colab/server.py",
     "metashape": "metashape/server.py",
-    "qgis": "qgis/src/mcp_qgis/server.py",
-    "postgis": "postgis/src/postgis/server.py",
+    "qgis": "qgis/mcp_qgis/server.py",
+    "postgis": "postgis/server.py",
     "arcgispro": "arcgispro/arcgis_mcp/server.py",
 }
 

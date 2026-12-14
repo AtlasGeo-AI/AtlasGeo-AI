@@ -185,3 +185,15 @@ def test_cancelar_la_llamada_mata_el_proceso_sin_ventana(monkeypatch, tmp_path):
 
     pid = int(pid_file.read_text())
     assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+
+
+def test_el_worker_encuentra_el_proveedor_del_plugin():
+    """El worker corre con el Python de QGIS (sin AtlasGeo instalado) y ubica el proveedor de tools del plugin por
+    ruta relativa a su archivo: si el paquete se mueve, sin esto QGIS sin ventana no carga la caja AtlasGeo-AI."""
+    import importlib.util
+    import os
+
+    spec = importlib.util.spec_from_file_location("_qgis_headless_worker", Q.headless._WORKER)
+    worker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(worker)
+    assert os.path.isfile(worker._PROVIDER_FILE)

@@ -6,7 +6,7 @@ import logging
 import os
 from typing import Any
 
-from src.mcp_qgis import connection, headless, snippet_runner
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import connection, headless, snippet_runner
 
 logger = logging.getLogger(__name__)
 

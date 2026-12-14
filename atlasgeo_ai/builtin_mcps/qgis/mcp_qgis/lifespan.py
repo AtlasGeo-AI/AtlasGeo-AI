@@ -7,8 +7,8 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
-from src.mcp_qgis import connection
-from src.setting.config import HOST, resolve_port
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import connection
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.config import HOST, resolve_port
 
 logger = logging.getLogger(__name__)
 

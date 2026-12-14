@@ -3,7 +3,7 @@
 import os
 from typing import Any
 
-from src.mcp_qgis import connection, headless
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis import connection, headless
 
 
 

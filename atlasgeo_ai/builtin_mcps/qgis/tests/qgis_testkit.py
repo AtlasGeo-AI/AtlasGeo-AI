@@ -1,10 +1,11 @@
-"""Utilidades compartidas por las pruebas del MCP de QGIS (sin QGIS): carga aislada del paquete `src`, cliente
-TCP falso, servidor de mentira y QGIS/Qt simulado para el plugin."""
+"""Utilidades compartidas por las pruebas del MCP de QGIS (sin QGIS): modulos del servidor, configuracion recien
+leida del entorno, cliente TCP falso, servidor de mentira y QGIS/Qt simulado para el plugin."""
 
 from __future__ import annotations
 
 import asyncio
 import importlib
+import importlib.util
 import json as _json
 import struct as _struct
 import sys
@@ -23,44 +24,25 @@ _SUBMODULES = (
 )
 
 
-def _is_src(name: str) -> bool:
-    return name == "src" or name.startswith("src.")
+PACKAGE = "atlasgeo_ai.builtin_mcps.qgis.mcp_qgis"
 
 
-def load_isolated(pkg_dir: Path, modname: str):
-    """Importa un MCP cuyo paquete interno se llama `src` sin pisar el `src` de otro MCP."""
-    saved = {k: v for k, v in sys.modules.items() if _is_src(k)}
-    for k in saved:
-        del sys.modules[k]
-    sys.path.insert(0, str(pkg_dir))
-    try:
-        return importlib.import_module(modname)
-    finally:
-        sys.path.remove(str(pkg_dir))
-        for k in [k for k in sys.modules if _is_src(k)]:
-            del sys.modules[k]
-        sys.modules.update(saved)
+def fresh_config():
+    """Copia NUEVA de `mcp_qgis.config`, leida con el entorno actual (sus constantes se calculan al importarla). No
+    sustituye al modulo que usa el servidor: las demas pruebas siguen viendo la configuracion de siempre."""
+    spec = importlib.util.spec_from_file_location(f"_{PACKAGE}.config_fresh", QGIS_DIR / "mcp_qgis" / "config.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def load_qgis() -> SimpleNamespace:
-    """Carga el servidor y devuelve TODOS sus modulos del MISMO import aislado.
-
-    Importar cada modulo por separado crearia copias distintas: los parches de una prueba no llegarian a las
-    herramientas que usa el servidor."""
-    saved = {k: v for k, v in sys.modules.items() if _is_src(k)}
-    for k in saved:
-        del sys.modules[k]
-    sys.path.insert(0, str(QGIS_DIR))
-    try:
-        importlib.import_module("src.mcp_qgis.server")
-        ns = {name: sys.modules[f"src.mcp_qgis.{name}"] for name in _SUBMODULES}
-        ns["config"] = sys.modules["src.setting.config"]
-        return SimpleNamespace(**ns)
-    finally:
-        sys.path.remove(str(QGIS_DIR))
-        for k in [k for k in sys.modules if _is_src(k)]:
-            del sys.modules[k]
-        sys.modules.update(saved)
+    """Modulos del servidor de QGIS (los mismos objetos que usa el servidor, para que los parches de una prueba lleguen
+    a sus herramientas)."""
+    importlib.import_module(f"{PACKAGE}.server")
+    ns = {name: sys.modules[f"{PACKAGE}.{name}"] for name in _SUBMODULES}
+    ns["config"] = sys.modules[f"{PACKAGE}.config"]
+    return SimpleNamespace(**ns)
 
 
 try:

@@ -15,7 +15,7 @@ import json
 import logging
 import socket
 
-from src.setting.config import (
+from atlasgeo_ai.builtin_mcps.qgis.mcp_qgis.config import (
     HEADER_STRUCT,
     auth_enabled,
     read_token,

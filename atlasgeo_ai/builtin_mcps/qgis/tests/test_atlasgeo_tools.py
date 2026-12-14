@@ -112,7 +112,7 @@ def test_una_tool_que_la_ventana_no_conoce_se_recarga_y_reintenta(monkeypatch):
 def test_el_servidor_y_el_plugin_usan_el_mismo_id_de_grupo():
     import re
 
-    provider = (Q.atlasgeo_tools.Path(Q.atlasgeo_tools.__file__).resolve().parents[2]
+    provider = (Q.atlasgeo_tools.Path(Q.atlasgeo_tools.__file__).resolve().parents[1]
                 / "plugin_mcp_qgis" / "atlasgeo_provider.py").read_text(encoding="utf-8")
     assert re.search(r'^PROVIDER_ID = "([^"]+)"', provider, re.M).group(1) == Q.atlasgeo_tools.PROVIDER_ID
 

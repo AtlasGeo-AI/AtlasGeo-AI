@@ -148,7 +148,7 @@ CATALOG: tuple[_T, ...] = (
 )
 
 _SERVER_FILES: dict[str, tuple[str, ...]] = {
-    "qgis": ("qgis", "src", "mcp_qgis", "server.py"),
+    "qgis": ("qgis", "mcp_qgis", "server.py"),
     "lidar": ("lidar", "server.py"),
     "remote_sensing": ("remote_sensing", "server.py"),
     "odm": ("odm", "server.py"),
@@ -157,7 +157,7 @@ _SERVER_FILES: dict[str, tuple[str, ...]] = {
     "metashape": ("metashape", "server.py"),
     "arcgispro": ("arcgispro", "arcgis_mcp", "server.py"),
     "envi": ("envi", "server.py"),
-    "postgis": ("postgis", "src", "postgis", "server.py"),
+    "postgis": ("postgis", "server.py"),
 }
 
 
