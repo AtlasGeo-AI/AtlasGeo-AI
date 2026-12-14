@@ -150,11 +150,11 @@ def test_find_tool_responde_directo_con_uno_solo_del_cerebro(monkeypatch):
 
     hit = {"ref": "Mios/Analisis/ndvi", "server": "gee", "kind": "analisis", "que_hace": "NDVI",
            "ejecutar": "gee_run_code(...)", "entradas": [], "salidas": ["ndvi"]}
-    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": hit, "parecidas": []})
+    monkeypatch.setattr(lt.brain.references, "candidates", lambda q, server=None: {"reutilizar": hit, "parecidas": []})
     out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi sentinel"}))["content"][0]["text"])
     assert out["reutilizar"]["ref"] == "Mios/Analisis/ndvi" and "matches" not in out
     tools = [{"tool": "AtlasGeo-AI/preproceso/nubes", "que_hace": "nubes", "importar": "require(...)"}]
-    monkeypatch.setattr(lt.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
+    monkeypatch.setattr(lt.brain.references, "candidates", lambda q, server=None: {"reutilizar": None, "parecidas": []})
     monkeypatch.setattr(gee_brain, "import_tools", lambda q: tools)
     out = _json.loads(asyncio.run(lt._handle_find_tool({"query": "ndvi con landsat"}))["content"][0]["text"])
     assert out["tools_gee"]["tools"] == tools and "matches" in out and "No existe en el cerebro" in out["cerebro"]

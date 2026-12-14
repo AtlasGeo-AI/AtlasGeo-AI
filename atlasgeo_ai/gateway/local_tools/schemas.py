@@ -1,5 +1,5 @@
 """JSON Schemas de las herramientas locales del gateway (validate_script, log_execution, spatial_db_*, postgis_*,
-workspace_*, ...). Extraido de local_tools.py para separar contratos (datos) de handlers (logica)."""
+workspace_*, ...): los contratos (datos), separados de los handlers (logica)."""
 
 from __future__ import annotations
 
@@ -307,8 +307,6 @@ SAVE_TO_BRAIN_SCHEMA = {
     },
     "required": ["title", "body"],
 }
-
-ENSURE_VAULT_SCHEMA = {"type": "object"}
 
 READ_MEMORY_SCHEMA = {
     "type": "object",

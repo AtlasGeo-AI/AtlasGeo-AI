@@ -38,7 +38,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     runtime = tmp_path / "gen"
     (runtime / "executor").mkdir(parents=True)
-    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(runtime))
+    monkeypatch.setattr(local_tools.scripts, "_scripts_root", lambda: Path(runtime))
     return runtime
 
 

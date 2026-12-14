@@ -247,7 +247,7 @@ def test_salidas_y_archivos_puntuales_no_son_datos_de_capa():
 
 
 def test_workflow_run_muestra_solo_los_campos_del_programa():
-    from atlasgeo_ai.gateway.local_tool_schemas import WORKFLOW_RUN_SCHEMA
+    from atlasgeo_ai.gateway.local_tools.schemas import WORKFLOW_RUN_SCHEMA
 
     props = wf.with_field_ui("workflow_run", WORKFLOW_RUN_SCHEMA)["properties"]
     assert props["name"]["lookup"] == "workflow_name" and "software" not in props["name"]

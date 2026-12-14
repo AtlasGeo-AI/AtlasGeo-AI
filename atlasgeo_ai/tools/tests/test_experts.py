@@ -88,7 +88,7 @@ def test_uso_por_experto_agrupa_por_mcp_y_herramientas_comunes():
 def test_la_tool_atlasgeo_experts_esta_registrada_en_el_gateway():
     from atlasgeo_ai.gateway import local_tools
 
-    src = open(local_tools.__file__, encoding="utf-8").read()
+    src = open(local_tools.registry.__file__, encoding="utf-8").read()
     assert 'name="atlasgeo_experts"' in src and "atlasgeo_experts" in experts.BASE_TOOLS
 
 
@@ -102,5 +102,5 @@ def test_documentalista_destila_y_guarda_con_tools_locales():
 def test_distill_y_save_to_brain_estan_registrados_en_el_gateway():
     from atlasgeo_ai.gateway import local_tools
 
-    src = open(local_tools.__file__, encoding="utf-8").read()
+    src = open(local_tools.registry.__file__, encoding="utf-8").read()
     assert 'name="distill_document"' in src and 'name="save_to_brain"' in src

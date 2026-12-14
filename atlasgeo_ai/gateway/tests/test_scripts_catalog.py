@@ -54,7 +54,7 @@ def _seed(base: Path) -> None:
 def _solo_runtime(monkeypatch, tmp_path):
     """Aísla el catálogo: solo el runtime de la prueba (sin cerebros reales)."""
 
-    monkeypatch.setattr(local_tools, "_scripts_root", lambda: Path(tmp_path))
+    monkeypatch.setattr(local_tools.scripts, "_scripts_root", lambda: Path(tmp_path))
 
 
 def test_list_scripts_devuelve_contrato(tmp_path, monkeypatch):

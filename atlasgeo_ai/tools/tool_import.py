@@ -26,7 +26,7 @@ NO_GATEWAY = "El gateway no esta en marcha: inicialo con `atlasgeo gateway start
 
 
 def toolbox_servers() -> dict[str, Any]:
-    from atlasgeo_ai.gateway.local_tools import TOOLBOX_SERVERS
+    from atlasgeo_ai.gateway.local_tools.scripts import TOOLBOX_SERVERS
 
     return TOOLBOX_SERVERS
 

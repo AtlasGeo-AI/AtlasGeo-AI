@@ -45,7 +45,7 @@ def test_handler_postgis_conn_query_extremo_a_extremo(monkeypatch):
     async def fake_query(conn, sql, params=(), limit=20):
         return {"columns": ["total", "srid"], "rows": [{"total": 42, "srid": 32718}], "truncated": False}
 
-    monkeypatch.setattr(local_tools.postgis, "query", fake_query)
+    monkeypatch.setattr(local_tools.databases.postgis, "query", fake_query)
     r = asyncio.run(local_tools._handle_postgis_query({"conn": "supabase", "sql": "SELECT 1"}))
     assert r["isError"] is False
     payload = json.loads(r["content"][0]["text"])

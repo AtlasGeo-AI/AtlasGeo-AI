@@ -505,7 +505,7 @@ def normalize_search(tool: str, payload: Any) -> list[dict[str, Any]]:
 
 async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
     """Algoritmos de la herramienta `tool` que coinciden con `query` (consultados a su programa, solo lectura)."""
-    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway.local_tools import workflows
 
     if tool not in SEARCHERS:
         return {"error": f"'{tool}' no tiene una lista de algoritmos."}
@@ -514,12 +514,12 @@ async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
     failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
-    return {"tool": tool, "query": query, "items": normalize_search(tool, local_tools._recipe_payload(res))}
+    return {"tool": tool, "query": query, "items": normalize_search(tool, workflows._recipe_payload(res))}
 
 
 async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
     """Parametros de `ident` (algoritmo, tarea o herramienta) para el paso `tool` de una receta."""
-    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway.local_tools import workflows
 
     if tool not in DESCRIBERS:
         return {"error": f"'{tool}' no tiene parametros dinamicos."}
@@ -530,7 +530,7 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
     failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
-    payload = local_tools._recipe_payload(res)
+    payload = workflows._recipe_payload(res)
     params = normalize_details(tool, payload, ident)
     if not params:
         return {"error": f"'{ident}' no devolvio parametros."}
@@ -539,7 +539,7 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
 
 async def run_recipe(router: Any, args: dict[str, Any]) -> dict[str, Any]:
     """Lanza una receta en `args['workspace']` (sesion propia para que sus pasos usen ese workspace)."""
-    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway.local_tools import workflows
     from atlasgeo_ai.gateway import session as _session
     from atlasgeo_ai.gateway.pathguard import workspace_roots
     from atlasgeo_ai.tools import recipe_runner
@@ -551,7 +551,7 @@ async def run_recipe(router: Any, args: dict[str, Any]) -> dict[str, Any]:
     token = recipe_runner.USER_LAUNCH.set(True)                # lo lanza el usuario: ya es su aprobacion
     try:
         with _session.bind(_session.SessionInfo(id="webui-" + uuid.uuid4().hex[:6], workspace=ws, client="webui")):
-            res = await local_tools._handle_workflow_run(router, call)
+            res = await workflows._handle_workflow_run(router, call)
     finally:
         recipe_runner.USER_LAUNCH.reset(token)
     text = tool_results.text(res)
