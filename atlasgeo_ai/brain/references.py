@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from atlasgeo_ai.brain.store import slugify
-from atlasgeo_ai.tools.capabilities import search_tokens
+from atlasgeo_ai.core.text import search_tokens
 
 WORKFLOW_KIND = "workflow"
 NATIVE_KIND = "native"      # algoritmo nativo de un programa: se busca aparte, en ingles, y nunca compite con lo del usuario

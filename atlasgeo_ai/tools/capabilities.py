@@ -6,11 +6,11 @@ los servidores builtin. Sirve a) al LLM, para encontrar la tool correcta en una 
 from __future__ import annotations
 
 import ast
-import re
-import unicodedata
-from pathlib import Path
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+
+from atlasgeo_ai.core.text import fold, search_tokens
 
 # (dominio, tarea, palabras clave, mcp, tool, pista de uso)
 # mcp/tool = None cuando todavia no existe (gap conocido). "hint" describe cómo
@@ -161,11 +161,6 @@ _SERVER_FILES: dict[str, tuple[str, ...]] = {
 }
 
 
-def _norm(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text.lower())
-    return "".join(c for c in text if not unicodedata.combining(c))
-
-
 def _tools_in_source(source: str) -> list[str]:
     """Nombres de funciones decoradas con `@<algo>.tool(...)` (FastMCP)."""
     try:
@@ -215,15 +210,6 @@ def all_entries(tools: dict[str, list[str]] | None = None) -> list[dict[str, Any
     return [_entry(r, tools) for r in CATALOG]
 
 
-def _stem(word: str) -> str:
-    """Raíz tosca (5 letras) para que 'recortar'/'recorte'/'recortes' coincidan."""
-    return word[:5]
-
-
-def search_tokens(text: str) -> set[str]:
-    return {_stem(w) for w in re.split(r"\W+", _norm(text)) if len(w) > 2}
-
-
 def entry_text(entry: dict[str, Any]) -> str:
     """Todo lo que describe una tarea del catalogo (con lo que se mide cuanto se parece a una consulta)."""
     return f"{' '.join(entry['keywords'])} {entry['task']} {entry['domain']} {entry['tool'] or ''} {entry['hint'] or ''}"
@@ -238,7 +224,7 @@ def find_tool_for_task(
     Puntuación: cada palabra de la consulta suma 3 si coincide con una palabra clave de la
     entrada, 2 si coincide con el título de la tarea y 1 con dominio/tool; además +4 por
     cada frase clave completa contenida en la consulta."""
-    q_norm = _norm(query)
+    q_norm = fold(query)
     q_tokens = search_tokens(query)
     if not q_tokens:
         return []
@@ -257,7 +243,7 @@ def find_tool_for_task(
                 score += 2
             elif t in other_tokens:
                 score += 1
-        score += 4 * sum(1 for k in e["keywords"] if _norm(k) in q_norm)
+        score += 4 * sum(1 for k in e["keywords"] if fold(k) in q_norm)
         if score:
             scored.append((score, e))
     scored.sort(key=lambda p: (-p[0], p[1]["status"] != "available"))

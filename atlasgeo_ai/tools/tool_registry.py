@@ -15,9 +15,9 @@ from typing import Any
 
 from atlasgeo_ai.brain import references
 from atlasgeo_ai.brain.references import Folder, Reference
+from atlasgeo_ai.core.text import search_tokens
 from atlasgeo_ai.paths import tools_root
 from atlasgeo_ai.tools import tool_metadata
-from atlasgeo_ai.tools.capabilities import search_tokens
 
 CARD_SUFFIX = ".json"
 # Nombre de una tool del toolbox AtlasGeo-AI: el mismo en todos los programas (es su id y el nombre del archivo).

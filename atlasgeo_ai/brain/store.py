@@ -14,12 +14,12 @@ import os
 import re
 import threading
 import time
-import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from atlasgeo_ai.core.fsutil import os_file_lock
+from atlasgeo_ai.core.text import fold
 
 _log = logging.getLogger(__name__)
 
@@ -50,8 +50,7 @@ def slugify(text: str) -> str:
     """Id estable y legible. Si el titulo pierde informacion (alfabeto no latino, truncado a 64) se
     agrega un sufijo corto de hash del original para que dos titulos distintos NO colapsen en el mismo id."""
     raw = str(text)
-    norm = unicodedata.normalize("NFKD", raw.lower())
-    norm = "".join(c for c in norm if not unicodedata.combining(c))
+    norm = fold(raw)
     slug = re.sub(r"[^a-z0-9_]+", "_", norm).strip("_")
     lossy = any(c.isalnum() and not c.isascii() for c in norm)
     if not slug and not raw.strip():
@@ -64,9 +63,7 @@ def slugify(text: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    text = unicodedata.normalize("NFKD", str(text).lower())
-    text = "".join(c for c in text if not unicodedata.combining(c))
-    return [t for t in _TOKEN_RE.findall(text) if len(t) > 2]
+    return [t for t in _TOKEN_RE.findall(fold(text)) if len(t) > 2]
 
 
 def _now() -> str:

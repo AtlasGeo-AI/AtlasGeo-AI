@@ -35,7 +35,7 @@ _GEE_HINTS = ("gee earth engine sentinel landsat modis viirs satelite satelital 
 def _is_gee_task(query: str) -> bool:
     """La tarea es de imagenes satelitales (sensor o indice): se comparan las palabras ya normalizadas, igual que la
     consulta (el normalizador recorta 'sentinel' a 'senti')."""
-    from atlasgeo_ai.tools.capabilities import search_tokens
+    from atlasgeo_ai.core.text import search_tokens
 
     hints = search_tokens(_GEE_HINTS)
     return any(t.startswith(h) for t in search_tokens(query) for h in hints)

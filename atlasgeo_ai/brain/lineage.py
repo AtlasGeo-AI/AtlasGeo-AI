@@ -12,9 +12,9 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.core.fsutil import file_lock
 from atlasgeo_ai.core.logs import redact
 from atlasgeo_ai.paths import lineage_path
-from atlasgeo_ai.tools.config_store import file_lock
 
 LINEAGE_FILE = "lineage.jsonl"
 ROTATED_FILE = "lineage.1.jsonl"
