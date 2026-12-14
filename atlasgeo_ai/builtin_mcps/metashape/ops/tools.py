@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_ops_tools
-# DESCRIPTION: Tools reutilizables de AtlasGeo-AI para Metashape (lado del servidor): validarlas en Metashape sin
-#   ventana con sus parametros de prueba (el proyecto se abre en solo lectura: no cambia), instalarlas en
-#   ~/.atlasgeo/tools/metashape/ con su ficha .json, recargar el menu AtlasGeo-AI > Tools de la ventana conectada y
-#   ejecutarlas. Metashape no tiene caja de herramientas: el menu hace ese papel.
-# INPUTS: {"name": "str", "code": "str", "test_parameters": "dict (+ project/chunk reservados)"}
-# OUTPUTS: {"dict": "saved/tool_id/card o error; resultado de la tool"}
-# DEPENDENCIES: [session.manager, ops.common, tools.script_registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools reutilizables de AtlasGeo-AI para Metashape (lado del servidor): validarlas en Metashape sin ventana con
+sus parametros de prueba (el proyecto se abre en solo lectura: no cambia), instalarlas en
+~/.atlasgeo/tools/metashape/ con su ficha .json, recargar el menu AtlasGeo-AI > Tools de la ventana conectada
+y ejecutarlas. Metashape no tiene caja de herramientas: el menu hace ese papel."""
 
 from __future__ import annotations
 

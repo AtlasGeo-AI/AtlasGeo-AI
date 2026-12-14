@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_router
-# DESCRIPTION: Enrutador central del gateway. Construye la tabla de mapeo
-#   tool_name -> server_name a partir de list_tools() de cada backend y
-#   despacha cada llamada entrante del cliente al MCP que corresponde.
-# INPUTS: {"clients": "list[BackendClient]"}
-# OUTPUTS: {"routes": "dict[str, str]", "call_tool(name, args)"}
-# DEPENDENCIES: [mcp]
-# ==============================================================================
+"""Enrutador central del gateway. Construye la tabla de mapeo tool_name -> server_name a partir de list_tools()
+de cada backend y despacha cada llamada entrante del cliente al MCP que corresponde."""
 
 from __future__ import annotations
 

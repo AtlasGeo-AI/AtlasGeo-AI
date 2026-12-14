@@ -1,12 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_export_layers_to_gpkg
-# DESCRIPTION: Escribe varias capas vectoriales (del proyecto o de archivos) como CAPAS de UN solo GeoPackage
-#   (la herramienta export_layers_to_gpkg), en vez de un .gpkg por capa.
-# INPUTS: {"gpkg_path": "str ruta .gpkg", "items": "list[{layer_id|path, name}]", "overwrite": "bool"}
-# OUTPUTS: {"_result": "dict status/gpkg/layers/errors"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: el de cada capa (no reproyecta)
-# ==============================================================================
+"""Escribe varias capas vectoriales (del proyecto o de archivos) como CAPAS de UN solo GeoPackage (la herramienta
+export_layers_to_gpkg), en vez de un .gpkg por capa. Parametros (P): {"gpkg_path": "str ruta .gpkg", "items":
+"list[{layer_id|path, name}]", "overwrite": "bool"}. Resultado: {"_result": "dict status/gpkg/layers/errors"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 P: dict  # inyectado por el servidor
 

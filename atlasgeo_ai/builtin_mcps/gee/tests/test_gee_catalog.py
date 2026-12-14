@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gee_catalog_tests
-# DESCRIPTION: Tests offline del catalogo de GEE: roles espectrales y mascara de nubes derivados de la
-#   ficha STAC (sin tablas por sensor), cache del indice, busqueda, gee_catalog, helpers `gee` de
-#   gee_run_code y fichas para el JavaScript.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "roles, mascara, propiedad de nubes, cache, busqueda, helpers"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline del catalogo de GEE: roles espectrales y mascara de nubes derivados de la ficha STAC (sin tablas
+por sensor), cache del indice, busqueda, gee_catalog, helpers `gee` de gee_run_code y fichas para el
+JavaScript."""
 
 from __future__ import annotations
 

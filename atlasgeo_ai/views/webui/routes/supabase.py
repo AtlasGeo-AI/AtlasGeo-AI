@@ -1,15 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_supabase
-# DESCRIPTION: Endpoint de migracion de la pestana Supabase: plan (dry_run) o migracion real de una BD espacial
-#   registrada (SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS registrada. Mismo motor que la tool
-#   `db_migrate` y que `atlasgeo migrate`. Origen y destino van por NOMBRE: la WebUI nunca recibe ni devuelve
-#   contrasenas.
-# INPUTS: {"source": "str", "target": "str", "tables": "list[str]|str", "schema": "str", "if_exists": "str",
-#          "dry_run": "bool", "confirm_replace": "bool"}
-# OUTPUTS: {"report": "dict"}
-# DEPENDENCIES: [fastapi, gateway.migrate]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Endpoint de migracion de la pestana Supabase: plan (dry_run) o migracion real de una BD espacial registrada
+(SpatiaLite/GeoPackage/PostGIS) a una conexion PostGIS registrada. Mismo motor que la tool `db_migrate` y que
+`atlasgeo migrate`. Origen y destino van por NOMBRE: la WebUI nunca recibe ni devuelve contrasenas."""
 
 from __future__ import annotations
 

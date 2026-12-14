@@ -1,12 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_estimate_clip
-# DESCRIPTION: Estima cuantos GB tendria el raster que produce gdal:cliprasterbymasklayer con CROP_TO_CUTLINE
-#   (extension de la mascara en el CRS del raster / tamano de pixel x bandas x 4 bytes). No escribe nada.
-# INPUTS: {"input": "str id de capa o ruta raster", "mask": "str id de capa o ruta vectorial"}
-# OUTPUTS: {"_result": "dict estimate {width, height, gb} o None si no se pudo estimar"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: el del raster de entrada
-# ==============================================================================
+"""Estima cuantos GB tendria el raster que produce gdal:cliprasterbymasklayer con CROP_TO_CUTLINE (extension de
+la mascara en el CRS del raster / tamano de pixel x bandas x 4 bytes). No escribe nada. Parametros (P):
+{"input": "str id de capa o ruta raster", "mask": "str id de capa o ruta vectorial"}. Resultado: {"_result":
+"dict estimate {width, height, gb} o None si no se pudo estimar"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 P: dict  # inyectado por el servidor
 

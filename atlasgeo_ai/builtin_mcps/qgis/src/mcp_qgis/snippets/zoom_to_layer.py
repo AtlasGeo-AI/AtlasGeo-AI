@@ -1,11 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_zoom_to_layer
-# DESCRIPTION: Centra el lienzo de QGIS en una capa (la herramienta zoom_to_layer).
-# INPUTS: {"layer_id": "str id de la capa (get_project_context)"}
-# OUTPUTS: {"_result": "dict status/layer o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: crs del proyecto
-# ==============================================================================
+"""Centra el lienzo de QGIS en una capa (la herramienta zoom_to_layer). Parametros (P): {"layer_id": "str id de
+la capa (get_project_context)"}. Resultado: {"_result": "dict status/layer o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 P: dict  # inyectado por el servidor
 

@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_gdb_tests
-# DESCRIPTION: Geodatabase (.gdb de ESRI) como base espacial LOCAL de solo lectura, con una .gdb REAL creada con
-#   pyogrio: validacion, lectura DIRECTA con GDAL (capas, filas, CRS, tabla sin geometria, SQL con funciones ST_*)
-#   sin dejar copias en el perfil, bloqueo de escritura y de ATTACH, registro/baja (la .gdb del usuario nunca se
-#   toca) y migracion desde ella.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "validacion, lectura directa, solo lectura, registro, migracion"}
-# DEPENDENCIES: [pytest, pyogrio, geopandas, shapely]
-# EPSG_TARGET: 32718 / 4326
-# ==============================================================================
+"""Geodatabase (.gdb de ESRI) como base espacial LOCAL de solo lectura, con una .gdb REAL creada con pyogrio:
+validacion, lectura DIRECTA con GDAL (capas, filas, CRS, tabla sin geometria, SQL con funciones ST_*) sin
+dejar copias en el perfil, bloqueo de escritura y de ATTACH, registro/baja (la .gdb del usuario nunca se toca)
+y migracion desde ella."""
+
 from __future__ import annotations
 
 import asyncio

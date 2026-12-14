@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: commands_biblioteca_cmd
-# DESCRIPTION: Comandos CLI de la Biblioteca global (`atlasgeo biblioteca ...`: carpetas con alias y sistema de
-#   coordenadas), del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro,
-#   ENVI y AtlasGeo) y de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra:
-#   quitar algo solo lo saca del registro.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "resultado de la accion"}
-# DEPENDENCIES: [atlasgeo_ai.tools.biblioteca, tools.workflows, tools.confirmaciones]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de la Biblioteca global (`atlasgeo biblioteca ...`: carpetas con alias y sistema de coordenadas),
+del registro de Workflows (`atlasgeo workflow ...`: recetas de Metashape, QGIS, ArcGIS Pro, ENVI y AtlasGeo) y
+de las propuestas que esperan confirmacion (`atlasgeo confirmacion ...`). Nada se copia ni se borra: quitar
+algo solo lo saca del registro."""
 
 from __future__ import annotations
 

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_noise_veg
-# DESCRIPTION: Clasificación rápida de ruido (7) y vegetación por altura sobre el suelo (3/4/5).
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificación rápida de ruido (7) y vegetación por altura sobre el suelo (3/4/5)."""
 
 from __future__ import annotations

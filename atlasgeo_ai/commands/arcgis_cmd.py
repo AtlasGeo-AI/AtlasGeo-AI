@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: commands_arcgis_cmd
-# DESCRIPTION: Comandos CLI de ArcGIS Pro (`atlasgeo arcgis ...`): instala/desinstala el add-in
-#   "AtlasGeo AI Bridge" (puente en vivo LLM <-> sesion de Pro) sin que el usuario compile nada y
-#   muestra el estado. Elige la variante del add-in segun el .NET de la version de Pro instalada
-#   (matriz unica en addin/variants.json: Pro 3.1-3.2 net6; Pro 3.3+ net8) y la copia a
-#   Documentos\ArcGIS\AddIns\ArcGISPro.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "resultado de la accion"}
-# DEPENDENCIES: [winreg (Windows)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de ArcGIS Pro (`atlasgeo arcgis ...`): instala/desinstala el add-in "AtlasGeo AI Bridge" (puente
+en vivo LLM <-> sesion de Pro) sin que el usuario compile nada y muestra el estado. Elige la variante del
+add-in segun el .NET de la version de Pro instalada (matriz unica en addin/variants.json: Pro 3.1-3.2 net6;
+Pro 3.3+ net8) y la copia a Documentos\\ArcGIS\\AddIns\\ArcGISPro."""
 
 from __future__ import annotations
 

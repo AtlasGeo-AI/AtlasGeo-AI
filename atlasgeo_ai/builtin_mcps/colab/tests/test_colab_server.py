@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: colab_server_tests
-# DESCRIPTION: Tests offline del MCP de Colab y de su registro en el gateway: tools expuestas, resultado para el LLM,
-#   politica de aceleradores, rutas permitidas al subir/bajar y tablas del gateway (check-first, peligrosas).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de las tools con dobles de Google y del kernel"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline del MCP de Colab y de su registro en el gateway: tools expuestas, resultado para el LLM,
+politica de aceleradores, rutas permitidas al subir/bajar y tablas del gateway (check-first, peligrosas)."""
 
 from __future__ import annotations
 

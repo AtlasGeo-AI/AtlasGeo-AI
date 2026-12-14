@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: layer_extract
-# DESCRIPTION: Extrae un SUBCONJUNTO de una tabla de una base espacial registrada (SpatiaLite/GeoPackage local o
-#   PostGIS/Supabase remota) a un GeoPackage del workspace: filtro por atributo (WHERE) y/o espacial (las entidades
-#   que intersectan otra capa, p. ej. un AOI), reproyectado al UTM del workspace. La base es de solo lectura.
-#   Lo usan la tool del gateway `db_extract_layer`, la CLI (`spatialite extract` / `postgis extract`) y las entradas
-#   de receta de tipo capa.
-# INPUTS: {"source": "spatial_db|postgis", "name": "str base registrada", "table": "str", "where": "str",
-#          "intersects": "str ruta de una capa", "workspace": "dict {name, path, epsg}"}
-# OUTPUTS: {"path": "str GeoPackage en el workspace", "features": "int", "epsg": "int"}
-# DEPENDENCIES: [pyogrio, geopandas, shapely, gateway.spatial, gateway.postgis]
-# EPSG_TARGET: UTM del workspace (si lo tiene)
-# ==============================================================================
+"""Extrae un SUBCONJUNTO de una tabla de una base espacial registrada (SpatiaLite/GeoPackage local o
+PostGIS/Supabase remota) a un GeoPackage del workspace: filtro por atributo (WHERE) y/o espacial (las
+entidades que intersectan otra capa, p. ej. un AOI), reproyectado al UTM del workspace. La base es de solo
+lectura. Lo usan la tool del gateway `db_extract_layer`, la CLI (`spatialite extract` / `postgis extract`) y
+las entradas de receta de tipo capa."""
 
 from __future__ import annotations
 

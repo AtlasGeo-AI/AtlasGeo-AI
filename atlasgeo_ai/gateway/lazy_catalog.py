@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_lazy_catalog
-# DESCRIPTION: Catalogo PEREZOSO de herramientas. En modo "lazy" el cliente solo ve (list_tools)
-#   un conjunto minimo: meta-tools (atlas_servers/atlas_describe/atlas_call), descubrimiento,
-#   cerebro/scripts, workspace y las herramientas PELIGROSAS (destructivas o que ejecutan
-#   codigo), que siguen visibles por nombre para que el cliente pida permiso explicito.
-#   El resto se descubre con find_tool_for_task / atlas_describe y se ejecuta con atlas_call.
-#   Ahorra los tokens de enviar todas las definiciones al LLM en cada conversacion.
-# INPUTS: {"ATLASGEO_TOOL_EXPOSURE": "lazy (defecto) | full"}
-# OUTPUTS: {"visible": "frozenset[str]", "handlers": "atlas_servers / atlas_describe / atlas_call"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Catalogo PEREZOSO de herramientas. En modo "lazy" el cliente solo ve (list_tools) un conjunto minimo:
+meta-tools (atlas_servers/atlas_describe/atlas_call), descubrimiento, cerebro/scripts, workspace y las
+herramientas PELIGROSAS (destructivas o que ejecutan codigo), que siguen visibles por nombre para que el
+cliente pida permiso explicito. El resto se descubre con find_tool_for_task / atlas_describe y se ejecuta con
+atlas_call. Ahorra los tokens de enviar todas las definiciones al LLM en cada conversacion."""
 
 from __future__ import annotations
 

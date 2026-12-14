@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_recipes
-# DESCRIPTION: Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: carga de una region poligonal
-#   desde un archivo del usuario (GeoJSON/SHP/GPKG/KML, con filtro por atributo), lectura de PARAMS y EXPORT de
-#   un script y el area activa y el asset de la WebUI. No guarda codigo GEE en local (los scripts del usuario
-#   viven en el repositorio de su Code Editor).
-# INPUTS: {"source": "ruta o GeoJSON de la region", "code": "str (script GEE)"}
-# OUTPUTS: {"region": "geometria WGS84 + bbox + resumen", "params": "parametros de un script"}
-# DEPENDENCIES: [shapely, geopandas (lectura de vectores)]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Parte pura (sin Earth Engine ni red) del flujo GEE de AtlasGeo: carga de una region poligonal desde un archivo
+del usuario (GeoJSON/SHP/GPKG/KML, con filtro por atributo), lectura de PARAMS y EXPORT de un script y el area
+activa y el asset de la WebUI. No guarda codigo GEE en local (los scripts del usuario viven en el repositorio
+de su Code Editor)."""
 
 from __future__ import annotations
 

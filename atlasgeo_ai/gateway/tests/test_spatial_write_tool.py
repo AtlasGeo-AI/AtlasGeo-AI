@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: spatial_write_tool_tests
-# DESCRIPTION: CRUD de SpatiaLite/GeoPackage con confirmacion: insertar/crear/actualizar pasan; borrar o sobrescribir
-#   se rechaza (sin ejecutar nada) hasta confirmar; ST_Transform funciona al escribir en un GeoPackage.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "guardian, atomicidad de la validacion, errores claros"}
-# DEPENDENCIES: [pytest, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""CRUD de SpatiaLite/GeoPackage con confirmacion: insertar/crear/actualizar pasan; borrar o sobrescribir se
+rechaza (sin ejecutar nada) hasta confirmar; ST_Transform funciona al escribir en un GeoPackage."""
 
 from __future__ import annotations
 

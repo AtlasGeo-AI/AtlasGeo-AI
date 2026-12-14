@@ -1,25 +1,14 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_sandbox
-# DESCRIPTION: Sandbox de validación de scripts. Ejecuta código Python
-#   en un directorio temporal aislado mediante un subproceso (asyncio), captura
-#   stdout/stderr con timeout (mata el árbol de procesos al expirar), usa un
-#   entorno limpio sin variables sensibles, lista los archivos producidos y
-#   limpia el directorio al final (REGLA 2.3). Además aplica límites
-#   de recursos (CPU/memoria) al subproceso vía ``ResourceLimits`` — POSIX con
-#   ``resource.setrlimit`` en un ``preexec_fn``, Windows con un Job Object
-#   (ctypes), best-effort en ambos casos (nunca rompe el sandbox si falla).
-#
-#   IMPORTANTE - ALCANCE REAL: esto NO es aislamiento de IO ni de red. El script
-#   corre como el mismo usuario del SO: puede leer/escribir cualquier archivo que
-#   ese usuario pueda y abrir conexiones de red. Lo que SI hace: directorio de
-#   trabajo propio y temporal, entorno por lista blanca (sin credenciales ni
-#   HOME real ni PYTHONPATH del repo), timeout con matado del arbol de procesos,
-#   topes de CPU/memoria/salida y limpieza. Para aislamiento real habria que usar
-#   un contenedor/VM. La inspeccion AST previa es solo una barrera de mejor esfuerzo.
-# INPUTS: {"code": "str", "script_id": "str", "args": "list[str]", "timeout": "float", "env_extra": "dict", "limits": "ResourceLimits | None"}
-# OUTPUTS: {"SandboxResult": "exit_code, stdout, stderr, error, produced_files, ..."}
-# DEPENDENCIES: [asyncio, ctypes (Windows), resource (POSIX)]
-# ==============================================================================
+"""Sandbox de validación de scripts. Ejecuta código Python en un directorio temporal aislado mediante un
+subproceso (asyncio), captura stdout/stderr con timeout (mata el árbol de procesos al expirar), usa un entorno
+limpio sin variables sensibles, lista los archivos producidos y limpia el directorio al final (REGLA 2.3).
+Además aplica límites de recursos (CPU/memoria) al subproceso vía ``ResourceLimits`` — POSIX con
+``resource.setrlimit`` en un ``preexec_fn``, Windows con un Job Object (ctypes), best-effort en ambos casos
+(nunca rompe el sandbox si falla). IMPORTANTE - ALCANCE REAL: esto NO es aislamiento de IO ni de red. El
+script corre como el mismo usuario del SO: puede leer/escribir cualquier archivo que ese usuario pueda y abrir
+conexiones de red. Lo que SI hace: directorio de trabajo propio y temporal, entorno por lista blanca (sin
+credenciales ni HOME real ni PYTHONPATH del repo), timeout con matado del arbol de procesos, topes de
+CPU/memoria/salida y limpieza. Para aislamiento real habria que usar un contenedor/VM. La inspeccion AST
+previa es solo una barrera de mejor esfuerzo."""
 
 from __future__ import annotations
 

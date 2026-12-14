@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_ux
-# DESCRIPTION: UX de la vista CLI de AtlasGeo AI: colores ANSI (multiplataforma),
-#   banner, cajas, spinners dinámicos y pasos fluidos para una salida moderna.
-# INPUTS: {"text": "str", "color": "str"}
-# OUTPUTS: {"str": "texto ansi o plano"}
-# DEPENDENCIES: [os, sys, ctypes, time, threading, itertools, math]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""UX de la vista CLI de AtlasGeo AI: colores ANSI (multiplataforma), banner, cajas, spinners dinámicos y pasos
+fluidos para una salida moderna."""
 
 from __future__ import annotations
 

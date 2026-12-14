@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: webui_puentes_escritorio_tests
-# DESCRIPTION: Sistema > Configuración muestra los puentes de ArcGIS Pro, ENVI y Metashape con su estado
-#   (sin instalar / version antigua / instalado / conectado) y un boton que los instala como job de la consola.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "los puentes en vivo se instalan tambien desde la web"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Sistema > Configuración muestra los puentes de ArcGIS Pro, ENVI y Metashape con su estado (sin instalar /
+version antigua / instalado / conectado) y un boton que los instala como job de la consola."""
 
 from __future__ import annotations
 

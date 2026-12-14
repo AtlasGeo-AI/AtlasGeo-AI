@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_control_large_reply_tests
-# DESCRIPTION: Un comando de control con una respuesta grande (p. ej. el catalogo del editor de workflows con los
-#   esquemas de todas las herramientas, > 64 KiB) llega entero; antes se perdia y parecia que no habia daemon.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "transport.send_control_command"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Un comando de control con una respuesta grande (p. ej. el catalogo del editor de workflows con los esquemas de
+todas las herramientas, > 64 KiB) llega entero; antes se perdia y parecia que no habia daemon."""
 
 from __future__ import annotations
 

@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gee_runner
-# DESCRIPTION: Ejecuta el codigo de Earth Engine escrito por el LLM: JavaScript del Code Editor en un subproceso
-#   Node + @google/earthengine, con un adaptador de Map/print/Export/ui, require de modulos del repositorio del
-#   Code Editor y un token de acceso. El calculo ocurre en los servidores de Google.
-# INPUTS: {"code": "str JavaScript", "aoi_geojson": "dict|None", "output_dir": "str"}
-# OUTPUTS: {"dict": "stdout, task_ids, archivos escritos, EXPORT serializado o error"}
-# DEPENDENCIES: [node, @google/earthengine]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
-"""Ejecutor del codigo GEE del LLM: JavaScript del Code Editor con Node."""
+"""Ejecutor del codigo GEE del LLM: JavaScript del Code Editor con Node.
+
+Ejecuta el codigo de Earth Engine escrito por el LLM: JavaScript del Code Editor en un subproceso Node +
+@google/earthengine, con un adaptador de Map/print/Export/ui, require de modulos del repositorio del Code
+Editor y un token de acceso. El calculo ocurre en los servidores de Google.
+"""
 
 from __future__ import annotations
 

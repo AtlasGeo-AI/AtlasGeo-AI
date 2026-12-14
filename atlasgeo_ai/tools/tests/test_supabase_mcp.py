@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_supabase_mcp_tests
-# DESCRIPTION: Tests del puente "Supabase a traves de AtlasGeo" con un servidor MCP HTTP falso (streamable-http local):
-#   alcance fijado por AtlasGeo (proyecto, read_only), lista blanca de tools con prefijo, token en cabecera y nunca
-#   en resultados, escritura solo con permiso, topes de tamano, registro del backend (opt-in), config sin secretos,
-#   CLI y endpoints.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "alcance, filtrado, secretos"}
-# DEPENDENCIES: [pytest, mcp, uvicorn]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del puente "Supabase a traves de AtlasGeo" con un servidor MCP HTTP falso (streamable-http local):
+alcance fijado por AtlasGeo (proyecto, read_only), lista blanca de tools con prefijo, token en cabecera y
+nunca en resultados, escritura solo con permiso, topes de tamano, registro del backend (opt-in), config sin
+secretos, CLI y endpoints."""
 
 from __future__ import annotations
 

@@ -1,11 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_layer_crs
-# DESCRIPTION: Dice si una capa (id del proyecto o ruta) esta en un CRS geografico (grados). Solo lectura.
-# INPUTS: {"layer": "str id de capa o ruta"}
-# OUTPUTS: {"_result": "dict {authid, geographic} o {} si no se encontro la capa"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Dice si una capa (id del proyecto o ruta) esta en un CRS geografico (grados). Solo lectura. Parametros (P):
+{"layer": "str id de capa o ruta"}. Resultado: {"_result": "dict {authid, geographic} o {} si no se encontro
+la capa"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 P: dict  # inyectado por el servidor
 

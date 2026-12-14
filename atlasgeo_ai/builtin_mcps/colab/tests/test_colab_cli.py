@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: colab_cli_tests
-# DESCRIPTION: Tests offline de `atlasgeo colab ...`: parser, ajustes, ejecutar un .py o un .ipynb con la sesion
-#   compartida, historial, cuaderno en el workspace y errores sin traceback.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "salida y efectos de los comandos con dobles de Google y del kernel"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de `atlasgeo colab ...`: parser, ajustes, ejecutar un .py o un .ipynb con la sesion compartida,
+historial, cuaderno en el workspace y errores sin traceback."""
 
 from __future__ import annotations
 

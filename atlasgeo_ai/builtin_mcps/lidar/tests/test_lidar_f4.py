@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_f4_tests
-# DESCRIPTION: Tests de las tools nuevas de LiDAR (F4) con una nube LAS sintetica
-#   (suelo plano + un "arbol"): canopy_height_model (CHM = DSM - DTM sobre grilla
-#   comun) y clip_points. Sin LLM ni archivos reales.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de _canopy_height_impl/_clip_points_impl"}
-# DEPENDENCIES: [pytest, laspy, numpy, rasterio]
-# EPSG_TARGET: n/a (sin CRS en el header sintetico)
-# ==============================================================================
+"""Tests de las tools nuevas de LiDAR (F4) con una nube LAS sintetica (suelo plano + un "arbol"):
+canopy_height_model (CHM = DSM - DTM sobre grilla comun) y clip_points. Sin LLM ni archivos reales."""
 
 from __future__ import annotations
 

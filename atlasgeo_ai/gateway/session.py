@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_session
-# DESCRIPTION: Contexto de SESION del daemon compartido. Cada conexion de una
-#   ventana de cliente LLM (relay) es una sesion con id y foco de workspace
-#   propios (el relay manda su ATLASGEO_WORKSPACE en el handshake). El daemon fija
-#   la sesion en un contextvar antes de correr el servidor MCP de esa conexion;
-#   asyncio copia el contexto a cada tarea hija, asi que las tools que corren
-#   dentro (check_first, workspace.focus_workspace) la ven sin pasar argumentos.
-#   Fuera del daemon (CLI, WebUI, modo un-proceso) no hay sesion: current() es None.
-# INPUTS: {"id": "str", "workspace": "str", "client": "str (nombre del cliente LLM)"}
-# OUTPUTS: {"current()": "SessionInfo | None"}
-# DEPENDENCIES: [contextvars]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Contexto de SESION del daemon compartido. Cada conexion de una ventana de cliente LLM (relay) es una sesion
+con id y foco de workspace propios (el relay manda su ATLASGEO_WORKSPACE en el handshake). El daemon fija la
+sesion en un contextvar antes de correr el servidor MCP de esa conexion; asyncio copia el contexto a cada
+tarea hija, asi que las tools que corren dentro (check_first, workspace.focus_workspace) la ven sin pasar
+argumentos. Fuera del daemon (CLI, WebUI, modo un-proceso) no hay sesion: current() es None."""
 
 from __future__ import annotations
 

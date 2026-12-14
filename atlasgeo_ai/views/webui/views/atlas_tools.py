@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_atlas_tools
-# DESCRIPTION: Vista "Tools AtlasGeo-AI" de la WebUI (grupo Sistema): una tarjeta por programa (QGIS, ArcGIS Pro,
-#   Metashape, RustGIS) con una fila por tool (nombre, grupo, detalles en una ventana y quitar) e importar una tool desde
-#   un .py en tres pasos: archivo, datos de prueba (archivo o capa de una base registrada) y probar y guardar. Datos de
-#   /api/atlas-tools; la logica vive en initAtlasTools (static/js/app.js). Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista "Tools AtlasGeo-AI" de la WebUI (grupo Sistema): una tarjeta por programa (QGIS, ArcGIS Pro, Metashape,
+RustGIS) con una fila por tool (nombre, grupo, detalles en una ventana y quitar) e importar una tool desde un
+.py en tres pasos: archivo, datos de prueba (archivo o capa de una base registrada) y probar y guardar. Datos
+de /api/atlas-tools; la logica vive en initAtlasTools (static/js/app.js). Sin LLM."""
 
 from __future__ import annotations
 

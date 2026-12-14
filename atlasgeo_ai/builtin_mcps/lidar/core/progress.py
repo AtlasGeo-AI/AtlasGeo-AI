@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_progress
-# DESCRIPTION: Tipo del callback de progreso y la excepción de cancelación que comparten los procesos largos.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Tipo del callback de progreso y la excepción de cancelación que comparten los procesos largos."""
 
 from __future__ import annotations

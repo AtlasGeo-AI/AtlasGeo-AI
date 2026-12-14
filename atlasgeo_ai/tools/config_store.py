@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: cli_config_store
-# DESCRIPTION: Configuracion central de AtlasGeo AI (Fases 4 y 5). Lee/escribe
-#   atlasgeo_config.json en la raiz del repo: skills, bases de datos, workspaces y
-#   conexiones. Todo determinista, SIN llamadas al LLM.
-# INPUTS: {"logger": "Logger opcional"}
-# OUTPUTS: {"AtlasConfig": "load/save/registry de skills, BDs, workspaces"}
-# DEPENDENCIES: [python-dotenv, pathlib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Configuracion central de AtlasGeo AI (Fases 4 y 5). Lee/escribe atlasgeo_config.json en la raiz del repo:
+skills, bases de datos, workspaces y conexiones. Todo determinista, SIN llamadas al LLM."""
 
 from __future__ import annotations
 

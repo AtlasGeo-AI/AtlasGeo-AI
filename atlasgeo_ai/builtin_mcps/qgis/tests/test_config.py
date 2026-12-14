@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_config_tests
-# DESCRIPTION: Configuracion: puerto no numerico, token y puerto leidos del perfil del usuario.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Configuracion: puerto no numerico, token y puerto leidos del perfil del usuario."""
 
 from __future__ import annotations
 

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_fields_tests
-# DESCRIPTION: Presentacion de los campos en el editor de workflows: ocultos, avanzados, codigo, opciones cerradas y
-#   a que se puede enlazar cada campo; y que las listas de opciones sigan coincidiendo con su servidor.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "pistas ui/link/enum por campo"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Presentacion de los campos en el editor de workflows: ocultos, avanzados, codigo, opciones cerradas y a que se
+puede enlazar cada campo; y que las listas de opciones sigan coincidiendo con su servidor."""
 
 from __future__ import annotations
 

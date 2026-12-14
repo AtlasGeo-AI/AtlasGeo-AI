@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_connection_tests
-# DESCRIPTION: Conexion con QGIS: desempaquetado de respuestas, reintentos, timeouts y comandos no idempotentes.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Conexion con QGIS: desempaquetado de respuestas, reintentos, timeouts y comandos no idempotentes."""
 
 from __future__ import annotations
 

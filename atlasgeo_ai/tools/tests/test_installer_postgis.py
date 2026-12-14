@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: installer_postgis_local_tests
-# DESCRIPTION: _setup_postgis_local: sin TTY no pregunta nada (requiere_interactivo)
-#   y no sobrescribe un alias existente sin confirmacion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estados de _setup_postgis_local"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""_setup_postgis_local: sin TTY no pregunta nada (requiere_interactivo) y no sobrescribe un alias existente sin
+confirmacion."""
 
 from __future__ import annotations
 

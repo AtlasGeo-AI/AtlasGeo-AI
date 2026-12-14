@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_tools_layers_tests
-# DESCRIPTION: Herramientas de capas: codigo fijo valido, exportes a GeoPackage, PostGIS sin credenciales y remove_temporary_layers.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Herramientas de capas: codigo fijo valido, exportes a GeoPackage, PostGIS sin credenciales y
+remove_temporary_layers."""
 
 from __future__ import annotations
 

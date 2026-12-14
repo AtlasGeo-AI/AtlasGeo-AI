@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_internal_call
-# DESCRIPTION: Canal interno gateway -> servidores MCP: el gateway firma el codigo que envia por su cuenta
-#   (validate_script, run_generated_script) con HMAC-SHA256 y una clave que solo conocen el gateway y los
-#   servidores que lanza (variable de entorno heredada; el LLM no la ve). Asi un servidor distingue una llamada
-#   del gateway de una del LLM que escribe "gateway:" en `reason`.
-# INPUTS: {"code": "str codigo firmado", "reason": "str gateway:<firma>: <texto>"}
-# OUTPUTS: {"sign": "str reason firmado", "check": "str signed|bad_signature|legacy|not_internal"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Canal interno gateway -> servidores MCP: el gateway firma el codigo que envia por su cuenta (validate_script,
+run_generated_script) con HMAC-SHA256 y una clave que solo conocen el gateway y los servidores que lanza
+(variable de entorno heredada; el LLM no la ve). Asi un servidor distingue una llamada del gateway de una del
+LLM que escribe "gateway:" en `reason`."""
 
 from __future__ import annotations
 

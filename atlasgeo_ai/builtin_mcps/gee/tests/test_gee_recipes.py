@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_recipes_tests
-# DESCRIPTION: Region poligonal (archivo del usuario + filtro), codigo generado (JS/Python),
-#   recetas guardadas, vista previa del servidor con `ee` simulado y endpoints de la WebUI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "region, codigo, recetas, preview, rutas"}
-# DEPENDENCIES: [pytest, geopandas, shapely]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Region poligonal (archivo del usuario + filtro), codigo generado (JS/Python), recetas guardadas, vista previa
+del servidor con `ee` simulado y endpoints de la WebUI."""
 
 from __future__ import annotations
 

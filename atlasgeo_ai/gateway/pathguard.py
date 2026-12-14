@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_pathguard
-# DESCRIPTION: Contencion de rutas UNICA: decide si una ruta vive dentro de un
-#   workspace registrado (CLI, WebUI y JobRunner comparten este criterio).
-# INPUTS: {"path": "str|Path", "allow_root": "bool"}
-# OUTPUTS: {"bool|str": "permitido / nombre del workspace contenedor"}
-# DEPENDENCIES: [atlasgeo_ai.tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Contencion de rutas UNICA: decide si una ruta vive dentro de un workspace registrado (CLI, WebUI y JobRunner
+comparten este criterio)."""
 
 from __future__ import annotations
 

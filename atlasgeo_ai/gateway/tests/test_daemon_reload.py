@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_daemon_reload_tests
-# DESCRIPTION: Recarga en caliente por el puerto de control (`{"cmd": "reload"}`): exige token, devuelve el
-#   informe de Gateway.reload() y un fallo de la recarga NO tumba el daemon. Tambien el comando CLI
-#   `atlasgeo gateway reload` y la recarga automatica.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "control reload, CLI, auto-recarga"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Recarga en caliente por el puerto de control (`{"cmd": "reload"}`): exige token, devuelve el informe de
+Gateway.reload() y un fallo de la recarga NO tumba el daemon. Tambien el comando CLI `atlasgeo gateway reload`
+y la recarga automatica."""
 
 from __future__ import annotations
 

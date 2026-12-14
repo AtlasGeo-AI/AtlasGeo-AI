@@ -1,19 +1,13 @@
-# ==============================================================================
-# SCRIPT_ID: gee_mcp_server
-# DESCRIPTION: Servidor MCP de Google Earth Engine (GEE) con acceso a todo el catalogo. El calculo
-#   ocurre en los servidores de Google con codigo del LLM (gee_run_code + helpers `gee.*`); el codigo
-#   que el usuario conserva vive en su Code Editor y se reutiliza con `params`; a la laptop solo llega el
-#   resultado exportado.
-#   Region por bbox o por poligono de un archivo del usuario; vista previa en mapa antes de exportar.
-#   Requiere `earthengine-api`, sesion de Google y un ID de proyecto registrado.
-# INPUTS: {"bbox|region": "WGS84 o archivo de poligonos", "collection": "id de GEE", "date_start/date_end": "ISO 8601"}
-# OUTPUTS: {"dict": "ruta del GeoTIFF, estadisticas, serie de tiempo, teselas de vista previa o codigo"}
-# DEPENDENCIES: [earthengine-api, shapely, geopandas]
-# EPSG_TARGET: EPSG:4326 (region de entrada y salida salvo `scale`)
-# ==============================================================================
 """MCP de Google Earth Engine: procesar en la nube y descargar solo el resultado.
 
-Solo registra las tools; la logica vive en el paquete `engine/` (un modulo por responsabilidad)."""
+Solo registra las tools; la logica vive en el paquete `engine/` (un modulo por responsabilidad).
+
+Servidor MCP de Google Earth Engine (GEE) con acceso a todo el catalogo. El calculo ocurre en los servidores
+de Google con codigo del LLM (gee_run_code + helpers `gee.*`); el codigo que el usuario conserva vive en su
+Code Editor y se reutiliza con `params`; a la laptop solo llega el resultado exportado. Region por bbox o por
+poligono de un archivo del usuario; vista previa en mapa antes de exportar. Requiere `earthengine-api`, sesion
+de Google y un ID de proyecto registrado.
+"""
 
 from __future__ import annotations
 

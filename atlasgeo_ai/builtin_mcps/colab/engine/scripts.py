@@ -1,16 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: colab_scripts
-# DESCRIPTION: De cuaderno a tool: las celdas de codigo que funcionaron se guardan, a pedido del usuario, como tool
-#   reutilizable de Colab en ~/.atlasgeo/tools/colab/ (codigo <nombre>.py + ficha <nombre>.json), junto a las tools de
-#   los demas programas: se listan, buscan y quitan con el registro comun (`atlasgeo tools`, Sistema > Tools) y el
-#   cerebro guarda solo su referencia (que hace, parametros, como ejecutarla), que se borra al quitarla. Lo variable
-#   va en un diccionario literal PARAMS = {...}; al ejecutarla se reemplazan solo los valores indicados.
-# INPUTS: {"cells": "celdas del cuaderno en orden", "script_id": "str", "description": "str", "params": "dict"}
-# OUTPUTS: {"dict": "tool guardada, quitada o registro de su ejecucion"}
-# DEPENDENCIES: [tools.tool_registry, tools.script_registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Tools reutilizables de Colab hechas desde el cuaderno."""
+"""Tools reutilizables de Colab hechas desde el cuaderno.
+
+De cuaderno a tool: las celdas de codigo que funcionaron se guardan, a pedido del usuario, como tool
+reutilizable de Colab en ~/.atlasgeo/tools/colab/ (codigo <nombre>.py + ficha <nombre>.json), junto a las
+tools de los demas programas: se listan, buscan y quitan con el registro comun (`atlasgeo tools`, Sistema >
+Tools) y el cerebro guarda solo su referencia (que hace, parametros, como ejecutarla), que se borra al
+quitarla. Lo variable va en un diccionario literal PARAMS = {...}; al ejecutarla se reemplazan solo los
+valores indicados.
+"""
 
 from __future__ import annotations
 

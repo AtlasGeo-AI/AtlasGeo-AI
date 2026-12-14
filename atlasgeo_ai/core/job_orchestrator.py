@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: core_job_orchestrator
-# DESCRIPTION: Ciclo de vida de trabajos orquestados por el gateway: scripts, consultas o pipelines multi-paso
-#   lanzados por herramientas MCP que quieren progreso/estado visible en la
-#   WebUI en tiempo real (vía EventBus) y linaje automático en el cerebro al
-#   terminar (Regla Memory-First). Distinto de `atlasgeo_ai.tools.console.Job`,
-#   que es el motor de trabajos deterministas de la WebUI (skills,
-#   dependencias, etc.).
-# INPUTS: {"name": "str", "parent_job_id": "str | None"}
-# OUTPUTS: {"Job": "id, status, steps, output_files"}
-# DEPENDENCIES: [asyncio]
-# ==============================================================================
+"""Ciclo de vida de trabajos orquestados por el gateway: scripts, consultas o pipelines multi-paso lanzados por
+herramientas MCP que quieren progreso/estado visible en la WebUI en tiempo real (vía EventBus) y linaje
+automático en el cerebro al terminar (Regla Memory-First). Distinto de `atlasgeo_ai.tools.console.Job`, que es
+el motor de trabajos deterministas de la WebUI (skills, dependencias, etc.)."""
 
 from __future__ import annotations
 

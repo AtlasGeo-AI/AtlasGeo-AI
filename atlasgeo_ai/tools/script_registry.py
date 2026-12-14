@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: tools_script_registry
-# DESCRIPTION: Registro unificado de scripts reutilizables (F5). Une los scripts
-#   guardados por el usuario (carpeta de scripts de su Biblioteca, <carpeta>/<servidor>/) y del cerebro BASE
-#   (el que el desarrollador entrena y se distribuye), con su contrato
-#   (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al
-#   guardar, versionar al reemplazar y medir el uso (scripts creados vs
-#   reutilizados): la metrica del ciclo de aprendizaje. En el cerebro de
-#   APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su
-#   archivo en la carpeta de scripts de la Biblioteca.
-# INPUTS: {"runtime_root": "Path carpeta de scripts de la Biblioteca", "script_id": "str"}
-# OUTPUTS: {"list[dict]": "scripts con path/origen/contrato", "stats": "dict de uso"}
-# DEPENDENCIES: [executor.sandbox.parse_contract_header, tools.knowledge, brain.references, paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro unificado de scripts reutilizables (F5). Une los scripts guardados por el usuario (carpeta de scripts
+de su Biblioteca, <carpeta>/<servidor>/) y del cerebro BASE (el que el desarrollador entrena y se distribuye),
+con su contrato (descripcion/entradas/salidas). Permite buscarlos, detectar duplicados al guardar, versionar
+al reemplazar y medir el uso (scripts creados vs reutilizados): la metrica del ciclo de aprendizaje. En el
+cerebro de APRENDIZAJE cada script es una referencia (nodo sin codigo) que apunta a su archivo en la carpeta
+de scripts de la Biblioteca."""
 
 from __future__ import annotations
 

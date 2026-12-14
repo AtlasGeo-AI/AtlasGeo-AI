@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_tests_robustez
-# DESCRIPTION: Auditoria de seguridad/robustez del backend de la WebUI: entradas
-#   malformadas, traversal, Host/Origin raros y cargas utiles de tipo incorrecto.
-#   Ninguna debe producir un 500 ni salir del workspace.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "4xx controlados"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del backend de la WebUI: entradas malformadas, traversal, Host/Origin raros y
+cargas utiles de tipo incorrecto. Ninguna debe producir un 500 ni salir del workspace."""
 
 from __future__ import annotations
 
@@ -122,7 +114,7 @@ def test_brain_api_parametros_raros(client):
 
 
 def test_dirs_con_rutas_raras(client):
-    for p in ("a\x00b", "C:/no/existe/nunca", "..", "\\servidor\no\existe"):
+    for p in ("a\x00b", "C:/no/existe/nunca", "..", r"\\servidor\no\existe"):
         assert client.get("/api/dirs", params={"path": p}).status_code < 500, p
 
 

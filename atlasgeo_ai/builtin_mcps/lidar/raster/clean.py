@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_clean
-# DESCRIPTION: Limpia las «huellas» de edificios y otros objetos en un MDT. Donde un objeto tapó el suelo no hay puntos de
-#   suelo; el TIN lo rellena con facetas planas y, en el borde, quedan puntos de alero/muro clasificados como suelo (escalones
-#   y mesetas). Se detectan esos huecos (celdas lejos de cualquier punto de suelo) y se rellenan con una superficie LISA
-#   (ecuación de Laplace) calculada desde el terreno que los rodea. Solo toca esas zonas: el resto del MDT no cambia.
-# INPUTS: {"dem": "ndarray 2D (MDT en rejilla)", "count": "ndarray 2D (puntos de suelo por celda)", "res": "float m"}
-# OUTPUTS: {"dem": "ndarray 2D limpio", "stats": "dict"}
-# DEPENDENCIES: [numpy, scipy]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Limpia las «huellas» de edificios y otros objetos en un MDT. Donde un objeto tapó el suelo no hay puntos de
+suelo; el TIN lo rellena con facetas planas y, en el borde, quedan puntos de alero/muro clasificados como
+suelo (escalones y mesetas). Se detectan esos huecos (celdas lejos de cualquier punto de suelo) y se rellenan
+con una superficie LISA (ecuación de Laplace) calculada desde el terreno que los rodea. Solo toca esas zonas:
+el resto del MDT no cambia."""
 
 from __future__ import annotations
 

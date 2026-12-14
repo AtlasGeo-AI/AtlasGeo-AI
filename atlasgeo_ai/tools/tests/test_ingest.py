@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_ingest_tests
-# DESCRIPTION: Tests de la ingesta automatica de documentos (F2): clasificacion
-#   docs/skill sin LLM, escritura en Docs del cerebro (dev/prod) y como skill,
-#   errores controlados y la subida por la WebUI. Sin MarkItDown real (convertidor
-#   inyectado) ni tocar el perfil del usuario.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de atlasgeo_ai.tools.ingest"}
-# DEPENDENCIES: [pytest, tools.ingest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de la ingesta automatica de documentos (F2): clasificacion docs/skill sin LLM, escritura en Docs del
+cerebro (dev/prod) y como skill, errores controlados y la subida por la WebUI. Sin MarkItDown real
+(convertidor inyectado) ni tocar el perfil del usuario."""
 
 from __future__ import annotations
 

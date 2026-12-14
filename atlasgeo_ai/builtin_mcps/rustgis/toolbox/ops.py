@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_ops
-# DESCRIPTION: Tools reutilizables de AtlasGeo-AI para RustGIS (lado del servidor): validarlas con rustgis-cli sin
-#   ventana y sin instalarlas (`run --plugin <carpeta temporal>` con los datos de test_parameters), instalarlas en
-#   el plugin AtlasGeo-AI (~/.atlasgeo/tools/rustgis/ + su ficha .json + plugin.json regenerado) y ejecutarlas sin
-#   ventana, guardando las capas resultado en una carpeta de salida. La ejecucion en la ventana abierta la hace el
-#   servidor por el relay (run_tool), porque comparte su sesion con RustGIS.
-# INPUTS: {"name": "str", "code": "str", "test_parameters": "dict (+ data/project reservados)"}
-# OUTPUTS: {"dict": "saved/tool_id/card o error; resultado de la tool"}
-# DEPENDENCIES: [rustgis-cli, toolbox.plugin, toolbox.host, tools.script_registry]
-# EPSG_TARGET: dinamico (RustGIS entrega las capas en EPSG:4326)
-# ==============================================================================
+"""Tools reutilizables de AtlasGeo-AI para RustGIS (lado del servidor): validarlas con rustgis-cli sin ventana y
+sin instalarlas (`run --plugin <carpeta temporal>` con los datos de test_parameters), instalarlas en el plugin
+AtlasGeo-AI (~/.atlasgeo/tools/rustgis/ + su ficha .json + plugin.json regenerado) y ejecutarlas sin ventana,
+guardando las capas resultado en una carpeta de salida. La ejecucion en la ventana abierta la hace el servidor
+por el relay (run_tool), porque comparte su sesion con RustGIS."""
 
 from __future__ import annotations
 

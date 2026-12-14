@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: colab_transfer
-# DESCRIPTION: Archivos entre el equipo y la maquina de Colab por la API de contenidos de Jupyter: listar la carpeta
-#   de trabajo del kernel, subir por trozos (archivos grandes sin cargarlos enteros) y bajar productos. Las rutas
-#   remotas son relativas a la carpeta de trabajo del kernel (settings.WORKDIR).
-# INPUTS: {"local": "ruta del equipo", "remote": "ruta relativa a la carpeta de trabajo del kernel"}
-# OUTPUTS: {"dict": "nombre, ruta, tamano"}
-# DEPENDENCIES: [requests]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Subir y bajar archivos de la maquina de Colab."""
+"""Subir y bajar archivos de la maquina de Colab.
+
+Archivos entre el equipo y la maquina de Colab por la API de contenidos de Jupyter: listar la carpeta de
+trabajo del kernel, subir por trozos (archivos grandes sin cargarlos enteros) y bajar productos. Las rutas
+remotas son relativas a la carpeta de trabajo del kernel (settings.WORKDIR).
+"""
 
 from __future__ import annotations
 

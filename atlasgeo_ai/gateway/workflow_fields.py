@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workflow_fields
-# DESCRIPTION: Como muestra el editor visual de workflows cada campo de una tool (solo presentacion: ni la tool ni
-#   la receta cambian). Oculta lo que la receta ya maneja o no debe ir en ella, pasa a "Avanzado" lo tecnico,
-#   ofrece listas cerradas donde el esquema solo dice "texto" y decide a que se puede enlazar cada campo:
-#   resultados de otra caja y entradas de la receta (datos), solo entradas (opciones cerradas) o nada (codigo).
-# INPUTS: {"tool": "nombre de la tool", "schema": "inputSchema"}
-# OUTPUTS: {"schema": "el mismo esquema con ui/link/enum/labels por campo"}
-# DEPENDENCIES: [tools.recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Como muestra el editor visual de workflows cada campo de una tool (solo presentacion: ni la tool ni la receta
+cambian). Oculta lo que la receta ya maneja o no debe ir en ella, pasa a "Avanzado" lo tecnico, ofrece listas
+cerradas donde el esquema solo dice "texto" y decide a que se puede enlazar cada campo: resultados de otra
+caja y entradas de la receta (datos), solo entradas (opciones cerradas) o nada (codigo)."""
 
 from __future__ import annotations
 

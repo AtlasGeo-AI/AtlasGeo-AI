@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: correcciones_auditoria_tests
-# DESCRIPTION: Regresion de las correcciones posteriores a la auditoria: workspace
-#   existente no queda como "creado", tope de
-#   bytes en PostGIS, zip bomb de ODM y logger sin perfil escribible.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "regresion"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresion de las correcciones posteriores a la auditoria: workspace existente no queda como "creado", tope de
+bytes en PostGIS, zip bomb de ODM y logger sin perfil escribible."""
+
 from __future__ import annotations
 
 import asyncio

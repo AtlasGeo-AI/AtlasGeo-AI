@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_runtime_tests
-# DESCRIPTION: Runtime de AtlasGeo dentro de Metashape (en proceso, con el modulo simulado): enums por nombre,
-#   rutas de objeto, llamada generica, codigo libre, multiespectral, importar rasters y reglas del modo en vivo.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de atlasgeo_metashape/"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Runtime de AtlasGeo dentro de Metashape (en proceso, con el modulo simulado): enums por nombre, rutas de
+objeto, llamada generica, codigo libre, multiespectral, importar rasters y reglas del modo en vivo."""
 
 from __future__ import annotations
 

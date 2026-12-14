@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_complete
-# DESCRIPTION: Completa la clasificación ASPRS de una nube que ya tiene el suelo (clase 2): ruido (7, puntos bajo el
-#   suelo), edificios (6, techos: superficies lisas, planas y de un solo retorno a más de 2.5 m sobre el suelo), vegetación
-#   baja/media/alta (3/4/5 por altura sobre el suelo, desde 0.3 m) y el resto sin clasificar (1, nunca 0). Solo toca puntos 0/1:
-#   lo que la nube ya traía clasificado (agua, puentes...) se respeta. Edificios es una aproximación geométrica: revísala.
-# INPUTS: {"input_path": "str LAS/LAZ con suelo (2)", "output_path": "str LAS"}
-# OUTPUTS: {"dict": "conteo por clase y parámetros usados"}
-# DEPENDENCIES: [numpy, scipy, laspy]
-# EPSG_TARGET: dynamic (el de la nube; requiere CRS proyectado en metros)
-# ==============================================================================
+"""Completa la clasificación ASPRS de una nube que ya tiene el suelo (clase 2): ruido (7, puntos bajo el suelo),
+edificios (6, techos: superficies lisas, planas y de un solo retorno a más de 2.5 m sobre el suelo),
+vegetación baja/media/alta (3/4/5 por altura sobre el suelo, desde 0.3 m) y el resto sin clasificar (1, nunca
+0). Solo toca puntos 0/1: lo que la nube ya traía clasificado (agua, puentes...) se respeta. Edificios es una
+aproximación geométrica: revísala."""
 
 from __future__ import annotations
 

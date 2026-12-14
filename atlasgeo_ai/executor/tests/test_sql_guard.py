@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: executor_sql_guard_tests
-# DESCRIPTION: Tests del SQL Guard: tokenizador (literales, identificadores,
-#   comentarios, $tag$), una sola sentencia, solo lectura, PRAGMA en lista
-#   blanca, funciones peligrosas, escritura con confirmacion y bypass conocidos.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de validate_read / validate_write"}
-# DEPENDENCIES: [pytest, executor.sql_guard]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del SQL Guard: tokenizador (literales, identificadores, comentarios, $tag$), una sola sentencia, solo
+lectura, PRAGMA en lista blanca, funciones peligrosas, escritura con confirmacion y bypass conocidos."""
 
 from __future__ import annotations
 

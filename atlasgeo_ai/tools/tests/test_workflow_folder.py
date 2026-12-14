@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_folder_tests
-# DESCRIPTION: Carpeta de workflows del usuario: subcarpetas por programa, registro automatico de lo que se deja
-#   ahi (y no de lo que el usuario quito), mover los workflows del perfil y de la carpeta anterior, copiar al
-#   registrar, aviso de archivo mal ubicado, problemas de la receta en el listado, editor y abrir.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/workflow_folder.py y la carpeta en tools/workflows.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Carpeta de workflows del usuario: subcarpetas por programa, registro automatico de lo que se deja ahi (y no de
+lo que el usuario quito), mover los workflows del perfil y de la carpeta anterior, copiar al registrar, aviso
+de archivo mal ubicado, problemas de la receta en el listado, editor y abrir."""
 
 from __future__ import annotations
 

@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_editor_run_tests
-# DESCRIPTION: Fases 2 y 3 del editor visual de workflows: parametros dinamicos de QGIS / ENVI / RustGIS normalizados
-#   a un mismo formato, consulta al gateway (describe), lanzar una receta desde la WebUI en un workspace (con su
-#   sesion, para que los pasos usen ese workspace) y la API de la WebUI para ver el avance, cancelar y la ultima corrida.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "gateway/workflow_catalog.py (describe/run_recipe) y routes/workflow_editor.py"}
-# DEPENDENCIES: [pytest, fastapi.testclient]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Fases 2 y 3 del editor visual de workflows: parametros dinamicos de QGIS / ENVI / RustGIS normalizados a un
+mismo formato, consulta al gateway (describe), lanzar una receta desde la WebUI en un workspace (con su
+sesion, para que los pasos usen ese workspace) y la API de la WebUI para ver el avance, cancelar y la ultima
+corrida."""
 
 from __future__ import annotations
 

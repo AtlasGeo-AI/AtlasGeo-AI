@@ -1,20 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: brain_facade
-# DESCRIPTION: Fachada del cerebro propio de AtlasGeo. Dos capas sobre GraphStore:
-#   - BASE: conocimiento del desarrollador, viaja con el paquete
-#     (atlasgeo_ai/brain_base/). Solo lectura en una instalacion del paquete; el LLM la consulta
-#     pero la WebUI NO la dibuja.
-#   - APRENDIZAJE: lo que AtlasGeo aprende en el equipo del usuario
-#     (~/.atlasgeo/brain_learning/graph/). Es el que la WebUI muestra en 3D
-#     creciendo en tiempo real.
-#   Lo aprendido se escribe SIEMPRE en APRENDIZAJE; el BASE solo guarda skills y
-#   documentos (y solo desde un checkout del repo, de forma explicita). Es el almacen de memoria de AtlasGeo: scripts,
-#   lecciones, errores, documentos y jobs son nodos enlazados del grafo.
-# INPUTS: {"tipo/titulo/cuerpo": "nodos", "src/dst/rel": "aristas"}
-# OUTPUTS: {"nodos": "dict", "search": "resultados con capa y score"}
-# DEPENDENCIES: [brain.store, paths, tools.knowledge (modo)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Fachada del cerebro propio de AtlasGeo. Dos capas sobre GraphStore: - BASE: conocimiento del desarrollador,
+viaja con el paquete (atlasgeo_ai/brain_base/). Solo lectura en una instalacion del paquete; el LLM la
+consulta pero la WebUI NO la dibuja. - APRENDIZAJE: lo que AtlasGeo aprende en el equipo del usuario
+(~/.atlasgeo/brain_learning/graph/). Es el que la WebUI muestra en 3D creciendo en tiempo real. Lo aprendido
+se escribe SIEMPRE en APRENDIZAJE; el BASE solo guarda skills y documentos (y solo desde un checkout del repo,
+de forma explicita). Es el almacen de memoria de AtlasGeo: scripts, lecciones, errores, documentos y jobs son
+nodos enlazados del grafo."""
 
 from __future__ import annotations
 

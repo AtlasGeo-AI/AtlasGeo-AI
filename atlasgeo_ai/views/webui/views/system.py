@@ -1,12 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_system
-# DESCRIPTION: Vista Sistema de la WebUI: entorno, programas de escritorio y mantenimiento.
-#   Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Vista Sistema de la WebUI: entorno, programas de escritorio y mantenimiento. Sin LLM."""
 
 from __future__ import annotations
 

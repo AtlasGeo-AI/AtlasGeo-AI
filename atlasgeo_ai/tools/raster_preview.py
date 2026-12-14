@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: raster_preview
-# DESCRIPTION: Vista previa de un raster local para un mapa web: lo lee REDUCIDO al tamano de pantalla (usa las
-#   piramides si las tiene), lo reproyecta a Web Mercator y lo colorea con una simbologia simple (una banda con
-#   paleta y min/max, o RGB con tres bandas). Devuelve un PNG en memoria y su extension en WGS84: no escribe nada y
-#   la memoria no depende del tamano del archivo. `sample` da el valor de cada banda en un punto (inspector).
-# INPUTS: {"path": "str ruta del raster", "bands": "list[int] 1 (paleta) o 3 (RGB)", "vmin": "float|None",
-#          "vmax": "float|None", "palette": "str nombre de PALETTES", "max_side": "int pixeles del lado mayor"}
-# OUTPUTS: {"image": "str data:image/png;base64", "bounds": "[[sur, oeste], [norte, este]]", "band_count": "int",
-#           "bands": "list[int]", "vmin": "float", "vmax": "float", "palette": "str"}
-# DEPENDENCIES: [rasterio, numpy, PIL]
-# EPSG_TARGET: 3857 (imagen) / 4326 (extension)
-# ==============================================================================
+"""Vista previa de un raster local para un mapa web: lo lee REDUCIDO al tamano de pantalla (usa las piramides si
+las tiene), lo reproyecta a Web Mercator y lo colorea con una simbologia simple (una banda con paleta y
+min/max, o RGB con tres bandas). Devuelve un PNG en memoria y su extension en WGS84: no escribe nada y la
+memoria no depende del tamano del archivo. `sample` da el valor de cada banda en un punto (inspector)."""
 
 from __future__ import annotations
 

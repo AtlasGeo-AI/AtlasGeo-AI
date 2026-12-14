@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_mejoras_tests
-# DESCRIPTION: Tests de las mejoras de sensores remotos: recorte que cubre el bbox
-#   (bandas de 10 m y 20 m alineadas), merge_rasters, asset_info (scale/offset
-#   de STAC), cobertura por tile y descarga en paralelo. Rasters sinteticos, sin red.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de _clip_raster_impl/_merge_rasters_impl/_raster_info"}
-# DEPENDENCIES: [pytest, numpy, rasterio]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Tests de las mejoras de sensores remotos: recorte que cubre el bbox (bandas de 10 m y 20 m alineadas),
+merge_rasters, asset_info (scale/offset de STAC), cobertura por tile y descarga en paralelo. Rasters
+sinteticos, sin red."""
 
 from __future__ import annotations
 

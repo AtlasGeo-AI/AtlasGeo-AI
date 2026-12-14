@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_dem
-# DESCRIPTION: Generación de MDT/DSM: malla TIN con PDAL o promedio por celda, con freno por RAM.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Generación de MDT/DSM: malla TIN con PDAL o promedio por celda, con freno por RAM."""
 
 from __future__ import annotations

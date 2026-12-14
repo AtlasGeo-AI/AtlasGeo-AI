@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: executor_ast_inspector_tests
-# DESCRIPTION: Tests unitarios del AST Inspector (Fase 5.2): código con
-#   llamadas peligrosas debe reportar violaciones, código limpio debe
-#   devolver lista vacía, y código con error de sintaxis debe reportarse
-#   como hallazgo en vez de lanzar una excepción no controlada.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de inspect() / SecurityViolation"}
-# DEPENDENCIES: [pytest, executor.ast_inspector]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests unitarios del AST Inspector (Fase 5.2): código con llamadas peligrosas debe reportar violaciones, código
+limpio debe devolver lista vacía, y código con error de sintaxis debe reportarse como hallazgo en vez de
+lanzar una excepción no controlada."""
 
 from __future__ import annotations
 

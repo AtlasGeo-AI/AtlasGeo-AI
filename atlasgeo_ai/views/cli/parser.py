@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_parser
-# DESCRIPTION: Construccion del parser argparse de la vista CLI de AtlasGeo AI.
-#   Centraliza todos los subcomandos, sus opciones y ayuda. Sin logica de
-#   dominio.
-# INPUTS: {}
-# OUTPUTS: {"argparse.ArgumentParser": "parser raiz de `atlasgeo`"}
-# DEPENDENCIES: [argparse]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Construccion del parser argparse de la vista CLI de AtlasGeo AI. Centraliza todos los subcomandos, sus
+opciones y ayuda. Sin logica de dominio."""
 
 from __future__ import annotations
 

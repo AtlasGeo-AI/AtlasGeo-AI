@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_mcp_tests
-# DESCRIPTION: Tests del MCP de Metashape SIN Metashape real: el runtime corre como subproceso real contra
-#   un modulo `Metashape` simulado (tests/fixtures/fake_metashape_env). Cubre check, validaciones, pipeline
-#   completo con progreso y productos, fallo de alineacion, cancelacion, proyectos, importar rasters,
-#   etapas sueltas, GCP y calidad. NO prueba la API real de Agisoft.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de ops/, session/ y atlasgeo_metashape/"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del MCP de Metashape SIN Metashape real: el runtime corre como subproceso real contra un modulo
+`Metashape` simulado (tests/fixtures/fake_metashape_env). Cubre check, validaciones, pipeline completo con
+progreso y productos, fallo de alineacion, cancelacion, proyectos, importar rasters, etapas sueltas, GCP y
+calidad. NO prueba la API real de Agisoft."""
 
 from __future__ import annotations
 

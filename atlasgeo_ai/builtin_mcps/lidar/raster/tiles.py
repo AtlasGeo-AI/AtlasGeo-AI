@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_tiles
-# DESCRIPTION: Generación de MDT/DSM por teselas con RAM acotada.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Generación de MDT/DSM por teselas con RAM acotada."""
 
 from __future__ import annotations

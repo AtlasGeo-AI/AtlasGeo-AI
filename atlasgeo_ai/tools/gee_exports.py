@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_exports
-# DESCRIPTION: Registro local de las exportaciones de Google Earth Engine a Drive (tareas que siguen corriendo en
-#   Google cuando el LLM ya termino) y su estado. El MCP de GEE registra cada tarea al iniciarla; la WebUI y
-#   `gee_task_status` la consultan a Earth Engine (una sola llamada Task.list) y guardan el estado. Solo guarda
-#   metadatos (id, descripcion, carpeta, estado); nunca resultados ni credenciales.
-# INPUTS: {"task_id": "str", "description": "str", "folder": "str"}
-# OUTPUTS: {"exports": "list[dict] con state, elapsed_s, error"}
-# DEPENDENCIES: [earthengine-api (solo al refrescar)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro local de las exportaciones de Google Earth Engine a Drive (tareas que siguen corriendo en Google
+cuando el LLM ya termino) y su estado. El MCP de GEE registra cada tarea al iniciarla; la WebUI y
+`gee_task_status` la consultan a Earth Engine (una sola llamada Task.list) y guardan el estado. Solo guarda
+metadatos (id, descripcion, carpeta, estado); nunca resultados ni credenciales."""
 
 from __future__ import annotations
 

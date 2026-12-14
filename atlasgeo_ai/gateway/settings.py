@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_settings
-# DESCRIPTION: Unico modulo con los tiempos/limites del gateway (timeouts de
-#   conexion y de llamada, reintentos, backoff del supervisor, circuit breaker,
-#   tope de stdout). Cada valor se lee del entorno en el momento de usarse, con
-#   un default razonable; un valor invalido cae al default sin romper nada.
-# INPUTS: {"env": "ATLASGEO_BACKEND_* / ATLASGEO_CIRCUIT_* (opcionales)"}
-# OUTPUTS: {"funciones": "float/int resueltos"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Unico modulo con los tiempos/limites del gateway (timeouts de conexion y de llamada, reintentos, backoff del
+supervisor, circuit breaker, tope de stdout). Cada valor se lee del entorno en el momento de usarse, con un
+default razonable; un valor invalido cae al default sin romper nada."""
 
 from __future__ import annotations
 

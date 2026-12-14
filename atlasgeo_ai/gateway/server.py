@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_server
-# DESCRIPTION: Servidor MCP stdio del gateway construido con FastMCP. Expone el
-#   catálogo agregado de herramientas (list_tools) y despacha cada llamada
-#   (call_tool) al backend correcto vía el Router. Se subclasea FastMCP y se
-#   sobreescriben list_tools/call_tool para conservar los schemas JSON y el
-#   CallToolResult originales de cada MCP (passthrough fiel).
-# INPUTS: {"router": "Router"}
-# OUTPUTS: {"FastMCP": "Servidor MCP listo para run_stdio_async()"}
-# DEPENDENCIES: [mcp]
-# ==============================================================================
+"""Servidor MCP stdio del gateway construido con FastMCP. Expone el catálogo agregado de herramientas
+(list_tools) y despacha cada llamada (call_tool) al backend correcto vía el Router. Se subclasea FastMCP y se
+sobreescriben list_tools/call_tool para conservar los schemas JSON y el CallToolResult originales de cada MCP
+(passthrough fiel)."""
 
 from __future__ import annotations
 

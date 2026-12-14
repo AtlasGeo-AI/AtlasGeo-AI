@@ -1,16 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_lib
-# DESCRIPTION: Tools JavaScript de AtlasGeo-AI para Earth Engine, en el repositorio de tools del Code Editor, agrupadas
-#   en carpetas de primer nivel (preproceso/nubes: mascara por sensor; escenas/buscar: escenas por nubes de la escena
-#   o sobre el area; mosaicos/cobertura: mosaico de una fecha que completa el area, o mediana). Las de AtlasGeo viven
-#   versionadas en builtin_mcps/gee/lib y se suben al repositorio de tools; las que el usuario agregue ahi tambien se
-#   usan. Los scripts las importan con require y corren igual en AtlasGeo y en el Code Editor. Aqui se resuelven los
-#   require de un script (las tools de AtlasGeo desde su version vigente, todo lo demas desde el repositorio).
-# INPUTS: {"code": "str script JS", "repo": "str users/<usuario>/<repo de tools>"}
-# OUTPUTS: {"dict": "{ruta de require: codigo del modulo}, tools disponibles y como importarlas"}
-# DEPENDENCIES: [tools.gee_scripts_repo]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools JavaScript de AtlasGeo-AI para Earth Engine, en el repositorio de tools del Code Editor, agrupadas en
+carpetas de primer nivel (preproceso/nubes: mascara por sensor; escenas/buscar: escenas por nubes de la escena
+o sobre el area; mosaicos/cobertura: mosaico de una fecha que completa el area, o mediana). Las de AtlasGeo
+viven versionadas en builtin_mcps/gee/lib y se suben al repositorio de tools; las que el usuario agregue ahi
+tambien se usan. Los scripts las importan con require y corren igual en AtlasGeo y en el Code Editor. Aqui se
+resuelven los require de un script (las tools de AtlasGeo desde su version vigente, todo lo demas desde el
+repositorio)."""
 
 from __future__ import annotations
 

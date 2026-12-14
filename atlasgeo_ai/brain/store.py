@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: brain_store
-# DESCRIPTION: Almacen del cerebro propio de AtlasGeo: un GRAFO de conocimiento
-#   (nodos + aristas) persistido como JSONL append-only (nodes.jsonl y
-#   edges.jsonl) — legible, versionable en git y sin dependencias. Cada registro
-#   lleva un `seq` (microsegundos) monotono, asi cualquier proceso (gateway, WebUI,
-#   CLI) puede leer SOLO lo nuevo desde un offset y mostrarlo en tiempo real.
-#   Event-sourcing: el ultimo registro de un id gana; nunca se reescribe el
-#   archivo (solo se agrega), por eso varios procesos pueden escribir a la vez.
-# INPUTS: {"root": "Path carpeta del cerebro", "layer": "learning|base"}
-# OUTPUTS: {"nodes/edges": "dicts", "changes(since)": "registros nuevos", "search()": "ranking lexico"}
-# DEPENDENCIES: [json, re, threading, core.fsutil]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Almacen del cerebro propio de AtlasGeo: un GRAFO de conocimiento (nodos + aristas) persistido como JSONL
+append-only (nodes.jsonl y edges.jsonl) — legible, versionable en git y sin dependencias. Cada registro lleva
+un `seq` (microsegundos) monotono, asi cualquier proceso (gateway, WebUI, CLI) puede leer SOLO lo nuevo desde
+un offset y mostrarlo en tiempo real. Event-sourcing: el ultimo registro de un id gana; nunca se reescribe el
+archivo (solo se agrega), por eso varios procesos pueden escribir a la vez."""
 
 from __future__ import annotations
 

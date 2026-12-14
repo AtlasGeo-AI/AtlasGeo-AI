@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_daemon_tests
-# DESCRIPTION: Tests del daemon compartido del gateway (N ventanas, un solo
-#   arbol de backends): lock file, exclusividad del bind TCP (resuelve la
-#   carrera daemon vs relay sin mutex adicional), framing JSON-RPC sobre
-#   socket (transport.py) y el watchdog de inactividad. No arranca backends
-#   reales (Gateway.start_backends/shutdown no cambian, ya sin cobertura de
-#   tests directa hoy).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de gateway/daemon.py y gateway/transport.py"}
-# DEPENDENCIES: [pytest, asyncio, anyio, mcp]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests del daemon compartido del gateway (N ventanas, un solo arbol de backends): lock file, exclusividad del
+bind TCP (resuelve la carrera daemon vs relay sin mutex adicional), framing JSON-RPC sobre socket
+(transport.py) y el watchdog de inactividad. No arranca backends reales (Gateway.start_backends/shutdown no
+cambian, ya sin cobertura de tests directa hoy)."""
 
 from __future__ import annotations
 

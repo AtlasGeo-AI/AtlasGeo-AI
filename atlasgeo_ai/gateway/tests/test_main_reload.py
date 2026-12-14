@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_main_reload_tests
-# DESCRIPTION: Gateway.start_backends / reload (atlasgeo_ai/main.py): un backend que
-#   falla al arrancar NO queda "mantenido" (reload lo reintenta), reload
-#   compara el ServerSpec completo, arranque en paralelo y shutdown limpio.
-#   ManagedProcess/BackendClient se sustituyen por dobles (sin procesos reales).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "start_backends/reload/shutdown de Gateway"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Gateway.start_backends / reload (atlasgeo_ai/main.py): un backend que falla al arrancar NO queda "mantenido"
+(reload lo reintenta), reload compara el ServerSpec completo, arranque en paralelo y shutdown limpio.
+ManagedProcess/BackendClient se sustituyen por dobles (sin procesos reales)."""
 
 from __future__ import annotations
 

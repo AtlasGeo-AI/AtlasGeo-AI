@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: cli_installer
-# DESCRIPTION: Instalador de dependencias del CLI de AtlasGeo AI.
-#   Detecta uv / dependencias del repo y ofrece instalarlos con
-#   confirmacion '[\s/N]' en la terminal. Ejecuta comandos del SO SOLO tras la
-#   confirmacion del usuario. Determinista, sin LLM.
-# INPUTS: {"ask": "bool (pedir confirmacion) | --yes para auto-aceptar"}
-# OUTPUTS: {"dict": "reporte de pasos ejecutados/omitidos"}
-# DEPENDENCIES: [subprocess, shutil, platform]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Instalador de dependencias del CLI de AtlasGeo AI. Detecta uv / dependencias del repo y ofrece instalarlos con
+confirmacion '[\\s/N]' en la terminal. Ejecuta comandos del SO SOLO tras la confirmacion del usuario.
+Determinista, sin LLM."""
 
 from __future__ import annotations
 

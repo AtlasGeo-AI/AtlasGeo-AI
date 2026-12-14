@@ -1,13 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_add_qgis_layout_item
-# DESCRIPTION: Agrega leyenda, flecha de norte, barra de escala, texto o tabla de atributos a un layout existente.
-#   Sin posicion, cada elemento va a un lugar por defecto de la pagina; posiciones, tamanos y letras por defecto
-#   estan pensados para A4 y se escalan a la hoja real (page_factor).
-# INPUTS: {"layout_name": "str", "item_type": "str legend|north_arrow|scale_bar|text|table", "map_item": "str", "layer_id": "str", "text": "str", "font_size": "float|None pt", "color": "str", "halo": "bool", "max_rows": "int", "x": "float|None mm", "y": "float|None mm", "width": "float|None mm", "height": "float|None mm"}
-# OUTPUTS: {"_result": "dict status/layout/item_type/item_id/position_mm o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Agrega leyenda, flecha de norte, barra de escala, texto o tabla de atributos a un layout existente. Sin
+posicion, cada elemento va a un lugar por defecto de la pagina; posiciones, tamanos y letras por defecto estan
+pensados para A4 y se escalan a la hoja real (page_factor). Parametros (P): {"layout_name": "str",
+"item_type": "str legend|north_arrow|scale_bar|text|table", "map_item": "str", "layer_id": "str", "text":
+"str", "font_size": "float|None pt", "color": "str", "halo": "bool", "max_rows": "int", "x": "float|None mm",
+"y": "float|None mm", "width": "float|None mm", "height": "float|None mm"}. Resultado: {"_result": "dict
+status/layout/item_type/item_id/position_mm o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` y las funciones de _layout_common, y lo ejecuta en QGIS.
 from qgis.core import (
     Qgis,

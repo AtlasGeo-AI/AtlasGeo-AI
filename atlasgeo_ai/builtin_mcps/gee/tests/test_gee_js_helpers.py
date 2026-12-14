@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gee_js_helpers_tests
-# DESCRIPTION: Ejecuta el runner de JavaScript de gee_run_code en Node con un modulo `@google/earthengine`
-#   simulado (registra las llamadas) para comprobar el require de modulos del Code Editor y los modulos de
-#   lib/ del repositorio de AtlasGeo-AI (mascara por sensor, busqueda de escenas, mosaico y mediana), y que `gee` ya no existe en
-#   JavaScript. Se omite si no hay Node.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "llamadas registradas por el ee simulado"}
-# DEPENDENCIES: [pytest, node]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Ejecuta el runner de JavaScript de gee_run_code en Node con un modulo `@google/earthengine` simulado (registra
+las llamadas) para comprobar el require de modulos del Code Editor y los modulos de lib/ del repositorio de
+AtlasGeo-AI (mascara por sensor, busqueda de escenas, mosaico y mediana), y que `gee` ya no existe en
+JavaScript. Se omite si no hay Node."""
 
 from __future__ import annotations
 

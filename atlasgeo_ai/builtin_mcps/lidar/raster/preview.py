@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_preview
-# DESCRIPTION: Vista previa ligera de un GeoTIFF (MDT/DSM/CHM) para el visor 3D de la WebUI.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Vista previa ligera de un GeoTIFF (MDT/DSM/CHM) para el visor 3D de la WebUI."""
 
 from __future__ import annotations

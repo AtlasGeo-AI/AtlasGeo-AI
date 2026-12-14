@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_gis_open
-# DESCRIPTION: Abrir un archivo del workspace en el SIG del usuario (QGIS o ArcGIS Pro) a pedido de la WebUI o la CLI
-#   (orden `gis_open` del daemon). Solo llama a la tool de carga de capas de cada programa y solo con archivos dentro de
-#   un workspace registrado.
-# INPUTS: {"program": "qgis|arcgispro", "path": "str archivo del workspace"}
-# OUTPUTS: {"dict": "programa, ruta y respuesta de la tool, o error"}
-# DEPENDENCIES: [gateway.router, gateway.pathguard, gateway.tool_results]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Cargar un archivo del workspace en QGIS o ArcGIS Pro."""
+"""Cargar un archivo del workspace en QGIS o ArcGIS Pro.
+
+Abrir un archivo del workspace en el SIG del usuario (QGIS o ArcGIS Pro) a pedido de la WebUI o la CLI (orden
+`gis_open` del daemon). Solo llama a la tool de carga de capas de cada programa y solo con archivos dentro de
+un workspace registrado.
+"""
 
 from __future__ import annotations
 

@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_wiring_tests
-# DESCRIPTION: Tests de la integracion del cerebro en AtlasGeo (B2): KnowledgeService
-#   (servicio de conocimiento del gateway), tools MCP de memoria/cerebro sobre el grafo,
-#   validate/run de scripts que enlazan y hacen "latir" nodos, lineage de jobs con
-#   su reporte, ingesta de documentos y ganchos de instalacion. Cerebro en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de brain.knowledge_service/hooks y su uso en el gateway"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de la integracion del cerebro en AtlasGeo (B2): KnowledgeService (servicio de conocimiento del gateway),
+tools MCP de memoria/cerebro sobre el grafo, validate/run de scripts que enlazan y hacen "latir" nodos,
+lineage de jobs con su reporte, ingesta de documentos y ganchos de instalacion. Cerebro en tmp_path."""
 
 from __future__ import annotations
 

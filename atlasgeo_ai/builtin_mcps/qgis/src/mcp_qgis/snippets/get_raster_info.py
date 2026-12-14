@@ -1,11 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_get_raster_info
-# DESCRIPTION: Tamano, bandas, CRS, resolucion, NoData y estadisticas por banda de un raster cargado.
-# INPUTS: {"layer_id": "str", "sample_size": "int (pixeles de muestra para las estadisticas, def. 250000)"}
-# OUTPUTS: {"_result": "dict con name/width/height/bands/crs/pixel/extent/source/band_stats"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tamano, bandas, CRS, resolucion, NoData y estadisticas por banda de un raster cargado. Parametros (P):
+{"layer_id": "str", "sample_size": "int (pixeles de muestra para las estadisticas, def. 250000)"}. Resultado:
+{"_result": "dict con name/width/height/bands/crs/pixel/extent/source/band_stats"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 from qgis.core import QgsRasterBandStats, QgsRasterLayer
 

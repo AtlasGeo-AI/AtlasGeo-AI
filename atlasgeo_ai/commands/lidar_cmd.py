@@ -1,21 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: commands_lidar_cmd
-# DESCRIPTION: Comandos CLI de LiDAR (`atlasgeo lidar ...`), mismo motor que la
-#   WebUI (builtin_mcps/lidar). Subcomandos:
-#   classify <nube> [--method ml|ground|noise|vegetation] [--model auto|<nombre>]
-#            [-o salida] [--preview]   -> clasifica; ML por defecto (sin calibrar).
-#            --preview escribe en la vista previa (carpeta temporal del sistema) sin
-#            tocar el workspace: el resultado se abre luego en la WebUI.
-#   train <nubes clasificadas...> --name <modelo>  -> entrena un modelo ML supervisado.
-#   models                                       -> lista los modelos guardados.
-#   info <nube>                                  -> puntos, CRS y clases.
-#   dem <nube> [--resolution m] [--sin-relleno]  -> MDT/DSM GeoTIFF (huecos sin suelo en suave).
-#   classify --method complete                   -> con el suelo hecho, ruido/edificios/vegetación y el resto 1.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [builtin_mcps.lidar (extra `lidar`: laspy, xgboost; de serie: numpy, scipy, scikit-learn)]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de LiDAR (`atlasgeo lidar ...`), mismo motor que la WebUI (builtin_mcps/lidar). Subcomandos:
+classify <nube> [--method ml|ground|noise|vegetation] [--model auto|<nombre>] [-o salida] [--preview] ->
+clasifica; ML por defecto (sin calibrar). --preview escribe en la vista previa (carpeta temporal del sistema)
+sin tocar el workspace: el resultado se abre luego en la WebUI. train <nubes clasificadas...> --name <modelo>
+-> entrena un modelo ML supervisado. models -> lista los modelos guardados. info <nube> -> puntos, CRS y
+clases. dem <nube> [--resolution m] [--sin-relleno] -> MDT/DSM GeoTIFF (huecos sin suelo en suave). classify
+--method complete -> con el suelo hecho, ruido/edificios/vegetación y el resto 1."""
 
 from __future__ import annotations
 

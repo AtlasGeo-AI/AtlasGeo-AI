@@ -1,13 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_add_qgis_map_grid
-# DESCRIPTION: Agrega (o reemplaza, si ya hay una con el mismo nombre) una grilla de coordenadas o una graticula al
-#   marco de mapa de un layout existente, con coordenadas en el borde y el marco elegido. Letra, ancho del marco y
-#   separacion de las coordenadas estan pensados para A4 y se escalan a la hoja real (page_factor).
-# INPUTS: {"layout_name": "str", "interval": "float", "grid_type": "str measured|graticule", "grid_name": "str", "map_item": "str", "style": "str lines|crosses|frame_only", "annotations": "bool", "frame_style": "str exterior_ticks|interior_ticks|interior_exterior_ticks|zebra|line_border|none", "font_size": "float|None pt"}
-# OUTPUTS: {"_result": "dict status/layout/grid/grid_type/interval/lines o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: crs del marco de mapa (measured) o EPSG:4326 (graticule)
-# ==============================================================================
+"""Agrega (o reemplaza, si ya hay una con el mismo nombre) una grilla de coordenadas o una graticula al marco de
+mapa de un layout existente, con coordenadas en el borde y el marco elegido. Letra, ancho del marco y
+separacion de las coordenadas estan pensados para A4 y se escalan a la hoja real (page_factor). Parametros
+(P): {"layout_name": "str", "interval": "float", "grid_type": "str measured|graticule", "grid_name": "str",
+"map_item": "str", "style": "str lines|crosses|frame_only", "annotations": "bool", "frame_style": "str
+exterior_ticks|interior_ticks|interior_exterior_ticks|zebra|line_border|none", "font_size": "float|None pt"}.
+Resultado: {"_result": "dict status/layout/grid/grid_type/interval/lines o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` y las funciones de _layout_common, y lo ejecuta en QGIS.
 import math
 

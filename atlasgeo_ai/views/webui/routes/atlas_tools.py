@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_atlas_tools
-# DESCRIPTION: /api/atlas-tools: las tools de la caja AtlasGeo-AI de cada programa (fichas de ~/.atlasgeo/tools/), su
-#   importacion desde un .py elegido por el usuario y su retirada. Importar usa la misma logica que
-#   `atlasgeo tools import`: el daemon del gateway la prueba con los datos de prueba y solo la guarda si funciona.
-#   Una capa de prueba de una base: QGIS la lee directamente; para el resto se copia a un GeoPackage temporal que se
-#   borra al terminar la prueba.
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON"}
-# DEPENDENCIES: [fastapi, tools.tool_registry, tools.tool_import]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""/api/atlas-tools: las tools de la caja AtlasGeo-AI de cada programa (fichas de ~/.atlasgeo/tools/), su
+importacion desde un .py elegido por el usuario y su retirada. Importar usa la misma logica que `atlasgeo
+tools import`: el daemon del gateway la prueba con los datos de prueba y solo la guarda si funciona. Una capa
+de prueba de una base: QGIS la lee directamente; para el resto se copia a un GeoPackage temporal que se borra
+al terminar la prueba."""
 
 from __future__ import annotations
 

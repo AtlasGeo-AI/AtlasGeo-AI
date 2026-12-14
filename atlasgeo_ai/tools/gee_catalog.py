@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_catalog
-# DESCRIPTION: Catalogo publico de Earth Engine (STAC) sin sesion de Google: busqueda de colecciones
-#   por texto y "ficha" de cada una (bandas, longitud de onda, escala/offset, banda de calidad,
-#   propiedad de nubes). De la ficha se derivan, sin tablas por sensor, los roles espectrales
-#   (blue, green, red, rededge, nir, swir, swir2) que usan los indices y la regla de mascara de
-#   nubes. El indice y las fichas se guardan en ~/.atlasgeo/cache/gee_catalog/.
-# INPUTS: {"query": "str (texto en ingles)", "collection_id": "str (id de GEE)"}
-# OUTPUTS: {"search": "lista de colecciones", "card": "dict con bandas, roles, mascara y escalas"}
-# DEPENDENCIES: [urllib (stdlib)]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Catalogo STAC publico de Earth Engine y derivacion de roles espectrales y mascara de nubes."""
+"""Catalogo STAC publico de Earth Engine y derivacion de roles espectrales y mascara de nubes.
+
+Catalogo publico de Earth Engine (STAC) sin sesion de Google: busqueda de colecciones por texto y "ficha" de
+cada una (bandas, longitud de onda, escala/offset, banda de calidad, propiedad de nubes). De la ficha se
+derivan, sin tablas por sensor, los roles espectrales (blue, green, red, rededge, nir, swir, swir2) que usan
+los indices y la regla de mascara de nubes. El indice y las fichas se guardan en
+~/.atlasgeo/cache/gee_catalog/.
+"""
 
 from __future__ import annotations
 

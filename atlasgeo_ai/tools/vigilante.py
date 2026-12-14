@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: vigilante
-# DESCRIPTION: Modo vigilante: script ligero (sin LLM, cero tokens) que sigue un job largo leyendo su
-#   progress.json. Las fases terminadas solo se anotan; ante un ERROR, un job ATASCADO (sin avance), una
-#   cancelacion o el FIN, deja el evento, avisa con una notificacion de Windows y TERMINA: al terminar, el cliente
-#   LLM que lo lanzo en segundo plano (p. ej. Claude Code) se reactiva para resolver o verificar. Eventos en
-#   `<workspace>/.atlasgeo/eventos.jsonl` (cola para sesiones cerradas u otros clientes).
-# INPUTS: {"job": "str job_id o carpeta del job", "intervalo": "int s", "atascado_min": "int min"}
-# OUTPUTS: {"stdout": "JSON del evento que lo desperto", "eventos.jsonl": "historial de eventos"}
-# DEPENDENCIES: [psutil, tools.automatizacion]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Modo vigilante: script ligero (sin LLM, cero tokens) que sigue un job largo leyendo su progress.json. Las
+fases terminadas solo se anotan; ante un ERROR, un job ATASCADO (sin avance), una cancelacion o el FIN, deja
+el evento, avisa con una notificacion de Windows y TERMINA: al terminar, el cliente LLM que lo lanzo en
+segundo plano (p. ej. Claude Code) se reactiva para resolver o verificar. Eventos en
+`<workspace>/.atlasgeo/eventos.jsonl` (cola para sesiones cerradas u otros clientes)."""
 
 from __future__ import annotations
 

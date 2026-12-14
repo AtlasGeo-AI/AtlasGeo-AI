@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_skill_kb_tests
-# DESCRIPTION: Tests del validador de skills con respaldo y su sincronizacion
-#   con el cerebro. Tambien valida las skills REALES de fabrica del repo.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "formato, fuentes, cifras citadas, sync al cerebro"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del validador de skills con respaldo y su sincronizacion con el cerebro. Tambien valida las skills
+REALES de fabrica del repo."""
 
 from __future__ import annotations
 

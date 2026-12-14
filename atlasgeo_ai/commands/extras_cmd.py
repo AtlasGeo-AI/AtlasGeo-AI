@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: commands_extras_cmd
-# DESCRIPTION: `atlasgeo install extras`: instala las dependencias opcionales (extras de
-#   pyproject.toml) dentro del MISMO entorno en el que corre AtlasGeo.
-#   - Instalado con `uv tool install` (desde el indice o desde un .whl local): reinstala la
-#     herramienta desde el mismo origen con `--with <paquetes>`,
-#     sumando lo que ya estaba registrado en uv-receipt.toml. Asi sobrevive a
-#     `uv tool upgrade` (lo instalado con `uv pip install` se pierde al actualizar).
-#   - Checkout del repo: `uv sync --inexact --extra ...`.
-#   - Otro entorno (venv con pip): `uv pip install --python <este python>`.
-# INPUTS: {"nombres": "list[str] extras (o separados por coma)", "all": "bool", "list": "bool", "dry_run": "bool"}
-# OUTPUTS: {"exit": "0 si todo quedo instalado"}
-# DEPENDENCIES: [uv, importlib.metadata]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""`atlasgeo install extras`: instala las dependencias opcionales (extras de pyproject.toml) dentro del MISMO
+entorno en el que corre AtlasGeo. - Instalado con `uv tool install` (desde el indice o desde un .whl local):
+reinstala la herramienta desde el mismo origen con `--with <paquetes>`, sumando lo que ya estaba registrado en
+uv-receipt.toml. Asi sobrevive a `uv tool upgrade` (lo instalado con `uv pip install` se pierde al
+actualizar). - Checkout del repo: `uv sync --inexact --extra ...`. - Otro entorno (venv con pip): `uv pip
+install --python <este python>`."""
 
 from __future__ import annotations
 

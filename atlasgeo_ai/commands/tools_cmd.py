@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_tools_cmd
-# DESCRIPTION: Comandos CLI de las tools reutilizables del toolbox AtlasGeo-AI de cada programa (`atlasgeo tools
-#   list|show|remove`). Crear una tool lo hace el LLM con validate_script(save=true): aqui solo se consultan y se
-#   quitan (el codigo de la tool quitada queda archivado en _versions/).
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "tools, ficha o resultado de quitarla"}
-# DEPENDENCIES: [tools.tool_registry]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de las tools reutilizables del toolbox AtlasGeo-AI de cada programa (`atlasgeo tools
+list|show|remove`). Crear una tool lo hace el LLM con validate_script(save=true): aqui solo se consultan y se
+quitan (el codigo de la tool quitada queda archivado en _versions/)."""
 
 from __future__ import annotations
 

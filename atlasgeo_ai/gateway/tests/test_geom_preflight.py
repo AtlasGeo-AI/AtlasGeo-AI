@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_geom_preflight_tests
-# DESCRIPTION: geometry_preflight: valida solo el subconjunto (where), exige filtro en tablas grandes, detecta el
-#   indice espacial, resume motivos de invalidez y NO escribe nada (solo lectura).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "informe correcto, compuerta de tabla grande, recomendaciones, solo lectura"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""geometry_preflight: valida solo el subconjunto (where), exige filtro en tablas grandes, detecta el indice
+espacial, resume motivos de invalidez y NO escribe nada (solo lectura)."""
 
 from __future__ import annotations
 

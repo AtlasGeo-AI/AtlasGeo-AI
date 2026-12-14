@@ -1,16 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_registry
-# DESCRIPTION: Registro de las tools reutilizables de AtlasGeo (~/.atlasgeo/tools/<servidor>/): las lee de sus
-#   fichas <nombre>.json (las escribe el servidor al validar la tool), para listarlas y buscarlas sin abrir el
-#   programa. Cada tool vive en el toolbox "AtlasGeo-AI" de su programa y se ejecuta con la herramienta nativa
-#   que indica su ficha (`run_with`). En el cerebro cada tool es una referencia (nodo sin codigo) bajo
-#   mcp:<programa> -> AtlasGeo-AI -> grupo: se registra al guardarla, se borra al quitarla, queda `missing` si su
-#   archivo desaparece por fuera y suma un uso cada vez que se ejecuta.
-# INPUTS: {"server": "str|None", "query": "str"}
-# OUTPUTS: {"list[dict]": "fichas de tools con su servidor"}
-# DEPENDENCIES: [paths, tools.capabilities, brain.references]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro de las tools reutilizables de AtlasGeo (~/.atlasgeo/tools/<servidor>/): las lee de sus fichas
+<nombre>.json (las escribe el servidor al validar la tool), para listarlas y buscarlas sin abrir el programa.
+Cada tool vive en el toolbox "AtlasGeo-AI" de su programa y se ejecuta con la herramienta nativa que indica su
+ficha (`run_with`). En el cerebro cada tool es una referencia (nodo sin codigo) bajo mcp:<programa> ->
+AtlasGeo-AI -> grupo: se registra al guardarla, se borra al quitarla, queda `missing` si su archivo desaparece
+por fuera y suma un uso cada vez que se ejecuta."""
 
 from __future__ import annotations
 

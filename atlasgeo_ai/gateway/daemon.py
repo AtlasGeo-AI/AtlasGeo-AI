@@ -1,20 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_daemon
-# DESCRIPTION: Rol daemon/relay del gateway (Fase "N ventanas, un backend").
-#   El daemon arranca los backends UNA vez y sirve N sesiones MCP concurrentes
-#   por TCP local; cada ventana de un cliente LLM (Claude Desktop, ...) corre
-#   como un relay stdio<->socket liviano que no toca backends. Ver
-#   atlasgeo_ai/gateway/transport.py para el framing JSON-RPC compartido y
-#   atlasgeo_ai/main.py para el árbol de decisión (sondeo -> relay / bind -> daemon).
-#   Seguridad: cada instalación tiene un TOKEN (secrets.token_urlsafe) que el
-#   daemon genera al arrancar y guarda en daemon.json con permisos restringidos.
-#   La PRIMERA línea de toda conexión debe ser un handshake JSON con ese token
-#   (hello/status/stop); sin token válido el daemon cierra. El relay manda
-#   además su ATLASGEO_WORKSPACE para tener foco POR SESIÓN (gateway/session.py).
-# INPUTS: {"port": "int (ATLASGEO_GATEWAY_DAEMON_PORT, default 8791)"}
-# OUTPUTS: {"lock file": "~/.atlasgeo/gateway/daemon.json (pid, puerto, hora, token)"}
-# DEPENDENCIES: [anyio, mcp]
-# ==============================================================================
+"""Rol daemon/relay del gateway (Fase "N ventanas, un backend"). El daemon arranca los backends UNA vez y sirve N
+sesiones MCP concurrentes por TCP local; cada ventana de un cliente LLM (Claude Desktop, ...) corre como un
+relay stdio<->socket liviano que no toca backends. Ver atlasgeo_ai/gateway/transport.py para el framing
+JSON-RPC compartido y atlasgeo_ai/main.py para el árbol de decisión (sondeo -> relay / bind -> daemon).
+Seguridad: cada instalación tiene un TOKEN (secrets.token_urlsafe) que el daemon genera al arrancar y guarda
+en daemon.json con permisos restringidos. La PRIMERA línea de toda conexión debe ser un handshake JSON con ese
+token (hello/status/stop); sin token válido el daemon cierra. El relay manda además su ATLASGEO_WORKSPACE para
+tener foco POR SESIÓN (gateway/session.py)."""
 
 from __future__ import annotations
 

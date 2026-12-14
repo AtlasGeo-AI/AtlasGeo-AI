@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_formats_tests
-# DESCRIPTION: Workflows de QGIS (.model3), ArcGIS Pro (.atbx/.tbx) y ENVI Modeler (.model): deteccion por
-#   contenido, pasos en orden de dependencias, entradas, validacion, adaptadores del gateway (argumentos, registro
-#   de la corrida), IDL generado para ENVI, worker de ArcGIS con arcpy simulado y busqueda de carpetas soltadas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/workflow_formats.py, adaptadores y /api/locate-dir"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Workflows de QGIS (.model3), ArcGIS Pro (.atbx/.tbx) y ENVI Modeler (.model): deteccion por contenido, pasos
+en orden de dependencias, entradas, validacion, adaptadores del gateway (argumentos, registro de la corrida),
+IDL generado para ENVI, worker de ArcGIS con arcpy simulado y busqueda de carpetas soltadas."""
 
 from __future__ import annotations
 

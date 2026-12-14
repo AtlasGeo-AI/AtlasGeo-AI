@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_pg_extensions_tests
-# DESCRIPTION: Extensiones espaciales con LISTA CERRADA: estado, plan con requisitos, instalacion todo-o-nada, SQL de
-#   Supabase (esquema `extensions`, excepto postgis_topology), rechazo de nombres fuera de la lista (incluida la
-#   inyeccion), tool `enable_extension` (estado / plan / confirm_install), CLI y endpoints de la WebUI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "lista cerrada, plan, instalacion, tool, CLI, endpoints"}
-# DEPENDENCIES: [pytest, asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Extensiones espaciales con LISTA CERRADA: estado, plan con requisitos, instalacion todo-o-nada, SQL de
+Supabase (esquema `extensions`, excepto postgis_topology), rechazo de nombres fuera de la lista (incluida la
+inyeccion), tool `enable_extension` (estado / plan / confirm_install), CLI y endpoints de la WebUI."""
+
 from __future__ import annotations
 
 import asyncio

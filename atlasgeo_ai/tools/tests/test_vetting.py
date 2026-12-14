@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: tools_vetting_tests
-# DESCRIPTION: Revision de prompt-injection de los documentos que entran al cerebro.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de atlasgeo_ai.tools.vetting"}
-# DEPENDENCIES: [pytest, tools.vetting]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Revision de prompt-injection de los documentos que entran al cerebro."""
 
 from __future__ import annotations
 

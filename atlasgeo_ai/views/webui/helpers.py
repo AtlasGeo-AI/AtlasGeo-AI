@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_helpers
-# DESCRIPTION: Helpers de renderizado para las vistas de la WebUI (escapado,
-#   badges, tablas, código, conteos). Sin dependencias.
-# INPUTS: {"obj": "cualquier valor"}
-# OUTPUTS: {"str": "html seguras"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Helpers de renderizado para las vistas de la WebUI (escapado, badges, tablas, código, conteos). Sin
+dependencias."""
 
 from __future__ import annotations
 

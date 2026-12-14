@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_tests
-# DESCRIPTION: Plugin AtlasGeo-AI de RustGIS: regla de carga de una tool, parametros, protocolo de un plugin de
-#   proceso (pedido -> log/progreso -> resultado), plugin.json generado y main.py ejecutado como lo lanza RustGIS.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "builtin_mcps.rustgis.toolbox"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Plugin AtlasGeo-AI de RustGIS: regla de carga de una tool, parametros, protocolo de un plugin de proceso
+(pedido -> log/progreso -> resultado), plugin.json generado y main.py ejecutado como lo lanza RustGIS."""
 
 from __future__ import annotations
 

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_chm
-# DESCRIPTION: Modelo de altura del dosel (CHM = DSM - MDT) desde la nube o desde rasters ya generados.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Modelo de altura del dosel (CHM = DSM - MDT) desde la nube o desde rasters ya generados."""
 
 from __future__ import annotations

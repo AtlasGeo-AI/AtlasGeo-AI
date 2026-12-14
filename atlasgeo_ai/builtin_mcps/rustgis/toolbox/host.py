@@ -1,16 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_host
-# DESCRIPTION: Protocolo de un plugin de proceso de RustGIS para las tools de AtlasGeo-AI. RustGIS lanza main.py por
-#   cada ejecucion y le escribe UNA linea JSON {abi, kind, id, params, layers, files, lang}; aqui se carga la tool
-#   (id local con guiones = archivo con guiones bajos), se ejecuta y se responde con lineas {"log"}/{"progress"} y
-#   al final {"ok": {layers, tables, messages}} o {"error"}. Lo que la tool imprima va a stderr: no ensucia el
-#   protocolo. Con ATLASGEO_RUSTGIS_EXPORT_DIR (solo la pone AtlasGeo al ejecutar sin ventana) tambien escribe cada
-#   capa resultado como <nombre>.geojson y el resumen en _result.json.
-# INPUTS: {"stdin": "pedido JSON de RustGIS", "folder": "Path carpeta del plugin"}
-# OUTPUTS: {"stdout": "lineas JSON del protocolo"}
-# DEPENDENCIES: []
-# EPSG_TARGET: dinamico (el de las capas que entrega RustGIS)
-# ==============================================================================
+"""Protocolo de un plugin de proceso de RustGIS para las tools de AtlasGeo-AI. RustGIS lanza main.py por cada
+ejecucion y le escribe UNA linea JSON {abi, kind, id, params, layers, files, lang}; aqui se carga la tool (id
+local con guiones = archivo con guiones bajos), se ejecuta y se responde con lineas {"log"}/{"progress"} y al
+final {"ok": {layers, tables, messages}} o {"error"}. Lo que la tool imprima va a stderr: no ensucia el
+protocolo. Con ATLASGEO_RUSTGIS_EXPORT_DIR (solo la pone AtlasGeo al ejecutar sin ventana) tambien escribe
+cada capa resultado como <nombre>.geojson y el resumen en _result.json."""
 
 from __future__ import annotations
 

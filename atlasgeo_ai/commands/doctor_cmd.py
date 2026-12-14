@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_doctor_cmd
-# DESCRIPTION: Comprobaciones del software GIS para `atlasgeo doctor`: ENVI (y si
-#   hay otra sesion abierta), ArcGIS Pro, QGIS, PDAL, GPU y puertos del gateway y
-#   la WebUI. Cada comprobacion devuelve (nivel, etiqueta, detalle) con nivel
-#   "ok" | "warn" | "err"; ninguna lanza excepciones ni arranca productos.
-# INPUTS: {}
-# OUTPUTS: {"checks": "list[tuple[str, str, str]]"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comprobaciones del software GIS para `atlasgeo doctor`: ENVI (y si hay otra sesion abierta), ArcGIS Pro, QGIS,
+PDAL, GPU y puertos del gateway y la WebUI. Cada comprobacion devuelve (nivel, etiqueta, detalle) con nivel
+"ok" | "warn" | "err"; ninguna lanza excepciones ni arranca productos."""
 
 from __future__ import annotations
 

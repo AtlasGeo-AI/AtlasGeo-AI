@@ -1,13 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_validate_atlasgeo_tool
-# DESCRIPTION: Valida una tool del grupo AtlasGeo-AI antes de instalarla: la carga como algoritmo de Processing (misma
-#   regla que el grupo: una clase QgsProcessingAlgorithm con name() = nombre del archivo), la ejecuta con los
-#   parametros de prueba y devuelve su ficha (parametros y salidas declarados).
-# INPUTS: {"path": "str .py en una carpeta temporal", "parameters": "dict parametros de prueba"}
-# OUTPUTS: {"_result": "dict status/name/display_name/description/parameters/outputs/result o error"}
-# DEPENDENCIES: [pyqgis, processing]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Valida una tool del grupo AtlasGeo-AI antes de instalarla: la carga como algoritmo de Processing (misma regla
+que el grupo: una clase QgsProcessingAlgorithm con name() = nombre del archivo), la ejecuta con los parametros
+de prueba y devuelve su ficha (parametros y salidas declarados). Parametros (P): {"path": "str .py en una
+carpeta temporal", "parameters": "dict parametros de prueba"}. Resultado: {"_result": "dict
+status/name/display_name/description/parameters/outputs/result o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 import sys
 from pathlib import Path

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_classifier
-# DESCRIPTION: Clasificador ML (pseudo-etiquetas + gradiente) y clasificación de una nube completa.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificador ML (pseudo-etiquetas + gradiente) y clasificación de una nube completa."""
 
 from __future__ import annotations

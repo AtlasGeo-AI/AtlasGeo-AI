@@ -1,11 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_set_raster_style
-# DESCRIPTION: Simbologia de un raster: composicion RGB, gris o pseudocolor con estiramiento 2-98 %.
-# INPUTS: {"layer_id": "str", "mode": "rgb|gray|pseudocolor", "bands": "list[int]", "min_value": "float|None", "max_value": "float|None", "color_ramp": "str", "sample_size": "int (def. 250000)"}
-# OUTPUTS: {"_result": "dict status/layer/mode/bands o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Simbologia de un raster: composicion RGB, gris o pseudocolor con estiramiento 2-98 %. Parametros (P):
+{"layer_id": "str", "mode": "rgb|gray|pseudocolor", "bands": "list[int]", "min_value": "float|None",
+"max_value": "float|None", "color_ramp": "str", "sample_size": "int (def. 250000)"}. Resultado: {"_result":
+"dict status/layer/mode/bands o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 from qgis.core import (
     QgsColorRampShader,

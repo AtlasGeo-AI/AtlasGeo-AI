@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_processes
-# DESCRIPTION: Endpoints para destrabar la vista Workflow: descartar llamadas "en
-#   ejecucion" que quedaron pegadas y matar el software asociado (lista cerrada).
-# INPUTS: {"call_id": "str", "server": "str", "software": "str"}
-# OUTPUTS: {"status": "dict"}
-# DEPENDENCIES: [fastapi, tools.process_control]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Endpoints para destrabar la vista Workflow: descartar llamadas "en ejecucion" que quedaron pegadas y matar el
+software asociado (lista cerrada)."""
 
 from __future__ import annotations
 

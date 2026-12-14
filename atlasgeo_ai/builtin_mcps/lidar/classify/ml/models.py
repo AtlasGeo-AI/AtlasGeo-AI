@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_models
-# DESCRIPTION: Persistencia de modelos de clasificación LiDAR: rutas, metadatos, carga y guardado.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Persistencia de modelos de clasificación LiDAR: rutas, metadatos, carga y guardado."""
 
 from __future__ import annotations

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_arcgis_roots_tests
-# DESCRIPTION: El PathGuard de ArcGIS Pro recibe las raices de .env MAS las carpetas de los
-#   workspaces registrados; lo no registrado sigue bloqueado. Perfil en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de gateway/config.py::_arcgis_allowed_roots"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El PathGuard de ArcGIS Pro recibe las raices de .env MAS las carpetas de los workspaces registrados; lo no
+registrado sigue bloqueado. Perfil en tmp_path."""
 
 from __future__ import annotations
 

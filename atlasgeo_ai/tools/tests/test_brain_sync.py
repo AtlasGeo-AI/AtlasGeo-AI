@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_sync_tests
-# DESCRIPTION: Sincronizacion de las referencias del cerebro con todas las fuentes locales y migracion del cerebro
-#   viejo: reindex sin aplicar no toca nada; con aplicar quita los nodos sin referencia y las copias de codigo, y
-#   conserva (actualizado) el nodo de un workflow registrado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/brain_sync.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Sincronizacion de las referencias del cerebro con todas las fuentes locales y migracion del cerebro viejo:
+reindex sin aplicar no toca nada; con aplicar quita los nodos sin referencia y las copias de codigo, y
+conserva (actualizado) el nodo de un workflow registrado."""
 
 from __future__ import annotations
 

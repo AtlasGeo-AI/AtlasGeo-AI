@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_points_edit
-# DESCRIPTION: Edición de nubes: filtrado por clase/altura/ruido estadístico y recorte por rectángulo.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Edición de nubes: filtrado por clase/altura/ruido estadístico y recorte por rectángulo."""
 
 from __future__ import annotations

@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_report
-# DESCRIPTION: Informe tecnico desde el cuaderno de Colab: un HTML autonomo (se abre sin conexion y se imprime a PDF
-#   desde el navegador) con el texto de las celdas de Markdown, el codigo (opcional), sus resultados (texto, tablas,
-#   graficos y mapas embebidos) y el linaje de los datos: capas de entrada con su origen, filtro, workspace y CRS,
-#   scripts reutilizados con sus parametros, maquina y fecha de cada celda. Se guarda en el workspace.
-# INPUTS: {"cells": "[{markdown} | {exec}] en orden", "title": "str", "include_code": "bool", "workspace": "ruta"}
-# OUTPUTS: {"path": "str HTML en <workspace>/outputs/colab/informes/"}
-# DEPENDENCIES: [markdown-it-py (opcional: sin el, el texto va sin formato)]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Informe HTML del cuaderno de Colab con el linaje de sus datos."""
+"""Informe HTML del cuaderno de Colab con el linaje de sus datos.
+
+Informe tecnico desde el cuaderno de Colab: un HTML autonomo (se abre sin conexion y se imprime a PDF desde el
+navegador) con el texto de las celdas de Markdown, el codigo (opcional), sus resultados (texto, tablas,
+graficos y mapas embebidos) y el linaje de los datos: capas de entrada con su origen, filtro, workspace y CRS,
+scripts reutilizados con sus parametros, maquina y fecha de cada celda. Se guarda en el workspace.
+"""
 
 from __future__ import annotations
 

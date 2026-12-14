@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_dem_ram_tests
-# DESCRIPTION: Generar un MDT/DSM/CHM con la nube entera se rechaza ANTES de empezar si no cabe en la RAM libre (avisa
-#   de usar teselas o una resolución más gruesa); por teselas sigue funcionando. Sin red.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de _ram_error"}
-# DEPENDENCIES: [pytest, numpy, laspy, rasterio]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Generar un MDT/DSM/CHM con la nube entera se rechaza ANTES de empezar si no cabe en la RAM libre (avisa de
+usar teselas o una resolución más gruesa); por teselas sigue funcionando. Sin red."""
 
 from __future__ import annotations
 

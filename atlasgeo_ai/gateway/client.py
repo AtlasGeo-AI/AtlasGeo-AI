@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_client
-# DESCRIPTION: Cliente stdio unificado. Conecta un ClientSession MCP al
-#   subproceso backend gestionado por ManagedProcess (mismo cableado que
-#   stdio_client pero sobre un proceso ya lanzado con create_subprocess_exec)
-#   y extrae el catálogo de herramientas con list_tools().
-# INPUTS: {"process": "ManagedProcess"}
-# OUTPUTS: {"tools": "list[mcp.types.Tool]"}
-# DEPENDENCIES: [mcp, anyio]
-# ==============================================================================
+"""Cliente stdio unificado. Conecta un ClientSession MCP al subproceso backend gestionado por ManagedProcess
+(mismo cableado que stdio_client pero sobre un proceso ya lanzado con create_subprocess_exec) y extrae el
+catálogo de herramientas con list_tools()."""
 
 from __future__ import annotations
 

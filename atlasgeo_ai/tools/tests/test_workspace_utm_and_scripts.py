@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_workspace_utm_and_scripts_tests
-# DESCRIPTION: Tests de (1) zona UTM por workspace (.atlasgeo/workspace.json + registro
-#   del perfil, CLI/WebUI/edicion) y (2) persistencia de scripts reutilizables sin
-#   duplicados, con contrato, soporte .js (GEE) e indice en el cerebro.
-#   Perfil y config del usuario redirigidos a tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "gateway.workspace.parse_utm/add_workspace, script_registry.persist_reusable"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: EPSG:327xx
-# ==============================================================================
+"""Tests de (1) zona UTM por workspace (.atlasgeo/workspace.json + registro del perfil, CLI/WebUI/edicion) y (2)
+persistencia de scripts reutilizables sin duplicados, con contrato, soporte .js (GEE) e indice en el cerebro.
+Perfil y config del usuario redirigidos a tmp_path."""
 
 from __future__ import annotations
 

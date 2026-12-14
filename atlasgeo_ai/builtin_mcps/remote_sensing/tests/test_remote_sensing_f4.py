@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_f4_tests
-# DESCRIPTION: Tests de las tools nuevas de sensores remotos (F4) con rasters
-#   sinteticos (GeoTIFF en tmp_path, sin red): recorte por bbox WGS84 con
-#   reproyeccion, descarga (copia recortada) y mascara de nubes. Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de _clip_raster_impl/_download_assets_impl/_apply_cloud_mask_impl"}
-# DEPENDENCIES: [pytest, numpy, rasterio]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Tests de las tools nuevas de sensores remotos (F4) con rasters sinteticos (GeoTIFF en tmp_path, sin red):
+recorte por bbox WGS84 con reproyeccion, descarga (copia recortada) y mascara de nubes. Sin LLM."""
 
 from __future__ import annotations
 

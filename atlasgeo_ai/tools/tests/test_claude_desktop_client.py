@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: test_claude_desktop_client
-# DESCRIPTION: `setup --auto --client claude` funciona con la instalacion clasica de Claude Desktop
-#   (%APPDATA%\Claude) y con la nueva (%LOCALAPPDATA%\Claude-Data\claude_<hash>), y con las dos a la vez; la app se
-#   detecta aunque no este en el PATH y `claude` (Claude Code) no cuenta como Claude Desktop.
-# INPUTS: {"tmp_path": "APPDATA, LOCALAPPDATA y HOME simulados"}
-# OUTPUTS: {"asserts": "pytest"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""`setup --auto --client claude` funciona con la instalacion clasica de Claude Desktop (%APPDATA%\\Claude) y con
+la nueva (%LOCALAPPDATA%\\Claude-Data\\claude_<hash>), y con las dos a la vez; la app se detecta aunque no
+este en el PATH y `claude` (Claude Code) no cuenta como Claude Desktop."""
 
 import json
 

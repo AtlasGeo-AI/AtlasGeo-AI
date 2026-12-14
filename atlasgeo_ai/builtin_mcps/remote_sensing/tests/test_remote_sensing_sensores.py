@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_sensores_tests
-# DESCRIPTION: Tests de lo hallado al probar varios sensores en vivo: máscara de
-#   nubes por bits (Landsat QA_PIXEL, HLS Fmask), cobertura por huella real,
-#   aviso de nivel 1 / bucket de pago, escalas en change_detection, mosaico que
-#   rechaza mezclar productos y descarga de escena completa con metadatos.
-#   Rasters sintéticos y un servidor HTTP local: sin red.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de _apply_cloud_mask_impl/_download_scene_impl/_coverage_info/..."}
-# DEPENDENCIES: [pytest, numpy, rasterio]
-# EPSG_TARGET: 32718 (sintetico)
-# ==============================================================================
+"""Tests de lo hallado al probar varios sensores en vivo: máscara de nubes por bits (Landsat QA_PIXEL, HLS
+Fmask), cobertura por huella real, aviso de nivel 1 / bucket de pago, escalas en change_detection, mosaico que
+rechaza mezclar productos y descarga de escena completa con metadatos. Rasters sintéticos y un servidor HTTP
+local: sin red."""
 
 from __future__ import annotations
 

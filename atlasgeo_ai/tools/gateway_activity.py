@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gateway_activity
-# DESCRIPTION: Parsea gateway.log para reconstruir el estado de los backends y
-#   la actividad reciente del gateway. El gateway corre en un
-#   proceso aparte tanto de la WebUI como de la CLI — `atlasgeo_ai.core.event_bus.
-#   EventBus` ya escribe cada evento en gateway.log con un formato reconocible;
-#   esta función lo reconstruye en datos estructurados reutilizables por
-#   CUALQUIER vista (WebUI: tarjetas de estado; CLI: `atlasgeo gateway status`),
-#   sin necesitar ningún canal nuevo entre procesos.
-# INPUTS: {}
-# OUTPUTS: {"dict": "backends: {name: {status, last_seen, tools}}, activity: [...]"}
-# DEPENDENCIES: [atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Parsea gateway.log para reconstruir el estado de los backends y la actividad reciente del gateway. El gateway
+corre en un proceso aparte tanto de la WebUI como de la CLI — `atlasgeo_ai.core.event_bus. EventBus` ya
+escribe cada evento en gateway.log con un formato reconocible; esta función lo reconstruye en datos
+estructurados reutilizables por CUALQUIER vista (WebUI: tarjetas de estado; CLI: `atlasgeo gateway status`),
+sin necesitar ningún canal nuevo entre procesos."""
 
 from __future__ import annotations
 

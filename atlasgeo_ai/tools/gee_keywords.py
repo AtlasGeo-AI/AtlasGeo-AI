@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_keywords
-# DESCRIPTION: Descripcion y palabras clave de un script de Earth Engine para el cerebro, sin LLM ni tokens. Manda lo
-#   que escribe el usuario en el encabezado (primer comentario = descripcion; linea `// tags: a, b` = palabras clave);
-#   lo que falte se completa leyendo el codigo con reglas fijas: sensor por la coleccion, indices por su nombre y la
-#   operacion por la funcion de Earth Engine (clasificacion, vectorizado, tendencia...). Asi un script que trajo un
-#   colega y nunca paso por AtlasGeo tambien se encuentra al buscar.
-# INPUTS: {"code": "str script JS"}
-# OUTPUTS: {"list": "palabras clave (las del usuario primero)"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Descripcion y palabras clave de un script de Earth Engine para el cerebro, sin LLM ni tokens. Manda lo que
+escribe el usuario en el encabezado (primer comentario = descripcion; linea `// tags: a, b` = palabras clave);
+lo que falte se completa leyendo el codigo con reglas fijas: sensor por la coleccion, indices por su nombre y
+la operacion por la funcion de Earth Engine (clasificacion, vectorizado, tendencia...). Asi un script que
+trajo un colega y nunca paso por AtlasGeo tambien se encuentra al buscar."""
 
 from __future__ import annotations
 

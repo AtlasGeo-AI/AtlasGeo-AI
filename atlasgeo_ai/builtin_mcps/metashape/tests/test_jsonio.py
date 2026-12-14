@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_jsonio_tests
-# DESCRIPTION: El servidor lee progress.json mientras Metashape lo reemplaza: en Windows esa lectura falla un instante
-#   (Acceso denegado). La lectura reintenta y el estado del job no cae en "unknown" por ese bloqueo pasajero.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_metashape/jsonio.py, session/jobs.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El servidor lee progress.json mientras Metashape lo reemplaza: en Windows esa lectura falla un instante
+(Acceso denegado). La lectura reintenta y el estado del job no cae en "unknown" por ese bloqueo pasajero."""
 
 from __future__ import annotations
 

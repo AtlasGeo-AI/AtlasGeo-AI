@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: mcp_servers_arrancan_tests
-# DESCRIPTION: Todo servidor MCP de fabrica debe poder lanzarse por stdio: tiene el bloque
-#   `if __name__ == "__main__": mcp.run(...)`. Sin el, el proceso sale al instante y el gateway
-#   lo marca "caido" (paso con odm tras una reescritura).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "bloque main presente"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Todo servidor MCP de fabrica debe poder lanzarse por stdio: tiene el bloque `if __name__ == "__main__":
+mcp.run(...)`. Sin el, el proceso sale al instante y el gateway lo marca "caido" (paso con odm tras una
+reescritura)."""
+
 from __future__ import annotations
 
 import ast

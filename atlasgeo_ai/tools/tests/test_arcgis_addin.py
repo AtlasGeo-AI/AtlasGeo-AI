@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_arcgis_addin_tests
-# DESCRIPTION: Instalador del add-in de ArcGIS Pro (`atlasgeo arcgis install-addin`): eleccion de la
-#   variante .NET segun la version de Pro, copia a la carpeta de add-ins, desinstalacion, y el protocolo de
-#   archivos con el puente (latido, cola atomica, respuesta). Todo en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de commands/arcgis_cmd.py y arcgis_mcp/live_bridge.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Instalador del add-in de ArcGIS Pro (`atlasgeo arcgis install-addin`): eleccion de la variante .NET segun la
+version de Pro, copia a la carpeta de add-ins, desinstalacion, y el protocolo de archivos con el puente
+(latido, cola atomica, respuesta). Todo en tmp_path."""
 
 from __future__ import annotations
 

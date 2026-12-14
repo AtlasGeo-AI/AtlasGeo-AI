@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_outguard_tests
-# DESCRIPTION: Guarda de rutas de salida: solo se escribe dentro de los workspaces, con un error uniforme.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Guarda de rutas de salida: solo se escribe dentro de los workspaces, con un error uniforme."""
 
 from __future__ import annotations
 

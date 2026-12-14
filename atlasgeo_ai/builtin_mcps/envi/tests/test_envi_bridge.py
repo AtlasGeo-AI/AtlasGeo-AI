@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: envi_bridge_tests
-# DESCRIPTION: Tests del puente con ENVI (extension AtlasGeo Bridge) sin ENVI real: plantilla IDL, descubrimiento
-#   por latido, eleccion de sesion (conectado / lanzado / otra instancia), timeout que no mata tu ENVI,
-#   envi_close_session y el comando `atlasgeo envi`.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "AtlasGeo usa tu ventana de ENVI y nunca la cierra"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del puente con ENVI (extension AtlasGeo Bridge) sin ENVI real: plantilla IDL, descubrimiento por latido,
+eleccion de sesion (conectado / lanzado / otra instancia), timeout que no mata tu ENVI, envi_close_session y
+el comando `atlasgeo envi`."""
 
 from __future__ import annotations
 

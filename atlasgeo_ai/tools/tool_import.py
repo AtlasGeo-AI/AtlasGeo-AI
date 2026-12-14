@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_import
-# DESCRIPTION: Importar una tool (un .py que te pasaron o que escribiste) a la caja AtlasGeo-AI de su programa desde
-#   la CLI o la WebUI, sin el LLM: reconoce el programa por la forma del codigo, toma el nombre del archivo y lee los
-#   datos de prueba. El guardado lo hace el gateway con el mismo validate_script(save=true) que usa el LLM:
-#   inspeccion de seguridad, validacion en el programa con los datos de prueba, ficha, cerebro y recarga de la caja;
-#   si algo falla no se guarda nada.
-# INPUTS: {"code": "str codigo de la tool", "name": "str nombre (el del archivo)", "server": "str|None",
-#          "test_parameters": "dict"}
-# OUTPUTS: {"dict": "saved/tool_id/card/test_result o error"}
-# DEPENDENCIES: [gateway.local_tools (TOOLBOX_SERVERS), gateway.router]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Importar una tool (un .py que te pasaron o que escribiste) a la caja AtlasGeo-AI de su programa desde la CLI o
+la WebUI, sin el LLM: reconoce el programa por la forma del codigo, toma el nombre del archivo y lee los datos
+de prueba. El guardado lo hace el gateway con el mismo validate_script(save=true) que usa el LLM: inspeccion
+de seguridad, validacion en el programa con los datos de prueba, ficha, cerebro y recarga de la caja; si algo
+falla no se guarda nada."""
 
 from __future__ import annotations
 

@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: executor_audit_robustness_tests
-# DESCRIPTION: Auditoria de seguridad/robustez del executor: sql_guard (funciones
-#   de archivos de SpatiaLite, catalogos con credenciales, entradas enormes, DoS
-#   cuadratico), ast_inspector (codigo enorme/anidado/no-str) y Sandbox (args no
-#   str, script_id gigante, surrogates, cancelacion).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "regresiones de la auditoria"}
-# DEPENDENCIES: [pytest, executor.sql_guard, executor.ast_inspector, executor.sandbox]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del executor: sql_guard (funciones de archivos de SpatiaLite, catalogos con
+credenciales, entradas enormes, DoS cuadratico), ast_inspector (codigo enorme/anidado/no-str) y Sandbox (args
+no str, script_id gigante, surrogates, cancelacion)."""
 
 from __future__ import annotations
 

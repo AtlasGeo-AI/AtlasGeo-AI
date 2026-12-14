@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_lidar_stage
-# DESCRIPTION: Vista previa de LiDAR. Los resultados de clasificar se escriben DENTRO del workspace, en la carpeta
-#   `vista_previa_lidar/` junto a la nube original, con nombre unico (dos nubes con el mismo nombre o dos corridas a la
-#   vez nunca se pisan). El usuario decide despues: guardarlo (se mueve junto al original, sin copiar), descargarlo o
-#   descartarlo (se borra). Los productos (MDT, DSM...) que se guardan directo no pasan por aqui: `workspace_path`.
-# INPUTS: {"path": "str ruta de una nube (original o en vista previa)"}
-# OUTPUTS: {"str": "ruta de salida/destino"}
-# DEPENDENCIES: [atlasgeo_ai.paths, atlasgeo_ai.gateway.pathguard, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Vista previa de LiDAR. Los resultados de clasificar se escriben DENTRO del workspace, en la carpeta
+`vista_previa_lidar/` junto a la nube original, con nombre unico (dos nubes con el mismo nombre o dos corridas
+a la vez nunca se pisan). El usuario decide despues: guardarlo (se mueve junto al original, sin copiar),
+descargarlo o descartarlo (se borra). Los productos (MDT, DSM...) que se guardan directo no pasan por aqui:
+`workspace_path`."""
 
 from __future__ import annotations
 

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_asset_upload
-# DESCRIPTION: Sube vectores (GeoJSON tal cual; SHP/GPKG/KML/CSV leidos con geopandas y pasados a GeoJSON en
-#   WGS84) y rasters (GeoTIFF via un bucket de Cloud Storage del usuario) como assets de su proyecto de Earth
-#   Engine, y borra assets sueltos (nunca carpetas). Nunca sobrescribe. Lo usan el MCP de GEE
-#   (`gee_upload_asset`, `gee_delete_asset`) y la WebUI.
-# INPUTS: {"path": "str ruta del archivo", "name": "str nombre o ID del asset", "bucket": "str (solo GeoTIFF)"}
-# OUTPUTS: {"task_id": "str", "asset_id": "str", "kind": "vector|raster"}
-# DEPENDENCIES: [earthengine-api, geopandas, google-cloud-storage]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Sube vectores (GeoJSON tal cual; SHP/GPKG/KML/CSV leidos con geopandas y pasados a GeoJSON en WGS84) y rasters
+(GeoTIFF via un bucket de Cloud Storage del usuario) como assets de su proyecto de Earth Engine, y borra
+assets sueltos (nunca carpetas). Nunca sobrescribe. Lo usan el MCP de GEE (`gee_upload_asset`,
+`gee_delete_asset`) y la WebUI."""
 
 from __future__ import annotations
 

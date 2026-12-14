@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_map_layers
-# DESCRIPTION: Capas del visor del mapa de la WebUI tomadas de los archivos de un workspace activo: lista sus vectores
-#   (cada capa de un GeoPackage por separado) y rasters, y los entrega listos para dibujar (GeoJSON WGS84 o PNG con
-#   simbologia). Solo lectura y en memoria: no copia ni escribe nada.
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON"}
-# DEPENDENCIES: [fastapi, tools.layer_extract, tools.raster_preview, gateway.workspace]
-# EPSG_TARGET: 4326 (vectores) / 3857 (imagen de los rasters)
-# ==============================================================================
+"""Capas del visor del mapa de la WebUI tomadas de los archivos de un workspace activo: lista sus vectores (cada
+capa de un GeoPackage por separado) y rasters, y los entrega listos para dibujar (GeoJSON WGS84 o PNG con
+simbologia). Solo lectura y en memoria: no copia ni escribe nada."""
 
 from __future__ import annotations
 

@@ -1,12 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workspace_scan_tests
-# DESCRIPTION: scan_folder con topes por env (archivos/profundidad) y lectura
-#   tolerante de workspace.json cortado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "gateway/workspace.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""scan_folder con topes por env (archivos/profundidad) y lectura tolerante de workspace.json cortado."""
 
 from __future__ import annotations
 

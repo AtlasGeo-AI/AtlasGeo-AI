@@ -1,20 +1,14 @@
-# ==============================================================================
-# SCRIPT_ID: colab_geo
-# DESCRIPTION: Lo espacial del cuaderno de Colab, que Colab no sabe hacer solo:
-#   - enviar una capa a la maquina como variable (GeoDataFrame o raster abierto) desde una base registrada en AtlasGeo
-#     (SpatiaLite/GeoPackage local, PostGIS o Supabase), la biblioteca global o un workspace, reproyectada al UTM del
-#     workspace elegido; queda como una celda del cuaderno con su linaje (origen, filtro, CRS);
-#   - listar y ver en un mapa rapido las capas del kernel y los archivos espaciales de la carpeta de trabajo;
-#   - guardar en archivo una capa del kernel para bajarla al workspace y abrirla en un SIG;
-#   - revisiones geoespaciales al ejecutar (CRS distintos al combinar, capas sin CRS, medidas en grados, geometrias
-#     invalidas): un aviso en la salida de la celda, calculado en la maquina; se apagan en los ajustes.
-# INPUTS: {"source": "spatial_db|postgis|file", "name": "base registrada", "table": "str", "path": "str archivo",
-#          "where": "str filtro", "workspace": "str", "variable": "str"}
-# OUTPUTS: {"dict": "registro de la celda, capas del kernel, vista previa (GeoJSON o PNG con limites WGS84)"}
-# DEPENDENCIES: [tools.layer_extract, gateway.workspace; geopandas y rasterio dentro de la maquina]
-# EPSG_TARGET: UTM del workspace elegido (si lo tiene)
-# ==============================================================================
-"""Capas, mapa rapido y revisiones geoespaciales del cuaderno de Colab."""
+"""Capas, mapa rapido y revisiones geoespaciales del cuaderno de Colab.
+
+Lo espacial del cuaderno de Colab, que Colab no sabe hacer solo: - enviar una capa a la maquina como variable
+(GeoDataFrame o raster abierto) desde una base registrada en AtlasGeo (SpatiaLite/GeoPackage local, PostGIS o
+Supabase), la biblioteca global o un workspace, reproyectada al UTM del workspace elegido; queda como una
+celda del cuaderno con su linaje (origen, filtro, CRS); - listar y ver en un mapa rapido las capas del kernel
+y los archivos espaciales de la carpeta de trabajo; - guardar en archivo una capa del kernel para bajarla al
+workspace y abrirla en un SIG; - revisiones geoespaciales al ejecutar (CRS distintos al combinar, capas sin
+CRS, medidas en grados, geometrias invalidas): un aviso en la salida de la celda, calculado en la maquina; se
+apagan en los ajustes.
+"""
 
 from __future__ import annotations
 

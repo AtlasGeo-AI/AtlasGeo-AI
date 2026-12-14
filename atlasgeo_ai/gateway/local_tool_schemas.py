@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_local_tool_schemas
-# DESCRIPTION: JSON Schemas de las herramientas locales del gateway (validate_script,
-#   log_execution, spatial_db_*, postgis_*, workspace_*, ...). Extraido de
-#   local_tools.py para separar contratos (datos) de handlers (logica).
-# INPUTS: {}
-# OUTPUTS: {"*_SCHEMA": "dict JSON Schema"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""JSON Schemas de las herramientas locales del gateway (validate_script, log_execution, spatial_db_*, postgis_*,
+workspace_*, ...). Extraido de local_tools.py para separar contratos (datos) de handlers (logica)."""
 
 from __future__ import annotations
 

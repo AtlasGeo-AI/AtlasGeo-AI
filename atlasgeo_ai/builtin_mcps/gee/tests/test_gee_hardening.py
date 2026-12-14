@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_hardening_tests
-# DESCRIPTION: Auditoria de robustez de GEE: configuracion/contexto corruptos, codigo generado sin inyeccion,
-#   parametros NaN/inf, descargas gigantes o zip "bomba", escritura atomica y nombres reservados de Windows.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ninguna entrada rara revienta, se cuela como codigo o llena disco/RAM"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Auditoria de robustez de GEE: configuracion/contexto corruptos, codigo generado sin inyeccion, parametros
+NaN/inf, descargas gigantes o zip "bomba", escritura atomica y nombres reservados de Windows."""
 
 from __future__ import annotations
 

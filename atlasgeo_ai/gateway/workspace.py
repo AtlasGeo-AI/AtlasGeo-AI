@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workspace
-# DESCRIPTION: Gestión de workspaces de AtlasGeo AI. Un workspace es una carpeta de
-#   proyecto donde el usuario trabaja. AtlasGeo escanea la carpeta recursivamente
-#   (SIN LLM, sin tokens) y guarda el catálogo DENTRO de la propia carpeta del
-#   usuario en `.atlasgeo/catalog.json` (rastreo portable, viaja con el proyecto).
-#   El perfil ~/.atlasgeo guarda SOLO el registro ligero: nombre, ruta, slugs,
-#   conteos por categoría y fecha de escaneo (atlasgeo_config.json). El LLM
-#   consulta ese catálogo con workspace_list/workspace_catalog y usa las rutas
-#   directamente en las tools de QGIS/SpatiaLite/sandbox.
-# INPUTS: {"name": "str nombre del workspace", "path": "str ruta de la carpeta"}
-# OUTPUTS: {"dict": "catálogo clasificado {categoría: [{path, size}]}"}
-# DEPENDENCIES: [pathlib, cli.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Gestión de workspaces de AtlasGeo AI. Un workspace es una carpeta de proyecto donde el usuario trabaja.
+AtlasGeo escanea la carpeta recursivamente (SIN LLM, sin tokens) y guarda el catálogo DENTRO de la propia
+carpeta del usuario en `.atlasgeo/catalog.json` (rastreo portable, viaja con el proyecto). El perfil
+~/.atlasgeo guarda SOLO el registro ligero: nombre, ruta, slugs, conteos por categoría y fecha de escaneo
+(atlasgeo_config.json). El LLM consulta ese catálogo con workspace_list/workspace_catalog y usa las rutas
+directamente en las tools de QGIS/SpatiaLite/sandbox."""
 
 from __future__ import annotations
 

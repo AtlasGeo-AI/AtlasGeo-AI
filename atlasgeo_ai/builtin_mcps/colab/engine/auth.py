@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_auth
-# DESCRIPTION: Sesion de Google para Colab. Inicia sesion con el cliente OAuth del paquete oficial google-colab-cli
-#   (el cliente de Earth Engine no admite el scope `colaboratory`), guarda el token en el almacen de credenciales
-#   del sistema (keyring) y arma la sesion HTTP con el proyecto de cuota (por defecto, el de Earth Engine).
-#   Tambien habilita la API de Colab en ese proyecto cuando el usuario lo pide.
-# INPUTS: {"force": "bool (cambiar de cuenta)", "services": "APIs a habilitar"}
-# OUTPUTS: {"status": "dict logged_in/account/project/next_step", "session": "AuthorizedSession"}
-# DEPENDENCIES: [google-colab-cli, google-auth, google-auth-oauthlib, keyring]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Inicio de sesion, credenciales y proyecto de cuota de Colab."""
+"""Inicio de sesion, credenciales y proyecto de cuota de Colab.
+
+Sesion de Google para Colab. Inicia sesion con el cliente OAuth del paquete oficial google-colab-cli (el
+cliente de Earth Engine no admite el scope `colaboratory`), guarda el token en el almacen de credenciales del
+sistema (keyring) y arma la sesion HTTP con el proyecto de cuota (por defecto, el de Earth Engine). Tambien
+habilita la API de Colab en ese proyecto cuando el usuario lo pide.
+"""
 
 from __future__ import annotations
 

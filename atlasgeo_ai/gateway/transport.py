@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_transport
-# DESCRIPTION: Framing JSON-RPC (newline-delimited) sobre streams asyncio
-#   genéricos (sockets TCP), con la misma forma que mcp.server.stdio.stdio_server
-#   (produce un par de memory-object-streams de anyio). Se usa tanto del lado
-#   daemon (una instancia por conexión de cliente aceptada) como del lado relay
-#   (la única conexión hacia el daemon) -- es la generalización del framing que
-#   ya existe en BackendClient._stdout_reader/_stdin_writer, aplicado ahora a
-#   un socket en vez de al stdout/stdin de un subproceso.
-# INPUTS: {"reader": "asyncio.StreamReader", "writer": "asyncio.StreamWriter"}
-# OUTPUTS: {"(read_stream, write_stream)": "par de anyio memory object streams"}
-# DEPENDENCIES: [anyio, mcp]
-# ==============================================================================
+"""Framing JSON-RPC (newline-delimited) sobre streams asyncio genéricos (sockets TCP), con la misma forma que
+mcp.server.stdio.stdio_server (produce un par de memory-object-streams de anyio). Se usa tanto del lado daemon
+(una instancia por conexión de cliente aceptada) como del lado relay (la única conexión hacia el daemon) -- es
+la generalización del framing que ya existe en BackendClient._stdout_reader/_stdin_writer, aplicado ahora a un
+socket en vez de al stdout/stdin de un subproceso."""
 
 from __future__ import annotations
 

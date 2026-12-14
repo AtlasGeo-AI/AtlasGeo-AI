@@ -1,26 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: commands_workspace_cmd
-# DESCRIPTION: Comandos CLI de workspaces (FASE 5). Subcomandos de
-#   `atlasgeo workspace`:
-#   create <nombre> [--path <ruta>]  -> crea un directorio de trabajo físico en
-#                                        la ruta indicada (default:
-#                                        ~/.atlasgeo/workspace/<nombre>).
-#   add <ruta_local> [--alias <nombre>] -> mapea un directorio existente del
-#                                        sistema del usuario como workspace.
-#   rescan [alias]                   -> re-escanea el workspace activo (o el
-#                                        indicado) para catalogar capas GIS y
-#                                        documentos.
-#   list                             -> muestra workspaces creados y mapeados
-#                                        con su estado (ruta, origen, existencia).
-#   remove <alias> [--delete]        -> des-registra el workspace. NUNCA borra
-#                                        datos de un directorio mapeado externo;
-#                                        --delete solo elimina la carpeta si fue
-#                                        creada por AtlasGeo.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.resources, tools.config_store, gateway.workspace]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de workspaces (FASE 5). Subcomandos de `atlasgeo workspace`: create <nombre> [--path <ruta>] ->
+crea un directorio de trabajo físico en la ruta indicada (default: ~/.atlasgeo/workspace/<nombre>). add
+<ruta_local> [--alias <nombre>] -> mapea un directorio existente del sistema del usuario como workspace.
+rescan [alias] -> re-escanea el workspace activo (o el indicado) para catalogar capas GIS y documentos. list
+-> muestra workspaces creados y mapeados con su estado (ruta, origen, existencia). remove <alias> [--delete]
+-> des-registra el workspace. NUNCA borra datos de un directorio mapeado externo; --delete solo elimina la
+carpeta si fue creada por AtlasGeo."""
 
 from __future__ import annotations
 

@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_local_tools_errors_tests
-# DESCRIPTION: validate_script/run_generated_script no dan exito falso cuando el
-#   router devuelve un dict de error; script_id se sanea; el router siempre
-#   publica tool_called (aunque el backend lance una excepcion o se cancele).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "isError dict/objeto, persistencia, saneado, eventos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""validate_script/run_generated_script no dan exito falso cuando el router devuelve un dict de error; script_id
+se sanea; el router siempre publica tool_called (aunque el backend lance una excepcion o se cancele)."""
 
 from __future__ import annotations
 

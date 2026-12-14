@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_mcp_cmd
-# DESCRIPTION: Comandos CLI de MCPs (FASE 3). Subcomandos de `atlasgeo mcp`:
-#   list                      -> tabla rich con los MCPs de fabrica (builtin_mcps/).
-#   connect/disconnect/connections -> conexiones MCP remotas (Supabase).
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.mcp_connect, paths]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de MCPs (FASE 3). Subcomandos de `atlasgeo mcp`: list -> tabla rich con los MCPs de fabrica
+(builtin_mcps/). connect/disconnect/connections -> conexiones MCP remotas (Supabase)."""
 
 from __future__ import annotations
 

@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: brain_lineage
-# DESCRIPTION: Linaje de cada ejecucion (REGLA 3.1): que se ejecuto, con que fuentes y parametros, cuanto tardo y como
-#   termino. Es bitacora, no conocimiento: va a un registro JSONL en ~/.atlasgeo/logs/ y no al grafo (una tool usada
-#   cien veces no llena el cerebro de nodos). Lo que se aprende de una ejecucion (error, leccion) si va al cerebro.
-# INPUTS: {"name": "str tarea o referencia", "status": "str ok|error|en_progreso", "...": "fuentes, parametros, error"}
-# OUTPUTS: {"jsonl": "logs/lineage.jsonl (rota a lineage.1.jsonl al pasar MAX_BYTES)"}
-# DEPENDENCIES: [atlasgeo_ai.paths, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Linaje de cada ejecucion (REGLA 3.1): que se ejecuto, con que fuentes y parametros, cuanto tardo y como
+termino. Es bitacora, no conocimiento: va a un registro JSONL en ~/.atlasgeo/logs/ y no al grafo (una tool
+usada cien veces no llena el cerebro de nodos). Lo que se aprende de una ejecucion (error, leccion) si va al
+cerebro."""
 
 from __future__ import annotations
 

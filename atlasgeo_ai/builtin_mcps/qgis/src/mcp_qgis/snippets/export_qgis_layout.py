@@ -1,12 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_export_qgis_layout
-# DESCRIPTION: Exporta a PDF o imagen un layout existente del proyecto (`layout_name`) o, sin el, arma un mapa
-#   impreso rapido (titulo, mapa, leyenda, barra de escala) y lo exporta.
-# INPUTS: {"path": "str", "layout_name": "str", "title": "str", "layer_ids": "list[str]", "paper": "str", "landscape": "bool", "dpi": "int", "scale": "float|None", "legend": "bool", "scalebar": "bool"}
-# OUTPUTS: {"_result": "dict status/path/exists/layout/layers/scale/paper o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: crs del proyecto
-# ==============================================================================
+"""Exporta a PDF o imagen un layout existente del proyecto (`layout_name`) o, sin el, arma un mapa impreso rapido
+(titulo, mapa, leyenda, barra de escala) y lo exporta. Parametros (P): {"path": "str", "layout_name": "str",
+"title": "str", "layer_ids": "list[str]", "paper": "str", "landscape": "bool", "dpi": "int", "scale":
+"float|None", "legend": "bool", "scalebar": "bool"}. Resultado: {"_result": "dict
+status/path/exists/layout/layers/scale/paper o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` y las funciones de _layout_common, y lo ejecuta en QGIS.
 import os
 

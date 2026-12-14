@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_confirmation_tests
-# DESCRIPTION: Acciones destructivas: sin elicitation falla cerrado y exige confirm=True explicito.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Acciones destructivas: sin elicitation falla cerrado y exige confirm=True explicito."""
 
 from __future__ import annotations
 

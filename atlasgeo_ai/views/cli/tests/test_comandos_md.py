@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: cli_comandos_md_tests
-# DESCRIPTION: COMANDOS.md documenta TODOS los comandos y opciones del parser: si se anade o cambia un comando sin
-#   documentarlo, este test falla (la guia no puede quedar desactualizada).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ningun comando ni opcion sin documentar"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""COMANDOS.md documenta TODOS los comandos y opciones del parser: si se anade o cambia un comando sin
+documentarlo, este test falla (la guia no puede quedar desactualizada)."""
 
 from __future__ import annotations
 

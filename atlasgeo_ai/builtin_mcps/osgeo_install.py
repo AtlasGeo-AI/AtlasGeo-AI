@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: builtin_mcps_osgeo_install
-# DESCRIPTION: Carpetas de instalacion de QGIS / OSGeo4W en este equipo (variables OSGEO4W_ROOT y QGIS_PREFIX_PATH,
-#   C:\OSGeo4W*, Program Files\QGIS*). Las usan los servidores que buscan ejecutables de esas instalaciones: LiDAR
-#   (pdal) y QGIS (python-qgis para procesar sin la ventana). Solo busca: no ejecuta nada.
-# INPUTS: {}
-# OUTPUTS: {"list[Path]": "raices de instalacion existentes, sin repetir"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Carpetas de instalacion de QGIS / OSGeo4W en este equipo (variables OSGEO4W_ROOT y QGIS_PREFIX_PATH,
+C:\\OSGeo4W*, Program Files\\QGIS*). Las usan los servidores que buscan ejecutables de esas instalaciones:
+LiDAR (pdal) y QGIS (python-qgis para procesar sin la ventana). Solo busca: no ejecuta nada."""
 
 from __future__ import annotations
 

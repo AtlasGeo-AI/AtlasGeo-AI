@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_catalog
-# DESCRIPTION: Parte de red del servidor remote_sensing: catálogos STAC (alias,
-#   firma de Planetary Computer, buckets de pago, nivel 1), búsqueda de escenas,
-#   listado de colecciones y descarga de la escena completa con sus metadatos.
-# INPUTS: {"bbox": "list[float] WGS84", "stac_url": "str alias o URL", "item_id": "str"}
-# OUTPUTS: {"list[dict]/dict": "items STAC o archivos descargados"}
-# DEPENDENCIES: [pystac-client>=0.8.0]
-# EPSG_TARGET: 4326 (bbox de búsqueda)
-# ==============================================================================
-"""Catálogos STAC: búsqueda, firma de URLs y descarga de escenas completas (sin rasterio)."""
+"""Catálogos STAC: búsqueda, firma de URLs y descarga de escenas completas (sin rasterio).
+
+Parte de red del servidor remote_sensing: catálogos STAC (alias, firma de Planetary Computer, buckets de pago,
+nivel 1), búsqueda de escenas, listado de colecciones y descarga de la escena completa con sus metadatos.
+"""
 
 from __future__ import annotations
 

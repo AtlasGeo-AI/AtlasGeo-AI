@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_scripts_catalog_tests
-# DESCRIPTION: Tests del ciclo de aprendizaje (F0/F5): parseo del contrato de
-#   scripts, catalogo check-first (list_generated_scripts con query), persistencia
-#   de scripts PyQGIS validados. Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de parse_contract_header/_handle_list_scripts"}
-# DEPENDENCIES: [pytest, gateway.local_tools, executor.sandbox]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests del ciclo de aprendizaje (F0/F5): parseo del contrato de scripts, catalogo check-first
+(list_generated_scripts con query), persistencia de scripts PyQGIS validados. Sin LLM."""
 
 from __future__ import annotations
 

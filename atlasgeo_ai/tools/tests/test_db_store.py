@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: db_store_tests
-# DESCRIPTION: Crear bases (GeoPackage, SpatiaLite, Geodatabase) en el workspace y guardar capas como tablas, sin
-#   ningun programa: modulo, tools del gateway (db_create / db_save_layers), CLI y uso desde una receta
-#   (crear -> guardar, reemplazo solo con confirmacion, nunca en una base global).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/db_store.py, gateway, CLI spatialite create/save, recipe_runner"}
-# DEPENDENCIES: [pytest, geopandas, pyogrio, fiona]
-# EPSG_TARGET: 32718 (datos de prueba)
-# ==============================================================================
+"""Crear bases (GeoPackage, SpatiaLite, Geodatabase) en el workspace y guardar capas como tablas, sin ningun
+programa: modulo, tools del gateway (db_create / db_save_layers), CLI y uso desde una receta (crear ->
+guardar, reemplazo solo con confirmacion, nunca en una base global)."""
 
 from __future__ import annotations
 

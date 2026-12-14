@@ -1,16 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: script_step
-# DESCRIPTION: Caja «Script» de las recetas de AtlasGeo: ejecuta un script Python (escrito en la caja o cargado de
-#   un archivo .py) en el sandbox de AtlasGeo, sin elegir servidor ni programa. Antes de ejecutarlo pasa la misma
-#   revision de seguridad que run_generated_script (executor.ast_inspector). El script recibe sus
-#   datos ya resueltos (ARGS, WORKSPACE, OUTPUTS) y, si su ultima linea impresa es un objeto JSON, sus campos son el
-#   resultado de la caja (p. ej. {"path": "..."}) para las cajas siguientes. Corre en la carpeta del job (queda el
-#   script ejecutado) y escribe sus productos en outputs/ del workspace.
-# INPUTS: {"code": "str", "file": "str ruta .py", "args": "dict", "workspace": "dict"}
-# OUTPUTS: {"dict": "campos del JSON final + stdout, exit_code, produced_files"}
-# DEPENDENCIES: [executor.sandbox, executor.ast_inspector, tools.recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Caja «Script» de las recetas de AtlasGeo: ejecuta un script Python (escrito en la caja o cargado de un archivo
+.py) en el sandbox de AtlasGeo, sin elegir servidor ni programa. Antes de ejecutarlo pasa la misma revision de
+seguridad que run_generated_script (executor.ast_inspector). El script recibe sus datos ya resueltos (ARGS,
+WORKSPACE, OUTPUTS) y, si su ultima linea impresa es un objeto JSON, sus campos son el resultado de la caja
+(p. ej. {"path": "..."}) para las cajas siguientes. Corre en la carpeta del job (queda el script ejecutado) y
+escribe sus productos en outputs/ del workspace."""
 
 from __future__ import annotations
 

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_wizard_tests
-# DESCRIPTION: Asistente `atlasgeo init`: checklist, datos opcionales (Enter omite), --default sin preguntas,
-#   secretos nunca impresos y pendientes con su comando.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "plan, resultado, salida"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Asistente `atlasgeo init`: checklist, datos opcionales (Enter omite), --default sin preguntas, secretos nunca
+impresos y pendientes con su comando."""
 
 from __future__ import annotations
 

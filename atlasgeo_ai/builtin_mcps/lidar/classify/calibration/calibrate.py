@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_calibrate
-# DESCRIPTION: Calibración del filtro de suelo en una ventana por validación cruzada (sin puntos de control).
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Calibración del filtro de suelo en una ventana por validación cruzada (sin puntos de control)."""
 
 from __future__ import annotations

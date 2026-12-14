@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_testkit
-# DESCRIPTION: Utilidades compartidas por las pruebas del MCP de QGIS (sin QGIS): carga aislada del paquete `src`,
-#   cliente TCP falso, servidor de mentira y QGIS/Qt simulado para el plugin.
-# INPUTS: {}
-# OUTPUTS: {"Q": "espacio de nombres con los modulos del MCP", "helpers": "run, FakeClient, _plugin, ..."}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Utilidades compartidas por las pruebas del MCP de QGIS (sin QGIS): carga aislada del paquete `src`, cliente
+TCP falso, servidor de mentira y QGIS/Qt simulado para el plugin."""
 
 from __future__ import annotations
 

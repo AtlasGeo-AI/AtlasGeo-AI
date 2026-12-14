@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_auth
-# DESCRIPTION: Estado, inicio de sesion y proyecto de Google Earth Engine para AtlasGeo.
-#   La primera vez abre la pagina de inicio de sesion de Google (OAuth, modo localhost)
-#   en un proceso aparte para no bloquear la WebUI/CLI; guarda el ID del proyecto de
-#   Google Cloud en atlasgeo_config.json (seccion gee) y verifica la conexion con una llamada minima.
-#   `earthengine-api` es opcional: sin el, todo devuelve un mensaje accionable.
-# INPUTS: {"project": "str (ID del proyecto de Google Cloud)"}
-# OUTPUTS: {"status": "dict con installed/logged_in/project/verified/next_step"}
-# DEPENDENCIES: [stdlib, earthengine-api (opcional)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Estado, inicio de sesion y proyecto de Google Earth Engine para AtlasGeo. La primera vez abre la pagina de
+inicio de sesion de Google (OAuth, modo localhost) en un proceso aparte para no bloquear la WebUI/CLI; guarda
+el ID del proyecto de Google Cloud en atlasgeo_config.json (seccion gee) y verifica la conexion con una
+llamada minima. `earthengine-api` es opcional: sin el, todo devuelve un mensaje accionable."""
 
 from __future__ import annotations
 

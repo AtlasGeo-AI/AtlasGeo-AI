@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_migrate
-# DESCRIPTION: Migra una base espacial YA registrada en AtlasGeo (SpatiaLite/GeoPackage o PostGIS) a un
-#   PostgreSQL/PostGIS de destino registrado (p. ej. un proyecto Supabase). Todo ocurre en Python y por
-#   lotes (COPY binario): las filas NUNCA pasan por el contexto del LLM. Origen y destino se referencian
-#   por NOMBRE; las contrasenas viven solo en la config local (WebUI) y no salen en ninguna respuesta.
-#   Por defecto no destructivo: esquema nuevo `atlasgeo_<origen>`, dry_run, fail si la tabla existe.
-# INPUTS: {"source": "str nombre de BD espacial o conexion PostGIS", "target": "str conexion PostGIS destino",
-#          "tables": "list[str]|None", "where": "dict[tabla, condicion SQL]|None", "columns": "dict[tabla, list[str]]|None",
-#          "schema": "str|None", "if_exists": "fail|append|replace", "dry_run": "bool"}
-# OUTPUTS: {"report": "dict con plan o resultado por tabla"}
-# DEPENDENCIES: [asyncpg, aiosqlite]
-# EPSG_TARGET: dynamic (se conserva el SRID de origen)
-# ==============================================================================
+"""Migra una base espacial YA registrada en AtlasGeo (SpatiaLite/GeoPackage o PostGIS) a un PostgreSQL/PostGIS de
+destino registrado (p. ej. un proyecto Supabase). Todo ocurre en Python y por lotes (COPY binario): las filas
+NUNCA pasan por el contexto del LLM. Origen y destino se referencian por NOMBRE; las contrasenas viven solo en
+la config local (WebUI) y no salen en ninguna respuesta. Por defecto no destructivo: esquema nuevo
+`atlasgeo_<origen>`, dry_run, fail si la tabla existe."""
 
 from __future__ import annotations
 

@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_views_pkg
-# DESCRIPTION: Paquete de vistas de la WebUI. Importar este modulo registra
-#   todas las vistas en el registry (cada archivo usa @view(...)). Para anadir
-#   una herramienta nueva: crea un archivo aqui, usa @view(key, label, ...) y
-#   agrégalo al import listado abajo.
-# INPUTS: {}
-# OUTPUTS: {"registro": "completado al importar"}
-# DEPENDENCIES: [views.webui.registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Paquete de vistas de la WebUI. Importar este modulo registra todas las vistas en el registry (cada archivo usa
+@view(...)). Para anadir una herramienta nueva: crea un archivo aqui, usa @view(key, label, ...) y agrégalo al
+import listado abajo."""
 
 from __future__ import annotations
 

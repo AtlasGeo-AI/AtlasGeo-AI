@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_zone_classifier
-# DESCRIPTION: Clasificador de suelo por zona con una calibración dada y productos (MDT/DSM) por zona.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificador de suelo por zona con una calibración dada y productos (MDT/DSM) por zona."""
 
 from __future__ import annotations

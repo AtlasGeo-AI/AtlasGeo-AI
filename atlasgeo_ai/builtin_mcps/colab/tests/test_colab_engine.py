@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: colab_engine_tests
-# DESCRIPTION: Tests offline del motor de Colab: ajustes, errores de Google, runtimes, salidas, archivos, sesion de
-#   Google y sesion compartida (maquina, kernel, bootstrap, ejecuciones, inactividad, politica de aceleradores).
-#   Lo que habla con Google y con la maquina real se verifico en vivo aparte (prueba tecnica y F0).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del motor con dobles de Google y del kernel"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline del motor de Colab: ajustes, errores de Google, runtimes, salidas, archivos, sesion de Google y
+sesion compartida (maquina, kernel, bootstrap, ejecuciones, inactividad, politica de aceleradores). Lo que
+habla con Google y con la maquina real se verifico en vivo aparte (prueba tecnica y F0)."""
 
 from __future__ import annotations
 

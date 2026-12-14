@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_migrate_cmd
-# DESCRIPTION: `atlasgeo migrate <origen> <destino>`: migra una base espacial registrada (SpatiaLite/GeoPackage o
-#   PostGIS) a una conexion PostGIS registrada (p. ej. un proyecto Supabase). Sin --ejecutar solo muestra el
-#   plan (no escribe nada). Mismo motor que la tool `db_migrate` del gateway y la pestana Supabase de la WebUI.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "plan o resultado por tabla"}
-# DEPENDENCIES: [atlasgeo_ai.gateway.migrate]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""`atlasgeo migrate <origen> <destino>`: migra una base espacial registrada (SpatiaLite/GeoPackage o PostGIS) a
+una conexion PostGIS registrada (p. ej. un proyecto Supabase). Sin --ejecutar solo muestra el plan (no escribe
+nada). Mismo motor que la tool `db_migrate` del gateway y la pestana Supabase de la WebUI."""
 
 from __future__ import annotations
 

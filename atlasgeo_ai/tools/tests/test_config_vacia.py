@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_config_vacia_tests
-# DESCRIPTION: Regresion: un atlasgeo_config.json VACIO (recien creado por el perfil) no es corrupcion: se lee como
-#   configuracion por defecto y no se aparta como .corrupt. El perfil nuevo lo crea como JSON valido.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "sin ConfigCorruptError"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresion: un atlasgeo_config.json VACIO (recien creado por el perfil) no es corrupcion: se lee como
+configuracion por defecto y no se aparta como .corrupt. El perfil nuevo lo crea como JSON valido."""
 
 from __future__ import annotations
 

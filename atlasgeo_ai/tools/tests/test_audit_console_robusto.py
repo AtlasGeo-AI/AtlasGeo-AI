@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_console_audit_robusto_tests
-# DESCRIPTION: Auditoria del motor de jobs de la WebUI (tools/console.py):
-#   subprocesos huerfanos al cancelar, lineas de salida enormes y emit() desde
-#   hilos. Sin red, sin LLM; subprocesos = el propio interprete de Python.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cancelar un job mata su subproceso"}
-# DEPENDENCIES: [pytest, atlasgeo_ai.tools.console]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria del motor de jobs de la WebUI (tools/console.py): subprocesos huerfanos al cancelar, lineas de
+salida enormes y emit() desde hilos. Sin red, sin LLM; subprocesos = el propio interprete de Python."""
 
 from __future__ import annotations
 

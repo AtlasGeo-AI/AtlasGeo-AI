@@ -1,16 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: brain_references
-# DESCRIPTION: Referencias de lo reutilizable en el cerebro de APRENDIZAJE, igual para todos los servidores: un nodo
-#   por tool, script, analisis o workflow con lo que hace, lo que necesita (entradas), lo que produce (salidas),
-#   palabras clave y como ejecutarlo (`run_with`); nunca el codigo, que vive en su programa, carpeta o repositorio.
-#   Cada fuente (toolbox de un programa, scripts generados, workflows, repositorios de Earth Engine) solo convierte
-#   lo suyo en `Reference`; aqui se ordena en su arbol (part_of), se olvida, se marca `missing` cuando desaparece por
-#   fuera y se responde la consulta directa: el UNICO reutilizable que resuelve una tarea, listo para ejecutar.
-# INPUTS: {"reference": "Reference", "query": "str tarea en lenguaje natural"}
-# OUTPUTS: {"nodo": "script:<servidor>_<ref> | workflow:<ref>", "lookup": "dict del mejor reutilizable o None"}
-# DEPENDENCIES: [brain.brain, brain.store, tools.capabilities]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Referencias de lo reutilizable en el cerebro de APRENDIZAJE, igual para todos los servidores: un nodo por
+tool, script, analisis o workflow con lo que hace, lo que necesita (entradas), lo que produce (salidas),
+palabras clave y como ejecutarlo (`run_with`); nunca el codigo, que vive en su programa, carpeta o
+repositorio. Cada fuente (toolbox de un programa, scripts generados, workflows, repositorios de Earth Engine)
+solo convierte lo suyo en `Reference`; aqui se ordena en su arbol (part_of), se olvida, se marca `missing`
+cuando desaparece por fuera y se responde la consulta directa: el UNICO reutilizable que resuelve una tarea,
+listo para ejecutar."""
 
 from __future__ import annotations
 

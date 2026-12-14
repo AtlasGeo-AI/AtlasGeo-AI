@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_gee_cmd
-# DESCRIPTION: Comandos `atlasgeo gee status|login|project|verify|logout`: conexion con Google
-#   Earth Engine. `login` abre la pagina de Google la primera vez.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "estado / siguiente paso"}
-# DEPENDENCIES: [atlasgeo_ai.tools.gee_auth]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos `atlasgeo gee status|login|project|verify|logout`: conexion con Google Earth Engine. `login` abre la
+pagina de Google la primera vez."""
 
 from __future__ import annotations
 

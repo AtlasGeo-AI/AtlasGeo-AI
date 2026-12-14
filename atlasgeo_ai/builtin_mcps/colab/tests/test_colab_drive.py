@@ -1,13 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: colab_drive_tests
-# DESCRIPTION: Pruebas de la carpeta de Drive de Colab: el codigo que corre en la maquina (contra un Drive en
-#   memoria), el resultado que vuelve al equipo, el token limitado que no entra al historial, el guardado antes de
-#   apagar y la CLI `atlasgeo colab drive`.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Pruebas de la carpeta de Drive de Colab: el codigo que corre en la maquina (contra un Drive en memoria), el
+resultado que vuelve al equipo, el token limitado que no entra al historial, el guardado antes de apagar y la
+CLI `atlasgeo colab drive`."""
+
 from __future__ import annotations
 
 import hashlib

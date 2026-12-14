@@ -1,16 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: odm_mcp_server
-# DESCRIPTION: Servidor MCP cliente HTTP para la API REST de NodeODM/WebODM
-#   (fotogrametría: ortomosaico, nube de puntos, malla 3D a partir de fotos
-#   aéreas). Usa únicamente la librería estándar (urllib.request) para no
-#   añadir una dependencia nueva solo para esto: httpx no es dependencia del
-#   proyecto (ver pyproject.toml) y el cliente HTTP que necesita NodeODM es
-#   simple (multipart upload + GET de estado/descarga).
-# INPUTS: {"images_dir": "str carpeta con fotos", "odm_url": "str URL base de NodeODM (default: env ODM_URL o http://localhost:3000; token: env ODM_TOKEN)"}
-# OUTPUTS: {"dict/list[dict]": "task_id, estado o rutas de salida descargadas"}
-# DEPENDENCIES: [ninguna externa — solo stdlib: urllib, zipfile, mimetypes]
-# EPSG_TARGET: n/a (no procesa geometrías directamente, delega en NodeODM)
-# ==============================================================================
 """Servidor MCP cliente de NodeODM/WebODM (fotogrametría).
 
 No requiere ninguna librería pesada opcional: todo el cliente HTTP se
@@ -28,6 +15,11 @@ en lugar de cargarse enteras en RAM.
 
 Referencia de la API REST usada: NodeODM docs
 https://github.com/OpenDroneMap/NodeODM/blob/master/docs/index.adoc
+
+Servidor MCP cliente HTTP para la API REST de NodeODM/WebODM (fotogrametría: ortomosaico, nube de puntos,
+malla 3D a partir de fotos aéreas). Usa únicamente la librería estándar (urllib.request) para no añadir una
+dependencia nueva solo para esto: httpx no es dependencia del proyecto (ver pyproject.toml) y el cliente HTTP
+que necesita NodeODM es simple (multipart upload + GET de estado/descarga).
 """
 
 from __future__ import annotations

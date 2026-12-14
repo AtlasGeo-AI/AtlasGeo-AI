@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_experts_cmd
-# DESCRIPTION: Comandos `atlasgeo experts list|show|install`: plantel de agentes
-#   expertos por software/area y generacion de sus definiciones para el cliente.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "tabla / texto / rutas escritas"}
-# DEPENDENCIES: [atlasgeo_ai.tools.experts]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos `atlasgeo experts list|show|install`: plantel de agentes expertos por software/area y generacion de
+sus definiciones para el cliente."""
 
 from __future__ import annotations
 

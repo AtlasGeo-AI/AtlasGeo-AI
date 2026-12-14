@@ -1,17 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_tracker
-# DESCRIPTION: Rastreo automatico de los repositorios del Code Editor (los del usuario y los que sigue) para que el
-#   cerebro sepa que scripts y tools existen aunque se hayan subido a mano o los haya traido un colega. Un pedido por
-#   repositorio trae el id de contenido de cada archivo; solo se leen los nuevos o cambiados y se registran con su
-#   descripcion, palabras clave, PARAMS, salidas y tools que importan (gee_brain); lo que desaparecio
-#   (script, carpeta o repositorio) sale del cerebro.
-#   Sin LLM ni tokens. Corre en segundo plano en el servidor de GEE (cada TRACK_INTERVAL_S) y bajo demanda con
-#   `atlasgeo gee sync`.
-# INPUTS: {"ee": "modulo earthengine-api con sesion", "force": "bool (ignora el intervalo minimo)"}
-# OUTPUTS: {"dict": "repositorios revisados, scripts leidos, desaparecidos y errores"}
-# DEPENDENCIES: [tools.gee_scripts_repo, tools.gee_brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Rastreo automatico de los repositorios del Code Editor (los del usuario y los que sigue) para que el cerebro
+sepa que scripts y tools existen aunque se hayan subido a mano o los haya traido un colega. Un pedido por
+repositorio trae el id de contenido de cada archivo; solo se leen los nuevos o cambiados y se registran con su
+descripcion, palabras clave, PARAMS, salidas y tools que importan (gee_brain); lo que desaparecio (script,
+carpeta o repositorio) sale del cerebro. Sin LLM ni tokens. Corre en segundo plano en el servidor de GEE (cada
+TRACK_INTERVAL_S) y bajo demanda con `atlasgeo gee sync`."""
 
 from __future__ import annotations
 

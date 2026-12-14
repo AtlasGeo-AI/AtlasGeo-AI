@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_ml_tests
-# DESCRIPTION: Tests de la clasificación LiDAR por ML (auto-entrenada, modelo guardado
-#   y supervisado) y del área de vista previa (staging: guardar sin sobrescribir,
-#   descartar) con una nube sintética (suelo en pendiente + edificio + árboles + ruido).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de classify.ml, classify.zones y tools.lidar_stage"}
-# DEPENDENCIES: [pytest, laspy, numpy, scipy, scikit-learn]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de la clasificación LiDAR por ML (auto-entrenada, modelo guardado y supervisado) y del área de vista
+previa (staging: guardar sin sobrescribir, descartar) con una nube sintética (suelo en pendiente + edificio +
+árboles + ruido)."""
 
 from __future__ import annotations
 

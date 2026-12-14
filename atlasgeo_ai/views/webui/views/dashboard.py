@@ -1,12 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_dashboard
-# DESCRIPTION: Vista Dashboard de la WebUI: KPIs, MCPs activos y
-#   acciones rapidas. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Vista Dashboard de la WebUI: KPIs, MCPs activos y acciones rapidas. Sin LLM."""
 
 from __future__ import annotations
 

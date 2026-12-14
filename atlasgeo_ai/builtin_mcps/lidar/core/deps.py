@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_deps
-# DESCRIPTION: Dependencias opcionales (laspy, rasterio, PDAL), mensajes de error y límites comunes del servidor LiDAR.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Dependencias opcionales (laspy, rasterio, PDAL), mensajes de error y límites comunes del servidor LiDAR."""
 
 from __future__ import annotations

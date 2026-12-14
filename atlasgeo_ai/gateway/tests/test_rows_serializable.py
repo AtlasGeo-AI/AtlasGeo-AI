@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_rows_serializable_tests
-# DESCRIPTION: Regresion: `postgis_conn_query` devolvia los NOMBRES de las columnas en lugar de los valores porque
-#   PostGIS entrega filas como diccionarios y el serializador las recorria como secuencias (iterar un dict da sus
-#   claves). Verifica dict y tupla, orden por `columns`, tipos no JSON y el handler completo.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "valores, no claves"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresion: `postgis_conn_query` devolvia los NOMBRES de las columnas en lugar de los valores porque PostGIS
+entrega filas como diccionarios y el serializador las recorria como secuencias (iterar un dict da sus claves).
+Verifica dict y tupla, orden por `columns`, tipos no JSON y el handler completo."""
 
 from __future__ import annotations
 

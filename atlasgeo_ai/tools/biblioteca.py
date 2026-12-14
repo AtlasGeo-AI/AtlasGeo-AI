@@ -1,19 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: biblioteca
-# DESCRIPTION: Biblioteca global de datos. El usuario registra carpetas con un ALIAS (por lugar o proyecto,
-#   p. ej. "Oxapampa") y su sistema de coordenadas (EPSG:4326 o una zona UTM); AtlasGeo las escanea y anota de
-#   cada archivo su tipo, CRS, extension en WGS84 y resolucion, para encontrar datos POR LUGAR desde cualquier
-#   workspace. Contiene rasters, nubes de puntos, fotos (con GPS y grupos de fotos), scripts, documentos y
-#   otros; NO bases de datos ni vectores (seccion Bases de datos), proyectos de programas ni workflows (seccion
-#   Workflows): esos se omiten y se cuentan. Los datos no se copian ni se modifican (SOLO LECTURA para el LLM).
-#   Registro: ~/.atlasgeo/biblioteca/registro.json; catalogo por carpeta: ~/.atlasgeo/biblioteca/<slug>.json.
-#   Una de las carpetas puede ser la CARPETA DE SCRIPTS: ahi se guardan (una subcarpeta por servidor) los scripts
-#   que el usuario pide guardar de los servidores sin toolbox AtlasGeo-AI.
-# INPUTS: {"nombre": "str alias", "ruta": "str carpeta del usuario", "crs": "str EPSG:4326 o zona UTM"}
-# OUTPUTS: {"dict": "registro, catalogo, resultados de busqueda o recurso resuelto"}
-# DEPENDENCIES: [gateway.workspace (escaner), tools.biblioteca_geo, tools.config_store]
-# EPSG_TARGET: 4326 para bbox de busqueda; los datos quedan en su CRS nativo
-# ==============================================================================
+"""Biblioteca global de datos. El usuario registra carpetas con un ALIAS (por lugar o proyecto, p. ej.
+"Oxapampa") y su sistema de coordenadas (EPSG:4326 o una zona UTM); AtlasGeo las escanea y anota de cada
+archivo su tipo, CRS, extension en WGS84 y resolucion, para encontrar datos POR LUGAR desde cualquier
+workspace. Contiene rasters, nubes de puntos, fotos (con GPS y grupos de fotos), scripts, documentos y otros;
+NO bases de datos ni vectores (seccion Bases de datos), proyectos de programas ni workflows (seccion
+Workflows): esos se omiten y se cuentan. Los datos no se copian ni se modifican (SOLO LECTURA para el LLM).
+Registro: ~/.atlasgeo/biblioteca/registro.json; catalogo por carpeta: ~/.atlasgeo/biblioteca/<slug>.json. Una
+de las carpetas puede ser la CARPETA DE SCRIPTS: ahi se guardan (una subcarpeta por servidor) los scripts que
+el usuario pide guardar de los servidores sin toolbox AtlasGeo-AI."""
 
 from __future__ import annotations
 

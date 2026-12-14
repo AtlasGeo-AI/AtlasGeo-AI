@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: timer_step
-# DESCRIPTION: Caja «Timer» de las recetas de AtlasGeo: espera un tiempo (`duration`), hasta una hora del dia
-#   (`until`, reloj local; manana si ya paso) o hasta que un archivo exista y deje de crecer (`file`, con tope).
-#   Revisa la cancelacion y avisa su avance en cada vuelta, asi el job no parece atascado mientras espera. La
-#   validacion de la llave `timer` vive en tools/recipes.py, como la del resto de cajas.
-# INPUTS: {"timer": "dict {mode, seconds|time|path, timeout_min}", "target": "Path del archivo (modo file)"}
-# OUTPUTS: {"dict": "{waited_s} y, en modo file, {path}"}
-# DEPENDENCIES: [asyncio, tools.recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Caja «Timer» de las recetas de AtlasGeo: espera un tiempo (`duration`), hasta una hora del dia (`until`, reloj
+local; manana si ya paso) o hasta que un archivo exista y deje de crecer (`file`, con tope). Revisa la
+cancelacion y avisa su avance en cada vuelta, asi el job no parece atascado mientras espera. La validacion de
+la llave `timer` vive en tools/recipes.py, como la del resto de cajas."""
 
 from __future__ import annotations
 

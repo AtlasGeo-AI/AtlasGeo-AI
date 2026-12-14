@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_spatial
-# DESCRIPTION: Acceso multi-base a bases de datos espaciales (SpatiaLite,
-#   GeoPackage, SQLite) para el gateway. Registra rutas en atlasgeo_config.json
-#   (spatial_dbs) y ofrece conexión aiosqlite con carga opcional de la
-#   extensión mod_spatialite (la ext habilita funciones ST_*). Todas las tools
-#   aceptan como destino un NOMBRE registrado o una RUTA directa al archivo.
-#   El orden de coordenadas asumido en geometrías es [Longitud, Latitud].
-# INPUTS: {"name|path": "nombre registrado o ruta a la BD", "sql": "consulta"}
-# OUTPUTS: {"dict list|str": "filas textuales o mensaje de error"}
-# DEPENDENCIES: [aiosqlite, cli.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Acceso multi-base a bases de datos espaciales (SpatiaLite, GeoPackage, SQLite) para el gateway. Registra rutas
+en atlasgeo_config.json (spatial_dbs) y ofrece conexión aiosqlite con carga opcional de la extensión
+mod_spatialite (la ext habilita funciones ST_*). Todas las tools aceptan como destino un NOMBRE registrado o
+una RUTA directa al archivo. El orden de coordenadas asumido en geometrías es [Longitud, Latitud]."""
 
 from __future__ import annotations
 

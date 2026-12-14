@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_headless_tests
-# DESCRIPTION: QGIS sin ventana: cuando se usa (QGIS cerrado en modo auto, o siempre en modo headless), que no
-#   repite un comando que ya llego a la ventana, que no intenta cargar salidas sin mapa, la busqueda del Python
-#   de QGIS y el lanzamiento del proceso con su respuesta (con un "Python de QGIS" falso: no necesita QGIS).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "headless.py, connection.send, processing_guards.load_outputs"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""QGIS sin ventana: cuando se usa (QGIS cerrado en modo auto, o siempre en modo headless), que no repite un
+comando que ya llego a la ventana, que no intenta cargar salidas sin mapa, la busqueda del Python de QGIS y el
+lanzamiento del proceso con su respuesta (con un "Python de QGIS" falso: no necesita QGIS)."""
 
 from __future__ import annotations
 

@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_check_first
-# DESCRIPTION: Protocolo Check-First APLICADO por codigo (no solo pedido en el prompt):
-#   las "salidas de emergencia" que permiten PROGRAMAR (run_qgis_code, run_arcpy_code, run_idl_code,
-#   validate_script) se rechazan con un mensaje claro si en la ventana reciente nadie
-#   consulto lo que ya existe (find_tool_for_task, list_skills/read_skill,
-#   list_generated_scripts, search_*_tools, buscar_en_cerebro...). Consultar es barato;
-#   asi el LLM nunca "se pone a programar" cuando ya hay una herramienta o skill.
-# INPUTS: {"tool": "str", "ttl": "segundos (ATLASGEO_CHECK_FIRST_TTL, default 900)"}
-# OUTPUTS: {"block_message": "str | None"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Protocolo Check-First APLICADO por codigo (no solo pedido en el prompt): las "salidas de emergencia" que
+permiten PROGRAMAR (run_qgis_code, run_arcpy_code, run_idl_code, validate_script) se rechazan con un mensaje
+claro si en la ventana reciente nadie consulto lo que ya existe (find_tool_for_task, list_skills/read_skill,
+list_generated_scripts, search_*_tools, buscar_en_cerebro...). Consultar es barato; asi el LLM nunca "se pone
+a programar" cuando ya hay una herramienta o skill."""
 
 from __future__ import annotations
 

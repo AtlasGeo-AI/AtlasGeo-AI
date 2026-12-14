@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: workflows_brain_tests
-# DESCRIPTION: Workflows en el cerebro: un solo nodo por flujo colgado de workflows -> subcarpeta, con lo que hace,
-#   necesita y produce dentro del nodo (sin nodos por paso ni por corrida); se borra al quitarlo con AtlasGeo, queda
-#   `missing` si su archivo desaparece por fuera y cada corrida terminada suma un uso.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "brain_reference/sync_brain/record_run/remove de tools/workflows.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Workflows en el cerebro: un solo nodo por flujo colgado de workflows -> subcarpeta, con lo que hace, necesita
+y produce dentro del nodo (sin nodos por paso ni por corrida); se borra al quitarlo con AtlasGeo, queda
+`missing` si su archivo desaparece por fuera y cada corrida terminada suma un uso."""
 
 from __future__ import annotations
 

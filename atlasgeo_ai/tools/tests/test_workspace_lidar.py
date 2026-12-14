@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_workspace_lidar_tests
-# DESCRIPTION: Tests de F7: el catalogo de workspaces reconoce nubes de puntos e
-#   imagenes, inventario LiDAR para la WebUI, copia de archivos a un workspace
-#   (CLI `workspace put`) con re-catalogo y conversion automatica de documentos,
-#   y los jobs LiDAR que re-catalogan el workspace al producir un archivo nuevo.
-#   Perfil y config del usuario redirigidos a tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de workspace/lidar_files/resources.put_files/console"}
-# DEPENDENCIES: [pytest, laspy, numpy]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de F7: el catalogo de workspaces reconoce nubes de puntos e imagenes, inventario LiDAR para la WebUI,
+copia de archivos a un workspace (CLI `workspace put`) con re-catalogo y conversion automatica de documentos,
+y los jobs LiDAR que re-catalogan el workspace al producir un archivo nuevo. Perfil y config del usuario
+redirigidos a tmp_path."""
 
 from __future__ import annotations
 

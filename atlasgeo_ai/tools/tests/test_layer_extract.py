@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: layer_extract_tests
-# DESCRIPTION: Extraccion de un subconjunto de una base registrada a un GeoPackage del workspace (filtro por atributo
-#   y espacial, nombre de salida, UTM del workspace) por el modulo, la tool `db_extract_layer` y la CLI; y lectura de
-#   la firma de los comandos de RustGIS para el formulario del editor de workflows.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/layer_extract.py, gateway db_extract_layer, CLI extract, workflow_catalog"}
-# DEPENDENCIES: [pytest, geopandas, shapely]
-# EPSG_TARGET: 4326 (datos) -> 32718 (workspace)
-# ==============================================================================
+"""Extraccion de un subconjunto de una base registrada a un GeoPackage del workspace (filtro por atributo y
+espacial, nombre de salida, UTM del workspace) por el modulo, la tool `db_extract_layer` y la CLI; y lectura
+de la firma de los comandos de RustGIS para el formulario del editor de workflows."""
 
 from __future__ import annotations
 

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ground
-# DESCRIPTION: Clasificación de suelo (clase 2): filtros de PDAL (SMRF/PMF/CSF) o heurística de rejilla con laspy.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificación de suelo (clase 2): filtros de PDAL (SMRF/PMF/CSF) o heurística de rejilla con laspy."""
 
 from __future__ import annotations

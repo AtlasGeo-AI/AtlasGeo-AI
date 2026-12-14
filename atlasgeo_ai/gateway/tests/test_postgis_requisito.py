@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_postgis_requisito_tests
-# DESCRIPTION: PostGIS como REQUISITO para migrar a Supabase: el plan lo senala, la ejecucion se detiene sin el (no lo
-#   instala en silencio), `install_postgis=True`/comando/boton lo instalan con el SQL de Supabase (esquema
-#   `extensions`), estado y comando `postgis enable`, y endpoints de la WebUI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "plan, requisito, SQL, CLI, endpoints"}
-# DEPENDENCIES: [pytest, asyncpg, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""PostGIS como REQUISITO para migrar a Supabase: el plan lo senala, la ejecucion se detiene sin el (no lo
+instala en silencio), `install_postgis=True`/comando/boton lo instalan con el SQL de Supabase (esquema
+`extensions`), estado y comando `postgis enable`, y endpoints de la WebUI."""
 
 # ruff: noqa: F811  (el fixture `entorno` se reutiliza importandolo de test_migrate)
 

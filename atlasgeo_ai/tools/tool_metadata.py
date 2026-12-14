@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_metadata
-# DESCRIPTION: Lo que dice una tool de la caja AtlasGeo-AI de si misma, leido del codigo SIN ejecutarlo: descripcion,
-#   tags y version. Cada programa los declara en su lugar natural (QGIS: shortHelpString() y tags(); ArcGIS Pro: self.X
-#   en __init__; Metashape y RustGIS: atributos de la clase) y AtlasGeo los lee igual en todos. Es lo que el cerebro
-#   compara con la tarea: lo escribe quien crea la tool (el LLM o el usuario) y AtlasGeo nunca lo reescribe.
-# INPUTS: {"code": "str codigo de la tool", "name": "str nombre de la tool"}
-# OUTPUTS: {"dict": "{description: str, tags: list[str], version: str} (vacios si no se declaran)",
-#           "operations": "list[str] algoritmos nativos que llama (tags deducidos, solo si faltan los del usuario)"}
-# DEPENDENCIES: [tools.tool_parameters]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Lo que dice una tool de la caja AtlasGeo-AI de si misma, leido del codigo SIN ejecutarlo: descripcion, tags y
+version. Cada programa los declara en su lugar natural (QGIS: shortHelpString() y tags(); ArcGIS Pro: self.X
+en __init__; Metashape y RustGIS: atributos de la clase) y AtlasGeo los lee igual en todos. Es lo que el
+cerebro compara con la tarea: lo escribe quien crea la tool (el LLM o el usuario) y AtlasGeo nunca lo
+reescribe."""
 
 from __future__ import annotations
 

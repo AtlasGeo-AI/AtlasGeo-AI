@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_coverage_validate_tests
-# DESCRIPTION: Cobertura del AOI con tiles de la misma fecha, nubes sobre el AOI, CRS/8 bits de salida, validacion
-#   del GeoTIFF y descarga de exportaciones desde Drive (con `ee` y Drive simulados, sin red).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "se completa la cobertura, el exterior del AOI es nodata y la descarga de Drive funciona"}
-# DEPENDENCIES: [pytest, shapely, rasterio, numpy]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Cobertura del AOI con tiles de la misma fecha, nubes sobre el AOI, CRS/8 bits de salida, validacion del
+GeoTIFF y descarga de exportaciones desde Drive (con `ee` y Drive simulados, sin red)."""
 
 from __future__ import annotations
 

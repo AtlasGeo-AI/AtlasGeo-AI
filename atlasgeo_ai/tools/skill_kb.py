@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_skill_kb
-# DESCRIPTION: Base de conocimiento de skills "con respaldo": parsea el formato
-#   de skill de AtlasGeo (frontmatter + secciones + fuentes citadas), lo VALIDA
-#   (cada cifra con su fuente, fechas, minimo de fuentes, estandares/papers) y
-#   lo sincroniza con el cerebro BASE como nodos `skill` buscables. Un skill que
-#   no pasa la validacion no entra al cerebro.
-# INPUTS: {"root": "carpeta de skills", "files": "list[Path]"}
-# OUTPUTS: {"issues": "list[Issue]", "synced": "list[str]"}
-# DEPENDENCIES: [stdlib, atlasgeo_ai.brain]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Base de conocimiento de skills "con respaldo": parsea el formato de skill de AtlasGeo (frontmatter + secciones
++ fuentes citadas), lo VALIDA (cada cifra con su fuente, fechas, minimo de fuentes, estandares/papers) y lo
+sincroniza con el cerebro BASE como nodos `skill` buscables. Un skill que no pasa la validacion no entra al
+cerebro."""
 
 from __future__ import annotations
 

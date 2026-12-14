@@ -1,15 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_registry
-# DESCRIPTION: Registro de vistas de la WebUI de AtlasGeo AI. Cada herramienta de
-#   la interfaz (dashboard, skills, mcps, databases, workspaces, projects,
-#   system) se define como un modulo que se auto-registra con
-#   `@view(...)`. Anadir una herramienta nueva = crear un modulo en
-#   atlasgeo_ai/views/webui/views/ y decorarlo. Sin LLM.
-# INPUTS: {"key": "str", "render": "fn(state)->html"}
-# OUTPUTS: {"VIEWS": "dict[str, dict]", "ORDER": "list[str]"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Registro de vistas de la WebUI de AtlasGeo AI. Cada herramienta de la interfaz (dashboard, skills, mcps,
+databases, workspaces, projects, system) se define como un modulo que se auto-registra con `@view(...)`.
+Anadir una herramienta nueva = crear un modulo en atlasgeo_ai/views/webui/views/ y decorarlo. Sin LLM."""
 
 from __future__ import annotations
 

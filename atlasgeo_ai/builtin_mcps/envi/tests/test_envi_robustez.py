@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: envi_robustez_tests
-# DESCRIPTION: Auditoria de seguridad/robustez del MCP de ENVI sin ENVI real:
-#   inyeccion en literales IDL (saltos de linea), apostrofes en rutas de usuario,
-#   catalogos .task corruptos y salidas que apuntarian a un archivo de entrada.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "el codigo IDL generado no se puede romper con entradas hostiles"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del MCP de ENVI sin ENVI real: inyeccion en literales IDL (saltos de linea),
+apostrofes en rutas de usuario, catalogos .task corruptos y salidas que apuntarian a un archivo de entrada."""
 
 from __future__ import annotations
 

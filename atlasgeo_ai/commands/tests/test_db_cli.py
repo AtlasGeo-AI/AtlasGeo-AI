@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_db_cli_tests
-# DESCRIPTION: Paridad CLI de la parte de bases de datos: `preflight`, `postgis schemas|tables`, `spatialite tables`
-#   (parser, salida, codigos de salida y errores). El motor y las conexiones se simulan.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comandos registrados, salida legible, exit 0/1/2, errores sin traza"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Paridad CLI de la parte de bases de datos: `preflight`, `postgis schemas|tables`, `spatialite tables` (parser,
+salida, codigos de salida y errores). El motor y las conexiones se simulan."""
 
 from __future__ import annotations
 

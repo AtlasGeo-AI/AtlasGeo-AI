@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_spatial_tests
-# DESCRIPTION: Tests de gateway/spatial.py: limite de filas aplicado en SQL
-#   (nunca fetchall de la tabla entera), creacion de indices B-Tree y R-Tree,
-#   extent de una capa, JOIN entre BDs via ATTACH, y que mod_spatialite se
-#   verifique de verdad (no solo que el archivo exista). Los tests que
-#   requieren mod_spatialite se saltan si no esta disponible en la maquina.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de gateway/spatial.py"}
-# DEPENDENCIES: [pytest, aiosqlite]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests de gateway/spatial.py: limite de filas aplicado en SQL (nunca fetchall de la tabla entera), creacion de
+indices B-Tree y R-Tree, extent de una capa, JOIN entre BDs via ATTACH, y que mod_spatialite se verifique de
+verdad (no solo que el archivo exista). Los tests que requieren mod_spatialite se saltan si no esta disponible
+en la maquina."""
 
 from __future__ import annotations
 

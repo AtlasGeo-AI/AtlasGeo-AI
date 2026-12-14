@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: envi_bridge_build
-# DESCRIPTION: Compila la extension AtlasGeo Bridge (atlasgeo_bridge.pro) a dist/atlasgeo_bridge.sav. El ENVI normal
-#   corre en modo runtime (idlrt -novm envi_rt.sav) y solo carga extensiones .sav, asi que se compila aqui con el
-#   IDL de desarrollo (envi_idl.exe; idl.exe no inicializa en ENVI 5.6). Solo lo necesita quien cambia el .pro;
-#   los usuarios reciben el .sav ya hecho. Un .sav de IDL 8.8 no se restaura en IDL mas antiguos: para ENVI < 5.6
-#   compila en una maquina con esa version.
-# INPUTS: {"argv": "[--exe ruta a envi_idl.exe] [--timeout s]"}
-# OUTPUTS: {"files": "dist/atlasgeo_bridge.sav"}
-# DEPENDENCIES: [ENVI 5.6+ con licencia de desarrollo IDL]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Compila la extension AtlasGeo Bridge (atlasgeo_bridge.pro) a dist/atlasgeo_bridge.sav. El ENVI normal corre en
+modo runtime (idlrt -novm envi_rt.sav) y solo carga extensiones .sav, asi que se compila aqui con el IDL de
+desarrollo (envi_idl.exe; idl.exe no inicializa en ENVI 5.6). Solo lo necesita quien cambia el .pro; los
+usuarios reciben el .sav ya hecho. Un .sav de IDL 8.8 no se restaura en IDL mas antiguos: para ENVI < 5.6
+compila en una maquina con esa version."""
 
 from __future__ import annotations
 

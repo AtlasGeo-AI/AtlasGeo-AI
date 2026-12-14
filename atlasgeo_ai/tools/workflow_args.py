@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_args
-# DESCRIPTION: Nombres de los argumentos de las tools de workflows del gateway (workflow_list/info/validate/run/
-#   save/job y job_confirmation). Los nombres son en ingles; los anteriores en espanol se siguen aceptando y se
-#   traducen al entrar, para que no se rompan las propuestas guardadas en confirmaciones.json, las recetas ni los
-#   clientes que aun los usen. Si llegan los dos, gana el nombre en ingles.
-# INPUTS: {"args": "dict argumentos de la tool"}
-# OUTPUTS: {"dict": "argumentos con los nombres en ingles"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Nombres de los argumentos de las tools de workflows del gateway (workflow_list/info/validate/run/ save/job y
+job_confirmation). Los nombres son en ingles; los anteriores en espanol se siguen aceptando y se traducen al
+entrar, para que no se rompan las propuestas guardadas en confirmaciones.json, las recetas ni los clientes que
+aun los usen. Si llegan los dos, gana el nombre en ingles."""
 
 from __future__ import annotations
 

@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_migrate_tests
-# DESCRIPTION: Tests offline de gateway/migrate.py: saneo de nombres, WKB->EWKB, cabecera GeoPackage,
-#   mapeo de tipos, esquemas reservados y migracion GeoPackage -> PostGIS con un destino simulado
-#   (plan sin escribir, carga por lotes, if_exists, RLS, sin secretos en el reporte).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "plan, DDL, COPY, errores"}
-# DEPENDENCIES: [pytest, asyncpg, aiosqlite]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Tests offline de gateway/migrate.py: saneo de nombres, WKB->EWKB, cabecera GeoPackage, mapeo de tipos,
+esquemas reservados y migracion GeoPackage -> PostGIS con un destino simulado (plan sin escribir, carga por
+lotes, if_exists, RLS, sin secretos en el reporte)."""
 
 from __future__ import annotations
 

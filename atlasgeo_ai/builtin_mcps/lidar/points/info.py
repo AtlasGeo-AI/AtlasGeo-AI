@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_points_info
-# DESCRIPTION: Inspección de nubes: metadatos, densidad, muestreo de clases y vista previa para el visor 3D.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Inspección de nubes: metadatos, densidad, muestreo de clases y vista previa para el visor 3D."""
 
 from __future__ import annotations

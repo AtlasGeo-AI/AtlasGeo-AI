@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: colab_mcp_server
-# DESCRIPTION: Servidor MCP de Google Colab. El LLM ejecuta Python en la maquina de Colab del usuario (cuenta
-#   gratuita, API publica oficial): analisis espacial, estadistica, entrenamiento de modelos y Earth Engine en
-#   Python, sin gastar la maquina del usuario. Comparte la maquina y el kernel con la pestaña Colab de la WebUI: lo
-#   que ejecuta el LLM aparece ahi con sus graficos, tablas y mapas. Al LLM solo vuelve texto y rutas.
-#   Apaga la maquina tras `idle_minutes` sin actividad.
-# INPUTS: {"code": "Python", "accelerator": "CPU (el LLM) | T4 | V5E1 si el usuario lo permite", "path": "archivo del workspace"}
-# OUTPUTS: {"dict": "estado, salida de la ejecucion o archivo transferido"}
-# DEPENDENCIES: [google-colab-cli]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""MCP de Colab: solo registra las tools; la logica vive en `engine/`."""
+"""MCP de Colab: solo registra las tools; la logica vive en `engine/`.
+
+Servidor MCP de Google Colab. El LLM ejecuta Python en la maquina de Colab del usuario (cuenta gratuita, API
+publica oficial): analisis espacial, estadistica, entrenamiento de modelos y Earth Engine en Python, sin
+gastar la maquina del usuario. Comparte la maquina y el kernel con la pestaña Colab de la WebUI: lo que
+ejecuta el LLM aparece ahi con sus graficos, tablas y mapas. Al LLM solo vuelve texto y rutas. Apaga la
+maquina tras `idle_minutes` sin actividad.
+"""
 
 from __future__ import annotations
 

@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_pickers
-# DESCRIPTION: Navegador de carpetas y selectores nativos de carpeta/archivo (extraido de views/webui/server.py; mismo comportamiento).
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON/archivo"}
-# DEPENDENCIES: [fastapi]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Navegador de carpetas y selectores nativos de carpeta/archivo (extraido de views/webui/server.py; mismo
+comportamiento)."""
 
 from __future__ import annotations
 

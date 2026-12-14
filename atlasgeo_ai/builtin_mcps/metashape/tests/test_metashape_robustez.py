@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_robustez_tests
-# DESCRIPTION: Auditoria de robustez del MCP de Metashape: indice/progreso corruptos, interprete inexistente,
-#   cancelacion que NO debe matar un PID reciclado y rutas hostiles. Sin Metashape real.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estado coherente ante entradas malformadas"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de robustez del MCP de Metashape: indice/progreso corruptos, interprete inexistente, cancelacion que
+NO debe matar un PID reciclado y rutas hostiles. Sin Metashape real."""
 
 from __future__ import annotations
 

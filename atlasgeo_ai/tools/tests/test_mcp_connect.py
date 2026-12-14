@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_mcp_connect_tests
-# DESCRIPTION: Tests offline de `tools/mcp_connect.py`: lista blanca (solo Supabase), parseo del JSON pegado
-#   (mcpServers / mcp / entrada suelta), escritura QUIRURGICA en la config del cliente (conserva el resto y
-#   hace .bak), registro en atlasgeo_config.json con secretos enmascarados, cliente TOML/YAML = manual, quitar,
-#   y el CLI/endpoint web.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "validacion, archivos escritos, secretos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de `tools/mcp_connect.py`: lista blanca (solo Supabase), parseo del JSON pegado (mcpServers /
+mcp / entrada suelta), escritura QUIRURGICA en la config del cliente (conserva el resto y hace .bak), registro
+en atlasgeo_config.json con secretos enmascarados, cliente TOML/YAML = manual, quitar, y el CLI/endpoint web."""
 
 from __future__ import annotations
 

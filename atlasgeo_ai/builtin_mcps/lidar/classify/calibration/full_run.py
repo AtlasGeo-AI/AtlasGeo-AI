@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_full_run
-# DESCRIPTION: MDT automático de la nube completa por teselas con la configuración calibrada.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """MDT automático de la nube completa por teselas con la configuración calibrada."""
 
 from __future__ import annotations

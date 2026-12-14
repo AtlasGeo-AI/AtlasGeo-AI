@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_capabilities
-# DESCRIPTION: Catalogo de capacidades (F4): mapea tareas GIS/teledeteccion
-#   comunes -> la herramienta MCP que las resuelve SIN que el LLM programe, y
-#   mide la cobertura real escaneando (AST, sin arrancar nada) las tools que
-#   exponen los servidores builtin. Sirve a) al LLM, para encontrar la tool
-#   correcta en una sola llamada (find_tool_for_task) y b) al desarrollador,
-#   como hoja de ruta: las tareas sin tool aparecen como "gap".
-# INPUTS: {"query": "str tarea en lenguaje natural", "domain": "str opcional"}
-# OUTPUTS: {"matches": "list[dict]", "coverage": "dict por dominio", "gaps": "list[dict]"}
-# DEPENDENCIES: [ast, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Catalogo de capacidades (F4): mapea tareas GIS/teledeteccion comunes -> la herramienta MCP que las resuelve
+SIN que el LLM programe, y mide la cobertura real escaneando (AST, sin arrancar nada) las tools que exponen
+los servidores builtin. Sirve a) al LLM, para encontrar la tool correcta en una sola llamada
+(find_tool_for_task) y b) al desarrollador, como hoja de ruta: las tareas sin tool aparecen como "gap"."""
 
 from __future__ import annotations
 

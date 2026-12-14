@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: core_activity_store
-# DESCRIPTION: Puente entre procesos para el workflow en tiempo real (F1). El
-#   gateway (atlasgeo-gateway) y la WebUI/CLI son procesos SEPARADOS sin memoria
-#   compartida: el EventBus del gateway escribe cada evento como una linea JSON
-#   en un archivo (JSONL) y cualquier vista lo lee (tail). Sin sockets ni
-#   servicios nuevos; rotacion por tamano para no crecer indefinidamente.
-#   Los contadores de uso (tool_usage.json) NO se reescriben por evento: se
-#   acumulan en memoria y se vuelcan cada `flush_interval_s` (Timer) y al salir
-#   (atexit), con escritura atomica y lock entre procesos (config_store).
-# INPUTS: {"event": "dict {name, payload, ts}"}
-# OUTPUTS: {"jsonl": "logs/workflow_events.jsonl", "read_events": "list[dict]"}
-# DEPENDENCIES: [json, threading, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Puente entre procesos para el workflow en tiempo real (F1). El gateway (atlasgeo-gateway) y la WebUI/CLI son
+procesos SEPARADOS sin memoria compartida: el EventBus del gateway escribe cada evento como una linea JSON en
+un archivo (JSONL) y cualquier vista lo lee (tail). Sin sockets ni servicios nuevos; rotacion por tamano para
+no crecer indefinidamente. Los contadores de uso (tool_usage.json) NO se reescriben por evento: se acumulan en
+memoria y se vuelcan cada `flush_interval_s` (Timer) y al salir (atexit), con escritura atomica y lock entre
+procesos (config_store)."""
 
 from __future__ import annotations
 

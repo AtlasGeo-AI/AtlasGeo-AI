@@ -1,16 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: tools_brain_sync
-# DESCRIPTION: Pone al dia las referencias del cerebro con todas las fuentes locales (tools de las cajas AtlasGeo-AI,
-#   scripts de la carpeta de scripts de la Biblioteca y workflows registrados): registra lo que existe y marca `missing` lo que se borro
-#   por fuera. Earth Engine se mantiene solo con su rastreo (gee_tracker / `atlasgeo gee sync`). Tambien migra el
-#   cerebro viejo una sola vez (`reindex`): quita los nodos de scripts y workflows sin referencia (los que guardaban
-#   codigo o tenian el id sin servidor) y las copias de codigo de brain_learning/scripts, que ya no se usan. Y retira
-#   los nodos `job` (el linaje ya va al registro de logs): sus lecciones y errores pasan a lo que el trabajo usaba.
-# INPUTS: {"aplicar": "bool (reindex: sin el solo informa lo que quitaria)"}
-# OUTPUTS: {"dict": "conteo por fuente / lo que la migracion quita"}
-# DEPENDENCIES: [brain.references, tools.tool_registry, tools.script_registry, tools.workflows, paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Pone al dia las referencias del cerebro con todas las fuentes locales (tools de las cajas AtlasGeo-AI, scripts
+de la carpeta de scripts de la Biblioteca y workflows registrados): registra lo que existe y marca `missing`
+lo que se borro por fuera. Earth Engine se mantiene solo con su rastreo (gee_tracker / `atlasgeo gee sync`).
+Tambien migra el cerebro viejo una sola vez (`reindex`): quita los nodos de scripts y workflows sin referencia
+(los que guardaban codigo o tenian el id sin servidor) y las copias de codigo de brain_learning/scripts, que
+ya no se usan. Y retira los nodos `job` (el linaje ya va al registro de logs): sus lecciones y errores pasan a
+lo que el trabajo usaba."""
 
 from __future__ import annotations
 

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tool_outputs
-# DESCRIPTION: Herramientas de PROCESAMIENTO que se pueden usar en una receta de AtlasGeo y los campos que devuelve
-#   cada una (verificados en el codigo de su servidor), para enlazar su resultado con el paso siguiente
-#   (`${steps.<id>.<campo>}`). Lo usan el editor visual de workflows (catalogo y conexiones) y HERRAMIENTAS.md.
-#   `fields` = rutas de campo para las referencias; `job` = la receta espera el job largo que lanza la tool.
-# INPUTS: {}
-# OUTPUTS: {"PROCESSING_TOOLS": "dict tool -> {server, fields, job}"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Herramientas de PROCESAMIENTO que se pueden usar en una receta de AtlasGeo y los campos que devuelve cada una
+(verificados en el codigo de su servidor), para enlazar su resultado con el paso siguiente
+(`${steps.<id>.<campo>}`). Lo usan el editor visual de workflows (catalogo y conexiones) y HERRAMIENTAS.md.
+`fields` = rutas de campo para las referencias; `job` = la receta espera el job largo que lanza la tool."""
 
 from __future__ import annotations
 

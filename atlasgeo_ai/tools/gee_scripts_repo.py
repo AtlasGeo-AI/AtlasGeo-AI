@@ -1,18 +1,13 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_scripts_repo
-# DESCRIPTION: Repositorios git del Code Editor de Earth Engine del usuario (earthengine.googlesource.com/users/<u>/*).
-#   Dos usos separados: el repositorio de TOOLS de AtlasGeo-AI (solo tools reutilizables, agrupadas en carpetas de
-#   primer nivel: preproceso/nubes...) y los demas repositorios del usuario (sus analisis y procesos, ordenados como
-#   el quiera). Ademas, los repositorios que un colega le compartio y el registro (con su modo: lectura o escritura,
-#   el mismo que le dieron en el Code Editor): se usan y se rastrean igual; solo se escribe en los de escritura. Un script propio se nombra `<repo>/<carpeta>/<nombre>`; uno de un repositorio seguido,
-#   `users/<u>/<repo>:<ruta>` (forma que tambien sirve para los propios). Lee y lista con Gitiles
-#   (sin clonar) y escribe con git (commit + push); el token OAuth de la sesion de GEE basta. Nunca sobrescribe sin
-#   overwrite=True, nunca guarda un analisis en el repositorio de tools y nunca toca archivos que no se le pidieron.
-# INPUTS: {"ref": "str <repo>/<carpeta>/<nombre> o users/<u>/<repo>:<ruta>", "code": "str"}
-# OUTPUTS: {"dict": "repositorios, scripts de una carpeta, codigo de un script o resultado de guardar/mover/borrar"}
-# DEPENDENCIES: [git, earthengine-api]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Repositorios git del Code Editor de Earth Engine del usuario (earthengine.googlesource.com/users/<u>/*). Dos
+usos separados: el repositorio de TOOLS de AtlasGeo-AI (solo tools reutilizables, agrupadas en carpetas de
+primer nivel: preproceso/nubes...) y los demas repositorios del usuario (sus analisis y procesos, ordenados
+como el quiera). Ademas, los repositorios que un colega le compartio y el registro (con su modo: lectura o
+escritura, el mismo que le dieron en el Code Editor): se usan y se rastrean igual; solo se escribe en los de
+escritura. Un script propio se nombra `<repo>/<carpeta>/<nombre>`; uno de un repositorio seguido,
+`users/<u>/<repo>:<ruta>` (forma que tambien sirve para los propios). Lee y lista con Gitiles (sin clonar) y
+escribe con git (commit + push); el token OAuth de la sesion de GEE basta. Nunca sobrescribe sin
+overwrite=True, nunca guarda un analisis en el repositorio de tools y nunca toca archivos que no se le
+pidieron."""
 
 from __future__ import annotations
 

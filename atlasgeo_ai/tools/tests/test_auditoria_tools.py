@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_auditoria_seguridad_tests
-# DESCRIPTION: Auditoria de seguridad/robustez de atlasgeo_ai/tools: PIDs reciclados y
-#   registro corrupto, uv sync en el cwd correcto,
-#   configs de clientes LLM malformadas y config_store concurrente/corrupta.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "process_control, clients, config_store"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez de atlasgeo_ai/tools: PIDs reciclados y registro corrupto, uv sync en el cwd
+correcto, configs de clientes LLM malformadas y config_store concurrente/corrupta."""
 
 from __future__ import annotations
 

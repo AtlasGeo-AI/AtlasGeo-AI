@@ -1,17 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: db_store
-# DESCRIPTION: Bases de datos espaciales propias del workspace, sin abrir ningun programa (GDAL):
-#   - create: crea un GeoPackage (.gpkg), una SpatiaLite (.sqlite) o una Geodatabase de archivo (.gdb) en outputs/
-#     del workspace y la registra para verla en las listas de bases (la .gdb se registra al guardarle su primera capa:
-#     GDAL no lee una .gdb sin capas). Si ya existe, se reutiliza.
-#   - save_layers: guarda capas vectoriales (archivos o resultados de otros pasos) como tablas de una de esas bases.
-#     Solo escribe en bases DENTRO de un workspace registrado: las bases globales son de solo lectura. Reemplazar una
-#     tabla que ya existe exige confirm_destructive (lo confirma el usuario).
-# INPUTS: {"fmt": "gpkg|spatialite|gdb", "name": "str", "db": "str nombre registrado o ruta", "layers": "list"}
-# OUTPUTS: {"path": "str base", "db": "str nombre registrado", "layers": "list tablas escritas"}
-# DEPENDENCIES: [pyogrio, fiona, geopandas, tools.resources, gateway.spatial, gateway.gdb]
-# EPSG_TARGET: el de cada capa (las recetas ya las llevan al UTM del workspace)
-# ==============================================================================
+"""Bases de datos espaciales propias del workspace, sin abrir ningun programa (GDAL): - create: crea un
+GeoPackage (.gpkg), una SpatiaLite (.sqlite) o una Geodatabase de archivo (.gdb) en outputs/ del workspace y
+la registra para verla en las listas de bases (la .gdb se registra al guardarle su primera capa: GDAL no lee
+una .gdb sin capas). Si ya existe, se reutiliza. - save_layers: guarda capas vectoriales (archivos o
+resultados de otros pasos) como tablas de una de esas bases. Solo escribe en bases DENTRO de un workspace
+registrado: las bases globales son de solo lectura. Reemplazar una tabla que ya existe exige
+confirm_destructive (lo confirma el usuario)."""
 
 from __future__ import annotations
 

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_io
-# DESCRIPTION: Lectura de LAS/LAZ y su cabecera, validaciones de entrada/salida, RAM disponible y escritura atómica.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Lectura de LAS/LAZ y su cabecera, validaciones de entrada/salida, RAM disponible y escritura atómica."""
 
 from __future__ import annotations

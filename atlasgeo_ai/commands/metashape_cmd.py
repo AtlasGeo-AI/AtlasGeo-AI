@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_metashape_cmd
-# DESCRIPTION: Comandos CLI de Metashape (`atlasgeo metashape ...`): instala/desinstala "AtlasGeo Bridge" (puente
-#   en vivo LLM <-> tu ventana de Metashape, como el add-in de ArcGIS Pro y la extension de ENVI) en la carpeta
-#   de scripts que Metashape ejecuta al arrancar, muestra el estado y (re)genera el catalogo de la API.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "resultado de la accion"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de Metashape (`atlasgeo metashape ...`): instala/desinstala "AtlasGeo Bridge" (puente en vivo LLM
+<-> tu ventana de Metashape, como el add-in de ArcGIS Pro y la extension de ENVI) en la carpeta de scripts que
+Metashape ejecuta al arrancar, muestra el estado y (re)genera el catalogo de la API."""
 
 from __future__ import annotations
 

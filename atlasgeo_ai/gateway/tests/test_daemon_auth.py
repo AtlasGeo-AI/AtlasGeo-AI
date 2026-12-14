@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_daemon_auth_tests
-# DESCRIPTION: Seguridad del daemon compartido: handshake con token (correcto,
-#   incorrecto, ausente), `stop` sin token rechazado, primera linea con timeout,
-#   lock file con token/pid vivo, foco de workspace POR SESION y Check-First por
-#   sesion. No arranca backends reales.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "autenticacion y aislamiento por sesion de daemon.py"}
-# DEPENDENCIES: [pytest, asyncio, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Seguridad del daemon compartido: handshake con token (correcto, incorrecto, ausente), `stop` sin token
+rechazado, primera linea con timeout, lock file con token/pid vivo, foco de workspace POR SESION y Check-First
+por sesion. No arranca backends reales."""
 
 from __future__ import annotations
 

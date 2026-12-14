@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: webui_atlas_tools_routes_tests
-# DESCRIPTION: Rutas /api/atlas-tools de la WebUI: listar las tools de la caja AtlasGeo-AI por programa y grupo,
-#   revisar un .py antes de importarlo (programa, clases, parametros declarados), importarlo por el daemon del
-#   gateway (solo con confirmacion) y quitar una tool.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "views.webui.routes.atlas_tools"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Rutas /api/atlas-tools de la WebUI: listar las tools de la caja AtlasGeo-AI por programa y grupo, revisar un
+.py antes de importarlo (programa, clases, parametros declarados), importarlo por el daemon del gateway (solo
+con confirmacion) y quitar una tool."""
 
 from __future__ import annotations
 

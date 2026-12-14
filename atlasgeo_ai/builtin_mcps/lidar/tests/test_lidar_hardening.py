@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_hardening_tests
-# DESCRIPTION: Auditoria de robustez de LiDAR: entradas malformadas (NaN, 0, negativos), LAS vacio o corrupto,
-#   salida == entrada (no se sobrescribe el original), topes de grilla/kNN, escritura atomica y CRS ausente.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ninguna entrada rara revienta, cuelga ni pisa un original"}
-# DEPENDENCIES: [pytest, laspy, numpy, rasterio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de robustez de LiDAR: entradas malformadas (NaN, 0, negativos), LAS vacio o corrupto, salida ==
+entrada (no se sobrescribe el original), topes de grilla/kNN, escritura atomica y CRS ausente."""
 
 from __future__ import annotations
 

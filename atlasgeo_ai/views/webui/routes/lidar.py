@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_lidar
-# DESCRIPTION: Endpoints REST del visor LiDAR (preview, stage, commit, descarga, modelos) (extraido de views/webui/server.py; mismo comportamiento).
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON/archivo"}
-# DEPENDENCIES: [fastapi]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Endpoints REST del visor LiDAR (preview, stage, commit, descarga, modelos) (extraido de views/webui/server.py;
+mismo comportamiento)."""
 
 from __future__ import annotations
 

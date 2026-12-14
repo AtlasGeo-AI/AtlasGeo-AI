@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_tools_processing_tests
-# DESCRIPTION: run_processing: carga de salidas, guarda de rutas, unidades en grados, recorte enorme y orden de busqueda.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""run_processing: carga de salidas, guarda de rutas, unidades en grados, recorte enorme y orden de busqueda."""
 
 from __future__ import annotations
 

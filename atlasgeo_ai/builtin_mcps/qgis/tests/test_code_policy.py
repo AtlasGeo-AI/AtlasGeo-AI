@@ -1,11 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_code_policy_tests
-# DESCRIPTION: Politica de run_qgis_code: avisos, rechazo de codigo delegable, reason obligatorio, modo estricto y canal interno firmado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Politica de run_qgis_code: avisos, rechazo de codigo delegable, reason obligatorio, modo estricto y canal
+interno firmado."""
 
 from __future__ import annotations
 

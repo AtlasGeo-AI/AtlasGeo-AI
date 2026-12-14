@@ -1,17 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_security
-# DESCRIPTION: Defensa local de la WebUI. El panel puede lanzar jobs, subir
-#   archivos y abrir selectores del sistema, asi que debe rechazar (1) peticiones
-#   cuyo `Host` no sea loopback (DNS rebinding) y (2) peticiones que cambian
-#   estado y vienen de otro origen (CSRF desde una pagina web cualquiera):
-#   Origin con el mismo host:puerto del servidor + token por proceso en la
-#   cabecera X-AtlasGeo-Token. Ademas fija cabeceras de seguridad globales (CSP...).
-#   Sin dependencias: funcion pura `check_request` + `install(app)`.
-# INPUTS: {"host": "str", "method": "str", "origin": "str|None", "sec_fetch_site": "str|None", "token": "str|None"}
-# OUTPUTS: {"error": "str|None (motivo del rechazo)"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Defensa local de la WebUI. El panel puede lanzar jobs, subir archivos y abrir selectores del sistema, asi que
+debe rechazar (1) peticiones cuyo `Host` no sea loopback (DNS rebinding) y (2) peticiones que cambian estado y
+vienen de otro origen (CSRF desde una pagina web cualquiera): Origin con el mismo host:puerto del servidor +
+token por proceso en la cabecera X-AtlasGeo-Token. Ademas fija cabeceras de seguridad globales (CSP...). Sin
+dependencias: funcion pura `check_request` + `install(app)`."""
 
 from __future__ import annotations
 

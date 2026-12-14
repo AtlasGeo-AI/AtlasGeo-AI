@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_store_robustez_tests
-# DESCRIPTION: Tests de robustez del GraphStore: separadores Unicode en registros,
-#   append con lock y salto de linea, truncado/reemplazo del archivo, escrituras
-#   idempotentes (upsert/touch/add_edge), slugify sin colisiones y tombstones.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_ai.brain.store.GraphStore"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de robustez del GraphStore: separadores Unicode en registros, append con lock y salto de linea,
+truncado/reemplazo del archivo, escrituras idempotentes (upsert/touch/add_edge), slugify sin colisiones y
+tombstones."""
 
 from __future__ import annotations
 

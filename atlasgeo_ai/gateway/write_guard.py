@@ -1,16 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_write_guard
-# DESCRIPTION: Compuerta de escrituras DESTRUCTIVAS para las rutas que no pasan por una tool propia de SQL:
-#   los algoritmos de QGIS que ejecutan SQL (native:postgisexecutesql y similares), los archivos de salida
-#   que run_processing sobrescribiria y export_layers_to_gpkg con overwrite. Borrar o sobrescribir (DROP, DELETE,
-#   TRUNCATE, REPLACE, ALTER ... DROP, UPDATE sin WHERE, archivo existente) se rechaza hasta que el LLM
-#   pregunte al usuario y repita con la confirmacion explicita. Mismo criterio que sql_guard.validate_write.
-#   ArcGIS ya exige confirm=true en run_arcpy_tool / delete_dataset / delete_file.
-# INPUTS: {"tool": "str", "arguments": "dict"}
-# OUTPUTS: {"check": "(mensaje | None, argumentos sin la clave de confirmacion)"}
-# DEPENDENCIES: [executor.sql_guard]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Compuerta de escrituras DESTRUCTIVAS para las rutas que no pasan por una tool propia de SQL: los algoritmos de
+QGIS que ejecutan SQL (native:postgisexecutesql y similares), los archivos de salida que run_processing
+sobrescribiria y export_layers_to_gpkg con overwrite. Borrar o sobrescribir (DROP, DELETE, TRUNCATE, REPLACE,
+ALTER ... DROP, UPDATE sin WHERE, archivo existente) se rechaza hasta que el LLM pregunte al usuario y repita
+con la confirmacion explicita. Mismo criterio que sql_guard.validate_write. ArcGIS ya exige confirm=true en
+run_arcpy_tool / delete_dataset / delete_file."""
 
 from __future__ import annotations
 

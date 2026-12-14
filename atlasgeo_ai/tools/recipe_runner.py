@@ -1,23 +1,15 @@
-# ==============================================================================
-# SCRIPT_ID: recipe_runner
-# DESCRIPTION: Ejecuta una receta de AtlasGeo (`.atlas.json`) como job en segundo plano DENTRO del gateway: cada
-#   paso llama a su tool por el router (mismas compuertas de workspace y de escritura que el LLM), pasa los
-#   resultados a los pasos siguientes y espera los procesos largos (jobs de Metashape, tareas de ODM) hasta que
-#   terminan. Sin LLM: cero tokens por paso. Deja `progress.json` y `results.json` en
-#   `<workspace>/.atlasgeo/workflow_jobs/<job_id>/` (el vigilante lo lee igual que un job de Metashape), se
-#   cancela con un archivo `cancel` (CLI) o desde el gateway, y retoma desde un paso (from_step) con los
-#   resultados de la corrida anterior. Antes de empezar extrae al workspace las entradas que son un subconjunto de
-#   una base; en cada paso aplica su CRS (tools/recipe_data.py). Los bloques Notify dejan avisos en
-#   progress.json (`notifications`, la WebUI los muestra y los manda a Windows) y Stop (o una condicion que no se
-#   cumple sin rama "no") termina el job como `stopped`. La caja Timer espera (tools/timer_step.py) y Script
-#   ejecuta Python (tools/script_step.py) sin salir del job. Cada paso arranca cuando terminan los pasos de los que
-#   depende (lineas del editor o `${steps...}`): las ramas corren en paralelo y los pasos de un mismo servidor MCP
-#   van en fila, una llamada a la vez.
-# INPUTS: {"recipe": "dict receta", "values": "dict entradas", "call": "async (tool, args) -> (payload, error)"}
-# OUTPUTS: {"progress.json": "estado del job", "results.json": "resultado de cada paso"}
-# DEPENDENCIES: [asyncio, tools.recipes, tools.config_store, tools.script_step, tools.timer_step]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Ejecuta una receta de AtlasGeo (`.atlas.json`) como job en segundo plano DENTRO del gateway: cada paso llama a
+su tool por el router (mismas compuertas de workspace y de escritura que el LLM), pasa los resultados a los
+pasos siguientes y espera los procesos largos (jobs de Metashape, tareas de ODM) hasta que terminan. Sin LLM:
+cero tokens por paso. Deja `progress.json` y `results.json` en `<workspace>/.atlasgeo/workflow_jobs/<job_id>/`
+(el vigilante lo lee igual que un job de Metashape), se cancela con un archivo `cancel` (CLI) o desde el
+gateway, y retoma desde un paso (from_step) con los resultados de la corrida anterior. Antes de empezar extrae
+al workspace las entradas que son un subconjunto de una base; en cada paso aplica su CRS
+(tools/recipe_data.py). Los bloques Notify dejan avisos en progress.json (`notifications`, la WebUI los
+muestra y los manda a Windows) y Stop (o una condicion que no se cumple sin rama "no") termina el job como
+`stopped`. La caja Timer espera (tools/timer_step.py) y Script ejecuta Python (tools/script_step.py) sin salir
+del job. Cada paso arranca cuando terminan los pasos de los que depende (lineas del editor o `${steps...}`):
+las ramas corren en paralelo y los pasos de un mismo servidor MCP van en fila, una llamada a la vez."""
 
 from __future__ import annotations
 

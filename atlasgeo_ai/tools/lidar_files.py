@@ -1,15 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_lidar_files
-# DESCRIPTION: Inventario de nubes de puntos LiDAR (.las/.laz) de los workspaces
-#   registrados (F7), leido de sus catalogos (.atlasgeo/catalog.json) sin volver a
-#   escanear el disco. Alimenta el panel LiDAR de la WebUI y la CLI. Tolera
-#   catalogos antiguos (anteriores a la categoria `nubes_puntos`, donde estos
-#   archivos caian en `otros`).
-# INPUTS: {"workspace": "str opcional"}
-# OUTPUTS: {"list[dict]": "workspace, nombre, ruta absoluta, tamano"}
-# DEPENDENCIES: [tools.config_store, gateway.workspace]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Inventario de nubes de puntos LiDAR (.las/.laz) de los workspaces registrados (F7), leido de sus catalogos
+(.atlasgeo/catalog.json) sin volver a escanear el disco. Alimenta el panel LiDAR de la WebUI y la CLI. Tolera
+catalogos antiguos (anteriores a la categoria `nubes_puntos`, donde estos archivos caian en `otros`)."""
 
 from __future__ import annotations
 

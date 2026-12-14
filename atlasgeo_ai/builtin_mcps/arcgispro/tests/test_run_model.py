@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: arcgis_run_model_tests
-# DESCRIPTION: Adaptador de workflows de ArcGIS Pro: el worker importa la caja .atbx/.tbx del usuario con un alias
-#   propio y ejecuta su herramienta (modelo o script) con arcpy simulado; nombres invalidos se rechazan.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "worker.curated_run_toolbox_tool"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Adaptador de workflows de ArcGIS Pro: el worker importa la caja .atbx/.tbx del usuario con un alias propio y
+ejecuta su herramienta (modelo o script) con arcpy simulado; nombres invalidos se rechazan."""
 
 from __future__ import annotations
 

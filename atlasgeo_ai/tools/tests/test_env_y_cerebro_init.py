@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_env_y_cerebro_init_tests
-# DESCRIPTION: Regresiones de la instalacion: (1) una ruta de Windows con espacios se escribe en el .env de forma que
-#   python-dotenv la lee igual (antes "Pro\bin" se corrompia y ArcGIS Pro quedaba caido); (2) `init` no crea ni
-#   escribe el cerebro BASE (carpeta de desarrollo) aunque el modo sea development.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "valor identico; BASE intacto"}
-# DEPENDENCIES: [pytest, python-dotenv]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Regresiones de la instalacion: (1) una ruta de Windows con espacios se escribe en el .env de forma que
+python-dotenv la lee igual (antes "Pro\\bin" se corrompia y ArcGIS Pro quedaba caido); (2) `init` no crea ni
+escribe el cerebro BASE (carpeta de desarrollo) aunque el modo sea development."""
 
 from __future__ import annotations
 

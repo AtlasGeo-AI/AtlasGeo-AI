@@ -1,17 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: tools_native_registry
-# DESCRIPTION: Algoritmos nativos de cada programa (QGIS native:dissolve, ArcGIS Pro analysis.PairwiseDissolve, tareas
-#   de ENVI, metodos de Metashape) que el usuario usa de verdad. El gateway ve cada corrida: cuenta las que funcionan en
-#   un archivo del perfil (no en el grafo) y, al llegar a PROMOTE_AFTER, sube el algoritmo al cerebro como nodo
-#   `nativo` (programa > Nativos), con su nombre, descripcion y parametros en ingles (los pide el gateway a la tool
-#   de detalles de su programa al subirlo, si nadie los habia pedido) y como ejecutarlo. Asi
-#   el LLM lo encuentra con find_tool_for_task(nativo=...) sin volver a buscarlo, y sus errores y lecciones quedan
-#   conectados a el. Nunca compite con las tools del usuario.
-# INPUTS: {"call": "str tool MCP nativa", "arguments": "dict", "payload": "respuesta de la tool de detalles"}
-# OUTPUTS: {"json": "~/.atlasgeo/brain_learning/native_usage.json", "cerebro": "nodo nativo al llegar a PROMOTE_AFTER"}
-# DEPENDENCIES: [brain.references, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Algoritmos nativos de cada programa (QGIS native:dissolve, ArcGIS Pro analysis.PairwiseDissolve, tareas de
+ENVI, metodos de Metashape) que el usuario usa de verdad. El gateway ve cada corrida: cuenta las que funcionan
+en un archivo del perfil (no en el grafo) y, al llegar a PROMOTE_AFTER, sube el algoritmo al cerebro como nodo
+`nativo` (programa > Nativos), con su nombre, descripcion y parametros en ingles (los pide el gateway a la
+tool de detalles de su programa al subirlo, si nadie los habia pedido) y como ejecutarlo. Asi el LLM lo
+encuentra con find_tool_for_task(nativo=...) sin volver a buscarlo, y sus errores y lecciones quedan
+conectados a el. Nunca compite con las tools del usuario."""
 
 from __future__ import annotations
 

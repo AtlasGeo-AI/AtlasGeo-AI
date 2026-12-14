@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_cache_fuentes_truncado_tests
-# DESCRIPTION: Robustez del cerebro (Tanda C): cache de get_brain() por perfil/modo,
-#   cache de tokens de search invalidada por seq/tombstone, indice externo con tope LRU
-#   (tokens, no texto), fuentes de search_memory validadas y documentos grandes troceados
-#   en notas encadenadas (sin truncado silencioso).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento de brain.brain/hooks/knowledge_service"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Robustez del cerebro (Tanda C): cache de get_brain() por perfil/modo, cache de tokens de search invalidada por
+seq/tombstone, indice externo con tope LRU (tokens, no texto), fuentes de search_memory validadas y documentos
+grandes troceados en notas encadenadas (sin truncado silencioso)."""
 
 from __future__ import annotations
 

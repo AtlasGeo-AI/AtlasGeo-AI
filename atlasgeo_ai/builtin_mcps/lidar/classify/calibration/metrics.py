@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_calibration_metrics
-# DESCRIPTION: Métricas de calidad del suelo (holdout, picos, cobertura) y consenso entre dos métodos.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Métricas de calidad del suelo (holdout, picos, cobertura) y consenso entre dos métodos."""
 
 from __future__ import annotations

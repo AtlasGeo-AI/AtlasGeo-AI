@@ -1,17 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_workflow
-# DESCRIPTION: Vista "Workflow": diagrama en vivo de qué backends están
-#   arriba/abajo y qué herramientas se están llamando. El gateway corre en un
-#   proceso separado de la WebUI: el diagrama se alimenta
-#   con polling de /api/gateway/activity (definido sobre gateway_activity(),
-#   que lee el JSONL de eventos del gateway: core/activity_store.py). Las
-#   llamadas y el uso se muestran como ESTADISTICAS (static/js/stats.js), no como
-#   listas que crecen. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento (contenedor + JS de polling en app.js)"}
-# DEPENDENCIES: [views.webui.helpers, registry, tools.gateway_activity]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Vista "Workflow": diagrama en vivo de qué backends están arriba/abajo y qué herramientas se están llamando. El
+gateway corre en un proceso separado de la WebUI: el diagrama se alimenta con polling de /api/gateway/activity
+(definido sobre gateway_activity(), que lee el JSONL de eventos del gateway: core/activity_store.py). Las
+llamadas y el uso se muestran como ESTADISTICAS (static/js/stats.js), no como listas que crecen. Sin LLM."""
 
 from __future__ import annotations
 

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: recipes_tests
-# DESCRIPTION: Recetas de AtlasGeo (.atlas.json): formato y validacion (llaves en ingles, tools prohibidas,
-#   confirmaciones, referencias), registro, guardado desde el LLM, resolucion de referencias y ejecucion en el
-#   gateway con un router simulado (encadenado de resultados, espera de jobs de Metashape, fallo y reanudacion,
-#   cancelacion, sobrescritura confirmada, receta dentro de receta) y su lectura por el vigilante.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/recipes.py, tools/recipe_runner.py y la rama atlas de workflow_run"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Recetas de AtlasGeo (.atlas.json): formato y validacion (llaves en ingles, tools prohibidas, confirmaciones,
+referencias), registro, guardado desde el LLM, resolucion de referencias y ejecucion en el gateway con un
+router simulado (encadenado de resultados, espera de jobs de Metashape, fallo y reanudacion, cancelacion,
+sobrescritura confirmada, receta dentro de receta) y su lectura por el vigilante."""
 
 from __future__ import annotations
 
@@ -311,11 +304,11 @@ def test_respuestas_en_lista_quedan_en_items():
 
 
 def test_rutas_pegadas_con_comillas_se_limpian():
-    receta = {"inputs": {"aoi": {"type": "path", "default": '"C:\datos\aoi.geojson"'},
+    receta = {"inputs": {"aoi": {"type": "path", "default": r'"C:\datos\aoi.geojson"'},
                          "dem": {"type": "path"}, "nombre": {"type": "string", "default": '"tal cual"'}}}
     values, problems = recipes.bind_inputs(receta, {"dem": "  'D:/dem.tif' "})
     assert not problems
-    assert values == {"aoi": "C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
+    assert values == {"aoi": r"C:\datos\aoi.geojson", "dem": "D:/dem.tif", "nombre": '"tal cual"'}   # solo rutas
     assert recipes.clean_path('"a"') == "a" and recipes.clean_path('"a') == '"a' and recipes.clean_path(3) == 3
 
 

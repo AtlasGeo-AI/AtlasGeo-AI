@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_documents
-# DESCRIPTION: Subida de documentos (Word/PDF/Excel/PowerPoint/HTML...) SIN workspace:
-#   se convierten a Markdown en local con MarkItDown (cero tokens de LLM) y, segun
-#   el modo, solo se guardan como .md o entran al cerebro (docs/skill). Sin LLM.
-# INPUTS: {"files": "multipart (sueltos o una carpeta)", "modo": "convertir|cerebro|destilar", "destino": "auto|docs|skill", "allow_risky": "bool"}
-# OUTPUTS: {"results": "list[dict]"}
-# DEPENDENCIES: [fastapi, tools.ingest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Subida de documentos (Word/PDF/Excel/PowerPoint/HTML...) SIN workspace: se convierten a Markdown en local con
+MarkItDown (cero tokens de LLM) y, segun el modo, solo se guardan como .md o entran al cerebro (docs/skill).
+Sin LLM."""
 
 from __future__ import annotations
 

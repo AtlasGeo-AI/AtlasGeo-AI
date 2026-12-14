@@ -1,19 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: cli_knowledge
-# DESCRIPTION: Gestion de los DOS cerebros de AtlasGeo AI.
-#   Cerebro BASE  -> grafo atlasgeo_ai/brain_base/*.jsonl (conocimiento del
-#                    desarrollador, versionado en el repo).
-#   Cerebro APRENDIZAJE -> ~/.atlasgeo/brain_learning/ (conocimiento del usuario,
-#                    NO versionado).
-#   Todo lo aprendido se guarda en el cerebro de APRENDIZAJE. El BASE solo
-#   recibe skills y documentos, de forma explicita y desde un checkout del repo;
-#   en una instalacion del paquete es SOLO LECTURA.
-#   `export`/`import` mueven el cerebro BASE entrenado entre entornos.
-# INPUTS: {"destino": "str zip de export/import"}
-# OUTPUTS: {"dict": "reporte de cerebros"}
-# DEPENDENCIES: [zipfile, paths, config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Gestion de los DOS cerebros de AtlasGeo AI. Cerebro BASE -> grafo atlasgeo_ai/brain_base/*.jsonl (conocimiento
+del desarrollador, versionado en el repo). Cerebro APRENDIZAJE -> ~/.atlasgeo/brain_learning/ (conocimiento
+del usuario, NO versionado). Todo lo aprendido se guarda en el cerebro de APRENDIZAJE. El BASE solo recibe
+skills y documentos, de forma explicita y desde un checkout del repo; en una instalacion del paquete es SOLO
+LECTURA. `export`/`import` mueven el cerebro BASE entrenado entre entornos."""
 
 from __future__ import annotations
 

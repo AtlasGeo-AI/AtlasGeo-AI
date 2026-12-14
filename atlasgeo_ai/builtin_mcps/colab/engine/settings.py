@@ -1,14 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: colab_settings
-# DESCRIPTION: Rutas y ajustes de Colab: los ajustes (proyecto de cuota, minutos de inactividad antes de apagar la VM,
-#   si el LLM puede pedir GPU/TPU) en la seccion colab de atlasgeo_config.json; la sesion y las ejecuciones en
-#   paths.colab_runtime_dir(); en la maquina la carpeta de trabajo; en el workspace los productos bajados.
-# INPUTS: {"changes": "quota_project | idle_minutes | llm_accelerators | account | login_started"}
-# OUTPUTS: {"dict": "ajustes con sus valores por defecto"}
-# DEPENDENCIES: [stdlib]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Ajustes de Colab y carpetas de trabajo (estado de la sesion, ejecuciones)."""
+"""Ajustes de Colab y carpetas de trabajo (estado de la sesion, ejecuciones).
+
+Rutas y ajustes de Colab: los ajustes (proyecto de cuota, minutos de inactividad antes de apagar la VM, si el
+LLM puede pedir GPU/TPU) en la seccion colab de atlasgeo_config.json; la sesion y las ejecuciones en
+paths.colab_runtime_dir(); en la maquina la carpeta de trabajo; en el workspace los productos bajados.
+"""
 
 from __future__ import annotations
 

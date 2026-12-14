@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: core_event_bus
-# DESCRIPTION: Bus de eventos interno async.
-#   Desacopla el gateway (router, jobs, backends) de sus consumidores (WebUI vía
-#   WebSocket, JobOrchestrator, futuras métricas) sin que estos tengan que
-#   hacer polling. Publicar es "fire and forget": si nadie está suscrito al
-#   patrón, el evento simplemente se descarta.
-# INPUTS: {"event": "str (nombre, admite glob '*')", "payload": "dict"}
-# OUTPUTS: {"Event": "name, payload, ts"}
-# DEPENDENCIES: [asyncio, fnmatch]
-# ==============================================================================
+"""Bus de eventos interno async. Desacopla el gateway (router, jobs, backends) de sus consumidores (WebUI vía
+WebSocket, JobOrchestrator, futuras métricas) sin que estos tengan que hacer polling. Publicar es "fire and
+forget": si nadie está suscrito al patrón, el evento simplemente se descarta."""
 
 from __future__ import annotations
 

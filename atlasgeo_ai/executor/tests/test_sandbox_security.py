@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: executor_sandbox_security_tests
-# DESCRIPTION: Tests de endurecimiento del Sandbox: entorno por lista blanca (sin
-#   HOME real ni PYTHONPATH del repo), lista negra de claves de env del LLM,
-#   salida parcial en timeout y tope de bytes de salida.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "entorno, timeout, tope de salida"}
-# DEPENDENCIES: [pytest, executor.sandbox]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de endurecimiento del Sandbox: entorno por lista blanca (sin HOME real ni PYTHONPATH del repo), lista
+negra de claves de env del LLM, salida parcial en timeout y tope de bytes de salida."""
 
 from __future__ import annotations
 

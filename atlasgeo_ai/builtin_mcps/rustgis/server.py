@@ -1,16 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_mcp_bridge
-# DESCRIPTION: Puente MCP (stdio) entre el gateway de AtlasGeo y `rustgis-cli mcp` (RustGIS). Si la app de
-#   escritorio esta abierta con el MCP Relay activo, trabaja sobre ella (`--attach`) y el usuario ve los
-#   resultados en su ventana; si no, usa un proyecto propio en memoria. Siempre con `--yes` (el LLM lee y escribe
-#   archivos). Renombra las tools con el prefijo `rustgis_` para no chocar con las de otros backends. Anade las
-#   tools del plugin AtlasGeo-AI: plantilla, guardado (solo via el gateway) y run_rustgis_tool.
-# INPUTS: {"env": "RUSTGIS_CLI_PATH, RUSTGIS_RELAY_PORT, RUSTGIS_MCP_MODE (auto|attach|standalone)"}
-# OUTPUTS: {"tools": "rustgis_* (ver rustgis_status)"}
-# DEPENDENCIES: [mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""MCP puente: RustGIS (rustgis-cli mcp) a traves de AtlasGeo."""
+"""MCP puente: RustGIS (rustgis-cli mcp) a traves de AtlasGeo.
+
+Puente MCP (stdio) entre el gateway de AtlasGeo y `rustgis-cli mcp` (RustGIS). Si la app de escritorio esta
+abierta con el MCP Relay activo, trabaja sobre ella (`--attach`) y el usuario ve los resultados en su ventana;
+si no, usa un proyecto propio en memoria. Siempre con `--yes` (el LLM lee y escribe archivos). Renombra las
+tools con el prefijo `rustgis_` para no chocar con las de otros backends. Anade las tools del plugin
+AtlasGeo-AI: plantilla, guardado (solo via el gateway) y run_rustgis_tool.
+"""
 
 from __future__ import annotations
 

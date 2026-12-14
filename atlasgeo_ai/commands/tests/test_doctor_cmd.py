@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: commands_doctor_tests
-# DESCRIPTION: Tests de las comprobaciones de `atlasgeo doctor` (sin producto GIS real).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "forma de los checks y tolerancia a fallos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de las comprobaciones de `atlasgeo doctor` (sin producto GIS real)."""
 
 from __future__ import annotations
 

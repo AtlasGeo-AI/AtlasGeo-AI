@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: postgis_robustez_tests
-# DESCRIPTION: Auditoria de seguridad del MCP PostGIS sin base real: SQL hostil
-#   en lectura/escritura (nunca debe llegar a pg_execute), identificadores
-#   inyectados, contrasenas fuera de logs/errores y pool ante fallos de red.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ningun SQL hostil se ejecuta; nada sensible en logs"}
-# DEPENDENCIES: [pytest, asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad del MCP PostGIS sin base real: SQL hostil en lectura/escritura (nunca debe llegar a
+pg_execute), identificadores inyectados, contrasenas fuera de logs/errores y pool ante fallos de red."""
 
 from __future__ import annotations
 

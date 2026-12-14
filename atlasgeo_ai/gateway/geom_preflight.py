@@ -1,13 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_geom_preflight
-# DESCRIPTION: Verificacion previa (SOLO LECTURA) antes de un analisis espacial: valida las geometrias del
-#   SUBCONJUNTO que se va a usar (WHERE) y comprueba si la tabla tiene indice espacial. Informa y recomienda;
-#   nunca repara ni crea nada por si sola.
-# INPUTS: {"conn|db": "str conexion PostGIS o BD SpatiaLite/GPKG", "table": "str", "where": "str condicion SQL"}
-# OUTPUTS: {"informe": "dict con filas, invalidas, motivos, vertices maximos, indices y recomendaciones"}
-# DEPENDENCIES: [asyncpg, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
 """Verificacion previa de geometrias e indices para PostGIS/Supabase y SpatiaLite/GeoPackage.
 
 Reglas que aplica (acordadas con el dueno del proyecto):
@@ -15,6 +5,10 @@ Reglas que aplica (acordadas con el dueno del proyecto):
     (`tabla_completa=true`) o si la tabla es pequena (<= SMALL_TABLE_ROWS filas).
   * Nunca modifica datos: no repara geometrias ni crea indices. Recomienda `ST_MakeValid` dentro de la consulta
     (sin tocar el original) y propone el indice, que el usuario debe confirmar.
+
+Verificacion previa (SOLO LECTURA) antes de un analisis espacial: valida las geometrias del SUBCONJUNTO que se
+va a usar (WHERE) y comprueba si la tabla tiene indice espacial. Informa y recomienda; nunca repara ni crea
+nada por si sola.
 """
 
 from __future__ import annotations

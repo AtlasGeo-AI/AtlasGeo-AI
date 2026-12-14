@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_core_pdal_cli
-# DESCRIPTION: Backend PDAL por línea de comandos (`pdal pipeline`). Permite usar PDAL
-#   real (SMRF/PMF/CSF, streaming) sin el paquete pip 'pdal': basta el ejecutable que
-#   ya traen QGIS/OSGeo4W, conda o el PATH. Se descubre solo.
-# INPUTS: {"spec": "dict pipeline PDAL"}
-# OUTPUTS: {"metadata": "dict con el metadata del pipeline (filters.stats, etc.)"}
-# DEPENDENCIES: [pdal (ejecutable)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Backend PDAL por línea de comandos (`pdal pipeline`). Permite usar PDAL real (SMRF/PMF/CSF, streaming) sin el
+paquete pip 'pdal': basta el ejecutable que ya traen QGIS/OSGeo4W, conda o el PATH. Se descubre solo."""
 
 from __future__ import annotations
 

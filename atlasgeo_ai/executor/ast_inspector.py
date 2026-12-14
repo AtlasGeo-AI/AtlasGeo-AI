@@ -1,19 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: executor_ast_inspector
-# DESCRIPTION: Inspector estático (AST) que analiza código Python ANTES de su
-#   ejecución en el Sandbox y detecta llamadas a funciones/módulos
-#   potencialmente peligrosos (os.system, subprocess, sockets, eval/exec,
-#   ctypes, importación dinámica). No ejecuta el código, solo lo parsea.
-#   Resuelve alias de import (``import os as o``, ``from os import system``,
-#   ``x = os.system``, ``getattr(os, "system")``) contra una tabla alias->nombre
-#   real. ES UNA BARRERA DE MEJOR ESFUERZO (higiene contra errores o un LLM
-#   descuidado), NO un aislamiento de seguridad: el código ofuscado
-#   (concatenación de strings, decodificación, etc.) puede eludirla.
-# INPUTS: {"code": "str (código Python a inspeccionar)"}
-# OUTPUTS: {"violations": "list[SecurityViolation] (vacía = sin hallazgos)"}
-# DEPENDENCIES: [ast (stdlib)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Inspector estático (AST) que analiza código Python ANTES de su ejecución en el Sandbox y detecta llamadas a
+funciones/módulos potencialmente peligrosos (os.system, subprocess, sockets, eval/exec, ctypes, importación
+dinámica). No ejecuta el código, solo lo parsea. Resuelve alias de import (``import os as o``, ``from os
+import system``, ``x = os.system``, ``getattr(os, "system")``) contra una tabla alias->nombre real. ES UNA
+BARRERA DE MEJOR ESFUERZO (higiene contra errores o un LLM descuidado), NO un aislamiento de seguridad: el
+código ofuscado (concatenación de strings, decodificación, etc.) puede eludirla."""
 
 from __future__ import annotations
 

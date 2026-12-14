@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: core_workflow_events_tests
-# DESCRIPTION: Tests del workflow en tiempo real (F1): ActivityStore (JSONL +
-#   rotacion), Router (tool_started/tool_called con call_id), JobOrchestrator
-#   (track/step/estado) y gateway_activity (running, jobs, backends). Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura del puente de eventos entre procesos"}
-# DEPENDENCIES: [pytest, core.activity_store, core.event_bus, gateway.router]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests del workflow en tiempo real (F1): ActivityStore (JSONL + rotacion), Router (tool_started/tool_called con
+call_id), JobOrchestrator (track/step/estado) y gateway_activity (running, jobs, backends). Sin LLM."""
 
 from __future__ import annotations
 

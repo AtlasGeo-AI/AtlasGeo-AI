@@ -1,22 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: tools_ingest
-# DESCRIPTION: Ingesta automatica de documentos (F2): convierte Word/PDF/Excel/
-#   PowerPoint/HTML a Markdown con MarkItDown, LOCALMENTE y sin LLM (cero
-#   tokens), y lo guarda donde corresponde segun su contenido y el modo:
-#   - normas/teoria -> Docs del cerebro de APRENDIZAJE (con --base, al BASE),
-#   - procedimiento ejecutable -> skill en ~/.atlasgeo/skills/<nombre>/SKILL.md.
-#   La clasificacion es heuristica (pasos numerados, encabezados de
-#   procedimiento, bloques de codigo). Todo texto pasa antes por la revision de
-#   prompt-injection (tools.vetting). En una tanda (carpeta), los [[enlaces]]
-#   entre documentos se vuelven conexiones del cerebro. Los formatos pesados
-#   (PDF, Office, EPUB) se convierten en un proceso aparte: MarkItDown es Python
-#   puro y en un hilo acapara el GIL, lo que congelaba la WebUI y el gateway.
-#   Reutilizado por WebUI, CLI y la tool MCP.
-# INPUTS: {"path": "str ruta_documento", "destino": "auto|docs|skill", "name": "str opcional", "allow_risky": "bool"}
-# OUTPUTS: {"dict": "destino, ruta de salida, nodo creado y enlaces"}
-# DEPENDENCIES: [markitdown, brain, tools.vetting]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Ingesta automatica de documentos (F2): convierte Word/PDF/Excel/ PowerPoint/HTML a Markdown con MarkItDown,
+LOCALMENTE y sin LLM (cero tokens), y lo guarda donde corresponde segun su contenido y el modo: -
+normas/teoria -> Docs del cerebro de APRENDIZAJE (con --base, al BASE), - procedimiento ejecutable -> skill en
+~/.atlasgeo/skills/<nombre>/SKILL.md. La clasificacion es heuristica (pasos numerados, encabezados de
+procedimiento, bloques de codigo). Todo texto pasa antes por la revision de prompt-injection (tools.vetting).
+En una tanda (carpeta), los [[enlaces]] entre documentos se vuelven conexiones del cerebro. Los formatos
+pesados (PDF, Office, EPUB) se convierten en un proceso aparte: MarkItDown es Python puro y en un hilo acapara
+el GIL, lo que congelaba la WebUI y el gateway. Reutilizado por WebUI, CLI y la tool MCP."""
 
 from __future__ import annotations
 

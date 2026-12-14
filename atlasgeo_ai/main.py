@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: atlasgeo_gateway_main
-# DESCRIPTION: Punto de entrada del gateway. Lanza y monitoriza los subprocesos
-#   MCP (qgis, spatialite, postgis, ...), conecta el cliente stdio unificado a
-#   cada uno (list_tools), construye el enrutador central y expone el servidor
-#   MCP del gateway (FastMCP) por stdio para que los LLM clients se conecten a
-#   UN solo MCP.
-# INPUTS: {"cli": "sin argumentos (usa .env / registro por defecto)"}
-# OUTPUTS: {"stdio": "Servidor MCP del gateway"}
-# DEPENDENCIES: [mcp, anyio]
-# ==============================================================================
+"""Punto de entrada del gateway. Lanza y monitoriza los subprocesos MCP (qgis, spatialite, postgis, ...), conecta
+el cliente stdio unificado a cada uno (list_tools), construye el enrutador central y expone el servidor MCP
+del gateway (FastMCP) por stdio para que los LLM clients se conecten a UN solo MCP."""
 
 from __future__ import annotations
 

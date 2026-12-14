@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_persistence_safety_tests
-# DESCRIPTION: Tanda A (perdida de datos): config_store atomico/lock/JSON corrupto,
-#   clients (.bak, JSON invalido, TOML, CRLF), JobRunner (poda), raiz de workspace
-#   protegida y exit code del CLI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "config_store, clients, console, views.cli.main"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tanda A (perdida de datos): config_store atomico/lock/JSON corrupto, clients (.bak, JSON invalido, TOML,
+CRLF), JobRunner (poda), raiz de workspace protegida y exit code del CLI."""
 
 from __future__ import annotations
 

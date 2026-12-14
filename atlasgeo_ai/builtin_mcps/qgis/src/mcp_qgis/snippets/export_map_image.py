@@ -1,11 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_export_map_image
-# DESCRIPTION: Guarda en PNG lo que se ve ahora en el lienzo de QGIS.
-# INPUTS: {"path": "str ruta .png de salida"}
-# OUTPUTS: {"_result": "dict status/path/exists"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: crs del proyecto
-# ==============================================================================
+"""Guarda en PNG lo que se ve ahora en el lienzo de QGIS. Parametros (P): {"path": "str ruta .png de salida"}.
+Resultado: {"_result": "dict status/path/exists"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 import os
 

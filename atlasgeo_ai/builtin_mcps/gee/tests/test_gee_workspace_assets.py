@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gee_workspace_assets_tests
-# DESCRIPTION: Salida del GeoTIFF en el workspace, seleccion de una sola escena, serie de tiempo con una fila
-#   por fecha y listado de assets del usuario (con un `ee` simulado, sin red).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "el resultado cae en <workspace>/outputs/gee y no hay fechas duplicadas"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Salida del GeoTIFF en el workspace, seleccion de una sola escena, serie de tiempo con una fila por fecha y
+listado de assets del usuario (con un `ee` simulado, sin red)."""
 
 from __future__ import annotations
 

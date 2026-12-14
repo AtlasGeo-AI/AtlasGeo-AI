@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_tool_results
-# DESCRIPTION: Lectura de la respuesta de una tool MCP tal como la devuelve router.call_tool (CallToolResult o dict):
-#   su texto, su JSON y si fallo, tambien cuando el backend informa el error dentro del JSON sin marcar isError.
-# INPUTS: {"res": "CallToolResult | dict | None"}
-# OUTPUTS: {"text|payload|failure": "texto, objeto JSON o mensaje de error (None si fue bien)"}
-# DEPENDENCIES: [json]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Lectura de la respuesta de una tool MCP tal como la devuelve router.call_tool (CallToolResult o dict): su
+texto, su JSON y si fallo, tambien cuando el backend informa el error dentro del JSON sin marcar isError."""
 
 from __future__ import annotations
 

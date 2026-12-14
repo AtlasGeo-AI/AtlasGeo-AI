@@ -1,20 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: executor_sql_guard
-# DESCRIPTION: Guarda de SQL para el SQL que escribe el LLM contra SpatiaLite/
-#   GeoPackage (sqlite) y PostGIS (postgres). Tokeniza la sentencia ignorando
-#   literales ('..'), identificadores (".."), comentarios (-- y /* */) y
-#   cadenas con $tag$ de PostgreSQL, y valida SOBRE LOS TOKENS (no con regex
-#   sobre el texto crudo): una sola sentencia, solo SELECT/WITH (o PRAGMA de
-#   introspeccion en sqlite) para lectura, y una lista de operaciones/funciones
-#   de efecto o de acceso a archivos/red/sistema bloqueadas. Devuelve la
-#   sentencia NORMALIZADA (sin comentarios ni ';' final) que es la UNICA que
-#   debe llegar al motor. Es defensa en profundidad: la barrera dura sigue
-#   siendo la conexion de solo lectura / transaccion readonly del llamador.
-# INPUTS: {"sql": "str", "dialect": "sqlite|postgres", "confirm_destructive": "bool"}
-# OUTPUTS: {"normalized_sql": "str", "raises": "SQLGuardError (SQLConfirmationRequired)"}
-# DEPENDENCIES: [re, unicodedata (stdlib)]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Guarda de SQL para el SQL que escribe el LLM contra SpatiaLite/ GeoPackage (sqlite) y PostGIS (postgres).
+Tokeniza la sentencia ignorando literales ('..'), identificadores (".."), comentarios (-- y /* */) y cadenas
+con $tag$ de PostgreSQL, y valida SOBRE LOS TOKENS (no con regex sobre el texto crudo): una sola sentencia,
+solo SELECT/WITH (o PRAGMA de introspeccion en sqlite) para lectura, y una lista de operaciones/funciones de
+efecto o de acceso a archivos/red/sistema bloqueadas. Devuelve la sentencia NORMALIZADA (sin comentarios ni
+';' final) que es la UNICA que debe llegar al motor. Es defensa en profundidad: la barrera dura sigue siendo
+la conexion de solo lectura / transaccion readonly del llamador."""
 
 from __future__ import annotations
 

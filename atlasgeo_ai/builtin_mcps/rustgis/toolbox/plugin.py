@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_plugin
-# DESCRIPTION: El plugin "AtlasGeo-AI" de RustGIS: genera su main.py (lanzador con el Python de AtlasGeo) y su
-#   plugin.json a partir de las tools de ~/.atlasgeo/tools/rustgis/, lo instala una vez en RustGIS
-#   (`rustgis-cli plugins install <carpeta>`, que lo deja cargado desde esa carpeta) e informa su estado.
-#   rustgis-cli relee el plugin.json en cada ejecucion; la app lo carga al arrancar (una tool NUEVA aparece en su
-#   caja tras reiniciar RustGIS).
-# INPUTS: {"folder": "Path carpeta del plugin (por defecto tools_dir('rustgis'))"}
-# OUTPUTS: {"manifest": "dict plugin.json", "install": "dict resultado de rustgis-cli"}
-# DEPENDENCIES: [rustgis-cli]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El plugin "AtlasGeo-AI" de RustGIS: genera su main.py (lanzador con el Python de AtlasGeo) y su plugin.json a
+partir de las tools de ~/.atlasgeo/tools/rustgis/, lo instala una vez en RustGIS (`rustgis-cli plugins install
+<carpeta>`, que lo deja cargado desde esa carpeta) e informa su estado. rustgis-cli relee el plugin.json en
+cada ejecucion; la app lo carga al arrancar (una tool NUEVA aparece en su caja tras reiniciar RustGIS)."""
 
 from __future__ import annotations
 

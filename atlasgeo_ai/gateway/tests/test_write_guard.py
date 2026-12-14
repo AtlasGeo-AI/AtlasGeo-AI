@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: write_guard_tests
-# DESCRIPTION: Borrar o sobrescribir por QGIS (native:postgisexecutesql, run_processing con salida existente,
-#   export_layers_to_gpkg overwrite) exige confirmacion del usuario; leer, insertar y crear pasan.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "rechazo con instrucciones; la clave de confirmacion no llega al backend"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Borrar o sobrescribir por QGIS (native:postgisexecutesql, run_processing con salida existente,
+export_layers_to_gpkg overwrite) exige confirmacion del usuario; leer, insertar y crear pasan."""
 
 from __future__ import annotations
 

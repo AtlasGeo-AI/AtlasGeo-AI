@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: recipes
-# DESCRIPTION: Recetas propias de AtlasGeo (`*.atlas.json`): una automatización que encadena tools del gateway
-#   de uno o varios programas (Metashape, QGIS, ArcGIS Pro, bases espaciales...) y se repite siempre igual, sin
-#   que el LLM vuelva a razonar cada paso. Lectura, validacion estatica (llaves, tools prohibidas, referencias
-#   entre pasos, entradas y control de flujo), resolución de referencias y guardado de recetas nuevas o editadas.
-#   Todas las llaves del archivo van en ingles.
-# INPUTS: {"path": "str ruta de la receta", "recipe": "dict receta", "params": "dict valores de las entradas"}
-# OUTPUTS: {"dict": "pasos, entradas, problemas; argumentos resueltos"}
-# DEPENDENCIES: [json, re]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Recetas propias de AtlasGeo (`*.atlas.json`): una automatización que encadena tools del gateway de uno o
+varios programas (Metashape, QGIS, ArcGIS Pro, bases espaciales...) y se repite siempre igual, sin que el LLM
+vuelva a razonar cada paso. Lectura, validacion estatica (llaves, tools prohibidas, referencias entre pasos,
+entradas y control de flujo), resolución de referencias y guardado de recetas nuevas o editadas. Todas las
+llaves del archivo van en ingles."""
 
 from __future__ import annotations
 

@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_gdb
-# DESCRIPTION: File Geodatabase de ESRI (una CARPETA .gdb) como base espacial de SOLO LECTURA, leida DIRECTAMENTE con
-#   GDAL (controlador OpenFileGDB, via pyogrio): sin copias en el perfil. Las consultas usan el dialecto SQLite de
-#   GDAL, que trae las funciones de SpatiaLite (ST_Area, ST_IsValid, ST_Intersects...). Una .gdb no se puede adjuntar
-#   (ATTACH) a otra base ni escribir: para eso se migra la capa a un GeoPackage (db_migrate).
-# INPUTS: {"path": "str ruta a la carpeta .gdb"}
-# OUTPUTS: {"rows": "filas de la consulta", "layers": "capas, columnas y extension"}
-# DEPENDENCIES: [pyogrio]
-# EPSG_TARGET: el de cada capa
-# ==============================================================================
+"""File Geodatabase de ESRI (una CARPETA .gdb) como base espacial de SOLO LECTURA, leida DIRECTAMENTE con GDAL
+(controlador OpenFileGDB, via pyogrio): sin copias en el perfil. Las consultas usan el dialecto SQLite de
+GDAL, que trae las funciones de SpatiaLite (ST_Area, ST_IsValid, ST_Intersects...). Una .gdb no se puede
+adjuntar (ATTACH) a otra base ni escribir: para eso se migra la capa a un GeoPackage (db_migrate)."""
+
 from __future__ import annotations
 
 import datetime as _dt

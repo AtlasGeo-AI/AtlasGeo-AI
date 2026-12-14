@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_core_tests
-# DESCRIPTION: Tests del cerebro propio (grafo JSONL): nodos/aristas, lectura
-#   incremental entre "procesos", cambios desde un seq (tiempo real), busqueda,
-#   capas BASE/APRENDIZAJE segun el modo y los helpers de aprendizaje
-#   (script, ejecucion, documento, leccion). Todo en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de atlasgeo_ai.brain"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del cerebro propio (grafo JSONL): nodos/aristas, lectura incremental entre "procesos", cambios desde un
+seq (tiempo real), busqueda, capas BASE/APRENDIZAJE segun el modo y los helpers de aprendizaje (script,
+ejecucion, documento, leccion). Todo en tmp_path."""
 
 from __future__ import annotations
 

@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_kernel
-# DESCRIPTION: Kernel Python de la maquina de Colab (servidor Jupyter detras del proxy de Google). Conecta por
-#   websocket con el cliente del paquete oficial (verificado en vivo), ejecuta codigo entregando cada salida en el
-#   momento y, por la API REST de Jupyter, interrumpe o reinicia el kernel. Varios procesos (WebUI, MCP, CLI) pueden
-#   conectarse al MISMO kernel con su kernel_id.
-# INPUTS: {"url": "servidor Jupyter de la maquina", "token": "token del proxy (1 h)", "kernel_id": "opcional"}
-# OUTPUTS: {"list": "salidas en formato nbformat (stream, display_data, execute_result, error)"}
-# DEPENDENCIES: [google-colab-cli (jupyter-kernel-client), requests]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Conexion con el kernel de la maquina de Colab."""
+"""Conexion con el kernel de la maquina de Colab.
+
+Kernel Python de la maquina de Colab (servidor Jupyter detras del proxy de Google). Conecta por websocket con
+el cliente del paquete oficial (verificado en vivo), ejecuta codigo entregando cada salida en el momento y,
+por la API REST de Jupyter, interrumpe o reinicia el kernel. Varios procesos (WebUI, MCP, CLI) pueden
+conectarse al MISMO kernel con su kernel_id.
+"""
 
 from __future__ import annotations
 

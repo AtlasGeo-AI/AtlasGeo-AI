@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: cli_projects
-# DESCRIPTION: Proyectos de AtlasGeo AI = workspaces registrados. Cuando el usuario
-#   registra un workspace, AtlasGeo guarda DENTRO de la carpeta del proyecto:
-#     - .atlasgeo/catalog.json : catálogo (rastreo portable, viaja con el proyecto).
-#     - .atlasgeo/ATLASGEO.md     : mapa legible de los archivos (por categoría).
-#   El registro maestro es ÚNICO: ~/.atlasgeo/workspace/workspaces.json
-#   (config_store). NO se genera projects.json (duplicado) ni atlasgeo.json:
-#   no se duplica estado. Disponible en la vista CLI (atlasgeo project
-#   list/resume) y en la WebUI (pestaña Proyectos). Sin LLM.
-# INPUTS: {"name": "str nombre del proyecto", "path": "str ruta absoluta"}
-# OUTPUTS: {"dict": "ficha del proyecto registrado/consultado"}
-# DEPENDENCIES: [pathlib, json, tools.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Proyectos de AtlasGeo AI = workspaces registrados. Cuando el usuario registra un workspace, AtlasGeo guarda
+DENTRO de la carpeta del proyecto: - .atlasgeo/catalog.json : catálogo (rastreo portable, viaja con el
+proyecto). - .atlasgeo/ATLASGEO.md : mapa legible de los archivos (por categoría). El registro maestro es
+ÚNICO: ~/.atlasgeo/workspace/workspaces.json (config_store). NO se genera projects.json (duplicado) ni
+atlasgeo.json: no se duplica estado. Disponible en la vista CLI (atlasgeo project list/resume) y en la WebUI
+(pestaña Proyectos). Sin LLM."""
 
 from __future__ import annotations
 

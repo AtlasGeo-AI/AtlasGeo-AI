@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_raster_gaps
-# DESCRIPTION: Rellena con una superficie SUAVE los huecos del MDT donde no hay puntos de suelo (vegetación densa,
-#   edificios, agua, sombras del escaneo). El TIN une los puntos de suelo más cercanos con triángulos PLANOS: en un hueco
-#   grande quedan facetas que estropean el relieve y las curvas de nivel. Aquí esas celdas se recalculan con la ecuación
-#   biarmónica (placa delgada), que continúa la pendiente del terreno medido alrededor. Las celdas con suelo cerca no cambian.
-# INPUTS: {"dem": "ndarray 2D (MDT)", "count": "ndarray 2D (puntos de suelo por celda)", "res": "float m"}
-# OUTPUTS: {"dem": "ndarray 2D", "stats": "dict"}
-# DEPENDENCIES: [numpy, scipy]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Rellena con una superficie SUAVE los huecos del MDT donde no hay puntos de suelo (vegetación densa, edificios,
+agua, sombras del escaneo). El TIN une los puntos de suelo más cercanos con triángulos PLANOS: en un hueco
+grande quedan facetas que estropean el relieve y las curvas de nivel. Aquí esas celdas se recalculan con la
+ecuación biarmónica (placa delgada), que continúa la pendiente del terreno medido alrededor. Las celdas con
+suelo cerca no cambian."""
 
 from __future__ import annotations
 

@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_handlers
-# DESCRIPTION: Handlers de comandos de la vista CLI de AtlasGeo AI (_cmd_*). Cada
-#   handler orquesta la logica de dominio de atlasgeo_ai/tools/ y presenta el
-#   resultado formateado con ux. Sin LLM.
-# INPUTS: {"argparse.Namespace": "argumentos del subcomando"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [json, tools.*, views.cli.common, views.cli.ux]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Handlers de comandos de la vista CLI de AtlasGeo AI (_cmd_*). Cada handler orquesta la logica de dominio de
+atlasgeo_ai/tools/ y presenta el resultado formateado con ux. Sin LLM."""
 
 from __future__ import annotations
 

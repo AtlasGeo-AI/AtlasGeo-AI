@@ -1,12 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_set_vector_symbology
-# DESCRIPTION: Simbologia de una capa vectorial: simbolo unico, categorias por campo, rangos graduados de un campo
-#   numerico o un estilo .qml existente.
-# INPUTS: {"layer_id": "str", "mode": "str single|categorized|graduated", "field": "str", "color": "str", "outline_color": "str", "width": "float mm", "opacity": "float 0-1", "color_ramp": "str", "classes": "int", "method": "str", "value_colors": "dict valor->color", "qml_path": "str"}
-# OUTPUTS: {"_result": "dict status/layer/mode/classes o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Simbologia de una capa vectorial: simbolo unico, categorias por campo, rangos graduados de un campo numerico o
+un estilo .qml existente. Parametros (P): {"layer_id": "str", "mode": "str single|categorized|graduated",
+"field": "str", "color": "str", "outline_color": "str", "width": "float mm", "opacity": "float 0-1",
+"color_ramp": "str", "classes": "int", "method": "str", "value_colors": "dict valor->color", "qml_path":
+"str"}. Resultado: {"_result": "dict status/layer/mode/classes o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 import os
 

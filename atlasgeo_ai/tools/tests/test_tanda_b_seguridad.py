@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tanda_b_seguridad_tests
-# DESCRIPTION: Tanda B (seguridad): quitar skills sin salir del perfil,
-#   zip-slip en import_brain y carga restringida de modelos ML.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "resources, knowledge, ml, config_store, installer"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tanda B (seguridad): quitar skills sin salir del perfil, zip-slip en import_brain y carga restringida de
+modelos ML."""
 
 from __future__ import annotations
 

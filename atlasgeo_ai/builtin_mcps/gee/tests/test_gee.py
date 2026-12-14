@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gee_mcp_tests
-# DESCRIPTION: Tests offline del MCP de Google Earth Engine y de su autenticacion: validaciones,
-#   estimacion de descarga, mensajes accionables y el flujo de composite con `ee` simulado.
-#   El comportamiento contra los servidores reales de Google requiere sesion del usuario y se
-#   prueba en vivo aparte.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "estado, login, proyecto, verificacion, composite, serie, descarga"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline del MCP de Google Earth Engine y de su autenticacion: validaciones, estimacion de descarga,
+mensajes accionables y el flujo de composite con `ee` simulado. El comportamiento contra los servidores reales
+de Google requiere sesion del usuario y se prueba en vivo aparte."""
 
 from __future__ import annotations
 

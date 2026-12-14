@@ -1,17 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: recipe_data
-# DESCRIPTION: Datos de entrada y CRS de los pasos de una receta de AtlasGeo:
-#   - materialize: una entrada de tipo capa que es un SUBCONJUNTO de una base espacial (SpatiaLite/GeoPackage
-#     registrada o conexion PostGIS, con filtro WHERE) se extrae a un GeoPackage del workspace (reproyectado al
-#     UTM del workspace si lo tiene). La base global no se toca (solo lectura).
-#   - harmonize: CRS del paso (del archivo de entrada, del resultado anterior, del workspace o manual). Si la tool
-#     tiene su propio parametro de CRS se le pasa; si no, las entradas en otro CRS se reproyectan antes de llamarla
-#     (Regla 2.1) a `<workspace>/outputs/_crs/`.
-# INPUTS: {"spec": "dict capa en una base", "args": "dict argumentos resueltos del paso", "crs": "dict {mode, epsg}"}
-# OUTPUTS: {"path": "str GeoPackage/GeoTIFF derivado", "info": "dict CRS destino y archivos reproyectados"}
-# DEPENDENCIES: [pyogrio, geopandas, rasterio, pyproj]
-# EPSG_TARGET: dinamico (CRS del paso o UTM del workspace)
-# ==============================================================================
+"""Datos de entrada y CRS de los pasos de una receta de AtlasGeo: - materialize: una entrada de tipo capa que es
+un SUBCONJUNTO de una base espacial (SpatiaLite/GeoPackage registrada o conexion PostGIS, con filtro WHERE) se
+extrae a un GeoPackage del workspace (reproyectado al UTM del workspace si lo tiene). La base global no se
+toca (solo lectura). - harmonize: CRS del paso (del archivo de entrada, del resultado anterior, del workspace
+o manual). Si la tool tiene su propio parametro de CRS se le pasa; si no, las entradas en otro CRS se
+reproyectan antes de llamarla (Regla 2.1) a `<workspace>/outputs/_crs/`."""
 
 from __future__ import annotations
 

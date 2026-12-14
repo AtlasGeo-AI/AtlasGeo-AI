@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_gee
-# DESCRIPTION: Endpoints de Google Earth Engine para la WebUI: estado y sesion con Google, proyecto,
-#   area de interes (dibujada o archivo, siempre dentro de un workspace) y asset activos —que el LLM lee con gee_status— y
-#   el codigo JS/Python guardado (subir, editar, borrar). El calculo lo pide el LLM; la WebUI no lo
-#   ejecuta ni guarda resultados.
-# INPUTS: {"project": "str", "geometry|path": "GeoJSON|ruta", "asset": "str", "code": "str"}
-# OUTPUTS: {"status": "dict"}
-# DEPENDENCIES: [fastapi, tools.gee_auth, tools.gee_recipes, builtin_mcps.gee.server]
-# EPSG_TARGET: EPSG:4326 (bbox/region)
-# ==============================================================================
+"""Endpoints de Google Earth Engine para la WebUI: estado y sesion con Google, proyecto, area de interes
+(dibujada o archivo, siempre dentro de un workspace) y asset activos —que el LLM lee con gee_status— y el
+codigo JS/Python guardado (subir, editar, borrar). El calculo lo pide el LLM; la WebUI no lo ejecuta ni guarda
+resultados."""
 
 from __future__ import annotations
 

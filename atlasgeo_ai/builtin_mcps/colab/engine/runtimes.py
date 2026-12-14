@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_runtimes
-# DESCRIPTION: Cliente de la API REST publica de Colab (colaboratory.googleapis.com/v1beta): maquinas que la cuenta
-#   puede usar (runtimespecs), suscripcion, crear / consultar / borrar una maquina (runtime). Crear devuelve una
-#   operacion; se espera a que termine y se lee su connectionInfo (url del servidor Jupyter + token de 1 h).
-#   Es el UNICO modulo que habla con esa API (v1beta): si Google la cambia, el arreglo queda aqui.
-# INPUTS: {"session": "AuthorizedSession con x-goog-user-project", "accelerator": "CPU | T4 | V5E1 | ..."}
-# OUTPUTS: {"dict": "runtime {name, runtimeSpec, connectionInfo{url, token, expireTime}}"}
-# DEPENDENCIES: [google-auth, requests]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Maquinas (runtimes) de Colab por la API publica oficial."""
+"""Maquinas (runtimes) de Colab por la API publica oficial.
+
+Cliente de la API REST publica de Colab (colaboratory.googleapis.com/v1beta): maquinas que la cuenta puede
+usar (runtimespecs), suscripcion, crear / consultar / borrar una maquina (runtime). Crear devuelve una
+operacion; se espera a que termine y se lee su connectionInfo (url del servidor Jupyter + token de 1 h). Es el
+UNICO modulo que habla con esa API (v1beta): si Google la cambia, el arreglo queda aqui.
+"""
 
 from __future__ import annotations
 

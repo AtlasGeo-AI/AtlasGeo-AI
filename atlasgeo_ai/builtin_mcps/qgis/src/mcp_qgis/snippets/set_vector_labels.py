@@ -1,11 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_set_vector_labels
-# DESCRIPTION: Pone o quita etiquetas a una capa vectorial (campo o expresion, con halo opcional).
-# INPUTS: {"layer_id": "str", "field": "str campo o expresion", "expression": "bool", "size": "float", "color": "str #rrggbb", "halo": "bool", "enabled": "bool"}
-# OUTPUTS: {"_result": "dict status/layer/labels/field o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Pone o quita etiquetas a una capa vectorial (campo o expresion, con halo opcional). Parametros (P):
+{"layer_id": "str", "field": "str campo o expresion", "expression": "bool", "size": "float", "color": "str
+#rrggbb", "halo": "bool", "enabled": "bool"}. Resultado: {"_result": "dict status/layer/labels/field o
+error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 from qgis.core import (
     QgsPalLayerSettings,

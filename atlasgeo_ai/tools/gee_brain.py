@@ -1,17 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_brain
-# DESCRIPTION: Referencias de Earth Engine en el cerebro de APRENDIZAJE: un nodo `script` por tool del repositorio de
-#   tools de AtlasGeo-AI y por analisis de los demas repositorios del usuario y de los que sigue, con su ruta
-#   (<repo>/<carpeta>/<nombre> o users/<u>/<repo>:<ruta>), si es tool o analisis, una descripcion, palabras clave
-#   (las del usuario y las deducidas del codigo), sus PARAMS, sus salidas (claves de EXPORT) y las tools que importa
-#   (enlace `uses`); nunca el codigo, que vive en el Code Editor. Asi find_tool_for_task responde que existe un script
-#   que sirve sin listar cada repositorio (brain.references.lookup). Se actualiza al guardar, mover, borrar, listar y con el rastreo automatico
-#   (gee_tracker); lo que ya no esta en el Code Editor queda marcado `missing`.
-# INPUTS: {"ref": "str <repo>/<carpeta>/<nombre>", "code": "str script JS"}
-# OUTPUTS: {"nodo": "script:<ref> en el cerebro de aprendizaje"}
-# DEPENDENCIES: [brain.references, tools.gee_recipes, tools.gee_lib, tools.gee_keywords]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Referencias de Earth Engine en el cerebro de APRENDIZAJE: un nodo `script` por tool del repositorio de tools
+de AtlasGeo-AI y por analisis de los demas repositorios del usuario y de los que sigue, con su ruta
+(<repo>/<carpeta>/<nombre> o users/<u>/<repo>:<ruta>), si es tool o analisis, una descripcion, palabras clave
+(las del usuario y las deducidas del codigo), sus PARAMS, sus salidas (claves de EXPORT) y las tools que
+importa (enlace `uses`); nunca el codigo, que vive en el Code Editor. Asi find_tool_for_task responde que
+existe un script que sirve sin listar cada repositorio (brain.references.lookup). Se actualiza al guardar,
+mover, borrar, listar y con el rastreo automatico (gee_tracker); lo que ya no esta en el Code Editor queda
+marcado `missing`."""
 
 from __future__ import annotations
 

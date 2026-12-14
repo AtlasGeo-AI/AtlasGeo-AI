@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_live
-# DESCRIPTION: Sesion compartida de edicion MCP/WebUI para mostrar recetas de AtlasGeo mientras el LLM las arma.
-# INPUTS: {"name": "str alias de receta", "recipe": "dict snapshot de receta"}
-# OUTPUTS: {"session": "snapshot versionado visible para la WebUI"}
-# DEPENDENCIES: [tools.workflows, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Sesion compartida de edicion MCP/WebUI para mostrar recetas de AtlasGeo mientras el LLM las arma."""
 
 from __future__ import annotations
 

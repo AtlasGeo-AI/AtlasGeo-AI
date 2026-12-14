@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_server_registry_tests
-# DESCRIPTION: El servidor ensamblado registra sus herramientas con descripcion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El servidor ensamblado registra sus herramientas con descripcion."""
 
 from __future__ import annotations
 

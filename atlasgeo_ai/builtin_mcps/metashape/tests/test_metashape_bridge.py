@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_bridge_tests
-# DESCRIPTION: Puente en vivo con Metashape (AtlasGeo Bridge) sin Metashape real: instalacion en la carpeta de
-#   scripts, bucle del buzon con un Qt simulado, cancelacion de pedidos, eleccion de destino y catalogo de la API.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "session/bridge.py, session/manager.py, atlasgeo_metashape/bridge_main.py, core/catalog.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Puente en vivo con Metashape (AtlasGeo Bridge) sin Metashape real: instalacion en la carpeta de scripts, bucle
+del buzon con un Qt simulado, cancelacion de pedidos, eleccion de destino y catalogo de la API."""
 
 from __future__ import annotations
 

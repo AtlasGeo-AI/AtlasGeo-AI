@@ -1,20 +1,12 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workflow_catalog
-# DESCRIPTION: Lo que el editor visual de workflows (WebUI, otro proceso) le pide al daemon del gateway:
-#   - catalog: todas las herramientas conectadas (salvo las prohibidas en una receta) con su esquema completo y los
-#     campos que devuelven cuando se conocen (tools/tool_outputs.py);
-#   - algorithms: busca los algoritmos de UNA herramienta (QGIS, ENVI, GeoLibre de RustGIS o arcpy) en su programa
-#     (solo lectura) para la lista desplegable del editor;
-#   - describe: los parametros de un algoritmo de QGIS, una tarea de ENVI o una herramienta de GeoLibre (RustGIS),
-#     consultados al programa conectado (solo lectura) y normalizados a un mismo formato para el formulario
-#     (marcando las entradas de datos y los parametros de CRS);
-#   - run_recipe: lanza una receta de AtlasGeo en un workspace (con esa sesion). La lanza el usuario, asi que no
-#     aplica la compuerta de confirmacion tras un fallo, que es para el LLM.
-# INPUTS: {"router": "Router del gateway"}
-# OUTPUTS: {"dict": "catalogo / parametros normalizados / job lanzado"}
-# DEPENDENCIES: [tools.tool_outputs, tools.recipes, gateway.local_tools, gateway.session]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Lo que el editor visual de workflows (WebUI, otro proceso) le pide al daemon del gateway: - catalog: todas las
+herramientas conectadas (salvo las prohibidas en una receta) con su esquema completo y los campos que
+devuelven cuando se conocen (tools/tool_outputs.py); - algorithms: busca los algoritmos de UNA herramienta
+(QGIS, ENVI, GeoLibre de RustGIS o arcpy) en su programa (solo lectura) para la lista desplegable del editor;
+- describe: los parametros de un algoritmo de QGIS, una tarea de ENVI o una herramienta de GeoLibre (RustGIS),
+consultados al programa conectado (solo lectura) y normalizados a un mismo formato para el formulario
+(marcando las entradas de datos y los parametros de CRS); - run_recipe: lanza una receta de AtlasGeo en un
+workspace (con esa sesion). La lanza el usuario, asi que no aplica la compuerta de confirmacion tras un fallo,
+que es para el LLM."""
 
 from __future__ import annotations
 

@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_tools_project_tests
-# DESCRIPTION: Herramientas de proyecto: guardar/exportar respetan la guarda de rutas y listado de tareas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Herramientas de proyecto: guardar/exportar respetan la guarda de rutas y listado de tareas."""
 
 from __future__ import annotations
 

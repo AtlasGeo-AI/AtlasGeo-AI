@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: gee_previews
-# DESCRIPTION: Vistas previas de Earth Engine (gee_preview) de un workspace, para que el visor de la WebUI las
-#   muestre solas como capas. Solo se guarda la direccion de las teselas (viven en Google y caducan en horas) y su
-#   leyenda: nada se descarga. Archivo `<workspace>/.atlasgeo/gee_previews.json`, con las ultimas MAX_PREVIEWS.
-#   Junto a cada una, en `gee_previews/<id>.json`, el grafo de su imagen (la receta de Earth Engine, no pixeles): con
-#   el el inspector del visor pide a Google el valor de un pixel.
-# INPUTS: {"workspace": "str", "preview": "dict {name, tile_url, vis, bounds, stats, region}"}
-# OUTPUTS: {"previews": "list[dict] vigentes (mas nuevas primero)"}
-# DEPENDENCIES: [tools.gee_recipes]
-# EPSG_TARGET: 4326 (bounds)
-# ==============================================================================
+"""Vistas previas de Earth Engine (gee_preview) de un workspace, para que el visor de la WebUI las muestre solas
+como capas. Solo se guarda la direccion de las teselas (viven en Google y caducan en horas) y su leyenda: nada
+se descarga. Archivo `<workspace>/.atlasgeo/gee_previews.json`, con las ultimas MAX_PREVIEWS. Junto a cada
+una, en `gee_previews/<id>.json`, el grafo de su imagen (la receta de Earth Engine, no pixeles): con el el
+inspector del visor pide a Google el valor de un pixel."""
 
 from __future__ import annotations
 

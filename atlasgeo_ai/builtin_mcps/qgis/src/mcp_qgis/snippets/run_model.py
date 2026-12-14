@@ -1,12 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_run_model
-# DESCRIPTION: Ejecuta un modelo del Disenador de modelos de QGIS (.model3) TAL CUAL con sus entradas (la
-#   herramienta qgis_run_model, adaptador de workflows). Rechaza parametros que el modelo no tiene.
-# INPUTS: {"model_path": "str ruta .model3", "parameters": "dict {nombre_entrada: valor}"}
-# OUTPUTS: {"_result": "dict status/modelo/outputs o error con las entradas validas"}
-# DEPENDENCIES: [pyqgis, processing]
-# EPSG_TARGET: el de las capas del modelo
-# ==============================================================================
+"""Ejecuta un modelo del Disenador de modelos de QGIS (.model3) TAL CUAL con sus entradas (la herramienta
+qgis_run_model, adaptador de workflows). Rechaza parametros que el modelo no tiene. Parametros (P):
+{"model_path": "str ruta .model3", "parameters": "dict {nombre_entrada: valor}"}. Resultado: {"_result": "dict
+status/modelo/outputs o error con las entradas validas"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` con los parametros y lo ejecuta en QGIS.
 P: dict  # inyectado por el servidor
 

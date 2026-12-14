@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_workspaces
-# DESCRIPTION: Vista Workspaces de la WebUI: cargar/escanean carpetas de
-#   proyecto y listarlas con su catálogo. Al registrarla, AtlasGeo crea .atlasgeo/
-#   dentro del proyecto y lo indexa en el registro de workspaces. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.helpers, registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Vista Workspaces de la WebUI: cargar/escanean carpetas de proyecto y listarlas con su catálogo. Al
+registrarla, AtlasGeo crea .atlasgeo/ dentro del proyecto y lo indexa en el registro de workspaces. Sin LLM."""
 
 from __future__ import annotations
 

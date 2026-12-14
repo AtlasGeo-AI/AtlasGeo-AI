@@ -1,18 +1,13 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_mcp_server
-# DESCRIPTION: Servidor MCP de nubes de puntos LiDAR (LAS/LAZ): expone las tools (inspección, clasificación, filtrado,
-#   recorte, vista previa y rasters MDT/DSM/CHM). La lógica vive en los subpaquetes core/, points/, classify/ y raster/.
-# INPUTS: {"path/input_path": "str ruta a archivo .las/.laz", "output_path": "str ruta de salida"}
-# OUTPUTS: {"dict": "estadísticas/resultado por tool (ver docstrings)"}
-# DEPENDENCIES: [mcp, extra `lidar` (laspy, xgboost), pdal (opcional)]
-# EPSG_TARGET: dynamic (se lee del header LAS)
-# ==============================================================================
 """Servidor MCP de LiDAR (nubes de puntos LAS/LAZ).
 
 Sin PDAL todas las tools funcionan con heurísticas propias (laspy + numpy/scipy); con PDAL, `classify_ground` usa
 filtros reales (SMRF/PMF/CSF) y `generate_dem` una malla TIN. Esos filtros no son streamables: PDAL también carga la
 nube en RAM, así que las nubes grandes se procesan por zonas (clasificación) o por teselas (rasters). Si falta una
 dependencia, el servidor arranca igual y cada tool devuelve un error accionable.
+
+Servidor MCP de nubes de puntos LiDAR (LAS/LAZ): expone las tools (inspección, clasificación, filtrado,
+recorte, vista previa y rasters MDT/DSM/CHM). La lógica vive en los subpaquetes core/, points/, classify/ y
+raster/.
 """
 
 from __future__ import annotations

@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: biblioteca_tests
-# DESCRIPTION: Biblioteca global y registro de Workflows: alias + sistema de coordenadas obligatorio, escaneo con
-#   CRS/bbox/resolucion, exclusion (BDs, vectores, proyectos y workflows NO van en la Biblioteca), archivos en
-#   otro CRS, fotos con GPS y grupos de fotos, alcance (no se mezcla con workspaces), busqueda por tipo/texto/AOI,
-#   resolucion workspace-primero, workflows independientes (pasos, version al editar), tools, CLI y WebUI.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de tools/biblioteca.py, tools/workflows.py y sus integraciones"}
-# DEPENDENCIES: [pytest, rasterio, pillow]
-# EPSG_TARGET: 32718 (datos de prueba) / 4326 (busqueda)
-# ==============================================================================
+"""Biblioteca global y registro de Workflows: alias + sistema de coordenadas obligatorio, escaneo con
+CRS/bbox/resolucion, exclusion (BDs, vectores, proyectos y workflows NO van en la Biblioteca), archivos en
+otro CRS, fotos con GPS y grupos de fotos, alcance (no se mezcla con workspaces), busqueda por tipo/texto/AOI,
+resolucion workspace-primero, workflows independientes (pasos, version al editar), tools, CLI y WebUI."""
 
 from __future__ import annotations
 

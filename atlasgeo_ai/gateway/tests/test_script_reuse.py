@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_script_reuse_tests
-# DESCRIPTION: Tests del ciclo de aprendizaje (F5): reutilizar un script guardado
-#   por su id sin reenviar el codigo (run_generated_script) en el sandbox real,
-#   registro unificado runtime + cerebros, versionado al reemplazar, deteccion de
-#   duplicados y metrica de uso. Perfil y rutas aislados en tmp_path.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de tools.script_registry y run_generated_script"}
-# DEPENDENCIES: [pytest, gateway.local_tools, tools.script_registry, executor.sandbox]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del ciclo de aprendizaje (F5): reutilizar un script guardado por su id sin reenviar el codigo
+(run_generated_script) en el sandbox real, registro unificado runtime + cerebros, versionado al reemplazar,
+deteccion de duplicados y metrica de uso. Perfil y rutas aislados en tmp_path."""
 
 from __future__ import annotations
 

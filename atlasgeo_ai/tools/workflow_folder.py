@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_folder
-# DESCRIPTION: Carpeta de workflows que elige el usuario: una subcarpeta por programa (atlas, qgis, arcgis,
-#   metashape, envi). Lo que se deja ahi se registra solo; el LLM guarda ahi sus recetas (subcarpeta atlas). Al
-#   elegirla se pueden mover los workflows que ya estaban registrados en la carpeta anterior o en el perfil. Abre
-#   una receta de AtlasGeo en el editor que eligio el usuario (VS Code, Antigravity, Cursor...), un workflow de un
-#   programa con su aplicacion asociada, o la carpeta en el explorador.
-# INPUTS: {"carpeta": "str ruta elegida por el usuario", "editor": "str comando o ejecutable"}
-# OUTPUTS: {"dict": "carpeta, movidos, registrados; resultado de abrir"}
-# DEPENDENCIES: [tools.workflows, shutil, subprocess]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Carpeta de workflows que elige el usuario: una subcarpeta por programa (atlas, qgis, arcgis, metashape, envi).
+Lo que se deja ahi se registra solo; el LLM guarda ahi sus recetas (subcarpeta atlas). Al elegirla se pueden
+mover los workflows que ya estaban registrados en la carpeta anterior o en el perfil. Abre una receta de
+AtlasGeo en el editor que eligio el usuario (VS Code, Antigravity, Cursor...), un workflow de un programa con
+su aplicacion asociada, o la carpeta en el explorador."""
 
 from __future__ import annotations
 

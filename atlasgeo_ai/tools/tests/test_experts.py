@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_experts_tests
-# DESCRIPTION: Tests de los agentes expertos: herramientas reales de cada MCP
-#   (AST), agentes generados validos, estado por licencia y uso por experto.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "perfiles, generacion, estado, metricas"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de los agentes expertos: herramientas reales de cada MCP (AST), agentes generados validos, estado por
+licencia y uso por experto."""
 
 from __future__ import annotations
 

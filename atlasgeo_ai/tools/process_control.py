@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_process_control
-# DESCRIPTION: Control de procesos atascados desde la WebUI: descartar una llamada
-#   "en ejecucion" que nunca cerro (evento tool_cancelled) y matar el programa
-#   asociado (ENVI/IDL, QGIS, Metashape, ArcGIS Pro). Solo nombres de proceso de una
-#   lista cerrada; nunca recibe comandos ni rutas del cliente. Por defecto solo mata
-#   PIDs lanzados por AtlasGeo (registro launched_pids.json); matar todas las instancias
-#   por nombre exige force_all=True.
-# INPUTS: {"software": "envi|qgis|metashape|arcgispro", "force_all": "bool"}
-# OUTPUTS: {"killed": "list[str]", "not_running": "list[str]", "denied": "list[str]"}
-# DEPENDENCIES: [stdlib, atlasgeo_ai.core.activity_store, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Control de procesos atascados desde la WebUI: descartar una llamada "en ejecucion" que nunca cerro (evento
+tool_cancelled) y matar el programa asociado (ENVI/IDL, QGIS, Metashape, ArcGIS Pro). Solo nombres de proceso
+de una lista cerrada; nunca recibe comandos ni rutas del cliente. Por defecto solo mata PIDs lanzados por
+AtlasGeo (registro launched_pids.json); matar todas las instancias por nombre exige force_all=True."""
 
 from __future__ import annotations
 

@@ -1,16 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: tools_mcp_connect
-# DESCRIPTION: "Conectar" el MCP oficial de Supabase a un cliente LLM desde AtlasGeo: el usuario pega el JSON
-#   de conexion que muestra la documentacion de Supabase para SU cliente, elige el cliente y AtlasGeo (1) lo
-#   valida con una lista blanca estricta (solo servidores de Supabase), (2) lo agrega al archivo de
-#   configuracion de ese cliente sin tocar el resto (hace .bak) y (3) guarda el registro en atlasgeo_config.json
-#   junto a las demas conexiones (`mcp_connections`). Los secretos (token en headers/env/URL) no vuelven a
-#   salir: las vistas publicas los enmascaran.
-# INPUTS: {"client": "str", "text": "JSON pegado", "name": "str|None"}
-# OUTPUTS: {"report": "dict"}
-# DEPENDENCIES: [tools.clients, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+""""Conectar" el MCP oficial de Supabase a un cliente LLM desde AtlasGeo: el usuario pega el JSON de conexion que
+muestra la documentacion de Supabase para SU cliente, elige el cliente y AtlasGeo (1) lo valida con una lista
+blanca estricta (solo servidores de Supabase), (2) lo agrega al archivo de configuracion de ese cliente sin
+tocar el resto (hace .bak) y (3) guarda el registro en atlasgeo_config.json junto a las demas conexiones
+(`mcp_connections`). Los secretos (token en headers/env/URL) no vuelven a salir: las vistas publicas los
+enmascaran."""
 
 from __future__ import annotations
 

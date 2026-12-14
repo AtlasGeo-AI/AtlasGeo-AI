@@ -1,16 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: automatizacion
-# DESCRIPTION: Configuracion POR WORKSPACE, guardada en `<workspace>/.atlasgeo/settings.json` (viaja con el
-#   proyecto). Automatizacion: `errores` = "resolver" (el LLM corrige y retoma solo, max. 3 intentos) o
-#   "confirmar" (propone el arreglo y espera al usuario); `vigilante` = true/false (un script vigila los
-#   procesos largos y despierta al LLM solo ante un error o al terminar). Por defecto: confirmar y sin vigilante.
-#   Fotogrametria: `geoide` (""|EGM2008) y `calibracion_fija`.
-# INPUTS: {"workspace": "str nombre", "errores": "resolver|confirmar", "vigilante": "bool",
-#          "geoide": "str", "calibracion_fija": "bool"}
-# OUTPUTS: {"dict": "configuracion efectiva del workspace"}
-# DEPENDENCIES: [gateway.workspace, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Configuracion POR WORKSPACE, guardada en `<workspace>/.atlasgeo/settings.json` (viaja con el proyecto).
+Automatizacion: `errores` = "resolver" (el LLM corrige y retoma solo, max. 3 intentos) o "confirmar" (propone
+el arreglo y espera al usuario); `vigilante` = true/false (un script vigila los procesos largos y despierta al
+LLM solo ante un error o al terminar). Por defecto: confirmar y sin vigilante. Fotogrametria: `geoide`
+(""|EGM2008) y `calibracion_fija`."""
 
 from __future__ import annotations
 

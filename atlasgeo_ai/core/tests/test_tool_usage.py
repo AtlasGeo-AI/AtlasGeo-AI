@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: core_tool_usage_tests
-# DESCRIPTION: Contadores persistentes de uso por herramienta (ActivityStore).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "acumulacion, orden, supervivencia a la rotacion y robustez"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Contadores persistentes de uso por herramienta (ActivityStore)."""
 
 from __future__ import annotations
 

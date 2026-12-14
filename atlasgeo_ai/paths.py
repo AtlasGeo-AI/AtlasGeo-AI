@@ -1,14 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: atlasgeo_ai_paths
-# DESCRIPTION: UNICA fuente de las rutas del perfil del usuario (~/.atlasgeo, o ATLASGEO_HOME). Ningun modulo arma
-#   una ruta del perfil por su cuenta: importa la funcion de aqui. Los programas externos que no pueden importar
-#   este modulo (add-in de ArcGIS Pro, extension de ENVI, puente de Metashape, plugin de QGIS) leen las rutas ya
-#   resueltas del manifiesto <perfil>/gateway/paths.json, que escribe `publish_layout()`.
-# INPUTS: {"ATLASGEO_HOME (opcional)": "str override de la raiz del perfil"}
-# OUTPUTS: {"Path": "ruta de cada zona del perfil"}
-# DEPENDENCIES: [pathlib, os, json]
-# EPSG_TARGET: n/a
-# ==============================================================================
 """Rutas del perfil de AtlasGeo.
 
 Raiz del perfil: solo `.env`, `atlasgeo_config.json` (+ su `.lock`) y las carpetas de `PROFILE_SUBDIRS`:
@@ -23,6 +12,11 @@ Raiz del perfil: solo `.env`, `atlasgeo_config.json` (+ su `.lock`) y las carpet
     tools/           tools del toolbox AtlasGeo-AI de cada programa
     workflows/       registro de workflows
     workspace/       registro de workspaces
+
+UNICA fuente de las rutas del perfil del usuario (~/.atlasgeo, o ATLASGEO_HOME). Ningun modulo arma una ruta
+del perfil por su cuenta: importa la funcion de aqui. Los programas externos que no pueden importar este
+modulo (add-in de ArcGIS Pro, extension de ENVI, puente de Metashape, plugin de QGIS) leen las rutas ya
+resueltas del manifiesto <perfil>/gateway/paths.json, que escribe `publish_layout()`.
 """
 
 from __future__ import annotations

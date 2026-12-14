@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_capabilities_tests
-# DESCRIPTION: Tests del catalogo de capacidades (F4): descubrimiento de tools
-#   por AST, busqueda tarea->tool, cobertura y, sobre todo, el invariante de que
-#   ninguna entrada del catalogo apunta a una tool que ya no existe (si se
-#   renombra una tool, este test falla en vez de degradarse en silencio).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de atlasgeo_ai.tools.capabilities"}
-# DEPENDENCIES: [pytest, tools.capabilities]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del catalogo de capacidades (F4): descubrimiento de tools por AST, busqueda tarea->tool, cobertura y,
+sobre todo, el invariante de que ninguna entrada del catalogo apunta a una tool que ya no existe (si se
+renombra una tool, este test falla en vez de degradarse en silencio)."""
 
 from __future__ import annotations
 

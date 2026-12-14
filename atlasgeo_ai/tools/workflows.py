@@ -1,18 +1,11 @@
-# ==============================================================================
-# SCRIPT_ID: workflows
-# DESCRIPTION: Registro de workflows (recetas de procesamiento) independiente de la Biblioteca y de los
-#   workspaces: el usuario registra el archivo de su receta (Batch Process de Metashape `.xml`, modelo de QGIS
-#   `.model3`, receta propia de AtlasGeo `.atlas.json`...) con un alias; el archivo SIGUE en su lugar y se edita en
-#   su programa. Con una CARPETA DE WORKFLOWS (la elige el usuario, ver tools/workflow_folder.py) lo que se deja en
-#   sus subcarpetas por programa se registra solo y ahi guarda el LLM sus recetas. AtlasGeo guarda el software,
-#   los pasos leidos y un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y
-#   dependencias antes de ejecutar y mantiene un nodo por flujo en el cerebro (que hace, que necesita, que
-#   produce, pasos y ultima corrida), sin nodos por paso ni por corrida.
-# INPUTS: {"archivo": "str ruta del workflow", "nombre": "str alias"}
-# OUTPUTS: {"dict": "registro, pasos del workflow"}
-# DEPENDENCIES: [tools.config_store, brain.references, xml.etree]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Registro de workflows (recetas de procesamiento) independiente de la Biblioteca y de los workspaces: el
+usuario registra el archivo de su receta (Batch Process de Metashape `.xml`, modelo de QGIS `.model3`, receta
+propia de AtlasGeo `.atlas.json`...) con un alias; el archivo SIGUE en su lugar y se edita en su programa. Con
+una CARPETA DE WORKFLOWS (la elige el usuario, ver tools/workflow_folder.py) lo que se deja en sus subcarpetas
+por programa se registra solo y ahi guarda el LLM sus recetas. AtlasGeo guarda el software, los pasos leidos y
+un hash: si el archivo cambia, lo vuelve a leer y sube la version. Valida orden y dependencias antes de
+ejecutar y mantiene un nodo por flujo en el cerebro (que hace, que necesita, que produce, pasos y ultima
+corrida), sin nodos por paso ni por corrida."""
 
 from __future__ import annotations
 

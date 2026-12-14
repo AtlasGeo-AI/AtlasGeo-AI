@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_db_cmd
-# DESCRIPTION: Comandos CLI de bases de datos espaciales: `atlasgeo spatialite`
-#   (add / list / remove / tables), `atlasgeo postgis` (add / list / remove / enable /
-#   extensions / schemas / tables) y `atlasgeo preflight` (geometrias invalidas e indices).
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.resources, tools.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de bases de datos espaciales: `atlasgeo spatialite` (add / list / remove / tables), `atlasgeo
+postgis` (add / list / remove / enable / extensions / schemas / tables) y `atlasgeo preflight` (geometrias
+invalidas e indices)."""
 
 from __future__ import annotations
 

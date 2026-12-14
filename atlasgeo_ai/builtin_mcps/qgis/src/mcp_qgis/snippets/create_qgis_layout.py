@@ -1,12 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_create_qgis_layout
-# DESCRIPTION: Crea (o reutiliza) un layout de impresion EDITABLE en el proyecto abierto, con su marco de mapa y un
-#   titulo opcional, y lo abre en el disenador de QGIS.
-# INPUTS: {"layout_name": "str", "layer_ids": "list[str]", "paper": "str", "landscape": "bool", "scale": "float|None", "title": "str"}
-# OUTPUTS: {"_result": "dict status/layout/reused/map_item/page_mm/scale o error"}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: crs del proyecto
-# ==============================================================================
+"""Crea (o reutiliza) un layout de impresion EDITABLE en el proyecto abierto, con su marco de mapa y un titulo
+opcional, y lo abre en el disenador de QGIS. Parametros (P): {"layout_name": "str", "layer_ids": "list[str]",
+"paper": "str", "landscape": "bool", "scale": "float|None", "title": "str"}. Resultado: {"_result": "dict
+status/layout/reused/map_item/page_mm/scale o error"}."""
+
 # Fragmento FIJO: el servidor antepone `P = {...}` y las funciones de _layout_common, y lo ejecuta en QGIS.
 from qgis.core import QgsLayoutItemMap, QgsLayoutItemPage, QgsPrintLayout
 

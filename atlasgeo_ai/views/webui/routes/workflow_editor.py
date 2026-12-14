@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_workflow_editor
-# DESCRIPTION: API del editor visual de workflows: catalogo de herramientas de procesamiento (del daemon del gateway;
-#   sin gateway, la ultima copia guardada), leer una receta de AtlasGeo, validarla mientras se dibuja y guardarla.
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON"}
-# DEPENDENCIES: [fastapi, gateway.daemon, tools.workflows, tools.recipes]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""API del editor visual de workflows: catalogo de herramientas de procesamiento (del daemon del gateway; sin
+gateway, la ultima copia guardada), leer una receta de AtlasGeo, validarla mientras se dibuja y guardarla."""
 
 from __future__ import annotations
 

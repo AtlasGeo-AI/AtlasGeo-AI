@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tanda_a3_cerebro_tests
-# DESCRIPTION: Tests de la TANDA A3: uso de scripts atomico/por servidor/podado, contrato en .js y skill_kb.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "knowledge, script_registry, sandbox, skill_kb"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests de la TANDA A3: uso de scripts atomico/por servidor/podado, contrato en .js y skill_kb."""
 
 from __future__ import annotations
 

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: tools_sin_carpetas_en_el_repo_tests
-# DESCRIPTION: El proyecto se compila y distribuye: ninguna ruta de datos de usuario (perfil, cerebro de
-#   aprendizaje) puede resolver dentro del repo, ni siquiera en modo desarrollo.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "rutas fuera del repo"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El proyecto se compila y distribuye: ninguna ruta de datos de usuario (perfil, cerebro de aprendizaje) puede
+resolver dentro del repo, ni siquiera en modo desarrollo."""
 
 from __future__ import annotations
 

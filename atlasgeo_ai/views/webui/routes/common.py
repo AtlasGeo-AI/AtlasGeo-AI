@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_common
-# DESCRIPTION: Helpers compartidos por los routers de la WebUI: el JobRunner unico,
-#   resolucion de rutas y comprobacion de que una ruta vive en un workspace.
-# INPUTS: {"path": "str"}
-# OUTPUTS: {"Path|bool": "ruta absoluta / permitido"}
-# DEPENDENCIES: [atlasgeo_ai.tools.console]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Helpers compartidos por los routers de la WebUI: el JobRunner unico, resolucion de rutas y comprobacion de que
+una ruta vive en un workspace."""
 
 from __future__ import annotations
 

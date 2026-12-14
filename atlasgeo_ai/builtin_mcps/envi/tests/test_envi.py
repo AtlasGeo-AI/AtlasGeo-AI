@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: envi_mcp_tests
-# DESCRIPTION: Tests del MCP de ENVI. Las pruebas de conversion Python->IDL,
-#   parseo de salidas y catalogo NO necesitan ENVI; la de ejecucion real se
-#   omite si no hay instalacion (o si ATLASGEO_ENVI_E2E != 1, porque tarda ~25 s).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de core/, idl/ y ops/"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del MCP de ENVI. Las pruebas de conversion Python->IDL, parseo de salidas y catalogo NO necesitan ENVI;
+la de ejecucion real se omite si no hay instalacion (o si ATLASGEO_ENVI_E2E != 1, porque tarda ~25 s)."""
 
 from __future__ import annotations
 

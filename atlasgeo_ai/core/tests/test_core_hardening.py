@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: core_hardening_tests
-# DESCRIPTION: Endurecimiento de core/: uso acumulado en memoria con volcado
-#   diferido (sumando entre instancias), metricas con ventana deslizante y
-#   JobOrchestrator sin fuga de tareas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "activity_store, metrics, job_orchestrator"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Endurecimiento de core/: uso acumulado en memoria con volcado diferido (sumando entre instancias), metricas
+con ventana deslizante y JobOrchestrator sin fuga de tareas."""
 
 from __future__ import annotations
 

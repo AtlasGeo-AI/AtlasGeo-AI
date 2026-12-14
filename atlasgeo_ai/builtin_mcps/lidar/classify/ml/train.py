@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_ml_train
-# DESCRIPTION: Entrenamiento de modelos con nubes ya clasificadas (etiquetas ASPRS reales).
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Entrenamiento de modelos con nubes ya clasificadas (etiquetas ASPRS reales)."""
 
 from __future__ import annotations

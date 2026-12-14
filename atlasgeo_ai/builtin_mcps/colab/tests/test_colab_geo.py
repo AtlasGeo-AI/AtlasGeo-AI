@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: colab_geo_tests
-# DESCRIPTION: Tests offline de lo espacial del cuaderno de Colab: el codigo de la maquina (capas del kernel, vista en
-#   el mapa de vectores y rasters, guardar una capa) corre aqui con geopandas/rasterio reales y un IPython falso; los
-#   avisos geoespaciales al terminar una celda; enviar una capa (extraccion de una base, archivos de un workspace,
-#   linaje); scripts reutilizables con PARAMS; informe HTML con linaje; abrir en el SIG por el gateway.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento con dobles de la maquina, de Google y del gateway"}
-# DEPENDENCIES: [pytest, geopandas, rasterio, shapely, pillow]
-# EPSG_TARGET: 4326 y 32718 (capas de prueba)
-# ==============================================================================
+"""Tests offline de lo espacial del cuaderno de Colab: el codigo de la maquina (capas del kernel, vista en el
+mapa de vectores y rasters, guardar una capa) corre aqui con geopandas/rasterio reales y un IPython falso; los
+avisos geoespaciales al terminar una celda; enviar una capa (extraccion de una base, archivos de un workspace,
+linaje); scripts reutilizables con PARAMS; informe HTML con linaje; abrir en el SIG por el gateway."""
 
 from __future__ import annotations
 

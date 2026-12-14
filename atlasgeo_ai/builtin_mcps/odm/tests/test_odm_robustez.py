@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: odm_robustez_tests
-# DESCRIPTION: Auditoria de seguridad/robustez del cliente NodeODM: esquemas de URL
-#   hostiles (file://), nombres de archivo que rompen el multipart, subcarpetas
-#   con nombre de imagen, zip/destino invalidos y cortes de red a mitad.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "el cliente devuelve errores claros y no lee archivos locales"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del cliente NodeODM: esquemas de URL hostiles (file://), nombres de archivo
+que rompen el multipart, subcarpetas con nombre de imagen, zip/destino invalidos y cortes de red a mitad."""
 
 from __future__ import annotations
 

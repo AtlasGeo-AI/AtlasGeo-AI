@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_config
-# DESCRIPTION: Registro central de servidores MCP gestionados por el gateway.
-#   Resuelve rutas desde .env (o fallbacks relativos al repo) y expone una
-#   especificacion por servidor (comando, argumentos, cwd, env).
-# INPUTS: {"env": "rutas y credenciales de cada servidor (opcionales)"}
-# OUTPUTS: {"list[ServerSpec]": "Servidores MCP registrados"}
-# DEPENDENCIES: [python-dotenv]
-# ==============================================================================
+"""Registro central de servidores MCP gestionados por el gateway. Resuelve rutas desde .env (o fallbacks
+relativos al repo) y expone una especificacion por servidor (comando, argumentos, cwd, env)."""
 
 from __future__ import annotations
 

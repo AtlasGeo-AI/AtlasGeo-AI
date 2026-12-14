@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: commands_migrate_cmd_tests
-# DESCRIPTION: Tests offline de `atlasgeo migrate`, del endpoint /api/migrate de la WebUI y de los
-#   subcomandos `gateway start|restart|stop --all` (parser y despacho). El motor se simula.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "parser, salida, errores, secretos"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de `atlasgeo migrate`, del endpoint /api/migrate de la WebUI y de los subcomandos `gateway
+start|restart|stop --all` (parser y despacho). El motor se simula."""
 
 from __future__ import annotations
 

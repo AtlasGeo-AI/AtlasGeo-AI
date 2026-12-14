@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_server
-# DESCRIPTION: Servidor FastAPI de la WebUI de AtlasGeo AI. Sirve los estaticos
-#   (index.html + css + js) y expone endpoints JSON: estado, vistas modulares
-#   (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
-#   busqueda de archivos, subida por drag&drop y apertura local. La logica de
-#   trabajo vive en atlasgeo_ai/tools/console.py. Sin LLM.
-# INPUTS: {"port": "int", "host": "str"}
-# OUTPUTS: {"HTTP": "index.html + /static/* + /api/*"}
-# DEPENDENCIES: [fastapi, sse-starlette, tools.console, views.webui.registry]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Servidor FastAPI de la WebUI de AtlasGeo AI. Sirve los estaticos (index.html + css + js) y expone endpoints
+JSON: estado, vistas modulares (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
+busqueda de archivos, subida por drag&drop y apertura local. La logica de trabajo vive en
+atlasgeo_ai/tools/console.py. Sin LLM."""
 
 from __future__ import annotations
 

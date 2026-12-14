@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: remote_sensing_catalogs_tests
-# DESCRIPTION: Catalogos STAC (Earth Search y Planetary Computer): alias de URL, firma
-#   SAS de URLs de Azure por contenedor, filtro de nubes solo en colecciones opticas y
-#   listado de colecciones. Todo contra un cliente STAC y un servicio de firma simulados.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "alias, firma, query de nubes, assets firmados"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Catalogos STAC (Earth Search y Planetary Computer): alias de URL, firma SAS de URLs de Azure por contenedor,
+filtro de nubes solo en colecciones opticas y listado de colecciones. Todo contra un cliente STAC y un
+servicio de firma simulados."""
 
 from __future__ import annotations
 

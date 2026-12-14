@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: tools_experts
-# DESCRIPTION: Subagentes EXPERTOS por software y area. Cada experto = perfil
-#   {MCPs que ve, skills de dominio, etiquetas del cerebro, recursos de sesion
-#   unica, rol}. AtlasGeo GENERA los agentes para el cliente LLM (Claude Code:
-#   .claude/agents/atlasgeo-*.md con herramientas restringidas; otros clientes:
-#   prompt markdown) y expone estado (libre/ocupado por licencia) y uso por
-#   experto. El gateway no ejecuta LLM: el experto corre en el cliente.
-# INPUTS: {"client": "claude|generic", "scope": "project|user", "only": "list[str]"}
-# OUTPUTS: {"files": "list[Path]", "status": "list[dict]", "usage": "list[dict]"}
-# DEPENDENCIES: [stdlib, atlasgeo_ai.tools.skill_kb]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Subagentes EXPERTOS por software y area. Cada experto = perfil {MCPs que ve, skills de dominio, etiquetas del
+cerebro, recursos de sesion unica, rol}. AtlasGeo GENERA los agentes para el cliente LLM (Claude Code:
+.claude/agents/atlasgeo-*.md con herramientas restringidas; otros clientes: prompt markdown) y expone estado
+(libre/ocupado por licencia) y uso por experto. El gateway no ejecuta LLM: el experto corre en el cliente."""
 
 from __future__ import annotations
 

@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_tests
-# DESCRIPTION: Tests de la WebUI modular de AtlasGeo AI: registro automático de
-#   vistas, render de cada fragmento, estáticos (index.html/css/js) y endpoints
-#   FastAPI. Sin LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de registry + estaticos + server"}
-# DEPENDENCIES: [pytest, views.webui]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Tests de la WebUI modular de AtlasGeo AI: registro automático de vistas, render de cada fragmento, estáticos
+(index.html/css/js) y endpoints FastAPI. Sin LLM."""
 
 from __future__ import annotations
 

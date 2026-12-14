@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_dem_gaps_tests
-# DESCRIPTION: Relleno suave de huecos sin suelo del MDT (dem_gaps): recupera planos y lomas
-#   sin facetas, no toca las celdas con suelo cerca y respeta el sin dato. Sin red ni PDAL.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de fill_gaps_smooth y ground_spacing"}
-# DEPENDENCIES: [pytest, numpy, scipy]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Relleno suave de huecos sin suelo del MDT (dem_gaps): recupera planos y lomas sin facetas, no toca las celdas
+con suelo cerca y respeta el sin dato. Sin red ni PDAL."""
 
 from __future__ import annotations
 

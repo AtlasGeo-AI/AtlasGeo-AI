@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_import_external_tests
-# DESCRIPTION: Tests del cerebro sin fuentes externas: las tools del gateway buscan solo
-#   en el grafo, el BASE se exporta/importa como grafo de skills y documentos y
-#   Obsidian ya no es requisito. Todo en tmp_path con la config redirigida.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de la busqueda y del export/import del BASE"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del cerebro sin fuentes externas: las tools del gateway buscan solo en el grafo, el BASE se
+exporta/importa como grafo de skills y documentos y Obsidian ya no es requisito. Todo en tmp_path con la
+config redirigida."""
 
 from __future__ import annotations
 

@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: cli_resources
-# DESCRIPTION: Gestion de skills del usuario (listar y quitar: se agregan desde
-#   Documentos), BDs espaciales, conexiones PostGIS y workspaces (Fases 4 y 5).
-# INPUTS: {"nombre": "str", "path": "str?"}
-# OUTPUTS: {"dict": "reporte de la operacion"}
-# DEPENDENCIES: [shutil, cli.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Gestion de skills del usuario (listar y quitar: se agregan desde Documentos), BDs espaciales, conexiones
+PostGIS y workspaces (Fases 4 y 5)."""
 
 from __future__ import annotations
 

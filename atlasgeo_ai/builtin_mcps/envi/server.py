@@ -1,15 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: envi_mcp_server
-# DESCRIPTION: Servidor MCP de ENVI (teledeteccion, Harris/NV5). NO reimplementa algoritmos: expone el catalogo
-#   nativo de ENVITask (~240 tareas: clasificacion, indices, pansharpening, atmosferica, cambios...) con el mismo
-#   enfoque de QGIS/ArcGIS: buscar -> ver parametros -> ejecutar. Trabaja en TU ventana de ENVI si tiene la
-#   extension AtlasGeo Bridge (como el add-in de ArcGIS Pro); si no hay ENVI abierto, abre uno. La logica vive en
-#   core/ (instalacion, catalogo), idl/ (codigo IDL), session/ (puente y sesion) y ops/ (cada tool).
-# INPUTS: {"task_name": "str nombre ENVITask", "params": "dict parametros de la tarea"}
-# OUTPUTS: {"dict": "parametros de salida de la tarea (rutas de raster/vector, valores)"}
-# DEPENDENCIES: [ENVI 5.6+ con licencia (idlrt.exe + extension compilada bridge/dist/atlasgeo_bridge.sav)]
-# EPSG_TARGET: dynamic (lo define cada tarea/raster de entrada)
-# ==============================================================================
 """Servidor MCP de ENVI.
 
 Autodetecta la instalacion (`C:/Program Files/{Harris,NV5,Exelis}/ENVI*`) o usa `ENVI_HOME` (carpeta ENVI56) /
@@ -19,6 +7,12 @@ Autodetecta la instalacion (`C:/Program Files/{Harris,NV5,Exelis}/ENVI*`) o usa 
 - `ENVI_PERSISTENT=0`: modo headless (un ENVI sin ventana por llamada).
 Los pedidos son sentencias IDL de una linea que la extension ejecuta con EXECUTE: ENVI corre en modo runtime y no
 puede compilar .pro.
+
+Servidor MCP de ENVI (teledeteccion, Harris/NV5). NO reimplementa algoritmos: expone el catalogo nativo de
+ENVITask (~240 tareas: clasificacion, indices, pansharpening, atmosferica, cambios...) con el mismo enfoque de
+QGIS/ArcGIS: buscar -> ver parametros -> ejecutar. Trabaja en TU ventana de ENVI si tiene la extension
+AtlasGeo Bridge (como el add-in de ArcGIS Pro); si no hay ENVI abierto, abre uno. La logica vive en core/
+(instalacion, catalogo), idl/ (codigo IDL), session/ (puente y sesion) y ops/ (cada tool).
 """
 
 from __future__ import annotations

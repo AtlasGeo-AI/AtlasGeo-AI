@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_gee
-# DESCRIPTION: Vista GEE de la WebUI: conectar con Google Earth Engine (la primera vez abre la
-#   pagina de inicio de sesion de Google), elegir el area de interes dibujandola en un mapa o
-#   eligiendo un archivo del workspace, asset propio y codigo JavaScript
-#   editable (se guarda; no se ejecuta en AtlasGeo). El calculo lo pide el LLM por texto. Sin LLM.
-# INPUTS: {"state": "dict"}
-# OUTPUTS: {"str": "html del fragmento"}
-# DEPENDENCIES: [views.webui.registry]
-# EPSG_TARGET: EPSG:4326
-# ==============================================================================
+"""Vista GEE de la WebUI: conectar con Google Earth Engine (la primera vez abre la pagina de inicio de sesion de
+Google), elegir el area de interes dibujandola en un mapa o eligiendo un archivo del workspace, asset propio y
+codigo JavaScript editable (se guarda; no se ejecuta en AtlasGeo). El calculo lo pide el LLM por texto. Sin
+LLM."""
 
 from __future__ import annotations
 

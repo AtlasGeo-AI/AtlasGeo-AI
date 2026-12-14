@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: tools_gee_assets
-# DESCRIPTION: Lista los assets que el usuario tiene en su cuenta/proyecto de Google Earth Engine
-#   (imagenes, colecciones, tablas, carpetas) para elegirlos como entrada: los usan el MCP de GEE
-#   (`gee_list_assets`) y la WebUI (vista Earth Engine). Solo lee metadatos; no descarga ni modifica nada.
-#   Los scripts del Code Editor NO se listan: Earth Engine no los expone en su API (viven en un
-#   repositorio git de Google), asi que la WebUI muestra los scripts que AtlasGeo guarda en el perfil.
-# INPUTS: {"parent": "str id de carpeta/coleccion (vacio = raices del usuario)", "limit": "int"}
-# OUTPUTS: {"assets": "list[{id, type, name, updated}]", "roots": "list[str]", "truncated": "bool"}
-# DEPENDENCIES: [earthengine-api]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Lista los assets que el usuario tiene en su cuenta/proyecto de Google Earth Engine (imagenes, colecciones,
+tablas, carpetas) para elegirlos como entrada: los usan el MCP de GEE (`gee_list_assets`) y la WebUI (vista
+Earth Engine). Solo lee metadatos; no descarga ni modifica nada. Los scripts del Code Editor NO se listan:
+Earth Engine no los expone en su API (viven en un repositorio git de Google), asi que la WebUI muestra los
+scripts que AtlasGeo guarda en el perfil."""
 
 from __future__ import annotations
 

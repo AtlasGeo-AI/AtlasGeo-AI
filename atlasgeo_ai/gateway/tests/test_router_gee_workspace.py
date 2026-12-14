@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: router_gee_workspace_tests
-# DESCRIPTION: El gateway pasa el workspace de la SESION a las tools GEE que dependen de el (area/asset activos y
-#   carpeta de salida), para que cada workspace maneje lo suyo y no se mezclen.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "workspace inyectado solo donde corresponde y sin pisar el que indique el LLM"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El gateway pasa el workspace de la SESION a las tools GEE que dependen de el (area/asset activos y carpeta de
+salida), para que cada workspace maneje lo suyo y no se mezclen."""
 
 from __future__ import annotations
 

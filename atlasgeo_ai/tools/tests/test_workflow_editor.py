@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: workflow_editor_tests
-# DESCRIPTION: Editor visual de workflows: lista de herramientas de procesamiento coherente con HERRAMIENTAS.md,
-#   catalogo del gateway (esquemas, campos que devuelven, sin las prohibidas), llave `layout` de la receta, leer y
-#   guardar una receta desde el editor (nueva en la carpeta de workflows, existente en su mismo archivo) y la API de
-#   la WebUI (/api/wfe/*) con el gateway apagado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools/tool_outputs.py, gateway/workflow_catalog.py, workflows.read/write_recipe, rutas"}
-# DEPENDENCIES: [pytest, fastapi.testclient]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Editor visual de workflows: lista de herramientas de procesamiento coherente con HERRAMIENTAS.md, catalogo del
+gateway (esquemas, campos que devuelven, sin las prohibidas), llave `layout` de la receta, leer y guardar una
+receta desde el editor (nueva en la carpeta de workflows, existente en su mismo archivo) y la API de la WebUI
+(/api/wfe/*) con el gateway apagado."""
 
 from __future__ import annotations
 

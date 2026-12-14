@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: webui_reorganizacion_pestanas_tests
-# DESCRIPTION: Reorganizacion de la WebUI (solo diseño): (1) Bases de datos = Local | Remoto, con SpatiaLite/SQLite,
-#   GeoPackage y Geodatabase en Local, y PostgreSQL / Supabase / Otro servidor en Remoto; (2) la configuracion de cada
-#   servicio vive en Sistema > Configuración con los MISMOS IDs que usa el JS; (3) LiDAR y Earth Engine forman el grupo
-#   Teledetección; (4) ya no existe la pestaña Supabase.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ids, vistas, navegacion"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Reorganizacion de la WebUI (solo diseño): (1) Bases de datos = Local | Remoto, con SpatiaLite/SQLite,
+GeoPackage y Geodatabase en Local, y PostgreSQL / Supabase / Otro servidor en Remoto; (2) la configuracion de
+cada servicio vive en Sistema > Configuración con los MISMOS IDs que usa el JS; (3) LiDAR y Earth Engine
+forman el grupo Teledetección; (4) ya no existe la pestaña Supabase."""
+
 from __future__ import annotations
 
 import asyncio

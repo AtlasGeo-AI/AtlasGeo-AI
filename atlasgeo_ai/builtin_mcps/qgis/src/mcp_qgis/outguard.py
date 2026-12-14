@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_mcp_outguard
-# DESCRIPTION: Guarda de rutas de ESCRITURA del MCP de QGIS (mismo criterio fail-closed que PathGuard de ArcGIS).
-#   Solo deja escribir dentro de los workspaces registrados en AtlasGeo (+ QGIS_MCP_ALLOWED_ROOTS), crea la
-#   carpeta de salida (los algoritmos gdal:* devolvian exito sin escribir nada si no existia) y comprueba
-#   despues que el archivo existe de verdad.
-# INPUTS: {"params": "dict de parametros de run_processing", "path": "str ruta de salida"}
-# OUTPUTS: {"paths": "list[Path] salidas confirmadas"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Guarda de rutas de ESCRITURA del MCP de QGIS (mismo criterio fail-closed que PathGuard de ArcGIS). Solo deja
+escribir dentro de los workspaces registrados en AtlasGeo (+ QGIS_MCP_ALLOWED_ROOTS), crea la carpeta de
+salida (los algoritmos gdal:* devolvian exito sin escribir nada si no existia) y comprueba despues que el
+archivo existe de verdad."""
+
 from __future__ import annotations
 
 import logging

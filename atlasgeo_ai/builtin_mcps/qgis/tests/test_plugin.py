@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_plugin_tests
-# DESCRIPTION: Plugin de QGIS (con QGIS/Qt simulado): token, handshake, confirm en delete_file y serializacion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "comportamiento del MCP de QGIS"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Plugin de QGIS (con QGIS/Qt simulado): token, handshake, confirm en delete_file y serializacion."""
 
 from __future__ import annotations
 

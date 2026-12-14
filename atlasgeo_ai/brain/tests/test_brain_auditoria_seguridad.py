@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: brain_auditoria_seguridad_tests
-# DESCRIPTION: Tests adversariales del cerebro: registros JSONL con tipos corruptos,
-#   consultas gigantes, enlaces simbolicos y rutas con `..` en importacion/lectura
-#   externa, ids con byte nulo y escrituras concurrentes con archivo truncado.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_ai.brain (store, importer)"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests adversariales del cerebro: registros JSONL con tipos corruptos, consultas gigantes, enlaces simbolicos y
+rutas con `..` en importacion/lectura externa, ids con byte nulo y escrituras concurrentes con archivo
+truncado."""
 
 from __future__ import annotations
 

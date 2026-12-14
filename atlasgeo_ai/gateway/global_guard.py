@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_global_guard
-# DESCRIPTION: Defensa en profundidad para BDs GLOBALES (registradas, fuera de los workspaces activos):
-#   mensaje de rechazo uniforme, respaldo automatico previo a cualquier escritura confirmada (API backup de
-#   SQLite: consistente aun con WAL) con rotacion, y bitacora de auditoria (JSONL) de cada escritura global.
-#   El respaldo nunca bloquea la escritura confirmada por el usuario, pero si no se pudo hacer se informa.
-# INPUTS: {"db_path": "str ruta .gpkg/.sqlite", "tool": "str"}
-# OUTPUTS: {"backup": "dict {ruta|omitido, motivo}", "audit": "linea JSONL en ~/.atlasgeo/logs/global_db_audit.log"}
-# DEPENDENCIES: [sqlite3, atlasgeo_ai.paths]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Defensa en profundidad para BDs GLOBALES (registradas, fuera de los workspaces activos): mensaje de rechazo
+uniforme, respaldo automatico previo a cualquier escritura confirmada (API backup de SQLite: consistente aun
+con WAL) con rotacion, y bitacora de auditoria (JSONL) de cada escritura global. El respaldo nunca bloquea la
+escritura confirmada por el usuario, pero si no se pudo hacer se informa."""
 
 from __future__ import annotations
 

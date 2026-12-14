@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tool_registry_tests
-# DESCRIPTION: Tools del toolbox AtlasGeo-AI: el registro las lee de sus fichas (sin la ficha o sin el codigo no
-#   cuentan), las busca por palabras y el gateway las antepone en find_tool_for_task, las lista en
-#   list_generated_scripts y desvia run_generated_script a su herramienta nativa.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tool_registry y su uso en el gateway"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools del toolbox AtlasGeo-AI: el registro las lee de sus fichas (sin la ficha o sin el codigo no cuentan),
+las busca por palabras y el gateway las antepone en find_tool_for_task, las lista en list_generated_scripts y
+desvia run_generated_script a su herramienta nativa."""
 
 from __future__ import annotations
 

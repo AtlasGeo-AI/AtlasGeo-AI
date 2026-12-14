@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_main
-# DESCRIPTION: Entry principal de la vista CLI de AtlasGeo AI. Construye el parser,
-#   despacha el subcomando a su handler (_run_command) o muestra el banner si no
-#   recibe argumentos. Sin LLM.
-# INPUTS: {"argv": "list[str] | None"}
-# OUTPUTS: {"int": "0 exitoso"}
-# DEPENDENCIES: [views.cli.parser, views.cli.handlers, views.cli.ux]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Entry principal de la vista CLI de AtlasGeo AI. Construye el parser, despacha el subcomando a su handler
+(_run_command) o muestra el banner si no recibe argumentos. Sin LLM."""
 
 from __future__ import annotations
 

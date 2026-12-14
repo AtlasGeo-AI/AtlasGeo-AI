@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_atlasgeo_tools_tests
-# DESCRIPTION: Tools del grupo AtlasGeo-AI (QGIS simulado): nombre y codigo validos, solo el gateway puede guardar,
-#   la tool se instala con su ficha solo si funciona en QGIS, versiona la anterior y recarga el grupo si QGIS
-#   esta abierto.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_tools y save_atlasgeo_tool"}
-# DEPENDENCIES: [pytest, mcp]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tools del grupo AtlasGeo-AI (QGIS simulado): nombre y codigo validos, solo el gateway puede guardar, la tool
+se instala con su ficha solo si funciona en QGIS, versiona la anterior y recarga el grupo si QGIS esta
+abierto."""
 
 from __future__ import annotations
 

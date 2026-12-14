@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_robustness_tests
-# DESCRIPTION: Auditoria de robustez del gateway: settings con nan/inf, cortes
-#   abruptos y lineas gigantes en el transporte, handshake sobredimensionado en
-#   el daemon, telemetria que falla en el router y timeout None en el cliente.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "ningun caso tumba el proceso ni deja llamadas colgadas"}
-# DEPENDENCIES: [pytest, asyncio]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de robustez del gateway: settings con nan/inf, cortes abruptos y lineas gigantes en el transporte,
+handshake sobredimensionado en el daemon, telemetria que falla en el router y timeout None en el cliente."""
 
 from __future__ import annotations
 

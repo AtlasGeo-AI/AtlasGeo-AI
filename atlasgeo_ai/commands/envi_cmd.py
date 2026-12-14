@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: commands_envi_cmd
-# DESCRIPTION: Comandos CLI de ENVI (`atlasgeo envi ...`): instala/desinstala la extension "AtlasGeo Bridge" (puente
-#   en vivo LLM <-> tu ventana de ENVI, como el add-in de ArcGIS Pro) en la carpeta de extensiones del usuario
-#   (~/.idl/envi/extensions5_6, sin admin) y muestra el estado del puente. La extension va compilada (.sav): el ENVI
-#   normal corre en modo runtime y no carga .pro.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "resultado de la accion"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos CLI de ENVI (`atlasgeo envi ...`): instala/desinstala la extension "AtlasGeo Bridge" (puente en vivo
+LLM <-> tu ventana de ENVI, como el add-in de ArcGIS Pro) en la carpeta de extensiones del usuario
+(~/.idl/envi/extensions5_6, sin admin) y muestra el estado del puente. La extension va compilada (.sav): el
+ENVI normal corre en modo runtime y no carga .pro."""
 
 from __future__ import annotations
 

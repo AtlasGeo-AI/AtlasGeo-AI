@@ -1,11 +1,4 @@
-# ==============================================================================
-# SCRIPT_ID: migrate_report_tests
-# DESCRIPTION: El informe de db_migrate para el LLM es compacto (pocos tokens) y el detalle sigue disponible.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "columnas en una cadena, sin columnas en la ejecucion real, detalle opcional"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""El informe de db_migrate para el LLM es compacto (pocos tokens) y el detalle sigue disponible."""
 
 from __future__ import annotations
 

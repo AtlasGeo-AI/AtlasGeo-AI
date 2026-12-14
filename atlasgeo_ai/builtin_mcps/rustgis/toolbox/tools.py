@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: rustgis_toolbox_tools
-# DESCRIPTION: Forma de una tool de AtlasGeo-AI para RustGIS: un .py con UNA clase llamada como el archivo, con
-#   label, description, parameters (lista de {name, kind, label?, description?, default?, choices?, extensions?})
-#   y execute(self, ctx, params). `kind` es un tipo de parametro de RustGIS (capa, campo, numero, texto...). Carga
-#   las tools, describe su ficha y resuelve los valores de una ejecucion.
-# INPUTS: {"path": "Path del .py de la tool", "values": "dict parametros recibidos"}
-# OUTPUTS: {"tool": "clase", "card": "dict ficha", "params": "dict valores finales"}
-# DEPENDENCIES: []
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Forma de una tool de AtlasGeo-AI para RustGIS: un .py con UNA clase llamada como el archivo, con label,
+description, parameters (lista de {name, kind, label?, description?, default?, choices?, extensions?}) y
+execute(self, ctx, params). `kind` es un tipo de parametro de RustGIS (capa, campo, numero, texto...). Carga
+las tools, describe su ficha y resuelve los valores de una ejecucion."""
 
 from __future__ import annotations
 

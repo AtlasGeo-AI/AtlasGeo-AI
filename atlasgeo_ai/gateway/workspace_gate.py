@@ -1,18 +1,9 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_workspace_gate
-# DESCRIPTION: Compuerta de WORKSPACE por sesion: dentro del daemon compartido, cada
-#   ventana de un cliente LLM debe elegir (workspace_select) o crear (workspace_create)
-#   un workspace antes de usar el resto de herramientas (las de consulta del cerebro y de
-#   lo existente quedan libres, no tocan archivos); si no, el gateway las rechaza
-#   con un mensaje que el LLM traduce en una pregunta al usuario. Asi nada se escribe
-#   en la raiz del cliente (p. ej. Codex guardando en C:\Users\<usuario>). El workspace
-#   tambien llega ya elegido si la ventana define ATLASGEO_WORKSPACE. Fuera de una sesion
-#   del daemon (CLI, tests, modo un-proceso) no hay compuerta.
-# INPUTS: {"tool": "str", "ATLASGEO_REQUIRE_WORKSPACE": "0 desactiva (default 1)"}
-# OUTPUTS: {"block_message": "str | None", "select": "dict"}
-# DEPENDENCIES: [gateway.session, gateway.workspace]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Compuerta de WORKSPACE por sesion: dentro del daemon compartido, cada ventana de un cliente LLM debe elegir
+(workspace_select) o crear (workspace_create) un workspace antes de usar el resto de herramientas (las de
+consulta del cerebro y de lo existente quedan libres, no tocan archivos); si no, el gateway las rechaza con un
+mensaje que el LLM traduce en una pregunta al usuario. Asi nada se escribe en la raiz del cliente (p. ej.
+Codex guardando en C:\\Users\\<usuario>). El workspace tambien llega ya elegido si la ventana define
+ATLASGEO_WORKSPACE. Fuera de una sesion del daemon (CLI, tests, modo un-proceso) no hay compuerta."""
 
 from __future__ import annotations
 

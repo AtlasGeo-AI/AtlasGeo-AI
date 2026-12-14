@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: confirmaciones
-# DESCRIPTION: Politica "pedir confirmacion" de la automatizacion por workspace. Cuando un workflow falla en un
-#   workspace con errores=confirmar, el LLM PROPONE el arreglo (texto + argumentos del reintento) y la propuesta
-#   queda `esperando_confirmacion` hasta que el usuario la aprueba o rechaza (WebUI, CLI o chat). Mientras tanto
-#   `workflow_run` no relanza ese workflow. Se guarda en `<workspace>/.atlasgeo/confirmaciones.json`.
-# INPUTS: {"workspace": "str", "workflow": "str alias", "propuesta": "str", "reintento": "dict args de workflow_run"}
-# OUTPUTS: {"dict": "confirmacion con su estado"}
-# DEPENDENCIES: [tools.automatizacion, tools.workflows, tools.config_store]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Politica "pedir confirmacion" de la automatizacion por workspace. Cuando un workflow falla en un workspace con
+errores=confirmar, el LLM PROPONE el arreglo (texto + argumentos del reintento) y la propuesta queda
+`esperando_confirmacion` hasta que el usuario la aprueba o rechaza (WebUI, CLI o chat). Mientras tanto
+`workflow_run` no relanza ese workflow. Se guarda en `<workspace>/.atlasgeo/confirmaciones.json`."""
 
 from __future__ import annotations
 

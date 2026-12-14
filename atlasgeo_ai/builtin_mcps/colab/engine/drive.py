@@ -1,15 +1,10 @@
-# ==============================================================================
-# SCRIPT_ID: colab_drive
-# DESCRIPTION: Carpeta de Drive de AtlasGeo (Mi unidad/AtlasGeo-AI/colab) para que los archivos de la maquina de
-#   Colab sobrevivan a su apagado: guardar en Drive desde la maquina, listar lo guardado, traerlo de vuelta a una
-#   maquina nueva y bajarlo al workspace. Subir y traer corre DENTRO de la maquina (los datos no pasan por el equipo)
-#   con un token de acceso temporal limitado a drive.file: solo ve lo que AtlasGeo creo en Drive.
-# INPUTS: {"paths": "rutas relativas a la carpeta de trabajo de la maquina o a la carpeta de Drive"}
-# OUTPUTS: {"dict": "archivos guardados, traidos o bajados"}
-# DEPENDENCIES: [google-auth; requests dentro de la maquina]
-# EPSG_TARGET: n/a
-# ==============================================================================
-"""Guardar en Drive los archivos de la maquina de Colab y traerlos de vuelta."""
+"""Guardar en Drive los archivos de la maquina de Colab y traerlos de vuelta.
+
+Carpeta de Drive de AtlasGeo (Mi unidad/AtlasGeo-AI/colab) para que los archivos de la maquina de Colab
+sobrevivan a su apagado: guardar en Drive desde la maquina, listar lo guardado, traerlo de vuelta a una
+maquina nueva y bajarlo al workspace. Subir y traer corre DENTRO de la maquina (los datos no pasan por el
+equipo) con un token de acceso temporal limitado a drive.file: solo ve lo que AtlasGeo creo en Drive.
+"""
 
 from __future__ import annotations
 

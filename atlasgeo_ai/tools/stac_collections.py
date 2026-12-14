@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: stac_collections
-# DESCRIPTION: Colecciones de los catalogos STAC publicos (earth-search de AWS y Planetary Computer) para el
-#   buscador del editor de workflows: se leen una vez y se guardan en ~/.atlasgeo/cache/stac_collections.json
-#   (una semana). Cada coleccion dice en que catalogo esta, asi la caja se configura sola con su `stac_url`.
-# INPUTS: {"query": "str texto a buscar"}
-# OUTPUTS: {"items": "list[{id, title, description, group, set}]"}
-# DEPENDENCIES: [pystac-client]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Colecciones de los catalogos STAC publicos (earth-search de AWS y Planetary Computer) para el buscador del
+editor de workflows: se leen una vez y se guardan en ~/.atlasgeo/cache/stac_collections.json (una semana).
+Cada coleccion dice en que catalogo esta, asi la caja se configura sola con su `stac_url`."""
 
 from __future__ import annotations
 

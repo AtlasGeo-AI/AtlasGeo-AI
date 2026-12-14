@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_workflows_tests
-# DESCRIPTION: Workflows de Metashape (F2-F4) con el Metashape simulado: validacion de orden y dependencias,
-#   lectura de parametros anidados, ejecucion fase por fase con Metashape.Tasks (pasos compuestos, enums por
-#   numero, parametros ignorados), fallo con paso_fallido y retomar, reporte final y registro en el cerebro;
-#   configuracion por workspace y modo vigilante (eventos, despertar solo ante error/atasco/fin).
-# INPUTS: {}
-# OUTPUTS: {"asserts": "atlasgeo_metashape/batch.py, ops/workflow.py, tools/automatizacion.py, tools/vigilante.py"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Workflows de Metashape (F2-F4) con el Metashape simulado: validacion de orden y dependencias, lectura de
+parametros anidados, ejecucion fase por fase con Metashape.Tasks (pasos compuestos, enums por numero,
+parametros ignorados), fallo con paso_fallido y retomar, reporte final y registro en el cerebro; configuracion
+por workspace y modo vigilante (eventos, despertar solo ante error/atasco/fin)."""
 
 from __future__ import annotations
 

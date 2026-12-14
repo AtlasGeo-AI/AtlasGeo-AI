@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: odm_client_tests
-# DESCRIPTION: Tests del cliente NodeODM (F8) contra un NodeODM SIMULADO (servidor
-#   HTTP local en un hilo que imita los endpoints reales: /task/new, /info,
-#   /cancel, /remove, /output, /list, /download/all.zip). Verifica multipart,
-#   formularios urlencoded, extraccion segura del zip y errores de conexion.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura del cliente ODM"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del cliente NodeODM (F8) contra un NodeODM SIMULADO (servidor HTTP local en un hilo que imita los
+endpoints reales: /task/new, /info, /cancel, /remove, /output, /list, /download/all.zip). Verifica multipart,
+formularios urlencoded, extraccion segura del zip y errores de conexion."""
 
 from __future__ import annotations
 

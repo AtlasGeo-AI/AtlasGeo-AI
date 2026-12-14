@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gee_export_tests
-# DESCRIPTION: Tests offline de la exportacion unica de GEE (engine/exporter.py y gee_export): destinos local,
-#   Drive, Cloud Storage y asset, formatos de imagen y tabla, paso automatico a Drive cuando no cabe, no
-#   sobrescribir, y el registro y la descarga de exportaciones de cualquier formato.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "llamadas a Earth Engine simulado y archivos escritos"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests offline de la exportacion unica de GEE (engine/exporter.py y gee_export): destinos local, Drive, Cloud
+Storage y asset, formatos de imagen y tabla, paso automatico a Drive cuando no cabe, no sobrescribir, y el
+registro y la descarga de exportaciones de cualquier formato."""
 
 from __future__ import annotations
 

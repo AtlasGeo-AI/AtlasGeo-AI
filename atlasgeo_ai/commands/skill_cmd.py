@@ -1,15 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: commands_skill_cmd
-# DESCRIPTION: Comandos CLI de skills (FASE 3). Subcomandos de `atlasgeo skill`:
-#   list                     -> muestra skills de fábrica y personalizadas.
-#   remove <nombre>          -> quita la skill del perfil y del cerebro.
-#   validate / sync-brain    -> skills de fábrica (desarrollador).
-#   Una skill del usuario se agrega como documento: `atlasgeo ingest <archivo.md> --destino skill`.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "reportes formateados"}
-# DEPENDENCIES: [rich, tools.resources, paths]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Comandos CLI de skills (FASE 3). Subcomandos de `atlasgeo skill`: list -> muestra skills de fábrica y
+personalizadas. remove <nombre> -> quita la skill del perfil y del cerebro. validate / sync-brain -> skills de
+fábrica (desarrollador). Una skill del usuario se agrega como documento: `atlasgeo ingest <archivo.md>
+--destino skill`."""
 
 from __future__ import annotations
 

@@ -1,16 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_postgis
-# DESCRIPTION: Acceso multi-base a servidores PostGIS para el gateway. Registra
-#   conexiones en atlasgeo_config.json (postgis_conns) con sus credenciales y ofrece
-#   pool asyncpg por conexión. Mismo principio que spatial_db_* para SpatiaLite:
-#   el usuario registra UNA o VARIAS conexiones por proyecto (CLI o Web UI) y el
-#   LLM consulta cualquiera por su NOMBRE registrado. El orden de coordenadas
-#   asumido en geometrías es [Longitud, Latitud].
-# INPUTS: {"name": "nombre de la conexión registrada", "sql": "consulta"}
-# OUTPUTS: {"dict list|str": "filas textuales o mensaje de error"}
-# DEPENDENCIES: [asyncpg, cli.config_store]
-# EPSG_TARGET: dynamic
-# ==============================================================================
+"""Acceso multi-base a servidores PostGIS para el gateway. Registra conexiones en atlasgeo_config.json
+(postgis_conns) con sus credenciales y ofrece pool asyncpg por conexión. Mismo principio que spatial_db_* para
+SpatiaLite: el usuario registra UNA o VARIAS conexiones por proyecto (CLI o Web UI) y el LLM consulta
+cualquiera por su NOMBRE registrado. El orden de coordenadas asumido en geometrías es [Longitud, Latitud]."""
 
 from __future__ import annotations
 

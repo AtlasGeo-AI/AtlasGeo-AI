@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: commands_colab_cmd
-# DESCRIPTION: Comandos `atlasgeo colab ...`: sesion de Google, proyecto de cuota y ajustes, maquina (conectar,
-#   detener, interrumpir, reiniciar), ejecutar un archivo .py o .ipynb, historial, archivos de la maquina y cuadernos.
-#   Usan la misma sesion que la pestaña Colab y el LLM: lo que se ejecuta aqui tambien se ve en la WebUI.
-# INPUTS: {"args": "argparse.Namespace"}
-# OUTPUTS: {"stdout": "estado, salida de la ejecucion o archivo transferido"}
-# DEPENDENCIES: [atlasgeo_ai.builtin_mcps.colab.engine]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Comandos `atlasgeo colab ...`: sesion de Google, proyecto de cuota y ajustes, maquina (conectar, detener,
+interrumpir, reiniciar), ejecutar un archivo .py o .ipynb, historial, archivos de la maquina y cuadernos. Usan
+la misma sesion que la pestaña Colab y el LLM: lo que se ejecuta aqui tambien se ve en la WebUI."""
 
 from __future__ import annotations
 

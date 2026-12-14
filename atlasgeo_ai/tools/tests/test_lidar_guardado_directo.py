@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_guardado_directo_tests
-# DESCRIPTION: Los productos LiDAR (MDT, DSM, CHM...) se guardan directamente en el
-#   workspace con un nombre que no pisa nada, también cuando la nube de entrada
-#   está en la vista previa (van junto a su original). Ruta /api/lidar/stage-path
-#   con save=true. Sin red ni LLM.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "cobertura de lidar_stage.workspace_path y de la ruta stage-path"}
-# DEPENDENCIES: [pytest, fastapi]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Los productos LiDAR (MDT, DSM, CHM...) se guardan directamente en el workspace con un nombre que no pisa nada,
+también cuando la nube de entrada está en la vista previa (van junto a su original). Ruta
+/api/lidar/stage-path con save=true. Sin red ni LLM."""
 
 from __future__ import annotations
 

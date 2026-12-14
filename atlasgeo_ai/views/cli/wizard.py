@@ -1,15 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_cli_wizard
-# DESCRIPTION: Asistente `atlasgeo init`: (1) escaneo por secciones (software GIS, clientes LLM, herramientas, nube,
-#   piezas de AtlasGeo), (2) checklist de componentes, (3) datos opcionales que solo el usuario puede dar (cliente LLM,
-#   PostGIS, Supabase, GEE; Enter = omitir y completar luego en la WebUI), (4) instalacion con progreso y
-#   (5) resumen con los pendientes exactos. Los secretos se piden con entrada oculta y nunca se imprimen.
-#   `--default` no pregunta nada.
-# INPUTS: {"default": "bool (sin preguntas)"}
-# OUTPUTS: {"stdout": "escaneo, progreso y resumen"}
-# DEPENDENCIES: [tools.installer, tools.clients, tools.knowledge, tools.gee_auth, tools.supabase_mcp, views.cli.ux]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Asistente `atlasgeo init`: (1) escaneo por secciones (software GIS, clientes LLM, herramientas, nube, piezas
+de AtlasGeo), (2) checklist de componentes, (3) datos opcionales que solo el usuario puede dar (cliente LLM,
+PostGIS, Supabase, GEE; Enter = omitir y completar luego en la WebUI), (4) instalacion con progreso y (5)
+resumen con los pendientes exactos. Los secretos se piden con entrada oculta y nunca se imprimen. `--default`
+no pregunta nada."""
 
 from __future__ import annotations
 

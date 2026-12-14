@@ -1,13 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: tools_tool_parameters_tests
-# DESCRIPTION: Estandar de parametros de una tool: se leen del codigo sin ejecutarlo en QGIS (QgsProcessingParameter),
-#   ArcGIS Pro (arcpy.Parameter), Metashape y RustGIS (lista `parameters`); las salidas no se piden; una tool sin
-#   parametros vale; una cuyos parametros no se pueden leer no sigue el estandar y el gateway no la guarda.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "tools.tool_parameters, gateway._save_toolbox_tool"}
-# DEPENDENCIES: [pytest]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Estandar de parametros de una tool: se leen del codigo sin ejecutarlo en QGIS (QgsProcessingParameter), ArcGIS
+Pro (arcpy.Parameter), Metashape y RustGIS (lista `parameters`); las salidas no se piden; una tool sin
+parametros vale; una cuyos parametros no se pueden leer no sigue el estandar y el gateway no la guarda."""
 
 from __future__ import annotations
 

@@ -1,22 +1,16 @@
-# ==============================================================================
-# SCRIPT_ID: metashape_mcp_server
-# DESCRIPTION: Servidor MCP de Agisoft Metashape (fotogrametria). Trabaja en TU ventana de Metashape si tiene
-#   AtlasGeo Bridge (script de arranque, como el add-in de ArcGIS Pro y la extension de ENVI) o en un
-#   Metashape invisible (headless). Expone proyectos, etapas del pipeline como jobs, GCP y calidad,
-#   multiespectral y TODA la API (catalogo por introspeccion + llamada generica + codigo libre).
-#   La logica vive en core/ (instalacion, catalogo), session/ (puente, headless, jobs), ops/ (cada tool)
-#   y atlasgeo_metashape/ (codigo que corre dentro de Metashape, Python 3.9).
-# INPUTS: {"project": "str ruta .psx", "chunk": "str|int etiqueta o indice", "target": "auto|live|headless"}
-# OUTPUTS: {"dict": "resultado de la operacion o job_id con progreso y productos"}
-# DEPENDENCIES: [Agisoft Metashape Pro 1.8+/2.x]
-# EPSG_TARGET: dynamic (crs_epsg de cada operacion o el CRS del chunk)
-# ==============================================================================
 """Servidor MCP de Metashape.
 
 `target` en las tools: `auto` (tu ventana si esta conectada, si no headless), `live` (tu ventana; si no hay
 ninguna abierta, AtlasGeo abre Metashape) o `headless` (invisible, no toca tu ventana). En headless hace falta
 `project` (.psx); en tu ventana se usa el proyecto abierto. Las operaciones que modifican un proyecto lo guardan
 al terminar si ya tiene ruta. Nunca se tocan las fotos ni se sobrescriben productos sin `overwrite=true`.
+
+Servidor MCP de Agisoft Metashape (fotogrametria). Trabaja en TU ventana de Metashape si tiene AtlasGeo Bridge
+(script de arranque, como el add-in de ArcGIS Pro y la extension de ENVI) o en un Metashape invisible
+(headless). Expone proyectos, etapas del pipeline como jobs, GCP y calidad, multiespectral y TODA la API
+(catalogo por introspeccion + llamada generica + codigo libre). La logica vive en core/ (instalacion,
+catalogo), session/ (puente, headless, jobs), ops/ (cada tool) y atlasgeo_metashape/ (codigo que corre dentro
+de Metashape, Python 3.9).
 """
 
 from __future__ import annotations

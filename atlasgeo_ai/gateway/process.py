@@ -1,14 +1,7 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_process_manager
-# DESCRIPTION: Lanza, monitorea y reinicia los subprocesos MCP backend mediante
-#   asyncio.create_subprocess_exec. Aplica Pilar 1 (reintentos acotados con
-#   backoff exponencial; el contador se resetea tras un periodo estable) y cierre
-#   ordenado (EOF stdin -> terminate/taskkill /T -> kill) del ARBOL de procesos
-#   (Job Object KILL_ON_JOB_CLOSE en Windows).
-# INPUTS: {"specs": "list[ServerSpec]"}
-# OUTPUTS: {"dict[str, ManagedProcess]": "Procesos vivos por nombre"}
-# DEPENDENCIES: [mcp]
-# ==============================================================================
+"""Lanza, monitorea y reinicia los subprocesos MCP backend mediante asyncio.create_subprocess_exec. Aplica Pilar
+1 (reintentos acotados con backoff exponencial; el contador se resetea tras un periodo estable) y cierre
+ordenado (EOF stdin -> terminate/taskkill /T -> kill) del ARBOL de procesos (Job Object KILL_ON_JOB_CLOSE en
+Windows)."""
 
 from __future__ import annotations
 

@@ -1,11 +1,3 @@
-# ==============================================================================
-# SCRIPT_ID: lidar_classify_zones
-# DESCRIPTION: Clasificación de nubes grandes por zonas (rectángulos), una tras otra y con RAM acotada.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [numpy, laspy, rasterio, scipy, pdal (opcional)]
-# EPSG_TARGET: dynamic (CRS de la nube; proyectado en metros)
-# ==============================================================================
 """Clasificación de nubes grandes por zonas (rectángulos), una tras otra y con RAM acotada."""
 
 from __future__ import annotations

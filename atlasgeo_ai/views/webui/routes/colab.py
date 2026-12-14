@@ -1,14 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_colab
-# DESCRIPTION: Endpoints de la pestaña Colab: sesion de Google y ajustes, maquina (conectar, detener, interrumpir,
-#   reiniciar), ejecutar codigo en segundo plano, historial de ejecuciones (del usuario, del LLM y de workflows, que la
-#   pestaña consulta para mostrarlas en vivo), sus figuras y HTML (mapas, tablas) servidos aislados, y archivos de la
-#   maquina (listar, subir, bajar al workspace). La logica es la del motor de Colab, compartida con el MCP.
-# INPUTS: {"code": "str", "accelerator": "str", "remote": "str", "workspace": "str"}
-# OUTPUTS: {"json": "estado, registros de ejecucion o archivos"}
-# DEPENDENCIES: [fastapi, builtin_mcps.colab.engine]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Endpoints de la pestaña Colab: sesion de Google y ajustes, maquina (conectar, detener, interrumpir,
+reiniciar), ejecutar codigo en segundo plano, historial de ejecuciones (del usuario, del LLM y de workflows,
+que la pestaña consulta para mostrarlas en vivo), sus figuras y HTML (mapas, tablas) servidos aislados, y
+archivos de la maquina (listar, subir, bajar al workspace). La logica es la del motor de Colab, compartida con
+el MCP."""
 
 from __future__ import annotations
 

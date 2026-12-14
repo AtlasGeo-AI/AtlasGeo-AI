@@ -1,12 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: views_webui_routes_tools
-# DESCRIPTION: /api/gateway/tools: las tools del gateway TAL COMO LAS VE EL LLM (por servidor, con su forma de llamada y
-#   las protecciones de confirmacion). La WebUI es otro proceso: se las pide al daemon del gateway.
-# INPUTS: {"request": "HTTP"}
-# OUTPUTS: {"response": "JSON"}
-# DEPENDENCIES: [fastapi, gateway.daemon]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""/api/gateway/tools: las tools del gateway TAL COMO LAS VE EL LLM (por servidor, con su forma de llamada y las
+protecciones de confirmacion). La WebUI es otro proceso: se las pide al daemon del gateway."""
 
 from __future__ import annotations
 

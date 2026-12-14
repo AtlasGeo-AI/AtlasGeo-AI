@@ -1,13 +1,5 @@
-# ==============================================================================
-# SCRIPT_ID: postgis_mcp_tests
-# DESCRIPTION: Tests del MCP PostGIS sin base de datos real: se sustituye
-#   `pg_execute` y se comprueba el filtrado de lectura/escritura y la
-#   confirmacion de operaciones destructivas.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "guards y forma de las consultas"}
-# DEPENDENCIES: [pytest, asyncpg]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Tests del MCP PostGIS sin base de datos real: se sustituye `pg_execute` y se comprueba el filtrado de
+lectura/escritura y la confirmacion de operaciones destructivas."""
 
 from __future__ import annotations
 

@@ -1,13 +1,8 @@
-# ==============================================================================
-# SCRIPT_ID: qgis_snippet_layout_common
-# DESCRIPTION: Funciones comunes de los snippets de layouts (buscar layout y marco de mapa, capas a dibujar, encuadre,
-#   posicion en milimetros, leyenda, barra de escala y textos). Se antepone a cada snippet que lo pide.
-#   Las medidas base estan pensadas para A4; `page_factor` las escala al lado corto de la hoja real.
-# INPUTS: {}
-# OUTPUTS: {}
-# DEPENDENCIES: [pyqgis]
-# EPSG_TARGET: crs del proyecto
-# ==============================================================================
+"""Funciones comunes de los snippets de layouts (buscar layout y marco de mapa, capas a dibujar, encuadre,
+posicion en milimetros, leyenda, barra de escala y textos). Se antepone a cada snippet que lo pide. Las
+medidas base estan pensadas para A4; `page_factor` las escala al lado corto de la hoja real. Parametros (P):
+{}. Resultado: {}."""
+
 # Fragmento FIJO: `snippet_runner.build_snippet(..., prelude=("_layout_common",))` lo antepone al snippet.
 from qgis.core import (
     Qgis,

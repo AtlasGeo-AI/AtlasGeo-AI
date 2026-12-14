@@ -1,14 +1,6 @@
-# ==============================================================================
-# SCRIPT_ID: gateway_audit_robustness_tests
-# DESCRIPTION: Auditoria de seguridad/robustez del gateway: tope de memoria de
-#   las consultas SpatiaLite (zeroblob/printf), catalogo de workspace con
-#   entradas hostiles (path traversal), pathguard con NUL/ruta vacia, nombre de
-#   workspace con '..' al crear, y workspace_catalog con catalogo corrupto.
-# INPUTS: {}
-# OUTPUTS: {"asserts": "regresiones de la auditoria"}
-# DEPENDENCIES: [pytest, aiosqlite]
-# EPSG_TARGET: n/a
-# ==============================================================================
+"""Auditoria de seguridad/robustez del gateway: tope de memoria de las consultas SpatiaLite (zeroblob/printf),
+catalogo de workspace con entradas hostiles (path traversal), pathguard con NUL/ruta vacia, nombre de
+workspace con '..' al crear, y workspace_catalog con catalogo corrupto."""
 
 from __future__ import annotations
 
