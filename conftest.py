@@ -13,6 +13,7 @@ import pytest
 if not os.environ.get("ATLASGEO_HOME"):
     _PERFIL_TESTS = tempfile.mkdtemp(prefix="atlasgeo_home_tests_")
     os.environ["ATLASGEO_HOME"] = _PERFIL_TESTS
+    os.environ.pop("LOGS_PATH", None)   # heredada del gateway apuntaria a los logs reales del perfil
     atexit.register(shutil.rmtree, _PERFIL_TESTS, ignore_errors=True)
 
 

@@ -3,64 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 from collections import deque
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from atlasgeo_ai.paths import system_log_path
-
-
-class _SystemLog:
-    """Escritor de system.log: un handle abierto (linea a linea, sin abrir/cerrar
-    por cada emit) con rotacion simple a system.log.1 al superar `max_bytes`."""
-
-    def __init__(self, max_bytes: int = 5 * 1024 * 1024) -> None:
-        self.max_bytes = max_bytes
-        self._lock = threading.Lock()
-        self._fh: Any = None
-        self._path: Path | None = None
-        self._size = 0
-
-    def _close(self) -> None:
-        if self._fh is not None:
-            try:
-                self._fh.close()
-            except OSError:
-                pass
-        self._fh = None
-
-    def write(self, line: str) -> None:
-        try:
-            with self._lock:
-                path = system_log_path()
-                if self._fh is None or self._path != path or not path.exists():
-                    self._close()
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    self._fh = path.open("a", encoding="utf-8", buffering=1)
-                    self._path = path
-                    try:
-                        self._size = path.stat().st_size
-                    except OSError:
-                        self._size = 0
-                elif self._size >= self.max_bytes:
-                    self._close()
-                    try:
-                        os.replace(path, path.with_name("system.log.1"))
-                    except OSError:
-                        pass
-                    self._fh = path.open("a", encoding="utf-8", buffering=1)
-                    self._size = 0
-                self._fh.write(line)
-                self._size += len(line.encode("utf-8", errors="replace"))
-        except (OSError, ValueError):
-            self._close()
-
-
-_SYSTEM_LOG = _SystemLog()
+from atlasgeo_ai.core.logs import write_system_line
 
 
 class JobCancelled(Exception):
@@ -104,7 +53,7 @@ class Job:
     def _write_log(row: dict[str, str]) -> None:
         """Persiste cada línea en el log centralizado ~/.atlasgeo/logs/system.log
         (Regla de Centralización de Registros): la UI lo muestra en vivo."""
-        _SYSTEM_LOG.write(f"[{row['ts']}] [{row['stream']}] {row['text']}\n")
+        write_system_line(f"[{row['ts']}] [{row['stream']}] {row['text']}")
 
     def finish(self, status: str, error: str | None = None) -> None:
         self.status = status

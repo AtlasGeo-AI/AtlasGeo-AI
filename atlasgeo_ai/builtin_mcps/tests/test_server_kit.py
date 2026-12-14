@@ -7,13 +7,14 @@ import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import TextContent
 
+from atlasgeo_ai import paths
 from atlasgeo_ai.builtin_mcps import server_kit
 from atlasgeo_ai.core import logs
 
 
 @pytest.fixture
 def log_folder(tmp_path, monkeypatch):
-    monkeypatch.setenv(logs.ENV_LOGS_PATH, str(tmp_path))
+    monkeypatch.setenv(paths.ENV_LOGS_PATH, str(tmp_path))
     monkeypatch.setattr(logs, "_files", {})
     yield tmp_path
     for handler in logs._files.values():

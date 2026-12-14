@@ -12,6 +12,7 @@ from typing import Any
 
 from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 from atlasgeo_ai.paths import (
+    ENV_LOGS_PATH,
     load_env,
     logs_dir,
     repo_root,
@@ -58,12 +59,9 @@ class ServerSpec:
 # Rutas base compartidas (fuente inmutable en el paquete, datos en ~/.atlasgeo)
 # ---------------------------------------------------------------------------
 
-LOGS_PATH = str(logs_dir())
-
-
 def _base_env() -> dict[str, str]:
     return {
-        "LOGS_PATH": LOGS_PATH,
+        ENV_LOGS_PATH: str(logs_dir()),
         "PYTHONPATH": str(BASE_DIR),
     }
 

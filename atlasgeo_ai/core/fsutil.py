@@ -176,3 +176,26 @@ def quarantine_corrupt(path: Path) -> Path:
         n += 1
     os.replace(path, dest)
     return dest
+
+
+TAIL_BLOCK_BYTES = 64 * 1024
+
+
+def tail_lines(path: Path | str, count: int, block: int = TAIL_BLOCK_BYTES) -> list[str]:
+    """Las ultimas `count` lineas de un archivo de texto, leyendo hacia atras por bloques (no carga el archivo entero:
+    los logs pueden pesar megas). [] si no se puede leer."""
+    if count <= 0:
+        return []
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            pos = fh.tell()
+            data = b""
+            while pos > 0 and data.count(b"\n") <= count:
+                step = min(block, pos)
+                pos -= step
+                fh.seek(pos)
+                data = fh.read(step) + data
+    except OSError:
+        return []
+    return data.decode("utf-8", errors="replace").splitlines()[-count:]

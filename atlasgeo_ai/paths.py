@@ -130,8 +130,14 @@ def gateway_dir() -> Path:
     return user_home() / "gateway"
 
 
+ENV_LOGS_PATH = "LOGS_PATH"
+
+
 def logs_dir() -> Path:
-    return user_home() / "logs"
+    """Carpeta de logs: ``LOGS_PATH`` (el gateway la pasa a cada servidor) o ``~/.atlasgeo/logs``. Logs por servidor,
+    system.log y el linaje leen la misma, asi con el override no quedan repartidos en dos carpetas."""
+    override = os.getenv(ENV_LOGS_PATH, "").strip()
+    return Path(override).expanduser() if override else user_home() / "logs"
 
 
 def user_skills_dir() -> Path:
@@ -329,10 +335,6 @@ def lineage_path() -> Path:
 def activity_events_path() -> Path:
     """Eventos de las corridas (workflows, jobs, llamadas) que lee el Registro de la WebUI."""
     return logs_dir() / "workflow_events.jsonl"
-
-
-def system_log_path() -> Path:
-    return logs_dir() / "system.log"
 
 
 def gateway_log_path() -> Path:
