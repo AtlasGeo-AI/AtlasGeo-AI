@@ -43,8 +43,8 @@ def test_el_servidor_sale_de_la_carpeta_del_modulo(log_folder):
 
 def test_el_servidor_explicito_manda_sobre_la_ruta(log_folder):
     router = logs.ServerLogRouter()
-    router.handle(_record(builtin_mcps_dir() / "server_kit.py", msg="tool ok", server="odm"))
-    assert "tool ok" in _read(log_folder, "odm")
+    router.handle(_record(builtin_mcps_dir() / "server_kit.py", msg="tool ok", server="metashape"))
+    assert "tool ok" in _read(log_folder, "metashape")
 
 
 def test_terceros_solo_dejan_avisos_en_el_servidor_por_defecto(log_folder, tmp_path):
@@ -69,8 +69,8 @@ def test_sin_servidor_por_defecto_no_se_escribe_archivo(log_folder):
 
 def test_handler_del_paquete_y_raiz_no_duplican(log_folder):
     logs.setup_process_logging("gateway")
-    logging.getLogger("atlasgeo_ai.builtin_mcps.odm.server").info("una sola vez", extra={"server": "odm"})
-    assert _read(log_folder, "odm").count("una sola vez") == 1
+    logging.getLogger("atlasgeo_ai.builtin_mcps.lidar.server").info("una sola vez", extra={"server": "lidar"})
+    assert _read(log_folder, "lidar").count("una sola vez") == 1
     assert "una sola vez" not in _read(log_folder, "gateway")
 
 
@@ -87,7 +87,7 @@ def test_perfil_sin_escritura_no_revienta(log_folder, monkeypatch, capsys):
 
     monkeypatch.setattr(logs.Path, "mkdir", boom)
     router = logs.ServerLogRouter()
-    router.handle(_record(builtin_mcps_dir() / "odm" / "server.py", level=logging.ERROR, msg="fallo de red"))
+    router.handle(_record(builtin_mcps_dir() / "lidar" / "server.py", level=logging.ERROR, msg="fallo de red"))
     err = capsys.readouterr().err
     assert "sin log en archivo" in err and "fallo de red" in err
 

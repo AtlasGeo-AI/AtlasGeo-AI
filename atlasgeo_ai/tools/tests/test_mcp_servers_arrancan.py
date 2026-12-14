@@ -1,6 +1,6 @@
 """Todo servidor MCP de fabrica debe poder lanzarse por stdio: tiene el bloque `if __name__ == "__main__":
-mcp.run(...)`. Sin el, el proceso sale al instante y el gateway lo marca "caido" (paso con odm tras una
-reescritura)."""
+mcp.run(...)`. Sin el, el proceso sale al instante y el gateway lo marca "caido" (ya paso tras
+una reescritura)."""
 
 from __future__ import annotations
 

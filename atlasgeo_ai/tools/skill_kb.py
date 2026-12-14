@@ -286,6 +286,7 @@ def sync_to_brain(root: Path, brain: Any | None = None, today: date | None = Non
         node = brain.add(
             "skill", name, node_id=f"skill:{slugify(name)}", summary=sk.meta.get("description", "")[:300],
             body=sk.body, tags=[*areas, *software, "skill-respaldada", f"confianza-{sk.meta['confianza']}"],
+            merge_tags=False,   # la skill manda: una etiqueta que se quito del archivo sale del cerebro
             source=f"builtin_skills/{rel}", layer=layer,
             meta={"version": sk.meta["version"], "actualizado": sk.meta["actualizado"],
                   "revisar_antes": sk.meta["revisar_antes"], "confianza": sk.meta["confianza"],

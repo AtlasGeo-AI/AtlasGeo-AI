@@ -89,14 +89,14 @@
   const RECIPE_FILTER = fileFilter('Recetas de AtlasGeo', '*.atlas.json');
   const CRS_MODES = [['workspace', 'Del workspace (UTM)'], ['input', 'Del archivo de entrada'],
     ['previous', 'Del resultado anterior'], ['manual', 'Manual (EPSG o zona UTM)']];
-  const ICONS = { qgis: 'map', arcgispro: 'public', envi: 'satellite_alt', metashape: 'photo_camera', odm: 'flight',
+  const ICONS = { qgis: 'map', arcgispro: 'public', envi: 'satellite_alt', metashape: 'photo_camera',
     gee: 'cloud', colab: 'data_object', remote_sensing: 'travel_explore', lidar: 'scatter_plot', postgis: 'database', rustgis: 'layers',
     __local__: 'hub' };
   const srvLabel = srv => (srv === '__local__' ? 'AtlasGeo' : srv);
   const iconOf = srv => ICONS[srv] || 'extension';
   // Color de cada servidor MCP en las cajas; uno sin color fijo recibe un tono estable derivado de su nombre.
   const SERVER_COLORS = { qgis: '#589632', arcgispro: '#2c7ac9', rustgis: '#e0752d', gee: '#1a9e8f', envi: '#7b4fc4',
-    metashape: '#c43c4f', odm: '#3d6fb5', lidar: '#8a6d3b', postgis: '#336791', remote_sensing: '#c49a1a',
+    metashape: '#c43c4f', lidar: '#8a6d3b', postgis: '#336791', remote_sensing: '#c49a1a',
     spatialite: '#5f7d8c', __local__: '#6b7280' };
   const HUE_SPAN = 360;
   function colorOf(srv) {

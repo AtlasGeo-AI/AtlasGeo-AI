@@ -101,6 +101,22 @@ def test_fechas_y_secciones(tmp_path):
     assert "vencida" in _codes(_write(tmp_path, old, "old.md"), "warn")
 
 
+def test_resync_quita_las_etiquetas_que_la_skill_ya_no_tiene(tmp_path):
+    from atlasgeo_ai.brain.brain import Brain
+    from atlasgeo_ai.brain.store import GraphStore
+
+    skills = tmp_path / "skills"
+    skills.mkdir()
+    _write(skills, GOOD, "bueno.md")
+    brain = Brain(learning=GraphStore(tmp_path / "L", "learning", writable=True),
+                  base=GraphStore(tmp_path / "B", "base", writable=True))
+    skill_kb.sync_to_brain(skills, brain, TODAY)
+    assert "lidar" in brain.base.get_node("skill:demo_skill")["tags"]
+    _write(skills, GOOD.replace("lidar", "terreno"), "bueno.md")
+    skill_kb.sync_to_brain(skills, brain, TODAY)
+    assert "lidar" not in brain.base.get_node("skill:demo_skill")["tags"]
+
+
 def test_sync_sube_solo_skills_validas_al_cerebro(tmp_path):
     from atlasgeo_ai.brain.brain import Brain
     from atlasgeo_ai.brain.store import GraphStore

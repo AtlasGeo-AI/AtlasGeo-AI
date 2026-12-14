@@ -1,6 +1,6 @@
 """Ejecuta una receta de AtlasGeo (`.atlas.json`) como job en segundo plano DENTRO del gateway: cada paso llama a
 su tool por el router (mismas compuertas de workspace y de escritura que el LLM), pasa los resultados a los
-pasos siguientes y espera los procesos largos (jobs de Metashape, tareas de ODM) hasta que terminan. Sin LLM:
+pasos siguientes y espera los procesos largos (jobs de Metashape, exportaciones de Earth Engine) hasta que terminan. Sin LLM:
 cero tokens por paso. Deja `progress.json` y `results.json` en `<workspace>/.atlasgeo/workflow_jobs/<job_id>/`
 (el vigilante lo lee igual que un job de Metashape), se cancela con un archivo `cancel` (CLI) o desde el
 gateway, y retoma desde un paso (from_step) con los resultados de la corrida anterior. Antes de empezar extrae
@@ -41,8 +41,6 @@ TERMINAL = ("done", "error", "cancelled", "stopped")
 WAITERS = (
     {"id_key": "job_id", "status_tool": "get_job_status", "cancel_tool": "cancel_job", "state": "state",
      "done": {"done"}, "failed": {"error", "cancelled", "stalled"}},
-    {"id_key": "task_id", "status_tool": "get_task_status", "cancel_tool": "cancel_task", "state": "status.code",
-     "done": {40}, "failed": {30, 50}},
 )
 # Tools cuya sobrescritura se confirma con un flag: lo ponen solo si el usuario lo autorizo al ejecutar.
 # Como recibe cada tool el permiso de reemplazar su salida cuando el usuario lanza la receta con confirm_overwrite.

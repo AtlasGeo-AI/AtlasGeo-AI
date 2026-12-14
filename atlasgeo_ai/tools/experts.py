@@ -43,7 +43,6 @@ MCP_SERVERS: dict[str, str] = {
     "lidar": "lidar/server.py",
     "envi": "envi/server.py",
     "remote_sensing": "remote_sensing/server.py",
-    "odm": "odm/server.py",
     "gee": "gee/server.py",
     "colab": "colab/server.py",
     "metashape": "metashape/server.py",
@@ -149,9 +148,9 @@ EXPERTS: tuple[Expert, ...] = (
     ),
     Expert(
         id="atlasgeo-fotogrametria", titulo="Experto en fotogrametría y drones",
-        cuando=("Usar para planificar y procesar vuelos con dron: ODM/WebODM y Metashape, puntos de control, ortomosaico, MDS/MDT y "
+        cuando=("Usar para planificar y procesar vuelos con dron: Metashape, puntos de control, ortomosaico, MDS/MDT y "
                 "lectura del reporte de calidad."),
-        mcps=("odm", "metashape"),
+        mcps=("metashape",),
         extra_tools=("workflow_list", "workflow_info", "workflow_validate", "workflow_run", "job_watch", "job_events",
                      "job_confirmation", "workspace_settings", "biblioteca_find", "biblioteca_list"),
         skills=("fotogrametria-drones-planificacion-calidad", "fotogrametria-procesamiento",

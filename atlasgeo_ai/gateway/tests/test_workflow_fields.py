@@ -231,7 +231,6 @@ def test_resto_de_servidores_faciles_de_llenar():
     assert wf.field_ui("db_migrate", "install_postgis", {"type": "boolean"})["ui"] == "advanced"
     assert wf.field_ui("run_generated_script", "script_id", {"type": "string"})["lookup"] == "generated_script"
     assert wf.LINK_FROM["metashape_run_stage"]["metashape_create_project"] == {"project": "=path"}
-    assert wf.LINK_FROM["download_outputs"]["start_reconstruction"] == {"task_id": "task_id"}
     assert wf.ALGORITHM_OUTPUTS["run_envi_task"] == "outputs.{name}"
     assert wf.LINK_FROM["rustgis_read_features"]["rustgis_run_tool"] == {"layer": "layersAdded.0"}
 

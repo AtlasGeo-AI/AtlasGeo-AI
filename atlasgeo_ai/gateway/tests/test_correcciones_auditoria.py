@@ -1,11 +1,9 @@
 """Regresion de las correcciones posteriores a la auditoria: workspace existente no queda como "creado", tope de
-bytes en PostGIS, zip bomb de ODM y logger sin perfil escribible."""
+bytes en PostGIS y logger sin perfil escribible."""
 
 from __future__ import annotations
 
 import asyncio
-import io
-import zipfile
 
 
 def test_workspace_en_carpeta_existente_no_queda_creado(tmp_path, monkeypatch):
@@ -56,23 +54,6 @@ def test_postgis_corta_por_bytes_acumulados():
     finally:
         postgis._pool = orig
     assert len(rows) < 20          # 64 MB / 8 MB por fila, no las 500
-
-
-def test_odm_rechaza_zip_bomb(tmp_path, monkeypatch):
-    from atlasgeo_ai.builtin_mcps.odm import server as odm
-
-    monkeypatch.setattr(odm, "_MAX_UNZIPPED_BYTES", 100)
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("grande.bin", b"0" * 10_000)
-
-    class Resp(io.BytesIO):
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-
-    monkeypatch.setattr(odm.urlrequest, "urlopen", lambda *a, **k: Resp(buf.getvalue()))
-    res = odm._download_zip("http://x/task/1/download/all.zip", "", str(tmp_path / "out"))
-    assert "zip bomb" in res["error"] and not (tmp_path / "out" / "grande.bin").exists()
 
 
 def test_migracion_notas_conectadas_se_limpia_y_avisa(tmp_path, monkeypatch):

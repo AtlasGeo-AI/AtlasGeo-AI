@@ -77,9 +77,6 @@ PROCESSING_TOOLS: dict[str, dict[str, Any]] = {
     "metashape_calibrate_reflectance": _t("metashape", "job.products", "job.state", job=True),
     "metashape_export_index": _t("metashape", "job.products", "job.state", job=True),
     "metashape_export_bands": _t("metashape", "job.products", "job.state", job=True),
-    # ODM
-    "start_reconstruction": _t("odm", "task_id", "images_uploaded", job=True),
-    "download_outputs": _t("odm", "output_dir", "files", "files_extracted", "task_id"),
     # Google Earth Engine
     "gee_search": _t("gee", "scenes.0.id", "scenes", "count"),
     "gee_preview": _t("gee", "tile_url", "stats", "bounds", "vis"),

@@ -77,7 +77,7 @@ FIELD_TITLES: dict[str, str] = {
     "formula": "Fórmula del índice", "delimiter": "Separador", "skip_rows": "Filas a saltar",
     "accuracy_m": "Precisión horizontal (m)", "accuracy_z_m": "Precisión vertical (m)",
     "check_points": "Puntos de chequeo", "raster_type": "Tipo de ráster", "read_only": "Solo lectura",
-    "reporte": "Generar el reporte", "odm_url": "Dirección de WebODM",
+    "reporte": "Generar el reporte",
     # Codigo de Earth Engine: seccion Exportar
     "export_destination": "Destino", "export_format": "Formato", "export_scale": "Resolución (m)",
     "export_name": "Nombre del archivo", "export_drive_folder": "Carpeta de Google Drive",

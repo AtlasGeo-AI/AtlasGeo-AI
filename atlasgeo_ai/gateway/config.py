@@ -196,7 +196,6 @@ def get_server_registry() -> list[ServerSpec]:
                       "LiDAR: nubes de puntos LAS/LAZ (laspy) — degrada con mensaje claro si falta laspy/rasterio"),
         _builtin_spec("remote_sensing", server,
                       "Sensores remotos: STAC/Sentinel-2 (pystac-client + rasterio) — degrada si faltan"),
-        _builtin_spec("odm", server, "Fotogrametría: cliente NodeODM/WebODM (stdlib, sin deps nuevas)"),
         _builtin_spec("gee", server, "Google Earth Engine: composites, indices y series calculados en la nube "
                                      "(earthengine-api; pide login con Google)"),
         _builtin_spec("colab", server, "Google Colab: Python en la maquina gratuita del usuario (analisis, "

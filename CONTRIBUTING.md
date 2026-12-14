@@ -12,7 +12,7 @@ programa cuando ninguna sirve.
 ```text
 cliente LLM ── MCP (stdio) ──► relay ──► daemon compartido (atlasgeo-gateway) ──► backends MCP
                                           │                                    QGIS · ArcGIS Pro · ENVI · LiDAR
-                                          ├─ router, reintentos, circuit        PostGIS · SpatiaLite · ODM · …
+                                          ├─ router, reintentos, circuit        PostGIS · SpatiaLite · Metashape · …
                                           ├─ herramientas locales (memoria, workspaces)
                                           └─ cerebro (grafo de conocimiento)
 ```

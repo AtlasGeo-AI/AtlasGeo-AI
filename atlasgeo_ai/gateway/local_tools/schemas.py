@@ -963,7 +963,7 @@ _RECIPE_STEP_SCHEMA = {
         "description": {"type": "string", "maxLength": 300},
         "arguments": {"type": "object", "description": "Argumentos EXACTOS que funcionaron, con referencias ${...}."},
         "wait": {"type": "boolean", "default": True,
-                 "description": "Esperar el job largo que lance la tool (Metashape, ODM) antes del siguiente paso."},
+                 "description": "Esperar el job largo que lance la tool (Metashape) antes del siguiente paso."},
         "timeout_min": {"type": "number", "exclusiveMinimum": 0},
         "when": {"description": ("Condicion: texto como \"${steps.ndvi.scenes_used} >= 3 and ${inputs.x} == 'a'\" "
                                  "(==, !=, >, >=, <, <=, and, or, not) o el objeto AND/OR/NOT/EQ/NE/GT/GTE/LT/LTE."),

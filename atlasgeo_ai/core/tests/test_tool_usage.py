@@ -33,7 +33,7 @@ def test_ignora_eventos_que_no_son_llamadas(tmp_path):
 def test_los_contadores_sobreviven_a_la_rotacion_del_log(tmp_path):
     st = ActivityStore(tmp_path / "workflow_events.jsonl", max_bytes=300)
     for _ in range(40):
-        st.append(_call("odm", "run_job"))
+        st.append(_call("metashape", "get_job_status"))
     st.flush_usage()
     assert st.path.stat().st_size < 3000                      # el JSONL roto
     assert read_tool_usage(tmp_path / "workflow_events.jsonl")[0]["calls"] == 40

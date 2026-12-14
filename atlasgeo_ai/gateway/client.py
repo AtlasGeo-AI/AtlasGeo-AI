@@ -36,7 +36,7 @@ class BackendClient:
     scope propio) se ejecuta en UNA task dedicada: se entra y se sale dentro de
     la misma corutina ``_session_runner``. Las llamadas llegan a esa task por
     una cola, pero cada una se DESPACHA en su propia task: ``ClientSession``
-    multiplexa por id de request, asi una tool larga (ODM, LiDAR, gee) no
+    multiplexa por id de request, asi una tool larga (Metashape, LiDAR, gee) no
     bloquea ping/health/get_task_status. Si la sesion muere o se cierra, TODOS
     los futures pendientes fallan con ``BackendDownError``.
     """

@@ -30,7 +30,7 @@ Necesitas: **producto buscado** (ortomosaico, MDS/MDT, modelo 3D), **área y rel
 3. **Colocar GCP** antes del vuelo, repartidos por toda el área y a distintas alturas [F2].
 4. **Capturar** con luz estable; evitar sombras duras y reflejos cuando sea posible (criterio práctico).
 5. **Revisar fotos**: eliminar borrosas o con sol directo en la lente antes de procesar.
-6. **Procesar** con parámetros acordes al producto (`start_reconstruction` en AtlasGeo) y archivo de GCP bien formado [F2][F3].
+6. **Procesar** con parámetros acordes al producto y archivo de GCP bien formado [F2][F3].
 7. **Leer el reporte de calidad** y verificar con puntos de chequeo **no** usados en el ajuste [F4].
 8. **Entregar** con CRS, resolución y error estimado declarados.
 
@@ -56,20 +56,7 @@ Necesitas: **producto buscado** (ortomosaico, MDS/MDT, modelo 3D), **área y rel
 | Archivo | Línea 1 con la proyección (EPSG, PROJ o UTM WGS84); luego `geo_x geo_y geo_z im_x im_y image_name [gcp_name]` [F2] |
 | Elevación | No usar NaN; si falta, 0.0 [F2] |
 
-**Parámetros de ODM relevantes (valores por defecto vigentes)** [F3]
-
-| Argumento | Defecto | Cuándo cambiarlo |
-|---|---|---|
-| `--feature-quality` | high [F3] | Bajar si falta memoria o el vuelo es de prueba |
-| `--min-num-features` | 10000 [F3] | Subir en superficies con poca textura (agua, pasto, techos lisos) |
-| `--pc-quality` | medium [F3] | Subir para nube más densa si hay RAM y tiempo |
-| `--dem-resolution` | 5 cm/pixel, limitado por el GSD [F3] | No pedir más fino que el GSD: no aporta |
-| `--orthophoto-resolution` | 5 cm/pixel, limitado por el GSD [F3] | Igual que el anterior |
-| `--fast-orthophoto` | false [F3] | Solo para vista rápida: omite la reconstrucción densa |
-| `--dsm` / `--dtm` | false [F3] | Activar según el producto; MDS con filtro progresivo, MDT con filtro morfológico simple [F3] |
-| `--auto-boundary` | false [F3] | Activar para recortar bordes sin cobertura buena |
-
-**Lectura del reporte de calidad (WebODM)** [F4]
+**Lectura del reporte de calidad** [F4]
 
 | Indicador | Criterio |
 |---|---|
@@ -105,8 +92,8 @@ Necesitas: **producto buscado** (ortomosaico, MDS/MDT, modelo 3D), **área y rel
 GSD y traslape logrados, número de fotos reconstruidas, número de GCP y de puntos de chequeo, RMSE horizontal y vertical contra chequeo, resolución y CRS de los productos, zonas con baja calidad y rutas de salida.
 
 ## Herramientas
-Para el procesamiento, ver `fotogrametria-procesamiento` (selección del motor y ejecución). Herramientas de AtlasGeo: `start_reconstruction`, `get_task_status`, `get_task_output`, `download_outputs` y `list_tasks` (motor abierto);
-`list_photos`, `process_photos`, `get_job_status`, `metashape_import_markers` (GCP y puntos de chequeo) y `metashape_quality` (RMSE de control y de chequeo, error de reproyección) (motor comercial, si está configurado). Al terminar, si dejó una lección, `log_execution`. Productos resultantes se cargan en el geoproceso con `find_tool_for_task`.
+Para el procesamiento, ver `fotogrametria-procesamiento` (selección del motor y ejecución). Herramientas de AtlasGeo:
+`list_photos`, `process_photos`, `get_job_status`, `metashape_import_markers` (GCP y puntos de chequeo) y `metashape_quality` (RMSE de control y de chequeo, error de reproyección). Al terminar, si dejó una lección, `log_execution`. Productos resultantes se cargan en el geoproceso con `find_tool_for_task`.
 
 ## Fuentes
 - [F1] OpenDroneMap (vigente). Flight Planning. https://docs.opendronemap.org/flying/ — verificado: 2026-10-10 — tipo: doc-oficial

@@ -58,7 +58,7 @@ FORBIDDEN_TOOLS = frozenset({
     "validate_script",
     "atlas_call", "atlasgeo_reload", "workspace_select", "workspace_create", "workflow_save", "workflow_job",
     "workflow_canvas",
-    "delete_file", "delete_dataset", "remove_layer", "remove_task", "gee_delete_asset", "cancel_job", "cancel_task",
+    "delete_file", "delete_dataset", "remove_layer", "gee_delete_asset", "cancel_job",
     "close_arcgis_pro", "metashape_close_session", "envi_close_session",
 })
 # Tools que ya no existen -> que usar en su lugar (una receta vieja se marca con el reemplazo, no con "desconocida").

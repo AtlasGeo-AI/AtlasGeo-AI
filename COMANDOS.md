@@ -532,7 +532,7 @@ ficha del workflow. El LLM usa `workflow_validate` y `workflow_run`.
 #### Recetas de AtlasGeo (`.atlas.json`)
 
 Una automatización propia de AtlasGeo: encadena tools del gateway de **uno o varios programas** (Metashape, QGIS,
-ArcGIS Pro, bases espaciales, ODM...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
+ArcGIS Pro, bases espaciales, Metashape...) y se repite siempre igual. La ejecuta el gateway paso a paso **sin el LLM**
 (cero tokens por paso), como un job en segundo plano. Hay dos formas de crearla:
 
 - **Que la arme el LLM**: con el editor de workflows abierto, la crea o edita **en vivo** (`workflow_canvas`): ves
@@ -572,7 +572,7 @@ de cada herramienta para `arguments`: [HERRAMIENTAS.md](HERRAMIENTAS.md)):
   `array`; con `default` la entrada es opcional (o `"required": false`). Se pasan en `workflow_run(parameters=...)`.
 - **`steps`**: `id` (minúsculas y `_`), `tool` (nombre de la tool del gateway), `server` (opcional: comprueba que la
   tool sea de ese programa), `arguments`, `wait` (por defecto `true`: si la tool lanza un job largo de Metashape o una
-  tarea de ODM, espera a que termine) y `timeout_min` (tope del paso). Un paso puede llamar a un workflow ya
+  exportación de Earth Engine, espera a que termine) y `timeout_min` (tope del paso). Un paso puede llamar a un workflow ya
   registrado de un programa con `"tool": "workflow_run"` y `"arguments": {"name": "<alias>"}`.
 - **Referencias**: `${inputs.<nombre>}`, `${steps.<id>.<campo>}` (campo de la respuesta JSON de esa tool, ver
   [HERRAMIENTAS.md](HERRAMIENTAS.md); una respuesta en lista queda en `items`; si el paso

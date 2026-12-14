@@ -8,7 +8,7 @@ import tempfile
 import pytest
 
 # Se fija al IMPORTAR este archivo (antes de recoger los tests): los módulos crean sus loggers al importarse y, si el perfil
-# no estaba ya redirigido, los errores de prueba (un .laz inexistente a propósito, un ODM que no responde...) acababan en
+# no estaba ya redirigido, los errores de prueba (un .laz inexistente a propósito, un servidor que no responde...) acababan en
 # ~/.atlasgeo/logs y salían en el «Registro en vivo» de la WebUI como si fueran errores reales.
 if not os.environ.get("ATLASGEO_HOME"):
     _PERFIL_TESTS = tempfile.mkdtemp(prefix="atlasgeo_home_tests_")

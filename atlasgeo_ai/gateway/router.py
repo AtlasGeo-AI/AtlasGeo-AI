@@ -95,7 +95,6 @@ _FRIENDLY = {
     "remote_sensing": "el módulo de teledetección (STAC/Sentinel)",
     "gee": "Google Earth Engine",
     "colab": "Google Colab",
-    "odm": "el servicio de fotogrametría ODM/WebODM",
     "metashape": "Agisoft Metashape",
     "envi": "ENVI/IDL",
     "executor": "el ejecutor de scripts",
