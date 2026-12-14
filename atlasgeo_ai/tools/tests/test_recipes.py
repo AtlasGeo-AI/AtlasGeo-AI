@@ -292,15 +292,15 @@ def test_respuesta_con_aviso_antes_del_json():
 
 
 def test_respuestas_en_lista_quedan_en_items():
-    from atlasgeo_ai.gateway import local_tools
+    from atlasgeo_ai.gateway import tool_results
 
     def res(*texts):
         return {"isError": False, "content": [{"type": "text", "text": t} for t in texts]}
 
-    assert local_tools._recipe_payload(res('[{"id": "S2A_1"}, {"id": "S2B_2"}]'))["items"][1]["id"] == "S2B_2"
-    assert local_tools._recipe_payload(res('{"id": "a"}', '{"id": "b"}'))["items"] == [{"id": "a"}, {"id": "b"}]
-    assert local_tools._recipe_payload(res("Resultado de ejecucion: UPDATE 3")) == {"text": "Resultado de ejecucion: UPDATE 3"}
-    assert local_tools._recipe_payload(res("AVISO de RustGIS.", '{"layersAdded": ["x"]}'))["layersAdded"] == ["x"]
+    assert tool_results.recipe_payload(res('[{"id": "S2A_1"}, {"id": "S2B_2"}]'))["items"][1]["id"] == "S2B_2"
+    assert tool_results.recipe_payload(res('{"id": "a"}', '{"id": "b"}'))["items"] == [{"id": "a"}, {"id": "b"}]
+    assert tool_results.recipe_payload(res("Resultado de ejecucion: UPDATE 3")) == {"text": "Resultado de ejecucion: UPDATE 3"}
+    assert tool_results.recipe_payload(res("AVISO de RustGIS.", '{"layersAdded": ["x"]}'))["layersAdded"] == ["x"]
 
 
 def test_rutas_pegadas_con_comillas_se_limpian():

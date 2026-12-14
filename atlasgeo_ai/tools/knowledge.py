@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.brain.brain import base_layer_writable
 from atlasgeo_ai.paths import brain_learning_dir
 from atlasgeo_ai.tools.config_store import AtlasConfig, atomic_write_text
 
@@ -20,16 +21,6 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Escritura
 # ---------------------------------------------------------------------------
-
-
-def base_writable() -> bool:
-    """¿Se puede escribir el cerebro BASE? Solo desde un checkout del código (no en una instalación del paquete).
-
-    No es un modo configurable: el BASE solo recibe skills y documentos y solo de forma explícita
-    (`skill sync-brain`, `ingest --base`); todo lo aprendido va al cerebro de aprendizaje."""
-    from atlasgeo_ai.paths import is_development_repo
-
-    return is_development_repo()
 
 
 def writable_brain() -> str:
@@ -54,7 +45,7 @@ def ensure_brains() -> dict[str, Any]:
             "tipo": "conocimiento_desarrollador",
             "contenido": "skills y documentos",
             "versionado": True,
-            "solo_lectura": not base_writable(),
+            "solo_lectura": not base_layer_writable(),
         },
         "learning": {
             "dir": str(root),
@@ -202,7 +193,7 @@ def status() -> dict[str, Any]:
             "dir": "grafo atlasgeo_ai/brain_base (en el paquete)",
             "tipo": "conocimiento_desarrollador",
             "contenido": "skills y documentos",
-            "solo_lectura": not base_writable(),
+            "solo_lectura": not base_layer_writable(),
         },
         "learning": {
             "dir": str(learning),
@@ -217,7 +208,6 @@ __all__ = [
     "ensure_brains",
     "status",
     "config_brains",
-    "base_writable",
     "writable_brain",
     "export_brain",
     "import_brain",

@@ -54,7 +54,6 @@ from atlasgeo_ai.gateway.local_tools.workflows import (
     _handle_workflow_list,
     _handle_workflow_run,
     _handle_workflow_save,
-    _recipe_payload,
 )
 from atlasgeo_ai.gateway.local_tools.workspaces import (
     _handle_biblioteca_find,
@@ -100,7 +99,6 @@ __all__ = [
     "_handle_workspace_catalog",
     "_handle_workspace_list",
     "_persist_script",
-    "_recipe_payload",
     "_rows_to_serializable",
     "_save_toolbox_tool",
     "build_local_tools",

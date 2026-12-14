@@ -505,8 +505,6 @@ def normalize_search(tool: str, payload: Any) -> list[dict[str, Any]]:
 
 async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
     """Algoritmos de la herramienta `tool` que coinciden con `query` (consultados a su programa, solo lectura)."""
-    from atlasgeo_ai.gateway.local_tools import workflows
-
     if tool not in SEARCHERS:
         return {"error": f"'{tool}' no tiene una lista de algoritmos."}
     searcher, arg = SEARCHERS[tool]
@@ -514,13 +512,11 @@ async def algorithms(router: Any, tool: str, query: str) -> dict[str, Any]:
     failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
-    return {"tool": tool, "query": query, "items": normalize_search(tool, workflows._recipe_payload(res))}
+    return {"tool": tool, "query": query, "items": normalize_search(tool, tool_results.recipe_payload(res))}
 
 
 async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
     """Parametros de `ident` (algoritmo, tarea o herramienta) para el paso `tool` de una receta."""
-    from atlasgeo_ai.gateway.local_tools import workflows
-
     if tool not in DESCRIBERS:
         return {"error": f"'{tool}' no tiene parametros dinamicos."}
     if not str(ident or "").strip():
@@ -530,7 +526,7 @@ async def describe(router: Any, tool: str, ident: str) -> dict[str, Any]:
     failure = tool_results.failure(res)
     if failure:
         return {"error": failure}
-    payload = workflows._recipe_payload(res)
+    payload = tool_results.recipe_payload(res)
     params = normalize_details(tool, payload, ident)
     if not params:
         return {"error": f"'{ident}' no devolvio parametros."}

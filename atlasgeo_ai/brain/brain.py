@@ -36,13 +36,14 @@ def learning_root() -> Path:
     return brain_graph_dir()
 
 
-def _base_writable() -> bool:
-    try:
-        from atlasgeo_ai.tools.knowledge import base_writable
+def base_layer_writable() -> bool:
+    """¿Se puede escribir el cerebro BASE? Solo desde un checkout del código (no en una instalación del paquete).
 
-        return base_writable()
-    except Exception:  # noqa: BLE001
-        return False
+    No es un modo configurable: el BASE solo recibe skills y documentos y solo de forma explícita
+    (`skill sync-brain`, `ingest --base`); todo lo aprendido va al cerebro de aprendizaje."""
+    from atlasgeo_ai.paths import is_development_repo
+
+    return is_development_repo()
 
 
 # El cerebro BASE solo guarda conocimiento de SKILLS y DOCUMENTOS (y sus conceptos/secciones). Lecciones, errores,
@@ -63,7 +64,7 @@ class Brain:
     ) -> None:
         self.learning = learning or GraphStore(learning_root(), "learning", writable=True)
         # El BASE solo es escribible desde un checkout del código y solo con skills y documentos (ver BASE_TYPES).
-        writable = _base_writable() if base_writable is None else base_writable
+        writable = base_layer_writable() if base_writable is None else base_writable
         self.base = base or GraphStore(base_root(), "base", writable=writable)
 
     # ------------------------------------------------------------- capas
@@ -265,7 +266,7 @@ def get_brain() -> Brain:
     Se cachea por (carpeta del grafo de aprendizaje, carpeta BASE, modo): evita crear dos GraphStore y
     releer el grafo entero en cada llamada; los stores se ponen al dia solos con `refresh()` incremental.
     Si cambian ATLASGEO_HOME o ATLASGEO_BRAIN_BASE, la clave cambia y se construye otro."""
-    writable = _base_writable()
+    writable = base_layer_writable()
     key = (str(learning_root()), str(base_root()), writable)
     with _BRAIN_LOCK:
         brain = _BRAIN_CACHE.get(key)

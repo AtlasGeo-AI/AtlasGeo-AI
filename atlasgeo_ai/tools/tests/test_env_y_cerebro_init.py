@@ -33,7 +33,7 @@ def test_env_var_ida_y_vuelta(tmp_path, value):
 def test_init_crea_solo_el_cerebro_de_aprendizaje(tmp_path, monkeypatch):
     learning = tmp_path / "perfil" / "brain_learning"
     monkeypatch.setattr(knowledge, "brain_learning_dir", lambda: learning)
-    monkeypatch.setattr(knowledge, "base_writable", lambda: False)
+    monkeypatch.setattr(knowledge, "base_layer_writable", lambda: False)
     rep = knowledge.ensure_brains()
     assert learning.is_dir() and not any(learning.iterdir())
     assert rep["base"]["solo_lectura"] is True and rep["created"] == [str(learning)]

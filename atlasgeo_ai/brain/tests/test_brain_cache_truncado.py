@@ -22,7 +22,7 @@ from atlasgeo_ai.brain.store import MAX_BODY
 def profile(tmp_path, monkeypatch):
     monkeypatch.setenv("ATLASGEO_HOME", str(tmp_path / "perfil"))
     monkeypatch.setenv("ATLASGEO_BRAIN_BASE", str(tmp_path / "base"))
-    monkeypatch.setattr("atlasgeo_ai.tools.knowledge.base_writable", lambda: False)    # como una instalacion del paquete
+    monkeypatch.setattr("atlasgeo_ai.brain.brain.base_layer_writable", lambda: False)    # como una instalacion del paquete
     brain_mod.clear_brain_cache()
     yield tmp_path
     brain_mod.clear_brain_cache()
@@ -47,7 +47,7 @@ def test_get_brain_se_invalida_con_el_perfil_y_si_el_base_es_escribible(profile,
     monkeypatch.setenv("ATLASGEO_HOME", str(profile / "otro_perfil"))
     b = get_brain()
     assert b is not a and b.learning.root != a.learning.root
-    monkeypatch.setattr("atlasgeo_ai.tools.knowledge.base_writable", lambda: True)
+    monkeypatch.setattr("atlasgeo_ai.brain.brain.base_layer_writable", lambda: True)
     c = get_brain()
     assert c is not b and c.base.writable
 

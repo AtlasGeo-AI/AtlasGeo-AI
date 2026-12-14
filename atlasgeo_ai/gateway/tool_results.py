@@ -75,3 +75,23 @@ def payload_failure(data: Any) -> str | None:
     if isinstance(data.get("errors"), list) and data["errors"] and "layers" in data and not data["layers"]:
         return json.dumps(data["errors"], ensure_ascii=False)[:FAILURE_CHARS]
     return None
+
+
+def recipe_payload(res: Any) -> dict[str, Any]:
+    """Respuesta de una tool como objeto para las referencias de una receta: un objeto JSON tal cual; una lista (o
+    un bloque JSON por elemento, como devuelven las tools que retornan listas) en `items`; si no es JSON, `text`."""
+    content = res.get("content") if isinstance(res, dict) else getattr(res, "content", None)
+    parsed: list[Any] = []
+    for block in content or []:
+        raw = block.get("text") if isinstance(block, dict) else getattr(block, "text", None)
+        try:
+            parsed.append(json.loads(raw))
+        except (TypeError, ValueError):
+            continue
+    if len(parsed) == 1 and isinstance(parsed[0], dict):
+        return parsed[0]
+    if len(parsed) == 1 and isinstance(parsed[0], list):
+        return {"items": parsed[0]}
+    if len(parsed) > 1:
+        return {"items": parsed}
+    return payload(res) or {"text": text(res)}

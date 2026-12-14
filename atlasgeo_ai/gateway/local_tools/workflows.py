@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from typing import Any
 
@@ -247,30 +246,10 @@ def _route_of(router: Any) -> Any:
     return routes.get
 
 
-def _recipe_payload(res: Any) -> dict[str, Any]:
-    """Respuesta de una tool como objeto para las referencias de una receta: un objeto JSON tal cual; una lista (o
-    un bloque JSON por elemento, como devuelven las tools que retornan listas) en `items`; si no es JSON, `text`."""
-    content = res.get("content") if isinstance(res, dict) else getattr(res, "content", None)
-    parsed: list[Any] = []
-    for block in content or []:
-        text = block.get("text") if isinstance(block, dict) else getattr(block, "text", None)
-        try:
-            parsed.append(json.loads(text))
-        except (TypeError, ValueError):
-            continue
-    if len(parsed) == 1 and isinstance(parsed[0], dict):
-        return parsed[0]
-    if len(parsed) == 1 and isinstance(parsed[0], list):
-        return {"items": parsed[0]}
-    if len(parsed) > 1:
-        return {"items": parsed}
-    return tool_results.payload(res) or {"text": tool_results.text(res)}
-
-
 def _recipe_call(router: Any) -> Any:
     async def call(tool: str, arguments: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
         res = await router.call_tool(tool, arguments)
-        return _recipe_payload(res), tool_results.failure(res)
+        return tool_results.recipe_payload(res), tool_results.failure(res)
     return call
 
 
