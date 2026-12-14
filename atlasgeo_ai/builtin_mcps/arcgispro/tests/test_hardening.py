@@ -13,7 +13,7 @@ import time
 import pytest
 
 from arcgis_mcp import bridge, live_bridge, server, worker
-from arcgis_mcp.pathguard import PathAccessError, PathGuard
+from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
 
 from atlasgeo_ai.paths import ENV_ATLASGEO_HOME, bridge_dir
 
@@ -260,3 +260,17 @@ def test_install_ok_y_uninstall_con_fallo(cmd, tmp_path, monkeypatch):
         monkeypatch.setattr(type(destino), "unlink", real)
     assert out["ok"] is False and destino.exists()
     assert cmd.uninstall()["removed"] is True
+
+
+def test_workspace_creado_con_el_servidor_ya_arrancado_se_acepta(monkeypatch, tmp_path):
+    """MA-06: antes las raices se fijaban al lanzar el backend y un workspace nuevo exigia reiniciar."""
+    from atlasgeo_ai.tools import resources
+
+    monkeypatch.delenv(server.ENV_ALLOWED_ROOTS, raising=False)
+    guard = server._path_guard()
+    ws = tmp_path / "nuevo"
+    ws.mkdir()
+    with pytest.raises(PathAccessError):
+        guard.resolve(str(ws / "capa.shp"))
+    resources.add_workspace("nuevo", str(ws))
+    assert guard.resolve(str(ws / "capa.shp")) == (ws / "capa.shp").resolve()

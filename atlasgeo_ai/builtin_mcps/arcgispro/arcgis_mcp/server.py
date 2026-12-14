@@ -29,8 +29,8 @@ Variables de entorno:
 * ``ARCPY_PYTHON_PATH``        (obligatoria para ejecutar tools reales) --
   ruta al python.exe de la instalacion de ArcGIS Pro.
 * ``ARCGIS_MCP_ALLOWED_ROOTS`` -- raices permitidas para rutas de archivo
-  (separadas por os.pathsep). Sin esta variable, PathGuard rechaza toda
-  ruta (fail-closed).
+  (separadas por os.pathsep), ademas de las carpetas de los workspaces registrados. Sin ninguna,
+  PathGuard rechaza toda ruta (fail-closed).
 * ``ARCGIS_MCP_EXTRA_TOOLBOXES`` -- toolboxes adicionales (coma) a la lista permitida de ``run_arcpy_tool``.
 * ``ATLASGEO_ARCGIS_LIVE_MAX_WAIT`` -- tope (s) de espera de respuesta del puente en vivo (defecto 300).
 * ``ATLASGEO_ARCGIS_DEFAULT_PROJECT`` -- .aprx por defecto del modo "project" (si no, la unica raiz permitida o la raiz
@@ -62,7 +62,7 @@ from arcgis_mcp.bridge import (
     arcpy_python_path,
     run_job,
 )
-from arcgis_mcp.pathguard import PathAccessError, PathGuard
+from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
 
 log = logging.getLogger(__name__)
 
@@ -111,13 +111,15 @@ _ALLOWED_TOOLBOXES = frozenset({
 TOOLBOX_ALIASES = {"3d": "ddd"}
 _MERGE_OUTPUT_KEYS = ("out", "output")
 
+ENV_ALLOWED_ROOTS = "ARCGIS_MCP_ALLOWED_ROOTS"
 _path_guard_singleton: PathGuard | None = None
 
 
 def _path_guard() -> PathGuard:
+    """Guarda de rutas del servidor: relee la variable y los workspaces registrados en cada consulta."""
     global _path_guard_singleton
     if _path_guard_singleton is None:
-        _path_guard_singleton = PathGuard.from_env()
+        _path_guard_singleton = PathGuard.from_env(ENV_ALLOWED_ROOTS)
     return _path_guard_singleton
 
 

@@ -13,6 +13,6 @@ Arquitectura de dos capas (ver docstrings de cada modulo para el detalle):
   Python declarado en la variable de entorno ``ARCPY_PYTHON_PATH``.
 * ``bridge.py``  -- puente async entre las dos capas (lanza el subprocess,
   envia el job por stdin como JSON, lee el resultado JSON por stdout).
-* ``pathguard.py`` -- valida que cualquier ruta de archivo recibida por una
-  tool quede confinada a las raices permitidas (``ARCGIS_MCP_ALLOWED_ROOTS``).
+* Las rutas de archivo de cada tool pasan por ``builtin_mcps/path_guard.PathGuard`` (comun con QGIS):
+  solo valen las raices de ``ARCGIS_MCP_ALLOWED_ROOTS`` y las carpetas de los workspaces registrados.
 """

@@ -134,23 +134,6 @@ def _arcgis_configured() -> bool:
     return bool(os.getenv("ARCPY_PYTHON_PATH"))
 
 
-def _arcgis_allowed_roots() -> str:
-    """Raices que ve PathGuard: las de .env (ARCGIS_MCP_ALLOWED_ROOTS) MAS las carpetas de los
-    workspaces registrados en AtlasGeo. Registrar un workspace es la autorizacion del usuario, asi que
-    lo que hay dentro puede cargarse en ArcGIS Pro sin tocar .env. Lo que no esta registrado sigue bloqueado."""
-    roots = [r for r in os.getenv("ARCGIS_MCP_ALLOWED_ROOTS", "").split(os.pathsep) if r.strip()]
-    try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
-
-        for entry in AtlasConfig().list_workspaces().values():
-            path = str((entry or {}).get("path", "")).strip()
-            if path and Path(path).is_dir() and path not in roots:
-                roots.append(path)
-    except Exception:  # noqa: BLE001
-        _log.debug("_arcgis_allowed_roots: fallo no critico ignorado", exc_info=True)
-    return os.pathsep.join(roots)
-
-
 def _metashape_configured() -> bool:
     """¿Hay un Metashape utilizable? METASHAPE_EXE, la instalacion en Program Files\\Agisoft o un Python con la
     rueda Metashape (METASHAPE_PYTHON_PATH). Sin ninguno no se registra el MCP (no podria hacer nada util)."""
@@ -292,8 +275,7 @@ def get_server_registry() -> list[ServerSpec]:
                 command=python,
                 args=("-m", "arcgis_mcp.server"),
                 cwd=arcgispro_dir,
-                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(arcgispro_dir),
-                     "ARCGIS_MCP_ALLOWED_ROOTS": _arcgis_allowed_roots()},
+                env={**base_env, "PYTHONPATH": str(BASE_DIR) + os.pathsep + str(arcgispro_dir)},
                 description="ArcGIS Pro (arcpy vía worker subprocess async por job, PathGuard)",
                 entry_check=arcgispro_dir / "arcgis_mcp" / "server.py",
             )

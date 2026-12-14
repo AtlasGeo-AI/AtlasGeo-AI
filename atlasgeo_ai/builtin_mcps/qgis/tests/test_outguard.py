@@ -6,7 +6,7 @@ import pytest
 from qgis_testkit import Q
 
 def test_sin_workspace_ni_raices_no_se_escribe_nada(monkeypatch, tmp_path):
-    monkeypatch.setattr(Q.outguard, "allowed_roots", lambda: [])
+    monkeypatch.delenv(Q.outguard.ENV_ALLOWED_ROOTS, raising=False)
     with pytest.raises(Q.outguard.PathAccessError, match="ningun workspace"):
         Q.outguard.confine(str(tmp_path / "x.tif"))
 

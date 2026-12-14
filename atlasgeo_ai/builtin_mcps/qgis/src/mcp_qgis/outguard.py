@@ -1,70 +1,29 @@
-"""Guarda de rutas de ESCRITURA del MCP de QGIS (mismo criterio fail-closed que PathGuard de ArcGIS). Solo deja
-escribir dentro de los workspaces registrados en AtlasGeo (+ QGIS_MCP_ALLOWED_ROOTS), crea la carpeta de
+"""Guarda de rutas de ESCRITURA del MCP de QGIS (el PathGuard comun con ArcGIS Pro). Solo deja escribir
+dentro de los workspaces registrados en AtlasGeo (+ QGIS_MCP_ALLOWED_ROOTS), crea la carpeta de
 salida (los algoritmos gdal:* devolvian exito sin escribir nada si no existia) y comprueba despues que el
 archivo existe de verdad."""
 
 from __future__ import annotations
 
-import logging
 import os
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+from atlasgeo_ai.builtin_mcps.path_guard import PathAccessError, PathGuard
 
 ENV_ALLOWED_ROOTS = "QGIS_MCP_ALLOWED_ROOTS"
+_GUARD = PathGuard.from_env(ENV_ALLOWED_ROOTS)
 
 # Valores de OUTPUT que NO son una ruta de archivo (capas temporales, proveedores, "no guardar").
 _NOT_A_FILE = ("temporary_output", "memory:", "ogr:", "postgres:", "postgis:", "spatialite:", "sqlite:", "skip_output")
 
-
-class PathAccessError(ValueError):
-    """Ruta de escritura fuera de los workspaces autorizados (o sin ningun workspace configurado)."""
-
-
-def allowed_roots() -> list[Path]:
-    """Raices de .env/entorno MAS las carpetas de los workspaces registrados (registrar un workspace es la
-    autorizacion del usuario). Se relee en cada llamada: un workspace nuevo vale sin reiniciar el MCP."""
-    raw = [r for r in os.getenv(ENV_ALLOWED_ROOTS, "").split(os.pathsep) if r.strip()]
-    try:
-        from atlasgeo_ai.tools.config_store import AtlasConfig
-
-        for entry in AtlasConfig().list_workspaces().values():
-            p = str((entry or {}).get("path", "")).strip()
-            if p:
-                raw.append(p)
-    except Exception:  # noqa: BLE001 - un registro ilegible no puede impedir arrancar
-        logger.warning("No se pudo leer el registro de workspaces; solo valen las raices de %s", ENV_ALLOWED_ROOTS, exc_info=True)
-    roots: list[Path] = []
-    for r in raw:
-        try:
-            rp = Path(r).expanduser().resolve()
-        except (OSError, ValueError, RuntimeError):
-            continue
-        if rp not in roots:
-            roots.append(rp)
-    return roots
+__all__ = ["ENV_ALLOWED_ROOTS", "PathAccessError", "confine", "confined_output", "output_paths", "prepare_outputs",
+           "verify_outputs"]
 
 
 def confine(raw_path: str, *, make_parent: bool = True) -> Path:
     """Devuelve la ruta absoluta si esta dentro de un workspace; si no, PathAccessError. Crea la carpeta padre."""
-    if raw_path is None or not str(raw_path).strip():
-        raise PathAccessError("Se recibio una ruta de salida vacia.")
-    try:
-        candidate = Path(str(raw_path)).expanduser().resolve()
-    except (OSError, ValueError, RuntimeError) as exc:
-        raise PathAccessError(f"Ruta invalida: {raw_path!r} ({exc})") from exc
-    roots = allowed_roots()
-    if not roots:
-        raise PathAccessError(
-            "No hay ningun workspace registrado ni QGIS_MCP_ALLOWED_ROOTS: no se permite escribir archivos. "
-            "Registra un workspace (atlasgeo add-workspace) o crea uno con workspace_create."
-        )
-    if not any(candidate == r or r in candidate.parents for r in roots):
-        raise PathAccessError(
-            f"Ruta '{candidate}' fuera de los workspaces autorizados: {', '.join(str(r) for r in roots)}. "
-            "Guarda dentro de la carpeta del workspace (p. ej. <workspace>/outputs/...)."
-        )
+    candidate = _GUARD.resolve(raw_path)
     if make_parent:
         try:
             candidate.parent.mkdir(parents=True, exist_ok=True)
