@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.envi.session import bridge
-from atlasgeo_ai.builtin_mcps.envi.session.procs import NO_WINDOW, RUN_LOCK, kill_tree
+from atlasgeo_ai.builtin_mcps.envi.session.procs import RUN_LOCK
+from atlasgeo_ai.core.procs import NO_WINDOW, kill_popen
 
 
 def run(exe: Path, name: str, text: str, timeout: float) -> dict[str, Any]:
@@ -32,7 +33,7 @@ def run(exe: Path, name: str, text: str, timeout: float) -> dict[str, Any]:
             try:
                 proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                kill_tree(proc)
+                kill_popen(proc)
                 return {"error": f"ENVI excedio el timeout de {timeout:.0f}s y se cancelo (sube `timeout` si la tarea es pesada)."}
         elapsed = round(time.time() - t0, 1)
         if not out.is_file():

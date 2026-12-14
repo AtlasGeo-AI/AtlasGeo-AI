@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))   # se ejecuta como script: raiz del repo
 
 from atlasgeo_ai.builtin_mcps.envi.core import install
-from atlasgeo_ai.builtin_mcps.envi.session.procs import kill_tree
+from atlasgeo_ai.core.procs import kill_popen
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "atlasgeo_bridge.pro"
@@ -64,7 +64,7 @@ def build(exe: Path, timeout: float = DEFAULT_TIMEOUT_S) -> Path:
             raise SystemExit(f"IDL no genero el .sav en {timeout:.0f}s.")
     finally:
         if proc.poll() is None:
-            kill_tree(proc)
+            kill_popen(proc)
     os.replace(tmp, DIST)
     return DIST
 

@@ -14,6 +14,7 @@ from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import bridge_main, p
 from atlasgeo_ai.builtin_mcps.metashape.core import catalog
 from atlasgeo_ai.builtin_mcps.metashape.ops import api
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, manager
+from atlasgeo_ai.core import procs as core_procs
 
 
 class _Timer:
@@ -41,7 +42,7 @@ QT_WIDGETS = types.SimpleNamespace(QApplication=types.SimpleNamespace(processEve
 @pytest.fixture()
 def ventana(perfil, fake_metashape, monkeypatch):
     """Un 'Metashape abierto' con el puente conectado (proceso simulado = este)."""
-    monkeypatch.setattr(manager, "running", lambda names, exclude=None: [{"name": "metashape.exe",
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "metashape.exe",
                                                                           "pid": os.getpid()}])
     b = bridge_main.Bridge(fake_metashape, QT_CORE, QT_WIDGETS)
     b.connect()
@@ -132,7 +133,7 @@ def test_los_pedidos_de_vista_van_primero(ventana):
 
 
 def test_ventana_sin_puente_da_instrucciones(perfil, monkeypatch):
-    monkeypatch.setattr(manager, "running", lambda names, exclude=None: [{"name": "metashape.exe", "pid": 999}])
+    monkeypatch.setattr(core_procs, "running", lambda names, exclude=None: [{"name": "metashape.exe", "pid": 999}])
     err = manager.SESSION.ensure(launch=True)
     assert "sin AtlasGeo Bridge" in err and "headless" in err
 

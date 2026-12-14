@@ -12,91 +12,60 @@ from __future__ import annotations
 import atexit
 import logging
 import os
-import subprocess
 import threading
-import time
 import uuid
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.desktop_bridge.session import (
+    MODE_CONNECTED,
+    MODE_LAUNCHED,
+    MODE_NONE,
+    REPLY_CLOSED,
+    REPLY_OK,
+    BridgeSession,
+)
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape import protocol
 from atlasgeo_ai.builtin_mcps.metashape.atlasgeo_metashape.jsonio import read_json, write_json
 from atlasgeo_ai.builtin_mcps.metashape.core import install
 from atlasgeo_ai.builtin_mcps.metashape.session import bridge, headless
-from atlasgeo_ai.core.procs import kill_popen as kill_tree
-from atlasgeo_ai.core.procs import running
 from atlasgeo_ai.paths import publish_layout
-from atlasgeo_ai.tools.process_control import register_pid
 
 log = logging.getLogger(__name__)
 
+__all__ = ["MODE_CONNECTED", "MODE_LAUNCHED", "MODE_NONE", "SESSION", "Session", "call", "payload", "resolve_target"]
+
 TARGETS = ("auto", "live", "headless")
-MODE_CONNECTED = "conectado"   # tu Metashape con AtlasGeo Bridge
-MODE_LAUNCHED = "lanzado"      # Metashape abierto por AtlasGeo
-MODE_NONE = "ninguno"
 PROCS = ("metashape.exe",)
 CLOSED_MSG = "La ventana de Metashape se cerro durante el pedido."
 STARTUP_TIMEOUT_S = 180.0
-_POLL_S = 0.2
-_CLOSED_CHECK_S = 10.0
 RUN_LOCK = threading.Lock()    # un pedido a la ventana a la vez (un solo hilo de GUI)
 
 
-class Session:
-    def __init__(self) -> None:
-        self.proc: subprocess.Popen | None = None
-        self.notice: str | None = None
+class Session(BridgeSession):
+    program = "Metashape"
+    server = "metashape"
+    window_procs = PROCS
+    busy_procs = PROCS
+    out_suffix = protocol.OUT_SUFFIX
 
-    def owned_alive(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+    def bridge_dir(self) -> Path:
+        return bridge.bridge_dir()
 
-    def _own_pids(self) -> set[int]:
-        own = set(headless.OWN_PIDS)
-        if self.owned_alive():
-            own.add(self.proc.pid)
-        return own
+    def state(self) -> dict[str, Any]:
+        return bridge.state()
 
-    def _bridge_process_alive(self, st: dict[str, Any]) -> bool:
-        """El latido es de un Metashape que sigue abierto (no de uno cerrado o matado)."""
-        if os.name != "nt":   # sin tasklist: se confia en el latido
-            return True
-        procs = running(PROCS)
-        pid = st.get("pid")
-        return any(p["pid"] == pid for p in procs) if isinstance(pid, int) else bool(procs)
+    def helper_pids(self) -> set[int]:
+        return set(headless.OWN_PIDS)   # los Metashape invisibles de los pedidos headless no son una ventana
 
-    def mode(self) -> str:
-        st = bridge.state()
-        if st["state"] != "alive":
-            return MODE_NONE
-        if self.owned_alive():
-            return MODE_LAUNCHED
-        return MODE_CONNECTED if self._bridge_process_alive(st) else MODE_NONE
-
-    # ---- abrir --------------------------------------------------------------------------------------------
-    def ensure(self, launch: bool = True, startup_timeout: float = STARTUP_TIMEOUT_S) -> str | None:
-        st = bridge.state()
-        if self.owned_alive():
-            if st["state"] == "alive":
-                return None
-            log.warning("el Metashape de AtlasGeo no da latido; se reinicia")
-            self.stop()
-        elif st["state"] == "alive":
-            if self._bridge_process_alive(st):
-                return None
-            bridge.clear_announce()
-            st = {"state": "none"}
-        others = running(PROCS, exclude=self._own_pids())
-        if others:
-            pids = ", ".join(f"PID {o['pid']}" for o in others)
-            if st["state"] == "stale":
-                return (f"Tu Metashape ({pids}) tiene AtlasGeo Bridge pero no responde desde hace {st.get('age_s')} s: "
-                        "probablemente esta ocupado. Espera a que termine o usa target='headless'.")
-            hint = bridge.status(install.scripts_dir()).get("bridge_hint") or \
-                "Conectalo desde el menu 'AtlasGeo-AI > Conectar' de Metashape."
-            return f"Hay un Metashape abierto sin AtlasGeo Bridge conectado ({pids}). {hint} O usa target='headless'."
-        if not launch:
-            return "No hay un Metashape con AtlasGeo Bridge abierto."
-        return self._launch(startup_timeout)
+    def _occupied_error(self, st: dict[str, Any], others: list[dict[str, Any]]) -> str:
+        pids = ", ".join(f"PID {o['pid']}" for o in others)
+        if st["state"] == "stale":
+            return (f"Tu Metashape ({pids}) tiene AtlasGeo Bridge pero no responde desde hace {st.get('age_s')} s: "
+                    "probablemente esta ocupado. Espera a que termine o usa target='headless'.")
+        hint = bridge.status(install.scripts_dir()).get("bridge_hint") or \
+            "Conectalo desde el menu 'AtlasGeo-AI > Conectar' de Metashape."
+        return f"Hay un Metashape abierto sin AtlasGeo Bridge conectado ({pids}). {hint} O usa target='headless'."
 
     def _ensure_bridge(self) -> str | None:
         scripts = install.scripts_dir()
@@ -110,56 +79,21 @@ class Session:
                        "cuando lo abras tu (menu 'AtlasGeo-AI' para desconectar).")
         return None
 
-    def _launch(self, startup_timeout: float) -> str | None:
+    def _launch(self, startup_timeout: float = STARTUP_TIMEOUT_S) -> str | None:
         exe = install.find_exe()
         if exe is None:
             return install.SETUP_HELP
         err = self._ensure_bridge()
         if err:
             return err
-        bridge.box_dir().mkdir(parents=True, exist_ok=True)
-        bridge.clear_announce()
         env = {k: v for k, v in os.environ.items() if k != protocol.ENV_HEADLESS}
-        env.update({protocol.ENV_BRIDGE_DIR: str(bridge.bridge_dir()), protocol.ENV_OWNER: protocol.OWNER_ATLASGEO,
+        env.update({protocol.ENV_BRIDGE_DIR: str(self.bridge_dir()), protocol.ENV_OWNER: protocol.OWNER_ATLASGEO,
                     protocol.ENV_PATHS_MANIFEST: str(publish_layout())})
-        log.info("abriendo Metashape (sesion de AtlasGeo)")
-        self.proc = subprocess.Popen([str(exe)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL)
-        try:
-            register_pid("metashape", self.proc.pid, exe.name)
-        except Exception:  # noqa: BLE001
-            log.warning("no se pudo registrar el PID %s de Metashape", self.proc.pid, exc_info=True)
-        t0 = time.time()
-        while time.time() - t0 < startup_timeout:
-            if bridge.state()["state"] == "alive":
-                return None
-            if self.proc.poll() is not None:
-                self.stop()
-                return "Metashape se cerro al arrancar (¿licencia?)."
-            time.sleep(0.5)
-        self.stop()
-        return (f"Metashape no estuvo listo en {startup_timeout:.0f}s (no cargo AtlasGeo Bridge: revisa "
-                "`atlasgeo metashape status`).")
+        return self._spawn([str(exe)], env, startup_timeout)
 
     # ---- pedidos ------------------------------------------------------------------------------------------
-    def _closed(self) -> bool:
-        if self.proc is not None:
-            return not self.owned_alive()
-        return bridge.state()["state"] != "alive" and not running(PROCS, exclude=set(headless.OWN_PIDS))
-
-    @staticmethod
-    def _sweep(box: Path) -> None:
-        """Borra el resultado y la marca de pedidos abandonados por timeout que el puente termino despues."""
-        for cancel in box.glob("*" + protocol.CANCEL_SUFFIX):
-            out = cancel.with_name(cancel.name[: -len(protocol.CANCEL_SUFFIX)] + protocol.OUT_SUFFIX)
-            if out.is_file():
-                out.unlink(missing_ok=True)
-                cancel.unlink(missing_ok=True)
-
     def submit(self, payload: dict[str, Any], gui: bool = False) -> Path:
-        box = bridge.box_dir()
-        box.mkdir(parents=True, exist_ok=True)
-        self._sweep(box)
+        box = self.prepare_box()
         rid = (protocol.GUI_PREFIX if gui else "req_") + uuid.uuid4().hex[:10]
         write_json(box / (rid + protocol.REQ_SUFFIX), payload)
         return box / rid
@@ -167,32 +101,17 @@ class Session:
     def request(self, payload: dict[str, Any], timeout: float, gui: bool = False) -> dict[str, Any]:
         base = self.submit(payload, gui)
         out = base.with_name(base.name + protocol.OUT_SUFFIX)
-        t0 = last_check = time.time()
-        while time.time() - t0 < timeout:
-            if out.is_file():
-                data = read_json(out)
-                out.unlink(missing_ok=True)
-                return data if isinstance(data, dict) else {"ok": False, "error": "respuesta ilegible del puente"}
-            now = time.time()
-            if now - last_check >= _CLOSED_CHECK_S:
-                last_check = now
-                if self._closed():
-                    base.with_name(base.name + protocol.REQ_SUFFIX).unlink(missing_ok=True)
-                    return {"ok": False, "error": CLOSED_MSG}
-            time.sleep(_POLL_S)
+        reply = self.wait_reply(out, timeout)
+        if reply == REPLY_OK:
+            data = read_json(out)
+            out.unlink(missing_ok=True)
+            return data if isinstance(data, dict) else {"ok": False, "error": "respuesta ilegible del puente"}
+        if reply == REPLY_CLOSED:
+            base.with_name(base.name + protocol.REQ_SUFFIX).unlink(missing_ok=True)
+            return {"ok": False, "error": CLOSED_MSG}
         base.with_name(base.name + protocol.CANCEL_SUFFIX).write_text("", encoding="utf-8")
         return {"ok": False, "error": (f"Metashape sigue ocupado tras {timeout:.0f}s. Tu ventana no se cerro; el "
                                        "resultado se descartara al terminar. Para trabajos largos usa un job.")}
-
-    def stop(self) -> bool:
-        closed = False
-        if self.proc is not None:
-            if self.proc.poll() is None:
-                kill_tree(self.proc)
-                closed = True
-            bridge.clear_announce()
-        self.proc = None
-        return closed
 
 
 SESSION = Session()

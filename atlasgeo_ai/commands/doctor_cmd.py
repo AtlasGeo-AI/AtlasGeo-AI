@@ -28,6 +28,7 @@ def check_envi() -> list[Check]:
     from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
     from atlasgeo_ai.builtin_mcps.envi.ops.session_ops import extension_info
     from atlasgeo_ai.builtin_mcps.envi.session import bridge, procs
+    from atlasgeo_ai.core.procs import running
 
     exe = install.find_exe()
     if exe is None:
@@ -38,7 +39,7 @@ def check_envi() -> list[Check]:
         out.append(("ok", "ENVI puente", f"extension AtlasGeo Bridge {bridge.BRIDGE_VERSION} instalada"))
     else:
         out.append(("warn", "ENVI puente", ext["extension_hint"]))
-    others = procs.running(procs.ENVI_PROCS)
+    others = running(procs.ENVI_PROCS)
     if others and bridge.state()["state"] != "alive":
         pids = ", ".join(f"{o['name']} PID {o['pid']}" for o in others)
         out.append(("warn", "ENVI sesion", f"hay un ENVI abierto sin el puente ({pids}): ENVI solo admite una sesion "

@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from atlasgeo_ai.builtin_mcps.envi.core import catalog, install
 from atlasgeo_ai.builtin_mcps.envi.idl import codegen
 from atlasgeo_ai.builtin_mcps.envi.ops import display, tasks
+from atlasgeo_ai.builtin_mcps.desktop_bridge import session as bridge_session
 from atlasgeo_ai.builtin_mcps.envi.session import bridge, manager
 
 # ----------------------------- literales IDL -----------------------------
@@ -68,10 +69,10 @@ def test_lanzar_envi_como_el_acceso_directo_sin_workbench(tmp_path, monkeypatch)
         capturado["cmd"], capturado["env"] = cmd, kw["env"]
         return P()
 
-    monkeypatch.setattr(manager.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(bridge_session.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(manager.bridge, "state", lambda: {"state": "alive"})
     registrados = []
-    monkeypatch.setattr(manager, "register_pid", lambda sw, pid, exe=None: registrados.append((sw, pid)))
+    monkeypatch.setattr(bridge_session, "register_pid", lambda sw, pid, exe=None: registrados.append((sw, pid)))
     s = manager.Session()
     assert s._launch(exe, 5.0) is None
     assert capturado["cmd"] == [str(exe), "-novm", str(rt)]
