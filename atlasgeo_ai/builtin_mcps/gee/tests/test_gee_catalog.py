@@ -38,7 +38,7 @@ def test_roles_por_nombre_corto_si_falta_la_longitud_de_onda():
 
 def test_mascara_de_nubes_igual_a_la_verificada():
     s2 = _card(sf.S2_ID)["cloud_mask"]
-    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES  # la misma que apply_cloud_mask en local
+    from atlasgeo_ai.tools.gee_inputs import SCL_MASK_CLASSES  # la misma que apply_cloud_mask en local
     assert s2["band"] == "SCL" and [c["value"] for c in s2["classes"]] == list(SCL_MASK_CLASSES)  # sin nieve
     l9 = _card(sf.L9_ID)["cloud_mask"]
     assert l9["band"] == "QA_PIXEL" and [p["first_bit"] for p in l9["parts"]] == [1, 2, 3, 4]  # bits 1-4

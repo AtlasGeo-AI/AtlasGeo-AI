@@ -18,7 +18,7 @@ from typing import Any
 
 from atlasgeo_ai.paths import gee_runtime_dir
 from atlasgeo_ai.tools import gee_lib, gee_runner, gee_scripts_repo
-from atlasgeo_ai.tools.gee_recipes import slug
+from atlasgeo_ai.tools.gee_inputs import slug
 
 RUNNING_FOLDER = "en_curso"
 DONE_MARK = ".terminado"      # sufijo del temporal de una corrida que ya termino

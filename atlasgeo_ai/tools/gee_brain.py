@@ -121,7 +121,7 @@ def register(ref: str, code: str, *, tool: bool, repo: str = "") -> None:
     las tools que importa con require. La descripcion y las palabras clave las da el usuario en el encabezado; lo que
     falte se deduce del codigo (sin LLM)."""
     from atlasgeo_ai.tools import gee_keywords
-    from atlasgeo_ai.tools.gee_recipes import export_dict_keys, recipe_params
+    from atlasgeo_ai.tools.gee_inputs import export_dict_keys, recipe_params
 
     words = gee_keywords.keywords(code)
     written = describe(code)

@@ -14,7 +14,7 @@ from typing import Any
 
 from atlasgeo_ai.builtin_mcps.geo_env import use_bundled_geo_data
 from atlasgeo_ai.builtin_mcps.remote_sensing.catalog import _download_pool, _remote_error, _sign_pc_href
-from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES
+from atlasgeo_ai.tools.gee_inputs import SCL_MASK_CLASSES
 
 # PROJ_LIB/GDAL_DATA globales (PostgreSQL, QGIS...) rompen rasterio: usar sus datos propios.
 use_bundled_geo_data()

@@ -35,7 +35,7 @@ from atlasgeo_ai.builtin_mcps.gee.engine.op_run_code import _run_code_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_search import _search_impl
 from atlasgeo_ai.builtin_mcps.gee.engine.op_validate import _validate_impl
 from atlasgeo_ai.builtin_mcps.server_kit import AtlasGeoFastMCP
-from atlasgeo_ai.tools import gee_auth, gee_lib, gee_recipes, gee_scripts_repo, gee_tracker
+from atlasgeo_ai.tools import gee_auth, gee_inputs, gee_lib, gee_scripts_repo, gee_tracker
 
 log = logging.getLogger(__name__)
 
@@ -64,13 +64,13 @@ async def gee_status(workspace: str = "") -> dict[str, Any]:
     return {
         **gee_auth.status(),
         "collections": "Cualquier coleccion del catalogo de GEE o asset propio: buscala con gee_catalog.",
-        "script_lang": gee_recipes.SCRIPT_LANG,  # el codigo se escribe solo en JavaScript
+        "script_lang": gee_inputs.SCRIPT_LANG,  # el codigo se escribe solo en JavaScript
         # tools JavaScript del repositorio de tools de AtlasGeo-AI (mascara por sensor, escenas, cobertura y las que
         # agregue el usuario): como importarlas con require
         "lib": await asyncio.to_thread(_tools_summary),
         # lo que el usuario eligio en la WebUI: area dibujada/cargada (`aoi.path` va como `region`,
         # con `aoi.region_filter` como `region_filter`) y asset propio (`asset`, como `collection` o `source`)
-        "ui_context": gee_recipes.load_context(workspace),
+        "ui_context": gee_inputs.load_context(workspace),
     }
 
 

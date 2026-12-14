@@ -121,5 +121,5 @@ def test_download_assets_no_deja_part_ni_tif_a_medias(tmp_path, monkeypatch):
 
 
 def test_mascara_scl_por_defecto_es_la_misma_que_gee():
-    from atlasgeo_ai.tools.gee_recipes import SCL_MASK_CLASSES
+    from atlasgeo_ai.tools.gee_inputs import SCL_MASK_CLASSES
     assert tuple(raster._SCL_MASK_DEFAULT) == SCL_MASK_CLASSES == (3, 8, 9, 10)   # GEE lo deriva igual del catalogo

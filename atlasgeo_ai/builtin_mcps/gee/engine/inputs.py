@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any
 
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import ORBIT_PASSES
-from atlasgeo_ai.tools import gee_recipes
+from atlasgeo_ai.tools import gee_inputs
 
 
 def _check_bbox(bbox: Any) -> str | None:
@@ -48,4 +48,4 @@ def _check_orbit(orbit_pass: str) -> tuple[str, str | None]:
 
 
 def _safe_name(text: str) -> str:
-    return gee_recipes.slug(text)
+    return gee_inputs.slug(text)

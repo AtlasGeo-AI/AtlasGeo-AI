@@ -23,7 +23,7 @@ STORED_KEYS = ("name", "tile_url", "vis", "bounds", "stats", "region", "source",
 
 
 def _path(workspace: str) -> Path | None:
-    from atlasgeo_ai.tools.gee_recipes import _workspace_root
+    from atlasgeo_ai.tools.gee_inputs import _workspace_root
 
     root = _workspace_root(workspace)
     return workspace_meta_dir(root) / PREVIEWS_FILE if root else None

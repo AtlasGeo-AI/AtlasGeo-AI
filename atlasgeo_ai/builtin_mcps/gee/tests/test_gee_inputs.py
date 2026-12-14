@@ -17,7 +17,7 @@ gpd = pytest.importorskip("geopandas")
 shp = pytest.importorskip("shapely.geometry")
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, op_run_code, regions, transfer  # noqa: E402
-from atlasgeo_ai.tools import gee_auth, gee_recipes, gee_runner  # noqa: E402
+from atlasgeo_ai.tools import gee_auth, gee_inputs, gee_runner  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -45,7 +45,7 @@ def _distritos(tmp_path, fmt="geojson") -> Path:
 # ----------------------------- region -----------------------------
 
 def test_region_filtra_por_atributo_y_reproyecta(tmp_path):
-    r = gee_recipes.load_region(str(_distritos(tmp_path)), "chontabamba")
+    r = gee_inputs.load_region(str(_distritos(tmp_path)), "chontabamba")
     x0, y0, x1, y1 = r["bbox"]
     assert r["features"] == 1 and -77 < x0 < x1 < -74 and -11 < y0 < y1 < -9      # lon/lat de Pasco
     assert r["geometry"]["type"] == "Polygon" and r["name"].lower().endswith("chontabamba")
@@ -55,24 +55,24 @@ def test_region_filtra_por_atributo_y_reproyecta(tmp_path):
 
 def test_region_sin_coincidencias_da_ejemplos(tmp_path):
     with pytest.raises(ValueError) as e:
-        gee_recipes.load_region(str(_distritos(tmp_path)), "Cusco")
+        gee_inputs.load_region(str(_distritos(tmp_path)), "Cusco")
     assert "Chontabamba" in str(e.value)
 
 
 def test_region_geopackage_y_sin_filtro_une_todo(tmp_path):
-    r = gee_recipes.load_region(str(_distritos(tmp_path, "gpkg")))
+    r = gee_inputs.load_region(str(_distritos(tmp_path, "gpkg")))
     assert r["features"] == 3 and r["geometry"]["type"] == "Polygon"               # 3 cajas contiguas se unen
 
 
 def test_region_geojson_en_texto_y_errores(tmp_path):
     txt = json.dumps({"type": "Polygon", "coordinates": [[[-75.5, -10.6], [-75.4, -10.6], [-75.4, -10.5], [-75.5, -10.5], [-75.5, -10.6]]]})
-    assert gee_recipes.load_region(txt)["bbox"] == [-75.5, -10.6, -75.4, -10.5]
+    assert gee_inputs.load_region(txt)["bbox"] == [-75.5, -10.6, -75.4, -10.5]
     with pytest.raises(ValueError):
-        gee_recipes.load_region(str(tmp_path / "no_existe.shp"))
+        gee_inputs.load_region(str(tmp_path / "no_existe.shp"))
     with pytest.raises(ValueError):
-        gee_recipes.load_region(json.dumps({"type": "Point", "coordinates": [0, 0]}))   # no es poligono
+        gee_inputs.load_region(json.dumps({"type": "Point", "coordinates": [0, 0]}))   # no es poligono
     with pytest.raises(ValueError):
-        gee_recipes.load_region("")
+        gee_inputs.load_region("")
 
 
 def test_region_muy_detallada_se_simplifica(tmp_path):
@@ -81,7 +81,7 @@ def test_region_muy_detallada_se_simplifica(tmp_path):
     ring = [(-75.5 + 0.05 * math.cos(t / 2000 * 6.2832) * (1 + 0.02 * math.sin(t)), -10.6 + 0.05 * math.sin(t / 2000 * 6.2832))
             for t in range(6000)]
     geo = {"type": "Polygon", "coordinates": [[list(p) for p in ring] + [list(ring[0])]]}
-    r = gee_recipes.load_region(json.dumps(geo), max_vertices=500)
+    r = gee_inputs.load_region(json.dumps(geo), max_vertices=500)
     assert r["simplified"] and r["vertices"] <= 500
 
 
@@ -98,22 +98,22 @@ def test_contexto_area_dibujada_y_asset(tmp_path):
     (tmp_path / "otro").mkdir()
     gw.add_workspace("ws", str(tmp_path / "ws"))
     gw.add_workspace("otro", str(tmp_path / "otro"))
-    assert gee_recipes.load_context("ws") == {"aoi": None, "asset": "", "workspace": "ws"}
+    assert gee_inputs.load_context("ws") == {"aoi": None, "asset": "", "workspace": "ws"}
     geom = {"type": "Polygon", "coordinates": [[[-75.55, -10.62], [-75.5, -10.62], [-75.5, -10.57], [-75.55, -10.57], [-75.55, -10.62]]]}
-    info = gee_recipes.set_aoi_from_geometry(geom, tmp_path / "ws" / "aoi", "Mi Area", "ws")
-    ctx = gee_recipes.load_context("ws")
+    info = gee_inputs.set_aoi_from_geometry(geom, tmp_path / "ws" / "aoi", "Mi Area", "ws")
+    ctx = gee_inputs.load_context("ws")
     assert ctx["aoi"]["kind"] == "drawn" and Path(ctx["aoi"]["path"]).is_file() and info["area_km2"] > 0
     assert Path(ctx["aoi"]["path"]).parent == tmp_path / "ws" / "aoi" and ctx["workspace"] == "ws"
-    assert gee_recipes.load_region(ctx["aoi"]["path"])["features"] == 1           # el LLM la usa como `region`
-    assert gee_recipes.set_asset("projects/mi-proyecto/assets/mi_imagen", "ws")["asset"].endswith("mi_imagen")
+    assert gee_inputs.load_region(ctx["aoi"]["path"])["features"] == 1           # el LLM la usa como `region`
+    assert gee_inputs.set_asset("projects/mi-proyecto/assets/mi_imagen", "ws")["asset"].endswith("mi_imagen")
     with pytest.raises(ValueError):
-        gee_recipes.set_asset("rm -rf /; x", "ws")
+        gee_inputs.set_asset("rm -rf /; x", "ws")
     # aislamiento: otro workspace NO ve el area ni el asset de "ws"
-    assert gee_recipes.load_context("otro") == {"aoi": None, "asset": "", "workspace": "otro"}
-    gee_recipes.set_asset("projects/otro/assets/x", "otro")
-    assert gee_recipes.load_context("ws")["asset"].endswith("mi_imagen")
-    gee_recipes.clear_aoi("ws")
-    assert gee_recipes.load_context("ws")["aoi"] is None
+    assert gee_inputs.load_context("otro") == {"aoi": None, "asset": "", "workspace": "otro"}
+    gee_inputs.set_asset("projects/otro/assets/x", "otro")
+    assert gee_inputs.load_context("ws")["asset"].endswith("mi_imagen")
+    gee_inputs.clear_aoi("ws")
+    assert gee_inputs.load_context("ws")["aoi"] is None
 
 
 # ----------------------------- servidor -----------------------------
@@ -221,7 +221,7 @@ def test_region_kmz_se_lee(tmp_path):
     with zipfile.ZipFile(kmz, "w") as zf:
         zf.writestr("doc.kml", kml)
     try:
-        info = gee_recipes.load_region(str(kmz))
+        info = gee_inputs.load_region(str(kmz))
     except Exception as exc:  # noqa: BLE001 - GDAL sin driver KML en este entorno
         pytest.skip(f"sin driver KML: {exc}")
     assert info["features"] == 1 and info["bbox"][0] == -75.5
@@ -231,7 +231,7 @@ def test_gee_run_code_es_solo_javascript(monkeypatch):
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (MagicMock(), None))
     monkeypatch.setattr(ee_session, "_access_token", lambda ee: "tok")
     monkeypatch.setattr(gee_runner, "run_js", lambda code, **kw: {"ok": True})
-    assert gee_recipes.SCRIPT_LANG == "js"
+    assert gee_inputs.SCRIPT_LANG == "js"
     assert op_run_code._run_code_impl("print(1);", "", None, "", "", 30.0, "")["lang"] == "js"      # sin lang: JavaScript
     assert op_run_code._run_code_impl("print(1);", "javascript", None, "", "", 30.0, "")["lang"] == "js"
     res = op_run_code._run_code_impl("x = 1", "py", None, "", "", 30.0, "")                        # Python: no

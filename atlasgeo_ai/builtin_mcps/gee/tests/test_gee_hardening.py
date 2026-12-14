@@ -18,7 +18,7 @@ pytest.importorskip("geopandas")
 import os
 
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session, inputs, regions, settings, transfer
-from atlasgeo_ai.tools import gee_auth, gee_recipes
+from atlasgeo_ai.tools import gee_auth, gee_inputs
 
 
 @pytest.fixture(autouse=True)
@@ -59,24 +59,24 @@ def _ws(tmp_path, name="demo"):
 @pytest.mark.parametrize("contenido", ["[1, 2]", '"x"', "7", "{roto"])
 def test_context_json_corrupto(contenido, tmp_path):
     w = _ws(tmp_path)
-    p = gee_recipes.context_path(w)
+    p = gee_inputs.context_path(w)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(contenido, encoding="utf-8")
-    assert gee_recipes.load_context(w) == {"aoi": None, "asset": "", "workspace": w}
-    assert gee_recipes.set_asset("users/yo/mi_imagen", w)["asset"] == "users/yo/mi_imagen"
+    assert gee_inputs.load_context(w) == {"aoi": None, "asset": "", "workspace": w}
+    assert gee_inputs.set_asset("users/yo/mi_imagen", w)["asset"] == "users/yo/mi_imagen"
 
 
 def test_context_se_escribe_sin_temporales(tmp_path):
     w = _ws(tmp_path)
-    gee_recipes.set_asset("users/yo/mi_imagen", w)
-    assert not list(gee_recipes.context_path(w).parent.glob("*.tmp"))
+    gee_inputs.set_asset("users/yo/mi_imagen", w)
+    assert not list(gee_inputs.context_path(w).parent.glob("*.tmp"))
 
 
 def test_context_sin_workspace_no_se_guarda_ni_se_hereda(tmp_path):
     with pytest.raises(ValueError):
-        gee_recipes.set_asset("users/yo/mi_imagen")
-    assert gee_recipes.load_context("") == {"aoi": None, "asset": "", "workspace": ""}
-    assert gee_recipes.load_context("no_existe")["aoi"] is None
+        gee_inputs.set_asset("users/yo/mi_imagen")
+    assert gee_inputs.load_context("") == {"aoi": None, "asset": "", "workspace": ""}
+    assert gee_inputs.load_context("no_existe")["aoi"] is None
 
 
 def test_credenciales_no_se_filtran_en_estado():
@@ -90,8 +90,8 @@ def test_credenciales_no_se_filtran_en_estado():
 
 def test_nombres_reservados_de_windows_no_son_ruta_de_dispositivo():
     for n in ("CON", "nul", "COM1", "lpt3.py", "aux.js"):
-        assert not gee_recipes.slug(n).split(".")[0].upper() in gee_recipes._WIN_RESERVED
-    assert gee_recipes.slug("ndvi_v1.2") == "ndvi_v1.2"
+        assert not gee_inputs.slug(n).split(".")[0].upper() in gee_inputs._WIN_RESERVED
+    assert gee_inputs.slug("ndvi_v1.2") == "ndvi_v1.2"
 
 
 # ---- parametros extremos --------------------------------------------------------------------------------------------

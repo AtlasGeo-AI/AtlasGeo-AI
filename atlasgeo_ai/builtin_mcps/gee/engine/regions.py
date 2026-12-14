@@ -10,7 +10,7 @@ from typing import Any
 from atlasgeo_ai.builtin_mcps.gee.engine import ee_session
 from atlasgeo_ai.builtin_mcps.gee.engine.inputs import _check_bbox
 from atlasgeo_ai.builtin_mcps.gee.engine.settings import _EE_ASSET_RE, MAX_ASSET_REGION_FEATURES
-from atlasgeo_ai.tools import gee_auth, gee_recipes
+from atlasgeo_ai.tools import gee_auth, gee_inputs
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ def _region_from_asset(asset_id: str, region_filter: str = "") -> dict[str, Any]
             raise ValueError(f"ningun poligono del asset contiene '{region_filter}'")
     if not feats:
         raise ValueError(f"el asset '{asset_id}' no tiene geometrias (¿es una tabla de poligonos?)")
-    info = gee_recipes.load_region(json.dumps({"type": "FeatureCollection", "features": feats}))
+    info = gee_inputs.load_region(json.dumps({"type": "FeatureCollection", "features": feats}))
     info["name"] = asset_id.rsplit("/", 1)[-1]
     info["source"] = asset_id
     return info
@@ -55,7 +55,7 @@ def _resolve_region(
         try:
             if _is_ee_asset_id(region):
                 return _region_from_asset(str(region).strip(), region_filter), None
-            r = gee_recipes.load_region(str(region), region_filter)
+            r = gee_inputs.load_region(str(region), region_filter)
         except Exception as exc:  # noqa: BLE001
             return None, f"Region no valida: {exc}"
         return r, None
@@ -64,7 +64,7 @@ def _resolve_region(
         return None, err
     box = [float(v) for v in bbox]
     return {
-        "geometry": gee_recipes.bbox_geometry(box),
+        "geometry": gee_inputs.bbox_geometry(box),
         "bbox": box,
         "name": "",
         "features": 1,
