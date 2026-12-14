@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from atlasgeo_ai.builtin_mcps.rustgis.server import cli_path
+from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops
 
 PRIMEROS = '''

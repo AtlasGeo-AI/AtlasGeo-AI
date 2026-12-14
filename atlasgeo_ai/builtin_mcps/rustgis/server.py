@@ -13,8 +13,6 @@ import asyncio
 import json
 import logging
 import os
-import shutil
-import socket
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -26,6 +24,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
+from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path, relay_open, relay_port
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import ops as toolbox_ops
 from atlasgeo_ai.builtin_mcps.server_kit import traced_tools
 from atlasgeo_ai.core.logs import setup_process_logging
@@ -38,35 +37,10 @@ server: Server = Server(SERVER_ID)
 
 PREFIX = "rustgis_"
 STATUS_TOOL = "rustgis_status"
-DEFAULT_RELAY_PORT = 8767
 START_TIMEOUT_S = 30.0
 # Errores de un hijo `rustgis-cli` muerto o con la conexion al relay rota. Su str() suele ser VACIO, por eso se
 # reportan siempre con el nombre del tipo.
 _DEAD_CHILD = (anyio.ClosedResourceError, anyio.BrokenResourceError, anyio.EndOfStream, ConnectionError, OSError)
-
-
-def cli_path() -> str | None:
-    """Ruta de rustgis-cli: RUSTGIS_CLI_PATH (la fija el instalador) o el PATH."""
-    explicit = os.getenv("RUSTGIS_CLI_PATH", "").strip()
-    if explicit and Path(explicit).is_file():
-        return explicit
-    return shutil.which("rustgis-cli")
-
-
-def relay_port() -> int:
-    try:
-        return int(os.getenv("RUSTGIS_RELAY_PORT", "") or DEFAULT_RELAY_PORT)
-    except ValueError:
-        return DEFAULT_RELAY_PORT
-
-
-def relay_open(port: int | None = None) -> bool:
-    """¿Hay una app de RustGIS con el MCP Relay encendido? (solo loopback, puerto 8767 por defecto)."""
-    try:
-        with socket.create_connection(("127.0.0.1", port or relay_port()), timeout=0.4):
-            return True
-    except OSError:
-        return False
 
 
 def app_running() -> bool:

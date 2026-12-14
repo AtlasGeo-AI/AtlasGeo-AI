@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from atlasgeo_ai.builtin_mcps.rustgis.cli import cli_path
 from atlasgeo_ai.builtin_mcps.rustgis.toolbox import tools as toolbox
 from atlasgeo_ai.paths import tools_dir
 from atlasgeo_ai.tools.config_store import atomic_write_text
@@ -106,8 +107,6 @@ def write_plugin_isolated(folder: Path, timeout: float = CLI_TIMEOUT_S) -> dict[
 def cli_process(args: list[str], timeout: float = CLI_TIMEOUT_S, cwd: Path | None = None,
                 env: dict[str, str] | None = None) -> subprocess.CompletedProcess | str:
     """Ejecuta rustgis-cli; devuelve el proceso terminado o el motivo por el que no se pudo ejecutar."""
-    from atlasgeo_ai.builtin_mcps.rustgis.server import cli_path
-
     exe = cli_path()
     if not exe:
         return "No se encontro rustgis-cli: instala RustGIS o ejecuta `atlasgeo install rustgis`."
