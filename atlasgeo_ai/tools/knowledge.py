@@ -70,6 +70,18 @@ def config_brains() -> dict[str, Any]:
     return data["brains"]
 
 
+def compact_brain(base: bool = False) -> dict[str, Any]:
+    """Compacta una capa del cerebro (APRENDIZAJE, o BASE con `base=True` desde un checkout): reescribe su grafo sin
+    versiones viejas ni borrados. Devuelve {estado, capa, archivos: {nombre: {before, after}}}."""
+    from atlasgeo_ai.brain import get_brain
+
+    layer = "base" if base else "learning"
+    store = get_brain().layer(layer)
+    if not store.writable:
+        return {"estado": "solo_lectura", "capa": layer}
+    return {"estado": "ok", "capa": layer, "archivos": store.compact()}
+
+
 def export_brain(dest: str | Path) -> dict[str, Any]:
     """Exporta el cerebro BASE (grafo de skills y documentos) a un .zip.
 

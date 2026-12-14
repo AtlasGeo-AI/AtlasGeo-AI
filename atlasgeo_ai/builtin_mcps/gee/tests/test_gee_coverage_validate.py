@@ -185,6 +185,22 @@ def test_descarga_la_exportacion_de_drive(drive, monkeypatch):
     assert "'FOLDER' in parents" in svc.f.queries[-1]
 
 
+def test_descarga_con_el_destino_abierto_avisa_de_la_copia(drive, monkeypatch):
+    """Si el .tif esta abierto en otro programa se guarda como <nombre>_2.tif y el resultado lo dice."""
+    svc = _Svc([{"id": "FOLDER"}], [{"id": "f1", "name": "sentinel2_ndwi_2026-08-29_T18LXM.tif", "size": "10"}])
+
+    def en_uso(svc_, fid, dest):
+        alt = dest.with_name(dest.stem + "_2" + dest.suffix)
+        alt.write_bytes(b"II*\x00")
+        return alt
+
+    monkeypatch.setattr(transfer, "_drive_download", en_uso)
+    monkeypatch.setattr(ee_session, "_get_ee", lambda: (_ee_with_task(), None))
+    monkeypatch.setattr(transfer, "_drive_service", lambda ee: svc)
+    file = op_exports._download_export_impl(task_id="T1")["files"][0]
+    assert file["output_path"].endswith("_T18LXM_2.tif") and "abierto en otro programa" in file["note"]
+
+
 def test_exportacion_no_terminada(drive, monkeypatch):
     monkeypatch.setattr(ee_session, "_get_ee", lambda: (_ee_with_task("RUNNING"), None))
     res = op_exports._download_export_impl(task_id="T1")

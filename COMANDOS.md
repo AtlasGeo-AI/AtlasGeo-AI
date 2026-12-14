@@ -657,6 +657,8 @@ atlasgeo brains status
 atlasgeo brains list                            # tools, scripts, analisis y workflows que conoce el cerebro
 atlasgeo brains stats                           # scripts creados vs reutilizados
 atlasgeo brains sync                            # registra tools, scripts y workflows; marca lo borrado por fuera
+atlasgeo brains compact                         # reescribe el cerebro de APRENDIZAJE sin versiones viejas ni borrados
+atlasgeo brains compact --base                  # idem con el BASE (desarrollador, desde el repo, antes de commitearlo)
 atlasgeo brains reindex                         # muestra que quitaria la migracion a referencias (--aplicar la hace)
 atlasgeo brains export brain_base.zip           # empaqueta el cerebro BASE
 atlasgeo brains import brain_base.zip           # importa un cerebro BASE entrenado
@@ -666,6 +668,7 @@ atlasgeo brains import brain_base.zip           # importa un cerebro BASE entren
 - **`list`**: las tools, scripts, análisis y workflows que conoce el cerebro (son referencias: qué hacen y cómo se ejecutan, sin el código).
 - **`stats`**: métrica de aprendizaje (scripts creados vs reutilizados).
 - **`sync`**: pone el cerebro al día con las tools de las cajas AtlasGeo-AI, los scripts de la carpeta de scripts de la Biblioteca y los workflows registrados; lo borrado por fuera queda marcado como que ya no existe. El gateway lo hace solo al arrancar. Earth Engine se mantiene con `atlasgeo gee sync`.
+- **`compact [--base]`**: el grafo guarda cada cambio como una línea nueva (versiones de un nodo, borrados), así que crece con el uso. `compact` lo reescribe con solo lo vigente: mismos nodos y conexiones, menos espacio. Sin `--base` compacta el cerebro de APRENDIZAJE; con `--base`, el BASE (solo desde un checkout del código; conviene hacerlo antes de commitearlo).
 - **`reindex [--aplicar]`**: migra un cerebro viejo a referencias. Sin `--aplicar` solo informa; con `--aplicar` sincroniza, quita los nodos de scripts y workflows sin referencia (los que guardaban código o tenían el id sin servidor) y borra las copias de código de `~/.atlasgeo/brain_learning/scripts/`.
 - **`export <destino.zip>`**: empaqueta el cerebro BASE (para subir a producción).
 - **`import <origen.zip>`**: reemplaza el grafo BASE por el del `.zip` (de `brains export`); del zip solo se leen los archivos `graph/*.jsonl`. Si el grafo trae algo que no sea skill o documento, no importa nada.

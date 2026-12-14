@@ -575,6 +575,9 @@ def build_parser() -> argparse.ArgumentParser:
     br_sub.add_parser("list", help="Lista las tools, scripts, analisis y workflows que el cerebro conoce")
     br_sub.add_parser("stats", help="Métrica de aprendizaje: scripts creados vs reutilizados")
     br_sub.add_parser("sync", help="Pone el cerebro al dia con las tools, scripts y workflows del equipo")
+    br_cp = br_sub.add_parser("compact", help="Reescribe el grafo sin versiones viejas ni borrados (ocupa menos)")
+    br_cp.add_argument("--base", action="store_true",
+                       help="Compacta el cerebro BASE (solo desde un checkout del codigo; antes de commitearlo)")
     br_re = br_sub.add_parser("reindex", help="Migra el cerebro viejo a referencias (sin --aplicar solo informa)")
     br_re.add_argument("--aplicar", action="store_true",
                        help="Quita los nodos viejos y las copias de codigo de brain_learning/scripts")

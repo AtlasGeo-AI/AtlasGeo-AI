@@ -82,9 +82,10 @@ def _download_export_impl(
         out_dir.mkdir(parents=True, exist_ok=True)
         files = []
         for fname, f in sorted(newest.items()):
-            dest = out_dir / fname
-            dest = transfer._drive_download(svc, f["id"], dest) or dest
-            files.append({"name": fname, "output_path": str(dest), "size_bytes": dest.stat().st_size})
+            wanted = out_dir / fname
+            used = transfer._drive_download(svc, f["id"], wanted) or wanted
+            # Si el archivo estaba abierto en otro programa se guarda como <nombre>_2...: `note` lo dice.
+            files.append({"name": fname, **transfer._saved(str(used), str(wanted))})
     except Exception as exc:  # noqa: BLE001
         log.error("gee_download_export fallo: %s", exc)
         msg = str(exc)

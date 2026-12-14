@@ -138,6 +138,19 @@ def _cmd_brains(args) -> None:
         print(ux.dim("  Earth Engine se mantiene con su rastreo: atlasgeo gee sync"))
         print()
         return
+    if args.action == "compact":
+        rep = knowledge.compact_brain(base=args.base)
+        if rep["estado"] == "solo_lectura":
+            print(ux.warn(f"El cerebro {rep['capa'].upper()} es de solo lectura aqui (solo se compacta desde un "
+                          "checkout del codigo)."))
+        elif not rep["archivos"]:
+            print(ux.dim(f"El cerebro {rep['capa'].upper()} esta vacio: nada que compactar."))
+        else:
+            print(ux.ok(f"Cerebro {rep['capa'].upper()} compactado:"))
+            for name, n in rep["archivos"].items():
+                print(f"  {name:<12} {n['before']} -> {n['after']} lineas")
+        print()
+        return
     if args.action == "reindex":
         from atlasgeo_ai.tools import brain_sync
 

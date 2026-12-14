@@ -145,3 +145,29 @@ def test_tombstone_sigue_borrando_las_aristas_viejas_al_releer(tmp_path):
     s.add_edge("script:t", "folder:c", "part_of")
     s.delete_node("script:t")
     assert _store(tmp_path).edges() == []
+
+
+def test_compact_deja_solo_lo_vigente_y_los_otros_lectores_releen(tmp_path):
+    """compact() reescribe sin versiones viejas, toques ni borrados; otro proceso con el grafo abierto lo relee igual."""
+    writer = _store(tmp_path)
+    reader = _store(tmp_path)
+    for version in range(5):
+        writer.upsert_node(type="note", title="Nota", node_id="n1", body=f"v{version}")
+    writer.upsert_node(type="note", title="Otra", node_id="n2")
+    writer.upsert_node(type="note", title="Borrada", node_id="n3")
+    writer.touch("n1")
+    writer.add_edge("n1", "n2", "related")
+    writer.add_edge("n1", "n3", "related")
+    writer.delete_node("n3")
+    assert {n["id"] for n in reader.nodes()} == {"n1", "n2"}
+
+    report = writer.compact()
+    assert report[NODES_FILE]["before"] > report[NODES_FILE]["after"] == 2
+    assert report[EDGES_FILE]["after"] == 1
+    lines = (tmp_path / "g" / NODES_FILE).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2 and json.loads(lines[0])["id"] in {"n1", "n2"}
+    for store in (writer, reader):
+        assert {n["id"]: n.get("body") for n in store.nodes()} == {"n1": "v4", "n2": ""}
+        assert store.get_node("n1")["uses"] == 1 and len(store.edges()) == 1
+    writer.upsert_node(type="note", title="Nueva", node_id="n4")      # sigue agregando despues de compactar
+    assert reader.get_node("n4") is not None

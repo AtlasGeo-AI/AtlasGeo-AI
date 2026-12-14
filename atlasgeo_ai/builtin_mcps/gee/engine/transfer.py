@@ -75,7 +75,8 @@ def _fetch(
 
 def _replace_unlocked(tmp: str, path: str) -> str:
     """os.replace(tmp, path). Si `path` esta abierto en otro programa (QGIS, ENVI...) Windows no deja
-    sobrescribirlo (WinError 5): se guarda como `<nombre>_2.tif`, `_3`... y se devuelve la ruta usada."""
+    sobrescribirlo (WinError 5): se guarda como `<nombre>_2.tif`, `_3`... y se devuelve la ruta usada. Esas copias
+    quedan en el workspace (no se borran solas): quien llama avisa con `_saved`, que agrega la `note` al resultado."""
     try:
         os.replace(tmp, path)
         return path

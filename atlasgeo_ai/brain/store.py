@@ -18,7 +18,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from atlasgeo_ai.core.fsutil import os_file_lock
+from atlasgeo_ai.core.fsutil import atomic_write_text, os_file_lock
 from atlasgeo_ai.core.text import fold
 
 _log = logging.getLogger(__name__)
@@ -305,6 +305,36 @@ class GraphStore:
         with self._lock:
             self._last_seq = max(time.time_ns() // 1000, self._last_seq + 1)
             return self._last_seq
+
+    def compact(self) -> dict[str, dict[str, int]]:
+        """Reescribe la capa con su estado vivo: una linea por nodo y por arista, sin versiones viejas, parches ni
+        tombstones (el JSONL es append-only y crece con cada cambio). Va bajo el lock entre procesos y cada archivo se
+        reemplaza de forma atomica: los demas lectores ven que cambio su inicio y lo releen. Devuelve las lineas de
+        cada archivo antes y despues."""
+        if not self.writable:
+            raise PermissionError(f"la capa '{self.layer}' es de solo lectura")
+        report: dict[str, dict[str, int]] = {}
+        with _file_lock(self.root / LOCK_FILE):
+            self.refresh()
+            with self._lock:
+                live = {NODES_FILE: list(self._nodes.values()), EDGES_FILE: list(self._edges.values())}
+            for fname, records in live.items():
+                path = self.root / fname
+                try:
+                    before = path.read_bytes().count(b"\n")
+                except OSError:
+                    before = 0
+                if not before and not records:
+                    continue
+                records.sort(key=lambda r: _as_int(r.get("seq")))
+                text = "".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in records)
+                atomic_write_text(path, text, newline="\n")
+                report[fname] = {"before": before, "after": len(records)}
+            with self._lock:
+                for fname in live:
+                    self._reset(fname)
+        self.refresh()
+        return report
 
     def _append(self, fname: str, rec: dict[str, Any]) -> None:
         if not self.writable:
