@@ -372,19 +372,19 @@ def build_parser() -> argparse.ArgumentParser:
     mg.add_argument("--instalar-postgis", action="store_true",
                     help="Instala la extension PostGIS en el destino si falta (requisito de la migracion)")
 
-    ws = sub.add_parser("add-workspace", help="Carga una carpeta de proyecto: escanea y cataloga BDs/vectores/rasters")
+    ws = sub.add_parser("add-workspace", help="Alias de 'workspace add' (o 'workspace create' con --create)")
     ws.add_argument("name", help="Nombre del workspace (lo verá el LLM)")
     ws.add_argument("path", help="Ruta de la carpeta de trabajo (absoluta o relativa al repo)")
     ws.add_argument("--create", action="store_true", help="Crea la carpeta si no existe (+ .atlasgeo/)")
     ws.add_argument("--utm", default="", help="Zona UTM de trabajo OBLIGATORIA (18S, 17N o EPSG:32718); "
                     "opcional si la carpeta ya trae .atlasgeo/workspace.json")
 
-    sub.add_parser("list-workspaces", help="Lista los workspaces cargados con su catálogo resumido")
+    sub.add_parser("list-workspaces", help="Alias de 'workspace list'")
 
-    rws = sub.add_parser("rescan-workspace", help="Re-escanea una carpeta de proyecto (actualiza el catálogo)")
+    rws = sub.add_parser("rescan-workspace", help="Alias de 'workspace rescan'")
     rws.add_argument("name")
 
-    rmws = sub.add_parser("rm-workspace", help="Des-registra un workspace")
+    rmws = sub.add_parser("rm-workspace", help="Alias de 'workspace remove' (sin --delete: solo des-registra)")
     rmws.add_argument("name")
 
     arc = sub.add_parser("arcgis", help="ArcGIS Pro: instala el puente en vivo (add-in) y muestra su estado")

@@ -339,7 +339,7 @@ atlasgeo workspace add "C:\proyectos\gis" --alias mi_area              # mapea c
 atlasgeo workspace create mi_proyecto --utm 18S                        # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
 atlasgeo workspace add "C:\proyectos\gis" --utm EPSG:32718             # idem al mapear una carpeta
 atlasgeo add-workspace mi_area "C:\proyectos\gis" --utm 18S            # alias corto de 'workspace add'
-atlasgeo add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # --create: crea la carpeta (+ .atlasgeo/) si no existe
+atlasgeo add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # con --create es alias de 'workspace create' (crea la carpeta)
 
 # Re-escanear y listar
 atlasgeo workspace rescan mi_proyecto                                  # re-escanea el indicado

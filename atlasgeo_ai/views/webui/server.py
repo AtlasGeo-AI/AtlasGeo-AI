@@ -1,7 +1,7 @@
 """Servidor FastAPI de la WebUI de AtlasGeo AI. Sirve los estaticos (index.html + css + js) y expone endpoints
 JSON: estado, vistas modulares (registry), acciones (jobs con SSE), catalogos, resolucion de proyectos,
 busqueda de archivos, subida por drag&drop y apertura local. La logica de trabajo vive en
-atlasgeo_ai/tools/jobs.py. Sin LLM."""
+atlasgeo_ai/views/webui/jobs/. Sin LLM."""
 
 from __future__ import annotations
 
@@ -31,37 +31,14 @@ from sse_starlette.sse import EventSourceResponse
 
 from atlasgeo_ai import __version__
 from atlasgeo_ai.core import tempfiles
+from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.paths import free_path
 from atlasgeo_ai.tools import projects
-from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT, jobs, registry
-from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
-from atlasgeo_ai.views.webui.helpers import icons_svg
-
-HOST = "127.0.0.1"
-# Bucle de la WebUI: no imprime el corte inocuo de Windows cuando el navegador cancela una peticion.
-WEB_EVENT_LOOP = "atlasgeo_ai.core.event_loop:new_event_loop"
-STATIC_DIR = Path(__file__).resolve().parent / "static"
-
-app = FastAPI(title="AtlasGeo AI Console", version=__version__)
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-from atlasgeo_ai.views.webui.brain_api import router as _brain_router
-
-app.include_router(_brain_router)
-
-
-@app.middleware("http")
-async def _revalidate_static(request, call_next):
-    response = await call_next(request)
-    if request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache"   # revalida con ETag: cambios visibles al recargar
-    return response
-
-
 from atlasgeo_ai.views.webui import security as _security
-
-_security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
-
+from atlasgeo_ai.views.webui import views as _views  # noqa: F401  (registra las vistas)
+from atlasgeo_ai.views.webui.brain_api import router as _brain_router
+from atlasgeo_ai.views.webui.helpers import icons_svg
 from atlasgeo_ai.views.webui.routes import atlas_tools as _r_atlas_tools
 from atlasgeo_ai.views.webui.routes import colab as _r_colab
 from atlasgeo_ai.views.webui.routes import connections as _r_conn
@@ -87,9 +64,27 @@ from atlasgeo_ai.views.webui.routes.common import (
 
 log = logging.getLogger(__name__)
 
-for _r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee, _r_supabase, _r_tools, _r_atlas_tools,
-           _r_wfe, _r_map, _r_colab):
-    app.include_router(_r.router)
+HOST = "127.0.0.1"
+# Bucle de la WebUI: no imprime el corte inocuo de Windows cuando el navegador cancela una peticion.
+WEB_EVENT_LOOP = "atlasgeo_ai.core.event_loop:new_event_loop"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(title="AtlasGeo AI Console", version=__version__)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+for _router in (_brain_router, *(r.router for r in (_r_logs, _r_pickers, _r_conn, _r_lidar, _r_docs, _r_proc, _r_gee,
+                                                   _r_supabase, _r_tools, _r_atlas_tools, _r_wfe, _r_map, _r_colab))):
+    app.include_router(_router)
+
+
+@app.middleware("http")
+async def _revalidate_static(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"   # revalida con ETag: cambios visibles al recargar
+    return response
+
+
+_security.install(app)   # Host/Origin: anti DNS-rebinding y CSRF (debe ir ultimo = capa externa)
 
 
 _NO_SESSION_HTML = (

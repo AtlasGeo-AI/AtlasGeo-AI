@@ -162,3 +162,19 @@ def test_ejecutar_plantilla_gee_indica_la_tool_a_usar(env, tmp_path):
     res, _ = _run(_sandbox(tmp_path), {"script_id": "gee_sentinel2_nbr"})
     msg = res["content"][0]["text"]
     assert res["isError"] and "gee_run_code" in msg
+
+
+def test_script_de_arcgis_corre_en_arcgis_y_no_en_el_sandbox(env, tmp_path):
+    """Un script guardado de un programa con tool de codigo (aqui ArcGIS Pro) se ejecuta en ese programa: el sandbox
+    local no tiene arcpy."""
+    (env / "arcgispro").mkdir()
+    (env / "arcgispro" / "conteo.py").write_text(_script("conteo", "Cuenta entidades", "import arcpy"), encoding="utf-8")
+    calls = []
+
+    class Router:
+        async def call_tool(self, name, args):
+            calls.append((name, set(args)))
+            return {"isError": False, "content": [{"type": "text", "text": "ok"}]}
+
+    res = asyncio.run(local_tools._handle_run_script(Router(), _sandbox(tmp_path), None, {"script_id": "conteo"}))
+    assert not res["isError"] and calls == [("run_arcpy_code", {"code", "reason"})]

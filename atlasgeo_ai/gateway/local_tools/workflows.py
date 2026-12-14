@@ -164,7 +164,8 @@ async def _handle_workflow_canvas(router: Any, args: dict[str, Any]) -> dict[str
     return _error("[gateway] Acción desconocida para workflow_canvas.")
 
 
-# Adaptador (tool del MCP del programa) que ejecuta los workflows de cada software.
+# Adaptador (tool del MCP del programa) que ejecuta los workflows de cada software. La clave es el `software` que
+# declara el archivo de workflow ("arcgis"), no el nombre del servidor MCP ("arcgispro").
 WORKFLOW_ADAPTERS = {"metashape": "metashape_run_workflow", "qgis": "qgis_run_model",
                      "arcgis": "arcgis_run_model", "envi": "envi_run_model"}
 # workflow_run -> argumentos de metashape_run_workflow (tool del MCP de Metashape, con sus propios nombres).
@@ -267,13 +268,13 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
     val["valido"] = not val["problemas"]
     if args.get("validate_only"):
         return _json(val)
+    try:
+        recipe = await asyncio.to_thread(recipes.load, data["path"])
+    except (OSError, recipes.RecipeError):
+        recipe = {}                 # la validacion ya reporto por que no se puede leer
     if not recipe_runner.USER_LAUNCH.get():
-        try:
-            candidate = await asyncio.to_thread(recipes.load, data["path"])
-        except (OSError, recipes.RecipeError):
-            candidate = {}
         if any(isinstance(step, dict) and step.get("control") == "script"
-               for step in candidate.get("steps") or []):
+               for step in recipe.get("steps") or []):
             return _error("[gateway] Los workflows con cajas Script solo se pueden ejecutar desde el botón "
                           "Ejecutar de la WebUI, donde el usuario confirma cada corrida.")
     if not val["valido"]:
@@ -288,7 +289,6 @@ async def _run_recipe(router: Any, data: dict[str, Any], args: dict[str, Any]) -
         gate = await asyncio.to_thread(confirmaciones.gate, ws, nombre)
     if not gate["permitido"]:
         return _error(f"[gateway] {gate['error']}")
-    recipe = await asyncio.to_thread(recipes.load, data["path"])
     values, _ = recipes.bind_inputs(recipe, args.get("parameters"))
     from_step = int(args.get("from_step") or 1)
     prior: dict[str, Any] = {}

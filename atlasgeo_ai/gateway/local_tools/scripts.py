@@ -84,9 +84,14 @@ def _code_failed(res: Any) -> bool:
     """Error del router o del servidor (algunos responden {status: error|rejected} sin marcar isError)."""
     if tool_results.is_error(res):
         return True
-    with contextlib.suppress(json.JSONDecodeError, TypeError):
+    with contextlib.suppress(json.JSONDecodeError, TypeError, AttributeError):
         return json.loads(tool_results.text(res) or "{}").get("status") in ("error", "rejected")
     return False
+
+
+def _code_tool_args(spec: Any, code: str, why: str) -> dict[str, Any]:
+    """Argumentos de la tool que ejecuta codigo en el programa (`reason` solo si esa tool lo pide)."""
+    return {"code": code, **({"reason": _internal_reason(code, why)} if spec.code_takes_reason else {})}
 
 
 async def _save_toolbox_tool(router, knowledge, server: str, script: str, script_id: str, args: dict[str, Any], orch,
@@ -173,10 +178,8 @@ async def _handle_validate_script(
             server = "executor"          # el programa no ejecuta codigo suelto: se prueba en el sandbox local
     if spec is not None and spec.run_code_tool is not None:
         st = await _jbegin(orch, job, f"Ejecución en {spec.label}")
-        code_args = {"code": script}
-        if spec.code_takes_reason:
-            code_args["reason"] = _internal_reason(script, f"validate_script ejecuta el script en {spec.label}")
-        code_result = await router.call_tool(spec.run_code_tool, code_args)
+        code_result = await router.call_tool(
+            spec.run_code_tool, _code_tool_args(spec, script, f"validate_script ejecuta el script en {spec.label}"))
         is_error = _code_failed(code_result)
         text = tool_results.text(code_result)
         await _jend(orch, job, st, "error" if is_error else "success", text[:200] if is_error else "")
@@ -310,10 +313,15 @@ async def _handle_run_script(
     server = entry["server"] if entry["server"] in ALLOWED_SERVERS else "executor"
     timeout = _clamp_timeout(args.get("timeout"), sandbox.default_timeout)
     started = time.monotonic()
-    if server == "qgis":
-        st = await _jbegin(orch, job, "Ejecución PyQGIS")
-        qres = await router.call_tool("run_qgis_code", {"code": code, "reason": _internal_reason(code, "run_generated_script ejecuta un script ya validado")})
-        ok = not tool_results.is_error(qres)
+    # Un script de un programa con su propia tool de codigo (QGIS, ArcGIS Pro, Metashape) corre en ese programa; el
+    # resto, en el sandbox local.
+    spec = TOOLBOX_SERVERS.get(server)
+    in_program = spec is not None and spec.run_code_tool is not None
+    if in_program:
+        st = await _jbegin(orch, job, f"Ejecución en {spec.label}")
+        qres = await router.call_tool(
+            spec.run_code_tool, _code_tool_args(spec, code, "run_generated_script ejecuta un script ya validado"))
+        ok = not _code_failed(qres)
         text = tool_results.text(qres)
         failure = "" if ok else text
         await _jend(orch, job, st, "success" if ok else "error", failure[:200])
@@ -337,8 +345,8 @@ async def _handle_run_script(
         references.record_run(entry["server"], entry["script_id"], ok=ok, params={"args": args.get("args")},
                               error=failure or None, duration_s=time.monotonic() - started)
     payload["reused_script"] = {"script_id": script_id, "origin": entry["origin"]}
-    # Sandbox: el fallo viaja en payload["success"] (bucle de autocorreccion); el error del backend QGIS es isError.
-    return {"isError": server == "qgis" and not ok, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+    # Sandbox: el fallo viaja en payload["success"] (bucle de autocorreccion); el error del programa es isError.
+    return {"isError": in_program and not ok, "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
 
 
 _GEE_TEMPLATE_HINT = (

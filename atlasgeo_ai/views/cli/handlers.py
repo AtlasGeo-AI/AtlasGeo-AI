@@ -12,9 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from atlasgeo_ai.commands import gateway_reload
 from atlasgeo_ai.core import ux
-from atlasgeo_ai.tools import projects, resources
+from atlasgeo_ai.tools import projects
 from atlasgeo_ai.tools.clients import autoconfigure, detect
-from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.views.cli.common import _print
 
 
@@ -547,43 +546,34 @@ def _cmd_ui(args) -> None:
     run_server(port=args.port)
 
 
+# Alias cortos de `workspace ...`: llaman al MISMO comando (mismo origen creado/mapeado y la misma proteccion al quitar).
 def _cmd_add_workspace(args) -> None:
-    rep = resources.add_workspace(args.name, args.path, create=bool(getattr(args, "create", False)),
-                                  utm_zone=getattr(args, "utm", "") or "", require_utm=True)
-    if rep.get("estado") == "no_encontrado":
-        print(ux.err(f"Carpeta no encontrada: {rep['ruta']}"))
-        return
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
-        print(ux.err(rep.get("detalle") or "Datos de workspace no validos"))
-        return
-    print(ux.ok(f"Workspace '{rep['workspace']}' cargado -> {rep['path']}"))
-    print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
-    if rep.get("project"):
-        print(ux.ok(f"Proyecto registrado: .atlasgeo/ en {rep['project']['atlasgeo_dir']}"))
-    print()
+    """`add-workspace <nombre> <ruta>`: `workspace create` con --create, si no `workspace add`."""
+    from atlasgeo_ai.commands import workspace_cmd
+
+    if args.create:
+        workspace_cmd.workspace_create(argparse.Namespace(nombre=args.name, path=args.path, utm=args.utm))
+    else:
+        workspace_cmd.workspace_add(argparse.Namespace(ruta_local=args.path, alias=args.name, utm=args.utm))
 
 
 def _cmd_rescan_workspace(args) -> None:
-    rep = resources.rescan_workspace(args.name)
-    if rep.get("estado") == "no_registrado":
-        print(ux.err(f"Workspace '{args.name}': no registrado"))
-        return
-    print(ux.ok(f"Workspace '{rep['workspace']}' re-escaneado"))
-    print("  Catálogo: " + ", ".join(f"{k}={v}" for k, v in sorted(rep["counts"].items()) if v))
-    print()
+    from atlasgeo_ai.commands import workspace_cmd
+
+    workspace_cmd.workspace_rescan(argparse.Namespace(alias=args.name))
 
 
-def _cmd_list_workspaces(_args) -> None:
-    _print(resources.list_workspaces(AtlasConfig()))
+def _cmd_list_workspaces(args) -> None:
+    from atlasgeo_ai.commands import workspace_cmd
+
+    workspace_cmd.workspace_list(args)
 
 
 def _cmd_rm_workspace(args) -> None:
-    rep = resources.remove_workspace(args.name)
-    if rep.get("estado") == "no_registrado":
-        print(ux.warn(f"Workspace '{args.name}': no registrado"))
-        return
-    print(ux.ok(f"Workspace '{args.name}': {rep['estado']}"))
-    print()
+    """`rm-workspace <nombre>`: `workspace remove` sin --delete (solo des-registra)."""
+    from atlasgeo_ai.commands import workspace_cmd
+
+    workspace_cmd.workspace_remove(argparse.Namespace(alias=args.name, delete=False))
 
 
 def _cmd_project_list(_args) -> None:

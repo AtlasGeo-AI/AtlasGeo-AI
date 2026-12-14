@@ -833,7 +833,7 @@ WORKSPACE_CREATE_SCHEMA = {
         },
         "path": {
             "type": "string",
-            "description": "Carpeta del proyecto. Opcional: si se omite se crea en ~/.atlasgeo/workspaces/<name>; "
+            "description": "Carpeta del proyecto. Opcional: si se omite se crea en ~/.atlasgeo/workspace/<name>; "
                            "si ya existe se mapea tal cual.",
         },
     },
