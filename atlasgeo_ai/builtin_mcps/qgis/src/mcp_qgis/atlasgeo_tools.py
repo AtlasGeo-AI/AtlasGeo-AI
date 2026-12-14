@@ -5,19 +5,14 @@ mas su ficha ``<nombre>.json`` (descripcion, parametros y salidas leidos de QGIS
 para listarla y buscarla sin abrir QGIS. El grupo AtlasGeo-AI de la Caja de herramientas solo carga los ``.py``.
 """
 
-import json
-import re
 import shutil
 import tempfile
-from datetime import datetime
 from pathlib import Path
 
 from src.mcp_qgis import connection, snippet_runner
 from src.setting.config import QGIS_TOOLS_PATH
 
 PROVIDER_ID = "atlasgeoai"
-CARD_SUFFIX = ".json"
-NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 REFRESH_COMMAND = "refresh_atlasgeo_tools"
 RUN_TOOL = "run_processing"          # herramienta del servidor que ejecuta las tools del grupo
 NOT_FOUND = "not found"              # error de Processing (con o sin ventana) cuando el algoritmo no esta registrado
@@ -31,8 +26,11 @@ def tool_id(name: str) -> str:
 
 def name_problem(name: str, code: str) -> str | None:
     """Por que no se puede guardar (None si se puede)."""
-    if not NAME_PATTERN.match(name or ""):
-        return "tool_name: minusculas, numeros y '_' (3-63 caracteres, empieza por letra), p. ej. area_poligonos"
+    from atlasgeo_ai.tools import tool_registry
+
+    problem = tool_registry.name_rule_problem(name, "area_poligonos")
+    if problem:
+        return problem
     if "QgsProcessingAlgorithm" not in code:
         return (f"Una tool de QGIS es una clase QgsProcessingAlgorithm con name() = '{name}' (plantilla: "
                 f"{TEMPLATE_TOOL}). Este codigo es PyQGIS suelto: se puede ejecutar, pero no guardar como tool.")
@@ -45,15 +43,10 @@ def template() -> str:
 
 
 def _card(name: str, report: dict) -> dict:
-    now = datetime.now().isoformat(timespec="seconds")
-    return {
-        "tool_id": tool_id(name), "name": name, "server": "qgis",
-        "display_name": report.get("display_name") or name, "description": report.get("description") or "",
-        "group": report.get("group") or "",
-        "parameters": report.get("parameters") or [], "outputs": report.get("outputs") or [],
-        "run_tool": RUN_TOOL, "run_with": f"{RUN_TOOL}(algorithm='{tool_id(name)}', parameter={{...}})",
-        "updated": now,
-    }
+    from atlasgeo_ai.tools import tool_registry
+
+    return tool_registry.make_card(name, "qgis", tool_id(name), RUN_TOOL,
+                                   f"{RUN_TOOL}(algorithm='{tool_id(name)}', parameter={{...}})", report)
 
 
 async def _validate(name: str, code: str, test_parameters: dict) -> dict:
@@ -95,31 +88,19 @@ async def run(algorithm: str, parameter: dict) -> dict:
 
 async def save(name: str, code: str, test_parameters: dict, overwrite: bool = False) -> dict:
     """Valida la tool con QGIS y, si funciona, la instala en el grupo AtlasGeo-AI con su ficha."""
-    problem = name_problem(name, code)
+    from atlasgeo_ai.tools import tool_registry
+
+    dest = QGIS_TOOLS_PATH / f"{name}.py"
+    problem = name_problem(name, code) or tool_registry.exists_problem(dest, tool_id(name), overwrite)
     if problem:
         return {"saved": False, "error": problem}
-    dest = QGIS_TOOLS_PATH / f"{name}.py"
-    if dest.is_file() and not overwrite:
-        return {"saved": False, "error": f"Ya existe la tool {tool_id(name)}: reutilizala, o pasa overwrite=true para "
-                                         "reemplazarla (la version anterior se archiva)."}
     report = await _validate(name, code, test_parameters)
     if report.get("status") != "ok":
         return {"saved": False, **report}
-
-    from atlasgeo_ai.tools import script_registry, tool_registry   # versiones en _versions/ y regla del grupo
-
-    group_error = tool_registry.group_problem(report.get("group"))
-    if group_error:
-        return {"saved": False, "error": group_error}
-
-    QGIS_TOOLS_PATH.mkdir(parents=True, exist_ok=True)
-    previous = script_registry.archive_previous(dest, code)
-    dest.write_text(code, encoding="utf-8")
-    card = _card(name, report)
-    dest.with_suffix(CARD_SUFFIX).write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    out = {"saved": True, "tool_id": card["tool_id"], "path": str(dest), "card": card, "test_result": report["result"]}
-    if previous is not None:
-        out["replaced_version"] = str(previous)
+    out = tool_registry.install(dest, code, _card(name, report))
+    if not out["saved"]:
+        return out
+    out["test_result"] = report["result"]
     refreshed = await _refresh_open_qgis()
     if refreshed is not None:
         out["toolbox"] = refreshed

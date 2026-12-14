@@ -9,11 +9,8 @@ worker de arcpy (se recibe para no importar ``server``).
 
 from __future__ import annotations
 
-import json
-import re
 import shutil
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -26,8 +23,6 @@ LIVE_RUN_FILE = Path(__file__).resolve().parent / "templates" / "run_tool_live.p
 REFRESH_ACTION = "refresh_atlasgeo_toolbox"    # accion del add-in: anade o recarga la caja en el proyecto abierto
 REFRESH_MIN_BRIDGE = "1.9.0"                   # primera version del add-in con esa accion
 TEMPLATE_TOOL = "atlasgeo_tool_template_arcgis"
-CARD_SUFFIX = ".json"
-NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 TOOL_MARKS = ("def getParameterInfo", "def execute")
 RUN_TOOL = "run_arcpy_tool"
 
@@ -61,8 +56,11 @@ def ensure_toolbox() -> Path:
 
 def name_problem(name: str, code: str) -> str | None:
     """Por que no se puede guardar (None si se puede)."""
-    if not NAME_PATTERN.match(name or ""):
-        return "tool_name: minusculas, numeros y '_' (3-63 caracteres, empieza por letra), p. ej. area_poligonos"
+    from atlasgeo_ai.tools import tool_registry
+
+    problem = tool_registry.name_rule_problem(name, "area_poligonos")
+    if problem:
+        return problem
     if not all(mark in code for mark in TOOL_MARKS) or f"class {name}" not in code:
         return (f"Una tool de ArcGIS Pro es una clase `{name}` con getParameterInfo y execute (plantilla: "
                 f"{TEMPLATE_TOOL}). Este codigo no lo es: se puede ejecutar con run_arcpy_code, pero no guardar.")
@@ -80,13 +78,9 @@ def live_run_code() -> str:
 
 
 def _card(name: str, report: dict) -> dict:
-    return {
-        "tool_id": tool_id(name), "name": name, "server": SERVER,
-        "display_name": report.get("display_name") or name, "description": report.get("description") or "",
-        "group": report.get("group") or "",
-        "parameters": report.get("parameters") or [], "outputs": report.get("outputs") or [],
-        "run_tool": RUN_TOOL, "run_with": run_with(name), "updated": datetime.now().isoformat(timespec="seconds"),
-    }
+    from atlasgeo_ai.tools import tool_registry
+
+    return tool_registry.make_card(name, SERVER, tool_id(name), RUN_TOOL, run_with(name), report)
 
 
 async def _validate(name: str, code: str, test_parameters: dict, call_worker: CallWorker, timeout: float) -> dict:
@@ -108,30 +102,20 @@ async def _validate(name: str, code: str, test_parameters: dict, call_worker: Ca
 async def save(name: str, code: str, test_parameters: dict, call_worker: CallWorker, *, overwrite: bool = False,
                timeout: float = 600.0) -> dict[str, Any]:
     """Valida la tool con arcpy y, si funciona, la instala en la caja AtlasGeo-AI con su ficha."""
-    problem = name_problem(name, code)
+    from atlasgeo_ai.tools import tool_registry
+
+    dest = tools_folder() / f"{name}.py"
+    problem = name_problem(name, code) or tool_registry.exists_problem(dest, tool_id(name), overwrite)
     if problem:
         return {"saved": False, "error": problem}
-    dest = tools_folder() / f"{name}.py"
-    if dest.is_file() and not overwrite:
-        return {"saved": False, "error": f"Ya existe la tool {tool_id(name)}: reutilizala, o pasa overwrite=true para "
-                                         "reemplazarla (la version anterior se archiva)."}
     report = await _validate(name, code, test_parameters, call_worker, timeout)
     if report.get("status") != "ok":
         return {"saved": False, **report}
-
-    from atlasgeo_ai.tools import script_registry, tool_registry   # versiones en _versions/ y regla del grupo
-
-    group_error = tool_registry.group_problem(report.get("group"))
+    card = _card(name, report)
+    group_error = tool_registry.group_problem(card["group"])
     if group_error:
         return {"saved": False, "error": group_error}
-
     toolbox = ensure_toolbox()
-    previous = script_registry.archive_previous(dest, code)
-    dest.write_text(code, encoding="utf-8")
-    card = _card(name, report)
-    dest.with_suffix(CARD_SUFFIX).write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    out: dict[str, Any] = {"saved": True, "tool_id": card["tool_id"], "path": str(dest), "toolbox": str(toolbox),
-                           "card": card, "test_result": report.get("result"), "messages": report.get("messages")}
-    if previous is not None:
-        out["replaced_version"] = str(previous)
+    out = tool_registry.install(dest, code, card)
+    out.update(toolbox=str(toolbox), test_result=report.get("result"), messages=report.get("messages"))
     return out

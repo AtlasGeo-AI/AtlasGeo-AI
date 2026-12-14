@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,8 @@ from atlasgeo_ai.tools import tool_metadata
 from atlasgeo_ai.tools.capabilities import search_tokens
 
 CARD_SUFFIX = ".json"
+# Nombre de una tool del toolbox AtlasGeo-AI: el mismo en todos los programas (es su id y el nombre del archivo).
+NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,62}$")
 # Grupo de una tool: un solo nivel dentro de la caja (AtlasGeo-AI > Grupo) en todos los programas. Cada uno lo
 # traduce a su forma: group() en QGIS, category en ArcGIS Pro, submenu en Metashape, toolbox en RustGIS.
 GROUP_MAX_CHARS = 40
@@ -94,6 +97,52 @@ def group_problem(group: Any) -> str | None:
     if len(group.strip()) > GROUP_MAX_CHARS:
         return f"grupo {group!r}: hasta {GROUP_MAX_CHARS} caracteres"
     return None
+
+
+def name_rule_problem(name: str, example: str) -> str | None:
+    """Por que el nombre no vale como tool (None si vale); `example` es un nombre tipico del programa."""
+    if NAME_PATTERN.match(name or ""):
+        return None
+    return f"tool_name: minusculas, numeros y '_' (3-63 caracteres, empieza por letra), p. ej. {example}"
+
+
+def exists_problem(dest: Path, tool_id: str, overwrite: bool) -> str | None:
+    """Una tool que ya existe no se pisa sin pedirlo (None si se puede guardar)."""
+    if dest.is_file() and not overwrite:
+        return (f"Ya existe la tool {tool_id}: reutilizala, o pasa overwrite=true para reemplazarla "
+                "(la version anterior se archiva).")
+    return None
+
+
+def make_card(name: str, server: str, tool_id: str, run_tool: str, run_with: str, report: dict[str, Any],
+              outputs: list[Any] | None = None, **extra: Any) -> dict[str, Any]:
+    """Ficha .json de una tool validada (la leen el gateway y el cerebro: mismas claves en todos los programas).
+    `outputs` fija las salidas cuando el programa no las declara; `extra`, claves propias del programa."""
+    return {
+        "tool_id": tool_id, "name": name, "server": server, **extra,
+        "display_name": report.get("display_name") or name, "description": report.get("description") or "",
+        "group": report.get("group") or "",
+        "parameters": report.get("parameters") or [],
+        "outputs": outputs if outputs is not None else report.get("outputs") or [],
+        "run_tool": run_tool, "run_with": run_with, "updated": datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+def install(dest: Path, code: str, card: dict[str, Any]) -> dict[str, Any]:
+    """Instala una tool ya validada: comprueba su grupo, archiva la version anterior y escribe el codigo y su ficha."""
+    from atlasgeo_ai.tools import script_registry
+
+    group_error = group_problem(card.get("group"))
+    if group_error:
+        return {"saved": False, "error": group_error}
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    previous = script_registry.archive_previous(dest, code)
+    dest.write_text(code, encoding="utf-8")
+    dest.with_suffix(CARD_SUFFIX).write_text(json.dumps(card, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    out: dict[str, Any] = {"saved": True, "tool_id": card["tool_id"], "path": str(dest), "card": card}
+    if previous is not None:
+        out["replaced_version"] = str(previous)
+    return out
 
 
 def summary(card: dict[str, Any]) -> dict[str, Any]:
