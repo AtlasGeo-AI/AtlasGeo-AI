@@ -115,7 +115,7 @@ def cmd_move(args) -> None:
 
 def cmd_delete(args) -> None:
     from atlasgeo_ai.tools import gee_scripts_repo
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     if not args.yes and not ux.confirm(f"Borrar {args.ruta} del Code Editor? (queda en el historial git)"):
         print("Cancelado.")

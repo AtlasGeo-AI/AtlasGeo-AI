@@ -3,7 +3,7 @@ reutilizables de AtlasGeo en la caja de herramientas de RustGIS) y muestra su es
 
 from __future__ import annotations
 
-from atlasgeo_ai.views.cli.ux import show_result
+from atlasgeo_ai.core.ux import show_result
 
 
 def rustgis_install_plugin(_args) -> None:

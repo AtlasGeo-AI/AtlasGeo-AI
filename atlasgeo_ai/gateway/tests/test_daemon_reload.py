@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from atlasgeo_ai.commands import gateway_reload
 from atlasgeo_ai.gateway import daemon
 from atlasgeo_ai.gateway.tests.test_daemon_auth import _FakeGateway, _start_daemon, _stop_daemon
 from atlasgeo_ai.views.cli import handlers
@@ -76,18 +77,18 @@ def test_reload_fallido_no_tumba_el_daemon() -> None:
 
 def test_parser_y_comando_cli_reload(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     assert build_parser().parse_args(["gateway", "reload"]).gateway_cmd == "reload"
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: {"ok": True, "reload": REPORT})
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: {"ok": True, "reload": REPORT})
     handlers._cmd_gateway_reload(None)
     out = capsys.readouterr().out
     assert "Gateway recargado" in out and "supabase_mcp" in out and "2 sin tocar" in out
 
 
 def test_reload_sin_daemon_avisa_sin_fallar(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: None)
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: None)
     handlers._cmd_gateway_reload(None)
     assert "No hay daemon compartido vivo" in capsys.readouterr().out
     # tras una recarga automatica el aviso de "sin daemon" no debe ensuciar la salida
-    assert handlers._print_reload(None, announce_missing=False) is False
+    assert gateway_reload.print_reload(None, announce_missing=False) is False
     assert capsys.readouterr().out == ""
 
 
@@ -95,7 +96,7 @@ def test_mcp_list_es_de_solo_lectura_y_no_recarga(monkeypatch: pytest.MonkeyPatc
     from atlasgeo_ai.commands import mcp_cmd
 
     llamadas = []
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: llamadas.append("reload") or {"ok": True})
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: llamadas.append("reload") or {"ok": True})
     monkeypatch.setattr(mcp_cmd, "cmd_list", lambda a: llamadas.append("list"))
     handlers._cmd_mcp(build_parser().parse_args(["mcp", "list"]))
     assert llamadas == ["list"]

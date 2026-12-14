@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.core import ux
 
 _SUFFIX = {"ml": "_ml", "ground": "_ground", "noise": "_sinruido", "vegetation": "_veg", "complete": "_clases"}
 

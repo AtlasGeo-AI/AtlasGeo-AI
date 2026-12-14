@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def _show(res: dict) -> None:
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     if res.get("error"):
         raise SystemExit(ux.err(res["error"]))
@@ -31,7 +31,7 @@ def biblioteca_add(args) -> None:
 
 def biblioteca_list(_args) -> None:
     from atlasgeo_ai.tools import biblioteca
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     items = biblioteca.listing()
     if not items:
@@ -55,7 +55,7 @@ def workflow_add(args) -> None:
 
 def workflow_list(_args) -> None:
     from atlasgeo_ai.tools import workflows
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     items = workflows.listing()
     if not items:
@@ -238,7 +238,7 @@ def workflow_template(args) -> None:
 
 def workflow_job(args) -> None:
     from atlasgeo_ai.tools import recipe_runner
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     if not args.job_id:
         items = recipe_runner.listing()

@@ -4,7 +4,7 @@ Metashape ejecuta al arrancar, muestra el estado y (re)genera el catalogo de la 
 
 from __future__ import annotations
 
-from atlasgeo_ai.views.cli.ux import show_result
+from atlasgeo_ai.core.ux import show_result
 
 
 def install() -> dict:

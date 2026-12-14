@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.core import ux
 from atlasgeo_ai.views.cli.handlers import (
     _cmd_add_workspace,
     _cmd_arcgis,

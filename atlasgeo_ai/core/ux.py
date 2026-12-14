@@ -1,5 +1,5 @@
-"""UX de la vista CLI de AtlasGeo AI: colores ANSI (multiplataforma), banner, cajas, spinners dinámicos y pasos
-fluidos para una salida moderna."""
+"""UX de terminal de AtlasGeo AI (CLI y comandos): colores ANSI (multiplataforma), banner, cajas, spinners
+dinámicos y pasos fluidos para una salida moderna."""
 
 from __future__ import annotations
 

@@ -16,7 +16,7 @@ from atlasgeo_ai.tools.resources import (
     remove_postgis_conn,
     remove_spatial_db,
 )
-from atlasgeo_ai.views.cli.ux import data_table as _table
+from atlasgeo_ai.core.ux import data_table as _table
 
 # ---------------------------------------------------------------------------
 # SpatiaLite
@@ -155,7 +155,7 @@ def postgis_extensions(args) -> None:
     import sys
 
     from atlasgeo_ai.gateway import migrate, pg_extensions
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     try:
         st = asyncio.run(pg_extensions.extension_status(args.alias))

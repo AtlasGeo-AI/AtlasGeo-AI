@@ -5,7 +5,7 @@ ENVI normal corre en modo runtime y no carga .pro."""
 
 from __future__ import annotations
 
-from atlasgeo_ai.views.cli.ux import show_result
+from atlasgeo_ai.core.ux import show_result
 
 from pathlib import Path
 

@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
-from atlasgeo_ai.views.cli import ux
+from atlasgeo_ai.core import ux
 
 # clave, nombre, descripcion (el valor por defecto lo decide la deteccion)
 COMPONENTS: list[tuple[str, str, str]] = [

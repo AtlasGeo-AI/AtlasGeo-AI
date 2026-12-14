@@ -205,7 +205,7 @@ def install_hint(extra: str) -> str:
 
 
 def run(args) -> None:
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
 
     rows = status()
     names = list(getattr(args, "nombres", None) or [])

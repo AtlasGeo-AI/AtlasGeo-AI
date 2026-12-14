@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from atlasgeo_ai.paths import builtin_mcps_dir
 from atlasgeo_ai.tools.config_store import AtlasConfig
-from atlasgeo_ai.views.cli.ux import data_table as _table
+from atlasgeo_ai.core.ux import data_table as _table
 
 
 def _builtin_mcps() -> list[tuple[str, str]]:

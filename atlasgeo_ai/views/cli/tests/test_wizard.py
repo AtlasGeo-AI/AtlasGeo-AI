@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
-from atlasgeo_ai.views.cli import ux, wizard
+from atlasgeo_ai.core import ux
+from atlasgeo_ai.views.cli import wizard
 
 SC = {
     "python": "3.12.1", "uv": "uv",

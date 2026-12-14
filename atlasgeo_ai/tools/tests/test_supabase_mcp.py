@@ -207,11 +207,10 @@ def test_token_env_no_guarda_el_secreto(cfg, monkeypatch):
 
 
 def test_cli_connect_status_disconnect(cfg, monkeypatch, capsys):
-    from atlasgeo_ai.commands import supabase_cmd
-    from atlasgeo_ai.views.cli import handlers
+    from atlasgeo_ai.commands import gateway_reload, supabase_cmd
     from atlasgeo_ai.views.cli.parser import build_parser
 
-    monkeypatch.setattr(handlers, "_request_reload", lambda timeout=180.0: None)
+    monkeypatch.setattr(gateway_reload, "request_reload", lambda timeout=180.0: None)
     monkeypatch.setenv("MI_SB_TOKEN", TOKEN)
     p = build_parser()
     with pytest.raises(SystemExit):

@@ -11,7 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from atlasgeo_ai.views.cli.ux import show_result
+from atlasgeo_ai.core.ux import show_result
 
 log = logging.getLogger(__name__)
 

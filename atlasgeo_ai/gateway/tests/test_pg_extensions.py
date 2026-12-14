@@ -201,7 +201,7 @@ def test_cli_extensions_check_e_install(servidor, capsys):
 
 def test_cli_extensions_checklist_instala_solo_lo_marcado_y_confirmado(servidor, monkeypatch, capsys):
     from atlasgeo_ai.commands import db_cmd
-    from atlasgeo_ai.views.cli import ux
+    from atlasgeo_ai.core import ux
     from atlasgeo_ai.views.cli.parser import build_parser
 
     s = servidor(FakeServer(offered=["postgis", "pgrouting", "h3"]))

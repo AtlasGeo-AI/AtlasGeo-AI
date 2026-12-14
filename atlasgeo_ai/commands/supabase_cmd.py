@@ -8,6 +8,7 @@ import asyncio
 import getpass
 import sys
 
+from atlasgeo_ai.commands import gateway_reload
 from atlasgeo_ai.tools import supabase_mcp as sm
 from atlasgeo_ai.tools.config_store import AtlasConfig
 
@@ -24,9 +25,7 @@ def _show(pub: dict) -> None:
 
 
 def _reload_gateway() -> None:
-    from atlasgeo_ai.views.cli import handlers
-
-    handlers._print_reload(handlers._request_reload(), announce_missing=False)
+    gateway_reload.print_reload(gateway_reload.request_reload(), announce_missing=False)
 
 
 def cmd_status(_args) -> None:
