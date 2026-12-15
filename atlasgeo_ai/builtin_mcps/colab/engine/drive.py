@@ -23,6 +23,7 @@ from atlasgeo_ai.paths import free_path
 
 DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
 DRIVE_FILES_URL = "https://www.googleapis.com/drive/v3/files"
+DRIVE_UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
 PAGE_SIZE = 1000
 HTTP_TIMEOUT_S = (30, 600)
@@ -35,8 +36,8 @@ def _atlas_drive(raw_params):
     import hashlib, json, os, requests
 
     params = json.loads(raw_params)
-    api, upload = "https://www.googleapis.com/drive/v3/files", "https://www.googleapis.com/upload/drive/v3/files"
-    folder_mime, timeout, chunk = "$folder_mime", (30, 600), $chunk
+    api, upload = "$api", "$upload"
+    folder_mime, timeout, chunk = "$folder_mime", $timeout, $chunk
     http = requests.Session()
     http.headers.update({"Authorization": "Bearer " + params["token"], "x-goog-user-project": params["project"]})
     workdir = params["workdir"]
@@ -241,7 +242,8 @@ def _run_on_machine(runner: KernelRunner, params: dict[str, Any]) -> list[dict[s
     http = auth.authorized_session()
     params = {**params, "token": _scoped_token(), "project": auth.quota_project(), "folder": folder_id(http),
               "workdir": settings.WORKDIR}
-    code = _MACHINE_CODE.substitute(folder_mime=FOLDER_MIME, chunk=STREAM_CHUNK_BYTES, page_size=PAGE_SIZE,
+    code = _MACHINE_CODE.substitute(api=DRIVE_FILES_URL, upload=DRIVE_UPLOAD_URL, timeout=repr(HTTP_TIMEOUT_S),
+                                    folder_mime=FOLDER_MIME, chunk=STREAM_CHUNK_BYTES, page_size=PAGE_SIZE,
                                     marker=RESULT_MARKER, params=repr(json.dumps(params)))
     return result_of(runner.run_internal(code, TRANSFER_IDLE_S), "la transferencia con Drive")
 
