@@ -17,7 +17,7 @@ async def h_add_workspace(job: "Job", p: dict[str, Any]) -> None:
     )
     if rep.get("estado") == "no_encontrado":
         raise SystemExit(f"carpeta no encontrada: {rep.get('ruta')}")
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+    if rep.get("estado") in ("sin_nombre", "utm_requerida", "ruta_no_valida"):
         raise SystemExit(rep.get("detalle") or "datos de workspace no validos")
     counts = ", ".join(f"{k}={v}" for k, v in sorted(rep.get("counts", {}).items()) if v) or "-"
     job.emit("ok", f"Workspace '{rep['workspace']}' escaneado en {rep['path']}")

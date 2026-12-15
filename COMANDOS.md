@@ -332,11 +332,10 @@ Existen alias cortos globales para comodidad (`add-workspace`, `list-workspaces`
 
 ```bash
 # Crear o mapear
-atlasgeo workspace create mi_proyecto                                  # crea carpeta en ~/.atlasgeo/workspace/<nombre>
-atlasgeo workspace create mi_proyecto --path "D:\\"                     # crea carpeta D:\mi_proyecto
+atlasgeo workspace create mi_proyecto --path "D:\\"                     # crea carpeta D:\mi_proyecto (--path obligatorio; nunca en ~/.atlasgeo)
 atlasgeo workspace add "C:\proyectos\gis"                              # mapea carpeta externa (alias = nombre carpeta)
 atlasgeo workspace add "C:\proyectos\gis" --alias mi_area              # mapea con alias propio
-atlasgeo workspace create mi_proyecto --utm 18S                        # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
+atlasgeo workspace create mi_proyecto --path "D:\\" --utm 18S         # fija la zona UTM de trabajo (18S, 17N o EPSG:32718)
 atlasgeo workspace add "C:\proyectos\gis" --utm EPSG:32718             # idem al mapear una carpeta
 atlasgeo add-workspace mi_area "C:\proyectos\gis" --utm 18S            # alias corto de 'workspace add'
 atlasgeo add-workspace mi_area "C:\proyectos\nuevo" --create --utm 18S # con --create es alias de 'workspace create' (crea la carpeta)

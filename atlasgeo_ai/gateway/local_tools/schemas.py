@@ -833,11 +833,11 @@ WORKSPACE_CREATE_SCHEMA = {
         },
         "path": {
             "type": "string",
-            "description": "Carpeta del proyecto. Opcional: si se omite se crea en ~/.atlasgeo/workspace/<name>; "
-                           "si ya existe se mapea tal cual.",
+            "description": "Carpeta del proyecto, la da el usuario (preguntale; no la inventes): si existe se "
+                           "registra tal cual, si no se crea. Nunca dentro de ~/.atlasgeo.",
         },
     },
-    "required": ["name", "utm_zone"],
+    "required": ["name", "utm_zone", "path"],
 }
 
 BIBLIOTECA_FIND_SCHEMA = {

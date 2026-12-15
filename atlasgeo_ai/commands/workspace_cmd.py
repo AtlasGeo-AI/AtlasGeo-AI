@@ -31,17 +31,15 @@ def _print_loaded(rep: dict) -> None:
 
 def workspace_create(args) -> None:
     """Crea un directorio de trabajo físico y lo registra como workspace."""
-    from atlasgeo_ai.paths import workspace_dir
     from atlasgeo_ai.tools import resources
 
-    path = getattr(args, "path", "") or str(workspace_dir() / args.nombre)
-    rep = resources.add_workspace(args.nombre, path, create=True, origen="creado",
+    rep = resources.add_workspace(args.nombre, getattr(args, "path", "") or "", create=True, origen="creado",
                                   utm_zone=getattr(args, "utm", "") or "", require_utm=True)
     if rep.get("estado") == "no_encontrado":
         print(f"Error: no se pudo crear la carpeta: {rep.get('ruta')}")
         print()
         return
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+    if rep.get("estado") in ("sin_nombre", "utm_requerida", "ruta_no_valida"):
         print(f"Error: {rep.get('detalle')}")
         print()
         return
@@ -60,7 +58,7 @@ def workspace_add(args) -> None:
         print(f"Error: carpeta no encontrada: {rep.get('ruta')}")
         print()
         return
-    if rep.get("estado") in ("sin_nombre", "utm_requerida"):
+    if rep.get("estado") in ("sin_nombre", "utm_requerida", "ruta_no_valida"):
         print(f"Error: {rep.get('detalle')}")
         print()
         return

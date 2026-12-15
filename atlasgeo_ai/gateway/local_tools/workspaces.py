@@ -49,16 +49,15 @@ async def _handle_workspace_select(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _handle_workspace_create(args: dict[str, Any]) -> dict[str, Any]:
-    from atlasgeo_ai.paths import workspace_dir
     from atlasgeo_ai.tools import resources
 
     name = str(args.get("name") or "").strip()
-    path = str(args.get("path") or "").strip() or str(workspace_dir() / name)
+    path = str(args.get("path") or "").strip()
     rep = await asyncio.to_thread(
         resources.add_workspace, name, path, create=not Path(path).exists(),
         utm_zone=str(args.get("utm_zone") or ""), require_utm=True,
     )
-    if rep.get("estado") in ("no_encontrado", "sin_nombre", "utm_requerida"):
+    if rep.get("estado") in ("no_encontrado", "sin_nombre", "utm_requerida", "ruta_no_valida"):
         return _error(f"[gateway] workspace_create: {rep.get('detalle') or rep.get('ruta') or rep.get('estado')}")
     sel = workspace_gate.select(rep.get("workspace", name))          # queda elegido para esta sesion
     out = {"estado": "creado", "workspace": rep.get("workspace", name), "path": rep.get("path", path),

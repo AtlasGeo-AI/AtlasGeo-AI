@@ -138,7 +138,7 @@ def remove_postgis_conn(name: str) -> dict[str, Any]:
 def add_workspace(name: str, path: str, *, create: bool = False,
                   origen: str | None = None, utm_zone: str = "", require_utm: bool = False) -> dict[str, Any]:
     from atlasgeo_ai.tools import projects
-    from atlasgeo_ai.workspaces.workspace import UtmRequired, get_catalog
+    from atlasgeo_ai.workspaces.workspace import InvalidWorkspacePath, UtmRequired, get_catalog
     from atlasgeo_ai.workspaces.workspace import add_workspace as _add
 
     if origen is None:
@@ -149,6 +149,8 @@ def add_workspace(name: str, path: str, *, create: bool = False,
         return {"workspace": name, "estado": "no_encontrado", "ruta": str(exc)}
     except UtmRequired as exc:
         return {"workspace": name, "estado": "utm_requerida", "detalle": str(exc)}
+    except InvalidWorkspacePath as exc:
+        return {"workspace": name, "estado": "ruta_no_valida", "detalle": str(exc)}
     except ValueError as exc:
         return {"workspace": name, "estado": "sin_nombre", "detalle": str(exc)}
     try:

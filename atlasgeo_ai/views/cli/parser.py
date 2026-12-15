@@ -517,8 +517,8 @@ def build_parser() -> argparse.ArgumentParser:
     ws_sub = ws.add_subparsers(dest="action", required=True)
     ws_create = ws_sub.add_parser("create", help="Crea un directorio de trabajo físico y lo registra")
     ws_create.add_argument("nombre", help="Nombre del workspace (alias que verá el LLM)")
-    ws_create.add_argument("--path", default="", help="Ruta donde crear el directorio "
-                          "(default: ~/.atlasgeo/workspace/<nombre>)")
+    ws_create.add_argument("--path", required=True, help="Carpeta tuya donde crear el directorio "
+                          "(nunca dentro de ~/.atlasgeo)")
     ws_create.add_argument("--utm", default="", help="Zona UTM de trabajo (WGS84): 18S, 17N o EPSG:32718")
     ws_add = ws_sub.add_parser("add", help="Mapea un directorio existente del sistema como workspace")
     ws_add.add_argument("ruta_local", help="Ruta del directorio existente a mapear")

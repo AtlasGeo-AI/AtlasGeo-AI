@@ -17,7 +17,7 @@ from typing import Any
 from atlasgeo_ai.core import session as _session
 from atlasgeo_ai.core.config_store import AtlasConfig
 from atlasgeo_ai.core.fsutil import atomic_write_text
-from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME, workspace_dir, workspace_meta_dir
+from atlasgeo_ai.paths import LIDAR_PREVIEW_DIRNAME, user_home, workspace_dir, workspace_meta_dir
 from atlasgeo_ai.workspaces import pathguard
 
 log = logging.getLogger(__name__)
@@ -140,6 +140,24 @@ class UtmRequired(ValueError):
     """Crear o registrar un workspace exige indicar su zona UTM de trabajo."""
 
 
+class InvalidWorkspacePath(ValueError):
+    """La carpeta del workspace falta o esta dentro del perfil (~/.atlasgeo): los datos del usuario no van alli."""
+
+
+PATH_REQUIRED_MSG = ("Indica la carpeta del workspace: una carpeta tuya donde crearlo, o la que ya tiene tus datos "
+                     "para registrarla.")
+
+
+def _check_outside_profile(root: Path) -> None:
+    try:
+        inside = root.resolve().is_relative_to(user_home().resolve())
+    except (OSError, ValueError):
+        inside = False
+    if inside:
+        raise InvalidWorkspacePath(f"{root} esta dentro del perfil de AtlasGeo ({user_home()}): un workspace va en "
+                                   "una carpeta tuya, fuera del perfil.")
+
+
 UTM_REQUIRED_MSG = ("La zona UTM de trabajo es obligatoria: indícala como número de zona (1-60) y hemisferio "
                     "(ej. 18S Lima, 50N Pekín, 30N Madrid) o como EPSG (32718, 32650).")
 
@@ -254,8 +272,11 @@ def add_workspace(name: str, path: str, *, refresh: bool = True, create: bool = 
     """
     if not name or not name.strip():
         raise ValueError("nombre de workspace requerido (ej. mi_proyecto)")
+    if not str(path or "").strip():
+        raise InvalidWorkspacePath(PATH_REQUIRED_MSG)
 
     root = pathguard.resolve_root(path)
+    _check_outside_profile(root)
     if require_utm and not parse_utm(utm_zone):          # antes de crear nada en disco
         final = root / name if (create and root.is_dir() and root.name.lower() != name.lower()) else root
         if not read_workspace_meta(final).get("utm_zone"):
