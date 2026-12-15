@@ -129,3 +129,14 @@ def test_stop_mata_solo_la_ventana_propia(tmp_path, monkeypatch):
     s.proc = _Proc()  # type: ignore[assignment]
     _anunciar(tmp_path)
     assert s.stop() is True and matados == [42] and s.state() == {"state": "none"}
+
+
+def test_ventana_propia_sin_latido_segun_el_programa(tmp_path):
+    """ENVI no late mientras trabaja: su ventana cuenta igual. Metashape si late: sin latido no cuenta (auto -> headless)."""
+    s = _Programa(tmp_path)
+    s.proc = _Proc()  # type: ignore[assignment]
+    assert s.mode() == bridge_session.MODE_LAUNCHED
+    s.owned_needs_heartbeat = True
+    assert s.mode() == bridge_session.MODE_NONE
+    _anunciar(tmp_path)
+    assert s.mode() == bridge_session.MODE_LAUNCHED

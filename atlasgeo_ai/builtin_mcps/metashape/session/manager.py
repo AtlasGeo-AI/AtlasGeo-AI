@@ -48,6 +48,7 @@ class Session(BridgeSession):
     window_procs = PROCS
     busy_procs = PROCS
     out_suffix = protocol.OUT_SUFFIX
+    owned_needs_heartbeat = True
 
     def bridge_dir(self) -> Path:
         return bridge.bridge_dir()

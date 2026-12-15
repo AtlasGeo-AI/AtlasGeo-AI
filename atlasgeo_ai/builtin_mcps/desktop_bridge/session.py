@@ -45,6 +45,9 @@ class BridgeSession:
     window_procs: tuple[str, ...] = ()    # procesos que son una ventana del programa (ocupan la licencia)
     busy_procs: tuple[str, ...] = ()      # procesos que siguen vivos mientras la ventana atiende un pedido
     out_suffix = mailbox.OUT_SUFFIX
+    # La ventana propia solo cuenta como sesion si da latido. False donde el programa no late mientras trabaja
+    # (ENVI: IDL tiene un solo hilo); True donde late siempre (Metashape): sin latido, `auto` va a headless.
+    owned_needs_heartbeat = False
 
     def __init__(self) -> None:
         self.proc: subprocess.Popen | None = None   # ventana que abrio AtlasGeo (None si se usa la del usuario)
@@ -94,9 +97,11 @@ class BridgeSession:
         return any(p["pid"] == pid for p in found) if isinstance(pid, int) else bool(found)
 
     def mode(self) -> str:
-        if self.owned_alive():
+        if self.owned_alive() and not self.owned_needs_heartbeat:
             return MODE_LAUNCHED
         st = self.state()
+        if self.owned_alive():
+            return MODE_LAUNCHED if st["state"] == "alive" else MODE_NONE
         return MODE_CONNECTED if st["state"] == "alive" and self._announcer_alive(st) else MODE_NONE
 
     def alive(self) -> bool:
