@@ -1073,10 +1073,41 @@ def _cmd_capabilities(args) -> None:
     print()
 
 
+def _print_ingest_error(r: dict) -> None:
+    print(ux.err(f"{r['file']}: {r['error']}"))
+    for line in r.get("revision_lines") or []:
+        print(f"    {ux.dim(line)}")
+
+
+def _ingest_convert_or_distill(files: list, args) -> int:
+    """Modos `convertir` (Markdown en la Biblioteca > documentos) y `destilar` (solo lo relevante, al cerebro de
+    APRENDIZAJE): los mismos servicios que la pestaña Documentos de la WebUI. Devuelve cuantos fallaron."""
+    from atlasgeo_ai.paths import documents_dir
+    from atlasgeo_ai.tools.distill import distill_file
+    from atlasgeo_ai.tools.ingest import IngestError, convert_to_markdown, unique_names
+
+    allow_risky = bool(getattr(args, "allow_risky", False))
+    names = [args.nombre] if args.nombre and len(files) == 1 else unique_names(files)
+    failed = 0
+    for path, name in zip(files, names):
+        try:
+            if args.modo == "convertir":
+                r = convert_to_markdown(path, documents_dir(), name=name, allow_risky=allow_risky)
+                print(ux.ok(f"{r['file']} -> {r['path']}"))
+            else:
+                r = distill_file(path, focus=args.foco, allow_risky=allow_risky)
+                print(ux.ok(f"{r['file']} -> cerebro de APRENDIZAJE ({r['bloques_conservados']} de "
+                            f"{r['bloques_totales']} bloques conservados; original {r['caracteres']} caracteres)"))
+        except IngestError as exc:
+            _print_ingest_error({"file": path.name, "error": str(exc), "revision_lines": exc.revision_lines})
+            failed += 1
+    return failed
+
+
 def _cmd_ingest(args) -> None:
-    """Convierte documentos (o carpetas enteras) a Markdown localmente (MarkItDown) y los guarda según
-    su contenido: normas/teoría -> Docs del cerebro; procedimiento -> skill. Los [[enlaces]] entre ellos
-    quedan como conexiones del cerebro."""
+    """Convierte documentos (o carpetas enteras) a Markdown localmente (MarkItDown). Modo `cerebro` (default): los
+    guarda según su contenido (normas/teoría -> Docs del cerebro; procedimiento -> skill) y los [[enlaces]] entre
+    ellos quedan como conexiones. `convertir`: solo el Markdown. `destilar`: solo lo relevante, al cerebro."""
     from atlasgeo_ai.tools.ingest import expand_paths, ingest_many
 
     ux.enable_ansi()
@@ -1085,6 +1116,12 @@ def _cmd_ingest(args) -> None:
     if not files:
         print(ux.err("Ningún documento legible en las rutas indicadas"))
         raise SystemExit(1)
+    if args.modo != "cerebro":
+        failed = _ingest_convert_or_distill(files, args)
+        print()
+        if failed:
+            raise SystemExit(1)
+        return
     kw = {"destino": args.destino, "base": bool(getattr(args, "base", False)),
           "allow_risky": bool(getattr(args, "allow_risky", False))}
     if args.nombre and len(files) == 1:
@@ -1092,9 +1129,7 @@ def _cmd_ingest(args) -> None:
     failed = 0
     for r in ingest_many(files, **kw):
         if not r["ok"]:
-            print(ux.err(f"{r['file']}: {r['error']}"))
-            for line in r.get("revision_lines") or []:
-                print(f"    {ux.dim(line)}")
+            _print_ingest_error(r)
             failed += 1
             continue
         if r["destino"] == "skill":

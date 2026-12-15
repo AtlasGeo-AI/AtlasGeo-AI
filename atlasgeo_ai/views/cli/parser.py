@@ -636,6 +636,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Convierte documentos (Word/PDF/Excel/PPT/HTML) a Markdown con MarkItDown, sin LLM",
     )
     ing.add_argument("paths", nargs="+", help="Archivo(s) o carpeta(s) a convertir (las carpetas se recorren enteras)")
+    ing.add_argument("--modo", choices=["cerebro", "convertir", "destilar"], default="cerebro",
+                     help="cerebro (default) lo guarda en el cerebro; convertir solo deja el Markdown en la Biblioteca "
+                          "(documentos); destilar guarda solo lo relevante en el cerebro de APRENDIZAJE")
+    ing.add_argument("--foco", default="", help="destilar: temas de interes (p. ej. 'pendientes, retiros')")
     ing.add_argument("--destino", choices=["auto", "docs", "skill"], default="auto",
                      help="auto clasifica solo (default); docs = normas/teoría; skill = procedimiento")
     ing.add_argument("--nombre", default=None, help="Nombre de salida (solo con un archivo)")
