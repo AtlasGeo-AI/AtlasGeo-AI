@@ -129,7 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="claude: .claude/agents del repo (project) o ~/.claude/agents (user)")
     ex_inst.add_argument("--only", default=None, help="ids separados por coma")
 
-    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js | tools | scripts | move | delete")
+    ge = sub.add_parser("gee", help="Google Earth Engine: status | login | project | verify | logout | install-js | tools | "
+                                    "scripts | move | delete | assets | aoi")
     ge_sub = ge.add_subparsers(dest="action", required=True)
     ge_sub.add_parser("status", help="Estado de la conexion y siguiente paso")
     ge_login = ge_sub.add_parser("login", help="Abre la pagina de Google para iniciar sesion (primera vez)")
@@ -160,6 +161,27 @@ def build_parser() -> argparse.ArgumentParser:
     ge_fol.add_argument("--write", action="store_true", help="Te lo compartieron con escritura (AtlasGeo puede guardar ahi)")
     ge_unf = ge_sub.add_parser("unfollow", help="Deja de seguir un repositorio y quita sus referencias del cerebro")
     ge_unf.add_argument("repo", help="users/<u>/<repo>")
+    ge_as = ge_sub.add_parser("assets", help="Tus assets de Earth Engine: list | upload | delete")
+    ge_as_sub = ge_as.add_subparsers(dest="assets_action", required=True)
+    ge_as_ls = ge_as_sub.add_parser("list", help="Lista tus assets (2 niveles de carpetas desde tus raices)")
+    ge_as_ls.add_argument("--parent", default="", help="Solo el contenido de esta carpeta (id del asset)")
+    ge_as_up = ge_as_sub.add_parser("upload", help="Sube un vector (.geojson/.shp/.gpkg/.kml/.csv) o un GeoTIFF como asset")
+    ge_as_up.add_argument("archivo", help="Archivo a subir (un .shp necesita sus .dbf/.shx/.prj al lado)")
+    ge_as_up.add_argument("--nombre", default="", help="Nombre del asset (por defecto el del archivo); nunca sobrescribe")
+    ge_as_up.add_argument("--bucket", default="", help="GeoTIFF: bucket de Cloud Storage para la ingestion")
+    ge_as_del = ge_as_sub.add_parser("delete", help="Borra un asset (imagen, tabla o coleccion; no carpetas)")
+    ge_as_del.add_argument("id", help="Id del asset (projects/<p>/assets/... o solo el nombre)")
+    ge_as_del.add_argument("--yes", action="store_true", help="No pedir confirmacion")
+    ge_aoi = ge_sub.add_parser("aoi", help="Area activa de un workspace (la region que usa el LLM): show | set | clear")
+    ge_aoi_sub = ge_aoi.add_subparsers(dest="aoi_action", required=True)
+    for action, text in (("show", "Muestra el area activa"), ("set", "Usa un archivo de poligonos del workspace como area"),
+                         ("clear", "Quita el area activa")):
+        p_aoi = ge_aoi_sub.add_parser(action, help=text)
+        if action == "set":
+            p_aoi.add_argument("archivo", help=".shp, .geojson, .gpkg, .kml, .kmz o .zip dentro del workspace")
+            p_aoi.add_argument("--filtro", default="", help="Texto de un atributo para quedarse con esos poligonos "
+                                                            "(p. ej. Chontabamba)")
+        p_aoi.add_argument("--workspace", required=True, help="Workspace registrado")
 
     cb = sub.add_parser("colab", help="Google Colab: Python en tu maquina gratuita de Colab (misma sesion que la WebUI y el LLM)")
     cb_sub = cb.add_subparsers(dest="action", required=True)

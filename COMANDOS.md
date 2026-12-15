@@ -807,6 +807,12 @@ Dependencia incluida en AtlasGeo (`earthengine-api`); si falta, reinstala AtlasG
 | `atlasgeo gee sync [--force]` | Rastrea tus repositorios (y los que sigues) y registra en el cerebro los scripts y tools nuevos o cambiados; corre solo cada 10 min mientras el servidor de GEE está activo |
 | `atlasgeo gee follow [repo] [--write]` | Registra un repositorio que un colega te compartió (`users/<u>/<repo>` o el enlace `accept_repo`) con su modo: lectura, o escritura con `--write` (AtlasGeo puede guardar ahí); sin argumento, lista los registrados. También en *Sistema › Configuración › Earth Engine* |
 | `atlasgeo gee unfollow <repo>` | Lo quita y borra sus referencias del cerebro |
+| `atlasgeo gee assets list [--parent <id>]` | Tus assets de Earth Engine (2 niveles de carpetas desde tus raíces; `--parent` lista solo esa carpeta) |
+| `atlasgeo gee assets upload <archivo> [--nombre] [--bucket]` | Sube un vector (`.geojson`, `.shp` con sus `.dbf/.shx/.prj`, `.gpkg`, `.kml`, `.csv`) o un GeoTIFF como asset (GeoTIFF: `--bucket` de Cloud Storage). Nunca sobrescribe; la ingestión corre en Google |
+| `atlasgeo gee assets delete <id> [--yes]` | Borra un asset tuyo (imagen, tabla o colección; las carpetas no). Pide confirmación |
+| `atlasgeo gee aoi show --workspace <ws>` | Área activa del workspace: la región que usa el LLM |
+| `atlasgeo gee aoi set <archivo> --workspace <ws> [--filtro <texto>]` | Usa un archivo de polígonos del workspace como área activa; `--filtro` se queda con los polígonos cuyo atributo contiene ese texto |
+| `atlasgeo gee aoi clear --workspace <ws>` | Quita el área activa (el archivo no se borra) |
 
 En la WebUI: pestaña **Google Earth Engine** (conectar, proyecto, área de interés, assets, editor de scripts y
 exportaciones). La región puede ser un rectángulo o los polígonos de tu archivo (.shp/.geojson/.gpkg/.kml/.zip, con
