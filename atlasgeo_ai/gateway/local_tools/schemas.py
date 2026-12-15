@@ -467,17 +467,13 @@ SPATIAL_DB_WRITE_SCHEMA = {
 }
 
 
-SPATIAL_DB_QUERY_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "db": {
-            "type": "string",
-            "description": "Nombre registrado o ruta a la BD.",
-        },
+def _read_query_properties(statements: str, limit_description: str) -> dict:
+    """Propiedades `sql`, `params` y `limit` comunes a las tools de consulta de lectura."""
+    return {
         "sql": {
             "type": "string",
             "description": (
-                "Consulta de LECTURA (SELECT/WITH/PRAGMA). Para geometrias usa "
+                f"Consulta de LECTURA ({statements}). Para geometrias usa "
                 "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
             ),
         },
@@ -491,8 +487,22 @@ SPATIAL_DB_QUERY_SCHEMA = {
             "minimum": 1,
             "maximum": 500,
             "default": 20,
-            "description": "Número máximo de filas devueltas (aplicado en SQL, no trae la tabla entera a memoria).",
+            "description": limit_description,
         },
+    }
+
+
+SPATIAL_DB_QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "db": {
+            "type": "string",
+            "description": "Nombre registrado o ruta a la BD.",
+        },
+        **_read_query_properties(
+            "SELECT/WITH/PRAGMA",
+            "Número máximo de filas devueltas (aplicado en SQL, no trae la tabla entera a memoria).",
+        ),
         "attach": {
             "type": "object",
             "additionalProperties": {"type": "string"},
@@ -658,25 +668,7 @@ POSTGIS_QUERY_SCHEMA = {
             "type": "string",
             "description": "Nombre de la conexión PostGIS registrada (atlasgeo add-postgis).",
         },
-        "sql": {
-            "type": "string",
-            "description": (
-                "Consulta de LECTURA (SELECT/WITH). Para geometrias usa "
-                "ST_AsGeoJSON(geom) o ST_AsText(geom) para salida legible."
-            ),
-        },
-        "params": {
-            "type": "array",
-            "items": {"type": "string"},
-            "description": "Parámetros posicionales de la consulta (todas como texto).",
-        },
-        "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500,
-            "default": 20,
-            "description": "Número máximo de filas devueltas.",
-        },
+        **_read_query_properties("SELECT/WITH", "Número máximo de filas devueltas."),
     },
     "required": ["conn", "sql"],
 }

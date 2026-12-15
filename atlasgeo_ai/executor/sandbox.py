@@ -216,48 +216,10 @@ def _posix_preexec_fn(cpu_seconds: float, memory_mb: int):
 
 
 if os.name == "nt":  # pragma: no cover - específico de Windows
-    from ctypes import wintypes
+    from atlasgeo_ai.core import win_job
 
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
-    class _JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("PerProcessUserTimeLimit", ctypes.c_int64),
-            ("PerJobUserTimeLimit", ctypes.c_int64),
-            ("LimitFlags", wintypes.DWORD),
-            ("MinimumWorkingSetSize", ctypes.c_size_t),
-            ("MaximumWorkingSetSize", ctypes.c_size_t),
-            ("ActiveProcessLimit", wintypes.DWORD),
-            ("Affinity", ctypes.c_size_t),
-            ("PriorityClass", wintypes.DWORD),
-            ("SchedulingClass", wintypes.DWORD),
-        ]
-
-    class _IO_COUNTERS(ctypes.Structure):
-        _fields_ = [
-            ("ReadOperationCount", ctypes.c_uint64),
-            ("WriteOperationCount", ctypes.c_uint64),
-            ("OtherOperationCount", ctypes.c_uint64),
-            ("ReadTransferCount", ctypes.c_uint64),
-            ("WriteTransferCount", ctypes.c_uint64),
-            ("OtherTransferCount", ctypes.c_uint64),
-        ]
-
-    class _JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
-        _fields_ = [
-            ("BasicLimitInformation", _JOBOBJECT_BASIC_LIMIT_INFORMATION),
-            ("IoInfo", _IO_COUNTERS),
-            ("ProcessMemoryLimit", ctypes.c_size_t),
-            ("JobMemoryLimit", ctypes.c_size_t),
-            ("PeakProcessMemoryUsed", ctypes.c_size_t),
-            ("PeakJobMemoryUsed", ctypes.c_size_t),
-        ]
-
-    _JobObjectExtendedLimitInformation = 9
-    _JOB_OBJECT_LIMIT_PROCESS_TIME = 0x00000002
-    _JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
-    _JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
-    _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
     _CREATE_SUSPENDED = 0x00000004
     _PROCESS_ALL_ACCESS = 0x1F0FFF
 
@@ -272,14 +234,14 @@ if os.name == "nt":  # pragma: no cover - específico de Windows
             if not h_job:
                 raise ctypes.WinError(ctypes.get_last_error())
 
-            info = _JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+            info = win_job.JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
             mem_bytes = max(1, memory_mb) * 1024 * 1024
             # KILL_ON_JOB_CLOSE: al cerrar el handle (fin normal, timeout o caída del
             # gateway) Windows mata TODO el árbol de procesos del script.
             info.BasicLimitInformation.LimitFlags = (
-                _JOB_OBJECT_LIMIT_PROCESS_MEMORY
-                | _JOB_OBJECT_LIMIT_JOB_MEMORY
-                | _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                win_job.JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                | win_job.JOB_OBJECT_LIMIT_JOB_MEMORY
+                | win_job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             )
             info.ProcessMemoryLimit = ctypes.c_size_t(mem_bytes)
             info.JobMemoryLimit = ctypes.c_size_t(mem_bytes)
@@ -287,12 +249,12 @@ if os.name == "nt":  # pragma: no cover - específico de Windows
                 # PerProcessUserTimeLimit está en unidades de 100 ns. Si se
                 # excede, Windows termina el proceso automáticamente aunque
                 # no haya un puerto de finalización (completion port) asociado.
-                info.BasicLimitInformation.LimitFlags |= _JOB_OBJECT_LIMIT_PROCESS_TIME
+                info.BasicLimitInformation.LimitFlags |= win_job.JOB_OBJECT_LIMIT_PROCESS_TIME
                 info.BasicLimitInformation.PerProcessUserTimeLimit = int(cpu_seconds * 10_000_000)
 
             ok = _kernel32.SetInformationJobObject(
                 h_job,
-                _JobObjectExtendedLimitInformation,
+                win_job.JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
                 ctypes.byref(info),
                 ctypes.sizeof(info),
             )

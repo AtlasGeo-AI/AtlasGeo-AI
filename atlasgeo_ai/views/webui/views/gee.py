@@ -10,8 +10,8 @@ from typing import Any
 from atlasgeo_ai.views.webui.registry import view
 
 
-CONNECTION_CSS = """
-<style>
+# Pasos de la conexion (cuenta, proyecto, verificado): los usan esta vista y la tarjeta de Configuracion.
+_STEPS_CSS = """
 #view .hidden{display:none !important}
 .gee-conn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .gee-steps{display:flex;gap:6px;flex:1;min-width:280px}
@@ -23,7 +23,9 @@ CONNECTION_CSS = """
 .gee-step.done b{background:var(--ok,#3fb950);color:#fff}
 .gee-step.now{border-color:var(--accent,#58a6ff);color:var(--fg,inherit)}
 .gee-step.now b{background:var(--accent,#58a6ff);color:#fff}
-#gee-config-card h4{margin:16px 0 6px;font-size:13px}
+"""
+
+CONNECTION_CSS = "\n<style>\n" + _STEPS_CSS + """#gee-config-card h4{margin:16px 0 6px;font-size:13px}
 </style>
 """
 
@@ -92,20 +94,7 @@ CONNECTION_CARD = """
     order=46,
 )
 def render(state: dict[str, Any]) -> str:
-    return """
-<style>
-#view .hidden{display:none !important}
-.gee-conn{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.gee-steps{display:flex;gap:6px;flex:1;min-width:280px}
-.gee-step{flex:1;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border,#30363d);
-  border-radius:10px;font-size:12px;color:var(--dim)}
-.gee-step b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;
-  background:var(--border,#30363d);color:var(--fg,#fff);font-size:11px}
-.gee-step.done{color:var(--fg,inherit);border-color:var(--ok,#3fb950)}
-.gee-step.done b{background:var(--ok,#3fb950);color:#fff}
-.gee-step.now{border-color:var(--accent,#58a6ff);color:var(--fg,inherit)}
-.gee-step.now b{background:var(--accent,#58a6ff);color:#fff}
-#gee-map{height:560px;border-radius:8px}
+    return "\n<style>\n" + _STEPS_CSS + """#gee-map{height:560px;border-radius:8px}
 .gee-editor{width:100%;min-height:260px;max-height:460px;font:12px/1.5 ui-monospace,Consolas,monospace;
   tab-size:2;white-space:pre;resize:vertical}
 .gee-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}

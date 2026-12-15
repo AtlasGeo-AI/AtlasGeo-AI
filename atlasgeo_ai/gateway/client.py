@@ -158,7 +158,12 @@ class BackendClient:
         self._closing = True
         self._fail_pending("intento de conexion fallido")
         tasks = [self._session_task, self._reader_task, self._writer_task, self._stderr_task]
-        self._session_task = self._reader_task = self._writer_task = self._stderr_task = None
+        self._session_task = None
+        await self._release_io(tasks)
+
+    async def _release_io(self, tasks: list[asyncio.Task | None]) -> None:
+        """Cancela y espera las tareas de E/S dadas y cierra los streams del transporte."""
+        self._reader_task = self._writer_task = self._stderr_task = None
         for task in tasks:
             if task is not None and not task.done():
                 task.cancel()
@@ -227,22 +232,7 @@ class BackendClient:
                 )
         self._session_task = None
 
-        tasks = [self._reader_task, self._writer_task, self._stderr_task]
-        self._reader_task = self._writer_task = self._stderr_task = None
-        for task in tasks:
-            if task is not None and not task.done():
-                task.cancel()
-        for task in tasks:
-            if task is not None:
-                with contextlib.suppress(BaseException):
-                    await task
-
-        with contextlib.suppress(Exception):
-            if self._read_writer is not None:
-                await self._read_writer.aclose()
-            if self._write_reader is not None:
-                await self._write_reader.aclose()
-        self._read_writer = self._write_reader = None
+        await self._release_io([self._reader_task, self._writer_task, self._stderr_task])
 
     def describe(self) -> dict[str, Any]:
         return {

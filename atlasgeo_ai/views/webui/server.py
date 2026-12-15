@@ -13,7 +13,6 @@ import re
 import sys
 import threading
 import warnings
-import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -91,7 +90,7 @@ _NO_SESSION_HTML = (
     "<!doctype html><html lang='es'><meta charset='utf-8'><title>AtlasGeo AI</title>"
     "<body style='font-family:system-ui;max-width:36rem;margin:4rem auto;padding:0 1rem;line-height:1.5'>"
     "<h1>Sesion no iniciada</h1><p>Por seguridad, la WebUI solo se abre con su enlace de sesion. Ejecuta "
-    "<code>atlasgeo ui</code>: abre el navegador con el enlace (tambien lo imprime en la terminal). Despues este "
+    "<code>atlasgeo ui</code> y abre el enlace que muestra en la terminal. Despues este "
     "navegador recuerda la sesion.</p></body></html>"
 )
 
@@ -490,25 +489,20 @@ def pick_port(host: str, preferred: int, tries: int = 20) -> int:
     raise OSError(f"no hay puertos libres entre {preferred} y {preferred + tries - 1}")
 
 
-def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST, open_browser: bool = True) -> None:
+def run_server(port: int = WEBUI_DEFAULT_PORT, host: str = HOST) -> None:
+    """Arranca la WebUI y muestra en la consola el enlace de sesion; el usuario lo abre en su navegador."""
     import uvicorn
 
     threading.Thread(target=tempfiles.sweep_quietly, name="atlasgeo-limpieza", daemon=True).start()
     chosen = pick_port(host, port)
     code_dir = Path(__file__).resolve().parents[3]
     url = f"http://{host}:{chosen}/"
-    login_url = f"{url}?{_security.LOGIN_PARAM}={_security.TOKEN}"   # deja la sesion en el navegador
+    login_url = f"{url}?{_security.LOGIN_PARAM}={_security.TOKEN}"   # abrirlo deja la sesion en el navegador
     if chosen != port:
         print(f"[aviso] el puerto {port} ya está en uso (¿otra AtlasGeo AI UI o un servidor viejo?): uso {chosen}.")
-    print(f"AtlasGeo AI UI en {login_url}  (Ctrl+C para salir)")
+    print(f"AtlasGeo AI UI en {login_url}  (abrelo en tu navegador; Ctrl+C para salir)")
     print(f"Código servido desde: {code_dir}")
     if "site-packages" in str(code_dir).lower():
         print("[aviso] es una copia INSTALADA (snapshot): no verás cambios del repo hasta reinstalar con "
               "`uv tool install --editable . --force` desde la carpeta del proyecto.")
-    port = chosen
-    if open_browser:
-        try:
-            webbrowser.open(login_url)
-        except Exception:  # noqa: BLE001
-            log.debug("run_server: fallo no critico ignorado", exc_info=True)
-    uvicorn.run(app, host=host, port=port, log_level="warning", loop=WEB_EVENT_LOOP)
+    uvicorn.run(app, host=host, port=chosen, log_level="warning", loop=WEB_EVENT_LOOP)

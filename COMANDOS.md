@@ -688,8 +688,8 @@ atlasgeo ui --port 9000
 ```
 
 - **`--port`**: puerto del servidor web (default `8787`).
-- **Sesion**: `atlasgeo ui` abre el navegador con un enlace de sesion (`http://127.0.0.1:8787/?t=...`, tambien lo
-  imprime). El navegador guarda la sesion en una cookie y despues basta con `http://127.0.0.1:8787/`. Sin sesion, la
+- **Sesion**: `atlasgeo ui` no abre el navegador: muestra en la consola el enlace de sesion
+  (`http://127.0.0.1:8787/?t=...`) para abrirlo a mano. El navegador guarda la sesion en una cookie y despues basta con `http://127.0.0.1:8787/`. Sin sesion, la
   pagina pide abrirla con `atlasgeo ui`: otra cuenta del mismo equipo no puede usar tu WebUI. El token vive en
   `~/.atlasgeo/gateway/webui_token` (solo tu usuario puede leerlo).
 
