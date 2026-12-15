@@ -79,18 +79,9 @@ def _dotnet_of(variant: str) -> str:
 
 def addins_folder() -> Path:
     """Carpeta que Pro carga sola: <Documentos>\\ArcGIS\\AddIns\\ArcGISPro (respeta Documentos redirigido)."""
-    docs = Path.home() / "Documents"
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            from ctypes import wintypes
+    from atlasgeo_ai.paths import user_documents_dir
 
-            buf = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
-            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0:   # CSIDL_PERSONAL
-                docs = Path(buf.value)
-        except Exception:  # noqa: BLE001
-            log.debug("addins_folder: fallo no critico ignorado", exc_info=True)
-    return docs / "ArcGIS" / "AddIns" / "ArcGISPro"
+    return user_documents_dir() / "ArcGIS" / "AddIns" / "ArcGISPro"
 
 
 def installed_addin() -> Path | None:

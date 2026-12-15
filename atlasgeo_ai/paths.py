@@ -69,6 +69,62 @@ def user_home() -> Path:
     return root.resolve()
 
 
+# ------------------------------------------------------------------------------- carpetas personales del usuario
+
+# Carpetas personales de lo mas a lo menos usado: identificador de Windows (CSIDL, respeta la redireccion a OneDrive
+# u otra unidad) y nombres con que pueden existir bajo la carpeta del usuario.
+_USER_FOLDERS: tuple[tuple[int | None, tuple[str, ...]], ...] = (
+    (0x10, ("Desktop", "Escritorio")),
+    (0x05, ("Documents", "Documentos")),
+    (None, ("Downloads", "Descargas")),
+    (0x27, ("Pictures", "Imágenes")),
+    (0x0E, ("Videos", "Vídeos")),
+    (None, ("OneDrive",)),
+    (0x0D, ("Music", "Música")),
+)
+_CSIDL_PERSONAL = 0x05
+
+
+def _windows_folder(csidl: int) -> Path | None:
+    """Ruta real de una carpeta personal en Windows (None fuera de Windows o si no se puede resolver)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        buf = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buf) == 0 and buf.value:
+            return Path(buf.value)
+    except (OSError, AttributeError, ValueError):
+        return None
+    return None
+
+
+def user_documents_dir() -> Path:
+    """Documentos del usuario (en Windows, donde de verdad esta aunque se haya redirigido)."""
+    return _windows_folder(_CSIDL_PERSONAL) or Path.home() / "Documents"
+
+
+def user_folders() -> list[Path]:
+    """Carpetas personales que existen (Escritorio, Documentos, Descargas...), sin repetir, de la mas a la menos
+    usada. Lo que se muestra o se recorre para encontrar los datos del usuario."""
+    home = Path.home()
+    out: list[Path] = []
+    seen: set[Path] = set()
+    for csidl, names in _USER_FOLDERS:
+        real = _windows_folder(csidl) if csidl is not None else None
+        for candidate in ([real] if real else []) + [home / n for n in names]:
+            try:
+                resolved = candidate.resolve()
+            except OSError:
+                continue
+            if resolved not in seen and resolved.is_dir():
+                seen.add(resolved)
+                out.append(resolved)
+    return out
+
+
 def repo_root() -> Path:
     """Raiz del repositorio AtlasGeo AI (codigo fuente inmutable)."""
     return Path(__file__).resolve().parent.parent

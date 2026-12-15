@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from atlasgeo_ai.paths import user_folders
 from atlasgeo_ai.views.webui.routes.common import clean_path, remember_picked
 
 log = logging.getLogger(__name__)
@@ -55,12 +56,7 @@ async def api_dirs(path: str = "") -> JSONResponse:
     if not raw:
         # Vista "Este equipo": carpetas personales + unidades.
         home = Path.home()
-        quick: list[dict[str, str]] = []
-        for name in ("Documents", "Documentos", "Downloads", "Descargas",
-                     "Desktop", "Escritorio", "Pictures", "Imágenes", "Music", "Videos"):
-            p = home / name
-            if p.is_dir() and p.resolve() not in {Path(x["path"]) for x in quick}:
-                quick.append({"name": name, "path": str(p.resolve()).replace("\\", "/")})
+        quick = [{"name": p.name, "path": str(p).replace("\\", "/")} for p in user_folders()]
         if os.name == "nt":
             for ch in string.ascii_uppercase:
                 drive = Path(f"{ch}:\\")
@@ -145,8 +141,7 @@ def _locate_roots() -> list[tuple[Path, int]]:
         p = Path(raw)
         roots += [(p.parent, 3), (p, 4)]
     home = Path.home()
-    roots += [(home / n, 6) for n in ("Desktop", "Escritorio", "Documents", "Documentos", "Downloads", "Descargas",
-                                      "Pictures", "Imágenes", "Videos", "OneDrive")]
+    roots += [(folder, 6) for folder in user_folders()]
     roots.append((home, 4))
     if os.name == "nt":
         roots += [(Path(f"{ch}:\\"), 5 if ch != "C" else 4) for ch in string.ascii_uppercase
