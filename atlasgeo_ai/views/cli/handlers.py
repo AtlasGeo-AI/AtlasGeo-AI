@@ -693,12 +693,17 @@ def _cmd_memory_save(args) -> None:
 
 
 def _cmd_gateway(args) -> None:
+    from atlasgeo_ai.commands import processes_cmd
+
     {
         "status": _cmd_gateway_status,
         "stop": _cmd_gateway_stop,
         "start": _cmd_gateway_start,
         "restart": _cmd_gateway_restart,
         "reload": _cmd_gateway_reload,
+        "running": processes_cmd.cmd_running,
+        "cancel": processes_cmd.cmd_cancel,
+        "kill": processes_cmd.cmd_kill,
     }[args.gateway_cmd](args)
 
 

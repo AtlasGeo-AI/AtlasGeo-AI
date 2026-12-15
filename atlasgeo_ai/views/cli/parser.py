@@ -7,6 +7,7 @@ import argparse
 
 from atlasgeo_ai import __version__
 from atlasgeo_ai.tools.clients import CLIENT_NAMES
+from atlasgeo_ai.tools.process_control import KILLABLE
 from atlasgeo_ai.core.config_store import PG_DEFAULT_HOST, PG_DEFAULT_PORT
 from atlasgeo_ai.views.webui import WEBUI_DEFAULT_PORT
 
@@ -682,7 +683,7 @@ def build_parser() -> argparse.ArgumentParser:
     ld_d.add_argument("--sin-relleno", action="store_true", help="No rellenar en suave los huecos sin suelo (deja los planos del TIN)")
     ld_d.add_argument("--sin-huellas", action="store_true", help="No alisar las huellas de edificios")
 
-    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload")
+    gw = sub.add_parser("gateway", help="Gateway: status | start | stop [--all] | restart | reload | running | cancel | kill")
     gw_sub = gw.add_subparsers(dest="gateway_cmd", required=True)
     gw_sub.add_parser("status", help="Daemon compartido (vivo/clientes) + backends up/down + últimas llamadas")
     gw_stop = gw_sub.add_parser("stop", help="Apaga el daemon compartido del gateway (y sus backends)")
@@ -691,6 +692,16 @@ def build_parser() -> argparse.ArgumentParser:
     gw_sub.add_parser("start", help="Levanta el daemon compartido si no hay uno")
     gw_sub.add_parser("restart", help="Reinicia el daemon compartido (stop + start)")
     gw_sub.add_parser("reload", help="Recarga en caliente MCPs/config del daemon sin cortar las ventanas conectadas")
+    gw_sub.add_parser("running", help="Llamadas a tools en ejecucion (con su id para 'gateway cancel')")
+    gw_can = gw_sub.add_parser("cancel", help="Descarta llamadas que quedaron 'en ejecucion' (no toca el proceso real)")
+    gw_can.add_argument("call_id", nargs="?", default="", help="Id de la llamada (gateway running); sin id, todas")
+    gw_can.add_argument("--server", default="", help="Solo las de este servidor (p. ej. envi)")
+    gw_kill = gw_sub.add_parser("kill", help="Cierra un programa trabado y descarta sus llamadas: envi | qgis | "
+                                            "metashape | arcgispro")
+    gw_kill.add_argument("programa", choices=sorted(KILLABLE))
+    gw_kill.add_argument("--todas", action="store_true",
+                         help="Tambien las instancias que abriste tu (por defecto solo las que abrio AtlasGeo)")
+    gw_kill.add_argument("--yes", action="store_true", help="No pedir confirmacion")
 
     sub.add_parser("uninstall", help="Quita AtlasGeo de los clientes LLM, cierra el gateway y sus procesos y desinstala atlasgeo-ai (uv tool)")
 
