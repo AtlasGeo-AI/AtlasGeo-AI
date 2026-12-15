@@ -6,7 +6,7 @@ from typing import Any
 
 from atlasgeo_ai.tools.gateway_activity import gateway_activity
 from atlasgeo_ai.views.webui import templates
-from atlasgeo_ai.views.webui.helpers import esc, icons_svg, render_pending_alerts, stat_bars
+from atlasgeo_ai.views.webui.helpers import esc, render_pending_alerts, stat_bars
 from atlasgeo_ai.views.webui.registry import view
 
 

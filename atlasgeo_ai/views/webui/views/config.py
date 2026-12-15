@@ -34,8 +34,8 @@ def _bridge_status(program: str) -> dict[str, Any]:
                 return {"present": False}
             return {"present": True, "installed": bool(st.get("bridge_installed")), "current": bool(st.get("bridge_current")),
                     "alive": bool(st.get("bridge_alive")), "version": st.get("metashape_version")}
-    except Exception:
-        pass
+    except (ImportError, AttributeError, RuntimeError):
+        return {"present": False}
     return {"present": False}
 
 

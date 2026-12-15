@@ -6,7 +6,7 @@ from typing import Any
 
 from atlasgeo_ai.tools.gateway_activity import gateway_activity
 from atlasgeo_ai.views.webui import templates
-from atlasgeo_ai.views.webui.helpers import badge, code, empty, esc, render_pending_alerts
+from atlasgeo_ai.views.webui.helpers import empty, esc, render_pending_alerts
 from atlasgeo_ai.views.webui.registry import view
 
 

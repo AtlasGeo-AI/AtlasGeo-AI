@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from atlasgeo_ai.views.webui import templates
-from atlasgeo_ai.views.webui.helpers import code, counts_str, edit_btn, edit_tpl, empty, esc, filter_input
+from atlasgeo_ai.views.webui.helpers import code, counts_str, edit_btn, edit_tpl, empty, esc
 from atlasgeo_ai.views.webui.registry import view
 
 
