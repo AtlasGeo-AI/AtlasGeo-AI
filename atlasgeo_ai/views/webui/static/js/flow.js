@@ -168,8 +168,9 @@ class FlowView {
       let x = sx, dy;
       if (split) {
         const left = i >= rows, k = left ? i - rows : i;
+        const column = left ? names.length - rows : rows;    // cada lado se centra con sus propias tarjetas
         x = left ? 24 : W - cardW - 24;
-        dy = 130 + k * slot + (H - 130 - rows * slot) / 2 - 8;
+        dy = 130 + k * slot + (H - 130 - column * slot) / 2 - 8;
       } else {
         dy = names.length === 1 ? cy - cardH / 2 : 60 + i * slot + (H - 60 - names.length * slot) / 2 - 8;
       }
