@@ -3,15 +3,15 @@
   <div class="wfa-menubar">
     <span class="material-symbols-outlined wfa-logo">account_tree</span>
     <span class="wfa-title" id="wfe-title">Receta sin título</span>
-    {{ menus.archivo }}
-    {{ menus.editar }}
-    {{ menus.ver }}
-    {{ menus.receta }}
+    {{ menus.archivo|safe }}
+    {{ menus.editar|safe }}
+    {{ menus.ver|safe }}
+    {{ menus.receta|safe }}
     <span class="wfa-spacer"></span>
     <button class="ghost sm" data-wfe-act="run"><span class="material-symbols-outlined">play_arrow</span> Ejecutar</button>
     <button class="primary sm" data-wfe-act="save"><span class="material-symbols-outlined">save</span> Guardar</button>
   </div>
-  <div class="wfa-toolbar">{{ toolbar }}</div>
+  <div class="wfa-toolbar">{{ toolbar|safe }}</div>
   <div class="wfa-body" id="wfe-body">
     <div class="wfa-left" id="wfe-pal">
       <label class="wfa-search"><input id="wfe-search" placeholder="Buscar herramienta…">

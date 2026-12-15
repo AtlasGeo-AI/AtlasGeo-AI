@@ -93,8 +93,8 @@ def _build_menus_and_toolbar() -> dict[str, str]:
     }
 
 
-@view("workflow_editor", "Workflows", "workflows", "Workflows",
-      "Arma, guarda y ejecuta tus recetas de procesamiento (AtlasGeo, Metashape, QGIS, ArcGIS Pro, ENVI)", order=56)
+@view("workflow_editor", "Editor Workflows", "workflows", "Editor Workflows",
+      "Editor visual de recetas (arrastra y suelta herramientas)", order=56)
 def render(state: dict[str, Any]) -> str:
     menus_and_toolbar = _build_menus_and_toolbar()
     return templates.render_template(
