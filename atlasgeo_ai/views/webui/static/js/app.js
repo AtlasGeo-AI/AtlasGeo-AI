@@ -93,7 +93,7 @@ function setPickLabel(el, path) {
 const NAV_GROUPS = [
   { id: 'home',  label: 'Inicio',        icon: 'dashboard',  views: ['dashboard', 'workflow'] },
   { id: 'work',  label: 'Trabajo',       icon: 'workspaces', views: ['workspaces', 'files', 'documents'] },
-  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows'] },
+  { id: 'data',  label: 'Datos',         icon: 'databases',  views: ['databases', 'biblioteca', 'workflows', 'workflow_editor'] },
   { id: 'rs',    label: 'Teledetección', icon: 'lidar',      views: ['lidar', 'gee', 'colab'] },
   { id: 'know',  label: 'Conocimiento',  icon: 'brain',      views: ['brain', 'skills'] },
   { id: 'infra', label: 'Sistema',       icon: 'system',     views: ['system', 'config', 'tools', 'atlastools'] },
@@ -101,7 +101,7 @@ const NAV_GROUPS = [
 const TAB_LABELS = {
   dashboard: 'Panel', workflow: 'Workflow en vivo', workspaces: 'Workspaces', files: 'Archivos',
   lidar: 'LiDAR', documents: 'Documentos', databases: 'Bases de datos', biblioteca: 'Biblioteca global',
-  workflows: 'Workflows',
+  workflows: 'Workflows', workflow_editor: 'Editor Workflows',
   gee: 'Earth Engine', colab: 'Colab',
   brain: 'Cerebro', skills: 'Skills',
   system: 'Sistema', config: 'Configuración', tools: 'Herramientas', atlastools: 'Tools AtlasGeo-AI',
