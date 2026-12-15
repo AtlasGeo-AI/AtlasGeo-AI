@@ -15,6 +15,7 @@ from typing import Any
 
 from atlasgeo_ai.core.fsutil import read_json_dict, write_json
 from atlasgeo_ai.paths import workspace_meta_dir
+from atlasgeo_ai.workspaces.pathguard import registered_root
 
 log = logging.getLogger(__name__)
 
@@ -294,22 +295,8 @@ SCRIPT_LANG = "js"
 # archivo de otro workspace). Sin workspace no hay contexto: nunca se hereda el de otro.
 # ------------------------------------------------------------------------------
 
-def _workspace_root(workspace: str) -> Path | None:
-    """Carpeta del workspace REGISTRADO `workspace` (None si no existe o no tiene ruta)."""
-    name = (workspace or "").strip()
-    if not name:
-        return None
-    try:
-        from atlasgeo_ai.core.config_store import AtlasConfig
-
-        raw = str((AtlasConfig().list_workspaces().get(name) or {}).get("path") or "").strip()
-    except Exception:  # noqa: BLE001 - sin config legible no hay workspace
-        return None
-    return Path(raw) if raw else None
-
-
 def context_path(workspace: str = "") -> Path | None:
-    root = _workspace_root(workspace)
+    root = registered_root(workspace)
     return workspace_meta_dir(root) / "gee_context.json" if root else None
 
 

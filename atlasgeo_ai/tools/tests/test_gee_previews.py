@@ -14,9 +14,10 @@ PREVIEW = {"tile_url": "https://earthengine.googleapis.com/v1/x/tiles/{z}/{x}/{y
 
 @pytest.fixture()
 def ws(tmp_path, monkeypatch):
-    from atlasgeo_ai.tools import gee_inputs
+    from atlasgeo_ai.tools import gee_inputs, gee_previews
 
-    monkeypatch.setattr(gee_inputs, "_workspace_root", lambda name: tmp_path if name == "ws" else None)
+    for module in (gee_inputs, gee_previews):
+        monkeypatch.setattr(module, "registered_root", lambda name: tmp_path if name == "ws" else None)
     return tmp_path
 
 

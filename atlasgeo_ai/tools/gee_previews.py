@@ -14,6 +14,7 @@ from typing import Any
 
 from atlasgeo_ai.core.fsutil import write_json
 from atlasgeo_ai.paths import workspace_meta_dir
+from atlasgeo_ai.workspaces.pathguard import registered_root
 
 PREVIEWS_FILE = "gee_previews.json"
 MAX_PREVIEWS = 12                   # las mas recientes; las anteriores se olvidan
@@ -23,9 +24,7 @@ STORED_KEYS = ("name", "tile_url", "vis", "bounds", "stats", "region", "source",
 
 
 def _path(workspace: str) -> Path | None:
-    from atlasgeo_ai.tools.gee_inputs import _workspace_root
-
-    root = _workspace_root(workspace)
+    root = registered_root(workspace)
     return workspace_meta_dir(root) / PREVIEWS_FILE if root else None
 
 

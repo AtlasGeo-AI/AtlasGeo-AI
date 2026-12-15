@@ -27,7 +27,7 @@ def _roots() -> dict[str, Path]:
             # Ruta vacia/None: Path("") es "." y convertiria el cwd del proceso en un workspace.
             if not isinstance(raw, (str, Path)) or not str(raw).strip():
                 continue
-            out[name] = _abs(raw).resolve()
+            out[name] = resolve_root(raw)
         except (KeyError, OSError, RuntimeError, TypeError, ValueError):
             continue
     return out
@@ -36,6 +36,12 @@ def _roots() -> dict[str, Path]:
 def workspace_roots() -> dict[str, Path]:
     """{nombre: raiz resuelta} de los workspaces registrados."""
     return _roots()
+
+
+def registered_root(name: str) -> Path | None:
+    """Raiz resuelta del workspace registrado `name` (None si no existe o no tiene ruta)."""
+    name = (name or "").strip()
+    return _roots().get(name) if name else None
 
 
 def workspace_containing(path: Path | str, allow_root: bool = True) -> str | None:
